@@ -227,11 +227,11 @@ static partial class ClrMemberResolution
         switch (node)
         {
             case BirPropertyGet { SelectedStorage.HasValue: true } read:
-                read.MemberRef = read.SelectedStorage;
+                read.MemberRef = SelectedPropertyStorage(read.MemberRef, read.SelectedStorage);
                 read.SelectedStorage = default;
                 break;
             case BirPropertySet { SelectedStorage.HasValue: true } write:
-                write.MemberRef = write.SelectedStorage;
+                write.MemberRef = SelectedPropertyStorage(write.MemberRef, write.SelectedStorage);
                 write.SelectedStorage = default;
                 break;
         }
@@ -250,8 +250,7 @@ static partial class ClrMemberResolution
         {
             if (value != null)
                 MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, value,
-                    NativeStorageWrittenSlot(selected.Kind.Value, selected.ReturnType.Value,
-                        selected.ParameterTypes.OrEmpty(), selected.DeclaringType.Value));
+                    SelectedStorageValueType(selected, write: true));
             return;
         }
 

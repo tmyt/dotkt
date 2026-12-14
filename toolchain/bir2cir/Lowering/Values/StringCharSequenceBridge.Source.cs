@@ -207,9 +207,7 @@ static partial class StringCharSequenceBridge
         if (returnsOnly && node is not BirReturn) return false;
         if (results != null) {
             var slotType = node switch {
-                BirFieldGet f => results.Field(f.OwnerType.OrDefault(), f.Name.OrDefault()),
-                BirStaticFieldGet f => results.Field(f.OwnerType.OrDefault(), f.Name.OrDefault()),
-                BirLateinitGet f => results.Field(f.OwnerType.OrDefault(), f.Name.OrDefault()),
+                BirFieldGet or BirStaticFieldGet or BirLateinitGet => results.Field(node),
                 BirLocal l when l.Name.HasValue && env.Vars.TryGetValue(l.Name.Value, out var declared) => declared,
                 _ => null,
             };
@@ -248,9 +246,9 @@ static partial class StringCharSequenceBridge
             case BirReturn r: r.Value = Slot(r.Value, env.RetType); break;
             case BirReturnExpression r: r.Value = Slot(r.Value, env.RetType); break;
             case BirCast c: c.E = Slot(c.E, c.Type.OrDefault()); break;
-            case BirSetField s: s.Value = Slot(s.Value, results.Field(s.OwnerType.OrDefault() ?? s.Type.OrDefault(), s.Name.OrDefault())); break;
-            case BirStaticFieldSet s: s.Value = Slot(s.Value, results.Field(s.OwnerType.OrDefault(), s.Name.OrDefault())); break;
-            case BirFieldSetExpression s: s.Value = Slot(s.Value, results.Field(s.OwnerType.OrDefault(), s.Name.OrDefault())); break;
+            case BirSetField s: s.Value = Slot(s.Value, results.Field(s)); break;
+            case BirStaticFieldSet s: s.Value = Slot(s.Value, results.Field(s)); break;
+            case BirFieldSetExpression s: s.Value = Slot(s.Value, results.Field(s)); break;
             case BirConstructor c when c.DelegationSig.HasValue:
                 var arguments = c.ThisArgs.OrDefault() ?? c.BaseArgs.OrDefault();
                 if (arguments == null || !arguments.Any(MayAllocate)) break;

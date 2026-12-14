@@ -153,12 +153,14 @@ static partial class DeclarationSelectionCustody
                         reference.NativeMethodKey.HasValue || reference.MemberRef.HasValue);
                     break;
                 case BirPropertyGet access:
+                    var readStorage = ClrMemberResolution.SelectedPropertyStorage(access.MemberRef, access.SelectedStorage);
                     Require("property read", access.Type.OrDefault(), access.Name.OrDefault(),
-                        access.DeclarationId.HasValue || access.MemberRef.HasValue || access.SelectedStorage.HasValue);
+                        access.DeclarationId.HasValue || readStorage != null);
                     break;
                 case BirPropertySet access:
+                    var writeStorage = ClrMemberResolution.SelectedPropertyStorage(access.MemberRef, access.SelectedStorage);
                     Require("property write", access.Type.OrDefault(), access.Name.OrDefault(),
-                        access.DeclarationId.HasValue || access.MemberRef.HasValue || access.SelectedStorage.HasValue);
+                        access.DeclarationId.HasValue || writeStorage != null);
                     break;
                 case BirFieldGet field:
                     RequireField(field.OwnerType.OrDefault(), field.Name.OrDefault(), field.SourceFieldId,

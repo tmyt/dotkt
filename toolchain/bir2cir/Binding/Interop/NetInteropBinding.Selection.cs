@@ -3,7 +3,7 @@ using DotKt.Bir;
 
 static partial class NetInteropBinding
 {
-    enum NativeCallKind { Restricted, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, ReceiverAsArgument, Method }
+    enum NativeCallKind { Restricted, Generic, EnumName, EnumOrdinal, EnumCompare, ReceiverAsArgument, Method }
     sealed record CallSelection(TypeNode Owner, Type NativeType, string Method, bool Static, NativeCallKind Kind,
         bool ClearProperty = false, MethodInfo EnumApi = null, string NativeKey = null);
     sealed record Signatures(TypeNode[] Declaration, TypeNode[] Declared, TypeNode[] Generic, TypeNode[] Operator);
@@ -67,14 +67,12 @@ static partial class NetInteropBinding
                 ClearProperty: property != null);
         }
         // Without the frontend's selected native key, only operations the
-        // owner's own kind defines are bound here: a delegate's one Invoke,
-        // enum name/ordinal/comparison, and a
-        // CLR property. Any other keyless member is a dropped selection.
+        // owner's own kind defines are bound here: a delegate's one Invoke
+        // and the enum name/ordinal/comparison operations.
         if (!staticCall && method == "invoke" && refs.IsClrDelegate(owner))
             return new(ownerType, native, "Invoke", false, NativeCallKind.Method,
                 NativeKey: refs.NativeMethodKeyOf(DelegateInvoke(native)));
-        var isStatic = companionStatic ?? (staticCall || native.IsAbstract && native.IsSealed
-            || property is "get" or "set" && MemberIsStaticPropertyOrField(native, method));
+        var isStatic = companionStatic ?? (staticCall || native.IsAbstract && native.IsSealed);
         // A restricted member selected by its Kotlin declaration identity keeps
         // that identity; its referenced binding links it later.
         if (visibility is "private" or "protected" or "internal" && declarationIdentity != null)
@@ -88,10 +86,6 @@ static partial class NetInteropBinding
             return new(ownerType, native, method, false, method == "name" ? NativeCallKind.EnumName : NativeCallKind.EnumOrdinal);
         if (!isStatic && IsNetEnum(native) && method == "compareTo" && argumentCount == 1)
             return new(ownerType, native, method, false, NativeCallKind.EnumCompare);
-        if (property is "get" or "set" && visibility is not ("private" or "protected" or "internal")
-            && method != null && MemberIsPropertyOrField(native, method))
-            return new(isStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, isStatic,
-                property == "get" ? NativeCallKind.PropertyGet : NativeCallKind.PropertySet);
         throw new InvalidOperationException($"bir2cir: CLR call '{bare}.{method}' carries no selected native method; "
             + "its frontend selection was not recorded");
     }

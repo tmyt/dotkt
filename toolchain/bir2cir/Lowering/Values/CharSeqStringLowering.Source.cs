@@ -13,15 +13,27 @@ static partial class CharSeqStringLowering
     internal sealed class MemberSlots
     {
         readonly Dictionary<string, (BirFunctionDeclaration Method, bool CollapsedResult)> declarations = new(StringComparer.Ordinal);
-        readonly Dictionary<(string Owner, string Name), TypeNode> fields = new();
-        internal void CollectFields(string owner, BirFieldDeclaration[] declared)
+        readonly Dictionary<FieldDefinitionIdentity, BirFieldDeclaration> fields = new();
+        internal void CollectFields(BirFileDeclaration file)
         {
-            foreach (var field in declared)
-                if (field.Type.OrDefault() is { } slot && IsStringShape(slot) && field.Name.HasValue)
-                    fields[(owner, field.Name.Value)] = slot;
+            Collect(file.Fields.OrEmpty());
+            foreach (var type in file.Types.OrEmpty()) Collect(type.Fields.OrEmpty());
+
+            void Collect(BirFieldDeclaration[] declarations)
+            {
+                foreach (var field in declarations)
+                    if (field.LocalFieldDefinition is { } definition)
+                        fields[definition] = field;
+            }
         }
-        internal TypeNode Field(TypeNode owner, string name) => owner is TypeNode.Fqn type
-            && fields.TryGetValue((type.Name, name), out var slot) ? slot : null;
+        TypeNode FieldSlot(BirGraphValue operand) => operand.LocalFieldDefinition is { } definition
+            && fields.TryGetValue(definition, out var field) ? field.Type.OrDefault() : null;
+        internal TypeNode Field(BirGraphValue operand) => FieldSlot(operand) is { } slot && IsStringShape(slot) ? slot : null;
+        // Before a sibling file's field declarations have been rewritten, the
+        // declaration itself still tells us whether it uses the scalar String view.
+        // Its constructed receiver cannot turn an open T storage slot into String.
+        internal bool FieldUsesScalarString(BirGraphValue operand) =>
+            FieldSlot(operand) is { } slot && (IsStringDeclT(slot) || IsScalarSequence(slot));
         internal void Collect(BirFunctionDeclaration method, bool collapsedResult)
         {
             if (method.DeclarationId.OrDefault() is string id)
@@ -124,11 +136,9 @@ static partial class CharSeqStringLowering
                 .Select(m => (Owner: t.Name.OrDefault(), Method: m, SequenceResult: IsCharSeqT(m.Ret.OrDefault())))
                 .Where(c => c.SequenceResult || c.Method.Params.OrEmpty().Any(p => IsCharSeqT(p.Type.OrDefault()))))
                 .ToArray() : null;
-        var lowered = WalkSource(root, new SourceEnv(refs), localTopLevelFns ?? new HashSet<string>(StringComparer.Ordinal), exempt);
-        if (lowered is BirFileDeclaration unit && results != null) {
-            results.CollectFields(unit.FileClass.OrDefault(), unit.Fields.OrEmpty());
-            foreach (var type in unit.Types.OrEmpty()) results.CollectFields(type.Name.OrDefault(), type.Fields.OrEmpty());
-        }
+        var slots = results ?? new MemberSlots();
+        if (root is BirFileDeclaration unit) slots.CollectFields(unit);
+        var lowered = WalkSource(root, new SourceEnv(refs, slots), localTopLevelFns ?? new HashSet<string>(StringComparer.Ordinal), exempt);
         if (candidates != null)
             foreach (var (owner, method, sequenceResult) in candidates)
                 results.Collect(method, sequenceResult && IsStringShape(method.Ret.OrDefault())
@@ -140,11 +150,12 @@ static partial class CharSeqStringLowering
     {
         internal readonly Dictionary<string, TypeNode> Vars;
         internal readonly TypeNode RetCharSeq;
+        internal readonly MemberSlots Slots;
         // Authored String members select their core declarations here.
         internal readonly ReferenceMetadataIndex References;
-        internal SourceEnv(ReferenceMetadataIndex references) { Vars = new(StringComparer.Ordinal); RetCharSeq = null; References = references; }
-        SourceEnv(Dictionary<string, TypeNode> vars, TypeNode ret, ReferenceMetadataIndex references)
-        { Vars = vars; RetCharSeq = ret; References = references; }
+        internal SourceEnv(ReferenceMetadataIndex references, MemberSlots slots) : this(new(StringComparer.Ordinal), null, references, slots) {}
+        SourceEnv(Dictionary<string, TypeNode> vars, TypeNode ret, ReferenceMetadataIndex references, MemberSlots slots)
+        { Vars = vars; RetCharSeq = ret; References = references; Slots = slots; }
 
         internal SourceEnv WithDecl(BirGraphValue node)
         {
@@ -153,11 +164,11 @@ static partial class CharSeqStringLowering
             node.VisitSourceParameters((name, type) => vars[name] = IsCharSeqT(type) ? LowerTokT(type) : type);
             var returnType = OwnType(node, "ret");
             var ret = returnType == null ? RetCharSeq : IsCharSeqT(returnType) && !HasOpenSuspendResult(node) ? returnType : null;
-            return new SourceEnv(vars, ret, References);
+            return new SourceEnv(vars, ret, References, Slots);
         }
 
         internal SourceEnv WithVar(string name, TypeNode type)
-            => new(new Dictionary<string, TypeNode>(Vars, StringComparer.Ordinal) { [name] = type }, RetCharSeq, References);
+            => new(new Dictionary<string, TypeNode>(Vars, StringComparer.Ordinal) { [name] = type }, RetCharSeq, References, Slots);
     }
 
     // Presence matters: an absent/null params field did not introduce a new
@@ -283,7 +294,7 @@ static partial class CharSeqStringLowering
 
     static BirGraphValue TransformSource(BirGraphValue node, SourceEnv env, IReadOnlySet<string> localFns)
     {
-        if (node is BirFieldGet or BirLateinitGet or BirStaticFieldGet
+        if (node is (BirFieldGet or BirLateinitGet or BirStaticFieldGet) && env.Slots.FieldUsesScalarString(node)
             || node is BirLocal local && (!local.Name.HasValue
                 || !env.Vars.TryGetValue(local.Name.Value, out var declared) || IsStringShape(declared)))
             node.RewriteOwnTypeFieldsInPlace((field, _, type) => field == "sty"
