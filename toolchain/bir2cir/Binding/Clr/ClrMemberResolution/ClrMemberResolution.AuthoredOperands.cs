@@ -83,21 +83,25 @@ static partial class ClrMemberResolution
 
     // A Kotlin property mapping selects the CLR storage declaration; the
     // mapped receiver need not implement the pictured CLR construction.
-    // Keep the selected row separate from a directly callable MemberRef
-    // until the receiver has passed through the projection boundary.
+    // Keep an existential source receiver view separate from that selected
+    // row. Ordinary receivers can take the selected physical dispatch view.
     internal static void SelectProjectedStorage(ReferenceMetadataIndex refs, BirGraphValue node)
     {
         switch (node)
         {
             case BirPropertyGet read:
+                var readOwner = read.Type;
                 Authored(refs, read);
                 read.SelectedStorage = read.MemberRef;
                 read.MemberRef = default;
+                if (ForeignStarProjectionBinding.IsForeignStarType(readOwner.OrDefault(), refs)) read.Type = readOwner;
                 break;
             case BirPropertySet write:
+                var writeOwner = write.Type;
                 Authored(refs, write);
                 write.SelectedStorage = write.MemberRef;
                 write.MemberRef = default;
+                if (ForeignStarProjectionBinding.IsForeignStarType(writeOwner.OrDefault(), refs)) write.Type = writeOwner;
                 break;
             default:
                 throw new InvalidOperationException($"bir2cir: {node.GetType().Name} is not a mapped property");

@@ -33,6 +33,12 @@ private fun foreignNestedNominalProjection(value: Any): Outer<ForeignNestedNomin
 class ForeignStarProjectionTests {
     @TestAttribute
     fun arbitraryClrGenericUsesRuntimeClassifierAndExactMember() {
+        val nativeArray: Any = intArrayOf(41)
+        val enumerator = (nativeArray as ClrEnumerable<Int>).GetEnumerator()
+        assertTrue(enumerator.MoveNext())
+        val opaqueEnumerator: Any = enumerator
+        assertEquals(41, (opaqueEnumerator as ClrEnumerator<*>).current())
+
         val existing: Any = Outer(ForeignNestedNominalKey(17))
         val nominal = foreignNestedNominalProjection(existing)
         assertTrue(nominal === existing)

@@ -131,6 +131,9 @@ static partial class DeclarationSelectionCustody
             Require(Rejection(() => Admit(keylessView, "referenced payload")) != null
                 && Rejection(() => Admit(keylessView, "local snapshot", localOwners)) == null,
                 "a foreign payload acquired the consuming module's unscoped owner");
+            Require(Rejection(() => Validate(keylessView, Boundary.Binder, "bound", localOwners))
+                    ?.Contains("bound call 'LocalKt.helper'") == true,
+                "a local owner replaced a selected method at the physical binder");
             Require(Rejection(() => DefaultBirCarrier.Create(0, new BirNew { Type = new TypeNode.Fqn("Local"),
                     ArgTypes = Array.Empty<TypeNode>(), LocalCtorIndex = 0 })) != null,
                 "an outgoing default published a module-local constructor index");

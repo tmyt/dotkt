@@ -217,12 +217,26 @@ static partial class FBoundStarProjectionErasure
             {
                 var parameters = method.TypeParams.OrEmpty();
                 if (parameters.Length == 0) return;
+                var inspected = new HashSet<(TypeNode.Fqn Owner, string Key)>();
                 foreach (var edge in method.Overrides.OrEmpty())
                 {
-                    if (edge.Owner.OrDefault() is not TypeNode.Fqn selectedOwner
-                        || values.IsBindingAlias(selectedOwner) || values.OwnsValueSlots(selectedOwner)) continue;
+                    if (!DeclarationIdentityBinding.SelectsMethodDefinition(edge))
+                    {
+                        foreach (var target in edge.InheritedTargets.OrEmpty())
+                            if (target.NativeMethodKey.HasValue)
+                                ReadSelected(target.Owner.OrDefault(), target.NativeMethodKey.Value, edge.Member.OrDefault());
+                        continue;
+                    }
+                    ReadSelected(edge.Owner.OrDefault(), edge.NativeMethodKey.OrDefault(), edge.Member.OrDefault());
+                }
+
+                void ReadSelected(TypeNode targetOwner, string key, string member)
+                {
+                    if (targetOwner is not TypeNode.Fqn selectedOwner
+                        || values.IsBindingAlias(selectedOwner) || values.OwnsValueSlots(selectedOwner)
+                        || !inspected.Add((selectedOwner, key))) return;
                     var selected = ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(selectedOwner,
-                        edge.Member.OrDefault(), parameters.Length, true, references, edge.NativeMethodKey.OrDefault());
+                        member, parameters.Length, true, references, key);
                     for (int i = 0; i < selected.Length; i++)
                         if (selected[i].SpecialConstraints.OrEmpty().Contains("allowsRefStruct"))
                         {

@@ -512,11 +512,13 @@ private fun BirEmitter.sourceInterfaceSuperTypes(klass: IrClass): List<TypeNode>
 		}
 	}
 
-internal fun IrSimpleFunction.inheritedRedeclaration(): IrSimpleFunction? =
-	if (isFakeOverride && modality == Modality.ABSTRACT && correspondingPropertySymbol == null &&
-		(parent as? IrClass)?.kind == ClassKind.INTERFACE)
-		collectRealOverrides().singleOrNull()?.takeIf { it.overriddenSymbols.isNotEmpty() }
+internal fun IrSimpleFunction.inheritedAbstractTarget(): IrSimpleFunction? =
+	if (isFakeOverride && modality == Modality.ABSTRACT && (parent as? IrClass)?.kind == ClassKind.INTERFACE)
+		collectRealOverrides().singleOrNull()
 	else null
+
+private fun IrSimpleFunction.inheritedRedeclaration(): IrSimpleFunction? =
+	inheritedAbstractTarget()?.takeIf { correspondingPropertySymbol == null && it.overriddenSymbols.isNotEmpty() }
 
 private fun publiclyAccessible(declaration: IrDeclarationWithVisibility): Boolean {
 	var current: IrDeclarationWithVisibility? = declaration

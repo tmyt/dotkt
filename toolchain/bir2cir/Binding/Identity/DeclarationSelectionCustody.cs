@@ -221,13 +221,13 @@ static partial class DeclarationSelectionCustody
                 case Role.Flags or Role.Await:
                     return;
             }
-            Require(kind, owner, member, false);
+            Require(kind, owner, member, false, allowLocalOwner: boundary != Boundary.Binder);
         }
 
-        void Require(string kind, TypeNode owner, string member, bool selected)
+        void Require(string kind, TypeNode owner, string member, bool selected, bool allowLocalOwner = true)
         {
             if (selected) return;
-            if (owner is TypeNode.Fqn fqn && Own(fqn)) return;
+            if (allowLocalOwner && owner is TypeNode.Fqn fqn && Own(fqn)) return;
             throw new InvalidOperationException(
                 $"bir2cir: {path}: {Describe(boundary)} {kind} '{(owner as TypeNode.Fqn)?.Name ?? owner?.ToString() ?? "<no owner>"}.{member}' "
                 + "carries no selected declaration; its producer must record the declaration it selected");

@@ -821,7 +821,7 @@ sealed class Pipeline
                 NullableTvErasureCallRealign.ApplyAfterReferencedOwnerBinding(
                     source, sourceUseViews[index], isValueFqn, refs);
             }
-            if (appBuild) IteratorConsumerNormalization.Apply(source);
+            if (appBuild) IteratorConsumerNormalization.Apply(source, collectionInputs.Helpers.Bind);
             if (!referenceBuild)
             {
                 // Preserve real CharSequence implementations in both runtime

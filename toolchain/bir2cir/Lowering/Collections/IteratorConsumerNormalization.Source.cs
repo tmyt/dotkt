@@ -8,12 +8,12 @@ static partial class IteratorConsumerNormalization
     static readonly TypeNode ObjT = new TypeNode.Fqn("object");
     // The member pass has already chosen the iterator protocol. Retain its
     // actual operands and normalize only the referenced consumer face.
-    internal static void Apply(BirFileDeclaration root) => ProcessSource(root);
+    internal static void Apply(BirFileDeclaration root, Func<BirCallStatic, BirCallStatic> bind) => ProcessSource(root, bind);
 
     static TypeNode IteratorReference(TypeNode element)
         => new TypeNode.Fqn("kotlin.collections.Iterator", new[] { element });
 
-    static void ProcessSource(BirGraphValue node)
+    static void ProcessSource(BirGraphValue node, Func<BirCallStatic, BirCallStatic> bind)
     {
         if (node is IBirExecutablePayload) return;
         if (node is BirVariable { Name.HasValue: true, Init.HasValue: true } variable)
@@ -36,20 +36,20 @@ static partial class IteratorConsumerNormalization
                     && map.Method.Value == "iterator" && map.Args.Value is [var receiver])
                 {
                     var (key, value) = EntryKvArgs(entry);
-                    variable.Init = new BirCallStatic {
+                    variable.Init = bind(new BirCallStatic {
                         Owner = new TypeNode.Fqn(Bridge), Method = "iteratorOverEnumerable",
-                        Args = new IBirExpression[] { new BirCallStatic {
+                        Args = new IBirExpression[] { bind(new BirCallStatic {
                             Owner = new TypeNode.Fqn("kotlin.collections.ClrMapDefaultsKt"), Method = "clrMapMutableEntries",
                             Sig = MemberCallSubstitution.MapHelperTypes("clrMapMutableEntries"),
                             Args = new[] { (IBirExpression)((BirGraphValue)receiver).DeepClone(),
                                 MemberCallSubstitution.StaticMapPreferenceValue(new TypeNode.Fqn(
                                     "kotlin.collections.MutableMap", new[] { key, value }), null) },
                             TypeArgs = new[] { key, value },
-                        } },
+                        }) },
                         Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.collections.ClrEnumerable",
                             new TypeNode[] { new TypeNode.Tv("method", 0) }) },
                         TypeArgs = new[] { item },
-                    };
+                    });
                     variable.Type = IteratorReference(item);
                 }
                 else variable.Type = new TypeNode.Fqn(head, new[] { item });
@@ -68,7 +68,7 @@ static partial class IteratorConsumerNormalization
         }
         // Preorder is deliberate: children include any newly authored map
         // bridge, and nested declarations retain the same traversal clock.
-        node.VisitChildren(ProcessSource);
+        node.VisitChildren(child => ProcessSource(child, bind));
     }
 
     static string InitializerOwner(BirGraphValue node)

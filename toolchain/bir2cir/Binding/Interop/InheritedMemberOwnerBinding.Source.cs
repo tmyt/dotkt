@@ -65,7 +65,7 @@ static partial class InheritedMemberOwnerBinding
                 call.OwnerType = BirGraphValue.CopyType(declaredEdge.Owner.Value);
                 call.DeclarationId = declaredEdge.DeclarationId;
             }
-            if (node is not BirCallInstance nativeCall || !ApplySelectedNativeAncestor(nativeCall))
+            if (node is not BirCallInstance nativeCall || !ApplySelectedNativeAncestor(nativeCall, shapes, references))
                 BindSource(node, shapes, references, enclosing);
             node.VisitChildSlots(slot => Walk(slot.Value, enclosing));
         }
@@ -75,15 +75,22 @@ static partial class InheritedMemberOwnerBinding
     // An inherited CLR view need not have its own MethodDef. The override
     // already identifies both the exact definition and how it is constructed
     // in the dispatch owner's frame. Project that edge, not the receiver value.
-    static bool ApplySelectedNativeAncestor(BirCallInstance call)
+    static bool ApplySelectedNativeAncestor(BirCallInstance call, IReadOnlyDictionary<string, TypeShape> shapes,
+        ReferenceMetadataIndex references)
     {
         if (NativeAncestorWitnesses(call) is not { } witnesses) return false;
         var targets = witnesses.Distinct().Take(2).ToArray();
         if (targets.Length == 0) return false;
         if (targets.Length != 1)
             throw new InvalidOperationException($"bir2cir: inherited CLR call '{((TypeNode.Fqn)call.OwnerType.Value).Name}.{call.Method.OrDefault()}' has multiple selected declaring applications");
-        call.OwnerType = targets[0].Owner;
-        call.NativeMethodKey = targets[0].Key;
+        var receiver = (TypeNode.Fqn)call.OwnerType.Value;
+        var (key, owner) = targets[0];
+        if (owner is not TypeNode.Fqn selected || !ConstructedOwners(receiver, selected, shapes, references, sourceFrames: true)
+                .Any(reached => (reached.Args ?? []).SequenceEqual(selected.Args ?? [])))
+            throw new InvalidOperationException($"bir2cir: inherited CLR call '{receiver.Name}.{call.Method.OrDefault()}' "
+                + "selects a declaring application outside its receiver hierarchy");
+        call.OwnerType = selected;
+        call.NativeMethodKey = key;
         return true;
     }
 

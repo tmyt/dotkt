@@ -79,11 +79,26 @@ static partial class InheritedMemberOwnerBinding
         var ancestor = new BirOverride { Owner = openAncestor, Member = "unusedEdgeLabel", Kind = "method", NativeMethodKey = "exact" };
         var nativeUse = new BirCallInstance { OwnerType = nativeReceiver, Method = "unusedCallLabel", Recv = Receiver(),
             Overrides = new[] { ancestor, ancestor }, Sig = signature };
-        var originalReceiver = nativeUse.Recv.Value;
-        if (!ApplySelectedNativeAncestor(nativeUse) || nativeUse.NativeMethodKey.Value != "exact"
-            || nativeUse.OwnerType.Value != openAncestor with { Args = [text] }
-            || !ReferenceEquals(nativeUse.Recv.Value, originalReceiver) || !ReferenceEquals(nativeUse.Sig.Value, signature))
-            throw new InvalidOperationException("Inherited CLR method selection did not preserve its edge, receiver, or source signature");
+        if (NativeAncestorWitnesses(nativeUse).Distinct().Single() != ("exact", (TypeNode)(openAncestor with { Args = [text] })))
+            throw new InvalidOperationException("Inherited CLR method selection did not preserve its selected declaring frame");
+        using (var core = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]))
+        {
+            var list = ReferenceMetadataIndex.ClrDefinitionType(typeof(List<>)) with { Args = [text] };
+            var collection = ReferenceMetadataIndex.ClrDefinitionType(typeof(ICollection<>)) with { Args = [variable] };
+            var valid = nativeUse with { OwnerType = list, Overrides = new[] { ancestor with { Owner = collection } } };
+            if (!ApplySelectedNativeAncestor(valid, shape, core) || valid.NativeMethodKey.OrDefault() != "exact"
+                || valid.OwnerType.OrDefault() != collection with { Args = [text] }
+                || !ReferenceEquals(valid.Recv.Value, nativeUse.Recv.Value) || !ReferenceEquals(valid.Sig.Value, signature))
+                throw new InvalidOperationException("An exact CLR ancestor did not preserve its constructed receiver operands");
+
+            var unrelated = ReferenceMetadataIndex.ClrDefinitionType(typeof(IComparer<>)) with { Args = [variable] };
+            var invalid = nativeUse with { OwnerType = list, Overrides = new[] { ancestor with { Owner = unrelated } } };
+            var rejected = false;
+            try { ApplySelectedNativeAncestor(invalid, shape, core); }
+            catch (InvalidOperationException error) when (error.Message.Contains("outside its receiver hierarchy")) { rejected = true; }
+            if (!rejected || invalid.NativeMethodKey.IsPresent)
+                throw new InvalidOperationException("An unrelated native declaration acquired the receiver's dispatch slot");
+        }
         var nested = new TypeNode.Fqn("probe.Pair`2", [new TypeNode.Tv("type", 1), variable]) { Assembly = "Pair" };
         var projected = ancestor with {
             Owner = nativeReceiver, Kind = "getter",

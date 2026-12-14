@@ -37,8 +37,10 @@ static partial class DeclarationIdentityBinding
         var statements = expressions.Select(expression => new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) }).ToArray();
         var method = new BirFunctionDeclaration { Name = "test", Body = statements.Cast<IBirStatement>().ToArray() };
         var root = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { method } };
-        var imported = new BirCallInstance { Method = "unrelatedLabel", OwnerType = new TypeNode.Fqn("Producer") { KotlinAssembly = "ProducerLibrary" },
-            Overrides = new[] { new BirOverride { DeclarationId = "ordinary" } } };
+        var importedOwner = new TypeNode.Fqn("Producer") { KotlinAssembly = "ProducerLibrary" };
+        var selectedOwner = importedOwner with { Name = "BaseContract" };
+        var imported = new BirCallInstance { Method = "unrelatedLabel", OwnerType = importedOwner,
+            Overrides = new[] { new BirOverride { Owner = selectedOwner, DeclarationId = "ordinary" } } };
         DeclarationSelectionCustody.ValidateInput(imported, "test");
         imported.Overrides.Value[0].DeclarationId = default;
         bool MissingSelectionRejected(BirGraphValue input)
@@ -50,8 +52,11 @@ static partial class DeclarationIdentityBinding
         Require(MissingSelectionRejected(imported), "an unkeyed override cannot replace the selected Kotlin declaration");
         var getter = imported with { Prop = "get" };
         Require(MissingSelectionRejected(getter), "a scoped Kotlin property getter cannot replace its selected accessor with a label");
-        getter.Overrides = new[] { new BirOverride { Kind = "getter", DeclarationId = "ordinary" } };
+        getter.Overrides = new[] { new BirOverride { Kind = "getter", Owner = selectedOwner, DeclarationId = "ordinary" } };
         DeclarationSelectionCustody.ValidateInput(getter, "test");
+        Require(MissingSelectionRejected(getter with { Overrides = new[] {
+            new BirOverride { Kind = "getter", DeclarationId = "ordinary" },
+        } }), "an ownerless accessor edge cannot choose a declaring application");
         var importedStatic = new BirCallStatic { Method = "unrelatedLabel",
             OwnerType = new TypeNode.Fqn("System.Math") { Assembly = "System.Runtime" }, NativeMethodKey = "selected" };
         DeclarationSelectionCustody.ValidateInput(importedStatic, "test");
