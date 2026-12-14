@@ -15,4 +15,16 @@ jq -es 'any(.[] | .. | objects | .memberRef?;
     .name == "dotktCreateFunctionView" and .assembly == "DotKt.Stdlib"
     and .declaringType.name == "DotKt.Runtime.CompilerServices.KotlinFunctionSource")' \
     "$OUT/obj/app/Release/net10.0/cir/"*.cir.json >/dev/null
+# MapsKt exists both in ProducerA and the stdlib. The imported call and
+# the regular map operators must keep their separate selected declarations.
+jq -e 'any(.. | objects; .k? == "callStatic" and .method? == "iterator"
+    and .ownerType.kotlinAssembly == "ProducerA" and (.declarationId | type) == "string")' \
+    "$OUT/obj/app/Release/net10.0/bir/SelectedMapIterator.bir.json" >/dev/null
+jq -es '[.[] | .. | objects | .memberRef? | select(.declaringType.name? == "kotlin.collections.MapsKt")
+    | [.assembly, .name]] | sort == [
+        ["DotKt.Stdlib", "iterator"], ["DotKt.Stdlib", "mutableIterator"],
+        ["DotKt.Stdlib", "mutableIterator"], ["ProducerA", "iterator"]]' \
+    "$OUT/obj/app/Release/net10.0/cir/SelectedMapIterator.cir.json" \
+    "$OUT/obj/app/Release/net10.0/cir/OrdinaryMapIterator.cir.json" >/dev/null
 dotnet "$OUT/app/Consumer.dll"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/a/ProducerA.dll" "$OUT/app/Consumer.dll"

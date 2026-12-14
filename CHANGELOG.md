@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve the selected iterator call when another assembly defines a same-named function (#2390).
+
 - Index reference metadata by declaring assembly and exact TypeDef name, preserving each declaration's facts when DLLs contain namesakes (#2390).
 - Bind star-projected members to the selected declaration across assemblies, including generated views of inherited CLR accessors (#2390).
 - Bind CLR property reads and writes to the accessor selected at creation, including generated accesses. Read nullable-generic slots from the selected declaration or MethodDef, not a same-named accessor or overload (#2390).
