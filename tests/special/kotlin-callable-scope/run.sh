@@ -26,5 +26,20 @@ jq -es '[.[] | .. | objects | .memberRef? | select(.declaringType.name? == "kotl
         ["DotKt.Stdlib", "mutableIterator"], ["ProducerA", "iterator"]]' \
     "$OUT/obj/app/Release/net10.0/cir/SelectedMapIterator.cir.json" \
     "$OUT/obj/app/Release/net10.0/cir/OrdinaryMapIterator.cir.json" >/dev/null
+# A DLL's same-named iterator is not a stdlib value protocol. Genuine
+# mutable iterators still bind both directions to the runtime slots.
+jq -e '
+    def refs($methods): [
+        .methods[] | select(.name as $method | $methods | index($method))
+        | .. | objects | .memberRef?
+        | select(.name? == "next" or .name? == "previous"
+            or .name? == "dotktNextValue" or .name? == "dotktPreviousValue")
+        | [.assembly, .name]
+    ] | sort;
+    refs(["readAlias", "readInherited"]) == [["ProducerA", "next"], ["ProducerA", "next"]]
+    and refs(["readNext"]) == [["DotKt.Stdlib", "next"]]
+    and (refs(["readMutable", "readPrevious"]) | map(select(.[1] | startswith("dotkt"))))
+        == [["DotKt.Stdlib", "dotktNextValue"], ["DotKt.Stdlib", "dotktPreviousValue"]]
+' "$OUT/obj/app/Release/net10.0/cir/SelectedIteratorValues.cir.json" >/dev/null
 dotnet "$OUT/app/Consumer.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/a/ProducerA.dll" "$OUT/app/Consumer.dll"
