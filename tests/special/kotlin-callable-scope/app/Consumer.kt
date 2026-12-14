@@ -33,6 +33,7 @@ private fun runSuspended(invoke: suspend () -> Int): Int {
 fun main() {
     checkSelectedMapIterators()
     checkOrdinaryMapIterators()
+    checkSelectedIteratorValues()
     check(CopyValue(42).copy().value == 42)
     check(FieldCopyValue(43).copy().value == 43)
     check(fromA { it + 1 } == 23)

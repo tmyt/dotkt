@@ -124,8 +124,15 @@ static partial class ErasedElementValues
                 Overrides = new[] { edge } };
             var inherited = edge with { Owner = overridden.OwnerType, DeclarationId = default,
                 InheritedTargets = new[] { new BirInheritedOverrideTarget { Owner = receiver.Ret, DeclarationId = edge.DeclarationId } } };
+            var inheritedRead = overridden with { Overrides = new[] { inherited } };
             Require(binding.Select(overridden)?.Element == variable
-                && binding.Select(overridden with { Overrides = new[] { inherited } })?.Element == variable
+                && binding.Select(inheritedRead)?.Element == variable
+                && binding.Select(overridden with { Overrides = new[] { edge with {
+                    Owner = ((TypeNode.Fqn)receiver.Ret.Value) with { KotlinAssembly = "Namesake" }
+                } } }) == null
+                && binding.Select(overridden with { Overrides = new[] { inherited with {
+                    InheritedTargets = new[] { inherited.InheritedTargets.Value[0] with { Indirect = true } }
+                } } }) == null
                 && binding.Select(overridden with { Overrides = new[] { edge with { DeclarationId = "different-declaration" } } }) == null,
                 "iterator binding lost the selected override lineage");
             var local = new BirVariable { Name = "value", Type = variable, Init = iterator };
@@ -135,9 +142,10 @@ static partial class ErasedElementValues
             captureRead.Recv = captureReceiver;
             var capture = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"),
                 Captures = new IBirExpression[] { captureRead } };
+            var inheritedLocal = new BirVariable { Name = "inherited", Type = variable, Init = inheritedRead };
             var caller = new BirFunctionDeclaration { Name = "iterate", Params = Array.Empty<BirParameter>(),
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-                Body = new IBirStatement[] { local, iteratorAlias, new BirExpressionStatement { Expr = capture } } };
+                Body = new IBirStatement[] { local, iteratorAlias, inheritedLocal, new BirExpressionStatement { Expr = capture } } };
             var file = new BirFileDeclaration { Methods = new[] { caller } };
             ApplyAll(new[] { file }, iteratorRefs);
             var block = local.Init.Value as BirValueBlock;
@@ -151,6 +159,12 @@ static partial class ErasedElementValues
                 && erased.DeclarationId.Value == "runtime-" + erased.Method.Value
                 && ((BirIsInstance)((BirConditional)block.Result.Value).Cond.Value).Type.Value == erased.OwnerType.Value,
                 "iterator receiver was cloned/evaluated twice or exact fallback/origin facts were lost");
+            Require(inheritedLocal.Init.Value is BirValueBlock { Result.Value: BirConditional {
+                    Then.Value: BirCallInstance inheritedHelper, Else.Value: BirCallInstance inheritedFallback } }
+                && inheritedHelper.DeclarationId.Value == (direction == "previous" ? "runtime-dotktPreviousValue" : "runtime-dotktNextValue")
+                && !inheritedFallback.DeclarationId.IsPresent
+                && inheritedFallback.Overrides.Value[0].InheritedTargets.Value[0].DeclarationId.Value == "iterator-" + direction,
+                "the flow plan lost the iterator direction selected through an inherited edge");
             Require(capture.Captures.Value[0] is BirCast { Type.Value: TypeNode.Fqn { Name: "object" },
                     E.Value: BirValueBlock capturedBlock }
                 && capturedBlock.Stmts.Value is [BirVariable { Init.Value: BirCallStatic capturedReceiver }]
