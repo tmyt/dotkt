@@ -258,12 +258,31 @@ static partial class ClrMemberResolution
             child.AddInterfaceImplementation(parent.CreateType().MakeGenericType(child.DefineGenericParameters("T")[0]));
             var implementation = module.DefineType(baseName, TypeAttributes.Public | TypeAttributes.Abstract);
             implementation.AddInterfaceImplementation(child.CreateType().MakeGenericType(element));
+            implementation.AddInterfaceImplementation(module.DefineType(SharedSyntheticSynthesis.CharSeq, face).CreateType());
             implementation.CreateType();
             var path = Path.Combine(folder, name + ".dll");
             image.Save(path);
             return path;
         }
-        using var refs = ReferenceMetadataIndex.Build([core, forwarder, Emit(compile), Emit(shipped)]);
+        var compilePath = Emit(compile);
+        var shippedPath = Emit(shipped);
+        const string facade = "SequenceFacade";
+        var forwardedMetadata = ScopedMetadata(facade);
+        var shippedReference = ScopedAssemblyReference(forwardedMetadata, AssemblyName.GetAssemblyName(shippedPath));
+        forwardedMetadata.AddExportedType(TypeAttributes.Public | (TypeAttributes)0x00200000, default,
+            forwardedMetadata.GetOrAddString(SharedSyntheticSynthesis.CharSeq), shippedReference, 0);
+        var facadePath = Path.Combine(folder, facade + ".dll");
+        File.WriteAllBytes(facadePath, ScopedImage(forwardedMetadata));
+        using var refs = ReferenceMetadataIndex.Build([core, forwarder, compilePath, shippedPath, facadePath]);
+        var sequence = refs.CharSequenceRepresentation;
+        var analysisSequence = refs.FindSelectedType(sequence);
+        var implementationType = refs.ResolveRefTypeIn(baseName, compile);
+        if (sequence.Assembly != shipped
+            || analysisSequence != refs.ResolveRefTypeIn(sequence.Name, compile)
+            || !analysisSequence.IsAssignableFrom(implementationType)
+            || !refs.SameNominalTypeDefinition(sequence, sequence with { Assembly = facade })
+            || refs.ResolvePhysicalMemberOwner(sequence, shipped).Assembly.GetName().Name != shipped)
+            throw new InvalidOperationException("A shipped CharSequence operand must use the compile reference for analysis");
         var runtimeParent = refs.ResolvePhysicalMemberOwner(new TypeNode.Fqn(parentName), shipped);
         var getter = runtimeParent.GetMethod("Get");
         var runtimeElement = new TypeNode.Fqn(elementName) { Assembly = shipped };

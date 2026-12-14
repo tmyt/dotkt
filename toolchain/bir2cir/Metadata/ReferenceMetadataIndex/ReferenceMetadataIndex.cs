@@ -1680,13 +1680,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal Type FindSelectedType(TypeNode.Fqn source)
     {
-        // The physical interface role explicitly names the shipped TypeDef,
-        // not the Kotlin-facing reference twin.
+        // Keep nominal analysis in the compile reference universe even when
+        // the operand carries its shipped link scope. Emission binding reads
+        // the shipped declaration explicitly via ResolvePhysicalMemberOwner.
         var selected = source.DeclarationAssembly is { } scope && SelectedMetadataName(source) is { } name
-            ? source.Assembly != null && ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(name)
-                ? ResolvePhysicalMemberOwner(source, scope)
-                : ResolveRefTypeIn(name, scope)
-            : null;
+            ? ResolveRefTypeIn(name, scope) : null;
         if (_hasUnavailableTypes && TypeKeyOf(selected) is { } key) RequireAvailableType(key);
         return selected;
     }
