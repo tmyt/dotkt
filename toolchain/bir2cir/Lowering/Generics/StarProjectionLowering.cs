@@ -15,7 +15,6 @@ static partial class StarProjectionLowering
     static readonly TypeNode AnyN = new TypeNode.Nullable(Any);
     static readonly TypeNode Bool = new TypeNode.Fqn("kotlin.Boolean");
     static readonly TypeNode Int = new TypeNode.Fqn("kotlin.Int");
-    static readonly TypeNode Type = new TypeNode.Fqn("System.Type");
     public static bool UsedRuntimeFallback { get; private set; }
 
     static readonly Dictionary<string, string> NonGenericIface = new(StringComparer.Ordinal) {
@@ -133,7 +132,7 @@ static partial class StarProjectionLowering
                 {
                     UsedRuntimeFallback = true;
                     node = LowerIdentityClassifier(operation.IsTest ? "isInst" : operation.IsCast ? "cast" : "isInstRef",
-                        operation.Operand.Value, kind, nullable || node is BirIsInstance test && test.NullMatches.OrDefault(), operation.Type.Value);
+                        operation.Operand.Value, kind, nullable || node is BirIsInstance test && test.NullMatches.OrDefault(), operation.Type.Value, refs);
                     slot.Replace(node);
                 }
             }
@@ -142,7 +141,8 @@ static partial class StarProjectionLowering
         void Children(BirGraphValue node, CollectionHelperBinding.CollectionSourceContext context) => node.VisitChildSlots(child => Walk(child, context));
     }
 
-    static BirGraphValue LowerIdentityClassifier(string kind, IBirExpression operand, int classifier, bool nullable, TypeNode target)
+    static BirGraphValue LowerIdentityClassifier(string kind, IBirExpression operand, int classifier, bool nullable, TypeNode target,
+        ReferenceMetadataIndex refs)
     {
         var method = kind switch {
             "isInst" when nullable => "starProjectionKotlinNullableCollectionIsInstance", "isInst" => "starProjectionKotlinCollectionIsInstance",
@@ -159,8 +159,9 @@ static partial class StarProjectionLowering
             0 or 5 => "System.Collections.Generic.ICollection`1", 3 or 4 => "System.Collections.Generic.IList`1",
             6 or 7 => "System.Collections.Generic.IDictionary`2", _ => "System.Collections.Generic.ISet`1",
         };
-        var call = Call(method, new[] { AnyN, Int, Type, Type }, kind == "isInst" ? Bool : kind == "isInstRef" || nullable ? AnyN : Any,
-            CopyExpression(operand), ConstInt(classifier), ClassRef(first), ClassRef(second));
+        var typeToken = refs.PlatformTypeNode("System.Type");
+        var call = Call(method, new[] { AnyN, Int, typeToken, typeToken }, kind == "isInst" ? Bool : kind == "isInstRef" || nullable ? AnyN : Any,
+            CopyExpression(operand), ConstInt(classifier), ClassRef(first, refs), ClassRef(second, refs));
         // Any is a concrete closure, not a star. Keep its physical value cast
         // after the membership guard instead of discarding that exact interface.
         if (kind != "isInst" && HasConcreteTypeArguments(target))
@@ -175,7 +176,7 @@ static partial class StarProjectionLowering
     {
         // Maps use semantic map dispatchers, not the collection iterator protocol.
         if (kind is 6 or 7) return null;
-        var receiver = (IBirExpression)LowerIdentityClassifier("cast", cast.E.Value, kind, false, cast.Type.Value);
+        var receiver = (IBirExpression)LowerIdentityClassifier("cast", cast.E.Value, kind, false, cast.Type.Value, refs);
         return call.Method.OrDefault() switch {
             "size" when call.Prop.OrDefault() == "get" => Call(kind switch {
                 0 => "projectedReadOnlyCollectionCountErased", 3 => "projectedListCountErased", 4 => "projectedMutableListCountErased",
@@ -205,7 +206,7 @@ static partial class StarProjectionLowering
         var count = call.Method.OrDefault() == "size" && call.Prop.OrDefault() == "get";
         if (!count && !(call.Method.OrDefault() is "get" or "get_Item" && call.Args.OrEmpty().Length == 1) || !CanUseErasedReceiver(call, views)) return null;
         var receiver = call.Recv.Value is BirCast cast && IsIdentityCollection(cast.Type.OrDefault(), refs, out var receiverKind, out _)
-            ? (IBirExpression)LowerIdentityClassifier("cast", cast.E.Value, receiverKind, false, cast.Type.Value) : CopyExpression(call.Recv.Value);
+            ? (IBirExpression)LowerIdentityClassifier("cast", cast.E.Value, receiverKind, false, cast.Type.Value, refs) : CopyExpression(call.Recv.Value);
         return count ? Call(kind == 4 ? "projectedMutableListCountErased" : "projectedListCountErased", new[] { Any }, Int, receiver)
             : kind == 4 ? Call("mutableListGetErased", new[] { Any, Int, AnyN }, AnyN, receiver, CopyExpression(call.Args.Value[0]), Null())
             : Call("projectedListGetErased", new[] { Any, Int }, AnyN, receiver, CopyExpression(call.Args.Value[0]));
@@ -240,7 +241,7 @@ static partial class StarProjectionLowering
     }
     static BirCallStatic Call(string method, IReadOnlyList<TypeNode> signature, TypeNode result, params IBirExpression[] arguments)
         => ForeignStarProjectionBinding.SourceCall(method, signature, result, arguments);
-    static BirClassReference ClassRef(string type) => new() { Type = new TypeNode.Fqn(type) };
+    static BirClassReference ClassRef(string type, ReferenceMetadataIndex refs) => new() { Type = refs.PlatformTypeNode(type) };
     static BirConstant ConstInt(int value) => new() { Type = Int, Value = new BirLiteral.IntegerLiteral(value) };
     static BirConstant Null() => new() { Type = AnyN, Value = new BirLiteral.NullLiteral() };
     static BirCast Cast(string type, IBirExpression value) => new() { Type = new TypeNode.Fqn(type), E = OptionalField<IBirExpression>.Of(value) };

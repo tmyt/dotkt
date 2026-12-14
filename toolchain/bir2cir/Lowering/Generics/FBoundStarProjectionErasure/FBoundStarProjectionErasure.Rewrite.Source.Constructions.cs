@@ -205,7 +205,7 @@ static partial class FBoundStarProjectionErasure
         var definition = ProjectedConstructorDefinition(construction, owner, state, locals);
         if (definition.MemberRef.OrDefault()?.ParameterTypes.Any(ContainsManagedReference) == true)
             throw UnsupportedArgument();
-        var systemType = new TypeNode.Fqn("System.Type");
+        var systemType = state.References.PlatformTypeNode("System.Type");
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
         var invocation = ForeignStarProjectionBinding.SourceCall("starProjectionConstruct",
             [definition.Ret.Value, new TypeNode.Array(systemType), new TypeNode.Array(any)], any,

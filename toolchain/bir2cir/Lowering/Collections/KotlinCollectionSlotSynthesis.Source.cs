@@ -237,7 +237,7 @@ static partial class KotlinCollectionSlotSynthesis
         for (var index = declared.Length - 1; index >= 0; index--)
             if (slot.Parameters[index] == ParameterCarrier.ErasedValue)
                 forwarded = new BirConditional { Type = BirGraphValue.CopyType(slotReturn),
-                    Cond = SourceErasedValueCompatible(QueryGuard(index), "p" + index),
+                    Cond = SourceErasedValueCompatible(QueryGuard(index), "p" + index, refs),
                     Then = OptionalField<IBirExpression>.Of(forwarded), Else = OptionalField<IBirExpression>.Of(SourceErasedQueryMiss(slot)) };
         var bridge = new BirFunctionDeclaration { Name = slot.Bridge, Static = false, Override = false, Virtual = true,
             Abstract = false, Vis = "private", Generated = true, Params = bridgeParameters.ToArray(),
@@ -256,15 +256,15 @@ static partial class KotlinCollectionSlotSynthesis
     static BirConstant SourceBool(bool value) => new() { Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(value) };
     static BirConstant SourceNull() => new() { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), Value = new BirLiteral.NullLiteral() };
 
-    static BirConditional SourceErasedValueCompatible(TypeNode declared, string name) => new() {
+    static BirConditional SourceErasedValueCompatible(TypeNode declared, string name, ReferenceMetadataIndex refs) => new() {
         Type = new TypeNode.Fqn("kotlin.Boolean"), Cond = new BirBinaryOperation { Op = "===", Lhs = SourceLocal(name), Rhs = SourceNull() },
-        Then = OptionalField<IBirExpression>.Of(SourceNullFits(declared)), Else = new BirIsInstance { Type = BirGraphValue.CopyType(declared), E = SourceLocal(name) },
+        Then = OptionalField<IBirExpression>.Of(SourceNullFits(declared, refs)), Else = new BirIsInstance { Type = BirGraphValue.CopyType(declared), E = SourceLocal(name) },
     };
 
-    static IBirExpression SourceNullFits(TypeNode declared) => declared switch {
+    static IBirExpression SourceNullFits(TypeNode declared, ReferenceMetadataIndex refs) => declared switch {
         TypeNode.Nullable or TypeNode.Oblivious => SourceBool(true),
-        TypeNode.Projection projection => SourceNullFits(projection.Of),
-        TypeNode.Tv => ForeignStarProjectionBinding.SourceCall("starProjectionTypeAcceptsNull", [new TypeNode.Fqn("System.Type")],
+        TypeNode.Projection projection => SourceNullFits(projection.Of, refs),
+        TypeNode.Tv => ForeignStarProjectionBinding.SourceCall("starProjectionTypeAcceptsNull", [refs.PlatformTypeNode("System.Type")],
             new TypeNode.Fqn("kotlin.Boolean"), new BirClassReference { Type = BirGraphValue.CopyType(declared) }),
         _ => SourceBool(false),
     };

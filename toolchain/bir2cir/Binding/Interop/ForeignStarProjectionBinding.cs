@@ -35,8 +35,6 @@ static partial class ForeignStarProjectionBinding
     static readonly TypeNode Bool = new TypeNode.Fqn("kotlin.Boolean");
     static readonly TypeNode Int = new TypeNode.Fqn("kotlin.Int");
     static readonly TypeNode String = new TypeNode.Fqn("kotlin.String");
-    static readonly TypeNode Type = new TypeNode.Fqn("System.Type");
-    static readonly TypeNode TypeN = new TypeNode.Nullable(Type);
     const string InvocationOutcome = "DotKt.Runtime.CompilerServices.StarProjectionInvocationOutcome";
     static HashSet<string> _reservedNames = new(StringComparer.Ordinal);
     static Dictionary<string, TypeNode.Fqn> _closedViewHints = new(StringComparer.Ordinal);
@@ -133,11 +131,6 @@ static partial class ForeignStarProjectionBinding
         _ => false,
     };
 
-    internal static JsonObject TypeClassifierCheck(TypeNode.Fqn owner, JsonNode runtimeType,
-        ReferenceMetadataIndex refs) => OpenType(owner, refs) is { } openType
-        ? Call("starProjectionHasView", new[] { Type, Type }, Bool,
-            runtimeType.DeepClone(), ClassRef(openType)) : null;
-
     internal static TypeNode.Fqn OpenClassifierType(TypeNode.Fqn owner, ReferenceMetadataIndex refs) =>
         IsForeignStarType(owner, refs) ? OpenType(owner, refs) : null;
 
@@ -148,11 +141,6 @@ static partial class ForeignStarProjectionBinding
         if (type.IsConstructedGenericType) type = type.GetGenericTypeDefinition();
         return type.IsGenericTypeDefinition ? ReferenceMetadataIndex.ClrDefinitionType(type) : null;
     }
-
-    static JsonObject ClassRef(TypeNode.Fqn openType) => new()
-    {
-        ["k"] = "classRef", ["type"] = TypeJson.Write(openType),
-    };
 
     static TypeNode ClosedViewHintType(string receiverLocal, TypeNode.Fqn owner, TypeNode declaringView,
         ReferenceMetadataIndex refs, bool preferExplicit = false)
@@ -341,16 +329,6 @@ static partial class ForeignStarProjectionBinding
         }
         return result;
     }
-
-    static JsonObject Call(string method, IReadOnlyList<TypeNode> signature, TypeNode result, params JsonNode[] args) => new()
-    {
-        ["k"] = "callStatic",
-        ["owner"] = TypeJson.Write(new TypeNode.Fqn(RuntimeOwner)),
-        ["method"] = method,
-        ["sig"] = new JsonArray(signature.Select(TypeJson.Write).ToArray()),
-        ["ret"] = TypeJson.Write(result),
-        ["args"] = new JsonArray(args),
-    };
 
     // Substitute only a DIRECT readable owner slot. If a projected slot occurs inside another reified construction,
     // replacing it recursively with object would manufacture the same invalid CLR fiction this lowering exists to

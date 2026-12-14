@@ -30,10 +30,11 @@ static partial class ForeignStarProjectionBinding
             || signature.Any(type => ContainsByRefLike(type, refs)))
             throw new NotSupportedException("Projected helper reflection cannot preserve managed-reference arguments or results");
         var returnsVoid = SignatureValueTypes.IsVoid(SignatureValueTypes.Of(selected.ReturnType));
+        var typeToken = refs.PlatformTypeNode("System.Type");
         var invocation = SourceCall(returnsVoid ? "starProjectionInvokeStaticHelperUnit" : "starProjectionInvokeStaticHelper",
-            new TypeNode[] { definition.Ret.Value, new TypeNode.Array(Type), Int, new TypeNode.Array(AnyN) },
+            new TypeNode[] { definition.Ret.Value, new TypeNode.Array(typeToken), Int, new TypeNode.Array(AnyN) },
             returnsVoid ? new TypeNode.Fqn("kotlin.Unit") : AnyN,
-            definition, SourceArray(Type, typeArguments.Select(SourceClassRef)),
+            definition, SourceArray(typeToken, typeArguments.Select(SourceClassRef)),
             SourceInteger(receiverIndex), SourceArray(AnyN, arguments));
         return returnsVoid || IsObjectish(result) ? invocation : SourceCast(result, invocation);
     }
