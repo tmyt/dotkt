@@ -1105,10 +1105,11 @@ never read, and a spelling the compile stdlib does not declare has no reference 
 reference metadata is scoped the same way: a scanned row, and a semantic hierarchy edge, names a TypeDef by
 its exact metadata name in the assembly the consumer reaches it through, except that a TypeDef of the compile
 stdlib is spelled as the vocabulary it is. The physical hierarchy keeps every edge exact and scoped. A
-`memberRef`'s declaring head is read the same way: in the `memberRef`'s own `assembly`, or as the
-vocabulary when it names the compile stdlib's own TypeDef for that vocabulary. Before CIR projection,
-bir2cir writes the vocabulary's defining assembly onto the node (`CirVocabularyScope`). In CIR, ilemit
-resolves an unscoped `fqn` only to an emitted TypeDef of the output or to a core-assembly primitive.
+`memberRef`'s declaring head is read in the `memberRef`'s own `assembly`. A compiler-authored physical
+operand that needs a stdlib or platform TypeDef selects it from that configured provider as part of
+its owning lowering. Subsequent phases carry the selected link scope; CIR projection does not repair
+a missing scope by looking up vocabulary. In CIR, ilemit resolves an unscoped `fqn` only to an emitted
+TypeDef of the output or to a core-assembly primitive.
 Anything else is an earlier layer's drop and fails; ilemit has no unscoped search of the compile
 references.
 

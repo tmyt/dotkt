@@ -1668,12 +1668,10 @@ sealed class Pipeline
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);
-        // CIR scope contract (docs/bir-cir-spec.md §2.2.1): past this point an unscoped type names a TypeDef of
-        // this module or an ECMA primitive. Compiler vocabulary still spelled without a scope takes its configured
-        // assembly (the compile stdlib or the target platform) here; any other spelling fails as a dropped scope.
-        var vocabularyScope = new CirVocabularyScope(refs, emitted);
+        // The owning lowering already selected the nominal TypeDefs. CIR
+        // projection does not attach a scope by inspecting a bare spelling.
         foreach (var file in pendingOutput)
-            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(type => vocabularyScope.Apply(ProjectPhysicalType(type))));
+            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(ProjectPhysicalType));
         var projectionContexts = pendingOutput.Select(file => new BirTypeLowering.PhysicalTypeContext(refs,
             refBuild: _options.RefBuild,
             isValue: isValueFqn,
@@ -1685,10 +1683,10 @@ sealed class Pipeline
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;
-            // Dispatch delegates were synthesized outside the source roots; their signatures take the same scope.
+            // Dispatch delegates synthesized outside the source roots use the same physical projection.
             var declaration = delegateDeclarations.IncludeDispatchDelegates(source,
                 typeVariance.Apply(source, declarations[index], _options.Release),
-                type => vocabularyScope.Apply(ProjectPhysicalType(type)));
+                ProjectPhysicalType);
             if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs);
             if (_options.RefBuild) declaration = RefBodySquash.LowerLiteralPlaceholders(declaration, projectionContexts[index]);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));
