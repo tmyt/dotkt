@@ -275,5 +275,22 @@ static partial class StringCharSequenceBridge
             throw new InvalidOperationException($"Selected CharSequence field read types changed: local {lateLocal.Sty.Value}, foreign {lateForeign.Sty.Value}");
         if (foreignArray.Elem.Value != charSeq || localArray.Elem.Value != stringType)
             throw new InvalidOperationException($"Selected CharSequence field write types changed: local {localArray.Elem.Value}, foreign {foreignArray.Elem.Value}");
+
+        var useType = new TypeNode.Nullable(charSeq);
+        var genericField = new BirFieldDeclaration { Name = "item", Type = new TypeNode.Tv("type", 0) };
+        var box = new BirClassDefinition { Name = "FieldViewBox", Kind = "class",
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Fields = new[] { genericField } };
+        var boxUse = new TypeNode.Fqn(box.Name.Value, [useType]);
+        var genericRead = LocalFieldDefinitions.Select(new BirFieldGet {
+            OwnerType = boxUse, Name = genericField.Name, Sty = useType, Ret = useType,
+            Recv = new BirLocal { Name = "box", Sty = boxUse },
+        }, genericField);
+        var get = new BirReturn { Value = genericRead };
+        var genericUse = new BirFunctionDeclaration { Name = "read", Params = new[] { new BirParameter { Name = "box", Type = boxUse } },
+            Ret = useType, Body = new IBirStatement[] { get } };
+        CharSeqStringLowering.Apply(new BirFileDeclaration { FileClass = "FieldViewBoxKt",
+            Types = new IBirTypeDeclaration[] { box }, Methods = new[] { genericUse } }, refs, null, out _, new CharSeqStringLowering.MemberSlots());
+        if (genericRead.Sty.Value != useType || ReferenceEquals(genericRead, get.Value.Value))
+            throw new InvalidOperationException("CharSequence read from a generic field skipped the String snapshot");
     }
 }

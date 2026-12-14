@@ -34,6 +34,16 @@ static partial class ClrMemberResolution
         SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(kind == MemberRefNode.Kinds.Field ? result : parameters[^1]),
             (declaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
 
+    // Direct and projected storage are two stages of one link, not two
+    // competing sources of the property's representation.
+    internal static BirMemberReference SelectedPropertyStorage(
+        OptionalField<BirMemberReference> direct, OptionalField<BirMemberReference> projected)
+    {
+        if (direct.HasValue && projected.HasValue)
+            throw new InvalidOperationException("bir2cir: property operand has multiple selected storage references");
+        return direct.OrDefault() ?? projected.OrDefault();
+    }
+
     internal static TypeNode SelectedStorageValueType(BirMemberReference selected, bool write) => write
         ? NativeStorageWrittenSlot(selected.Kind.Value, selected.ReturnType.Value,
             selected.ParameterTypes.OrEmpty(), selected.DeclaringType.Value)

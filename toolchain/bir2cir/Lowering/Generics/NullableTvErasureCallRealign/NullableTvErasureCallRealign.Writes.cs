@@ -139,6 +139,10 @@ static partial class NullableTvErasureCallRealign
     // Use reference-backed classifier identity, not spelling or assignability, before adding/removing Nullable<V>.
     static bool SameNominalSlot(TypeNode left, TypeNode right, ReferenceMetadataIndex refs)
     {
+        // An unstamped Kotlin primitive expression and the exact CLR storage
+        // can use different spellings of the same value kind.
+        left = BirTypeLowering.CanonicalExpressionResult(left);
+        right = BirTypeLowering.CanonicalExpressionResult(right);
         if (left.Equals(right)) return true;
         if (left is not TypeNode.Fqn l || right is not TypeNode.Fqn r || !SameClassifier(l, r, refs)) return false;
         var la = l.Args ?? Array.Empty<TypeNode>();

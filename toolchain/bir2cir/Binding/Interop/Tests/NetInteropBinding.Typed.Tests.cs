@@ -56,6 +56,7 @@ static partial class NetInteropBinding
         var createKey = CoreKey(typeof(Activator).GetMethods().Single(candidate => candidate.Name == "CreateInstance"
             && candidate.IsGenericMethodDefinition && candidate.GetParameters().Length == 0));
         var charsKey = CoreKey(typeof(string).GetMethod("get_Chars")!);
+        var lengthKey = CoreKey(typeof(System.Text.StringBuilder).GetProperty("Length")!.GetMethod!);
         var selectedString = ReferenceMetadataIndex.ClrDefinitionType(typeof(string));
         var preboundRef = new BirMemberReference { Kind = "method", Assembly = selectedString.Assembly,
             DeclaringType = selectedString, Name = "get_Chars", CallingConvention = "instance", GenericArity = 0,
@@ -101,7 +102,7 @@ static partial class NetInteropBinding
                     Recv = fieldReceiver, Ret = floating, Sty = floating }),
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("System.String"), Method = "get", Prop = "index-get",
                     NativeMethodKey = charsKey, Recv = indexReceiver, Args = new IBirExpression[] { index }, Sig = new TypeNode[] { integer }, Ret = new TypeNode.Fqn("kotlin.Char") }),
-                Statement(new BirCallInstance { OwnerType = wrappedBuilder, Method = "Length", Prop = "get", Recv = memberReceiver,
+                Statement(new BirCallInstance { OwnerType = wrappedBuilder, Method = "Length", Prop = "get", Recv = memberReceiver, NativeMethodKey = lengthKey,
                     Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = integer, Sty = integer, Super = false }),
                 Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("System.Func", new TypeNode[] { text }),
                     Method = "invoke", Recv = boundReceiver, Args = Array.Empty<IBirExpression>(),
@@ -132,10 +133,9 @@ static partial class NetInteropBinding
             || At(2) is not BirNativeInstance { Method.Value: "get_Chars" } indexed
             || !ReferenceEquals(indexed.Recv.Value, indexReceiver) || !ReferenceEquals(indexed.Args.Value.Single(), index)
             || indexed.ArgTypes.Value.Single() != integer || indexed.ResolvedMemberParams.Value.Single() != integer
-            || At(3) is not BirPropertyGet { Name.Value: "Length", Super.Value: false } property
-            || property.Type.OrDefault() != builder || !ReferenceEquals(property.Recv.Value, memberReceiver)
-            || property.MemberRef.OrDefault() is not { Name.Value: "get_Length", Assembly.HasValue: true,
-                DeclaringType.Value: TypeNode.Fqn { Name: "System.Text.StringBuilder" } }
+            || At(3) is not BirNativeInstance { Method.Value: "get_Length", Super.Value: false } property
+            || property.Type.OrDefault() != wrappedBuilder || !ReferenceEquals(property.Recv.Value, memberReceiver)
+            || property.NativeMethodKey.OrDefault() != lengthKey
             || !property._foreignDeclarationSignature.HasValue || property._foreignDeclarationSignature.Value.Types.Count != 0
             || indexed.NativeMethodKey.Value != charsKey
             || At(4) is not BirNativeInstance { Method.Value: "Invoke", ArgTypes.Value.Length: 0, NativeMethodKey.HasValue: true } reference
@@ -174,6 +174,8 @@ static partial class NetInteropBinding
         }
         RequireSelection(new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Math"), Method = "Abs",
             Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { index } });
+        RequireSelection(new BirCallInstance { OwnerType = wrappedBuilder, Method = "Length", Prop = "get",
+            Recv = memberReceiver, Args = Array.Empty<IBirExpression>() });
         var dateTime = ReferenceMetadataIndex.ClrDefinitionType(typeof(DateTime));
         RequireSelection(new BirCallInstance { OwnerType = dateTime, Method = "compareTo", Recv = Local("left"),
             Sig = new TypeNode[] { dateTime }, Args = new IBirExpression[] { Local("right") } });

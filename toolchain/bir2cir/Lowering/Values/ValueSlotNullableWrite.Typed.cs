@@ -7,7 +7,7 @@ static partial class ValueSlotNullableWrite
     internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
         => SourceGraphRewrite.Rewrite(root, (node, scope) => {
             if (node is BirPropertySet { Value.HasValue: true } write
-                && (write.MemberRef.OrDefault() ?? write.SelectedStorage.OrDefault()) is { } setter)
+                && ClrMemberResolution.SelectedPropertyStorage(write.MemberRef, write.SelectedStorage) is { } setter)
             {
                 var source = BirGraphStaticType.Surface(write.Value.Value, scope);
                 var target = ConcreteValueSlot(setter, write: true, refs, isValue);
@@ -19,7 +19,7 @@ static partial class ValueSlotNullableWrite
                     write.Value = OptionalField<IBirExpression>.Of(coerced);
             }
             else if (node is BirPropertyGet read
-                && (read.MemberRef.OrDefault() ?? read.SelectedStorage.OrDefault()) is { } getter)
+                && ClrMemberResolution.SelectedPropertyStorage(read.MemberRef, read.SelectedStorage) is { } getter)
             {
                 var target = ConcreteValueSlot(getter, write: false, refs, isValue);
                 if (target == null) return node;

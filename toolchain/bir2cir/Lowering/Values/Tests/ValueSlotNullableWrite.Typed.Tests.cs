@@ -131,5 +131,30 @@ static partial class ValueSlotNullableWrite
             || read.Ret.Value != nullable || read.Sty.Value != nullable
             || !ReferenceEquals(write.SelectedStorage.Value, setter) || !ReferenceEquals(read.MemberRef.Value, getter))
             throw new InvalidOperationException("Platform slot coercion ignored the selected accessor's declaring frame and used the receiver's namesake");
+
+        var physicalInt = new TypeNode.Fqn("System.Int32");
+        var physicalNullable = new TypeNode.Nullable(physicalInt);
+        BirMemberReference Setter(TypeNode argument) => BirMemberReference.FromPhysical(new MemberRefNode(
+            MemberRefNode.Kinds.PropertyAccessor, declaring.Assembly, declaring with { Assembly = null, Args = [argument] },
+            "set_Value", 0, MemberRefNode.Void, MemberRefNode.Instance, [ownerArgument]));
+        var wrappedSource = new BirLocal { Name = "nullable", Sty = nullable };
+        var wrapPhysical = new BirPropertySet { Type = receiver, Name = "Value", Value = source, SelectedStorage = Setter(physicalNullable) };
+        var unwrapPhysical = new BirPropertySet { Type = receiver, Name = "Value", Value = wrappedSource, MemberRef = Setter(physicalInt) };
+        void ApplyTo(params IBirExpression[] occurrences) =>
+            Apply(new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "coerce",
+                Body = occurrences.Select(value => (IBirStatement)new BirExpressionStatement {
+                    Expr = OptionalField<IBirExpression>.Of(value),
+                }).ToArray() } } },
+                refs, type => isValue(type) || type == physicalInt);
+        ApplyTo(wrapPhysical, unwrapPhysical);
+        if (wrapPhysical.Value.Value is not BirNullableWrap { E.Value: var original } || !ReferenceEquals(original, source)
+            || unwrapPhysical.Value.Value is not BirNullableValue { E.Value: var extracted } || !ReferenceEquals(extracted, wrappedSource))
+            throw new InvalidOperationException("Platform slot coercion lost the Kotlin/CLR primitive spelling equivalence");
+
+        var competing = new BirPropertySet { Type = receiver, Name = "Value", Value = source,
+            MemberRef = Setter(physicalInt), SelectedStorage = Setter(physicalNullable) };
+        try { ApplyTo(competing); }
+        catch (InvalidOperationException error) when (error.Message.Contains("multiple selected storage references")) { return; }
+        throw new InvalidOperationException("Platform slot coercion accepted two competing selected storage references");
     }
 }
