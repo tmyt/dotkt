@@ -128,6 +128,19 @@ static partial class TypedAttributeBinding
             "does not match its selected slot type");
         Reject(() => Bind(nameof(NamedAttribute.Token), new TypeNode.Fqn("System.String"), new BirLiteral.TextLiteral("System.String")),
             "does not match its selected slot type");
+        var token = refs.PlatformTypeNode("System.Type");
+        var namedToken = Bind(nameof(NamedAttribute.Token), new TypeNode.Fqn(token.Name), new BirLiteral.NullLiteral());
+        if (namedToken.NamedArgs.Value.Single().Type.Value != token)
+            throw new InvalidOperationException("Named class-token attribute operand lost its selected framework declaration");
+        var positionalToken = new BirAttribute {
+            Attr = new TypeNode.Fqn("System.Runtime.CompilerServices.IteratorStateMachineAttribute"),
+            AttrExternal = true, AttrAssembly = "System.Runtime",
+            ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Type") },
+            Args = new IBirAttributeValue[] { new BirClassReference { Type = integer } },
+        };
+        Apply(null, new BirFileDeclaration { AssemblyAttrs = new[] { positionalToken } }, refs, "class-token-attribute");
+        if (positionalToken.ArgTypes.Value.Single() != token || positionalToken.MemberRef.Value.ParameterTypes.Value.Single() != token)
+            throw new InvalidOperationException("Positional class-token attribute operand lost its selected framework declaration");
 
         static void Reject(Action bind, string diagnostic)
         {
