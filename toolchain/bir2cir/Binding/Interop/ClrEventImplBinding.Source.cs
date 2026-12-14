@@ -206,9 +206,9 @@ static partial class ClrEventImplBinding
                 declaration.Backing.Name.Value, declaration.Add, declaration.Backing,
                 SelectClassEventOverride(inherited), inherited.FirstOrDefault(), refs, locals);
             var arguments = owner.Args ?? Array.Empty<TypeNode>();
-            return (SubstituteOwnerTypeVariables(type, arguments),
-                parameters.Select(parameter => SubstituteOwnerTypeVariables(parameter, arguments)).ToArray(),
-                signature == null ? null : SubstituteOwnerTypeVariables(signature, arguments),
+            return (SupertypeGraph.SubstOwnerTvs(type, arguments),
+                parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, arguments)).ToArray(),
+                signature == null ? null : SupertypeGraph.SubstOwnerTvs(signature, arguments),
                 nativeSignature == null ? null : SupertypeGraph.SubstOwnerTvs(nativeSignature, arguments));
         }
         var (delegateType, invokeParameters) = ResolveDelegate(name, baseEvent ?? nativeDefault,

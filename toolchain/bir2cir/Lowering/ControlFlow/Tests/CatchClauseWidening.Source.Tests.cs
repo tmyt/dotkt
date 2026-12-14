@@ -20,11 +20,12 @@ static partial class CatchClauseWidening
         var file = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
             Body = new IBirStatement[] { rootTry, absent, explicitNull, empty },
         } } };
-        Apply(file);
+        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        Apply(file, refs);
         var clauses = rootTry.Catches.Value;
         if (clauses.Length != 3 || !ReferenceEquals(clauses[0], untouched)
-            || clauses[1].ExcType.Value != new TypeNode.Fqn(IndexOobNet[0])
-            || clauses[2].ExcType.Value != new TypeNode.Fqn(IndexOobNet[1])
+            || clauses[1].ExcType.Value != refs.PlatformTypeNode(IndexOobNet[0])
+            || clauses[2].ExcType.Value != refs.PlatformTypeNode(IndexOobNet[1])
             || clauses[1].Var.Value != "outer" || clauses[2].Var.Value != "outer"
             || ReferenceEquals(clauses[1].Body.Value, clauses[2].Body.Value)
             || ReferenceEquals(clauses[1].Body.Value[0], inner)

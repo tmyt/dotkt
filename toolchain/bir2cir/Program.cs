@@ -477,7 +477,7 @@ sealed class Pipeline
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)DataClassArrayMemberLowering.Apply(
                 captured[index], collectionInputs.Helpers.Bind);
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)EnumEntriesLowering.Apply(
-                captured[index], SelectedStdlibDeclaration, collectionInputs.Helpers.Bind);
+                captured[index], SelectedStdlibDeclaration, collectionInputs.Helpers.Bind, refs);
             captured[index] = ReflectedKotlinType.Apply(captured[index], collectionInputs.Helpers, refs);
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)ObjectSlotRename.Apply(captured[index]);
             // Representation-independent failure intrinsics must also be resolved in
@@ -667,6 +667,7 @@ sealed class Pipeline
         // consumers' original module clock before any file creates an adapter.
         // Function-typed field stores may target a sibling file's declaration.
         var propertyFunctionFields = PropertyReferenceFunctionLowering.CollectFieldSlots(captured);
+        var localPropertyInvokeSlots = PropertyReferenceFunctionLowering.CollectLocalInvokeSlots(captured, refs);
         var localStatics = LocalStaticOwnerBinding.Collect(captured);
         var localReferenceTypes = AnySlotRebind.CollectLocalTypes(captured);
         var genericDowncastHierarchy = GenericDowncastRealignment.Collect(captured);
@@ -677,7 +678,7 @@ sealed class Pipeline
         for (var sourceIndexInModule = 0; sourceIndexInModule < captured.Length; sourceIndexInModule++)
         {
             var source = captured[sourceIndexInModule];
-            PropertyReferenceFunctionLowering.Apply(source, propertyFunctionFields, refs);
+            PropertyReferenceFunctionLowering.Apply(source, propertyFunctionFields, refs, localPropertyInvokeSlots);
             LocalStaticOwnerBinding.Apply(source, localStatics);
             // Resolve physical value slots before erasure, retaining the
             // original native-slot/iterable/array/nullable-test dependency order.
@@ -835,7 +836,7 @@ sealed class Pipeline
                 aliasTransitions.AdmitMaterializedTypes(source, appendedTypes);
                 inventory.EmittedTypeFqns.UnionWith(appendedTypes.Select(type => type.Name.Value));
                 foreach (var owner in callbacks.AppendedTypes) SharedSyntheticSynthesis.DropSyntheticTypeArgs(owner);
-                CatchClauseWidening.Apply(source);
+                CatchClauseWidening.Apply(source, refs);
             }
             sourceUseViews[index] = null;
             charSeqReturnViews[index] = null;
@@ -1270,8 +1271,10 @@ sealed class Pipeline
             ReadOnlyCollectionViewInterfaces.Apply(source, refs);
         }
         if (referenceBuild)
-            physicalPreparation.EmittedLocalTypes.Add(KotlinMapStorageSynthesis.EmitReferenceSurface(
-                captured, refs, suspendTransitions.PublishTypes));
+        {
+            if (KotlinMapStorageSynthesis.EmitReferenceSurface(captured, refs, suspendTransitions.PublishTypes) is { } mapStorage)
+                physicalPreparation.EmittedLocalTypes.Add(mapStorage);
+        }
         else
         {
             var iteratorProtocol = KotlinIteratorPhysicalProtocol.Prepare(refs, captured,

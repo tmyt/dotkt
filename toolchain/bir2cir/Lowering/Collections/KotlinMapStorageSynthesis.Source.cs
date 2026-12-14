@@ -47,6 +47,10 @@ static partial class KotlinMapStorageSynthesis
         Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes)
     {
         ArgumentNullException.ThrowIfNull(publishTypes);
+        // A metadata compilation can import the protocol rather than define
+        // it. Its carrier belongs to the protocol's declaring module.
+        if (!roots.Any(root => root.Types.OrEmpty().Any(type => type.Name.OrDefault() == KotlinCollectionSlotSynthesis.MapSlots)))
+            return null;
         var host = roots.First();
         IBirTypeDeclaration[] appended = { CarrierSource(refs, null, declarationOnly: true) };
         host.Types = host.Types.OrEmpty().Concat(appended).ToArray();

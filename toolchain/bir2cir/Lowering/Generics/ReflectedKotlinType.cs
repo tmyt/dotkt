@@ -14,10 +14,11 @@ static class ReflectedKotlinType
         "Set", "MutableSet", "Map", "MutableMap", "ArrayList", "HashSet",
     }.ToDictionary(name => "kotlin.collections." + name,
         name => new TypeNode.Fqn("DotKt.Runtime.CompilerServices." + name + "Literal"), StringComparer.Ordinal);
-    internal static TypeNode CollectionLiteral(TypeNode type) => type switch {
-        TypeNode.Nullable n => CollectionLiteral(n.Of),
-        TypeNode.Oblivious o => CollectionLiteral(o.Of),
-        TypeNode.Fqn f => CollectionLiterals.GetValueOrDefault(SourceName(f)),
+    internal static TypeNode CollectionLiteral(TypeNode type, ReferenceMetadataIndex refs) => type switch {
+        TypeNode.Nullable n => CollectionLiteral(n.Of, refs),
+        TypeNode.Oblivious o => CollectionLiteral(o.Of, refs),
+        TypeNode.Fqn f when CollectionLiterals.GetValueOrDefault(SourceName(f)) is { } token =>
+            refs == null ? token : refs.CompilerRuntimeDeclaration(token.Name),
         _ => null,
     };
     static readonly Dictionary<string, string> LiteralNames = CollectionLiterals.ToDictionary(
@@ -56,7 +57,7 @@ static class ReflectedKotlinType
     internal static void BindKnownLiteral(BirClassReference reference, ReferenceMetadataIndex references)
     {
         if (!reference.ReifiedLiteral.HasValue || KotlinTypeWitness.Variable(reference.Type.Value) != null) return;
-        if (CollectionLiteral(reference.Type.Value) is { } token) {
+        if (CollectionLiteral(reference.Type.Value, references) is { } token) {
             reference.Type = token;
             reference.ReifiedLiteral = default;
         }
@@ -117,7 +118,7 @@ static class ReflectedKotlinType
         var classifierType = new TypeNode.Nullable(helpers.StdlibClassifier("kotlin.reflect.KClassifier"));
         return Call("reflectedType", [String, classifierType, Boolean, new TypeNode.Array(projection)],
             [new BirConstant { Type = String, Value = new BirLiteral.TextLiteral(name) },
-             new BirClassReference { Type = CollectionLiteral(core) ?? selectClassifier?.Invoke(classifier) ?? classifier }, new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) },
+             new BirClassReference { Type = CollectionLiteral(core, helpers.References) ?? selectClassifier?.Invoke(classifier) ?? classifier }, new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) },
              new BirNewArray { Elem = projection, Elems = projections ?? arguments.Select(Project).ToArray() }],
             helpers.StdlibClassifier(KTypeName));
 

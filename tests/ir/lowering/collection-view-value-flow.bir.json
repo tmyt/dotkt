@@ -7,7 +7,7 @@
       "static": true,
       "type": {
         "t": "fqn",
-        "name": "System.Collections.Generic.IList",
+        "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
         "args": [{ "t": "fqn", "name": "kotlin.Int" }]
       }
     }
@@ -30,7 +30,7 @@
       "kind": "class",
       "base": {
         "t": "fqn",
-        "name": "System.Collections.ObjectModel.ReadOnlyCollection",
+        "name": "System.Collections.ObjectModel.ReadOnlyCollection`1", "assembly": "System.Runtime",
         "args": [{ "t": "fqn", "name": "kotlin.Int" }]
       },
       "interfaces": [],
@@ -50,7 +50,7 @@
           "delegationSig": [
             {
               "t": "fqn",
-              "name": "System.Collections.Generic.IList",
+              "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "tv", "scope": "type", "i": 0 }]
             }
           ],
@@ -77,7 +77,7 @@
               "name": "mutableTemp",
               "type": {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IList",
+                "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               },
               "init": { "k": "local", "name": "readonly" }
@@ -86,7 +86,7 @@
           "delegationSig": [
             {
               "t": "fqn",
-              "name": "System.Collections.Generic.IList",
+              "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "tv", "scope": "type", "i": 0 }]
             }
           ],
@@ -129,7 +129,7 @@
           "name": "value",
           "type": {
             "t": "fqn",
-            "name": "System.Collections.Generic.IList",
+            "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           }
         }
@@ -146,14 +146,14 @@
           "name": "value",
           "type": {
             "t": "fqn",
-            "name": "System.Collections.Generic.IList",
+            "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           }
         }
       ],
       "ret": {
         "t": "fqn",
-        "name": "System.Collections.Generic.IList",
+        "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
         "args": [{ "t": "fqn", "name": "kotlin.Int" }]
       },
       "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
@@ -187,7 +187,7 @@
           "name": "value",
           "type": {
             "t": "fqn",
-            "name": "System.Collections.Generic.IList",
+            "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           }
         }
@@ -214,7 +214,7 @@
       ],
       "ret": {
         "t": "fqn",
-        "name": "System.Collections.Generic.IList",
+        "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
         "args": [{ "t": "fqn", "name": "kotlin.Int" }]
       },
       "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
@@ -228,7 +228,7 @@
           "name": "mutable",
           "type": {
             "t": "fqn",
-            "name": "System.Collections.Generic.IList",
+            "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           }
         },
@@ -272,7 +272,7 @@
           "name": "mutable",
           "type": {
             "t": "fqn",
-            "name": "System.Collections.Generic.IList",
+            "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           }
         },
@@ -287,7 +287,7 @@
       ],
       "ret": {
         "t": "fqn",
-        "name": "System.Collections.Generic.IList",
+        "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
         "args": [{ "t": "fqn", "name": "kotlin.Int" }]
       },
       "body": [
@@ -297,7 +297,7 @@
             "k": "cond",
             "type": {
               "t": "fqn",
-              "name": "System.Collections.Generic.IList",
+              "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
             "cond": { "k": "local", "name": "flag" },
@@ -315,7 +315,7 @@
           "name": "mutable",
           "type": {
             "t": "fqn",
-            "name": "System.Collections.Generic.IList",
+            "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           }
         },
@@ -331,11 +331,11 @@
           "name": "mutableProperty",
           "type": {
             "t": "fqn",
-            "name": "System.Tuple",
+            "name": "System.Tuple`2", "assembly": "System.Runtime",
             "args": [
               {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IList",
+                "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               },
               { "t": "fqn", "name": "kotlin.Int" }
@@ -346,11 +346,11 @@
           "name": "readonlyProperty",
           "type": {
             "t": "fqn",
-            "name": "System.Tuple",
+            "name": "System.Tuple`2", "assembly": "System.Runtime",
             "args": [
               {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IReadOnlyList",
+                "name": "System.Collections.Generic.IReadOnlyList`1", "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               },
               { "t": "fqn", "name": "kotlin.Int" }
@@ -365,7 +365,7 @@
             "args": [
               {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IList",
+                "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               }
             ]
@@ -379,7 +379,7 @@
             "args": [
               {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IReadOnlyList",
+                "name": "System.Collections.Generic.IReadOnlyList`1", "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               }
             ]
@@ -407,7 +407,7 @@
           "name": "mutableLocal",
           "type": {
             "t": "fqn",
-            "name": "System.Collections.Generic.IList",
+            "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           },
           "init": { "k": "local", "name": "readonly" }
@@ -469,7 +469,7 @@
             "name": "readonlyField",
             "ret": {
               "t": "fqn",
-              "name": "System.Collections.Generic.IList",
+              "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
             "fieldRef": {
@@ -497,7 +497,7 @@
               "args": [
                 {
                   "t": "fqn",
-                  "name": "System.Collections.Generic.IList",
+                  "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
                   "args": [{ "t": "fqn", "name": "kotlin.Int" }]
                 }
               ]
@@ -523,7 +523,7 @@
               "args": [
                 {
                   "t": "fqn",
-                  "name": "System.Collections.Generic.IList",
+                  "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
                   "args": [{ "t": "fqn", "name": "kotlin.Int" }]
                 }
               ]
@@ -548,7 +548,7 @@
               "args": [
                 {
                   "t": "fqn",
-                  "name": "System.Collections.Generic.IReadOnlyList",
+                  "name": "System.Collections.Generic.IReadOnlyList`1", "assembly": "System.Runtime",
                   "args": [{ "t": "fqn", "name": "kotlin.Int" }]
                 }
               ]
@@ -563,7 +563,7 @@
           "k": "var",
           "name": "nativeCellRead",
           "type": {
-            "t": "fqn", "name": "System.Collections.Generic.IList",
+            "t": "fqn", "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           },
           "init": {
@@ -574,7 +574,7 @@
               "args": [
                 {
                   "t": "fqn",
-                  "name": "System.Collections.Generic.IReadOnlyList",
+                  "name": "System.Collections.Generic.IReadOnlyList`1", "assembly": "System.Runtime",
                   "args": [{ "t": "fqn", "name": "kotlin.Int" }]
                 }
               ]
@@ -584,7 +584,7 @@
             "sourceFieldId": "generic-collection-cell-item",
             "ret": {
               "t": "fqn",
-              "name": "System.Collections.Generic.IList",
+              "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             }
           }
@@ -616,7 +616,7 @@
             "sig": [
               {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IList",
+                "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               }
             ],
@@ -639,7 +639,7 @@
             "sig": [
               {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IList",
+                "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               }
             ],
@@ -656,7 +656,7 @@
           "name": "mutableResult",
           "type": {
             "t": "fqn",
-            "name": "System.Collections.Generic.IList",
+            "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           },
           "init": {
@@ -673,7 +673,7 @@
             ],
             "ret": {
               "t": "fqn",
-              "name": "System.Collections.Generic.IList",
+              "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
             "args": [{ "k": "local", "name": "readonly" }]
@@ -690,7 +690,7 @@
               "args": [
                 {
                   "t": "fqn",
-                  "name": "System.Collections.Generic.IList",
+                  "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
                   "args": [{ "t": "fqn", "name": "kotlin.Int" }]
                 },
                 { "t": "fqn", "name": "kotlin.Int" }
@@ -722,7 +722,7 @@
               "args": [
                 {
                   "t": "fqn",
-                  "name": "System.Collections.Generic.IReadOnlyList",
+                  "name": "System.Collections.Generic.IReadOnlyList`1", "assembly": "System.Runtime",
                   "args": [{ "t": "fqn", "name": "kotlin.Int" }]
                 },
                 { "t": "fqn", "name": "kotlin.Int" }
@@ -737,7 +737,7 @@
             "argTypes": [],
             "ret": {
               "t": "fqn",
-              "name": "System.Collections.Generic.IList",
+              "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
             "args": []
@@ -787,7 +787,7 @@
             "dispatch": "callvirt",
             "ret": {
               "t": "fqn",
-              "name": "System.Collections.Generic.IList",
+              "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
             "memberRef": {

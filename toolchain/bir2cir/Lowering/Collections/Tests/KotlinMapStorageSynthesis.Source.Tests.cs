@@ -30,6 +30,10 @@ static partial class KotlinMapStorageSynthesis
             && k == key && v == value, "current last-winner or exact Kotlin-map gate/constructed dictionary arguments changed");
         ApplyAll(new[] { first, second }, refs, false, type => type, (_, _) => callbacks++, protocol);
         Check(current.Interfaces.Value.Length == 3 && callbacks == 0, "an existing exact storage face was duplicated");
+        Check(EmitReferenceSurface(new[] { first, second }, refs, (_, _) => callbacks++) == null
+            && callbacks == 0, "metadata consumer created another copy of an imported map carrier");
+        var mapSlots = new BirInterfaceDefinition { Name = KotlinCollectionSlotSynthesis.MapSlots, Kind = "interface" };
+        second.Types = new IBirTypeDeclaration[] { current, mapSlots };
         var before = first.Types.Value;
         var reference = EmitReferenceSurface(new[] { first, second }, refs, (file, appended) => {
             callbacks++;
@@ -77,7 +81,9 @@ static partial class KotlinMapStorageSynthesis
             && methods.Count(method => method.ClrInterfaceImpls.Value[0].Member.Value == "TryGetValue") == 2,
             "generic dictionary/read-only out slot lost physical V frame");
         Check(ReferenceEquals(first.Types.Value[0], hidden) && ReferenceEquals(first.Types.Value[1], plain)
-            && second.Types.Value.Length == 1, "reference publication disturbed existing owner occurrences");
+            && second.Types.Value is [var currentOwner, var selectedSlots]
+            && ReferenceEquals(currentOwner, current) && ReferenceEquals(selectedSlots, mapSlots),
+            "reference publication disturbed existing owner occurrences");
         BirFunctionDeclaration Helper(string id) => new() { Name = "helper", Static = true, DeclarationId = id,
             Params = Array.Empty<BirParameter>(), Ret = Any };
         var sibling = Helper("other");

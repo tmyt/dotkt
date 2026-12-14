@@ -206,9 +206,9 @@ static partial class ClrEventImplBinding
             var invoke = d.GetMethod("Invoke");
             CheckPointerArguments(invoke);
             var invokeParams = invoke?.GetParameters()
-                .Select(p => SubstituteOwnerTypeVariables(NetTypeToNode(p.ParameterType), ownerArgs)).ToArray()
+                .Select(p => ClrDeclarationMatching.PhysicalTypeOf(refs, null, p.ParameterType, ownerArgs, scoped: true)).ToArray()
                                ?? Array.Empty<TypeNode>();
-            return (SubstituteOwnerTypeVariables(NetTypeToNode(d), ownerArgs), invokeParams);
+            return (ClrDeclarationMatching.PhysicalTypeOf(refs, null, d, ownerArgs, scoped: true), invokeParams);
         }
 
         // Nullability belongs to the logical handler contract, already preserved on the accessor metadata.
@@ -219,7 +219,7 @@ static partial class ClrEventImplBinding
 
         // A NEW event: the overrides closure was empty (no interface slot). Map the handler fn -> Action/Func.
         if (handler is TypeNode.Fn fn)
-            return FnToDelegate(fn);
+            return FnToDelegate(fn, refs);
 
         // A dll2klib-projected nominal delegate is the other natural Kotlin spelling of an event handler. Keep its
         // semantic classifier as the field/accessor type (the ordinary physical type lowering applies ClrExternal),
@@ -233,7 +233,7 @@ static partial class ClrEventImplBinding
                 CheckPointerArguments(invoke);
                 var ownerArgs = named.Args ?? Array.Empty<TypeNode>();
                 var invokeParams = invoke.GetParameters()
-                    .Select(p => SubstituteOwnerTypeVariables(NetTypeToNode(p.ParameterType), ownerArgs))
+                    .Select(p => ClrDeclarationMatching.PhysicalTypeOf(refs, null, p.ParameterType, ownerArgs, scoped: true))
                     .ToArray();
                 return (BirGraphValue.CopyType(named), invokeParams);
             }
@@ -244,35 +244,12 @@ static partial class ClrEventImplBinding
             + "event nor carries an inferable handler function type");
     }
 
-    static TypeNode SubstituteOwnerTypeVariables(TypeNode type, TypeNode[] ownerArgs) =>
-        SupertypeGraph.SubstOwnerTvs(type, ownerArgs ?? []);
-
-    static (TypeNode, TypeNode[]) FnToDelegate(TypeNode.Fn fn)
+    static (TypeNode, TypeNode[]) FnToDelegate(TypeNode.Fn fn, ReferenceMetadataIndex refs)
     {
         var physical = BirTypeLowering.PhysicalDelegate(
             BirTypeLowering.DelegateReturnSlot(fn), fn.Params, fn.Recv, fn.Clr);
-        return (BirGraphValue.CopyType(BirTypeLowering.DelegateFqnOf(physical)),
+        return (BirTypeLowering.SelectedDelegateCarrier(physical, refs),
             physical.DelegateParams.Select(BirGraphValue.CopyType).ToArray());
     }
-
-    // An MLC Type -> its concrete lowered TypeNode (BCL FullName spelling, generic args recursed, Nullable<T> -> T?). Keeps
-    // the delegate's CONCRETE Fqn (a named event delegate like PropertyChangedEventHandler must link by name, not as a `fn`).
-    static TypeNode NetTypeToNode(Type t)
-    {
-        if (t.IsGenericParameter) return new TypeNode.Tv(t.DeclaringMethod != null ? "method" : "type", t.GenericParameterPosition);
-        if (t.IsByRef) return new TypeNode.ByRef(NetTypeToNode(t.GetElementType()));
-        if (t.IsArray) return new TypeNode.Array(NetTypeToNode(t.GetElementType()));
-        if (t.IsGenericType && !t.IsGenericTypeDefinition)
-        {
-            var def = t.GetGenericTypeDefinition();
-            var args = t.GetGenericArguments().Select(NetTypeToNode).ToArray();
-            if (def.FullName == "System.Nullable`1") return new TypeNode.Nullable(args[0]);
-            return new TypeNode.Fqn(StripArity(Dotted(def.FullName ?? def.Name)), args);
-        }
-        return new TypeNode.Fqn(StripArity(Dotted(t.FullName ?? t.Name)));
-    }
-
-    static string Dotted(string s) => s.Replace('+', '.');
-    static string StripArity(string s) { var i = s.IndexOf('`'); return i >= 0 ? s[..i] : s; }
 
 }

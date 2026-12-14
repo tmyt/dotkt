@@ -11,6 +11,7 @@ sealed class SourceHelperBinder
         TypeNode[] Parameters, string Identity, TypeNode Result);
     readonly Declaration[] declarations;
     readonly ReferenceMetadataIndex references;
+    internal ReferenceMetadataIndex References => references;
 
     internal SourceHelperBinder(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex references)
         : this((references == null || references.CompilesStdlib ? roots : []).SelectMany(root => root.Methods.OrEmpty().Select(method => new Declaration(

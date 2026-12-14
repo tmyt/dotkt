@@ -8,7 +8,7 @@
 # The original ordinary receiver uses its carrier getter and an exact result projection; the logical return
 # metadata still records Tuple<Pairish<T,T>>, including the two caller-frame occurrences rather than companions.
 ?any(.[] | .. | objects; ir_matches({"k":"cast","type":{"t":"fqn","name":"System.Tuple\u00601","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":0}]}],"assembly":"System.Runtime"},"e":{"k":"callInstance","virtual":true,"ownerType":{"t":"fqn","name":"LocalResultBox$star"},"method":"read"}}))
-~any(.[]; ir_matches({"owner":"ConstructedMemberReturnFrameProbe","method":"probe","parameter":null,"exact":{"t":"fqn","name":"System.Tuple","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":0}]}]}}))
+~any(.[]; ir_matches({"owner":"ConstructedMemberReturnFrameProbe","method":"probe","parameter":null,"exact":{"t":"fqn","name":"System.Tuple`1","assembly":"System.Runtime","args":[{"t":"fqn","name":"Pairish","args":[{"t":"tv","scope":"type","i":0},{"t":"tv","scope":"type","i":0}]}]}}))
 
 # Scalar transport is erased, but the inherited bridge retains the already-closed native Tuple witness on its
 # owner. Neither sweep may reinterpret its K/V arguments in the selected base declaration's frame.

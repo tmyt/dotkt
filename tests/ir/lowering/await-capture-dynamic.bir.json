@@ -22,7 +22,7 @@
           "name": "t",
           "type": {
             "t": "fqn",
-            "name": "System.Threading.Tasks.Task",
+            "name": "System.Threading.Tasks.Task`1", "assembly": "System.Runtime",
             "args": [
               {
                 "t": "fqn",
@@ -137,7 +137,7 @@
             "recv": {
               "sty": {
                 "t": "fqn",
-                "name": "System.Threading.Tasks.Task",
+                "name": "System.Threading.Tasks.Task`1", "assembly": "System.Runtime",
                 "args": [
                   {
                     "t": "fqn",

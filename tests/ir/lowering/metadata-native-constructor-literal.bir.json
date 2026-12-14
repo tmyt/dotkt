@@ -4,7 +4,7 @@
   "types": [
     {
       "name": "NativeLiteralCapacity", "kind": "class",
-      "base": {"t":"fqn","name":"System.IO.MemoryStream"},
+      "base": {"t":"fqn","name":"System.IO.MemoryStream","assembly":"System.Runtime"},
       "interfaces": [], "fields": [], "methods": [],
       "ctors": [{
         "params": [], "body": [], "thisArgs": null,

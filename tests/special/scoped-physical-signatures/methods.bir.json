@@ -41,7 +41,7 @@
       "name": "listLeft", "declarationId": "list-left", "explicitClrName": "ChooseList",
       "static": true, "vis": "public",
       "params": [{ "name": "items", "type": {
-        "t": "fqn", "name": "System.Collections.Generic.List`1",
+        "t": "fqn", "name": "System.Collections.Generic.List`1", "assembly": "System.Collections",
         "args": [{ "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeLeft" }]
       } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
@@ -51,7 +51,7 @@
       "name": "listRight", "declarationId": "list-right", "explicitClrName": "ChooseList",
       "static": true, "vis": "public",
       "params": [{ "name": "items", "type": {
-        "t": "fqn", "name": "System.Collections.Generic.List`1",
+        "t": "fqn", "name": "System.Collections.Generic.List`1", "assembly": "System.Collections",
         "args": [{ "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeRight" }]
       } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },

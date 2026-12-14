@@ -28,13 +28,13 @@ static partial class ClrEventImplBinding
             foreach (var ordinary in new[] { Array.Empty<TypeNode>(), new TypeNode[] { text } })
             {
                 var extension = new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Unit"), ordinary, variable);
-                var (delegateType, invokeParameters) = FnToDelegate(extension);
+                var (delegateType, invokeParameters) = FnToDelegate(extension, refs);
                 var expected = new TypeNode[] { variable }.Concat(ordinary).ToArray();
-                if (delegateType is not TypeNode.Fqn { Name: "System.Action" } action
+                if (delegateType is not TypeNode.Fqn { Assembly: not null } action || action.Name != $"System.Action`{expected.Length}"
                     || !action.Args.SequenceEqual(expected) || !invokeParameters.SequenceEqual(expected))
                     throw new InvalidOperationException("Event delegate shape omitted or reordered the extension receiver");
-                var (resultDelegate, resultParameters) = FnToDelegate(extension with { Ret = text });
-                if (resultDelegate is not TypeNode.Fqn { Name: "System.Func" } function
+                var (resultDelegate, resultParameters) = FnToDelegate(extension with { Ret = text }, refs);
+                if (resultDelegate is not TypeNode.Fqn { Assembly: not null } function || function.Name != $"System.Func`{expected.Length + 1}"
                     || !function.Args.SequenceEqual(expected.Append(text)) || !resultParameters.SequenceEqual(expected))
                     throw new InvalidOperationException("Value-returning event delegate shape lost receiver or result type");
             }
@@ -122,7 +122,7 @@ static partial class ClrEventImplBinding
                 throw new InvalidOperationException("Typed event binding replaced its owning declarations or existing storage");
             var declaration = localDerived.ClrEvents.Value.Single();
             if (declaration.K.Value != "clrEventDecl"
-                || declaration.DelegateType.Value is not TypeNode.Fqn { Name: "System.Action", Args: [TypeNode.Fqn { Name: "kotlin.String" }] }
+                || declaration.DelegateType.Value is not TypeNode.Fqn { Name: "System.Action`1", Assembly: not null, Args: [TypeNode.Fqn { Name: "kotlin.String" }] }
                 || !derivedAdd.Override.Value || !derivedAdd.Virtual.Value || !derivedAdd.ClrFinal.Value
                 || derivedAdd.ClrBaseImpls.Value.Single().LocalOverrideTarget != EventAccessorIdentity("LocalBase-event", "add")
                 || derivedAdd.Overrides.IsPresent || !derivedAdd.SpecialName.Value
@@ -144,7 +144,7 @@ static partial class ClrEventImplBinding
                 || nativeAdd.Params.Value[0].FunctionSignatureType.IsPresent
                 || !TypeNodeDataEquality.Equal(nativeAdd.Params.Value[0].Type.Value, nativeSlot.Params.Value.Single()))
                 throw new InvalidOperationException("Typed native event override lost its open frame or exact native signature");
-            if (staticOwner.ClrEvents.Value[0].DelegateType.Value is not TypeNode.Fqn { Name: "System.Action", Args: null }
+            if (staticOwner.ClrEvents.Value[0].DelegateType.Value is not TypeNode.Fqn { Name: "System.Action", Assembly: not null, Args: null }
                 || !staticOwner.Fields.Value[0].Static.Value || staticOwner.Methods.Value.Take(3).Any(method =>
                     method.Override.Value || method.Virtual.Value || method.ClrFinal.Value
                     || method.Body.Value[0] is not BirEventAccessorBody { Static.Value: true }))

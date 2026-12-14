@@ -120,10 +120,10 @@ static partial class StarProjectionLowering
             {
                 var operation = new ClassifierOperation(node);
                 if (IsStarCollection(operation.Type.OrDefault(), refs, out var physical) && (operation.IsTest || node is BirInstanceOrNull && physical == "System.Collections.IEnumerable"))
-                    operation.Type = new TypeNode.Fqn(physical);
+                    operation.Type = refs.PlatformTypeNode(physical);
                 if (node is BirCast cast && IsStarCollection(cast.Type.OrDefault(), refs, out var castPhysical))
                 {
-                    cast.Type = new TypeNode.Fqn(castPhysical);
+                    cast.Type = refs.PlatformTypeNode(castPhysical);
                     // Preserve semantic provenance after the raw facade loses
                     // its element closure; the later member context consumes it.
                     cast.DotktProjectedCollection = true;
@@ -185,7 +185,7 @@ static partial class StarProjectionLowering
             }, new[] { Any }, Int, CopyExpression(receiver)),
             "isEmpty" => CollectionHelper(MemberCallSubstitution.ProjectedIsEmptyHelper(IdentityKind.Single(pair => pair.Value == kind).Key), Bool, refs, context, receiver),
             "iterator" when kind is 2 or 4 or 5 => IteratorCall(true, receiver, refs, context),
-            "iterator" => IteratorCall(false, Cast("System.Collections.IEnumerable", receiver), refs, context), _ => null,
+            "iterator" => IteratorCall(false, Cast(refs.PlatformTypeNode("System.Collections.IEnumerable"), receiver), refs, context), _ => null,
         };
     }
     static BirCallStatic LowerCollectionCount(BirCallInstance call, int kind, IReadOnlyDictionary<string, TypeNode.Fqn> views)
@@ -216,7 +216,7 @@ static partial class StarProjectionLowering
         // Preserve the observable cast: enumerable storage alone must not make
         // a rejected mutable collection cast succeed.
         => call.Method.OrDefault() == "iterator"
-            ? IteratorCall(mutable, Cast(mutable ? physical : "System.Collections.IEnumerable", CopyExpression(cast.E.Value)), refs, context) : null;
+            ? IteratorCall(mutable, Cast(refs.PlatformTypeNode(mutable ? physical : "System.Collections.IEnumerable"), CopyExpression(cast.E.Value)), refs, context) : null;
     static BirCallStatic IteratorCall(bool mutable, IBirExpression receiver, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context)
     {
@@ -244,5 +244,5 @@ static partial class StarProjectionLowering
     static BirClassReference ClassRef(string type, ReferenceMetadataIndex refs) => new() { Type = refs.PlatformTypeNode(type) };
     static BirConstant ConstInt(int value) => new() { Type = Int, Value = new BirLiteral.IntegerLiteral(value) };
     static BirConstant Null() => new() { Type = AnyN, Value = new BirLiteral.NullLiteral() };
-    static BirCast Cast(string type, IBirExpression value) => new() { Type = new TypeNode.Fqn(type), E = OptionalField<IBirExpression>.Of(value) };
+    static BirCast Cast(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
 }

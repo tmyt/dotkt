@@ -25,10 +25,28 @@ static partial class PropertyReferenceFunctionLowering
     }
 
     public static BirFileDeclaration Apply(BirFileDeclaration root,
-        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields, ReferenceMetadataIndex refs = null)
+        IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields, ReferenceMetadataIndex refs = null,
+        IReadOnlyDictionary<string, BirFunctionDeclaration> localInvokeSlots = null)
     {
-        new SourcePass(root, moduleFields, refs).Apply();
+        new SourcePass(root, moduleFields, refs, localInvokeSlots).Apply();
         return root;
+    }
+
+    internal static IReadOnlyDictionary<string, BirFunctionDeclaration> CollectLocalInvokeSlots(
+        IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
+    {
+        if (!refs.CompilesStdlib) return null;
+        var owners = roots.SelectMany(root => root.Types.OrEmpty()).OfType<BirInterfaceDefinition>()
+            .ToDictionary(owner => owner.Name.Value, StringComparer.Ordinal);
+        var result = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
+        for (int arity = 0; arity <= 2; arity++)
+        {
+            var name = $"kotlin.reflect.KProperty{arity}";
+            if (!owners.TryGetValue(name, out var owner)) continue;
+            result.Add(name, owner.Methods.OrEmpty().Single(method => method.Name.OrDefault() == "invoke"
+                && !method.Static.OrDefault() && method.TypeParams.OrEmpty().Length == 0 && method.Params.OrEmpty().Length == arity));
+        }
+        return result;
     }
 
     // The declared slot environment is deliberately captured for the whole
@@ -42,14 +60,17 @@ static partial class PropertyReferenceFunctionLowering
         readonly HashSet<string> typeNames = new(StringComparer.Ordinal);
         readonly string scope;
         readonly ReferenceMetadataIndex refs;
+        readonly IReadOnlyDictionary<string, BirFunctionDeclaration> localInvokeSlots;
         int nextAdapter;
 
         internal SourcePass(BirFileDeclaration file,
-            IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields, ReferenceMetadataIndex refs = null)
+            IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> moduleFields, ReferenceMetadataIndex refs,
+            IReadOnlyDictionary<string, BirFunctionDeclaration> localInvokeSlots)
         {
             this.file = file;
             fields = moduleFields;
             this.refs = refs;
+            this.localInvokeSlots = localInvokeSlots;
             scope = string.Concat((file.FileClass.OrDefault() ?? "File")
                 .Select(c => char.IsLetterOrDigit(c) ? c : '_'));
         }

@@ -13,7 +13,7 @@ static partial class SuspendColdLowering
         {
             var isUnit = view == null && IsUnitTn(_resultType) && !_resultNullable && !_m.DotktValueReturn.OrDefault();
             var result = view ?? (IsUnitTn(_resultType) ? UnitTn : _taskResultType);
-            var resultSlot = BirTypeLowering.AsReadonlyResultSlot(result);
+            var resultSlot = BirTypeLowering.AsReadonlyResultSlot(result, _refs);
             var taskType = CoreTaskType(_refs, resultSlot);
             var taskReturn = isUnit ? CoreTaskType(_refs) : taskType;
             var method = new BirFunctionDeclaration {
