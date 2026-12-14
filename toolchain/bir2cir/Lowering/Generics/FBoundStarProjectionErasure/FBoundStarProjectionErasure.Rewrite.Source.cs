@@ -346,10 +346,8 @@ static partial class FBoundStarProjectionErasure
         if (!closing.Add(index)) return projected;
         var arguments = call.ApplicationTypeArguments.Value;
         var nativeParameters = call switch {
-            BirGenericInstance c when c.ResolvedMemberParams.HasValue =>
-                ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, c, state.References),
-            BirGenericStatic c when c.ResolvedMemberParams.HasValue =>
-                ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, c, state.References),
+            BirGenericInstance c => ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(c, state.References),
+            BirGenericStatic c => ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(c, state.References),
             BirCallInstance c when identity == null && c.MemberSignature.HasValue => c.MemberMethodTypeParams.OrDefault(),
             BirCallStatic c when identity == null && c.MemberSignature.HasValue => c.MemberMethodTypeParams.OrDefault(),
             _ => null,

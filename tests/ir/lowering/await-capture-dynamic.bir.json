@@ -70,14 +70,11 @@
                     "k": "new",
                     "type": {
                       "t": "fqn",
-                      "name": "kotlin.NullPointerException"
+                      "name": "kotlin.NullPointerException",
+                      "kotlinAssembly": "DotKt.Stdlib"
                     },
-                    "argTypes": [
-                      {
-                        "t": "fqn",
-                        "name": "kotlin.String"
-                      }
-                    ],
+                    "constructorDeclarationId": "dotkt-declaration-v1:1e720f8a38b42dc0d5e3abaa8d688d672901a663f5e816ff4797f937efbcbde0",
+                    "argTypes": [{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],
                     "args": [
                       {
                         "k": "const",

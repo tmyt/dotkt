@@ -21,7 +21,7 @@ static partial class FunctionValueRepresentation
     }
 
     sealed record InvokeSlot(TypeNode.Fn Function, TypeNode Owner, string Name, TypeNode[] Parameters,
-        TypeNode Return, OptionalField<string> DeclarationId);
+        TypeNode Return, OptionalField<string> DeclarationId, MethodDefinitionIdentity LocalDefinition = null);
 
     // A fake override need not have a MethodDef on this class. The frontend also
     // supplies the implementation selected for inherited class and default methods.
@@ -34,7 +34,7 @@ static partial class FunctionValueRepresentation
         foreach (var method in owner.Methods.OrEmpty())
             if (Function(method.Overrides.OrEmpty()) is { } fn)
                 yield return new(fn, self, method.Name.Value, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray(),
-                    method.Ret.Value, method.DeclarationId);
+                    method.Ret.Value, method.DeclarationId, RuntimeMethodDefinitions.IdentityOf(method));
         foreach (var method in owner.InheritedClassMethods.OrEmpty())
             if (Function(method.Overrides.OrEmpty()) is { } fn && method.InheritedImplementation.OrDefault() is { } impl)
                 yield return new(fn, impl.Owner.Value, impl.Member.Value, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray(),
@@ -64,7 +64,7 @@ static partial class FunctionValueRepresentation
             var branches = new List<IBirStatement>();
             var delegateType = new TypeNode.Nullable(references.CompilerRuntimeDeclaration(
                 "DotKt.Runtime.CompilerServices.FunctionDelegate"));
-            foreach (var (edge, target, member, declared, ret, id) in functions)
+            foreach (var (edge, target, member, declared, ret, id, localDefinition) in functions)
             {
                 var physical = (TypeNode.Fn)RepresentType(edge, references.IsByRefLikeFqn);
                 var slots = physical.DelegateParams.ToArray();
@@ -74,7 +74,7 @@ static partial class FunctionValueRepresentation
                 var args = slots.Select((s, i) => (IBirExpression)new BirCast { Type = declared[i],
                     E = new BirLocal { Name = "p" + i, Sty = s } }).ToArray();
                 var invoke = new BirCallInstance { OwnerType = target, Method = member, Recv = new BirThis(),
-                    Sig = declared, Args = args, DeclarationId = id, Ret = ret };
+                    Sig = declared, Args = args, DeclarationId = id, LocalMethodDefinition = localDefinition, Ret = ret };
                 var unit = ret is TypeNode.Fqn { Name: "kotlin.Unit" or "void" };
                 var body = new List<IBirStatement>();
                 if (unit) body.Add(new BirExpressionStatement { Expr = invoke });

@@ -1013,9 +1013,8 @@ static class ReferenceMetadataReader
         if (carrier == null) return null;
         try
         {
-            var adapter = ConstructorAdapterCarrier.Decode(carrier.StringValue!, carrier.BytesValue!);
-            OpaqueCarrierTypeBinding.BindImportedExecutablePayload(adapter, ctor.Module.Assembly.GetName().Name!);
-            return adapter;
+            return ConstructorAdapterCarrier.Import(carrier.StringValue!, carrier.BytesValue!,
+                ctor.Module.Assembly.GetName().Name!, $"constructor adapter of {ctor.DeclaringType!.FullName}");
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {
@@ -1686,8 +1685,8 @@ static class ReferenceMetadataReader
         {
             var a = ExecutableCarrier(method.Module, p.MetadataToken, DefaultBirCarrier.AttributeName);
             if (a == null) continue;
-            var bir = ExecutableBirCodec.ReadExpression(a.StringValue!, a.BytesValue!);
-            OpaqueCarrierTypeBinding.BindImportedExecutablePayload((BirGraphValue)bir, method.Module.Assembly.GetName().Name!);
+            var bir = DefaultBirCarrier.Import(a.StringValue!, a.BytesValue!, method.Module.Assembly.GetName().Name!,
+                $"default payload of {method.DeclaringType!.FullName}.{method.Name} parameter {p.Position}");
             (map ??= new Dictionary<int, IBirExpression>())[a.Int32Value!.Value] = bir;
         }
         return map;

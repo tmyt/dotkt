@@ -97,54 +97,6 @@ static partial class DefaultArgSplice
         return expression;
     }
 
-    static BirGraphValue Rehome(BirGraphValue root, string owner, int clone)
-    {
-        TypeNode RenameType(TypeNode type, string oldName, string next) => type switch {
-            TypeNode.Fqn named => named with { Name = named.Name == oldName ? next : named.Name, Args = named.Args?.Select(argument => RenameType(argument, oldName, next)).ToArray() },
-            TypeNode.Nullable value => value with { Of = RenameType(value.Of, oldName, next) },
-            TypeNode.Oblivious value => value with { Of = RenameType(value.Of, oldName, next) },
-            TypeNode.Projection value => value with { Of = RenameType(value.Of, oldName, next) },
-            TypeNode.Array value => value with { Elem = RenameType(value.Elem, oldName, next) },
-            TypeNode.ByRef value => value with { Of = RenameType(value.Of, oldName, next) },
-            TypeNode.Ptr value => value with { Of = RenameType(value.Of, oldName, next) },
-            TypeNode.Mod value => value with { M = RenameType(value.M, oldName, next), Of = RenameType(value.Of, oldName, next) },
-            TypeNode.Fn value => value with { Ret = RenameType(value.Ret, oldName, next), Params = value.Params.Select(argument => RenameType(argument, oldName, next)).ToArray(),
-                Recv = value.Recv == null ? null : RenameType(value.Recv, oldName, next), Ctx = value.Ctx?.Select(argument => RenameType(argument, oldName, next)).ToArray() },
-            TypeNode.FnPtr value => value with { Ret = RenameType(value.Ret, oldName, next), Params = value.Params.Select(argument => RenameType(argument, oldName, next)).ToArray() },
-            _ => type,
-        };
-        BirGraphValue Walk(BirGraphValue node)
-        {
-            if (node is BirCallInline inline) inline.SemanticOwner = owner;
-            if (node is BirCallEvaluation evaluation) evaluation.SemanticOwner = owner;
-            BirGraphValue synthetic = node switch {
-                BirNewClosure construction => construction.SynthClass.OrDefault(), BirNewSam sam => sam.SynthClass.OrDefault(), _ => null,
-            };
-            var name = synthetic switch {
-                BirClosureDefinition value => value.Name.OrDefault(), BirClassDefinition value => value.Name.OrDefault(), _ => null,
-            };
-            if (synthetic is BirClosureDefinition closure)
-            {
-                closure.SemanticOwner = owner; closure.OuterTypeParamCount = default; closure.OuterTypeParamOffset = default;
-            }
-            if (synthetic is BirClassDefinition type)
-            {
-                type.SemanticOwner = owner; type.OuterTypeParamCount = default; type.OuterTypeParamOffset = default;
-            }
-            if (name != null)
-            {
-                var next = name + "$dflt" + clone;
-                // Replacing a generated type identity is a whole occurrence
-                // operation; its declaration and every application move together.
-                node = node.Rewrite(value => {
-                    if (value is BirClosureDefinition closure && closure.Name.OrDefault() == name) closure.Name = next;
-                    if (value is BirClassDefinition type && type.Name.OrDefault() == name) type.Name = next;
-                    return value.RewriteTypeFields(type => RenameType(type, name, next));
-                });
-            }
-            node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
-            return node;
-        }
-        return Walk(root);
-    }
+    static BirGraphValue Rehome(BirGraphValue root, string owner, int clone) =>
+        InlineExpansion.RehomeOwnedSyntheticTypes(root, "$dflt" + clone, owner);
 }

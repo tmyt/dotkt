@@ -8,14 +8,15 @@ class ProducedProperty : PropertyBody(), PropertySlot
 interface MutableSlot<T> { var value: T }
 class ExtensionCell<R>(var n: Int)
 interface ExtensionSlot<T> { var <R> ExtensionCell<R>.value: T }
-interface TaggedExtensionSlot<T> : ExtensionSlot<T> {
+interface RedeclaredExtensionSlot<T> : ExtensionSlot<T> { override var <R> ExtensionCell<R>.value: T }
+interface TaggedExtensionSlot<T> : RedeclaredExtensionSlot<T> {
     fun <R> exchange(cell: ExtensionCell<R>, next: T): T {
         val old = cell.value
         cell.value = next
         return old
     }
 }
-interface IntExtensionDefault : ExtensionSlot<Int> {
+interface IntExtensionDefault : RedeclaredExtensionSlot<Int> {
     override var <R> ExtensionCell<R>.value: Int
         get() = n
         set(value) { n = value }

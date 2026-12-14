@@ -12,6 +12,7 @@ sealed class InlinePassContext
     internal required Func<int> NextSpliceIdentity { get; init; }
     internal required HashSet<string> AppLocalMethodIds { get; init; }
     internal bool RequireCompleteDefaults { get; init; }
+    internal DeclarationSelectionCustody.LocalOwners SourceOwners { get; init; }
     internal int NextLabelId { get; set; }
     internal int NextLabel() => NextLabelId++;
     internal List<BirFunctionDeclaration> PendingHelpers { get; } = new();

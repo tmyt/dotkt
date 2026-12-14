@@ -18,13 +18,8 @@ using DotKt.Bir.Lowering;
 // substitution in bir2cir and rewrites ownerType to the exact constructed declaration
 // (`Base<T>`).  ilemit subsequently links that owner one-to-one.
 //
-// Resolution is intentionally conservative:
-//   * a kotc `overrides` fact wins when it names one unambiguous reachable declaration;
-//   * otherwise an exact name/generic-arity/parameter-signature match is required at the
-//     nearest hierarchy depth;
-//   * ambiguity or incomplete type information leaves the node untouched (never guesses
-//     an overload).
-// No library/member FQNs are special-cased.
+// Only a selected declaration can participate. The hierarchy supplies its
+// constructed owner, not another candidate of the same name or signature.
 static partial class InheritedMemberOwnerBinding
 {
     class TypeShape
@@ -119,32 +114,6 @@ static partial class InheritedMemberOwnerBinding
                 queue.Enqueue(new Reachable((TypeNode.Fqn)SubstOwnerTvs(baseType, args), current.Depth + 1));
             foreach (var iface in interfaces)
                 queue.Enqueue(new Reachable((TypeNode.Fqn)SubstOwnerTvs(iface, args), current.Depth + 1));
-        }
-    }
-
-    // The constructed base-CLASS chain only, including start. Each edge is expressed in its parent's type-parameter
-    // frame, so close it through the current construction before continuing (`Middle<T> : Base<List<T>>`).
-    static IEnumerable<TypeNode.Fqn> BaseClassChain<T>(TypeNode.Fqn start,
-        IReadOnlyDictionary<string, T> types, ReferenceMetadataIndex refs) where T : TypeShape
-    {
-        var current = start;
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (current != null && seen.Add(SupertypeGraph.TypeKey(current)))
-        {
-            yield return current;
-            TypeNode.Fqn baseType;
-            int typeParamCount;
-            if (current.DeclarationAssembly == null && types.TryGetValue(current.Name, out var def))
-            {
-                typeParamCount = def.TypeParamCount;
-                baseType = def.Base;
-            }
-            else if (refs.TryReferenceTypeShape(current, out typeParamCount, out _, out baseType, out _)) { }
-            else yield break;
-            if (baseType == null) yield break;
-            var args = EffectiveArgs(current, typeParamCount);
-            if (args == null) yield break;
-            current = (TypeNode.Fqn)SubstOwnerTvs(baseType, args);
         }
     }
 

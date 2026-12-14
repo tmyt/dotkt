@@ -678,12 +678,12 @@ static partial class MemberCallSubstitution
     // The aliased CLR TypeDef has the ordinary application, not the Kotlin
     // implementation's nullable/storage companions. The owner's alias declaration selects it.
     internal static TypeNode.Fqn ProjectAliasApplication(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
-        ClrAliasBinding binding = null)
+        ClrAliasBinding binding = null, bool includeFrame = true)
     {
         binding ??= refs.DeclaredClrAlias(owner)
             ?? throw new InvalidOperationException($"bir2cir: '{owner.Name}' has no declared CLR alias binding");
         return refs.BindAliasTarget(BirTypeLowering.PhysicalHead(owner.Name, binding.Name, owner.Args,
-            selectedFrame: refs.AliasOwnerFrame(owner), references: refs), binding);
+            selectedFrame: includeFrame ? refs.AliasOwnerFrame(owner) : null, references: refs), binding);
     }
 
     static TypeNode UnwrapNullableOblivious(TypeNode t) => t switch

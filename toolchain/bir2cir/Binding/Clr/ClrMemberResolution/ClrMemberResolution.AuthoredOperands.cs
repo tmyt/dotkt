@@ -29,6 +29,17 @@ static partial class ClrMemberResolution
         if (refs == null) throw new InvalidOperationException($"bir2cir: authored {node.GetType().Name} has no reference universe");
         switch (node)
         {
+            // A mapped Kotlin property or a compiler recipe specifies the
+            // owner and storage role. Resolve that recipe here, where the
+            // property node is authored, not in its downstream consumer.
+            case BirPropertyGet read:
+                WriteNativeStorage(read, SelectNativePropertyStorage(null, refs, AuthoredStorageOwner(refs, read.Type.OrDefault()), read.Name.Value,
+                    false, read.Static.OrDefault(), read.Super.OrDefault()));
+                break;
+            case BirPropertySet write:
+                WriteNativeStorage(write, SelectNativePropertyStorage(null, refs, AuthoredStorageOwner(refs, write.Type.OrDefault()), write.Name.Value,
+                    true, write.Static.OrDefault(), write.Super.OrDefault()));
+                break;
             case BirNativeStatic call:
                 call.NativeMethodKey = AuthoredMethodKey(refs, call.Type.OrDefault(), call.Method.Value, false,
                     call.TypeArgs.OrEmpty().Length, call.ResolvedMemberParams.OrDefault() ?? call.ArgTypes.OrDefault());
@@ -65,6 +76,50 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException($"bir2cir: {node.GetType().Name} is not a native operand");
         }
         return node;
+    }
+
+    static TypeNode AuthoredStorageOwner(ReferenceMetadataIndex refs, TypeNode owner) =>
+        owner is TypeNode.Fqn named && refs.IsAliasedOwner(named) ? PhysicalBindingSignature(refs, [owner])[0] : owner;
+
+    static TypeNode ProjectedStorageSourceApplication(ReferenceMetadataIndex refs, TypeNode owner)
+    {
+        // Scoped Kotlin layouts are handled by physical signature lowering.
+        // A local alias has only its current declaration's materialized frame,
+        // not the one in the reference twin or in the vocabulary reader.
+        if (owner is TypeNode.Fqn { Args: { } args } view
+            && refs.TryGetLocalTypeAlias(view, out var target, out _) && target != null
+            && refs.AliasOwnerFrame(view) is { } frame && args.Length == frame.PhysicalArity)
+            return view with { Args = frame.OrdinaryArguments(args) };
+        return owner;
+    }
+
+    // A Kotlin property mapping selects the CLR storage declaration; the
+    // mapped receiver need not implement the pictured CLR construction.
+    // Keep an existential source receiver view separate from that selected
+    // row. Ordinary receivers can take the selected physical dispatch view.
+    internal static void SelectProjectedStorage(ReferenceMetadataIndex refs, BirGraphValue node)
+    {
+        switch (node)
+        {
+            case BirPropertyGet read:
+                var readOwner = read.Type;
+                read.Type = ProjectedStorageSourceApplication(refs, readOwner.OrDefault());
+                Authored(refs, read);
+                read.SelectedStorage = read.MemberRef;
+                read.MemberRef = default;
+                if (ForeignStarProjectionBinding.IsForeignStarType(readOwner.OrDefault(), refs)) read.Type = readOwner;
+                break;
+            case BirPropertySet write:
+                var writeOwner = write.Type;
+                write.Type = ProjectedStorageSourceApplication(refs, writeOwner.OrDefault());
+                Authored(refs, write);
+                write.SelectedStorage = write.MemberRef;
+                write.MemberRef = default;
+                if (ForeignStarProjectionBinding.IsForeignStarType(writeOwner.OrDefault(), refs)) write.Type = writeOwner;
+                break;
+            default:
+                throw new InvalidOperationException($"bir2cir: {node.GetType().Name} is not a mapped property");
+        }
     }
 
     // A compiler-authored construction of a core CLR type, selected exactly
@@ -258,17 +313,6 @@ static partial class ClrMemberResolution
     // vector is a view of that constructor's (`Collection<E>` for
     // `IEnumerable<T>`), so an identical vector wins and otherwise exactly
     // one constructor may accept it. The selected key travels with the node.
-    // `trailing` names parameters a later completion appends to this same
-    // construction (the Kotlin hash comparer); the selection includes them.
-    internal static BirNewClr AliasConstruction(ReferenceMetadataIndex refs, BirNewClr construction, params TypeNode[] trailing)
-    {
-        var parameters = construction.ArgTypes.OrDefault();
-        construction.ConstructorNativeKey = AliasConstructorKey(refs, construction.Type.OrDefault(),
-            parameters == null || trailing.Length == 0 ? parameters : parameters.Concat(trailing).ToArray(),
-            currentFrames: true);
-        return construction;
-    }
-
     internal static string AliasConstructorKey(ReferenceMetadataIndex refs, TypeNode aliasOwner, TypeNode[] parameters,
         bool currentFrames = false)
     {

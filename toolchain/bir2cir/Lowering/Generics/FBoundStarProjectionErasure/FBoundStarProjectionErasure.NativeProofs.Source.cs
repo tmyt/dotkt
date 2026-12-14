@@ -121,9 +121,9 @@ static partial class FBoundStarProjectionErasure
                         && declarations.SourceLocalDeclarations.TryGetValue((selectedOwner.Name, identity), out var local)
                             ? local : methods.GetValueOrDefault(identity ?? "");
                     var required = node switch {
-                        BirGenericStatic call => ReadRows(ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, call, references),
+                        BirGenericStatic call => ReadRows(ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(call, references),
                             false, physicalDeclaration: true),
-                        BirGenericInstance call => ReadRows(ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, call, references),
+                        BirGenericInstance call => ReadRows(ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(call, references),
                             false, physicalDeclaration: true),
                         _ => selected != null ? Rows(selected) : MethodRows(identity),
                     };
@@ -168,12 +168,13 @@ static partial class FBoundStarProjectionErasure
                 {
                     if (edge.NativeMethodKey.OrDefault() is not string key ||
                         edge.Owner.OrDefault() is not TypeNode.Fqn slot || values.IsBindingAlias(slot) ||
-                        values.OwnsValueSlots(slot) || !references.IsInterfaceType(slot)) continue;
-                    var required = ClrDeclarationMatching.GenericRowsForNativeKey(references,
-                        ClrMemberResolution.ResolveOwnerType(slot, references), key);
+                        values.OwnsValueSlots(slot)) continue;
+                    var definition = references.ResolveSelectedType(slot);
+                    if (!definition.IsInterface) continue;
+                    var required = ClrDeclarationMatching.GenericRowsForNativeKey(references, definition, key);
                     if (!kotlinParent && parentKey != null)
                         nativeRows ??= ClrDeclarationMatching.GenericRowsForNativeKey(references,
-                            ClrMemberResolution.ResolveOwnerType(baseType, references), parentKey);
+                            references.ResolveSelectedType(baseType), parentKey);
                     for (int i = 0; i < required.Length; i++)
                     {
                         var slotFlags = required[i].GenericParameterAttributes;
@@ -216,14 +217,26 @@ static partial class FBoundStarProjectionErasure
             {
                 var parameters = method.TypeParams.OrEmpty();
                 if (parameters.Length == 0) return;
+                var inspected = new HashSet<(TypeNode.Fqn Owner, string Key)>();
                 foreach (var edge in method.Overrides.OrEmpty())
                 {
-                    if (edge.Owner.OrDefault() is not TypeNode.Fqn selectedOwner
-                        || values.IsBindingAlias(selectedOwner) || values.OwnsValueSlots(selectedOwner)) continue;
-                    var selected = ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, selectedOwner,
-                        edge.Member.OrDefault(), parameters.Length, true,
-                        method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()).ToArray(), references,
-                        parameterOwnerArguments: selectedOwner.Args ?? Array.Empty<TypeNode>(), nativeMethodKey: edge.NativeMethodKey.OrDefault());
+                    if (!DeclarationIdentityBinding.SelectsMethodDefinition(edge))
+                    {
+                        foreach (var target in edge.InheritedTargets.OrEmpty())
+                            if (target.NativeMethodKey.HasValue)
+                                ReadSelected(target.Owner.OrDefault(), target.NativeMethodKey.Value, edge.Member.OrDefault());
+                        continue;
+                    }
+                    ReadSelected(edge.Owner.OrDefault(), edge.NativeMethodKey.OrDefault(), edge.Member.OrDefault());
+                }
+
+                void ReadSelected(TypeNode targetOwner, string key, string member)
+                {
+                    if (targetOwner is not TypeNode.Fqn selectedOwner
+                        || values.IsBindingAlias(selectedOwner) || values.OwnsValueSlots(selectedOwner)
+                        || !inspected.Add((selectedOwner, key))) return;
+                    var selected = ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(selectedOwner,
+                        member, parameters.Length, true, references, key);
                     for (int i = 0; i < selected.Length; i++)
                         if (selected[i].SpecialConstraints.OrEmpty().Contains("allowsRefStruct"))
                         {

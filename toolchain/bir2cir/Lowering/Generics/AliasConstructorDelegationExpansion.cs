@@ -94,56 +94,70 @@ sealed partial class AliasConstructorDelegationExpansion
         RewriteConstructions(root);
     }
 
-    BirGraphValue RewriteConstructions(BirGraphValue node)
+    BirGraphValue RewriteConstructions(BirGraphValue node, bool currentFrames = false)
     {
-        node.VisitChildSlots(slot => slot.Replace(RewriteConstructions(slot.Value)));
+        node.VisitChildSlots(slot => slot.Replace(RewriteConstructions(slot.Value, currentFrames)));
         if (node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn owner && IsAlias(owner)
+            && !construction.ConstructorNativeKey.HasValue && !construction.MemberRef.HasValue
             && !terminalConstructions.Contains(construction))
         {
             // Defaults can be materialized after the initial owning walk. Their
             // exact selected source ID is still available at this same boundary.
             PreserveCollectionCopy(construction);
-            var expanded = ExpandConstruction(construction);
-            // A terminal CLR construction no longer names the Kotlin constructor.
-            construction.ConstructorDeclarationId = default;
-            if (expanded == null) return construction;
-            return RewriteConstructions(expanded);
+            var expanded = ExpandConstruction(construction, currentFrames);
+            if (expanded == null) return SelectTerminal(construction, currentFrames);
+            return RewriteConstructions(expanded, currentFrames);
         }
         return node;
     }
 
     internal BirGraphValue ApplyMaterialized(BirGraphValue source) => RewriteConstructions(source);
 
-    BirConstructorAdapterPayload SelectAdapter(TypeNode.Fqn owner, string identity, TypeNode[] signature, TypeNode[] ownerArguments)
+    internal void ApplySpliced(BirFileDeclaration source) => RewriteConstructions(source, currentFrames: true);
+
+    BirNew SelectTerminal(BirNew construction, bool currentFrames)
     {
+        if (MemberCallSubstitution.TerminalAliasConstructorKey(references, construction, currentFrames) is { } key)
+        {
+            construction.ConstructorNativeKey = key;
+            construction.ConstructorDeclarationId = default;
+        }
+        terminalConstructions.Add(construction);
+        return construction;
+    }
+
+    BirConstructorAdapterPayload SelectAdapter(TypeNode.Fqn owner, string identity, TypeNode[] ownerArguments)
+    {
+        if (string.IsNullOrEmpty(identity))
+            throw new InvalidOperationException($"bir2cir: alias construction of '{owner.Name}' has no selected Kotlin constructor");
         if (LocalAlias(owner) is { } alias)
         {
             var name = ReferenceMetadataIndex.BareOwnerFqn(owner.Name);
-            var index = SelectConstructor(name, alias, signature, ownerArguments, identity);
+            var index = SelectConstructor(name, alias, identity);
             return Specialize(Expand(name, alias, index, new()), ownerArguments);
         }
-        return identity != null && references?.SelectedAliasConstructorAdapter(owner, identity) is { } adapter
+        return references.SelectedAliasConstructorAdapter(owner, identity) is { } adapter
             ? Specialize(adapter, ownerArguments) : null;
     }
 
-    BirValueBlock ExpandConstruction(BirNew construction)
+    BirValueBlock ExpandConstruction(BirNew construction, bool currentFrames)
     {
         if (construction.Type.OrDefault() is not TypeNode.Fqn type || !construction.Args.HasValue || !construction.ArgTypes.HasValue) return null;
-        var ownerArguments = type.Args ?? Array.Empty<TypeNode>();
+        var ownerArguments = references.AliasTargetArguments(type);
         var signature = construction.ArgTypes.Value.Select(slot => SupertypeGraph.SubstOwnerTvs(slot, ownerArguments)).ToArray();
-        var adapter = SelectAdapter(type, construction.ConstructorDeclarationId.OrDefault(), signature, ownerArguments);
+        var adapter = SelectAdapter(type, construction.ConstructorDeclarationId.OrDefault(), ownerArguments);
         if (adapter == null || SameSignature(signature, adapter.TerminalSignature.Value) && IsIdentity(adapter)) return null;
         var host = new BirConstructor();
         var replacements = MaterializeArguments(host, construction.Args.Value, adapter);
         var materialized = Materialize(adapter, replacements);
         FreshenLocals(materialized, construction, host);
         var terminal = construction with { Args = materialized.Arguments.Value,
-            ArgTypes = adapter.TerminalSignature.Value.ToArray(), ConstructorDeclarationId = default };
+            ArgTypes = adapter.TerminalSignature.Value.ToArray() };
         // Adapter signatures come from the selected terminal source declaration.
         // A wrapper constructor may copy a collection even when its own input
         // does not, or delegate to capacity construction instead of copying.
         terminal.KotlinCollectionCopy = adapter.TerminalCollectionCopy;
-        terminalConstructions.Add(terminal);
+        SelectTerminal(terminal, currentFrames);
         return new BirValueBlock { Stmts = host.PreStmts.OrEmpty().Concat(materialized.Statements.Value).ToArray(), Result = terminal };
     }
 
@@ -153,9 +167,11 @@ sealed partial class AliasConstructorDelegationExpansion
         var ownerArguments = baseType.Args ?? Array.Empty<TypeNode>();
         foreach (var constructor in type.Ctors.OrEmpty())
         {
-            if (constructor.ThisArgs.HasValue || !constructor.BaseArgs.HasValue) continue;
+            if (constructor.ThisArgs.HasValue || !constructor.BaseArgs.HasValue
+                || !constructor.DelegationDeclarationId.HasValue
+                    && (constructor.BaseCtorRef.HasValue || constructor.DelegationNativeKey.HasValue)) continue;
             var signature = constructor.DelegationSig.Value.Select(slot => SupertypeGraph.SubstOwnerTvs(slot, ownerArguments)).ToArray();
-            var adapter = SelectAdapter(baseType, constructor.DelegationDeclarationId.OrDefault(), signature, ownerArguments);
+            var adapter = SelectAdapter(baseType, constructor.DelegationDeclarationId.OrDefault(), ownerArguments);
             // The alias's Kotlin constructor row names no CLR declaration: the
             // terminal delegation selects the CLR base constructor it reaches.
             constructor.DelegationDeclarationId = default;
@@ -191,7 +207,7 @@ sealed partial class AliasConstructorDelegationExpansion
         BirConstructorAdapterPayload result;
         if (constructor.ThisArgs.HasValue)
         {
-            var target = SelectConstructor(owner, alias, constructor.DelegationSig.Value, OwnArgs(alias), constructor.DelegationDeclarationId.OrDefault());
+            var target = SelectConstructor(owner, alias, constructor.DelegationDeclarationId.OrDefault());
             result = Compose(parameters, constructor.PreStmts.OrEmpty(), constructor.ThisArgs.Value, Expand(owner, alias, target, active));
         }
         else if (constructor.BaseArgs.HasValue && alias.Base.OrDefault() is TypeNode.Fqn baseType
@@ -199,7 +215,7 @@ sealed partial class AliasConstructorDelegationExpansion
         {
             var baseOwner = ReferenceMetadataIndex.BareOwnerFqn(baseType.Name);
             var baseArguments = baseType.Args ?? Array.Empty<TypeNode>();
-            var target = SelectConstructor(baseOwner, baseAlias, constructor.DelegationSig.Value, baseArguments, constructor.DelegationDeclarationId.OrDefault());
+            var target = SelectConstructor(baseOwner, baseAlias, constructor.DelegationDeclarationId.OrDefault());
             result = Compose(parameters, constructor.PreStmts.OrEmpty(), constructor.BaseArgs.Value,
                 Specialize(Expand(baseOwner, baseAlias, target, active), baseArguments));
         }
@@ -235,12 +251,12 @@ sealed partial class AliasConstructorDelegationExpansion
             TerminalCollectionCopy = tail.TerminalCollectionCopy };
     }
 
-    static int SelectConstructor(string owner, BirClassDefinition type, TypeNode[] signature, TypeNode[] ownerArguments, string identity)
+    static int SelectConstructor(string owner, BirClassDefinition type, string identity)
     {
+        if (string.IsNullOrEmpty(identity))
+            throw new InvalidOperationException($"bir2cir: alias construction of '{owner}' has no selected Kotlin constructor");
         var matches = type.Ctors.Value.Select((constructor, index) => (constructor, index))
-            .Where(candidate => identity != null ? candidate.constructor.DeclarationId.OrDefault() == identity
-                : SameSignature(Parameters(candidate.constructor).Types
-                .Select(slot => SupertypeGraph.SubstOwnerTvs(slot, ownerArguments)).ToArray(), signature)).ToArray();
+            .Where(candidate => candidate.constructor.DeclarationId.OrDefault() == identity).ToArray();
         if (matches.Length != 1) throw new InvalidOperationException($"Alias constructor '{owner}' matched {matches.Length} declarations");
         return matches[0].index;
     }
@@ -281,7 +297,6 @@ sealed partial class AliasConstructorDelegationExpansion
     }
     static (string[] Names, TypeNode[] Types) Parameters(BirConstructor constructor) =>
         (constructor.Params.OrEmpty().Select(parameter => parameter.Name.Value).ToArray(), constructor.Params.OrEmpty().Select(parameter => parameter.Type.Value).ToArray());
-    static TypeNode[] OwnArgs(BirClassDefinition type) => Enumerable.Range(0, type.TypeParams.OrEmpty().Length).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
     static string FreshLocal() => $"cir$alias${System.Threading.Interlocked.Increment(ref localCounter)}";
     static string FreshName(string basis, ISet<string> used)
     {

@@ -19,6 +19,7 @@ static partial class ForeignStarProjectionBinding
         var property = new BirPropertyGet { Type = list, Name = "Count", Ret = Int,
             Recv = Expr(new BirLocal { Name = "preferred" }),
             _foreignDeclarationSignature = SourceTypeVector.Create(Array.Empty<TypeNode>()) };
+        ClrMemberResolution.SelectProjectedStorage(refs, property);
         var methodProperty = new BirNativeInstance { Type = list, Method = "Count", Prop = "get", Ret = Int,
             Sig = Array.Empty<TypeNode>(), Recv = Expr(new BirLocal { Name = "preferred" }) };
         var statements = new IBirStatement[] {

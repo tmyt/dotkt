@@ -96,7 +96,11 @@ static partial class SuspendColdLowering
             invokeBody = SourceScopeBinding.SplitRangesAtLabels(invokeBody, _dispatch.Select(route => route.label).ToHashSet(), IsSourceOtherFrame);
             AssertLocalsResolved(invokeBody);
             if (_isLambda) types.Add(SmTypeLambda(invokeBody));
-            else { types.Add(SmType(invokeBody)); AddColdEntry(ColdEntrySm()); }
+            else
+            {
+                types.Add(SmType(invokeBody, out var machineEntry));
+                AddColdEntry(ColdEntrySm(machineEntry));
+            }
             return Finish();
 
             void AddColdEntry(BirFunctionDeclaration cold)

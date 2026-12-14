@@ -48,8 +48,7 @@ static partial class MemberCallSubstitution
         var target = viaAlias ? (TypeNode.Fqn)ClrOwnerType(refs, owner) : owner;
         BirCallBinding[] plan = null;
         var declared = node.ArgTypes.OrDefault();
-        if (arguments.Length == 2 && viaAlias && declared?.Length == 2
-            && declared[1] is TypeNode.Fqn { Args: null, Name: "kotlin.Float" or "float" })
+        if (viaAlias && MapsAwayLoadFactor(declared, arguments.Length))
         {
             plan = MapAwayArguments(arguments, declared, 1, out arguments);
             declared = new[] { declared[0] };
@@ -61,16 +60,38 @@ static partial class MemberCallSubstitution
             KotlinCollectionCopy = node.KotlinCollectionCopy,
             ConstructorNativeKey = node.ConstructorNativeKey,
             SourceClrBoundary = !viaAlias && refs.ResolveForeignProjectionType(owner) != null };
-        // An alias constructor binds the CLR constructor with its own declared
-        // parameter vector. Select that target here, where the alias is replaced.
-        if (viaAlias) ClrMemberResolution.AliasConstruction(refs, lowered, refs.IsKotlinHashStorageOwner(owner)
-            ? [KotlinHashStorageLowering.RequestComparer(lowered)] : []);
-        else if (!node.ConstructorNativeKey.HasValue) throw new InvalidOperationException(
+        if (!node.ConstructorNativeKey.HasValue) throw new InvalidOperationException(
             $"bir2cir: CLR construction of '{owner.Name}' carries no selected native constructor");
+        if (viaAlias && refs.IsKotlinHashStorageOwner(owner))
+            KotlinHashStorageLowering.RequestComparer(lowered);
         // Only a projected CLR declaration keeps the authored native signature.
         if (!viaAlias && node.MemberSignature.HasValue)
             lowered.MemberSignature = node.MemberSignature.Value.Select(FactoryType).ToArray();
         return plan == null ? lowered : MaterialiseMappedArguments(plan, lowered, target);
+    }
+
+    static bool MapsAwayLoadFactor(TypeNode[] declared, int count) =>
+        count == 2 && declared?.Length == 2
+        && declared[1] is TypeNode.Fqn { Args: null, Name: "kotlin.Float" or "float" };
+
+    // Bind at the end of alias delegation, using the same slot adaptations the actual operands will receive.
+    internal static string TerminalAliasConstructorKey(ReferenceMetadataIndex refs, BirNew construction, bool currentFrames)
+    {
+        var owner = (TypeNode.Fqn)construction.Type.Value;
+        var count = construction.Args.Value.Length;
+        if (!refs.TryResolveClrOwner(owner, out _, out var kind) || kind is "struct" or "enum"
+            || count == 1 && (refs.IsInlineValueClass(owner)
+                || UnsignedArraySignedElem.ContainsKey(owner.Name) && BirTypeLowering.PrimArrayElem.ContainsKey(owner.Name)))
+            return null;
+        var signature = CtorArgTypes(construction.ArgTypes.OrDefault(), count);
+        if (MapsAwayLoadFactor(signature, count)) signature = [signature[0]];
+        CoerceCharSequenceCtorArgs(null, signature);
+        // The early adapter walk owns a source application; the later splice
+        // walk owns an application whose CLR storage arguments are present.
+        var target = ProjectAliasApplication(refs, owner, includeFrame: currentFrames);
+        if (refs.IsKotlinHashStorageOwner(owner))
+            signature = [.. signature, KotlinHashStorageLowering.ComparerSlot(target)];
+        return ClrMemberResolution.AliasConstructorKey(refs, target, signature, currentFrames);
     }
 
     static TypeNode[] CtorArgTypes(TypeNode[] declared, int argumentCount)
@@ -125,12 +146,12 @@ static partial class MemberCallSubstitution
 
     static void CoerceCharSequenceCtorArgs(IBirExpression[] arguments, TypeNode[] signature)
     {
-        for (var index = 0; index < signature.Length && index < arguments.Length; index++)
+        for (var index = 0; index < signature.Length; index++)
         {
             var type = signature[index];
             while (type is TypeNode.Nullable nullable) type = nullable.Of;
             if (type is not TypeNode.Fqn { Name: SharedSyntheticSynthesis.CharSeq or "kotlin.CharSequence" }) continue;
-            arguments[index] = CharSeqStringLowering.Snapshot(arguments[index]);
+            if (arguments != null) arguments[index] = CharSeqStringLowering.Snapshot(arguments[index]);
             signature[index] = new TypeNode.Fqn("kotlin.String");
         }
     }

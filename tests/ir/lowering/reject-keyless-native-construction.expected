@@ -1,2 +1,2 @@
-construction of 'System.Version' ({"t":"fqn","name":"System.Boolean"}) carries no selected constructor
+input construction 'System.Version.<init>' carries no selected declaration
 its producer must record the declaration it selected

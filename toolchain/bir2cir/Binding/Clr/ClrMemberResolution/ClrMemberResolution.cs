@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using DotKt.Bir;
+using DotKt.Toolchain;
 
 // Native binding consumes the already-physical owner and carried declaration
 // descriptors. ClrDeclarationMatching owns scalar declaration/type matching;
@@ -16,24 +17,24 @@ static partial class ClrMemberResolution
 {
     const string DeclarationIdentityBoundKey = "dotktDeclarationIdentityBound";
 
-    // Proof demand and final MemberRef emission consume the same frontend-selected open descriptor. A lone
-    // same-name/arity MethodDef without that exact descriptor is never a selected declaration.
-    static MethodInfo SelectedGenericProofDeclaration(IReadOnlySet<string> bindingLocalTypes, TypeNode.Fqn owner, string name, int arity,
-        bool instance, IReadOnlyList<TypeNode> parameters, ReferenceMetadataIndex refs,
-        TypeNode[] parameterOwnerArguments = null, string nativeMethodKey = null)
+    // Proof demand reads the same selected MethodDef as native linkage.
+    static MethodInfo SelectedGenericProofDeclaration(TypeNode owner, string name, int arity,
+        bool instance, ReferenceMetadataIndex refs, string nativeMethodKey)
     {
-        var declaration = ResolveOwnerType(owner, refs: refs)
-            ?? throw new InvalidOperationException("Native generic proof demand lacks its selected declaration owner");
-        // This caller runs before the full BIR vocabulary walk. Lower the selected formal parameters in their
-        // declaration role, not the call's value arguments, before sharing the physical descriptor matcher.
-        var signature = parameters.Select(type => ClrDeclarationMatching.CanonicalNativeFormalType(refs, type)).ToList();
-        var selected = ClrDeclarationMatching.SelectedGenericDeclaration(refs, bindingLocalTypes, declaration, name, arity, instance, signature, parameterOwnerArguments, nativeMethodKey)
-            ?? throw new InvalidOperationException($"Native generic proof demand '{owner.Name}.{name}' "
-                + $"has no exact selected MethodDef for descriptor {string.Join(", ", parameters)}; candidates: "
-                + string.Join("; ", declaration.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
-                    .Where(method => IsPublicOrProtected(method) && method.Name == name)
-                    .Select(method => method.ToString())));
-        return selected;
+        if (owner is not TypeNode.Fqn application || nativeMethodKey == null || arity == 0)
+            throw new InvalidOperationException($"Native generic proof for '{(owner as TypeNode.Fqn)?.Name}.{name}' has no selected generic MethodDef");
+        return ClrDeclarationMatching.MethodForNativeKey(refs,
+            SelectedNativeApplication(refs, application, "native generic proof"), arity, instance, nativeMethodKey);
+    }
+
+    // A native owner is either an already selected TypeDef or CLI primitive vocabulary.
+    static Type SelectedNativeApplication(ReferenceMetadataIndex refs, TypeNode.Fqn application, string operation)
+    {
+        if (application.DeclarationAssembly != null) return refs.ResolveSelectedType(application);
+        if (application is { Args: null or { Length: 0 }, ProducerRelative: not true }
+            && ExactReferenceTypeName.IsPrimitiveName(application.Name))
+            return ConfiguredCoreType(refs, application.Name);
+        throw new InvalidOperationException($"bir2cir: {operation} owner '{application.Name}' has no selected type scope");
     }
 
     // Resolve the exact open owner in the caller's compile-reference universe.
@@ -68,7 +69,7 @@ static partial class ClrMemberResolution
             .Where(IsPublicOrProtected)
             .Where(method => !method.IsGenericMethodDefinition)
             .ToList();
-        declaration = ClrDeclarationMatching.TryPickDeclared(refs, null, candidates, argNodes, open)
+        declaration = ClrDeclarationMatching.TryPickDeclared(refs, candidates, argNodes, open)
             ?? throw new InvalidOperationException(
                 $"bir2cir: intrinsic extension target '{ownerFqn.Name}.{name}' has no unique open signature");
         return true;

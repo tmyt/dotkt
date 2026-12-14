@@ -1,6 +1,8 @@
 namespace DependentConstructionInterop;
 
 public interface IMarker<Tag> { }
+public interface IGenericOverride<T> { R Invoke<R>(R value) where R : T; }
+public interface IInheritedGenericOverride<T> : IGenericOverride<T> { }
 
 public sealed class NativeOwner<Tag, T> where T : IMarker<Tag>
 {

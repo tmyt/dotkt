@@ -136,11 +136,6 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	internal fun compilerStdlibType(name: String, args: List<TypeNode>? = null): TypeNode.Fqn =
 		TypeNode.Fqn(name, args,
 			kotlinAssembly = if (compilerStdlibSource) null else kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY)
-	internal fun localStdlibConstructorId(name: String, parameters: List<TypeNode>): String? {
-		if (!compilerStdlibSource) return null
-		return stdlibConstructorId(checkNotNull(sourceClassifiers[name]) { "Missing compiler stdlib classifier '$name'" }, parameters)
-	}
-
 	/** The Kotlin constructor a compiler recipe selects on a stdlib class that keeps its own CLR representation.
 	 *  In the stdlib build it is the source declaration; in every other build it is the same declaration read from
 	 *  the stdlib frontend KLIB, so the construction carries the identity a source call to it would carry. */
@@ -1391,16 +1386,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	 *  `System.*` CLR exception type. In the stdlib source this producer selects the Kotlin declaration;
 	 *  otherwise it names the stdlib classifier for bir2cir to realize the runtime construction.
 	 *  A null [message] selects the no-arg constructor, not a null string argument. */
-	internal fun newExc(type: String, message: String?): BirNew {
-		val stringType = TypeNode.Fqn("kotlin.String")
-		val parameterTypes = if (message == null) emptyList() else listOf(TypeNode.Nullable(stringType))
-		return BirNew(
-			type = compilerStdlibType(type),
-			argTypes = parameterTypes,
-			args = if (message == null) emptyList() else listOf(BirConstant(stringType, BirLiteral.TextLiteral(message))),
-			constructorDeclarationId = localStdlibConstructorId(type, parameterTypes),
-		)
-	}
+	internal fun newExc(type: String, message: String?): BirNew =
+		exceptionConstruction(compilerStdlibType(type), message) { parameters -> stdlibConstructorId(type, parameters) }
 
 	internal fun throwExpr(exc: kotc.bir.BirExpression): kotc.bir.BirExpression = kotc.bir.BirThrowExpression(value = exc)
 

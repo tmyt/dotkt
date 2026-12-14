@@ -210,7 +210,7 @@ static partial class NullableRepresentationMaterialization
                             enclosingParameters: view.Parameters.OrDefault(), enclosingFrame: frame);
                         helper.NullableRepresentationFrame = helperFrame;
                         helpers.Add((view, helper, helperFrame));
-                    }, finishStorage.Add);
+                    }, references, finishStorage.Add);
                 }
                 AppendParameters(view.Node, frame, "type", policy);
                 if (owner.CapturedOwner != null && view.Node is BirClassDefinition captured)

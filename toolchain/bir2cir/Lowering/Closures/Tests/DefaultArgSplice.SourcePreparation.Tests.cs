@@ -30,6 +30,23 @@ static partial class DefaultArgSplice
         if (SplicedSlot() == SplicedSlot() || ((BirVariable)payload.Stmts.Value[0]).Name.Value != slot)
             throw new InvalidOperationException("Repeated default splices shared storage or mutated the producer");
 
+        var owned = new TypeNode.Fqn("DefaultClosure");
+        var nativeNamesake = owned with { Assembly = "NativeProducer" };
+        var kotlinNamesake = owned with { KotlinAssembly = "KotlinProducer" };
+        var captures = new[] { nativeNamesake, kotlinNamesake };
+        var scopedClosure = new BirNewClosure { ClosureType = owned, SynthClass = new BirClosureDefinition {
+            Name = owned.Name, SemanticOwner = "Producer",
+            Fields = captures.Select((type, index) => new BirCaptureDescriptor { Name = "capture" + index, Type = type }).ToArray(),
+        } };
+        var detached = (BirNewClosure)SpliceOne(scopedClosure, null, null, null, [], new(), "Caller",
+            "Caller", null, null, "scoped", 0);
+        if (detached.ClosureType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } fresh
+            || fresh.Name == owned.Name || fresh.Name != detached.SynthClass.Value.Name.Value
+            || detached.SynthClass.Value.SemanticOwner.Value != "Caller"
+            || !detached.SynthClass.Value.Fields.Value.Select(field => field.Type.Value).SequenceEqual(captures)
+            || scopedClosure.SynthClass.Value.Name.Value != owned.Name)
+            throw new InvalidOperationException("Spliced default relocation renamed a foreign namesake or lost its owned declaration");
+
         var variable = new TypeNode.Tv("method", 0);
         var unit = new TypeNode.Fqn("kotlin.Unit");
         var function = new TypeNode.Fn(false, variable, Array.Empty<TypeNode>());

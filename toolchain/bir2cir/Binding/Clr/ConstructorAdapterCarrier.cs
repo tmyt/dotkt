@@ -26,6 +26,15 @@ static class ConstructorAdapterCarrier
         return payload;
     }
 
+    internal static BirConstructorAdapterPayload Import(string codec, byte[] content, string producerAssembly, string path) =>
+        MaterializedBirPayload.AdmitImported(Decode(codec, content), producerAssembly, path);
+
+    static byte[] Publish(string codec, BirConstructorAdapterPayload payload)
+    {
+        DeclarationSelectionCustody.Publish(payload, "constructor adapter payload");
+        return Encode(codec, payload);
+    }
+
     internal static bool Same(BirConstructorAdapterPayload left, BirConstructorAdapterPayload right) => ReferenceEquals(left, right)
         || Encode(Codec, left).AsSpan().SequenceEqual(Encode(Codec, right));
 
@@ -36,36 +45,22 @@ static class ConstructorAdapterCarrier
         var bytes = (BirOpaqueBytes)arguments[1];
         var payload = Decode(codec, bytes.Bytes.Value);
         rewrite(payload);
-        bytes.Bytes = Encode(codec, payload);
+        bytes.Bytes = Publish(codec, payload);
     }
 
     internal static BirAttribute Create(BirConstructorAdapterPayload source)
     {
         var outgoing = (BirConstructorAdapterPayload)source.DeepClone();
-        HideSourceSpans(outgoing);
+        MaterializedBirPayload.HideSourceSpans(outgoing);
         return new BirAttribute {
             Attr = new TypeNode.Fqn(AttributeName),
             LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
             ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
             Args = new IBirAttributeValue[] {
                 new BirAttributeLiteral { Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(Codec) },
-                new BirOpaqueBytes { Bytes = Encode(Codec, outgoing) },
+                new BirOpaqueBytes { Bytes = Publish(Codec, outgoing) },
             },
         };
     }
 
-    static void HideSourceSpans(BirGraphValue root) => root.Visit(node => {
-        if (node is BirSourcePoint point) { point.Span = default; point.Scope = default; }
-        if (node is BirVariable variable) variable.SourceLocal = default;
-        if (node is BirValueBlock block) { block.SourceScope = default; block.SourceScopeContinuation = default; }
-        if (node is not BirAttribute attribute
-            || attribute.Attr.OrDefault() is not TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName }) return;
-        var arguments = attribute.Args.Value;
-        var codec = ((BirConstant)arguments[1]).Value.Value is BirLiteral.TextLiteral literal
-            ? literal.Value : throw new FormatException("Default carrier has no codec");
-        var bytes = (BirOpaqueBytes)arguments[2];
-        var body = (BirGraphValue)ExecutableBirCodec.ReadExpression(codec, bytes.Bytes.Value);
-        HideSourceSpans(body);
-        bytes.Bytes = ExecutableBirCodec.EncodeExpression(codec, (IBirExpression)body);
-    });
 }

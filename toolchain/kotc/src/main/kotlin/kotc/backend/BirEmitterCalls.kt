@@ -925,15 +925,16 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		// Dispatch through the source view can have meaning of its own. Record which
 		// declaration was selected without replacing that view with a parent type.
 		if (rendered is BirCallInstance && selectedTarget.isFakeOverride && selectedTarget.modality == Modality.ABSTRACT &&
-			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
-			selectedTarget.correspondingPropertySymbol == null) {
+			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE) {
 			val receiver = dispatchReceiver(call)?.type
 			if (receiver != null) {
 				val selected = selectInheritedPublicEdge(selectedTarget, rendered.overrides.orEmpty(), receiver)
 				if (selected != null) return rendered.copy(overrides = selected)
 			}
 			if (selectedTarget.typeParameters.isNotEmpty()) {
-				val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
+				// The accessor or method's actual overridden symbol selects
+				// the declaration. A lineage can include less-specific rows.
+				val id = selectedTarget.inheritedAbstractTarget()?.let(::declarationIdForPhysicalAllocation)
 				if (id != null) return rendered.copy(declarationId = id)
 			}
 		}

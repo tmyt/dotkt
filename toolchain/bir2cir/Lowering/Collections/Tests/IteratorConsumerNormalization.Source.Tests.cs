@@ -33,7 +33,8 @@ static partial class IteratorConsumerNormalization
             Body = new IBirStatement[] { bridge, map, ordinary, helper,
                 new BirExpressionStatement { Expr = next }, new BirExpressionStatement { Expr = hasNext } },
         } } };
-        Apply(file);
+        BirCallStatic Bind(BirCallStatic call) => call with { DeclarationId = "selected:" + call.Method.Value };
+        Apply(file, Bind);
         if (bridge.Type.OrDefault() != Iterator(integer) || map.Type.OrDefault() != Iterator(entry)
             || ordinary.Type.OrDefault() != Iterator(integer, true) || !ReferenceEquals(ordinary.Init.Value, ordinaryInit)
             || helper.Type.OrDefault() != Iterator(text, true) || !ReferenceEquals(helper.Init.Value, helperInit)
@@ -44,13 +45,15 @@ static partial class IteratorConsumerNormalization
         if (map.Init.Value is not BirCallStatic { Args.Value: [BirCallStatic entries] } outer
             || outer.Method.Value != "iteratorOverEnumerable" || outer.TypeArgs.Value[0] != entry
             || entries.Method.Value != "clrMapMutableEntries" || entries.TypeArgs.Value is not [var key, var value]
+            || outer.DeclarationId.OrDefault() != "selected:iteratorOverEnumerable"
+            || entries.DeclarationId.OrDefault() != "selected:clrMapMutableEntries"
             || key != text || value != integer || entries.Args.Value.Length != 2
             || ReferenceEquals(entries.Args.Value[0], receiver)
             || !((BirGraphValue)entries.Args.Value[0]).StructurallyEquals(receiver))
             throw new InvalidOperationException("Owning map iteration lost its single cloned receiver or exact entry type");
         var absent = new BirVariable { Name = "absent" };
         var explicitNull = new BirVariable { Name = "null", Init = OptionalField<IBirExpression>.Null };
-        ProcessSource(absent); ProcessSource(explicitNull);
+        ProcessSource(absent, Bind); ProcessSource(explicitNull, Bind);
         if (absent.Init.IsPresent || !explicitNull.Init.IsNull)
             throw new InvalidOperationException("Owning iterator normalization changed field presence");
         Console.WriteLine("[owning iterator consumers] self-test OK (selected protocol, mutable entries, clone/effects, stamps, presence)");

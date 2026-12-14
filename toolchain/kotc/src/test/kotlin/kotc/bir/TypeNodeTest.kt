@@ -6,7 +6,8 @@ import kotlin.test.assertSame
 import kotlin.test.assertFailsWith
 import kotc.backend.BirEmitter
 import kotc.backend.constant
-import kotc.backend.parameterNullCheck
+import kotc.backend.exceptionConstruction
+import kotc.backend.parameterNullGuard
 import kotc.backend.nonNullResult
 import kotc.backend.nullConstant
 import kotc.backend.sourceValueBlock
@@ -178,15 +179,17 @@ class TypeNodeTest {
 
     @Test
     fun actualNonNullResultsKeepTypedBranchesAndExceptionMessages() {
-        val emitter = BirEmitter()
+        val stdlib = { name: String -> TypeNode.Fqn(name, kotlinAssembly = "DotKt.Stdlib") }
+        val selections = mutableListOf<List<TypeNode>>()
+        fun select(parameters: List<TypeNode>): String { selections += parameters; return "selected-${parameters.size}" }
         val value = BirLocal("bound")
-        val failure = BirThrowExpression(emitter.newExc("kotlin.NullPointerException", null))
+        val failure = BirThrowExpression(exceptionConstruction(stdlib("kotlin.NullPointerException"), null, ::select))
         val reference = nonNullResult(value, failure)
         assertEquals(BirUnaryOperation("!", BirObjectEquals(value, nullConstant())), reference.cond)
         assertEquals(value, reference.thenValue)
         assertEquals(failure, reference.elseValue)
         assertEquals(
-            """{"k":"cond","cond":{"k":"unaryOp","op":"!","e":{"k":"objEq","lhs":{"k":"local","name":"bound"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}}},"then":{"k":"local","name":"bound"},"else":{"k":"throwExpr","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[],"args":[]}}}""",
+            """{"k":"cond","cond":{"k":"unaryOp","op":"!","e":{"k":"objEq","lhs":{"k":"local","name":"bound"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}}},"then":{"k":"local","name":"bound"},"else":{"k":"throwExpr","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[],"args":[],"constructorDeclarationId":"selected-0"}}}""",
             reference.toJson(),
         )
         val elem = TypeNode.Tv("method", 1)
@@ -195,9 +198,12 @@ class TypeNodeTest {
         assertEquals(BirNullableValue(elem, value), nullable.thenValue)
         assertEquals(failure, nullable.elseValue)
         val text = "quote\"\\\n\ud800"
-        val exception = emitter.newExc("kotlin.IllegalArgumentException", text)
+        val exception = exceptionConstruction(stdlib("kotlin.IllegalArgumentException"), text, ::select)
         assertEquals(BirConstant(TypeNode.Fqn("kotlin.String"), BirLiteral.TextLiteral(text)), exception.args.single())
         assertEquals(listOf(TypeNode.Nullable(TypeNode.Fqn("kotlin.String"))), exception.argTypes)
+        // The constructor is selected for the parameter vector the construction passes, and travels with it.
+        assertEquals(listOf(emptyList(), listOf(TypeNode.Nullable(TypeNode.Fqn("kotlin.String")))), selections)
+        assertEquals("selected-1", exception.constructorDeclarationId)
     }
 
     @Test
@@ -218,7 +224,8 @@ class TypeNodeTest {
 
     @Test
     fun actualParameterGuardConstructsATypedGraph() {
-        val guard = BirEmitter().parameterNullCheck("input", "message")
+        val guard = parameterNullGuard("input", exceptionConstruction(
+            TypeNode.Fqn("kotlin.NullPointerException", kotlinAssembly = "DotKt.Stdlib"), "message") { "selected-npe" })
         val branch = guard.branches.single() as BirConditionalBranch
         val condition = branch.cond as BirObjectEquals
         assertEquals(BirLocal("input"), condition.lhs)
@@ -228,7 +235,7 @@ class TypeNodeTest {
         assertEquals(listOf(TypeNode.Nullable(TypeNode.Fqn("kotlin.String"))), exception.argTypes)
         assertEquals(BirLiteral.TextLiteral("message"), (exception.args.single() as BirConstant).value)
         assertEquals(
-            """{"k":"if","branches":[{"cond":{"k":"objEq","lhs":{"k":"local","name":"input"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}},"body":[{"k":"throw","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],"args":[{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"message"}]}}]}]}""",
+            """{"k":"if","branches":[{"cond":{"k":"objEq","lhs":{"k":"local","name":"input"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}},"body":[{"k":"throw","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],"args":[{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"message"}],"constructorDeclarationId":"selected-npe"}}]}]}""",
             guard.toJson(),
         )
     }

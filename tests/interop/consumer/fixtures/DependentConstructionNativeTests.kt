@@ -4,10 +4,14 @@ import DependentConstructionInterop.IMarker
 import DependentConstructionInterop.NativeNumber
 import DependentConstructionInterop.NativeOwner
 import DependentConstructionInterop.EnumerableOwner
+import DependentConstructionInterop.IInheritedGenericOverride
 import System.Collections.Generic.IEnumerable
 import NUnit.Framework.TestAttribute
 
 private class ReferenceItem : IMarker<String>
+private class ExactGenericOverride : IInheritedGenericOverride<IMarker<String>> {
+    override fun <R : IMarker<String>> Invoke(value: R): R = value
+}
 
 private fun <Tag, T> constructNative(value: T): T where T : IMarker<Tag> =
     NativeOwner<Tag, T>().Echo(value)
@@ -41,6 +45,12 @@ private class ErasedOwner<Tag> {
 }
 
 class DependentConstructionNativeTests {
+    @TestAttribute fun inheritedNativeGenericOverrideUsesTheDeclaredBound() {
+        val api: IInheritedGenericOverride<IMarker<String>> = ExactGenericOverride()
+        val reference = ReferenceItem()
+        check(api.Invoke(reference) === reference)
+    }
+
     @TestAttribute fun exactNativeConstraintsPermitReferenceAndStructArguments() {
         val reference = ReferenceItem()
         check(constructNative<String, ReferenceItem>(reference) === reference)
