@@ -2,31 +2,49 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-sealed partial class KotlinIteratorValueBinding
+// An erased Kotlin iterator read uses the protocol of the selected stdlib slot.
+// The consumer, not the iterator adapter, owns extraction into a native T.
+sealed class KotlinIteratorValueBinding
 {
+    static readonly TypeNode ObjectType = new TypeNode.Fqn("object");
     readonly ReferenceMetadataIndex _references;
+
+    internal enum Direction { Next, Previous }
+    internal readonly record struct SelectedRead(TypeNode.Tv Element, Direction Direction);
 
     internal KotlinIteratorValueBinding(ReferenceMetadataIndex references) => _references = references;
 
-    internal TypeNode.Tv Element(BirGraphValue node)
+    internal SelectedRead? Select(BirGraphValue node)
     {
-        if (node is not BirCallInstance call) return null;
-        var element = CandidateElement(true, call.Super.OrDefault(), call.ClrOwnerResolved.OrDefault(),
-            call.Args.HasValue ? call.Args.Value.Length : null, call.TypeArgs.OrEmpty().Length,
-            call.Sty.OrDefault() ?? call.DynRet.OrDefault());
-        if (element == null) return null;
-        return Operation(call) == null ? null : element;
+        if (node is not BirCallInstance call || call.Super.OrDefault() || call.ClrOwnerResolved.OrDefault()
+            || call.Args.OrDefault() is not { Length: 0 } || call.TypeArgs.OrEmpty().Length != 0
+            || (call.Sty.OrDefault() ?? call.DynRet.OrDefault()) is not TypeNode.Tv element
+            || _references == null) return null;
+
+        bool Reaches(string ownerName, string member)
+        {
+            var owner = _references.CompilerRuntimeDeclaration(ownerName);
+            bool IsOwner(TypeNode type) => type is TypeNode.Fqn selected && _references.SameNominalTypeDefinition(owner, selected);
+            bool IsDeclaration(TypeNode type, string id) => id != null && IsOwner(type)
+                && id == _references.CompilerRuntimeInstanceSlot(ownerName, member, 0, ownerArity: 1).Identity;
+
+            if (IsDeclaration(call.OwnerType.OrDefault(), call.DeclarationId.OrDefault())) return true;
+            return call.Overrides.OrEmpty().Any(edge => edge.Kind.OrDefault() == "method"
+                && (IsDeclaration(edge.Owner.OrDefault(), edge.DeclarationId.OrDefault())
+                    || edge.InheritedTargets.OrEmpty().Any(target => !target.Indirect.OrDefault()
+                        && IsDeclaration(target.Owner.OrDefault(), target.DeclarationId.OrDefault()))));
+        }
+
+        var next = Reaches("kotlin.collections.Iterator", "next");
+        var previous = Reaches("kotlin.collections.ListIterator", "previous");
+        if (next && previous)
+            throw new InvalidOperationException("A Kotlin iterator read selects both next and previous declarations");
+        return next ? new(element, Direction.Next) : previous ? new(element, Direction.Previous) : null;
     }
 
-    static string Operation(BirCallInstance call) => SelectOperation(call.DeclarationId.OrDefault(),
-        (call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name, call.Method.OrDefault(), call.Overrides.OrEmpty()
-            .Select(edge => new ProtocolOverride(edge.DeclarationId.OrDefault(),
-                (edge.Owner.OrDefault() as TypeNode.Fqn)?.Name, edge.Member.OrDefault(),
-                edge.Arity.HasValue ? edge.Arity.Value : null)));
-
-    internal BirValueBlock Bind(BirCallInstance read)
+    internal BirValueBlock Bind(BirCallInstance read, Direction direction)
     {
-        var previous = Operation(read) == "previous";
+        var previous = direction == Direction.Previous;
         var member = previous ? "dotktPreviousValue" : "dotktNextValue";
         var slot = _references.CompilerRuntimeInstanceSlot("DotKt.Runtime.CompilerServices."
             + (previous ? "KotlinListIteratorValueSlot" : "KotlinIteratorValueSlot"), member, 0);

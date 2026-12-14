@@ -126,7 +126,7 @@ static partial class ErasedElementValues
         if (executable.Length == 0) return;
         var reads = new Dictionary<BirGraphValue, TypeNode.Tv>(ReferenceEqualityComparer.Instance);
         var scalarReads = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
-        var iteratorReads = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
+        var iteratorReads = new Dictionary<BirGraphValue, KotlinIteratorValueBinding.Direction>(ReferenceEqualityComparer.Instance);
         var replacements = new Dictionary<BirGraphValue, BirGraphValue>(ReferenceEqualityComparer.Instance);
         var captures = new List<BirGraphValue>();
         var uses = new Dictionary<BirGraphValue, SourceSlot>(ReferenceEqualityComparer.Instance);
@@ -197,10 +197,10 @@ static partial class ErasedElementValues
                 && fieldRead.OwnerType.OrDefault() is TypeNode.Fqn named && named.Name == owner?.Name.OrDefault()
                 && fieldRead.Name.HasValue && erasedFields.TryGetValue(fieldRead.Name.Value, out var fieldVariable))
                 reads[node] = fieldVariable;
-            if (!location && iteratorValues?.Element(node) is { } iteratorElement)
+            if (!location && iteratorValues?.Select(node) is { } iteratorRead)
             {
-                reads[node] = iteratorElement;
-                iteratorReads.Add(node);
+                reads[node] = iteratorRead.Element;
+                iteratorReads[node] = iteratorRead.Direction;
             }
             if (!location && node is BirConditional or BirValueBlock) valueResults.Add(node);
             if (node is BirValueBlock valueBlock)
@@ -316,9 +316,9 @@ static partial class ErasedElementValues
         foreach (var statement in executable) Plan(statement);
         foreach (var (read, _) in reads)
         {
-            if (iteratorReads.Contains(read))
+            if (iteratorReads.TryGetValue(read, out var iteratorDirection))
             {
-                replacements[read] = iteratorValues.Bind((BirCallInstance)read);
+                replacements[read] = iteratorValues.Bind((BirCallInstance)read, iteratorDirection);
                 continue;
             }
             switch (read)
