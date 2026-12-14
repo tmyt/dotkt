@@ -12,11 +12,6 @@
           "k": "exprStmt",
           "expr": {
             "k": "clrStatic",
-            "type": {
-              "t": "fqn",
-              "name": "System.Math"
-            },
-            "method": "Abs",
             "args": [],
             "memberRef": {
               "kind": "method",
@@ -238,11 +233,6 @@
           "k": "exprStmt",
           "expr": {
             "k": "clrStatic",
-            "type": {
-              "t": "fqn",
-              "name": "Probe.Signatures"
-            },
-            "method": "Exotic",
             "args": [],
             "memberRef": {
               "kind": "method",
@@ -306,11 +296,6 @@
           "k": "exprStmt",
           "expr": {
             "k": "clrStatic",
-            "type": {
-              "t": "fqn",
-              "name": "System.Math"
-            },
-            "method": "Abs",
             "args": [],
             "memberRef": {
               "kind": "method",
@@ -339,11 +324,6 @@
           "k": "exprStmt",
           "expr": {
             "k": "clrGenericStatic",
-            "type": {
-              "t": "fqn",
-              "name": "System.Linq.Enumerable"
-            },
-            "method": "Cast",
             "args": [],
             "typeArgs": [
               {

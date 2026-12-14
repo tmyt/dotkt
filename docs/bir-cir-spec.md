@@ -914,6 +914,11 @@ On the wire `declaringType` stays unscoped, because `assembly` beside it is its 
 traversals inside bir2cir present it scoped by that `assembly`, and a type rewrite changes only its `args`,
 so no pass reads the declaring head as an unscoped spelling.
 
+In CIR, `clrStatic` and `clrGenericStatic` use a required `memberRef` as their only
+target. Lowering-local owner and method spellings do not cross that boundary.
+These operations have no receiver type; their generic arguments instantiate
+the method the reference names, not another candidate.
+
 The signature is the **OPEN declared** one (ECMA II.9.8: a MemberRef carries the uninstantiated signature).
 Method instantiation rides on the node's own `typeArgs` and owner instantiation on `declaringType.args`; a
 substituted vector would collapse distinct overloads (`M(!0)` and `M(!1)` become one). `assembly` is the

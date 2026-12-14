@@ -12,11 +12,6 @@
           "k": "exprStmt",
           "expr": {
             "k": "clrStatic",
-            "type": {
-              "t": "fqn",
-              "name": "Probe.Arrays"
-            },
-            "method": "Take",
             "args": [],
             "memberRef": {
               "kind": "method",

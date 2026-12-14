@@ -1640,10 +1640,6 @@ public sealed partial record CirConstrainedCall : CirNode, ICirExpression
 public sealed partial record CirGenericStatic : CirNode, ICirExpression
 {
     [JsonIgnore] public override string Tag => "clrGenericStatic";
-    [JsonPropertyName("type"), JsonRequired]
-    public required TypeNode Type { get; init; }
-    [JsonPropertyName("method"), JsonRequired]
-    public required string Method { get; init; }
     [JsonPropertyName("typeArgs"), JsonRequired]
     public required TypeNode[] TypeArgs { get; init; }
     [JsonPropertyName("args"), JsonRequired]
@@ -2207,14 +2203,10 @@ public sealed partial record CirNativeInstance : CirNode, ICirExpression
 public sealed partial record CirNativeStatic : CirNode, ICirExpression
 {
     [JsonIgnore] public override string Tag => "clrStatic";
-    [JsonPropertyName("type"), JsonRequired]
-    public required TypeNode Type { get; init; }
-    [JsonPropertyName("method"), JsonRequired]
-    public required string Method { get; init; }
     [JsonPropertyName("args"), JsonRequired]
     public required ICirExpression[] Args { get; init; }
-    [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<MemberRefNode> MemberRef { get; init; }
+    [JsonPropertyName("memberRef"), JsonRequired]
+    public required MemberRefNode MemberRef { get; init; }
     [JsonPropertyName("ret"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> Ret { get; init; }
     [JsonPropertyName("typeArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
