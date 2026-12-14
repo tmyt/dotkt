@@ -1169,8 +1169,6 @@ sealed partial class TypedCirProjection
             throw new InvalidOperationException("Unconsumed lowering fact on BirGenericStatic");
         return new CirGenericStatic
         {
-            Type = Require(value.Type),
-            Method = Require(value.Method),
             TypeArgs = Require(value.TypeArgs).Select(item0 => item0).ToArray(),
             Args = Require(value.Args).Select(item0 => ProjectExpression(item0)).ToArray(),
             MemberRef = ProjectMemberReference(Require(value.MemberRef)),
@@ -1443,10 +1441,8 @@ sealed partial class TypedCirProjection
         CheckSourceStamp(value.Sty, value.Ret);
         return new CirNativeStatic
         {
-            Type = Require(value.Type),
-            Method = Require(value.Method),
             Args = Require(value.Args).Select(item0 => ProjectExpression(item0)).ToArray(),
-            MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
+            MemberRef = ProjectMemberReference(Require(value.MemberRef)),
             Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
             TypeArgs = ProjectOptional(value.TypeArgs, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             AccessorOwner = ProjectOptional(value.AccessorOwner, item => item, allowNull: false),

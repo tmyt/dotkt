@@ -626,8 +626,10 @@ bash "$ROOT/tests/run-ilverify.sh" \
 	"$OUT/il/Consumer.dll"
 grep -q '"k": "clrInstance"' "$OUT/cir/consumer.cir.json" \
 	|| die "bir2cir did not bind the KLIB declaration to a CLR instance member"
-grep -q '"k": "clrStatic"' "$OUT/cir/consumer.cir.json" \
-	|| die "bir2cir did not bind the KLIB declaration to a CLR static member"
+jq -e '[.. | objects | select(.k? == "clrStatic")]
+        | length > 0 and all(.[]; .memberRef.callingConvention == "static" and (has("type") or has("method") | not))' \
+	"$OUT/cir/consumer.cir.json" >/dev/null \
+	|| die "bir2cir did not publish CLR static calls with a single selected member reference"
 if grep -q '"_resolvedMethodTypeParams"' "$OUT/cir/consumer.cir.json"; then
 	die "bir2cir leaked its resolved-method constraint carrier into CIR"
 fi

@@ -277,10 +277,8 @@ sealed partial class Emitter
             case CirGenericStatic e:
             {
                 // Generic static call (LINQ): resolve the scalar memberRef, apply MethodSpec arguments, and call.
-                var type = ClrRef(e.Type);
-                var typeArgs = e.TypeArgs.Select(MapType).ToArray();
                 var argEls = e.Args;
-                var mi = ResolveGenericMethod(type, e.Method, typeArgs, e.MemberRef, instance: false);
+                var mi = ResolveGenericMethod(e.MemberRef, e.TypeArgs, "clrGenericStatic call");
                 var ps = ParametersOf(mi);
                 for (int i = 0; i < argEls.Length; i++) EmitArg(argEls[i], ps[i].ParameterType);
                 RequireArgCount(argEls.Length, ps.Length, mi.ToString());
@@ -291,9 +289,8 @@ sealed partial class Emitter
             {
                 // Generic instance call: consume the receiver and dispatch authored with the selected MethodDef.
                 var type = ClrRef(e.Type);
-                var typeArgs = e.TypeArgs.Select(MapType).ToArray();
                 var argEls = e.Args;
-                var mi = ResolveGenericMethod(type, e.Method, typeArgs, e.MemberRef, instance: true);
+                var mi = ResolveGenericMethod(e.MemberRef, e.TypeArgs, "clrGenericInstance call");
                 var ps = ParametersOf(mi);
                 switch (e.ReceiverMode)
                 {

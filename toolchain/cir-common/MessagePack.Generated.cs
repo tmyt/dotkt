@@ -7248,8 +7248,6 @@ public static class CirMessagePack
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        TypeNode field_type = default!;
-        string field_method = default!;
         TypeNode[] field_typeArgs = default!;
         ICirExpression[] field_args = default!;
         MemberRefNode field_memberRef = default!;
@@ -7261,45 +7259,33 @@ public static class CirMessagePack
                     Seen(ref seen, 1UL);
                     if (IrMessagePack.ReadString(ref reader) != "clrGenericStatic") throw new FormatException();
                     break;
-                case "type":
-                    Seen(ref seen, 2UL);
-                    field_type = Read_type(ref reader);
-                    break;
-                case "method":
-                    Seen(ref seen, 4UL);
-                    field_method = Read_value1(ref reader);
-                    break;
                 case "typeArgs":
-                    Seen(ref seen, 8UL);
+                    Seen(ref seen, 2UL);
                     field_typeArgs = Read_value34(ref reader);
                     break;
                 case "args":
-                    Seen(ref seen, 16UL);
+                    Seen(ref seen, 4UL);
                     field_args = Read_value202(ref reader);
                     break;
                 case "memberRef":
-                    Seen(ref seen, 32UL);
+                    Seen(ref seen, 8UL);
                     field_memberRef = Read_memberRef(ref reader);
                     break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 63UL) != 63UL) throw new FormatException();
+        if ((seen & 15UL) != 15UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirGenericStatic { Type = field_type, Method = field_method, TypeArgs = field_typeArgs, Args = field_args, MemberRef = field_memberRef };
+        var value = new CirGenericStatic { TypeArgs = field_typeArgs, Args = field_args, MemberRef = field_memberRef };
         return value;
     }
 
     private static void Write_cirGenericStaticNode(ref MessagePackWriter writer, CirGenericStatic node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(6);
+        writer.WriteMapHeader(4);
         writer.Write("k");
         writer.Write("clrGenericStatic");
-        writer.Write("type");
-        Write_type(ref writer, node.Type, depth + 1);
-        writer.Write("method");
-        Write_value1(ref writer, node.Method, depth + 1);
         writer.Write("typeArgs");
         Write_value34(ref writer, node.TypeArgs, depth + 1);
         writer.Write("args");
@@ -8566,10 +8552,8 @@ public static class CirMessagePack
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        TypeNode field_type = default!;
-        string field_method = default!;
         ICirExpression[] field_args = default!;
-        OptionalField<MemberRefNode> field_memberRef = default!;
+        MemberRefNode field_memberRef = default!;
         OptionalField<TypeNode> field_ret = default!;
         OptionalField<TypeNode[]> field_typeArgs = default!;
         OptionalField<TypeNode> field_accessorOwner = default!;
@@ -8583,68 +8567,53 @@ public static class CirMessagePack
                     Seen(ref seen, 1UL);
                     if (IrMessagePack.ReadString(ref reader) != "clrStatic") throw new FormatException();
                     break;
-                case "type":
-                    Seen(ref seen, 2UL);
-                    field_type = Read_type(ref reader);
-                    break;
-                case "method":
-                    Seen(ref seen, 4UL);
-                    field_method = Read_value1(ref reader);
-                    break;
                 case "args":
-                    Seen(ref seen, 8UL);
+                    Seen(ref seen, 2UL);
                     field_args = Read_value202(ref reader);
                     break;
                 case "memberRef":
-                    Seen(ref seen, 16UL);
-                    field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
+                    Seen(ref seen, 4UL);
+                    field_memberRef = Read_memberRef(ref reader);
                     break;
                 case "ret":
-                    Seen(ref seen, 32UL);
+                    Seen(ref seen, 8UL);
                     field_ret = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "typeArgs":
-                    Seen(ref seen, 64UL);
+                    Seen(ref seen, 16UL);
                     field_typeArgs = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "accessorOwner":
-                    Seen(ref seen, 128UL);
+                    Seen(ref seen, 32UL);
                     field_accessorOwner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "sig":
-                    Seen(ref seen, 256UL);
+                    Seen(ref seen, 64UL);
                     field_sig = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 512UL);
+                    Seen(ref seen, 128UL);
                     field_calleeParams = OptionalField<TypeNode[]>.Of(Read_value34(ref reader));
                     break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 15UL) != 15UL) throw new FormatException();
+        if ((seen & 7UL) != 7UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirNativeStatic { Type = field_type, Method = field_method, Args = field_args, MemberRef = field_memberRef, Ret = field_ret, TypeArgs = field_typeArgs, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
+        var value = new CirNativeStatic { Args = field_args, MemberRef = field_memberRef, Ret = field_ret, TypeArgs = field_typeArgs, AccessorOwner = field_accessorOwner, Sig = field_sig, CalleeParams = field_calleeParams };
         return value;
     }
 
     private static void Write_cirNativeStaticNode(ref MessagePackWriter writer, CirNativeStatic node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(4 + (node.MemberRef.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(3 + (node.Ret.IsPresent ? 1 : 0) + (node.TypeArgs.IsPresent ? 1 : 0) + (node.AccessorOwner.IsPresent ? 1 : 0) + (node.Sig.IsPresent ? 1 : 0) + (node.CalleeParams.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("clrStatic");
-        writer.Write("type");
-        Write_type(ref writer, node.Type, depth + 1);
-        writer.Write("method");
-        Write_value1(ref writer, node.Method, depth + 1);
         writer.Write("args");
         Write_value202(ref writer, node.Args, depth + 1);
-        if (node.MemberRef.IsPresent)
-        {
-            writer.Write("memberRef");
-            Write_memberRef(ref writer, node.MemberRef.Value, depth + 1);
-        }
+        writer.Write("memberRef");
+        Write_memberRef(ref writer, node.MemberRef, depth + 1);
         if (node.Ret.IsPresent)
         {
             writer.Write("ret");

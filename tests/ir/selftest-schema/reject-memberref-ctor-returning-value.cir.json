@@ -12,11 +12,6 @@
           "k": "exprStmt",
           "expr": {
             "k": "clrStatic",
-            "type": {
-              "t": "fqn",
-              "name": "System.Math"
-            },
-            "method": "Abs",
             "args": [],
             "memberRef": {
               "kind": "ctor",

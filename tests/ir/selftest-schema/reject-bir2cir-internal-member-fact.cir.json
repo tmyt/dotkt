@@ -9,8 +9,6 @@
           "k": "exprStmt",
           "expr": {
             "k": "clrStatic",
-            "type": { "t": "fqn", "name": "System.Math" },
-            "method": "Abs",
             "args": [],
             "resolvedMemberParams": [
               { "t": "fqn", "name": "System.Int32" }

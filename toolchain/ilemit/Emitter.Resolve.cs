@@ -521,16 +521,11 @@ sealed partial class Emitter
     /// The DEFINITION is a lookup — the reference names it. The instantiation is not part of which declaration is
     /// meant (ECMA II.9.8 puts it on the method spec), so it is applied here, to whatever the reference named.
     /// </remarks>
-    MethodInfo ResolveGenericMethod(Type type, string name, Type[] typeArgs, DotKt.Bir.MemberRefNode reference, bool instance = false)
+    MethodInfo ResolveGenericMethod(DotKt.Bir.MemberRefNode reference, DotKt.Bir.TypeNode[] typeArgs, string operation)
     {
-        if (PrimaryFromRef(reference) is MethodInfo definition)
-        {
-            RequireMethodArity(definition, typeArgs.Length, $"generic call to {type?.FullName}.{name}");
-            return ConstructedMethod(definition, typeArgs);
-        }
-        throw new InvalidOperationException(
-            $"ilemit: generic call to {type?.FullName}.{name}<{typeArgs.Length}> carries no resolved member "
-            + "reference. Every external member arrives named; a node without one is an earlier-layer drop");
+        var definition = RequiredRef<MethodInfo>(reference, operation);
+        RequireMethodArity(definition, typeArgs.Length, operation);
+        return ConstructedMethod(definition, typeArgs.Select(MapType).ToArray());
     }
 
 }

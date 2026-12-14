@@ -416,22 +416,19 @@ sealed partial class Emitter
     }
 
     Type EmitClrCall(CirNativeStatic e, bool deref = true) =>
-        EmitClrCall(e.Type, e.Method,
-            e.MemberRef.OrDefault(),
-            e.TypeArgs, e.Args, e.Ret, null, null, instance: false, deref: deref);
+        EmitClrCall(RequiredRef<MethodInfo>(e.MemberRef, "clrStatic"), e.TypeArgs, e.Args, e.Ret, null, null, null, deref);
 
-    Type EmitClrCall(CirNativeInstance e, bool deref = true) =>
-        EmitClrCall(e.Type, e.Method,
-            e.MemberRef.OrDefault(),
-            e.TypeArgs, e.Args, e.Ret, e.Recv, e.Dispatch, instance: true, deref: deref);
-
-    Type EmitClrCall(TypeNode owner, string name, MemberRefNode target, OptionalField<TypeNode[]> typeArguments,
-        ICirExpression[] args, OptionalField<TypeNode> ret, ICirExpression receiver, string dispatch, bool instance, bool deref)
+    Type EmitClrCall(CirNativeInstance e, bool deref = true)
     {
-        // `ClrRef` (not `ResolveType`) so a method on a constructed generic .NET type (`Collection<int>`) resolves.
-        var type = ClrRef(owner);
-        // bir2cir already resolved the overload and carried the complete memberRef; ilemit only links that identity.
-        var mi = LinkClrMethod(type, name, target, instance);
+        var receiverType = ClrRef(e.Type);
+        var method = LinkClrMethod(receiverType, e.Method, e.MemberRef.OrDefault(), instance: true);
+        return EmitClrCall(method, e.TypeArgs, e.Args, e.Ret, receiverType, e.Recv, e.Dispatch, deref);
+    }
+
+    Type EmitClrCall(MethodInfo mi, OptionalField<TypeNode[]> typeArguments, ICirExpression[] args,
+        OptionalField<TypeNode> ret, Type receiverType, ICirExpression receiver, string dispatch, bool deref)
+    {
+        var instance = receiverType != null;
         // A generic BCL method (`System.Array.Fill<T>(T[],T,int,int)`) is named by its open DEFINITION and
         // instantiated with exactly the call's own type args; a count that disagrees with the definition fails.
         mi = InstantiateSelected(mi, MethodTypeArguments(typeArguments), $"clr{(instance ? "Instance" : "Static")} call");
@@ -440,7 +437,7 @@ sealed partial class Emitter
         // bir2cir to the `System.Array` owner, so its `T[]` receiver is statically assignable — no cast needed here.)
         if (instance)
         {
-            if (IsValueType(type)) EmitAddr(receiver);
+            if (IsValueType(receiverType)) EmitAddr(receiver);
             else EmitExpr(receiver);
         }
         EmitArgs(args, ParametersOf(mi));
@@ -451,7 +448,7 @@ sealed partial class Emitter
         {
             // `dispatch` is a REQUIRED bir2cir decision — a missing one is a producer defect, NOT a silent `callvirt`
             // default (which on a value-type owner is unverifiable CallVirtOnValueType). Fail loud (consume-only doctrine).
-            EmitClrDispatch(mi, dispatch, type);
+            EmitClrDispatch(mi, dispatch, receiverType);
         }
         else
             EmitMethod(_il, OpCodes.Call, mi);
