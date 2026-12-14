@@ -689,8 +689,8 @@ static partial class MemberCallSubstitution
     {
         if (types == null || values == null) return;
         for (var index = 0; index < types.Length && index < values.Length; index++)
-            if ((UnwrapNullableOblivious(types[index]) as TypeNode.Fqn)?.Name is { } name
-                && name.Contains("dotkt$CharSequence", StringComparison.Ordinal) && values[index] != null)
+            if (UnwrapNullableOblivious(types[index]) is TypeNode.Fqn selected
+                && TypedCharSequenceIdentity.IsPhysicalCharSequence(selected) && values[index] != null)
             {
                 values[index] = CharSeqStringLowering.Snapshot(CloneCallExpression(values[index]));
                 types[index] = new TypeNode.Fqn("kotlin.String");

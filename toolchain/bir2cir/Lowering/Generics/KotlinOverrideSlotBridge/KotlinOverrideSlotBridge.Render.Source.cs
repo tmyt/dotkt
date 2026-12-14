@@ -121,7 +121,7 @@ static partial class KotlinOverrideSlotBridge
                 returned = nativeCursor != null && NativeCursorResult(implementation.RetKotlinType.OrDefault(),
                     implementationReturn, result, isValue, refs) is { } cursor
                     ? ReverseEnumeratorBridgeSynthesis.AdaptNativeCursor(returned, cursor, nativeCursor, refs)
-                    : StringCharSequenceBridge.TryAdaptSlotReturn(returned, implementationReturn, result) is { } adapted
+                    : StringCharSequenceBridge.TryAdaptSlotReturn(returned, implementationReturn, result, refs) is { } adapted
                     ? adapted
                     : IsNullableValueSlot(result, implementationReturn, refs, isValue, returnPosition: true)
                     && implementationReturn is TypeNode.Nullable nullable

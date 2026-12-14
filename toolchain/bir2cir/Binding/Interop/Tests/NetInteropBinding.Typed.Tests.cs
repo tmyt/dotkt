@@ -56,6 +56,14 @@ static partial class NetInteropBinding
         var createKey = CoreKey(typeof(Activator).GetMethods().Single(candidate => candidate.Name == "CreateInstance"
             && candidate.IsGenericMethodDefinition && candidate.GetParameters().Length == 0));
         var charsKey = CoreKey(typeof(string).GetMethod("get_Chars")!);
+        var selectedString = ReferenceMetadataIndex.ClrDefinitionType(typeof(string));
+        var preboundRef = new BirMemberReference { Kind = "method", Assembly = selectedString.Assembly,
+            DeclaringType = selectedString, Name = "get_Chars", CallingConvention = "instance", GenericArity = 0,
+            ParameterTypes = new[] { new TypeNode.Fqn("System.Int32") },
+            ReturnType = new TypeNode.Fqn("System.Char") };
+        var preboundRead = new BirCallInstance { OwnerType = selectedString, MemberRef = preboundRef,
+            Method = "get", Recv = Local("source"), Sig = new TypeNode[] { integer },
+            Args = new IBirExpression[] { index }, Ret = new TypeNode.Fqn("kotlin.Char") };
         var call = new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Activator"), Method = "CreateInstance",
             NativeMethodKey = createKey, TypeArgs = new TypeNode[] { builder }, ShapeTypes = Array.Empty<TypeNode>(),
             Args = Array.Empty<IBirExpression>(), Ret = builder, Sty = builder };
@@ -105,7 +113,7 @@ static partial class NetInteropBinding
                 Statement(new BirCallInstance { OwnerType = decimalType, Method = "unrelatedDisplayName", Recv = operatorReceiver,
                     NativeMethodKey = operatorKey,
                     Args = new IBirExpression[] { operatorArgument }, ArgTypes = new TypeNode[] { decimalType }, Ret = decimalType }),
-                Statement(eventRead), Statement(protectedCall), Statement(protectedProperty),
+                Statement(eventRead), Statement(protectedCall), Statement(protectedProperty), Statement(preboundRead),
             },
         };
         var file = new BirFileDeclaration { FileClass = "NativeProbeKt", Methods = new[] { method },
@@ -114,6 +122,8 @@ static partial class NetInteropBinding
             || method.DeclarationId.Value != "native-probe")
             throw new InvalidOperationException("Native binding replaced a continuing declaration");
         IBirExpression At(int position) => ((BirExpressionStatement)method.Body.Value[position]).Expr.Value;
+        if (!ReferenceEquals(At(11), preboundRead) || !ReferenceEquals(preboundRead.MemberRef.Value, preboundRef))
+            throw new InvalidOperationException("Import lowering reselected a physically bound call");
         if (At(0) is not BirGenericStatic { Method.Value: "CreateInstance", ResolvedMemberParams.Value.Length: 0 } generic
             || generic.NativeMethodKey.Value != createKey
             || generic.Ret.OrDefault() != builder || generic.Sty.OrDefault() != builder || generic.TypeArgs.Value.Single() != builder

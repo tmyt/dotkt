@@ -24,6 +24,21 @@ static partial class MemberCallSubstitution
             BirCallStatic Effect(string name, TypeNode result) => new() { Method = name, Ret = result, Sty = result };
             void Require(bool condition, string message)
             { if (!condition) throw new InvalidOperationException("Typed member calls: " + message); }
+            var sequence = new TypeNode.Fqn(SharedSyntheticSynthesis.CharSeq) { Assembly = "DotKt.Stdlib" };
+            var sameName = sequence with { Assembly = "Namesake" };
+            var similarName = sequence with { Name = "Other." + sequence.Name, Assembly = "Namesake" };
+            foreach (bool constructor in new[] { false, true })
+            {
+                TypeNode[] types = [sequence, sameName, similarName];
+                IBirExpression[] values = [Effect("selected", sequence), Effect("same", sameName), Effect("similar", similarName)];
+                var untouched = values[1..];
+                if (constructor) CoerceCharSequenceCtorArgs(values, types);
+                else CoerceCharSeqArgsToString(types, values);
+                Require(types.SequenceEqual(new TypeNode[] { text, sameName, similarName })
+                    && values[0] is BirCallStatic { Method.Value: "toString" }
+                    && values[1..].SequenceEqual(untouched),
+                    "only the selected CharSequence interface may convert to a native string argument");
+            }
             // kotc scopes every classifier the fixture reference declares.
             static TypeNode.Fqn Probe(string name, TypeNode[] args = null) =>
                 new(name, args) { KotlinAssembly = typeof(MemberCallSubstitution).Assembly.GetName().Name };

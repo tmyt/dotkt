@@ -127,6 +127,10 @@ static partial class NetInteropBinding
     {
         if (call.Arguments.OrDefault() is { } operands && (call.Signature.OrDefault() ?? call.Shapes.OrDefault()) is { } signatureBeforeBinding)
             MarkSourceReferenceOperands(operands, signatureBeforeBinding);
+        // A producer can already have selected the physical declaration.
+        // Its scoped owner does not turn that call into an unbound import.
+        if (call.Node is BirCallStatic { MemberRef.HasValue: true } or BirCallInstance { MemberRef.HasValue: true })
+            return call.Node;
         if (call.ExternalMember.HasValue)
         {
             if (call.Static) BindProjectedStaticFrame(call);

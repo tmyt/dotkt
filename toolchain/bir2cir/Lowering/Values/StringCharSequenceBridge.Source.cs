@@ -103,7 +103,7 @@ static partial class StringCharSequenceBridge
     {
         _retLambdas = retLambdas;
         _fired = false;
-        if (retLambdas != null) SourceRetypeLiftedRets(file, retLambdas);
+        if (retLambdas != null) SourceRetypeLiftedRets(file, retLambdas, refs);
         var materialized = new List<ClosureSynthesis.MaterializedOccurrence>();
         var position = file.Pos.OrDefault();
         var context = new ClosureSynthesis.CaptureContext("<file>", position?.F.OrDefault(),
@@ -298,12 +298,12 @@ static partial class StringCharSequenceBridge
             case BirCallStatic call:
                 SourceWrapCallArgs(call, env, materialized); break;
             case BirCallInstance call:
-                if (call.OwnerType.OrDefault() is TypeNode.Fqn { Name: CharSeq } && call.Recv.HasValue)
+                if (call.OwnerType.OrDefault() is TypeNode.Fqn owner && TypedCharSequenceIdentity.IsPhysicalCharSequence(owner) && call.Recv.HasValue)
                     call.Recv = OptionalField<IBirExpression>.Of(SourceCoerceCharSeqArg(call.Recv.Value, env, call.OwnerType.Value));
                 SourceWrapCallArgs(call, env, materialized); break;
             case BirConditional conditional:
-                if (conditional.Type.OrDefault() is TypeNode.Fqn { Name: CharSeq }
-                    or TypeNode.Nullable { Of: TypeNode.Fqn { Name: CharSeq } })
+                if (conditional.Type.OrDefault() is TypeNode.Fqn or TypeNode.Nullable { Of: TypeNode.Fqn }
+                    && IsScalarCharSequence(conditional.Type.Value))
                     SourceCoerceCharSeqArg(conditional, env, conditional.Type.Value);
                 break;
             case BirDelegateInvoke invoke:
@@ -314,7 +314,7 @@ static partial class StringCharSequenceBridge
                             invoke.Args.Value[index] = SourceCoerceCharSeqArg(argument, env, function.DelegateParams[index]);
                 break;
             case BirNewDelegate or BirNewClosure:
-                SourceSyncDelegateFuncRet(node); break;
+                SourceSyncDelegateFuncRet(node, env.References); break;
             case BirNew construction:
                 SourceWrapNewCtorArgs(construction, env); break;
             case BirVariable variable when variable.Type.HasValue && IsCharSeqT(variable.Type.Value) && variable.Init.HasValue:
@@ -448,7 +448,7 @@ static partial class StringCharSequenceBridge
             return SourceRestoreErasedCharSequence(value, target, env.References);
         var conversion = SelectCharSequenceConversion(source,
             target is TypeNode.Fqn, SourceIsNotNullAssertion(value), value is BirConditional);
-        if (AdaptScalarValue(conversion, value, source) is { } adapted) return adapted;
+        if (AdaptScalarValue(conversion, value, source, env.References) is { } adapted) return adapted;
         if (conversion == CharSequenceConversion.Branches && value is BirConditional conditional)
         {
             if (conditional.Then.HasValue) conditional.Then = OptionalField<IBirExpression>.Of(SourceCoerceCharSeqArg(conditional.Then.Value, env, target));
@@ -500,20 +500,21 @@ static partial class StringCharSequenceBridge
                 || declared is TypeNode.Nullable or TypeNode.Oblivious
                 || BirGraphStaticType.Surface(value, env.Vars) is TypeNode.Nullable or TypeNode.Oblivious) ?? value : value;
 
-    static void SourceRetypeLiftedRets(BirFileDeclaration file, CharSeqStringLowering.CharSeqRetLambdas returns)
+    static void SourceRetypeLiftedRets(BirFileDeclaration file, CharSeqStringLowering.CharSeqRetLambdas returns,
+        ReferenceMetadataIndex refs)
     {
         foreach (var method in file.Methods.OrEmpty())
             if (method.DeclarationId.OrDefault() is { } selected && returns.Statics.Contains(selected)
                 && IsStringTokT(method.Ret.OrDefault()))
-                method.Ret = new TypeNode.Fqn(CharSeq);
+                method.Ret = refs.CharSequenceRepresentation;
         foreach (var type in file.Types.OrEmpty())
             if (type.Name.OrDefault() is { } closureName && returns.Closures.ContainsKey(closureName))
                 foreach (var method in type.Methods.OrEmpty())
                     if (RestoresClosureReturn(type.Name.Value, method, returns))
-                        method.Ret = new TypeNode.Fqn(CharSeq);
+                        method.Ret = refs.CharSequenceRepresentation;
     }
 
-    static void SourceSyncDelegateFuncRet(BirGraphValue node)
+    static void SourceSyncDelegateFuncRet(BirGraphValue node, ReferenceMetadataIndex refs)
     {
         if (_retLambdas == null) return;
         var target = node switch {
@@ -522,7 +523,7 @@ static partial class StringCharSequenceBridge
             _ => false,
         };
         if (!target || node.FunctionTypeStamp is not TypeNode.Fn function || !IsStringTokT(function.Ret)) return;
-        var converted = function with { Ret = new TypeNode.Fqn(CharSeq) };
+        var converted = function with { Ret = refs.CharSequenceRepresentation };
         if (node is BirNewDelegate literal) literal.FuncType = converted;
         else ((BirNewClosure)node).FuncType = converted;
     }
@@ -579,8 +580,8 @@ static partial class StringCharSequenceBridge
     internal static bool CanAdaptSlotReturn(TypeNode source, TypeNode target) =>
         SlotReturnConversion(source, target) != CharSequenceConversion.None;
 
-    internal static IBirExpression TryAdaptSlotReturn(IBirExpression value, TypeNode source, TypeNode target) =>
-        AdaptScalarValue(SlotReturnConversion(source, target), value, source);
+    internal static IBirExpression TryAdaptSlotReturn(IBirExpression value, TypeNode source, TypeNode target,
+        ReferenceMetadataIndex refs) => AdaptScalarValue(SlotReturnConversion(source, target), value, source, refs);
 
     // Late physical forwarders cannot introduce an unbound source constructor.
     // Their adapter belongs to this assembly and was bound with its classifier.
@@ -588,20 +589,23 @@ static partial class StringCharSequenceBridge
     internal static IBirExpression AdaptPhysicalSlotReturn(IBirExpression value, TypeNode source, TypeNode target) =>
         !CanAdaptSlotReturn(source, target) ? null : new BirCallStatic {
             Owner = new TypeNode.Fqn(Adapter), Method = PhysicalWrap, Sig = new TypeNode[] { new TypeNode.Fqn("System.Object") },
-            Ret = new TypeNode.Fqn(CharSeq), Args = new[] { value }
+            Ret = target is TypeNode.Nullable nullable ? nullable.Of : target is TypeNode.Oblivious platform ? platform.Of : target,
+            Args = new[] { value }
         };
 
-    static IBirExpression AdaptScalarValue(CharSequenceConversion conversion, IBirExpression value, TypeNode source) => conversion switch {
+    static IBirExpression AdaptScalarValue(CharSequenceConversion conversion, IBirExpression value, TypeNode source,
+        ReferenceMetadataIndex refs) => conversion switch {
         CharSequenceConversion.String => SourceWrapAdapter(value),
-        CharSequenceConversion.NullableString => SourceWrapAdapterNullable(value, source),
+        CharSequenceConversion.NullableString => SourceWrapAdapterNullable(value, source, refs.CharSequenceRepresentation),
         CharSequenceConversion.StringBuilder => SourceWrapBuilder(value),
-        CharSequenceConversion.NullableStringBuilder => SourceWrapAdapterNullable(value, source, SourceWrapBuilder),
+        CharSequenceConversion.NullableStringBuilder => SourceWrapAdapterNullable(value, source, refs.CharSequenceRepresentation, SourceWrapBuilder),
         _ => null,
     };
 
     static BirNew SourceWrapBuilder(IBirExpression value) => SourceWrapAdapter(CharSeqStringLowering.Snapshot(value));
 
-    static IBirExpression SourceWrapAdapterNullable(IBirExpression value, TypeNode source, Func<IBirExpression, BirNew> wrap = null)
+    static IBirExpression SourceWrapAdapterNullable(IBirExpression value, TypeNode source, TypeNode target,
+        Func<IBirExpression, BirNew> wrap = null)
     {
         IBirExpression read = value;
         BirVariable temp = null;
@@ -613,9 +617,9 @@ static partial class StringCharSequenceBridge
             read = new BirLocal { Name = name };
         }
         IBirExpression CopyRead() => (IBirExpression)((BirGraphValue)read).DeepClone();
-        BirConstant Null() => new() { Type = new TypeNode.Fqn(CharSeq), Value = new BirLiteral.NullLiteral() };
+        BirConstant Null() => new() { Type = target, Value = new BirLiteral.NullLiteral() };
         var core = new BirConditional {
-            Type = new TypeNode.Fqn(CharSeq), Cond = new BirBinaryOperation { Op = "===", Lhs = OptionalField<IBirExpression>.Of(CopyRead()), Rhs = Null() },
+            Type = target, Cond = new BirBinaryOperation { Op = "===", Lhs = OptionalField<IBirExpression>.Of(CopyRead()), Rhs = Null() },
             Then = Null(), Else = (wrap ?? SourceWrapAdapter)(CopyRead()),
         };
         return temp == null ? core : new BirValueBlock { Stmts = new IBirStatement[] { temp }, Result = core };
@@ -636,6 +640,7 @@ static partial class StringCharSequenceBridge
     static BirClassDefinition BuildAdapterDeclaration(ReferenceMetadataIndex refs)
     {
         TypeNode T(string name) => new TypeNode.Fqn(name);
+        TypeNode charSequence = refs.CharSequenceRepresentation;
         BirLocal Local(string name) => new() { Name = name };
         var storage = new BirFieldDeclaration { Name = "value", Type = T("kotlin.String"), Vis = "internal" };
         BirFieldGet ReadStorage() => LocalFieldDefinitions.Select(
@@ -654,7 +659,7 @@ static partial class StringCharSequenceBridge
             ClrMemberResolution.Authored(refs, new BirNativeInstance { Type = T("System.String"), Method = "get_Chars", ArgTypes = new[] { T("System.Int32") },
                 Ret = T("System.Char"), Recv = Value(), Args = new IBirExpression[] { Local("index") } }));
         get.Mods = new BirModifiers { Operator = true }; get.Attrs = Array.Empty<BirAttribute>();
-        var subsequence = Method("subSequence", T(CharSeq), new[] {
+        var subsequence = Method("subSequence", charSequence, new[] {
             new BirParameter { Name = "startIndex", Type = T("kotlin.Int") }, new BirParameter { Name = "endIndex", Type = T("kotlin.Int") },
         }, SourceAdapterConstruction(ClrMemberResolution.Authored(refs, new BirNativeInstance { Type = T("System.String"), Method = "Substring",
             ArgTypes = new[] { T("System.Int32"), T("System.Int32") }, Ret = T("System.String"), Recv = Value(),
@@ -668,15 +673,15 @@ static partial class StringCharSequenceBridge
         length.PropertyName = "length"; length.PropertyAccessor = "get"; length.PropertyAssociation = "string-length";
         return new BirClassDefinition {
             Name = Adapter, Kind = "class", Generated = true, Abstract = false, Vis = "public", Base = OptionalField<TypeNode>.Null,
-            Interfaces = new[] { T(CharSeq) }, Fields = new[] { storage },
+            Interfaces = new[] { charSequence }, Fields = new[] { storage },
             Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = T("kotlin.String") } },
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null, Vis = "public",
                 Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
                     OwnerType = T(Adapter), Recv = new BirThis(), Name = storage.Name, Value = Local("value"),
                 }, storage) } } },
             Methods = new[] { get, subsequence, value, length,
-                Method(PhysicalWrap, T(CharSeq), [new BirParameter { Name = "text", Type = T("object") }],
-                    SourceRestoreErasedCharSequence(Local("text"), T(CharSeq), refs), @virtual: false) with { Static = true, Vis = "internal" },
+                Method(PhysicalWrap, charSequence, [new BirParameter { Name = "text", Type = T("object") }],
+                    SourceRestoreErasedCharSequence(Local("text"), charSequence, refs), @virtual: false) with { Static = true, Vis = "internal" },
                 ClrMemberResolution.AuthoredClrObjectOverride(refs,
                     Method(nameof(object.ToString), T("kotlin.String"), Array.Empty<BirParameter>(), ReadStorage(), @override: true),
                     nameof(object.ToString)) },

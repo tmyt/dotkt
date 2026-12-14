@@ -150,7 +150,8 @@ static partial class MemberCallSubstitution
         {
             var type = signature[index];
             while (type is TypeNode.Nullable nullable) type = nullable.Of;
-            if (type is not TypeNode.Fqn { Name: SharedSyntheticSynthesis.CharSeq or "kotlin.CharSequence" }) continue;
+            if (type is not TypeNode.Fqn selected || !(TypedCharSequenceIdentity.IsPhysicalCharSequence(selected)
+                || TypedCharSequenceIdentity.IsKotlinCharSequence(selected))) continue;
             if (arguments != null) arguments[index] = CharSeqStringLowering.Snapshot(arguments[index]);
             signature[index] = new TypeNode.Fqn("kotlin.String");
         }

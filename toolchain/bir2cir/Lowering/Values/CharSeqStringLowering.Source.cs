@@ -61,8 +61,8 @@ static partial class CharSeqStringLowering
             return true;
         }
     }
-    static bool IsScalarSequence(TypeNode type) => type is TypeNode.Fqn { Name: CharSeq }
-        or TypeNode.Nullable { Of: TypeNode.Fqn { Name: CharSeq } };
+    static bool IsScalarSequence(TypeNode type) => (type is TypeNode.Nullable nullable ? nullable.Of : type) is TypeNode.Fqn selected
+        && TypedCharSequenceIdentity.IsPhysicalCharSequence(selected);
 
     static bool IsStringShape(TypeNode type) => type switch {
         TypeNode.Array a => IsStringShape(a.Elem),

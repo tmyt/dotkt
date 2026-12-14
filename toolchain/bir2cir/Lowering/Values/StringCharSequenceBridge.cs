@@ -7,7 +7,7 @@ using DotKt.Bir.Lowering;
 
 static partial class StringCharSequenceBridge
 {
-    const string CharSeq = "dotkt$CharSequence";
+    const string CharSeq = SharedSyntheticSynthesis.CharSeq;
     const string Adapter = "dotkt$StringCharSequence";
     // Each non-reference module emits its own adapter; its spelling never names another assembly's copy.
     internal static IEnumerable<string> ModulePrivateTypes => [Adapter];

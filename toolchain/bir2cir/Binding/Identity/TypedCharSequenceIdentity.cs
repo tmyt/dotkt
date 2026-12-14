@@ -16,7 +16,8 @@ static class TypedCharSequenceIdentity
             .SelectMany(type => type.Methods.OrEmpty()).Where(method => method.DeclarationId.HasValue)
             .ToDictionary(method => method.DeclarationId.Value, method => method.PropertyName.OrDefault()
                 ?? method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault(), StringComparer.Ordinal);
-        TypeNode Changed(TypeNode type) => type != null && !TypeNodeDataEquality.Equal(type, RewriteType(type))
+        TypeNode Project(TypeNode type) => RewriteType(type, references);
+        TypeNode Changed(TypeNode type) => type != null && !TypeNodeDataEquality.Equal(type, Project(type))
             ? BirGraphValue.CopyType(type) : null;
         void Walk(BirGraphValue node)
         {
@@ -40,7 +41,7 @@ static class TypedCharSequenceIdentity
                 if (slot is "length" or "get" or "subSequence")
                     call.DeclarationId = SharedSyntheticSynthesis.CharSequenceSlotId(slot);
             }
-            node.RewriteTypeFieldsInPlace(RewriteType);
+            node.RewriteTypeFieldsInPlace(Project);
             node.VisitChildren(Walk);
         }
         foreach (var root in roots) Walk(root);
@@ -55,9 +56,11 @@ static class TypedCharSequenceIdentity
     static bool IsStdlibScope(string scope) => scope == null || ManagedReferenceCatalog.PhysicalAssemblyName(scope)
         == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false);
 
-    internal static TypeNode RewriteType(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
+    internal static TypeNode RewriteType(TypeNode type, ReferenceMetadataIndex references = null) => SourceDeclarationSignature.RewriteType(type,
         value => IsKotlinCharSequence(value) ? value with {
             Name = SharedSyntheticSynthesis.CharSeq,
+            Assembly = references?.CharSequenceRepresentation.Assembly,
+            KotlinAssembly = references == null ? value.KotlinAssembly : null,
             // Inline type arguments can reach typeOf after the bridge has been selected.
             // The bridge is the binding name, not a new Kotlin classifier.
             Classifier = value.Classifier ?? new TypeNode.SourceClassifier("kotlin", [], "CharSequence"),
