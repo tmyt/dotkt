@@ -346,6 +346,37 @@ static partial class ClrMemberResolution
                 "consuming a selected setter lost its closed delegate slot");
             Console.WriteLine("[native storage binding] self-test OK (properties, fields, events, exact overrides, presence and owning operands)");
         }
+        {
+            var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location])
+                .AsFixtureCompileStdlib("storage-frame-twin", compiling: true);
+            const string name = "probe.StorageFrameAlias";
+            var alias = new BirClassDefinition { Name = name, Kind = "class",
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+                Attrs = new[] { new BirAttribute { Attr = Type("kotlin.clr.ClrTypeAlias"),
+                    Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral(typeof(List<>).FullName) } } } },
+            };
+            var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { alias } };
+            refs.SetLocalEmittedTypes(new HashSet<string> { name });
+            refs.CaptureCompilerRuntimeDeclarations([file]);
+            NullableRepresentationViews.SetTypeFacts(alias, SourceTypeFacts.Empty.MergeNullableFrame(
+                new(1, [0], physicalOrder: [1, 0, 2], storageIndices: [0])));
+            refs.CaptureLocalAliasFrames([file]);
+
+            var text = Type("System.String");
+            var integer = Type("System.Int32");
+            var view = Type(name, integer, text, Type("System.Object"));
+            var receiver = new BirLocal { Name = "view", Sty = view };
+            var read = new BirPropertyGet { Type = view, Name = "Capacity", Recv = receiver };
+            var write = new BirPropertySet { Type = view, Name = "Capacity", Recv = receiver,
+                Value = new BirLocal { Name = "capacity", Sty = integer } };
+            SelectProjectedStorage(refs, read);
+            SelectProjectedStorage(refs, write);
+            Need(read.SelectedStorage.Value.Name.Value == "get_Capacity"
+                && write.SelectedStorage.Value.Name.Value == "set_Capacity"
+                && read.Type.Value is TypeNode.Fqn { Name: "System.Collections.Generic.List`1", Args: [var element] }
+                && element == text && write.Type.Value == read.Type.Value,
+                "mapped storage used the local classifier's companion slots as CLR type arguments");
+        }
     }
 }
 

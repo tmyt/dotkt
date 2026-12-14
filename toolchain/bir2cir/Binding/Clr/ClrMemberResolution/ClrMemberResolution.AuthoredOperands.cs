@@ -81,6 +81,18 @@ static partial class ClrMemberResolution
     static TypeNode AuthoredStorageOwner(ReferenceMetadataIndex refs, TypeNode owner) =>
         owner is TypeNode.Fqn named && refs.IsAliasedOwner(named) ? PhysicalBindingSignature(refs, [owner])[0] : owner;
 
+    static TypeNode ProjectedStorageSourceApplication(ReferenceMetadataIndex refs, TypeNode owner)
+    {
+        // Scoped Kotlin layouts are handled by physical signature lowering.
+        // A local alias has only its current declaration's materialized frame,
+        // not the one in the reference twin or in the vocabulary reader.
+        if (owner is TypeNode.Fqn { Args: { } args } view
+            && refs.TryGetLocalTypeAlias(view, out var target, out _) && target != null
+            && refs.AliasOwnerFrame(view) is { } frame && args.Length == frame.PhysicalArity)
+            return view with { Args = frame.OrdinaryArguments(args) };
+        return owner;
+    }
+
     // A Kotlin property mapping selects the CLR storage declaration; the
     // mapped receiver need not implement the pictured CLR construction.
     // Keep an existential source receiver view separate from that selected
@@ -91,6 +103,7 @@ static partial class ClrMemberResolution
         {
             case BirPropertyGet read:
                 var readOwner = read.Type;
+                read.Type = ProjectedStorageSourceApplication(refs, readOwner.OrDefault());
                 Authored(refs, read);
                 read.SelectedStorage = read.MemberRef;
                 read.MemberRef = default;
@@ -98,6 +111,7 @@ static partial class ClrMemberResolution
                 break;
             case BirPropertySet write:
                 var writeOwner = write.Type;
+                write.Type = ProjectedStorageSourceApplication(refs, writeOwner.OrDefault());
                 Authored(refs, write);
                 write.SelectedStorage = write.MemberRef;
                 write.MemberRef = default;
