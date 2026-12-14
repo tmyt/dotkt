@@ -522,7 +522,7 @@ sealed class Pipeline
         // decisions; late consumers receive the resulting scalar associations.
         GenericStaticOwnerBinding.Materialize(captured);
         GenericStaticOwnerBinding.ApplyEventOwnersAll(captured, refs);
-        var companionRepresentations = CompanionRepresentationLowering.Apply(captured, substituteStdlibBuild ? refs : null);
+        var companionRepresentations = CompanionRepresentationLowering.Apply(captured, refs, publishRuntimeAliases: substituteStdlibBuild);
         var companionExtensionBindings = CompanionExtensionBinding.Apply(captured, refs);
         LateinitInitializationLowering.ApplyAll(captured, refs);
         KotlinPropertyAccessors.AllocateDeclarationsAndProperties(captured);
@@ -1320,7 +1320,7 @@ sealed class Pipeline
             flattenMissingOwners: substituteStdlibBuild);
         foreach (var source in captured)
         {
-            KClassMemberBinding.BindLocalDeclarations(source, localExistentialOwners);
+            KClassMemberBinding.BindLocalDeclarations(source, localExistentialOwners, refs);
             RoundtripMetadata.PrepareMetadata(source, substituteStdlibBuild,
                 suspendTransitions.ReportMetadataIdentityTransfer);
             SuspendResidueLowering.DropModifier(source);

@@ -147,11 +147,13 @@ static partial class SuspendColdLowering
     {
         readonly IReadOnlyDictionary<string, TypeNode> methodReturns;
         readonly IReadOnlyDictionary<string, TypeNode> fieldTypes;
+        readonly ReferenceMetadataIndex references;
         internal SourceExprTyper(IReadOnlyDictionary<string, TypeNode> methodReturns,
-            IReadOnlyDictionary<string, TypeNode> fieldTypes)
+            IReadOnlyDictionary<string, TypeNode> fieldTypes, ReferenceMetadataIndex references = null)
         {
             this.methodReturns = methodReturns;
             this.fieldTypes = fieldTypes;
+            this.references = references;
         }
 
         internal TypeNode Of(IBirExpression expression, IReadOnlyDictionary<string, LocalDecl> locals)
@@ -160,7 +162,7 @@ static partial class SuspendColdLowering
             if (node is BirLocal local && local.Name.HasValue && locals.TryGetValue(local.Name.Value, out var declaration))
                 return declaration.Type;
             var type = BirNodeType.Of(node, child => Of((IBirExpression)child, locals),
-                name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null);
+                name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null, references);
             if (type != null) return type;
             switch (node)
             {

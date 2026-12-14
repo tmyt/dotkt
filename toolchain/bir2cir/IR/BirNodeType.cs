@@ -12,10 +12,10 @@ static class BirNodeType
     static readonly TypeNode Nothing = new TypeNode.Fqn("kotlin.Nothing");
 
     internal static TypeNode Of(BirGraphNode node, Func<BirGraphNode, TypeNode> recurse = null,
-        Func<string, string> primitiveArrayElement = null)
+        Func<string, string> primitiveArrayElement = null, ReferenceMetadataIndex references = null)
     {
         if (node == null) return null;
-        recurse ??= value => Of(value, null, primitiveArrayElement);
+        recurse ??= value => Of(value, null, primitiveArrayElement, references);
         if (node.ResultTypeStamp is { } stamp) return stamp;
         TypeNode Value(IBirExpression expression) => recurse(expression as BirGraphNode);
         TypeNode Array(TypeNode element) => element == null ? null : new TypeNode.Array(element);
@@ -57,7 +57,7 @@ static class BirNodeType
             BirSpreadConcat value => Array(value.Elem.OrDefault()),
             BirEnumValues value => Array(value.Type.OrDefault()),
             BirEnumEntries { Type.HasValue: true } value => new TypeNode.Fqn("kotlin.enums.EnumEntries", [value.Type.Value]),
-            BirClassReference or BirRuntimeClass => new TypeNode.Fqn("System.Type"),
+            BirClassReference or BirRuntimeClass => references?.PlatformTypeNode("System.Type") ?? new TypeNode.Fqn("System.Type"),
             BirFieldInfo value => value.FromHandleRef.OrDefault()?.ReturnType,
             BirExpressionQuote value => value.Type.OrDefault(),
             BirStackAsSpan value => value.Elem.OrDefault() is { } element

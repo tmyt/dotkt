@@ -3370,8 +3370,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return false;
         // The recorded implementation is the authority for its constraints
         // and CLR frame. The reached edge supplies only its construction.
+        var method = SelectedReferenceMethod(selected);
+        var physical = PhysicalOverrideValueSignature(selected, method);
         declaration = DescribeSelectedMethod(selected, owner) with {
-            PhysicalDeclaration = SelectedReferenceMethod(selected),
+            PhysicalDeclaration = method,
+            PhysicalParameters = physical.Parameters,
+            PhysicalReturn = physical.Return,
         };
         return true;
     }

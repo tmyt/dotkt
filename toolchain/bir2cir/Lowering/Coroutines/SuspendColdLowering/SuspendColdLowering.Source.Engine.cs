@@ -346,7 +346,7 @@ static partial class SuspendColdLowering
         {
             if (node is BirLocal { Name.HasValue: true } local && _localTypes.TryGetValue(local.Name.Value, out var type) && type != null) return type;
             return BirNodeType.Of(node as BirGraphNode, child => FrameType((BirGraphValue)child),
-                name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null);
+                name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null, _module.References);
         }
         static string Kind(BirGraphValue node) => (node as BirGraphNode)?.Tag ?? "<none>";
         bool HasFieldStorage(string name) => name != null && _fields.ContainsKey(name);

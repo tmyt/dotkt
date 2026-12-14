@@ -34,8 +34,9 @@ static class NonReifiedCastErasure
                 ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }) };
             result = Admit(new BirBinaryOperation { Op = "===", Lhs = Read(), Rhs = Null() }, result);
         }
-        foreach (var classifier in new[] { SharedSyntheticSynthesis.CharSeq, "System.Text.StringBuilder", "System.String" })
-            result = Admit(new BirIsInstance { Type = new TypeNode.Fqn(classifier), E = Read() }, result);
+        foreach (var classifier in new[] { refs.CharSequenceRepresentation,
+            refs.PlatformTypeNode("System.Text.StringBuilder"), new TypeNode.Fqn("System.String") })
+            result = Admit(new BirIsInstance { Type = classifier, E = Read() }, result);
         return new BirValueBlock {
             Type = obj, Stmts = new IBirStatement[] { new BirVariable { Name = name, Type = obj,
                 Init = OptionalField<IBirExpression>.Of(input) } }, Result = OptionalField<IBirExpression>.Of(result),

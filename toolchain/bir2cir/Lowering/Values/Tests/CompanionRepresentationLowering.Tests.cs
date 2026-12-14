@@ -34,7 +34,8 @@ static class CompanionRepresentationLoweringTests
                     new BirExpressionStatement { Expr = bound }, new BirExpressionStatement { Expr = inherited },
                     new BirExpressionStatement { Expr = ordinary } },
             } } };
-        var local = CompanionRepresentationLowering.Apply(new[] { root });
+        using var platform = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        var local = CompanionRepresentationLowering.Apply(new[] { root }, platform);
         var selectedStorage = companion.Fields.Value[0].LocalFieldDefinition;
         if (!ReferenceEquals(root.Types.Value[1], companion) || companion.Name.Value != Physical
             || companion.NestedIn.Value != "Probe.Owner" || genericCompanion.NestedIn.IsPresent
@@ -96,7 +97,7 @@ static class CompanionRepresentationLoweringTests
             var root = new BirFileDeclaration { Types = declarations };
             using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, runtimeType.Assembly.Location])
                 .WithFixtureLocalAliases(declarations);
-            CompanionRepresentationLowering.Apply([root], refs);
+            CompanionRepresentationLowering.Apply([root], refs, publishRuntimeAliases: true);
             if (duplicate)
             {
                 if (root.AssemblyAttrs.OrEmpty().Length != 0)
@@ -278,7 +279,8 @@ static class CompanionRepresentationLoweringTests
         var value = new BirExpressionStatement { Expr = new BirCompanionValue { CompanionType = new TypeNode.Fqn(inner.Name.Value) } };
         var root = new BirFileDeclaration { FileClass = "Nested", Types = new IBirTypeDeclaration[] { inner, child, outerCompanion, outer },
             Methods = new[] { new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { value } } } };
-        var local = CompanionRepresentationLowering.Apply(new[] { root });
+        using var platform = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        var local = CompanionRepresentationLowering.Apply(new[] { root }, platform);
         if (!local.Associations.Select(a => a.SemanticName).SequenceEqual(new[] {
                 "Outer.<companion:Named>", "Outer.<companion:Named>.Child.<companion:Named>" })
             || inner.NestedIn.OrDefault() != child.Name.Value

@@ -136,7 +136,8 @@ static partial class FBoundStarProjectionErasure
         };
         // The physical generic and its existential interface denote one source classifier.
         // Give reflection the actual allocated token, not a convention for parsing CLR names.
-        BirAttribute ClassifierIdentity() => KClassMemberBinding.Identity(owner.ErasedName, owner.Name, localName ?? owner.Name, localName != null);
+        BirAttribute ClassifierIdentity() => KClassMemberBinding.Identity(context.References,
+            owner.ErasedName, owner.Name, localName ?? owner.Name, localName != null);
         if (localName == null) {
             erased.KotlinType = new TypeNode.Fqn(owner.Name, Enumerable.Range(0, owner.Arity)
                 .Select(_ => (TypeNode)new TypeNode.Star()).ToArray());

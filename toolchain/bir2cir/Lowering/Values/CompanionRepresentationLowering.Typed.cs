@@ -16,7 +16,7 @@ static partial class CompanionRepresentationLowering
         });
     }
 
-    public static LocalIndex Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex stdlib = null)
+    public static LocalIndex Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references, bool publishRuntimeAliases = false)
     {
         var types = roots.SelectMany(root => root.Types.OrEmpty()).ToArray();
         var byName = types.ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
@@ -60,7 +60,7 @@ static partial class CompanionRepresentationLowering
             var association = new Association(declarationOwnerName, ownerName, semanticName, sourceName, visibility,
                 physicalName, hoisted, singleton);
             if (owner is BirClassDefinition ownerClass) ownerClass.KotlinCompanion = default;
-            Materialize(owner, companion, association);
+            Materialize(owner, companion, association, references);
             associations.Add(association);
             unplaced.Remove(semanticName);
             placing.Remove(semanticName);
@@ -68,16 +68,16 @@ static partial class CompanionRepresentationLowering
         foreach (var name in unplaced.Keys.ToArray()) ResolveOwner(name);
         // A bound stdlib declaration cannot stamp the actual type in a framework assembly.
         // Publish its exact native token and the very same carrier in the trusted stdlib instead.
-        if (stdlib != null)
+        if (publishRuntimeAliases)
         {
             // Two exported declarations can erase to one token (e.g. Enum and Any).
             // The token then identifies neither declaration's singleton.
             var unique = types.Where(t => t.Vis.OrDefault() is not ("private" or "internal"))
-                .Select(t => (Owner: t.Name.Value, Token: stdlib.LocalAliasDefinitionToken(t)))
+                .Select(t => (Owner: t.Name.Value, Token: references.LocalAliasDefinitionToken(t)))
                 .Where(alias => alias.Token != null).GroupBy(alias => alias.Token).Where(group => group.Count() == 1)
                 .ToDictionary(group => group.Single().Owner, group => group.Key, StringComparer.Ordinal);
             var external = associations.Where(a => unique.ContainsKey(a.OwnerName)).Select(a =>
-                CompanionLink(RoundtripMetadata.RuntimeAliasedCompanionAttribute, unique[a.OwnerName], new TypeNode.Fqn(a.PhysicalName))).ToArray();
+                CompanionLink(references, RoundtripMetadata.RuntimeAliasedCompanionAttribute, unique[a.OwnerName], new TypeNode.Fqn(a.PhysicalName))).ToArray();
             if (external.Length != 0) roots[0].AssemblyAttrs = roots[0].AssemblyAttrs.OrEmpty().Concat(external).ToArray();
         }
         var moved = associations.Select(association => association.SemanticName).ToHashSet(StringComparer.Ordinal);
@@ -95,10 +95,10 @@ static partial class CompanionRepresentationLowering
     static string Required(string value, string key) => value
         ?? throw new InvalidOperationException($"malformed companion fact: '{key}' is required");
 
-    static BirAttribute CompanionLink(string name, params TypeNode.Fqn[] types) => new() {
+    static BirAttribute CompanionLink(ReferenceMetadataIndex references, string name, params TypeNode.Fqn[] types) => new() {
         Attr = new TypeNode.Fqn(name),
         LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
-        ArgTypes = types.Select(_ => (TypeNode)new TypeNode.Fqn("System.Type")).ToArray(),
+        ArgTypes = types.Select(_ => (TypeNode)references.PlatformTypeNode("System.Type")).ToArray(),
         Args = types.Select(type => (IBirAttributeValue)new BirClassReference {
             Type = type, DefinitionToken = true,
         }).ToArray(),
@@ -114,7 +114,7 @@ static partial class CompanionRepresentationLowering
             + "+" + name[(name.LastIndexOf('.') + 1)..];
     }
 
-    static void Materialize(IBirTypeDeclaration owner, BirClassDefinition companion, Association association)
+    static void Materialize(IBirTypeDeclaration owner, BirClassDefinition companion, Association association, ReferenceMetadataIndex references)
     {
         companion.Name = association.PhysicalName;
         companion.NestedIn = association.Hoisted ? default : OptionalField<string>.Of(association.OwnerName);
@@ -127,7 +127,7 @@ static partial class CompanionRepresentationLowering
         companion.CompanionCarrier = new BirCompanionCarrier {
             Owner = association.KotlinOwnerName, Name = association.SourceName, Visibility = association.Visibility,
         };
-        owner.Attrs = owner.Attrs.OrEmpty().Append(CompanionLink(RoundtripMetadata.RuntimeCompanionAttribute,
+        owner.Attrs = owner.Attrs.OrEmpty().Append(CompanionLink(references, RoundtripMetadata.RuntimeCompanionAttribute,
             new TypeNode.Fqn(association.PhysicalName))).ToArray();
         if (owner.Kind.OrDefault() == "enum") return;
         if (owner.Fields.OrEmpty().Any(field => field.Name.OrDefault() == association.SourceName))

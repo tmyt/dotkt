@@ -24,10 +24,10 @@ static class KClassMemberBinding
         "kotlin.UIntArray", "kotlin.ULongArray", "kotlin.UShortArray", "kotlin.UByteArray",
     };
 
-    internal static BirAttribute Identity(string token, string declaration, string name, bool local) => new() {
+    internal static BirAttribute Identity(ReferenceMetadataIndex refs, string token, string declaration, string name, bool local) => new() {
         Attr = new TypeNode.Fqn(RoundtripMetadata.RuntimeClassifierAttribute),
         LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
-        ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Type"), new TypeNode.Fqn("System.Type"),
+        ArgTypes = new TypeNode[] { refs.PlatformTypeNode("System.Type"), refs.PlatformTypeNode("System.Type"),
             new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Boolean") },
         Args = new IBirAttributeValue[] {
             new BirClassReference { Type = new TypeNode.Fqn(token), DefinitionToken = true },
@@ -37,12 +37,12 @@ static class KClassMemberBinding
         },
     };
 
-    internal static void BindLocalDeclarations(BirFileDeclaration root, IReadOnlyDictionary<string, string> carriers)
+    internal static void BindLocalDeclarations(BirFileDeclaration root, IReadOnlyDictionary<string, string> carriers, ReferenceMetadataIndex refs)
     {
         foreach (var type in root.Types.OrEmpty().OfType<BirClassDefinition>()) {
             if (type.LocalClassifierName.OrDefault() is not string sourceName) continue;
             var owner = type.Name.Value;
-            type.Attrs = type.Attrs.OrEmpty().Append(Identity(carriers.GetValueOrDefault(owner, owner), owner, sourceName, true)).ToArray();
+            type.Attrs = type.Attrs.OrEmpty().Append(Identity(refs, carriers.GetValueOrDefault(owner, owner), owner, sourceName, true)).ToArray();
             type.LocalClassifierName = default;
         }
     }
