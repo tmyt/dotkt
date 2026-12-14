@@ -71,7 +71,7 @@ static partial class KotlinMapStorageSynthesis
         Define(raw, "GetEnumerator", F("System.Collections.IDictionaryEnumerator"), Array.Empty<BirParameter>(), () => new IBirStatement[] {
             SourceReturn(SourceCast(F("System.Collections.IDictionaryEnumerator"), RawHelper("clrAuthoredMapRawEnumerator", Any,
                 Array.Empty<TypeNode>(), new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, SourceSelf()))) });
-        Define(collection, "CopyTo", Void, new[] { SourceParameter("array", F("System.Array")), SourceParameter("index", Int) },
+        Define(collection, "CopyTo", Void, new[] { SourceParameter("array", refs.ArrayStorageType), SourceParameter("index", Int) },
             () => new IBirStatement[] { SourceExpr(RawHelper("clrAuthoredMapRawCopy", Void, new[] { K, V },
                 new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")),
                     new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Any") },

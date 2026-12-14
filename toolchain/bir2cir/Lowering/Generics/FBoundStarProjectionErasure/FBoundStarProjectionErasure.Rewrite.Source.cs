@@ -200,7 +200,7 @@ static partial class FBoundStarProjectionErasure
             {
                 TypeNode Row(TypeNode t) => t is TypeNode.Array a ? new TypeNode.Array(Row(a.Elem), a.Rank, a.SzArray)
                     : state.Projection.Rewrite(t, bound, preserveConstructedHead: true, preserveArrayShape: true);
-                return Row(NullableRepresentationTypes.FinalizeElementStorage(type));
+                return Row(NullableRepresentationTypes.FinalizeElementStorage(type, () => state.References.ArrayStorageType));
             }
             // The inherited row is lowered from its selected declaration after value
             // projection. Erasing it here loses the source occurrence that owns that row.
@@ -324,7 +324,7 @@ static partial class FBoundStarProjectionErasure
         // Inlining can introduce a projection after the element argument
         // was selected. Finish that argument before treating it as a CLR shape.
         if (elementWitness)
-            argument = NullableRepresentationTypes.FinalizeElementStorage(argument);
+            argument = NullableRepresentationTypes.FinalizeElementStorage(argument, () => state.References.ArrayStorageType);
         var witness = frame == null || role
             is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
         var factory = call switch { BirCallInstance value => value._innerFactoryArguments.OrDefault(),
@@ -388,7 +388,7 @@ static partial class FBoundStarProjectionErasure
                 return false;
             }
             bool Slot(TypeNode physical, TypeNode logical, int direction) =>
-                Uses(physical, direction) || StripSourceNullability(physical) is TypeNode.Fqn { Name: "System.Array" }
+                Uses(physical, direction) || state.References.IsArrayStorageType(StripSourceNullability(physical))
                     && StripSourceNullability(logical) is TypeNode.Array a && Uses(a, direction, sourceFrame: true);
             if (selected?.Source is BirFunctionDeclaration local)
                 return local.Params.OrEmpty().Any(p => Slot(p.Type.OrDefault(), p.KotlinType.OrDefault(), 1))

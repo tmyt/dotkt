@@ -8,7 +8,8 @@ static partial class GenericArrayStorageLowering
     {
         static void Expect(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Array fresh names: " + message); }
-        var arrayType = new TypeNode.Fqn("System.Array");
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        var arrayType = refs.ArrayStorageType;
         var objectType = new TypeNode.Fqn("System.Object");
         var intType = new TypeNode.Fqn("System.Int32");
         BirLocal Read(string name, TypeNode type) => new() { Name = name, Sty = type };
@@ -33,7 +34,6 @@ static partial class GenericArrayStorageLowering
                 new BirVariable { Name = "$arrayCastType$0", Type = objectType } },
         } } };
         var names = new BirTemporaryNames(file);
-        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var loweredInner = (BirBlock)TypedGenericArrayStorageLowering.LowerOperation(inner, refs, names);
         outer.Body = new IBirStatement[] { loweredInner };
         var loweredOuter = (BirBlock)TypedGenericArrayStorageLowering.LowerOperation(outer, refs, names);
@@ -80,9 +80,9 @@ static partial class GenericArrayStorageLowering
             FileClass = fileClass, Types = Array.Empty<IBirTypeDeclaration>(),
             Methods = new[] { new BirFunctionDeclaration {
                 Name = "probe", Ret = new TypeNode.Fqn("void"),
-                Params = new[] { new BirParameter { Name = "array", Type = new TypeNode.Fqn("System.Array") } },
+                Params = new[] { new BirParameter { Name = "array", Type = refs.ArrayStorageType } },
                 Body = new IBirStatement[] { new BirForArray {
-                    Array = new BirLocal { Name = "array", Sty = new TypeNode.Fqn("System.Array") },
+                    Array = new BirLocal { Name = "array", Sty = refs.ArrayStorageType },
                     Var = "element", Elem = new TypeNode.Fqn("System.Object"), Body = Array.Empty<IBirStatement>(),
                 }, new BirVariable { Name = lateName, Type = new TypeNode.Fqn("System.Int32"),
                     Init = new BirConstant { Type = new TypeNode.Fqn("System.Int32"), Value = new BirLiteral.IntegerLiteral(0) } } },

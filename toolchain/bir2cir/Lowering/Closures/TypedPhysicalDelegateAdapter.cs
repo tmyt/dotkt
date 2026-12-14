@@ -101,7 +101,8 @@ sealed class TypedPhysicalDelegateAdapter
             if (!nativeExport || assignable && !plan.PublishReturn)
                 return assignable ? new BirCast { Type = slot, E = Read() } : adapted;
             var cached = declarations.FreshValueTemporary();
-            var lookup = TypedGenericArrayStorageLowering.Runtime(assignable ? "existingNativeResultView" : "cachedNativeDelegateView", obj, [obj, new TypeNode.Fqn("System.Type")],
+            var lookup = TypedGenericArrayStorageLowering.Runtime(assignable ? "existingNativeResultView" : "cachedNativeDelegateView",
+                obj, [obj, references.PlatformTypeNode("System.Type")],
                 Read(), new BirClassReference { Type = slot });
             var publish = TypedGenericArrayStorageLowering.Runtime("publishNativeResultView", obj, [obj, obj],
                 Read(), (BirNewClosure)adapted.DeepClone());

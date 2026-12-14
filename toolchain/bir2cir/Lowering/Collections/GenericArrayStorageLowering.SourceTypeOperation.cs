@@ -42,11 +42,11 @@ static partial class GenericArrayStorageLowering
         var arrayName = names.Next("$arrayCast$");
         var typeName = names.Next("$arrayCastType$");
         var inputName = test && nullable ? names.Next("$arrayInput$") : null;
-        var arrayType = new TypeNode.Fqn("System.Array");
-        var typeType = new TypeNode.Fqn("System.Type");
+        var arrayType = refs.ArrayStorageType;
+        var typeType = refs.PlatformTypeNode("System.Type");
         OptionalField<IBirExpression> E(IBirExpression value) => OptionalField<IBirExpression>.Of(value);
         BirConstant Boolean(bool value) => new() { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(value) };
-        BirConstant NullArray() => new() { Type = new TypeNode.Fqn("System.Array"), Value = new BirLiteral.NullLiteral() };
+        BirConstant NullArray() => new() { Type = arrayType, Value = new BirLiteral.NullLiteral() };
         BirLocal Read(string name, TypeNode type) => new() { Name = name, Sty = BirGraphValue.CopyType(type) };
         BirUnaryOperation Negate(IBirExpression value) => new() { Op = "!", E = E(value) };
         BirVariable Variable(string name, TypeNode type, IBirExpression value)
@@ -104,11 +104,11 @@ static partial class GenericArrayStorageLowering
             if (expected is TypeNode.Array nested)
             {
                 var native = new BirConditional { Type = new TypeNode.Fqn("System.Boolean"),
-                    Cond = E(SourceTypeOperationCall(refs, "System.Type", "get_IsSZArray", CopyGenerated(actualType), "System.Boolean", Array.Empty<string>())),
-                    Then = E(Check(nested.Elem, SourceTypeOperationCall(refs, "System.Type", "GetElementType", actualType,
-                        "System.Type", Array.Empty<string>()), new(variables))), Else = E(Boolean(false)),
+                    Cond = E(SourceTypeOperationCall(refs, "System.Type", "get_IsSZArray", CopyGenerated(actualType), [])),
+                    Then = E(Check(nested.Elem, SourceTypeOperationCall(refs, "System.Type", "GetElementType", actualType, []),
+                        new(variables))), Else = E(Boolean(false)),
                 };
-                return NeedsStorage(nested) ? ErasedComponent(new TypeNode.Fqn("System.Array"), actualType, native) : native;
+                return NeedsStorage(nested) ? ErasedComponent(arrayType, actualType, native) : native;
             }
             if (expected is TypeNode.Fqn { Name: "kotlin.Any" or "System.Object" or "object", Args: null }) return Boolean(true);
             const string runtime = "DotKt.Runtime.CompilerServices.ReflectionRuntimeKt";
@@ -122,7 +122,7 @@ static partial class GenericArrayStorageLowering
                     ? ErasedComponent(projectBound(generic), actualType, foreign) : foreign;
             return SourceTypeOperationCall(refs, "System.Type", "IsAssignableFrom",
                 new BirClassReference { Type = BirGraphValue.CopyType(projectBound(expected)) },
-                "System.Boolean", new[] { "System.Type" }, declaration);
+                ["System.Type"], declaration);
         }
         var invalid = Check(array, Read(typeName, typeType), new());
         IBirStatement Failure() => safe
@@ -139,29 +139,18 @@ static partial class GenericArrayStorageLowering
             : new BirCast { Type = BirGraphValue.CopyType(arrayType), E = E(input) }));
         if (!safe && !nullable) statements.Add(When(IsNull(), Failure()));
         statements.Add(When(Negate(IsNull()),
-            Variable(typeName, typeType, SourceTypeOperationCall(refs, "System.Object", "GetType", Read(arrayName, arrayType),
-                "System.Type", Array.Empty<string>())), When(Negate(invalid), Failure())));
+            Variable(typeName, typeType, SourceTypeOperationCall(refs, "System.Object", "GetType", Read(arrayName, arrayType), [])),
+            When(Negate(invalid), Failure())));
         IBirExpression result = !test ? Read(arrayName, arrayType) : inputName == null ? Negate(IsNull())
             : new BirConditional { Type = new TypeNode.Fqn("System.Boolean"),
                 Cond = E(new BirBinaryOperation { Op = "==", Lhs = E(Read(inputName, new TypeNode.Fqn("System.Object"))), Rhs = E(NullArray()) }),
                 Then = E(Boolean(true)), Else = E(Negate(IsNull())),
             };
-        return new BirValueBlock { Type = new TypeNode.Fqn(test ? "System.Boolean" : "System.Array"),
+        return new BirValueBlock { Type = test ? new TypeNode.Fqn("System.Boolean") : arrayType,
             Stmts = statements.ToArray(), Result = E(result) };
     }
 
     static IBirExpression SourceTypeOperationCall(ReferenceMetadataIndex refs, string owner, string method,
-        IBirExpression receiver, string result, string[] parameters, params IBirExpression[] arguments)
-    {
-        var plan = ClrMemberResolution.PlanArrayStorageCall(null, refs, method, parameters, owner, receiver == null);
-        var reference = BirMemberReference.FromPhysical(plan.Reference);
-        if (receiver == null) return new BirNativeStatic { Type = refs.PlatformTypeNode(owner), Method = method,
-            Recv = OptionalField<IBirExpression>.Null, Args = arguments,
-            ArgTypes = parameters.Select(name => (TypeNode)new TypeNode.Fqn(name)).ToArray(), Ret = new TypeNode.Fqn(result),
-            Sty = new TypeNode.Fqn(result), Dispatch = plan.Dispatch, MemberRef = reference };
-        return new BirNativeInstance { Type = refs.PlatformTypeNode(owner), Method = method,
-            Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments,
-            ArgTypes = parameters.Select(name => (TypeNode)new TypeNode.Fqn(name)).ToArray(), Ret = new TypeNode.Fqn(result),
-            Sty = new TypeNode.Fqn(result), Dispatch = plan.Dispatch, MemberRef = reference };
-    }
+        IBirExpression receiver, string[] parameters, params IBirExpression[] arguments) =>
+        ClrMemberResolution.PlanArrayStorageCall(null, refs, method, parameters, owner).Instance(receiver, arguments);
 }

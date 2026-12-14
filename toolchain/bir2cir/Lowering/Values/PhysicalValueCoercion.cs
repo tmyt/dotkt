@@ -28,7 +28,7 @@ static partial class PhysicalValueCoercion
             && isExistentialOwner(carrier)
             && (isNativeReference(slot) || isCarrierTarget(slot, carrier))
         || CollectionViewFaces.IsViewSeam(source, target)
-        || source is TypeNode.Fqn { Name: "System.Array" } && target is TypeNode.Array
+        || target is TypeNode.Array && references?.IsArrayStorageType(source) == true
         // A concrete value or generic stack slot is not a reference, even when its boxed value implements the
         // target interface. State the boxing edge before a conditional merge, store, argument or return.
         || !IsVoid(source) && !IsVoid(target)

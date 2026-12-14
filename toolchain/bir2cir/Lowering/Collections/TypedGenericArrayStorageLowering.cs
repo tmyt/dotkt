@@ -18,40 +18,23 @@ static class TypedGenericArrayStorageLowering
     static BirVariable Var(string name, TypeNode type, IBirExpression value) => new() {
         Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(value),
     };
-    static IBirExpression RuntimeCall(ReferenceMetadataIndex refs, string owner, string method,
-        IBirExpression receiver, string result, string[] parameters, params IBirExpression[] arguments)
-    {
-        var plan = ClrMemberResolution.PlanArrayStorageCall(null, refs, method, parameters, owner, receiver == null);
-        var reference = BirMemberReference.FromPhysical(plan.Reference);
-        var args = arguments.Select(UseOperand).ToArray();
-        var parameterTypes = parameters.Select(name => (TypeNode)Type(name)).ToArray();
-        if (receiver == null) return new BirNativeStatic {
-            Type = Type(owner), Method = method, Recv = OptionalField<IBirExpression>.Null,
-            Args = args, ArgTypes = parameterTypes, Ret = Type(result), Sty = Type(result),
-            Dispatch = plan.Dispatch, MemberRef = reference,
-        };
-        return new BirNativeInstance {
-            Type = Type(owner), Method = method, Recv = OptionalField<IBirExpression>.Of(UseOperand(receiver)), Args = args,
-            ArgTypes = parameterTypes, Ret = Type(result), Sty = Type(result),
-            Dispatch = plan.Dispatch, MemberRef = reference,
-        };
-    }
-
-    static IBirExpression Call(ReferenceMetadataIndex refs, string method, IBirExpression receiver,
-        string result, string[] parameters, params IBirExpression[] arguments) =>
-        RuntimeCall(refs, "System.Array", method, receiver, result, parameters, arguments);
+    static BirNativeInstance Call(ReferenceMetadataIndex refs, string method, IBirExpression receiver,
+        string[] parameters, params IBirExpression[] arguments) =>
+        ClrMemberResolution.PlanArrayStorageCall(null, refs, method, parameters)
+            .Instance(UseOperand(receiver), arguments.Select(UseOperand).ToArray());
 
     internal const string RuntimeOwner = "DotKt.Runtime.CompilerServices.ProjectedArrayStorageKt";
     internal static BirCallStatic Runtime(string method, TypeNode result, TypeNode[] signature, params IBirExpression[] operands)
         => LocalRuntimeStaticCalls.Call(RuntimeOwner, method, result, signature, null, operands);
 
-    internal static BirCast Read(IBirExpression receiver, IBirExpression index, TypeNode result) => new() {
+    internal static BirCast Read(IBirExpression receiver, IBirExpression index, TypeNode result,
+        ReferenceMetadataIndex refs) => new() {
         Type = result, Sty = result, E = Runtime("readProjectedArray", Type("System.Object"),
-            [Type("System.Array"), Type("System.Int32")], receiver, index),
+            [refs.ArrayStorageType, Type("System.Int32")], receiver, index),
     };
 
-    internal static BirCallStatic Store(BirArraySet store) =>
-        Runtime("writeProjectedArray", Type("void"), [Type("System.Array"), Type("System.Int32"), Type("System.Object")],
+    internal static BirCallStatic Store(BirArraySet store, ReferenceMetadataIndex refs) =>
+        Runtime("writeProjectedArray", Type("void"), [refs.ArrayStorageType, Type("System.Int32"), Type("System.Object")],
             store.Array.Value, store.Index.Value, new BirCast { Type = Type("System.Object"), E = store.Value });
 
     // A vector whose *actual* component is an ordinary non-generic class
@@ -59,10 +42,11 @@ static class TypedGenericArrayStorageLowering
     // need logical storage, even when the static Base is locally declared.
     // Evaluate all Kotlin operands before inspecting the runtime vector.
     internal static BirValueBlock PlainClassAccess(IBirExpression receiver, IBirExpression offset,
-        IBirExpression value, TypeNode component, BirTemporaryNames names)
+        IBirExpression value, TypeNode component, BirTemporaryNames names, ReferenceMetadataIndex refs)
     {
         var vector = new TypeNode.Array(component);
-        var array = Var(names.Next("$plainArray$"), Type("System.Array"), receiver);
+        var storage = refs.ArrayStorageType;
+        var array = Var(names.Next("$plainArray$"), storage, receiver);
         var position = Var(names.Next("$plainIndex$"), Type("System.Int32"), offset);
         var statements = new List<IBirStatement> { array, position };
         BirLocal ReadVar(BirVariable v) => Local(v.Name.Value, v.Type.Value);
@@ -71,7 +55,7 @@ static class TypedGenericArrayStorageLowering
         if (value == null)
         {
             direct = new BirArrayGet { Array = ExactVector(), Index = ReadVar(position), Elem = component };
-            projected = Read(ReadVar(array), ReadVar(position), component);
+            projected = Read(ReadVar(array), ReadVar(position), component, refs);
         }
         else
         {
@@ -80,7 +64,7 @@ static class TypedGenericArrayStorageLowering
             direct = new BirArraySet { Array = ExactVector(), Index = ReadVar(position), Elem = component,
                 Value = new BirCast { Type = component, E = ReadVar(item) } };
             projected = Runtime("writeProjectedArray", Type("void"),
-                [Type("System.Array"), Type("System.Int32"), Type("System.Object")],
+                [storage, Type("System.Int32"), Type("System.Object")],
                 ReadVar(array), ReadVar(position), ReadVar(item));
         }
         var result = value == null ? component : Type("void");
@@ -111,12 +95,12 @@ static class TypedGenericArrayStorageLowering
                 _ => null,
             });
         if (receiverType is TypeNode.Nullable nullable) receiverType = nullable.Of;
-        if (receiverType is not TypeNode.Fqn { Name: "System.Array" }) return node;
+        if (refs?.IsArrayStorageType(receiverType) != true) return node;
         return node switch {
-            BirArrayGet value => Read(receiver, value.Index.Value, value.Elem.Value),
-            BirArraySet value => Store(value),
-            BirArrayLength => (BirGraphValue)Call(refs, "get_Length", receiver, "System.Int32", Array.Empty<string>()),
-            BirForArray value => Loop(value, receiver, refs, names, (a, i) => Read(a, i, value.Elem.Value)),
+            BirArrayGet value => Read(receiver, value.Index.Value, value.Elem.Value, refs),
+            BirArraySet value => Store(value, refs),
+            BirArrayLength => Call(refs, "get_Length", receiver, []),
+            BirForArray value => Loop(value, receiver, refs, names, (a, i) => Read(a, i, value.Elem.Value, refs)),
             _ => node,
         };
     }
@@ -127,7 +111,7 @@ static class TypedGenericArrayStorageLowering
         var arrayName = names.Next("$arrayStorage$");
         var indexName = names.Next("$arrayIndex$");
         var lengthName = names.Next("$arrayLength$");
-        var arrayType = Type("System.Array");
+        var arrayType = refs.ArrayStorageType;
         var intType = Type("System.Int32");
         var body = new IBirStatement[] {
             Var(loop.Var.Value, loop.Elem.Value,
@@ -135,8 +119,7 @@ static class TypedGenericArrayStorageLowering
         }.Concat(loop.Body.OrEmpty()).ToArray();
         return new BirBlock { Body = new IBirStatement[] {
             Var(arrayName, arrayType, UseOperand(receiver)),
-            Var(lengthName, intType, Call(refs, "get_Length", Local(arrayName, arrayType),
-                "System.Int32", Array.Empty<string>())),
+            Var(lengthName, intType, Call(refs, "get_Length", Local(arrayName, arrayType), [])),
             new BirFor { Label = loop.Label.IsPresent ? loop.Label : OptionalField<string>.Null,
                 Var = indexName, From = Int(0), To = Local(lengthName, intType), Cmp = "<", Step = 1, Body = body },
         } };
@@ -144,7 +127,7 @@ static class TypedGenericArrayStorageLowering
 
     internal static void SelfTest(ReferenceMetadataIndex refs)
     {
-        var array = Type("System.Array");
+        var array = refs.ArrayStorageType;
         var integer = Type("System.Int32");
         var element = Type("System.String");
         if (ClrMemberResolution.PlanArrayStorageCall(null, refs, "get_Length", Array.Empty<string>()).Dispatch != "call"
@@ -161,11 +144,11 @@ static class TypedGenericArrayStorageLowering
         };
         static void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Typed array storage: " + message); }
-        static BirNativeInstance Instance(IBirExpression expression, string owner, string method,
+        BirNativeInstance Instance(IBirExpression expression, string owner, string method,
             string result, string dispatch, params string[] parameters)
         {
             if (expression is not BirNativeInstance call) throw new InvalidOperationException("Expected native array call " + method);
-            Require(call.Type.OrDefault() == Type(owner) && call.Method.OrDefault() == method
+            Require(call.Type.OrDefault() == refs.PlatformTypeNode(owner) && call.Method.OrDefault() == method
                 && call.Ret.OrDefault() == Type(result) && call.Sty.OrDefault() == Type(result)
                 && call.Dispatch.OrDefault() == dispatch && call.Args.HasValue && call.Args.Value.Length == parameters.Length
                 && call.ArgTypes.HasValue && call.ArgTypes.Value.SequenceEqual(parameters.Select(Type))
@@ -179,6 +162,10 @@ static class TypedGenericArrayStorageLowering
             return call;
         }
         var get = (BirArrayGet)source[0];
+        Require(ReferenceEquals(get, LowerOperation(get, refs, new BirTemporaryNames(get), array with { Assembly = "Namesake" })),
+            "a same-named CLR declaration acquired the array storage protocol");
+        Require(ReferenceEquals(get, LowerOperation(get, refs, new BirTemporaryNames(get), new TypeNode.Fqn(array.Name))),
+            "a missing reference scope acquired the array storage protocol");
         var read = (BirCast)LowerOperation(get, refs, new BirTemporaryNames(get));
         Require(read.Type.Value == element && read.Sty.Value == element && read.E.Value is BirCallStatic
             { Method.Value: "readProjectedArray", Args.Value: [var vector, var position] }

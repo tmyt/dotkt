@@ -1,6 +1,7 @@
 using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Cir;
 
 static partial class ClrMemberResolution
 {
@@ -70,7 +71,19 @@ static partial class ClrMemberResolution
         string ownerName = "System.Array", bool isStatic = false)
         => PlanArrayStorageCall(bindingLocalTypes, refs, name, parameters, ownerName, isStatic).Reference;
 
-    internal sealed record ArrayStorageCall(MemberRefNode Reference, string Dispatch);
+    internal sealed record ArrayStorageCall(MemberRefNode Reference, string Dispatch)
+    {
+        internal BirNativeInstance Instance(IBirExpression receiver, IBirExpression[] args)
+        {
+            var reference = BirMemberReference.FromPhysical(Reference);
+            return new BirNativeInstance {
+                Type = ExactDeclaringOwner(reference), Method = reference.Name,
+                Recv = OptionalField<IBirExpression>.Of(receiver), Args = args,
+                ArgTypes = reference.ParameterTypes, Ret = reference.ReturnType, Sty = reference.ReturnType,
+                Dispatch = Dispatch, MemberRef = reference,
+            };
+        }
+    }
 
     // Native vocabulary already carries its final dispatch. Select it from the
     // same MethodDef as the reference, rather than relying on a later resolver.
