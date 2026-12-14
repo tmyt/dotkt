@@ -611,6 +611,17 @@ static partial class MemberCallSubstitution
         IBirExpression[] arguments, string role, ReferenceMetadataIndex refs, System.Reflection.MethodInfo accessor = null,
         TypeNode.Fqn declaringOwner = null, bool forceStatic = false)
     {
+        // A Kotlin mapping fixes the storage role, not the CLR slot on a
+        // projected alias receiver. Its native view need not implement the
+        // mapped Kotlin ancestor's CLR interface. Select on that view before
+        // publishing a CLR reference; a supplied accessor already owns it.
+        if (accessor == null && !forceStatic
+            && node.Instance is { MemberRef.HasValue: false, NativeMethodKey.HasValue: false }
+            && node.Receiver.OrDefault() is BirGraphNode receiver
+            && UnwrapNullableOblivious(BirNodeType.Of(receiver)) is TypeNode.Fqn view
+            && refs.DeclaredClrAlias(view) != null
+            && ForeignStarProjectionBinding.IsForeignStarType(view, refs))
+            owner = view;
         var result = ClrPropNode(node, owner, property, access, member, arguments, role, forceStatic);
         if (accessor != null) ClrMemberResolution.LinkSelectedNativeProperty(refs, result, declaringOwner, accessor);
         else ClrMemberResolution.SelectProjectedStorage(refs, result);
