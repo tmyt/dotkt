@@ -2131,8 +2131,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var type = ResolveNetType(owner);
         if (type == null || !type.IsEnum || string.IsNullOrEmpty(entry)) return null;
-        var field = type.GetField(entry, BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        if (field == null || !field.IsLiteral) return null;
+        var field = type.GetField(entry, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        if (field == null || !IsProjectedNativeEnumEntry(field, type)) return null;
         var raw = field.GetRawConstantValue() ?? throw new InvalidDataException(
             $"Referenced enum entry '{type.FullName}.{entry}' has no literal value");
         var underlying = type.GetEnumUnderlyingType();
@@ -2149,14 +2149,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var type = ResolveNetType(owner);
         if (type == null || !type.IsEnum) return false;
         var fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(field => field.IsLiteral && field.FieldType == type && !field.Name.StartsWith('<')
-                && (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly))
+            .Where(field => IsProjectedNativeEnumEntry(field, type))
             .OrderBy(field => field.MetadataToken);
         metadata = new BasicEnumMetadata(type.GetEnumUnderlyingType().FullName,
             fields.Select((field, ordinal) => new BasicEnumEntry(field.Name, ordinal,
                 EnumConstantText(field.GetRawConstantValue()))).ToArray());
         return true;
     }
+
+    static bool IsProjectedNativeEnumEntry(FieldInfo field, Type owner) =>
+        field.IsLiteral && field.FieldType == owner && !field.Name.StartsWith('<')
+        && (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly);
 
     public bool IsEnumType(TypeNode.Fqn type) => ReferencedTypeKind(type) == "enum";
     public bool IsClassType(TypeNode.Fqn type) => ReferencedTypeKind(type) == "class";

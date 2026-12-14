@@ -99,6 +99,9 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
                     if result in source["properties"]:
                         member = result[0].upper() + result[1:]
                         lines += [f"        CheckSourceStamp(value.Sty, value.{member});"]
+            if target == "CirEnumValue":
+                lines += ["        if (value.Underlying.IsPresent != value.PhysicalValue.IsPresent)",
+                          '            throw new InvalidOperationException("Executable enum value must carry both its physical value and underlying type");']
             lines += [f"        return new {target}", "        {"]
             for name, field in shape["properties"].items():
                 if name == "k" and info.get("domain") == "cirExecutable": continue

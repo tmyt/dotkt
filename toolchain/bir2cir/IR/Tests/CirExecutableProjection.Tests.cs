@@ -12,6 +12,7 @@ static partial class CirDeclarationProjection
     public static void SelfTestExecutable()
     {
         SelfTestTypedNullConstants();
+        SelfTestEnumValueProjection();
         JsonObject Local(string name) => new() { ["k"] = "local", ["name"] = name };
         var sourceLocal = Local("receiver");
         sourceLocal["sty"] = TypeJson.Fqn("Consumer");
@@ -235,6 +236,25 @@ static partial class CirDeclarationProjection
                 throw new InvalidOperationException("Interop reshaping lost the intermediate result fact before operand planning");
         }
         Console.WriteLine("[CIR executable boundary] self-test OK (scalar widths, source handoffs, exact calls, executable type lowering)");
+    }
+
+    static void SelfTestEnumValueProjection()
+    {
+        var source = new JsonObject {
+            ["k"] = "enumValue", ["type"] = TypeJson.Fqn("System.DayOfWeek"), ["ordinal"] = 0,
+            ["physicalValue"] = "5", ["underlying"] = "System.Int32",
+        };
+        if (ReadCirNode(source) is not CirEnumValue { PhysicalValue.Value: "5", Underlying.Value: "System.Int32" })
+            throw new InvalidOperationException("Executable enum projection lost its physical representation");
+        foreach (var missing in new[] { "physicalValue", "underlying" })
+        {
+            var partial = (JsonObject)source.DeepClone();
+            partial.Remove(missing);
+            try { ReadCirNode(partial); }
+            catch (InvalidOperationException error) when (error.Message.StartsWith("Executable enum value", StringComparison.Ordinal))
+            { continue; }
+            throw new InvalidOperationException("Executable enum projection accepted a partial physical representation");
+        }
     }
 
     static void SelfTestTypedNullConstants()

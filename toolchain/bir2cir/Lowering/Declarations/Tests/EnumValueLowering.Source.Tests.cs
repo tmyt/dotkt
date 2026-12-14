@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -62,7 +64,34 @@ static partial class EnumValueLowering
         }
         ExplicitValuesSelfTest(refs, fields);
         MissingEntrySelfTest(fields, Selects);
+        NativeEntryVisibilitySelfTest();
         Console.WriteLine("[enum instance fields] self-test OK (actual slots, selected inherited property, exact ordered constants/parse and both codecs)");
+    }
+
+    static void NativeEntryVisibilitySelfTest()
+    {
+        const string assemblyName = "ProjectedNativeEnumEntries";
+        var directory = Directory.CreateTempSubdirectory("dotkt-native-enum-");
+        try
+        {
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(assemblyName), typeof(object).Assembly);
+            var type = assembly.DefineDynamicModule(assemblyName)
+                .DefineType("NativeProbe.Values", TypeAttributes.Public | TypeAttributes.Sealed, typeof(Enum));
+            type.DefineField("value__", typeof(int), FieldAttributes.Public | FieldAttributes.SpecialName | FieldAttributes.RTSpecialName);
+            type.DefineField("Included", type, FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.Family).SetConstant(42);
+            type.DefineField("Excluded", type, FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.Private).SetConstant(43);
+            type.CreateType();
+            var path = Path.Combine(directory.FullName, assemblyName + ".dll");
+            assembly.Save(path);
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, path]);
+            var owner = new TypeNode.Fqn("NativeProbe.Values") { Assembly = assemblyName };
+            if (!refs.TryNativeEnumEntries(owner, out var entries)
+                || entries.Entries.Single() is not { Name: "Included", PhysicalValue: "42" }
+                || refs.ResolveNetEnumConstant(owner, "Included") is not { Underlying: "System.Int32", Value: "42" }
+                || refs.ResolveNetEnumConstant(owner, "Excluded") is not null)
+                throw new InvalidOperationException("Native enum value lookup disagrees with its projected entries");
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     static void MissingEntrySelfTest(IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> rich,
