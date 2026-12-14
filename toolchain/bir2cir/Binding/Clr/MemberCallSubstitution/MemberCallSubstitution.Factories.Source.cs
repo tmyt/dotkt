@@ -274,7 +274,7 @@ static partial class MemberCallSubstitution
             "dotkt.equalityStorage.Map" => refs.KotlinEqualityStorageDefinitions("Map"),
             _ => null,
         };
-        return definitions == null ? null : new BirNewArray { Elem = new TypeNode.Fqn("System.Type"),
+        return definitions == null ? null : new BirNewArray { Elem = refs.PlatformTypeNode("System.Type"),
             Elems = definitions.Select(type => (IBirExpression)new BirClassReference { Type = type }).ToArray() };
     }
 }
