@@ -31,6 +31,16 @@ public sealed class MemberOperation<T>
     public TaskAwaiter<T> GetAwaiter() => _source.Task.GetAwaiter();
 }
 
+public class InheritedMemberOperation<T>
+{
+    private readonly TaskCompletionSource<T> _direct = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<T> _configured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskAwaiter<T> GetAwaiter() => _direct.Task.GetAwaiter();
+    public ConfiguredTaskAwaitable<T> ConfigureAwait(bool captureContext) => _configured.Task.ConfigureAwait(captureContext);
+    public void CompleteDirect(T value) => _direct.SetResult(value);
+    public void CompleteConfigured(T value) => _configured.SetResult(value);
+}
+
 public sealed class OptionalOperation<T> where T : class
 {
     internal readonly TaskCompletionSource<T> Source = new();

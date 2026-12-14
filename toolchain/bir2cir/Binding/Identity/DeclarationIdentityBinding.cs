@@ -77,6 +77,25 @@ static partial class DeclarationIdentityBinding
         return PhysicalOnlyId(string.Join("|", identities), "inherited-slot:" + owner);
     }
 
+    const string InheritedAwaitProjectionPrefix = "dotkt-inherited-await:";
+
+    internal static string InheritedAwaitProjectionId(string owner, IEnumerable<BirOverride> edges)
+    {
+        var selected = edges.Where(SelectsMethodDefinition).Select(edge =>
+            (edge.DeclarationId.OrDefault() ?? throw new InvalidOperationException("An inherited await slot has no selected Kotlin interface declaration"),
+                SupertypeGraph.TypeKey(edge.Owner.Value)))
+            .Distinct().OrderBy(slot => slot.Item1, StringComparer.Ordinal).ThenBy(slot => slot.Item2, StringComparer.Ordinal).ToArray();
+        if (selected.Length == 0)
+            throw new InvalidOperationException("An inherited await projection has no selected Kotlin interface declaration");
+        // Own the allocation independently of the interface declarations.
+        var key = JsonSerializer.Serialize(new { owner, slots = selected.Select(slot => new[] { slot.Item1, slot.Item2 }) });
+        return PhysicalOnlyId(InheritedAwaitProjectionPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))),
+            "inherited-slot:" + owner);
+    }
+
+    internal static bool IsInheritedAwaitProjection(string id) =>
+        id?.StartsWith(InheritedAwaitProjectionPrefix, StringComparison.Ordinal) == true;
+
     // A metadata self-build cannot read its own future reference DLL. The source
     // index merges trusted local @ClrTypeAlias facts into the referenced aliases,
     // so reference/runtime collision projection uses the same physical names.

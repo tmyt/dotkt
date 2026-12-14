@@ -1984,6 +1984,8 @@ internal static class BirGraphDom
                 case "sig": break;
                 case "declarationId": break;
                 case "nativeMethodKey": break;
+                case "awaitProtocol": break;
+                case "awaitResult": break;
                 case "nativeEvent": break;
                 case "kotlinSupertypesPre": break;
                 case "methodTypeParameterBoundsPre": break;
@@ -1999,6 +2001,8 @@ internal static class BirGraphDom
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            AwaitProtocol = Field<string>(fields, "awaitProtocol", value => value!.GetValue<string>()),
+            AwaitResult = Field<TypeNode>(fields, "awaitResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),

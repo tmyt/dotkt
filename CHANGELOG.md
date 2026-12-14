@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve the selected native await protocol when an inherited awaitable implements a Kotlin suspend interface, including when an unrelated member owns the same CLR name (#2390).
+
 - Preserve the selected iterator call when another assembly defines a same-named function (#2390).
 
 - Index reference metadata by declaring assembly and exact TypeDef name, preserving each declaration's facts when DLLs contain namesakes (#2390).

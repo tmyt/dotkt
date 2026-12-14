@@ -30,6 +30,7 @@ static partial class InheritedClassInterfaceBridge
         {
             if (declarations[cls.Name] is not BirClassDefinition { InheritedClassMethods.HasValue: true } owner) continue;
             HashSet<TypeNode.Fqn> declaredFaces = null;
+            HashSet<BirInheritedClassMethod> consumedAwait = null;
             foreach (var fact in owner.InheritedClassMethods.Value)
             {
                 bool suspend = fact.Mods.OrDefault()?.Suspend.OrDefault() == true;
@@ -39,7 +40,14 @@ static partial class InheritedClassInterfaceBridge
                     || !fact.Params.HasValue || !fact.Overrides.HasValue)
                     throw new InvalidOperationException($"bir2cir: inherited class method fact on '{cls.Name}' has no selected implementation");
                 if (!suspend && (cls.Interfaces.Length == 0 || selected.TypeParams.OrEmpty().Length == 0)) continue;
-                if (selected.DeclarationId.OrDefault() is not string declarationId)
+                var declarationId = selected.DeclarationId.OrDefault();
+                var projectedAwait = selected.AwaitProtocol.HasValue;
+                if (selected.AwaitProtocol.IsPresent != projectedAwait
+                    || selected.AwaitResult.IsPresent != projectedAwait
+                    || projectedAwait && (!suspend || declarationId != null || selected.NativeMethodKey.HasValue
+                        || selectedOwner.Assembly == null || !selected.AwaitResult.HasValue))
+                    throw new InvalidOperationException($"Invalid selected await projection on '{cls.Name}.{member}'");
+                if (!projectedAwait && declarationId == null)
                 {
                     if (suspend)
                         throw new InvalidOperationException($"Selected inherited suspend declaration '{selectedOwner.Name}.{member}' has no identity");
@@ -72,6 +80,13 @@ static partial class InheritedClassInterfaceBridge
                         ? defs.TryGetValue(type.Name, out var definition) && definition.Kind == "interface"
                         : refs?.IsInterfaceType(type) == true))
                     .ToList();
+                if (projectedAwait)
+                {
+                    interfaceEdges.RemoveAll(edge => edge.AwaitBridge.OrDefault());
+                    // The projection is consumed by its new body here, never
+                    // by the late reader for existing inherited MethodDefs.
+                    (consumedAwait ??= new(ReferenceEqualityComparer.Instance)).Add(fact);
+                }
                 if (interfaceEdges.Count == 0) continue;
                 bool NeedsProjectedEntry(BirOverride edge)
                 {
@@ -91,7 +106,7 @@ static partial class InheritedClassInterfaceBridge
                 }
                 var selectedSignature = selected.Sig.OrDefault()
                     ?? throw new InvalidOperationException("Selected inherited implementation has no signature");
-                if (suspend)
+                if (suspend && !projectedAwait)
                 {
                     if (localOwner != null)
                     {
@@ -112,12 +127,18 @@ static partial class InheritedClassInterfaceBridge
                 var call = new BirCallInstance
                 {
                     OwnerType = owners[0], Virtual = true, ClrOwnerResolved = true,
-                    Recv = new BirThis(), Method = member, Sig = selectedSignature.ToArray(), DeclarationId = declarationId,
+                    Recv = new BirThis(), Method = member, Sig = selectedSignature.ToArray(),
                     Args = parameters.Select(p => (IBirExpression)new BirLocal {
                         Name = p.Name.HasValue ? p.Name : OptionalField<string>.Null,
                     }).ToArray(),
                     Ret = fact.Ret, DynRet = fact.Ret, Sty = fact.Ret,
                 };
+                if (projectedAwait)
+                {
+                    call.AwaitProtocol = selected.AwaitProtocol;
+                    call.AwaitResult = selected.AwaitResult;
+                }
+                else call.DeclarationId = declarationId;
                 if (suspend) call.SuspendCall = true;
                 if (fact.TypeParams.OrEmpty().Length > 0)
                     call.TypeArgs = Enumerable.Range(0, fact.TypeParams.Value.Length)
@@ -141,7 +162,9 @@ static partial class InheritedClassInterfaceBridge
                     } },
                 };
                 if (suspend) bridge.SuspendRet = copy.Ret;
-                bridge.DeclarationId = DeclarationIdentityBinding.InheritedProjectionId(cls.Name, new[] { declarationId });
+                bridge.DeclarationId = projectedAwait
+                    ? DeclarationIdentityBinding.InheritedAwaitProjectionId(cls.Name, interfaceEdges)
+                    : DeclarationIdentityBinding.InheritedProjectionId(cls.Name, new[] { declarationId });
                 bridge.DeclarationSourceName = bridge.Name;
                 bridge.Generated = true;
                 if (!suspend)
@@ -152,6 +175,8 @@ static partial class InheritedClassInterfaceBridge
                 }
                 owner.Methods = owner.Methods.OrEmpty().Append(bridge).ToArray();
             }
+            if (consumedAwait != null)
+                owner.InheritedClassMethods = owner.InheritedClassMethods.Value.Where(fact => !consumedAwait.Contains(fact)).ToArray();
         }
     }
 

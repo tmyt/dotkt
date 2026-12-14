@@ -1939,6 +1939,8 @@ data class BirInheritedImplementation(
     val sig: List<TypeNode>? = null,
     val declarationId: String? = null,
     val nativeMethodKey: String? = null,
+    val awaitProtocol: String? = null,
+    val awaitResult: TypeNode? = null,
     val nativeEvent: BirNativeEventBinding? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -1975,6 +1977,14 @@ data class BirInheritedImplementation(
         nativeMethodKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
             TypeNodeJson.writeString(value, output)
+        }
+        awaitProtocol?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitProtocol\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        awaitResult?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitResult\":")
+            value.writeJson(output)
         }
         nativeEvent?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
