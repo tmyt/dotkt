@@ -12,14 +12,15 @@ static partial class ValueSlotNullableWrite
         bool IsValue(TypeNode.Fqn type) => type.Name == integer.Name;
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location, typeof(Enumerable).Assembly.Location,
             System.Reflection.Assembly.Load("System.Runtime").Location });
-        TypeNode Owner(TypeNode argument) => new TypeNode.Fqn("System.Threading.ThreadLocal", new[] { argument });
+        TypeNode Owner(TypeNode argument) => refs.PlatformTypeNode("System.Threading.ThreadLocal`1", [argument]);
         var source = new BirLocal { Name = "source" };
-        var unwrap = new BirPropertySet { Type = Owner(integer), Name = "Value", Value = source };
+        var unwrap = ClrMemberResolution.Authored(refs, new BirPropertySet { Type = Owner(integer), Name = "Value", Value = source });
         var wrapValue = new BirLocal { Name = "bare" };
-        var wrap = new BirPropertySet { Type = new TypeNode.Oblivious(Owner(nullable)), Name = "Value", Value = wrapValue };
-        var read = new BirPropertyGet { Type = Owner(nullable), Name = "Value", Ret = integer, Sty = integer };
-        var readNullStamp = new BirPropertyGet { Type = Owner(nullable), Name = "Value", Ret = integer,
-            Sty = OptionalField<TypeNode>.Null };
+        var wrap = ClrMemberResolution.Authored(refs, new BirPropertySet { Type = Owner(nullable), Name = "Value", Value = wrapValue });
+        wrap.Type = new TypeNode.Oblivious(wrap.Type.Value);
+        var read = ClrMemberResolution.Authored(refs, new BirPropertyGet { Type = Owner(nullable), Name = "Value", Ret = integer, Sty = integer });
+        var readNullStamp = ClrMemberResolution.Authored(refs, new BirPropertyGet { Type = Owner(nullable), Name = "Value", Ret = integer,
+            Sty = OptionalField<TypeNode>.Null });
         var opaque = DefaultBirCarrier.Create(0, new BirIsInstance { Type = new TypeNode.Nullable(text),
             E = new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("opaque") } });
         var bytes = ((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value.ToArray();
@@ -40,6 +41,8 @@ static partial class ValueSlotNullableWrite
             || read.Ret.Value != nullable || read.Sty.Value != nullable
             || readNullStamp.Ret.Value != nullable || !readNullStamp.Sty.IsNull)
             throw new InvalidOperationException("Typed platform slots lost lexical types, declared storage or occurrence/presence identity");
+
+        SelectedStorageOwnsNullableShape(integer, nullable, IsValue);
 
         var numbers = new TypeNode.Fqn("Numbers");
         var iterableInteger = new TypeNode.Fqn("kotlin.collections.Iterable", new[] { integer });
@@ -94,5 +97,64 @@ static partial class ValueSlotNullableWrite
             || !bytes.AsSpan().SequenceEqual(((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value))
             throw new InvalidOperationException("Typed nullable array/isInst lowering missed an owning operand or entered an opaque default");
         Console.WriteLine("[typed nullable prefix] self-test OK (platform slots, iterable targets, array elements, nullable isInst, identities and opaque defaults)");
+    }
+
+    interface SelectedNullableSlot<T> { T Value { get; set; } }
+    sealed class ReceiverWithDecoy<TDecoy, TSelected> : SelectedNullableSlot<TSelected>
+    {
+        public TDecoy Value { get; set; }
+        TSelected SelectedNullableSlot<TSelected>.Value { get; set; }
+    }
+
+    static void SelectedStorageOwnsNullableShape(TypeNode.Fqn integer, TypeNode.Nullable nullable, ValueTypeOracle isValue)
+    {
+        var receiver = ReferenceMetadataIndex.ClrDefinitionType(typeof(ReceiverWithDecoy<,>)) with {
+            Args = [integer, nullable],
+        };
+        var declaring = ReferenceMetadataIndex.ClrDefinitionType(typeof(SelectedNullableSlot<>));
+        var ownerArgument = new TypeNode.Tv("type", 0);
+        BirMemberReference Accessor(bool write) => BirMemberReference.FromPhysical(new MemberRefNode(
+            MemberRefNode.Kinds.PropertyAccessor, declaring.Assembly, declaring with { Assembly = null, Args = [nullable] },
+            write ? "set_Value" : "get_Value", 0, write ? MemberRefNode.Void : ownerArgument, MemberRefNode.Instance,
+            write ? [ownerArgument] : []));
+        var source = new BirLocal { Name = "value", Sty = integer };
+        var setter = Accessor(write: true);
+        var getter = Accessor(write: false);
+        var write = new BirPropertySet { Type = receiver, Name = "Value", Value = source, SelectedStorage = setter };
+        var read = new BirPropertyGet { Type = receiver, Name = "Value", Ret = integer, Sty = integer, MemberRef = getter };
+        var method = new BirFunctionDeclaration { Name = "selectedSlots", Body = new IBirStatement[] {
+            new BirExpressionStatement { Expr = write }, new BirExpressionStatement { Expr = read },
+        } };
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, typeof(ValueSlotNullableWrite).Assembly.Location]);
+        Apply(new BirFileDeclaration { Methods = new[] { method } }, refs, isValue);
+        if (write.Value.Value is not BirNullableWrap { E.Value: var owned } || !ReferenceEquals(owned, source)
+            || read.Ret.Value != nullable || read.Sty.Value != nullable
+            || !ReferenceEquals(write.SelectedStorage.Value, setter) || !ReferenceEquals(read.MemberRef.Value, getter))
+            throw new InvalidOperationException("Platform slot coercion ignored the selected accessor's declaring frame and used the receiver's namesake");
+
+        var physicalInt = new TypeNode.Fqn("System.Int32");
+        var physicalNullable = new TypeNode.Nullable(physicalInt);
+        BirMemberReference Setter(TypeNode argument) => BirMemberReference.FromPhysical(new MemberRefNode(
+            MemberRefNode.Kinds.PropertyAccessor, declaring.Assembly, declaring with { Assembly = null, Args = [argument] },
+            "set_Value", 0, MemberRefNode.Void, MemberRefNode.Instance, [ownerArgument]));
+        var wrappedSource = new BirLocal { Name = "nullable", Sty = nullable };
+        var wrapPhysical = new BirPropertySet { Type = receiver, Name = "Value", Value = source, SelectedStorage = Setter(physicalNullable) };
+        var unwrapPhysical = new BirPropertySet { Type = receiver, Name = "Value", Value = wrappedSource, MemberRef = Setter(physicalInt) };
+        void ApplyTo(params IBirExpression[] occurrences) =>
+            Apply(new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "coerce",
+                Body = occurrences.Select(value => (IBirStatement)new BirExpressionStatement {
+                    Expr = OptionalField<IBirExpression>.Of(value),
+                }).ToArray() } } },
+                refs, type => isValue(type) || type == physicalInt);
+        ApplyTo(wrapPhysical, unwrapPhysical);
+        if (wrapPhysical.Value.Value is not BirNullableWrap { E.Value: var original } || !ReferenceEquals(original, source)
+            || unwrapPhysical.Value.Value is not BirNullableValue { E.Value: var extracted } || !ReferenceEquals(extracted, wrappedSource))
+            throw new InvalidOperationException("Platform slot coercion lost the Kotlin/CLR primitive spelling equivalence");
+
+        var competing = new BirPropertySet { Type = receiver, Name = "Value", Value = source,
+            MemberRef = Setter(physicalInt), SelectedStorage = Setter(physicalNullable) };
+        try { ApplyTo(competing); }
+        catch (InvalidOperationException error) when (error.Message.Contains("multiple selected storage references")) { return; }
+        throw new InvalidOperationException("Platform slot coercion accepted two competing selected storage references");
     }
 }

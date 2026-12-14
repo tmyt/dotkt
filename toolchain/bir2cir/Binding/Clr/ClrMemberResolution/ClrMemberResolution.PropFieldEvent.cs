@@ -34,6 +34,22 @@ static partial class ClrMemberResolution
         SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(kind == MemberRefNode.Kinds.Field ? result : parameters[^1]),
             (declaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
 
+    // Direct and projected storage are two stages of one link, not two
+    // competing sources of the property's representation.
+    internal static BirMemberReference SelectedPropertyStorage(
+        OptionalField<BirMemberReference> direct, OptionalField<BirMemberReference> projected)
+    {
+        if (direct.HasValue && projected.HasValue)
+            throw new InvalidOperationException("bir2cir: property operand has multiple selected storage references");
+        return direct.OrDefault() ?? projected.OrDefault();
+    }
+
+    internal static TypeNode SelectedStorageValueType(BirMemberReference selected, bool write) => write
+        ? NativeStorageWrittenSlot(selected.Kind.Value, selected.ReturnType.Value,
+            selected.ParameterTypes.OrEmpty(), selected.DeclaringType.Value)
+        : SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(selected.ReturnType.Value),
+            ((TypeNode.Fqn)selected.DeclaringType.Value).Args ?? []);
+
     static NativeStorageSelection SelectNativePropertyStorage(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode owner, string name,
         bool write, bool isStatic, bool superCall)
     {
@@ -161,18 +177,6 @@ static partial class ClrMemberResolution
 
     // ---- property get / set --------------------------------------------------------------------
 
-
-    // Early nullable-slot coercion must inspect the same declaration that final physical binding will select.
-    // In particular, interface slots cannot take precedence over a visible field in the class hierarchy.
-    internal static Type PropertySlotType(Type owner, string name, bool write, bool isStatic)
-    {
-        var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy |
-            (isStatic ? BindingFlags.Static : BindingFlags.Instance);
-        var accessor = FindPropAccessor(owner, name, write, flags);
-        if (accessor != null)
-            return write ? accessor.GetParameters()[^1].ParameterType : accessor.ReturnType;
-        return FindFieldMember(owner, name, flags)?.FieldType;
-    }
 
     // The property accessor MethodInfo for `name`: a real .NET PropertyDef's authoritative MethodSemantics accessor
     // (GetProperty walks base CLASSES for a class owner). Reflection does not expose an explicitly

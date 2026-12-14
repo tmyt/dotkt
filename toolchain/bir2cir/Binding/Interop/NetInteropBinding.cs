@@ -129,39 +129,4 @@ static partial class NetInteropBinding
         return false;
     }
 
-    // The static/instance bit belongs to the nearest visible class declaration, not every same-named member in
-    // its hierarchy. A hidden base property must not turn a static field into an instance access.
-    static bool MemberIsStaticPropertyOrField(Type type, string name)
-    {
-        const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
-            | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        List<bool> Declared(Type current)
-        {
-            var matches = new List<bool>();
-            try
-            {
-                foreach (var p in current.GetProperties(Flags))
-                {
-                    if (p.Name != name || p.GetIndexParameters().Length != 0) continue;
-                    var accessor = p.GetMethod ?? p.SetMethod;
-                    if (accessor != null && (accessor.IsPublic || accessor.IsFamily || accessor.IsFamilyOrAssembly))
-                        matches.Add(accessor.IsStatic);
-                }
-                foreach (var field in current.GetFields(Flags))
-                    if (field.Name == name && (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly))
-                        matches.Add(field.IsStatic);
-            }
-            catch { /* metadata-load edge — ambiguity/failure remains false */ }
-            return matches;
-        }
-        for (var current = type; current != null; current = current.BaseType)
-        {
-            var matches = Declared(current);
-            if (matches.Count != 0) return matches.Count == 1 && matches[0];
-        }
-        var inherited = new List<bool>();
-        try { foreach (var iface in type.GetInterfaces()) inherited.AddRange(Declared(iface)); } catch { }
-        return inherited.Count == 1 && inherited[0];
-    }
-
 }

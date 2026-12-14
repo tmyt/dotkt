@@ -745,6 +745,8 @@ sealed class Pipeline
         var charSeqReturnViews = new CharSeqStringLowering.CharSeqRetLambdas[captured.Length];
         var charSeqResults = !referenceBuild && appBuild && !inventory.HasUserCharSeqImplementation
             ? new CharSeqStringLowering.MemberSlots() : null;
+        if (charSeqResults != null)
+            foreach (var source in captured) charSeqResults.CollectFields(source);
         for (var index = 0; index < captured.Length; index++)
         {
             var source = captured[index];
