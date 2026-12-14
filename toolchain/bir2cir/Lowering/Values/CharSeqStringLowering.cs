@@ -8,7 +8,7 @@ using DotKt.Bir;
 // StringCharSequenceBridge materializes that boundary after member binding.
 static partial class CharSeqStringLowering
 {
-    const string CharSeq = "dotkt$CharSequence";
+    const string CharSeq = SharedSyntheticSynthesis.CharSeq;
     static readonly TypeNode StringTn = new TypeNode.Fqn("kotlin.String");
     static readonly HashSet<string> StringTokens = new(StringComparer.Ordinal)
         { "kotlin.String", "System.String", "string" };
@@ -43,7 +43,7 @@ static partial class CharSeqStringLowering
     // Nullable returns are a separate boundary. Only a bare CharSequence return
     // participates in this lifted-return handoff.
     static bool FuncTypeHasCharSeqRet(TypeNode type)
-        => type is TypeNode.Fn { Ret: TypeNode.Fqn { Name: CharSeq } };
+        => type is TypeNode.Fn { Ret: TypeNode.Fqn result } && TypedCharSequenceIdentity.IsPhysicalCharSequence(result);
 
     static bool FuncTypeHasCharSeqParam(TypeNode type)
         => type is TypeNode.Fn function && function.DelegateParams.Any(IsCharSeqT);

@@ -8,11 +8,13 @@ sealed class ReflectedDeclarationParameters
     internal sealed record Declaration(string Owner, string Identity, BirTypeParameter[] Parameters,
         string Enclosing = null, int OuterStart = 0, int OuterCount = 0);
     readonly Dictionary<string, Declaration> methods = new(StringComparer.Ordinal), types = new(StringComparer.Ordinal);
+    readonly ReferenceMetadataIndex references;
     internal Declaration Method(string id) => id == null ? null : methods.GetValueOrDefault(id);
     internal Declaration Type(string name) => name == null ? null : types.GetValueOrDefault(name);
 
-    internal ReflectedDeclarationParameters(IEnumerable<BirFileDeclaration> roots)
+    internal ReflectedDeclarationParameters(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex references)
     {
+        this.references = references;
         foreach (var file in roots)
         {
             foreach (var method in file.Methods.OrEmpty()) Add(file.FileClass.OrDefault(), method);
@@ -75,7 +77,8 @@ sealed class ReflectedDeclarationParameters
                 TypeNode[] constraints = p.Constraints.OrEmpty();
                 if (constraints.Length == 0) constraints = [new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))];
                 var bounds = constraints.Select(bound => ReflectedKotlinType.Value(bound, helpers,
-                    (v, n) => Build(v, n, tv.Scope == "type" ? decl : typeFrame), TypedCharSequenceIdentity.RewriteType)).ToArray();
+                    (v, n) => Build(v, n, tv.Scope == "type" ? decl : typeFrame),
+                    type => TypedCharSequenceIdentity.RewriteType(type, Declarations.references))).ToArray();
                 active.Remove((decl.Identity, index));
                 return ReflectedKotlinType.Parameter(new TypeNode.Fqn(decl.Owner), decl.Identity, index, p, marked, bounds, helpers);
             }

@@ -281,13 +281,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // for across the compile references, and a spelling only another reference declares fails as a dropped scope.
     internal Type DefinitionOf(TypeNode.Fqn type)
     {
-        // Canonical synthetic operands belong to the runtime image when
-        // present. The ordinary compile-reference twin alias must not give
-        // the scoped and unscoped spellings different physical TypeDefs.
-        if (ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(type.Name)
-            && PhysicalTypeNamed(type.Name, type.Args?.Length ?? 0) is { } synthetic
-            && (type.DeclarationAssembly == null || type.DeclarationAssembly == synthetic.Assembly.GetName().Name))
-            return synthetic;
         if (type.DeclarationAssembly != null) return ResolveSelectedType(type);
         return VocabularyDefinition(type.Name, type.Args?.Length ?? 0);
     }
@@ -464,7 +457,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         // Suspend selection still consumes the Kotlin result, not the Task
         // that physically carries the eventual value.
-        if (declaration.SuspendReturnType is { } source) return TypedCharSequenceIdentity.RewriteType(source);
+        if (declaration.SuspendReturnType is { } source) return TypedCharSequenceIdentity.RewriteType(source, this);
         if (ResolveDeclarationOwner(declaration) is not { } owner) return declaration.ReturnTypeNode;
         var selected = owner.GetMethods(MemberProbeFlags)
             .Single(method => method.MetadataToken == declaration.MetadataToken);
@@ -1687,6 +1680,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal Type FindSelectedType(TypeNode.Fqn source)
     {
+        // Keep nominal analysis in the compile reference universe even when
+        // the operand carries its shipped link scope. Emission binding reads
+        // the shipped declaration explicitly via ResolvePhysicalMemberOwner.
         var selected = source.DeclarationAssembly is { } scope && SelectedMetadataName(source) is { } name
             ? ResolveRefTypeIn(name, scope) : null;
         if (_hasUnavailableTypes && TypeKeyOf(selected) is { } key) RequireAvailableType(key);
@@ -2506,6 +2502,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         catch { return null; }
     }
+
+    TypeNode.Fqn _charSequenceRepresentation;
+
+    // This interface is defined here when producing the stdlib or a detached
+    // backend fixture. Applications bind to the configured runtime image.
+    internal TypeNode.Fqn CharSequenceRepresentation => _charSequenceRepresentation ??=
+        CompilesStdlib || _compileRefs.PhysicalStdlibPath == null
+            ? new TypeNode.Fqn(SharedSyntheticSynthesis.CharSeq)
+            : ScopedTypeNode(PhysicalTypeNamed(SharedSyntheticSynthesis.CharSeq)
+                ?? throw new InvalidOperationException("The selected runtime stdlib does not declare its CharSequence interface"));
 
     public void Dispose()
     {
