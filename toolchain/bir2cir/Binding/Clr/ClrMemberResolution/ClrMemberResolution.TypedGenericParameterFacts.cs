@@ -11,12 +11,10 @@ static partial class ClrMemberResolution
         var selected = call switch {
             BirGenericStatic { MemberRef.HasValue: true } s => ReadLinkedGenericDeclaration(refs, s.MemberRef.Value),
             BirGenericInstance { MemberRef.HasValue: true } s => ReadLinkedGenericDeclaration(refs, s.MemberRef.Value),
-            BirGenericStatic s when s.Type.OrDefault() is TypeNode.Fqn owner && s.ResolvedMemberParams.HasValue =>
-                SelectedGenericProofDeclaration(null, owner, s.Method.Value, s.TypeArgs.Value.Length, false,
-                    s.ResolvedMemberParams.Value, refs, nativeMethodKey: s.NativeMethodKey.OrDefault()),
-            BirGenericInstance s when s.Type.OrDefault() is TypeNode.Fqn owner && s.ResolvedMemberParams.HasValue =>
-                SelectedGenericProofDeclaration(null, owner, s.Method.Value, s.TypeArgs.Value.Length, true,
-                    s.ResolvedMemberParams.Value, refs, nativeMethodKey: s.NativeMethodKey.OrDefault()),
+            BirGenericStatic s => SelectedGenericProofDeclaration(s.Type.OrDefault(), s.Method.OrDefault(),
+                s.TypeArgs.OrEmpty().Length, false, refs, s.NativeMethodKey.OrDefault()),
+            BirGenericInstance s => SelectedGenericProofDeclaration(s.Type.OrDefault(), s.Method.OrDefault(),
+                s.TypeArgs.OrEmpty().Length, true, refs, s.NativeMethodKey.OrDefault()),
             _ => null,
         };
         return selected != null && RequiresMaterialMethodArgument(selected, index);
@@ -58,20 +56,19 @@ static partial class ClrMemberResolution
     // metadata builder preserves declaration-relative owner/method variables,
     // all CLR special flags and absent unconstrained/variance fields.
     internal static BirTypeParameter[] SelectedMethodTypeParametersInPhysicalFrame(
-        IReadOnlySet<string> bindingLocalTypes, TypeNode.Fqn owner, string name, int arity, bool instance, IReadOnlyList<TypeNode> parameters,
-        ReferenceMetadataIndex refs, TypeNode[] parameterOwnerArguments = null, string nativeMethodKey = null)
-        => SelectedGenericProofDeclaration(bindingLocalTypes, owner, name, arity, instance, parameters, refs, parameterOwnerArguments, nativeMethodKey)
+        TypeNode owner, string name, int arity, bool instance, ReferenceMetadataIndex refs, string nativeMethodKey)
+        => SelectedGenericProofDeclaration(owner, name, arity, instance, refs, nativeMethodKey)
             .GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray();
 
-    internal static BirTypeParameter[] SelectedMethodTypeParametersInPhysicalFrame(IReadOnlySet<string> bindingLocalTypes, BirGenericStatic call, ReferenceMetadataIndex refs)
+    internal static BirTypeParameter[] SelectedMethodTypeParametersInPhysicalFrame(BirGenericStatic call, ReferenceMetadataIndex refs)
         => call.MemberRef.HasValue ? call._resolvedMethodTypeParams.OrDefault() ?? LinkedGenericParameters(refs, call.MemberRef.Value)
-        : SelectedMethodTypeParametersInPhysicalFrame(bindingLocalTypes, call.Type.OrDefault(), call.Method.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, false, call.ResolvedMemberParams.OrDefault(), refs, call.NativeMethodKey.OrDefault());
+        : SelectedMethodTypeParametersInPhysicalFrame(call.Type.OrDefault(), call.Method.OrDefault(),
+            call.TypeArgs.OrEmpty().Length, false, refs, call.NativeMethodKey.OrDefault());
 
-    internal static BirTypeParameter[] SelectedMethodTypeParametersInPhysicalFrame(IReadOnlySet<string> bindingLocalTypes, BirGenericInstance call, ReferenceMetadataIndex refs)
+    internal static BirTypeParameter[] SelectedMethodTypeParametersInPhysicalFrame(BirGenericInstance call, ReferenceMetadataIndex refs)
         => call.MemberRef.HasValue ? call._resolvedMethodTypeParams.OrDefault() ?? LinkedGenericParameters(refs, call.MemberRef.Value)
-        : SelectedMethodTypeParametersInPhysicalFrame(bindingLocalTypes, call.Type.OrDefault(), call.Method.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, true, call.ResolvedMemberParams.OrDefault(), refs, call.NativeMethodKey.OrDefault());
+        : SelectedMethodTypeParametersInPhysicalFrame(call.Type.OrDefault(), call.Method.OrDefault(),
+            call.TypeArgs.OrEmpty().Length, true, refs, call.NativeMethodKey.OrDefault());
 
     static System.Reflection.MethodInfo ReadLinkedGenericDeclaration(ReferenceMetadataIndex refs, BirMemberReference selected)
         => refs.ResolveSelectedMethod(selected)
@@ -80,13 +77,4 @@ static partial class ClrMemberResolution
     static BirTypeParameter[] LinkedGenericParameters(ReferenceMetadataIndex refs, BirMemberReference selected)
         => ReadLinkedGenericDeclaration(refs, selected).GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray();
 
-    // Presence is an authored selection fact: [] selects a zero-parameter
-    // MethodDef; absent/null never falls back to a unique name or generic arity.
-    static BirTypeParameter[] SelectedMethodTypeParametersInPhysicalFrame(
-        IReadOnlySet<string> bindingLocalTypes, TypeNode owner, string name, int arity, bool instance, IReadOnlyList<TypeNode> parameters, ReferenceMetadataIndex refs, string nativeMethodKey)
-    {
-        if (owner is not TypeNode.Fqn selected || parameters == null || parameters.Any(type => type == null))
-            throw new InvalidOperationException("Native generic proof demand lacks its selected declaration descriptor");
-        return SelectedMethodTypeParametersInPhysicalFrame(bindingLocalTypes, selected, name, arity, instance, parameters, refs, nativeMethodKey: nativeMethodKey);
-    }
 }

@@ -22,8 +22,7 @@ static partial class NetInteropBinding
     // stays in the owning adapter; late users share the reflection helpers.
     static CallSelection SelectCall(ReferenceMetadataIndex refs, TypeNode ownerType, string method, bool staticCall,
         bool companionCall, string property, string visibility, int argumentCount, bool generic,
-        IReadOnlyList<TypeNode> declarationArgs, IReadOnlyList<TypeNode> comparableSignature, string declarationIdentity,
-        string nativeMethodKey)
+        IReadOnlyList<TypeNode> declarationArgs, string declarationIdentity, string nativeMethodKey)
     {
         var owner = UnwrapFqn(ownerType);
         if (owner == null) return null;
@@ -53,9 +52,6 @@ static partial class NetInteropBinding
                 ownerType = metadataCarrier with { Args = direct.Args };
         }
         if (native == null && emitted?.IsEnum == true) native = emitted;
-        if (native == null && !staticCall && method == "compareTo" && emitted is Type comparable
-            && DeclaresPublicMethodNamed(comparable, "CompareTo") && IsComparableSelfCall(comparable, owner, comparableSignature))
-            native = comparable;
         if (native == null) return null;
         if (nativeMethodKey != null)
         {
@@ -71,8 +67,8 @@ static partial class NetInteropBinding
                 ClearProperty: property != null);
         }
         // Without the frontend's selected native key, only operations the
-        // owner's own kind defines are bound here: a delegate's one Invoke, the
-        // Comparable<T> self comparison, enum name/ordinal/comparison, and a
+        // owner's own kind defines are bound here: a delegate's one Invoke,
+        // enum name/ordinal/comparison, and a
         // CLR property. Any other keyless member is a dropped selection.
         if (!staticCall && method == "invoke" && refs.IsClrDelegate(owner))
             return new(ownerType, native, "Invoke", false, NativeCallKind.Method,
@@ -96,9 +92,6 @@ static partial class NetInteropBinding
             && method != null && MemberIsPropertyOrField(native, method))
             return new(isStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, isStatic,
                 property == "get" ? NativeCallKind.PropertyGet : NativeCallKind.PropertySet);
-        if (!isStatic && method == "compareTo" && IsComparableSelfCall(native, owner, comparableSignature))
-            return new(ownerType, native, "CompareTo", false, NativeCallKind.Method,
-                NativeKey: ClrMemberResolution.AuthoredMethodKey(refs, ownerType, "CompareTo", true, 0, comparableSignature));
         throw new InvalidOperationException($"bir2cir: CLR call '{bare}.{method}' carries no selected native method; "
             + "its frontend selection was not recorded");
     }

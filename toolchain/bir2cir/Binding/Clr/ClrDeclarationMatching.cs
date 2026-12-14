@@ -108,41 +108,18 @@ static class ClrDeclarationMatching
             ?? throw new InvalidOperationException($"bir2cir: selected native method '{owner.FullName}.{name}' is missing");
     }
 
-    internal static MethodInfo SelectedGenericDeclaration(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type owner, string name, int arity, bool instance,
-        List<TypeNode> signature, TypeNode[] parameterOwnerArguments = null, string nativeMethodKey = null)
-    {
-        var flags = BindingFlags.Public | BindingFlags.NonPublic | (instance ? BindingFlags.Instance : BindingFlags.Static);
-        List<MethodInfo> Candidates(Type declaration) => declaration.GetMethods(flags)
-            .Where(method => ClrMemberResolution.IsPublicOrProtected(method) && method.Name == name && method.IsGenericMethodDefinition
-                && method.GetGenericArguments().Length == arity
-                && method.GetParameters().Length == signature.Count).ToList();
-        if (nativeMethodKey != null)
-            return MethodForNativeKey(references, owner, arity, instance, nativeMethodKey);
-        return TryPickDeclared(references, localTypes, Candidates(owner), signature, owner, parameterOwnerArguments)
-            ?? (!instance ? null : TryPickDeclared(references, localTypes, SafeInterfaces(owner).SelectMany(Candidates)
-                .GroupBy(method => (method.Module, method.MetadataToken)).Select(group => group.First()).ToList(),
-                signature, owner, parameterOwnerArguments));
-    }
-
     internal static TypeNode CanonicalNativeFormalType(ReferenceMetadataIndex references, TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(
         BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(references), typeArg: false));
 
-    internal static MethodInfo TryPickDeclared(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, List<MethodInfo> candidates, List<TypeNode> signature, Type declarationOwner,
-        TypeNode[] parameterOwnerArguments = null)
+    internal static MethodInfo TryPickDeclared(ReferenceMetadataIndex references, List<MethodInfo> candidates,
+        List<TypeNode> signature, Type declarationOwner)
     {
         // The carried owner names the frontend-selected declaration/projection frame. Its own declaration is not
         // an inherited same-parameter member with a different return (Task<T>.GetAwaiter vs Task.GetAwaiter).
         // A projected completion on a class instead describes its constructed public interface surface: retain
         // that reflected frame rather than reopening I<string>.M(string) to the unrelated open I<T>.M(T) vector.
-        // Call descriptors are open declaration vectors. Override descriptors instead belong to the implementer's
-        // frame; substitute the explicitly selected native owner before exact comparison, never accept either frame.
-        var exact = candidates.Where(candidate => parameterOwnerArguments == null
-            ? Match(references, candidate.GetParameters(), signature, null, selectedDeclaration: true) == MatchKind.Exact
-            : (references.NativeMethodSignature(candidate)?.Parameters
-                ?? candidate.GetParameters().Select(parameter => RefTypeOf(references, localTypes, parameter.ParameterType)).ToArray())
-                .Select(parameter => CanonicalNativeFormalType(references,
-                    SupertypeGraph.SubstOwnerTvs(parameter, parameterOwnerArguments)))
-                .SequenceEqual(signature)).ToList();
+        var exact = candidates.Where(candidate =>
+            Match(references, candidate.GetParameters(), signature, null, selectedDeclaration: true) == MatchKind.Exact).ToList();
         var own = exact.Where(candidate => SameDeclType(candidate.DeclaringType, declarationOwner)).ToList();
         if (own.Count != 0) return own.Count == 1 ? own[0] : null;
         return exact.Count == 1 ? exact[0] : null;

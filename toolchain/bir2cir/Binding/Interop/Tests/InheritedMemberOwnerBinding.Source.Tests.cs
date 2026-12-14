@@ -176,14 +176,18 @@ static partial class InheritedMemberOwnerBinding
             }
             var baseType = new TypeNode.Fqn(baseName) { Assembly = right };
             var derived = new TypeNode.Fqn("Scoped.Derived");
-            var call = new BirCallInstance { OwnerType = derived, Method = "Read", Recv = new BirLocal { Name = "value", Sty = derived },
-                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = new TypeNode.Fqn("System.Int32") };
+            var readKey = refs.NativeMethodKeyOf(refs.ResolveSelectedType(baseType).GetMethod("Read"));
+            var call = new BirCallInstance { OwnerType = baseType, Method = "Read", Recv = new BirLocal { Name = "value", Sty = derived },
+                NativeMethodKey = readKey, Virtual = true, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
+                Ret = new TypeNode.Fqn("System.Int32") };
             var direct = call with { OwnerType = baseType };
+            var unselected = call with { OwnerType = new TypeNode.Fqn(baseName), Method = "ReadUnique", NativeMethodKey = default };
             var genericOwner = new TypeNode.Fqn(genericBaseName, [argument]) { Assembly = right };
             var genericArgument = new TypeNode.Tv("method", 0);
             var generic = new BirCallInstance { OwnerType = genericOwner, Method = "Pick",
                 Recv = new BirLocal { Name = "generic", Sty = genericOwner },
                 Args = new IBirExpression[] { new BirLocal { Name = "x" }, new BirLocal { Name = "y" } },
+                NativeMethodKey = refs.NativeMethodKeyOf(refs.ResolveSelectedType(genericOwner).GetMethod("Pick")), Virtual = true,
                 TypeArgs = new TypeNode[] { argument }, Sig = new TypeNode[] { argument, genericArgument }, Ret = genericArgument };
             var objectType = new TypeNode.Fqn("System.Object");
             var exactOwner = new TypeNode.Fqn(name, [objectType]) { Assembly = right };
@@ -199,19 +203,19 @@ static partial class InheritedMemberOwnerBinding
                 new BirExpressionStatement { Expr = generic }, new BirExpressionStatement { Expr = exact },
             } } } };
             ApplyAll([root], refs);
+            ClrMemberResolution.ResolveReferencedStaticCalls(root, refs, null, null, _ => null, _ => { });
+            ApplyAll([new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "missing",
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = unselected } } } } }], refs);
             var failures = new List<string>();
-            if (call.OwnerType.Value != baseType || !direct.Virtual.OrDefault() || !call.Virtual.OrDefault())
+            if (call.OwnerType.Value != baseType || call.MemberRef.OrDefault()?.Assembly.OrDefault() != right
+                || direct.MemberRef.OrDefault()?.Assembly.OrDefault() != right || !direct.Virtual.OrDefault() || !call.Virtual.OrDefault())
                 failures.Add($"selected inherited method: owner={call.OwnerType.Value}, direct virtual={direct.Virtual.OrDefault()}, inherited virtual={call.Virtual.OrDefault()}");
-            if (!generic.Virtual.OrDefault()) failures.Add("constructed owner's virtual generic method");
+            if (!generic.Virtual.OrDefault() || generic.MemberRef.OrDefault()?.Assembly.OrDefault() != right
+                || generic.MemberRef.Value.GenericArity.Value != 1) failures.Add("constructed owner's virtual generic method");
             if (exact.Type.Value != exactOwner || exact.MemberRef.Value != selectedReference || exact.Ret.Value != objectType)
                 failures.Add("rebound an exact covariant native parent application");
-            try
-            {
-                if (refs.DeclaresVirtualInstanceMember(new TypeNode.Fqn(baseName), "ReadUnique", 0, [], 0, []))
-                    failures.Add("ambiguous owner borrowed a namesake's unique method");
-                failures.Add("an owner without its assembly scope selected a TypeDef");
-            }
-            catch (InvalidOperationException error) when (error.Message.Contains("dropped its assembly scope", StringComparison.Ordinal)) { }
+            if (unselected.MemberRef.IsPresent || unselected.LocalMethodDefinition != null)
+                failures.Add("unselected owner borrowed a namesake's unique method");
             var local = new Dictionary<string, TypeShape>(StringComparer.Ordinal) {
                 [name] = new() { Name = name, Kind = "class", TypeParamCount = 1 },
             };

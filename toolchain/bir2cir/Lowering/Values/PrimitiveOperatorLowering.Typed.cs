@@ -15,6 +15,20 @@ static partial class PrimitiveOperatorLowering
     internal static BirGraphValue RewriteNode(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals)
         => (BirGraphValue)TypedOperator(node, locals) ?? node;
 
+    internal enum OperatorForm { Binary, Unary, Step }
+
+    internal static (string Symbol, OperatorForm Form)? PrimitiveMemberOperator(string owner, string member, int arity)
+    {
+        if (member == null || !PrimitiveOpFq.Contains(owner)) return null;
+        if (arity == 1 && ArithOp.TryGetValue(member, out var binary))
+            return (ArithmeticSymbol(owner, member, binary), OperatorForm.Binary);
+        if (arity == 0 && UnaryOp.TryGetValue(member, out var unary))
+            return (unary, OperatorForm.Unary);
+        if (arity == 0 && member is "inc" or "dec")
+            return (member == "inc" ? "+" : "-", OperatorForm.Step);
+        return null;
+    }
+
     static IBirExpression TypedOperator(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals)
     {
         if (node is BirCallStatic call) return TypedIntrinsic(call, locals);
@@ -27,23 +41,18 @@ static partial class PrimitiveOperatorLowering
         var receiver = memberCall.Recv.OrDefault();
         if (ownerName == "kotlin.String" && member == "plus" && args.Length == 1)
             return new BirConcat { Parts = new[] { CloneOperand(receiver), CloneOperand(args[0]) } };
-        if (!PrimitiveOpFq.Contains(ownerName)) return null;
-        if (args.Length == 1 && ArithOp.TryGetValue(member, out var symbol))
+        if (PrimitiveMemberOperator(ownerName, member, args.Length) is not { } operation) return null;
+        var (symbol, form) = operation;
+        if (form == OperatorForm.Binary)
         {
-            symbol = ArithmeticSymbol(ownerName, member, symbol);
             var right = TypedOperand(args[0], memberCall.Sig.OrEmpty().ElementAtOrDefault(0));
             if (symbol is "<<" or ">>" or ">>>")
                 right = Binary("&", right, Integer(ShiftMask(ownerName)));
             return TypedDeclaredReturn(memberCall, ownerName, Binary(symbol, TypedOperand(receiver, owner), right));
         }
-        if (args.Length == 0 && UnaryOp.TryGetValue(member, out var unary))
-            return TypedDeclaredReturn(memberCall, ownerName, new BirUnaryOperation {
-                Op = unary, E = OptionalField<IBirExpression>.Of(TypedOperand(receiver, owner)),
-            });
-        if (args.Length == 0 && member is "inc" or "dec")
-            return TypedDeclaredReturn(memberCall, ownerName,
-                Binary(member == "inc" ? "+" : "-", TypedOperand(receiver, owner), Integer(1)));
-        return null;
+        return TypedDeclaredReturn(memberCall, ownerName, form == OperatorForm.Unary
+            ? new BirUnaryOperation { Op = symbol, E = OptionalField<IBirExpression>.Of(TypedOperand(receiver, owner)) }
+            : Binary(symbol, TypedOperand(receiver, owner), Integer(1)));
     }
 
     static IBirExpression TypedIntrinsic(BirCallStatic call, IReadOnlyDictionary<string, TypeNode> locals)

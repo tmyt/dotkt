@@ -94,6 +94,18 @@ static partial class PhysicalValueCoercion
              "ret":{"t":"fqn","name":"System.Int32"}}}]}
           """).AsObject();
         root["methods"].AsArray().Add(localReceiver);
+        void AddScopedReceiver(string label, string assembly)
+        {
+            var method = localReceiver.DeepClone().AsObject();
+            method["name"] = label;
+            method["body"][0]["value"]["memberRef"] = new JsonObject {
+                ["kind"] = "method", ["assembly"] = assembly, ["declaringType"] = TypeJson.Fqn("PlainOwner"),
+                ["name"] = "Read", ["returnType"] = TypeJson.Fqn("System.Int32"), ["parameterTypes"] = new JsonArray(),
+            };
+            root["methods"].AsArray().Add(method);
+        }
+        AddScopedReceiver("externalReceiver", "ClassProvider");
+        AddScopedReceiver("namesakeInterfaceReceiver", "InterfaceProvider");
         root["types"].AsArray().Add(JsonNode.Parse("""
           {"name":"CapturedValue","kind":"class","typeParams":[{"name":"T"}],
            "ctors":[{"params":[{"name":"value","type":{"t":"tv","scope":"type","i":0}}],"body":[]}]}
@@ -176,6 +188,7 @@ static partial class PhysicalValueCoercion
             || TypeJson.Read(valueBody[3]["expr"]["dynRet"]) != new TypeNode.Fqn("object"))
             throw new InvalidOperationException("Object storage or discarded invocation acquired a premature extraction");
         ApplyFixtureForSelfTest(new JsonNode[] { root }, () => throw new InvalidOperationException("Unexpected Unit conversion"), _ => false,
+            isReferenceOwner: owner => owner is { Name: "PlainOwner", Assembly: "ClassProvider" },
             isExistentialOwner: owner => owner.Name is "Carrier" or "DerivedCarrier",
             isNativeReference: owner => owner.Name == "System.Collections.Generic.IReadOnlyList",
             referencedCarrier: (target, source) => target.Name == "ReferencedOwner" && source.Name == "Carrier",
@@ -219,6 +232,14 @@ static partial class PhysicalValueCoercion
             || Str(referenceCall["recv"]["k"]) != "cast"
             || TypeJson.Read(referenceCall["recv"]["type"]) != new TypeNode.Fqn("PlainOwner"))
             throw new InvalidOperationException("A local non-generic declaring class lost its explicit reference receiver");
+        var externalReceiver = Method("externalReceiver")["body"][0]["value"];
+        var scopedClass = new TypeNode.Fqn("PlainOwner") { Assembly = "ClassProvider" };
+        var interfaceReceiver = Method("namesakeInterfaceReceiver")["body"][0]["value"];
+        if (TypeJson.Read(externalReceiver["recvType"]) != scopedClass
+            || TypeJson.Read(externalReceiver["recv"]["type"]) != scopedClass
+            || TypeJson.Read(interfaceReceiver["recvType"]) != new TypeNode.Tv("method", 0)
+            || Str(interfaceReceiver["recv"]["k"]) != "local")
+            throw new InvalidOperationException("Constrained dispatch classified the unscoped head instead of its MemberRef's selected TypeDef");
         var captures = closureCapture["body"][0]["expr"]["captures"];
         if (Str(captures[0]["k"]) != "cast"
             || TypeJson.Read(captures[0]["type"]) != new TypeNode.Tv("method", 0)

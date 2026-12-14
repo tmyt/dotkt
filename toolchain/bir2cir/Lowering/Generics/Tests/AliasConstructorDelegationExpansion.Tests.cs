@@ -91,11 +91,14 @@ sealed partial class AliasConstructorDelegationExpansion
         {
             // The alias's terminal is a real CLR class: materialization selects
             // its constructor once the Kotlin row is consumed.
-            var owner = new TypeNode.Fqn("System.Exception");
+            var owner = new TypeNode.Fqn("Probe.ExceptionAlias");
             const string identity = "selected-alias-constructor";
             var alias = new BirClassDefinition { Name = owner.Name, Kind = "class",
                 Ctors = new[] { new BirConstructor { DeclarationId = identity } },
-                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias") } } };
+                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
+                    Args = new IBirAttributeValue[] { new BirAttributeLiteral { Type = new TypeNode.Fqn("kotlin.String"),
+                        Value = new BirLiteral.TextLiteral("System.Exception") } } } } };
+            refs.WithFixtureLocalAliases(alias);
             var construction = new BirNew { Type = owner, Args = Array.Empty<IBirExpression>(),
                 ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = identity };
             var prologue = (BirNew)construction.DeepClone();
@@ -119,8 +122,19 @@ sealed partial class AliasConstructorDelegationExpansion
             if (uses.Any(use => use.ConstructorDeclarationId.OrDefault() != identity)
                 || delegation.DelegationDeclarationId.OrDefault() != identity)
                 throw new InvalidOperationException("Alias collection discarded a selected constructor before expansion");
-            if (!metadata) expansion.Apply(file);
-            if (uses.Any(use => use.ConstructorDeclarationId.HasValue != metadata)
+            if (!metadata)
+            {
+                var malformed = (BirNew)construction.DeepClone();
+                malformed.ConstructorDeclarationId = default;
+                try
+                {
+                    expansion.ApplyMaterialized(malformed);
+                    throw new InvalidOperationException("Alias preparation accepted a missing selection");
+                }
+                catch (InvalidOperationException error) when (error.Message.Contains("has no selected Kotlin constructor")) { }
+                expansion.Apply(file);
+            }
+            if (uses.Any(use => use.ConstructorDeclarationId.HasValue != metadata || use.ConstructorNativeKey.HasValue == metadata)
                 || delegation.DelegationDeclarationId.HasValue != metadata || delegation.DelegationNativeKey.HasValue == metadata
                 || !ReferenceEquals(method.InlineBir.Value, opaque))
                 throw new InvalidOperationException("Only alias materialization may consume the selected source identity");
@@ -169,10 +183,9 @@ sealed partial class AliasConstructorDelegationExpansion
         var later = Construction("copy");
         later.ArgTypes = new[] { (TypeNode)new TypeNode.Fqn("kotlin.collections.Collection", new[] { element }) };
         var admitted = expansion.ApplyMaterialized(later);
-        if (!ReferenceEquals(admitted, later) || !later.KotlinCollectionCopy.OrDefault() || later.ConstructorDeclarationId.IsPresent)
+        if (!ReferenceEquals(admitted, later) || !later.KotlinCollectionCopy.OrDefault() || later.ConstructorDeclarationId.Value != "copy")
             throw new InvalidOperationException("Materialized source default missed the same selected constructor admission");
-        var selected = expansion.SelectAdapter(new TypeNode.Fqn("CopyAlias"), "copy",
-            new TypeNode[] { new TypeNode.Fqn("System.Object") }, new[] { element });
+        var selected = expansion.SelectAdapter(new TypeNode.Fqn("CopyAlias"), "copy", new[] { element });
         if (!selected.TerminalCollectionCopy.OrDefault())
             throw new InvalidOperationException("Open terminal copy contract was lost during specialization");
         var fixedCollection = new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { new TypeNode.Fqn("System.String") });
@@ -182,7 +195,7 @@ sealed partial class AliasConstructorDelegationExpansion
             new BirParameter { Name = "source", Type = fixedCollection } }, Body = Array.Empty<IBirStatement>() } };
         var fixedExpansion = Collect(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { fixedAlias } } },
             references, _ => false, false);
-        if (fixedExpansion.SelectAdapter(new TypeNode.Fqn("FixedAlias"), "fixed", new TypeNode[] { fixedCollection },
+        if (fixedExpansion.SelectAdapter(new TypeNode.Fqn("FixedAlias"), "fixed",
                 new TypeNode[] { new TypeNode.Fqn("System.String") }).TerminalCollectionCopy.IsPresent)
             throw new InvalidOperationException("Coincidentally equal closed types invented an open copy-constructor contract");
         foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
@@ -268,6 +281,7 @@ sealed partial class AliasConstructorDelegationExpansion
         // so the consumer's delegation selects an exact constructor.
         var baseType = new TypeNode.Fqn("System.Exception");
         BirConstructor Constructor() => new() {
+            DeclarationId = "base-ctor", DelegationDeclarationId = "base-ctor",
             Params = new[] { new BirParameter { Name = "p0", Type = text } },
             BaseArgs = new IBirExpression[] { Read("p0") }, DelegationSig = new TypeNode[] { text },
         };
@@ -305,9 +319,10 @@ sealed partial class AliasConstructorDelegationExpansion
         var inner = new TypeNode.Fqn("Probe.InnerAlias");
         var outerSignature = new TypeNode[] { text, inner };
         var terminal = new TypeNode[] { text, value };
-        BirConstructor Constructor(TypeNode[] signature) => new() { Params = signature.Select((slot, index) =>
+        BirConstructor Constructor(TypeNode[] signature) => new() { DeclarationId = "ctor-" + signature.Length, Params = signature.Select((slot, index) =>
             new BirParameter { Name = "p" + index, Type = slot }).ToArray() };
-        BirNew Inner() => new() { Type = inner, ArgTypes = new TypeNode[] { text }, Args = new IBirExpression[] { Constant("inner") } };
+        BirNew Inner() => new() { Type = inner, ConstructorDeclarationId = "ctor-1",
+            ArgTypes = new TypeNode[] { text }, Args = new IBirExpression[] { Constant("inner") } };
         foreach (var baseDelegation in new[] { false, true })
         {
             var adapterLocal = $"cir$alias${localCounter + (baseDelegation ? 1 : 2)}";
@@ -326,12 +341,13 @@ sealed partial class AliasConstructorDelegationExpansion
             var root = new BirFileDeclaration {
                 Types = baseDelegation ? new IBirTypeDeclaration[] { new BirClassDefinition {
                     Name = "Probe.Consumer", Kind = "class", Base = new TypeNode.Fqn(outer),
-                    Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(), BaseArgs = arguments, DelegationSig = outerSignature } },
+                    Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(), BaseArgs = arguments,
+                        DelegationSig = outerSignature, DelegationDeclarationId = "ctor-2" } },
                 } } : Array.Empty<IBirTypeDeclaration>(),
                 Methods = baseDelegation ? Array.Empty<BirFunctionDeclaration>() : new[] { new BirFunctionDeclaration {
                     Name = "test", Static = true, Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"),
                     Body = new IBirStatement[] { new BirExpressionStatement { Expr = new BirNew {
-                        Type = new TypeNode.Fqn(outer), Args = arguments, ArgTypes = outerSignature,
+                        Type = new TypeNode.Fqn(outer), Args = arguments, ArgTypes = outerSignature, ConstructorDeclarationId = "ctor-2",
                     } } },
                 } },
             };
@@ -371,5 +387,37 @@ sealed partial class AliasConstructorDelegationExpansion
         var hidden = ConstructorAdapterCarrier.Decode(ConstructorAdapterCarrier.Codec, ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value);
         if (((BirSourcePoint)hidden.Statements.Value[0]).Span.IsPresent || !((BirSourcePoint)source.Statements.Value[0]).Span.HasValue)
             throw new InvalidOperationException("Outgoing constructor metadata leaked or rewrote producer source positions");
+
+        var call = new BirCallStatic {
+            Owner = new TypeNode.Fqn("Producer.Helper") { ProducerRelative = true },
+            Method = "value", Ret = frame, DeclarationId = "selected-producer-call",
+        };
+        var checkedAdapter = Payload([], [],
+            [new BirExpressionStatement { Expr = call }], [call with { }], [frame]);
+        var published = ConstructorAdapterCarrier.Create(checkedAdapter);
+        var imported = ConstructorAdapterCarrier.Import(ConstructorAdapterCarrier.Codec,
+            ((BirOpaqueBytes)published.Args.Value[1]).Bytes.Value, "Producer", "constructor adapter fixture");
+        if (imported.Arguments.Value[0] is not BirCallStatic {
+            DeclarationId.Value: "selected-producer-call", Owner.Value: TypeNode.Fqn { KotlinAssembly: "Producer" },
+        })
+            throw new InvalidOperationException("Constructor adapter import changed its selected declaration");
+
+        foreach (var inStatement in new[] { true, false })
+        {
+            var invalid = (BirConstructorAdapterPayload)checkedAdapter.DeepClone();
+            var selected = inStatement ? ((BirExpressionStatement)invalid.Statements.Value[0]).Expr.Value : invalid.Arguments.Value[0];
+            ((BirCallStatic)selected).DeclarationId = default;
+            Refuse(() => ConstructorAdapterCarrier.Create(invalid), "outgoing payload call 'Producer.Helper.value'");
+            var bytes = ConstructorAdapterCarrier.Encode(ConstructorAdapterCarrier.Codec, invalid);
+            Refuse(() => ConstructorAdapterCarrier.Import(ConstructorAdapterCarrier.Codec, bytes,
+                "Producer", "constructor adapter fixture"), "materialized payload call 'Producer.Helper.value'");
+        }
+
+        static void Refuse(Action action, string message)
+        {
+            try { action(); }
+            catch (InvalidOperationException error) when (error.Message.Contains(message, StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException($"Constructor adapter did not require selection at {message}");
+        }
     }
 }

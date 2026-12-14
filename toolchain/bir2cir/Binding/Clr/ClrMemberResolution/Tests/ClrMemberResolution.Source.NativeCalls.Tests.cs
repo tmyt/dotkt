@@ -313,10 +313,7 @@ static partial class ClrMemberResolution
         var owner = new TypeNode.Fqn(probe.FullName) { Assembly = probe.Assembly.GetName().Name };
         var text = new TypeNode.Fqn("System.String");
         var arguments = frame.Close([text], type => type, _ => new TypeNode.Fqn("System.Object"));
-        var factory = AliasConstruction(refs, new BirNewClr {
-            Type = owner, ArgTypes = new TypeNode[] { new TypeNode.Fqn(alias, arguments) },
-        });
-        if (factory.ConstructorNativeKey.OrDefault() != expected
+        if (AliasConstructorKey(refs, owner, [new TypeNode.Fqn(alias, arguments)], currentFrames: true) != expected
             || AliasConstructorKey(refs, owner, [new TypeNode.Fqn(alias, [text])]) != expected)
             throw new InvalidOperationException("Alias constructors changed the selected declaration across application frames");
     }

@@ -119,6 +119,7 @@ sealed partial class InlineExpansion
         var selected = InlineSplice.ResolvePayload(call, Pass.Bodies, Pass.References);
         if (selected.Payload == null) Fail(selected.Diagnostic);
         var payload = MaterializedBirPayload.Normalize(selected.Payload);
+        DeclarationSelectionCustody.Admit(payload, $"inline payload of {owner}.{name}", selected.SameModule ? Pass.SourceOwners : null);
         owner = payload.Owner.OrDefault();
         if (payload.V.OrDefault() != 1) Fail("unsupported [KotlinInline] payload version");
         if (!payload.Body.HasValue) Fail("payload has no body");

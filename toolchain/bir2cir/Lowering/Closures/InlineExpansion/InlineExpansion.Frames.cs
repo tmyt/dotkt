@@ -66,7 +66,10 @@ sealed partial class InlineExpansion
             (role, child) => { if (IsCallerFrameRole(role)) RewriteCallerFrame(child, type); });
     }
 
-    internal BirGraphValue RenameSpliceSynthClasses(BirGraphValue node, int id, string semanticOwner)
+    internal BirGraphValue RenameSpliceSynthClasses(BirGraphValue node, int id, string semanticOwner) =>
+        RehomeOwnedSyntheticTypes(node, "$sp" + id, semanticOwner);
+
+    internal static BirGraphValue RehomeOwnedSyntheticTypes(BirGraphValue node, string suffix, string semanticOwner)
     {
         void Reparent(BirGraphValue current)
         {
@@ -86,7 +89,7 @@ sealed partial class InlineExpansion
                     break;
             }
         }
-        FreshenOwnedSyntheticTypes(node, "$sp" + id, Reparent);
+        FreshenOwnedSyntheticTypes(node, suffix, Reparent);
         return node;
     }
 

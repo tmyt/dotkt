@@ -1867,7 +1867,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         int methodArity, IReadOnlyList<TypeNode> callSignature,
         out TypeNode declaringView, out TypeNode declarationReturn, out bool returnsVoid,
         out MethodInfo selectedDeclaration, BirMemberReference selectedReference = null,
-        string declarationId = null, string nativeKey = null)
+        string declarationId = null, string nativeKey = null, MethodInfo selectedOpenDeclaration = null)
     {
         declaringView = null;
         declarationReturn = null;
@@ -1900,9 +1900,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (sourceType == null) return false;
         // Selection and receiver closure are independent. Only an unbound
         // operation may use its source name/signature to choose a MethodDef.
-        var selectedId = nativeKey == null && declarationId != null
-            ? SelectedReferenceMethod(declarationId) : null;
-        var hasSelection = declarationId != null || nativeKey != null;
+        var selectedId = selectedOpenDeclaration ?? (nativeKey == null && declarationId != null
+            ? SelectedReferenceMethod(declarationId) : null);
+        var hasSelection = selectedOpenDeclaration != null || declarationId != null || nativeKey != null;
         var isProperty = propertyAccess is "get" or "set";
         bool MatchesSelection(MethodInfo method)
         {
@@ -4431,24 +4431,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? definition.Assembly.FullName + "|" + ExactPhysicalMetadataName(definition)
             : ReferenceWalkKey(owner, arguments);
 
-    // Exact referenced declaration lookup for inherited-member owner binding.  The signature is
-    // structural (including type-vs-method Tv scope/index), not a name/arity guess, so overloads
-    // remain distinct.  Multiple identical candidates are treated as ambiguous and refused.
+    // Recognize the signature of a compiler-owned protocol on an already chosen type.
     public bool DeclaresExactInstanceMember(TypeNode.Fqn ownerToken, string memberName, int methodArity,
         IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, bool sourceNames = false)
-        => ExactReferenceInstanceMethod(ownerToken, memberName, methodArity, signature, signature.Count,
-            ownerTypeArguments, sourceNames) != null;
-
-    MemberBinding ExactReferenceInstanceMethod(TypeNode.Fqn ownerToken, string memberName, int methodArity,
-        IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments, bool sourceNames = false)
     {
         if (ownerToken == null || memberName == null || IsAliasedOwner(ownerToken)
-            || !TryMembersOnExactOwner(ownerToken, out var list)) return null;
+            || !TryMembersOnExactOwner(ownerToken, out var list)) return false;
         // Protocol recognition precedes physical declaration binding; an accessor is not a source method slot.
         var candidates = list.Where(m => !m.IsStatic && (!sourceNames || m.AccessorKind == null)
             && (sourceNames ? m.DeclarationSourceName ?? m.SourceMethodName ?? m.Name : m.Name) == memberName
-            && m.MethodArity == methodArity && m.ParamCount == paramCount).ToArray();
-        if (signature == null) return candidates.Length == 1 ? candidates[0] : null;
+            && m.MethodArity == methodArity && m.ParamCount == signature.Count).ToArray();
         candidates = candidates.Where(m => m.ParamTypeNodes is { Length: var length } && length == signature.Count).ToArray();
         var matches = candidates.Where(m => m.ParamTypeNodes
             .Select((p, i) => p == signature[i]).All(x => x)).ToList();
@@ -4456,45 +4448,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             matches = candidates.Where(m => m.ParamTypeNodes
                 .Select((p, i) => SupertypeGraph.SubstOwnerTvs(p, ownerTypeArguments) == signature[i]).All(x => x))
                 .ToList();
-        return matches.Count == 1 ? matches[0] : null;
-    }
-
-    // Property twin of DeclaresExactInstanceMember. Source property identity and accessor role select the
-    // declaration; the CLR accessor spelling is a later bir2cir output and never participates in lookup.
-    public bool DeclaresExactInstancePropertyAccessor(TypeNode.Fqn ownerToken, string propertyName, string accessorKind,
-        int methodArity, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments)
-    {
-        if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
-            || IsAliasedOwner(ownerToken)
-            || !TryMembersOnExactOwner(ownerToken, out var list)) return false;
-        return list.Count(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
-            && m.AccessorKind == accessorKind && m.MethodArity == methodArity
-            && m.ParamTypeNodes is { } ps && ps.Length == signature.Count
-            && AccessorSignatureMatches(m, signature, ownerTypeArguments)) == 1;
-    }
-
-    // Whether the exact referenced declaration is virtual. When BIR omitted a declaration signature (common for
-    // nullary property accessors), accept only a unique name/method-arity/parameter-count match. This is a CLR
-    // dispatch fact consumed by bir2cir; ilemit must not rediscover it from reflection while emitting.
-    public bool DeclaresVirtualInstanceMember(TypeNode.Fqn ownerToken, string memberName, int methodArity,
-        IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments)
-        => ExactReferenceInstanceMethod(ownerToken, memberName, methodArity, signature, paramCount,
-            ownerTypeArguments)?.IsVirtual == true;
-
-    // Property twin of DeclaresVirtualInstanceMember. With no call signature, require the complete
-    // property/role/generic-arity/parameter-count shape to identify one declaration on this exact owner.
-    public bool DeclaresVirtualInstancePropertyAccessor(TypeNode.Fqn ownerToken, string propertyName, string accessorKind,
-        int methodArity, IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments)
-    {
-        if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
-            || IsAliasedOwner(ownerToken)
-            || !TryMembersOnExactOwner(ownerToken, out var list)) return false;
-        var candidates = list.Where(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
-            && m.AccessorKind == accessorKind && m.MethodArity == methodArity && m.ParamCount == paramCount);
-        if (signature != null)
-            candidates = candidates.Where(m => AccessorSignatureMatches(m, signature, ownerTypeArguments));
-        var matches = candidates.ToList();
-        return matches.Count == 1 && matches[0].IsVirtual;
+        return matches.Count == 1;
     }
 
     // Return the declaration-shape of a referenced owner, normalized to BIR's dotted nested-type
@@ -4747,43 +4701,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         TypeCatalogIdentitySelfTest();
         SelfTestExecutablePayloadSelection();
         ClrMemberResolution.NativeSignatureLifetimeSelfTest();
-        var nativeDescriptors = Build(new[] { typeof(object).Assembly.Location });
-        // The alias catalog plays the compile stdlib: its unscoped spellings are compiler vocabulary.
-        nativeDescriptors.WithFixtureReference("aliases", new ReferenceDotKtMetadata()
-            .Declare("ProofObject", alias: "System.Object").Declare("kotlin.Int", alias: "System.Int32"))
-            .AsFixtureCompileStdlib("aliases");
-        var aliasCall = new BirGenericStatic { Type = new TypeNode.Fqn("System.Runtime.CompilerServices.Unsafe"), Method = "As",
-            TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 0) },
-            ResolvedMemberParams = new TypeNode[] { new TypeNode.Fqn("ProofObject") } };
-        var primitiveCall = new BirGenericStatic { Type = new TypeNode.Fqn("System.MemoryExtensions"), Method = "AsSpan",
-            TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 0) }, ResolvedMemberParams = new TypeNode[] {
-                new TypeNode.Array(new TypeNode.Tv("method", 0)), new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int") } };
-        var aliasFacts = ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, aliasCall, nativeDescriptors);
-        if (aliasFacts.Length != 1
-            || ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, primitiveCall, nativeDescriptors).Length != 1)
-            throw new InvalidOperationException("Native proof selection lost formal alias/primitive physical lowering");
-        if (!aliasFacts[0].SpecialConstraints.OrEmpty().Contains("class"))
-            throw new InvalidOperationException("Native proof selection required a source spelling for a CLR-only flag");
-        // The typed parameter-facts self-test covers open owner variables,
-        // missing descriptors and mismatched override frames. Keep the closed
-        // primitive-alias owner case here beside its formal alias setup.
-        var closedProofArgument = new TypeNode.Fqn("kotlin.String");
-        TypeNode[] ConvertParameters(TypeNode argument) => new TypeNode[] {
-            new TypeNode.Fqn("System.Converter`2", new TypeNode[] { argument, new TypeNode.Tv("method", 0) }),
-        };
-        var closedProofOwner = new TypeNode.Fqn("System.Collections.Generic.List`1", new TypeNode[] { closedProofArgument });
-        var closedProofCall = new BirGenericInstance { Type = closedProofOwner, Method = "ConvertAll",
-            TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 0) },
-            ResolvedMemberParams = ConvertParameters(new TypeNode.Tv("type", 0)) };
-        if (ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, closedProofOwner, "ConvertAll", 1, true,
-                ConvertParameters(closedProofArgument), nativeDescriptors, new TypeNode[] { closedProofArgument }).Length != 1
-            || ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, closedProofCall, nativeDescriptors).Length != 1)
-            throw new InvalidOperationException("Native proof selection confused override and open call owner frames");
-        var invalidDescriptor = aliasCall with { ResolvedMemberParams = new TypeNode[] { new TypeNode.Fqn("System.Int32") } };
-        var rejected = false;
-        try { ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, invalidDescriptor, nativeDescriptors); }
-        catch (InvalidOperationException) { rejected = true; }
-        if (!rejected) throw new InvalidOperationException("Native proof selection guessed from a unique method name");
         // PhysicalParameterFactsSelfTest covers admitted shipped declarations,
         // foreign rows and local/unadmitted exclusions through the typed getter.
         var returnSource = new TypeNode.Tv("method", 0);

@@ -47,6 +47,7 @@ static partial class MemberCallSubstitution
                 KotlinCollectionCopy = true, ArgTypes = new TypeNode[] {
                     ClrMemberResolution.CoreOwner(refs, "System.Collections.Generic.IEnumerable`1", new TypeNode[] { integer }) },
                 Args = new IBirExpression[] { new BirLocal { Name = "source" } } };
+            copy.ConstructorNativeKey = TerminalAliasConstructorKey(refs, copy, currentFrames: false);
             Require(TransformNew(copy, refs) is BirNewClr { KotlinCollectionCopy.HasValue: true, KotlinCollectionCopy.Value: true },
                 "selected Kotlin collection-copy custody was lost at alias substitution");
             BirCallStatic Effect(string name, TypeNode type) => new() {
@@ -62,6 +63,7 @@ static partial class MemberCallSubstitution
             var loadFactor = Effect("loadFactor", single);
             var constructor = new BirNew { Type = Aliased("kotlin.collections.HashSet", new TypeNode[] { integer }),
                 ArgTypes = new TypeNode[] { integer, single }, Args = new IBirExpression[] { capacity, loadFactor } };
+            constructor.ConstructorNativeKey = TerminalAliasConstructorKey(refs, constructor, currentFrames: false);
             var mapped = (BirValueBlock)TransformNew(constructor, refs);
             Require(mapped.Stmts.Value.Length == 2
                 && mapped.Stmts.Value.Cast<BirVariable>().Select(variable => ((BirCallStatic)variable.Init.Value).Method.Value)
@@ -77,6 +79,7 @@ static partial class MemberCallSubstitution
                 "droppable load-factor literal introduced a dead evaluation block");
             var stringBuilder = new BirNew { Type = Aliased("kotlin.text.StringBuilder"),
                 ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.CharSequence") }, Args = new IBirExpression[] { Effect("content", text) } };
+            stringBuilder.ConstructorNativeKey = TerminalAliasConstructorKey(refs, stringBuilder, currentFrames: false);
             Require(TransformNew(stringBuilder, refs) is BirNewClr ctor
                 && ctor.ArgTypes.Value.Single() == text && ctor.Args.Value.Single() is BirCallStatic {
                     Owner.Value: TypeNode.Fqn { Name: "kotlin.LibraryKt" }, Method.Value: "toString", Sig.Value.Length: 1 },
@@ -149,6 +152,7 @@ static partial class MemberCallSubstitution
             metadata.PhysicalTypeKinds[selectedTypeDef] = "class";
             Require(TransformNew(imported, refs) == null, "a scoped TypeDef without an alias used the global alias table");
             metadata.AliasesByTypeDef[selectedTypeDef] = new("System.Text.StringBuilder");
+            imported.ConstructorNativeKey = TerminalAliasConstructorKey(refs, imported, currentFrames: false);
             Require(TransformNew(imported, refs) is BirNewClr { Type.Value: TypeNode.Fqn { Name: "System.Text.StringBuilder" } physicalOwner }
                 && physicalOwner.Assembly == builderAssembly.GetName().Name,
                 "the explicitly selected alias was lost in the presence of a local namesake");

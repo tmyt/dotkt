@@ -27,11 +27,12 @@ static partial class InheritedMemberOwnerBinding
         var baseMethod = Method("read", any); baseMethod.DeclarationId = "base-read"; baseMethod.Virtual = true; baseMethod.Ret = tv;
         var propertyMethod = Method("prop_get<slot>"); propertyMethod.PropertyName = "slot";
         propertyMethod.PropertyAccessor = "get"; propertyMethod.Virtual = true; propertyMethod.Ret = tv;
+        propertyMethod.DeclarationId = "base-get-slot";
         var bridge = Method("prop_get<slot>"); bridge.PropertyName = "slot";
         bridge.PropertyAccessor = "get"; bridge.PhysicalSlotBridge = true;
         var methodTv = new TypeNode.Tv("method", 0);
         var genericMethod = Method("generic", methodTv); genericMethod.TypeParams = new[] { new BirTypeParameter { Name = "M" } };
-        genericMethod.Ret = methodTv;
+        genericMethod.Ret = methodTv; genericMethod.DeclarationId = "base-generic";
         var baseDefinition = new BirClassDefinition { Name = "owner.Base", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { baseMethod, propertyMethod, bridge, genericMethod } };
         var derivedDefinition = new BirClassDefinition { Name = "owner.Derived", Kind = "class", Base = baseOpen,
@@ -43,6 +44,7 @@ static partial class InheritedMemberOwnerBinding
         idCall.Recv = receiver; idCall.Args = new IBirExpression[] { argument }; idCall.Ret = tv; idCall.Sty = any;
         var idArguments = idCall.Args.Value;
         var propertyCall = Call(derivedText, "slot"); propertyCall.Prop = "get"; propertyCall.Ret = tv; propertyCall.Virtual = true;
+        propertyCall.DeclarationId = "base-get-slot";
         var selected = Call(derivedText, "read", any); selected.ClrOwnerResolved = true;
         var native = new BirNativeInstance { Type = baseOpen, Recv = new BirLocal { Name = "n", Sty = derivedText },
             Method = "read", Ret = tv, Dispatch = "virtual" };
@@ -50,11 +52,14 @@ static partial class InheritedMemberOwnerBinding
         // Ret is NOT a receiver sty. It must not invent a declaration-frame application.
         var unstamped = new BirNativeInstance { Type = baseOpen, Recv = new BirCallStatic { Method = "unstamped", Ret = derivedText }, Ret = tv };
         var bareThis = Call(new TypeNode.Fqn("owner.Base"), "read", any); bareThis.Recv = new BirThis();
+        bareThis.DeclarationId = "base-read";
         var useMethod = Method("use"); useMethod.Body = new IBirStatement[] { Expr(bareThis) };
         derivedDefinition.Methods = new[] { useMethod };
         var genericCall = Call(derivedText, "generic", methodTv); genericCall.TypeArgs = new TypeNode[] { text }; genericCall.Ret = methodTv;
+        genericCall.DeclarationId = "base-generic";
         var capturedTv = new TypeNode.Tv("type", 1);
         var innerCall = Call(new TypeNode.Fqn("owner.Base"), "read", any); innerCall.Recv = new BirThis(); innerCall.Ret = tv;
+        innerCall.DeclarationId = "base-read";
         var innerMethod = Method("use", any); innerMethod.Body = new IBirStatement[] { Expr(innerCall) };
         var inner = new BirClassDefinition { Name = "owner.Outer.Inner", Kind = "class", NestedIn = "owner.Outer",
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "OuterT" } }, TypeParams = new[] { new BirTypeParameter { Name = "U" } },
@@ -116,8 +121,12 @@ static partial class InheritedMemberOwnerBinding
         idCall.OwnerType = derivedText; idCall.Sig = new TypeNode[] { any };
         ApplyAll(new[] { file }, refs);
         Require(idCall.OwnerType.Value == derivedText && idCall.Sig.Value.SequenceEqual(new TypeNode[] { any })
-            && idCall.LocalMethodDefinition != null && ReferenceEquals(idCall.LocalMethodDefinition, own.LocalMethodDefinition),
-            "duplicate declaration identity overrode the current exact own slot");
+            && idCall.LocalMethodDefinition == null && own.LocalMethodDefinition == null,
+            "duplicate declaration identity selected a same-shaped member");
+        idCall.DeclarationId = "unavailable-id";
+        ApplyAll(new[] { file }, refs);
+        Require(idCall.OwnerType.Value == derivedText && idCall.LocalMethodDefinition == null,
+            "unavailable declaration identity selected a same-shaped member");
 
         TestSuperAndOverrideClosure();
         TestInheritedDefault();
@@ -151,23 +160,25 @@ static partial class InheritedMemberOwnerBinding
 
         void TestSuperAndOverrideClosure()
         {
-            var rootMethod = Method("run"); rootMethod.Virtual = true;
+            var rootMethod = Method("run"); rootMethod.Virtual = true; rootMethod.DeclarationId = "root-run";
             var root = new BirClassDefinition { Name = "hierarchy.Root", Kind = "class", Methods = new[] { rootMethod } };
-            var iface = new BirInterfaceDefinition { Name = "hierarchy.Contract", Kind = "interface", Methods = new[] { Method("run") } };
+            var ifaceMethod = Method("run"); ifaceMethod.DeclarationId = "contract-run";
+            var iface = new BirInterfaceDefinition { Name = "hierarchy.Contract", Kind = "interface", Methods = new[] { ifaceMethod } };
             var middle = new BirClassDefinition { Name = "hierarchy.Middle", Kind = "class", Base = new TypeNode.Fqn("hierarchy.Root"),
                 Interfaces = new TypeNode[] { new TypeNode.Fqn("hierarchy.Contract") }, Methods = Array.Empty<BirFunctionDeclaration>() };
             var super = Call(new TypeNode.Fqn("hierarchy.Middle"), "run"); super.Super = true; super.Virtual = true;
             var interfaceSuper = Call(new TypeNode.Fqn("hierarchy.Contract"), "run"); interfaceSuper.Super = true;
-            var obligation = Method("run"); obligation.Mods = new BirModifiers { Abstract = true };
+            super.DeclarationId = "root-run"; interfaceSuper.DeclarationId = "contract-run";
+            var obligation = Method("run"); obligation.Mods = new BirModifiers { Abstract = true }; obligation.DeclarationId = "abstract-run";
             var abstractOwner = new BirClassDefinition { Name = "hierarchy.Abstract", Kind = "class", Base = new TypeNode.Fqn("hierarchy.Root"), Methods = new[] { obligation } };
             var ownCall = Call(new TypeNode.Fqn("hierarchy.Abstract"), "run");
-            ownCall.Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("hierarchy.Root"), Member = "run" } };
+            ownCall.DeclarationId = "abstract-run";
             var far = new BirInterfaceDefinition { Name = "hierarchy.Far", Kind = "interface", Methods = new[] { Method("read") } };
-            var near = new BirInterfaceDefinition { Name = "hierarchy.Near", Kind = "interface", Interfaces = new TypeNode[] { new TypeNode.Fqn("hierarchy.Far") }, Methods = new[] { Method("read") } };
+            var nearRead = Method("read"); nearRead.DeclarationId = "near-read";
+            var near = new BirInterfaceDefinition { Name = "hierarchy.Near", Kind = "interface", Interfaces = new TypeNode[] { new TypeNode.Fqn("hierarchy.Far") }, Methods = new[] { nearRead } };
             var receiverOwner = new BirClassDefinition { Name = "hierarchy.Leaf", Kind = "class", Interfaces = new TypeNode[] { new TypeNode.Fqn("hierarchy.Near") }, Methods = Array.Empty<BirFunctionDeclaration>() };
             var nearest = Call(new TypeNode.Fqn("hierarchy.Leaf"), "read");
-            nearest.Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("hierarchy.Far"), Member = "read" },
-                new BirOverride { Owner = new TypeNode.Fqn("hierarchy.Near"), Member = "read" } };
+            nearest.DeclarationId = "near-read";
             var other = new BirInterfaceDefinition { Name = "hierarchy.Other", Kind = "interface", Methods = new[] { Method("read") } };
             var diamond = new BirClassDefinition { Name = "hierarchy.Diamond", Kind = "class", Interfaces = new TypeNode[] {
                 new TypeNode.Fqn("hierarchy.Near"), new TypeNode.Fqn("hierarchy.Other") }, Methods = Array.Empty<BirFunctionDeclaration>() };
@@ -194,8 +205,9 @@ static partial class InheritedMemberOwnerBinding
                 && !interfaceSuper.Virtual.OrDefault() && ownCall.OwnerType.Value == new TypeNode.Fqn("hierarchy.Abstract")
                 && nearest.OwnerType.Value == new TypeNode.Fqn("hierarchy.Near") && nearest.Virtual.Value
                 && ambiguous.OwnerType.Value == new TypeNode.Fqn("hierarchy.Diamond") && !ambiguous.Virtual.IsPresent
-                && noSig.Virtual.Value && !noSig.Sig.IsPresent && external.OwnerType.Value == any && external.Virtual.Value,
-                "class-only super, own abstract obligation, nearest override closure, ambiguity or reference selection changed");
+                && !noSig.Virtual.IsPresent && !noSig.Sig.IsPresent && noSig.LocalMethodDefinition == null
+                && external.OwnerType.Value == new TypeNode.Fqn("hierarchy.External") && external.LocalMethodDefinition == null,
+                "selected class/interface super, abstract/private dispatch, or refusal to choose an unlinked member changed");
             Require(selectedVirtual.OwnerType.Value == selectedOwner && selectedVirtual.Virtual.Value
                 && selectedSuper.OwnerType.Value == selectedOwner && selectedSuper.Virtual.HasValue && !selectedSuper.Virtual.Value,
                 "a return-only namesake caused a selected local declaration to be replaced by an ancestor");
@@ -206,21 +218,23 @@ static partial class InheritedMemberOwnerBinding
             var signature = new TypeNode[] { tv };
             var externalOwner = new TypeNode.Fqn("defaults.External", signature);
             var fake = Method("map", tv); fake.FakeOverride = true;
+            var implementation = Method("defaultMap", tv); implementation.DeclarationId = "selected-default-map";
             var external = new BirInterfaceDefinition { Name = "defaults.External", Kind = "interface",
-                TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { Method("map", tv) } };
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { Method("map", tv), implementation } };
             var local = new BirInterfaceDefinition { Name = "defaults.Local", Kind = "interface",
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Interfaces = new TypeNode[] { externalOwner }, Methods = new[] { fake },
                 InheritedDefaultMethods = new[] { new BirInheritedDefaultMethod { Member = "map", Params = signature,
-                    Implementation = new BirInheritedImplementation { Owner = externalOwner, Member = "defaultMap", TypeParams = Array.Empty<BirTypeParameter>() } } } };
+                    Implementation = new BirInheritedImplementation { Owner = externalOwner, Member = "defaultMap", DeclarationId = "selected-default-map", TypeParams = Array.Empty<BirTypeParameter>() } } } };
             var recv = new BirLocal { Name = "value" };
             var bound = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn("defaults.Local", new TypeNode[] { text }),
-                Recv = recv, Method = "map", Sig = new TypeNode[] { text }, Virtual = false };
+                Recv = recv, Method = "defaultMap", DeclarationId = "selected-default-map", Sig = new TypeNode[] { text }, Virtual = true };
             var consumer = Method("bound"); consumer.Body = new IBirStatement[] { Expr(bound) };
             var graph = new BirFileDeclaration { Methods = new[] { consumer }, Types = new IBirTypeDeclaration[] { external, local } };
             ApplyAll(new[] { graph }, refs);
             var expected = new TypeNode.Fqn("defaults.External", new TypeNode[] { text });
             Require(bound.OwnerType.Value == expected && bound.CalleeOwner.Value == expected
                 && bound.Method.Value == "defaultMap" && bound.Virtual.Value && ReferenceEquals(bound.Recv.Value, recv)
+                && bound.LocalMethodDefinition != null && ReferenceEquals(bound.LocalMethodDefinition, implementation.LocalMethodDefinition)
                 && !ReferenceEquals(((TypeNode.Fqn)bound.OwnerType.Value).Args, ((TypeNode.Fqn)bound.CalleeOwner.Value).Args),
                 "inherited default carrier lost constructed owner, callee/dispatch or operand isolation");
         }

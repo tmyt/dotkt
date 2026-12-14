@@ -386,9 +386,10 @@ static partial class NullableRepresentationMaterialization
         var entry = (BirFunctionDeclaration)source.DeepClone(); AppendParameters(entry, dispatchFrame);
         var dispatchOwner = TestClass("RoleDispatcher"); dispatchOwner.Methods = new[] { entry };
         var demand = new NullableRepresentationDemand.Variables(); demand.Method.Add(0);
+        using var dispatchReferences = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
         NullableBodyDispatch.Build(new NullableRepresentationViews.Owner(dispatchOwner), source, entry,
             new NullableRepresentationFrame(0, Array.Empty<int>()), dispatchFrame, demand,
-            (method, frame) => AppendParameters(method, frame));
+            (method, frame) => AppendParameters(method, frame), dispatchReferences);
         var conditional = (BirConditional)((BirReturn)entry.Body.Value[0]).Value.Value;
         var then = (BirCallInstance)conditional.Then.Value;
         var otherwise = (BirCallInstance)conditional.Else.Value;

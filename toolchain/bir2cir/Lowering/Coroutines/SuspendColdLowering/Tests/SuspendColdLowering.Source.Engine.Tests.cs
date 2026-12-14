@@ -124,13 +124,18 @@ static partial class SuspendColdLowering
                 && finallyOutput.OfType<BirGoto>().Any(jump => jump.Id.Value == 900),
                 "finally routing duplicated a return/cleanup operand or lost an outgoing completion");
 
-            var namedMachine = generator.SmType(Array.Empty<IBirStatement>());
-            var entry = generator.ColdEntrySm();
+            var namedMachine = generator.SmType(Array.Empty<IBirStatement>(), out var invokeSuspend);
+            var entry = generator.ColdEntrySm(invokeSuspend);
             var firstAllocation = ((BirVariable)entry.Body.Value[0]).Init.Value;
             Check(namedMachine.Ctors.Value.Length == 1
                 && firstAllocation is BirNew { LocalCtorIndex: { HasValue: true, Value: 0 }, Type.Value: TypeNode.Fqn entryOwner }
                 && entryOwner.Name == namedMachine.Name.Value,
                 "named entry did not select its generated machine constructor");
+            Check(namedMachine.Methods.Value.Contains(invokeSuspend)
+                && entry.Body.Value[1] is BirReturn { Value.Value: BirCallInstance dispatch }
+                && dispatch.LocalMethodDefinition != null
+                && ReferenceEquals(dispatch.LocalMethodDefinition, invokeSuspend.LocalMethodDefinition),
+                "named entry did not keep the selected machine MethodDef");
 
             // A no-suspension lambda still has a real SM/create protocol. Each
             // actual donor body moves once; object ABI stores use typed casts.

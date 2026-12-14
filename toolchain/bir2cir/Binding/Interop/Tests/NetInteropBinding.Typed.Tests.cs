@@ -147,17 +147,24 @@ static partial class NetInteropBinding
             throw new InvalidOperationException("A selected protected accessor retained its source label or property classification after binding");
         // A CLR member without the frontend's recorded selection is a dropped
         // selection. Binding never searches the owner by name for it.
-        var keyless = new BirFunctionDeclaration { Name = "keyless", DeclarationId = "keyless-probe",
-            Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
-            Body = new IBirStatement[] { Statement(new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Math"), Method = "Abs",
-                Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { index } }) } };
-        try
+        void RequireSelection(IBirExpression operand)
         {
-            Apply(new BirFileDeclaration { FileClass = "KeylessProbeKt", Methods = new[] { keyless },
-                Types = Array.Empty<IBirTypeDeclaration>() }, refs);
+            var keyless = new BirFunctionDeclaration { Name = "keyless", DeclarationId = "keyless-probe",
+                Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
+                Body = new IBirStatement[] { Statement(operand) } };
+            try
+            {
+                Apply(new BirFileDeclaration { FileClass = "KeylessProbeKt", Methods = new[] { keyless },
+                    Types = Array.Empty<IBirTypeDeclaration>() }, refs);
+            }
+            catch (InvalidOperationException failure) when (failure.Message.Contains("carries no selected native method")) { return; }
             throw new InvalidOperationException("Native binding selected a CLR overload by name for a call without a recorded selection");
         }
-        catch (InvalidOperationException failure) when (failure.Message.Contains("carries no selected native method")) { }
+        RequireSelection(new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Math"), Method = "Abs",
+            Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { index } });
+        var dateTime = ReferenceMetadataIndex.ClrDefinitionType(typeof(DateTime));
+        RequireSelection(new BirCallInstance { OwnerType = dateTime, Method = "compareTo", Recv = Local("left"),
+            Sig = new TypeNode[] { dateTime }, Args = new IBirExpression[] { Local("right") } });
         var inlineBytes = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, opaque);
         var opaqueFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "carrier", InlineBir = inlineBytes } } };
         Apply(opaqueFile, refs);

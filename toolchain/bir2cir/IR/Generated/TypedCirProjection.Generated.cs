@@ -1457,7 +1457,7 @@ sealed partial class TypedCirProjection
 
     internal CirPropertyGet ProjectCirPropertyGet(BirPropertyGet value)
     {
-        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value.DeclarationId.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyName.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
+        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value.DeclarationId.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyName.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.SelectedStorage.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirPropertyGet");
         CheckSourceStamp(value.Sty, value.Ret);
         return new CirPropertyGet
@@ -1478,7 +1478,7 @@ sealed partial class TypedCirProjection
 
     internal CirPropertySet ProjectCirPropertySet(BirPropertySet value)
     {
-        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value.DeclarationId.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyName.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.Sty.IsPresent)
+        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value.DeclarationId.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyName.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.SelectedStorage.IsPresent || value.Sty.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirPropertySet");
         return new CirPropertySet
         {

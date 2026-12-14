@@ -148,7 +148,7 @@ static partial class TypedPhysicalValueCoercion
         internal TypeNode Field(BirGraphValue use) => use.LocalFieldDefinition is { } selected
             ? fields.GetValueOrDefault(selected) : null;
         internal bool ExactReferenceOwner(TypeNode.Fqn owner) => IsReferenceOwner(owner)
-            || nonGenericClasses.Contains(owner.Name) && !IsValue(owner);
+            || owner.DeclarationAssembly == null && nonGenericClasses.Contains(owner.Name) && !IsValue(owner);
         internal bool PlainLocalClass(TypeNode component) => component is TypeNode.Fqn { Args: null } owner
             && nonGenericClasses.Contains(owner.Name) && !IsValue(owner);
         internal readonly Dictionary<string, string> CarrierClasses = new(StringComparer.Ordinal);

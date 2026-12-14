@@ -48,6 +48,33 @@ static partial class ForeignStarProjectionBinding
         }
         RequireRuntimeFallback();
         var ingredients = new HashSet<BirClosureDefinition>(ReferenceEqualityComparer.Instance);
+        {
+            // The alias mapping selects ICollection<T>.Count, but the
+            // projected receiver is not known to implement ICollection<string>.
+            var mappedOwner = ClrMemberResolution.CoreOwner(refs, "System.Collections.Generic.ICollection`1", [String]);
+            var projectedReceiver = mappedOwner with { Args = [new TypeNode.Star()] };
+            var property = new BirPropertyGet { Type = mappedOwner, Name = "Count", Ret = Int, Static = false,
+                Recv = new BirLocal { Name = "mappingReceiver", Sty = projectedReceiver } };
+            ClrMemberResolution.SelectProjectedStorage(refs, property);
+            var countAccessor = refs.ResolveSelectedType(mappedOwner).GetProperty("Count")!.GetMethod!;
+            var expected = RuntimeMethodDefinitions.SelectExternal(countAccessor, refs).MemberRef.Value;
+            property.Name = "diagnostic-only";
+            var codec = ExecutableBirCodec.Codec;
+            var roundTrip = (BirPropertyGet)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, property));
+            DeclarationSelectionCustody.Admit(roundTrip, "mapped property payload");
+            var tokens = new List<BirGraphValue>();
+            ((BirGraphValue)RewriteSourceCall(roundTrip, refs, ingredients)).Visit(node => {
+                if (node is BirMethodDefinition or BirConstructedMethodInfo) tokens.Add(node);
+            });
+            Need(tokens.Single() is BirMethodDefinition accessorDefinition && accessorDefinition.MemberRef.Value.Equals(expected),
+                "mapping changed the selected accessor or treated its preferred view as a proven CLR construction");
+            try
+            {
+                RewriteSourceCall(roundTrip with { Name = "Count", SelectedStorage = default }, refs, ingredients);
+                throw new InvalidOperationException("A projected property was accepted without its selected accessor");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("no selected storage declaration")) { }
+        }
         var listProjection = new TypeNode.Fqn("System.Collections.Generic.List`1", [new TypeNode.Star()]);
         var enumerator = typeof(IEnumerable<>).GetMethod("GetEnumerator")!;
         using (var metadata = new PEReader(File.OpenRead(enumerator.Module.FullyQualifiedName)))

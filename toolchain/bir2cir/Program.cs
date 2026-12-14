@@ -136,6 +136,7 @@ static class Bir2Cir
                 NetInteropBinding.TypedSelfTest();
                 PropertyReferenceFunctionLowering.SelfTestSource();
                 LocalStaticOwnerBinding.SelfTestSource();
+                DeclarationSelectionCustody.SelfTest();
                 NullableTvErasureCallRealign.SelfTestSourceFixedSlots();
                 NullableTvErasureCallRealign.SelfTestSourceUses();
                 ValueSlotNullableWrite.SelfTestSource();
@@ -377,9 +378,14 @@ sealed class Pipeline
         foreach (var input in inputs)
         {
             var path = Path.GetFullPath(input);
-            var inputSource = BirFileCodec.Read(path);
+            inputsWithSources.Add((path, BirFileCodec.Read(path), null));
+        }
+        var inputOwners = DeclarationSelectionCustody.LocalOwners.OfModule(inputsWithSources.Select(input => input.Source));
+        for (var input = 0; input < inputsWithSources.Count; input++)
+        {
+            var (path, inputSource, _) = inputsWithSources[input];
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(inputSource);
-            DeclarationIdentityBinding.ValidateImportedCallSelections(inputSource, path);
+            DeclarationSelectionCustody.Validate(inputSource, DeclarationSelectionCustody.Boundary.Input, path, inputOwners);
             SharedSyntheticSynthesis.SelectCellConstructions(inputSource);
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
@@ -392,7 +398,7 @@ sealed class Pipeline
                     && PublishedApiTypeVisibilityLowering.ResolveVisibility(type) == "internal")
                     RoundtripMetadata.PreserveTypeVisibility(type);
             var suspend = SuspendShapeAnalyzer.Analyze(source);
-            inputsWithSources.Add((path, source, suspend));
+            inputsWithSources[input] = (path, source, suspend);
         }
         FileFacadePlacement.Apply(inputsWithSources.Select(input => input.Source).ToArray());
 
@@ -551,11 +557,13 @@ sealed class Pipeline
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
+        var inlineOwners = DeclarationSelectionCustody.LocalOwners.OfModule(captured);
         foreach (var source in captured)
         {
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds,
-                companionExtensionBindings, requireCompleteDefaults: appBuild);
+                companionExtensionBindings, requireCompleteDefaults: appBuild, inlineOwners);
+            if (!referenceBuild) aliasConstructorDelegations.ApplySpliced(source);
         }
         var isValueFqn = sourceIsValue;
         var scalarProjection = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValueFqn);
@@ -1420,6 +1428,9 @@ sealed class Pipeline
         BirStaticFieldGet UnitValue() => stdlibSingleton(ClrMemberResolution.UnitFqn);
         // Resolve every file's operands on its continuing owning graph before
         // declaration binding or CGI can add edits.
+        var boundOwners = DeclarationSelectionCustody.LocalOwners.Of(emittedLocalTypes);
+        foreach (var (root, name) in physicalRoots)
+            DeclarationSelectionCustody.Validate(root, DeclarationSelectionCustody.Boundary.Binder, name, boundOwners);
         foreach (var root in physicalDocuments)
             ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild, stdlibSingleton: stdlibSingleton);
         ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs);

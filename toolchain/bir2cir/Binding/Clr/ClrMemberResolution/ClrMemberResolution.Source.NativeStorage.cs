@@ -222,8 +222,20 @@ static partial class ClrMemberResolution
         // Local storage has already been selected by its producer. Neither a
         // rewritten owner application nor a reference twin may replace it.
         if (node.LocalFieldDefinition != null) return;
-        // A bound operation already carries its kind, owner application and
-        // dispatch. Only unresolved operations enter the storage selectors.
+        // A projected property that survived receiver adaptation is now a
+        // direct operation. Promote its selected storage, without searching.
+        switch (node)
+        {
+            case BirPropertyGet { SelectedStorage.HasValue: true } read:
+                read.MemberRef = read.SelectedStorage;
+                read.SelectedStorage = default;
+                break;
+            case BirPropertySet { SelectedStorage.HasValue: true } write:
+                write.MemberRef = write.SelectedStorage;
+                write.SelectedStorage = default;
+                break;
+        }
+        // A bound operation already carries its kind, owner application and dispatch.
         (BirMemberReference selected, IBirExpression value) = node switch
         {
             BirPropertyGet read => (read.MemberRef.OrDefault(), null),
@@ -245,16 +257,8 @@ static partial class ClrMemberResolution
 
         switch (node)
         {
-            case BirPropertyGet read:
-                WriteNativeStorage(read, SelectNativePropertyStorage(bindingLocalTypes, bindingReferences, read.Type.OrDefault(), read.Name.OrDefault(),
-                    false, read.Static.OrDefault(), read.Super.OrDefault()));
-                break;
-            case BirPropertySet write:
-                var property = SelectNativePropertyStorage(bindingLocalTypes, bindingReferences, write.Type.OrDefault(), write.Name.OrDefault(),
-                    true, write.Static.OrDefault(), write.Super.OrDefault());
-                WriteNativeStorage(write, property);
-                MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, write.Value.OrDefault(), property.WrittenSlot);
-                break;
+            case BirPropertyGet or BirPropertySet:
+                throw new InvalidOperationException("bir2cir: native property operand lacks a selected storage reference");
             case BirEventAdd add:
                 ResolveNativeEventSource(bindingLocalTypes, bindingReferences, add);
                 break;

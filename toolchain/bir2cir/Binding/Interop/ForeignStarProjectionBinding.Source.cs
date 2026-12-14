@@ -135,14 +135,19 @@ static partial class ForeignStarProjectionBinding
 
     static ForeignMember SelectForeignMember(TypeNode.Fqn owner, string sourceName, string propertyAccess,
         int methodArity, TypeNode[] signature, ReferenceMetadataIndex refs,
-        BirMemberReference selectedReference = null, string declarationId = null, string nativeKey = null)
+        BirMemberReference selectedReference = null, string declarationId = null, string nativeKey = null,
+        BirMemberReference selectedStorage = null)
     {
-        if (selectedReference?.Kind.OrDefault() == MemberRefNode.Kinds.Field)
-            return new ForeignField(ClrMemberResolution.ExactDeclaringOwner(selectedReference),
-                SignatureValueTypes.Of(selectedReference.ReturnType.Value),
-                TypedCirProjection.ProjectMemberReference(selectedReference));
+        if ((selectedReference ?? selectedStorage) is { Kind: { HasValue: true, Value: MemberRefNode.Kinds.Field } } field)
+            return new ForeignField(ClrMemberResolution.ExactDeclaringOwner(field),
+                SignatureValueTypes.Of(field.ReturnType.Value), TypedCirProjection.ProjectMemberReference(field));
+        // The selected storage gives us the accessor's open declaration.
+        // Its mapped application is not proof of an invariant CLR receiver;
+        // compute the reached view for that exact accessor on this receiver.
+        var selectedAccessor = selectedStorage == null ? null : refs.ResolveSelectedMethod(selectedStorage)
+            ?? throw new InvalidOperationException("The projected property has no selected CLR accessor");
         if (refs.TryForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
-            out var view, out var ret, out var isVoid, out var method, selectedReference, declarationId, nativeKey))
+            out var view, out var ret, out var isVoid, out var method, selectedReference, declarationId, nativeKey, selectedAccessor))
             return new ForeignMethod(view, ret, isVoid, method, selectedReference);
         throw new NotSupportedException($"bir2cir: cannot bind exact foreign star member `{owner.Name}.{sourceName}`/"
             + $"{signature.Length}<{methodArity}>");
@@ -258,7 +263,8 @@ static partial class ForeignStarProjectionBinding
     sealed record SourceCallInput(string Name, string Property, bool Static, TypeNode Owner,
         IBirExpression Receiver, Action<IBirExpression> SetReceiver, TypeNode[] Signature,
         TypeNode[] MethodArguments, IBirExpression[] Arguments, IBirExpression SetValue, TypeNode Result,
-        BirMemberReference Reference = null, string DeclarationId = null, string NativeKey = null);
+        BirMemberReference Reference = null, string DeclarationId = null, string NativeKey = null,
+        BirMemberReference SelectedStorage = null);
 
     static SourceCallInput ReadSourceCall(BirGraphValue node) => node switch {
         BirCallInstance value => new(value.Method.OrDefault(), value.Prop.OrDefault(), value.Static.OrDefault(),
@@ -288,13 +294,13 @@ static partial class ForeignStarProjectionBinding
             value._foreignDeclarationSignature.OrDefault()?.Types.ToArray() ?? value.Sig.OrDefault()
                 ?? value.ResolvedMemberParams.OrDefault(),
             Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), null, value.Ret.OrDefault() ?? BirNodeType.Of(value),
-            value.MemberRef.OrDefault(), value.DeclarationId.OrDefault()),
+            value.MemberRef.OrDefault(), value.DeclarationId.OrDefault(), SelectedStorage: value.SelectedStorage.OrDefault()),
         BirPropertySet value => new(value.Name.OrDefault(), "set", value.Static.OrDefault(),
             value.Type.OrDefault(), value.Recv.OrDefault(), receiver => value.Recv = Expr(receiver),
             value._foreignDeclarationSignature.OrDefault()?.Types.ToArray() ?? value.Sig.OrDefault()
                 ?? value.ResolvedMemberParams.OrDefault(),
             Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), value.Value.OrDefault(), BirNodeType.Of(value),
-            value.MemberRef.OrDefault(), value.DeclarationId.OrDefault()),
+            value.MemberRef.OrDefault(), value.DeclarationId.OrDefault(), SelectedStorage: value.SelectedStorage.OrDefault()),
         BirFieldGet field when field.MemberRef.OrDefault()?.Kind.OrDefault() == MemberRefNode.Kinds.Field =>
             new(field.Name.OrDefault(), "get", false, field.OwnerType.OrDefault(), field.Recv.OrDefault(),
                 receiver => field.Recv = Expr(receiver), null, [], [], null,
@@ -323,13 +329,16 @@ static partial class ForeignStarProjectionBinding
         }
         if (refs.IsByRefLikeFqn(owner))
             throw new NotSupportedException($"bir2cir: foreign byref-like generic star projection `{owner.Name}<*>` has no boxable CLR existential representation");
+        if (node is (BirPropertyGet or BirPropertySet)
+            && input.Reference == null && input.SelectedStorage == null && input.DeclarationId == null)
+            throw new InvalidOperationException("bir2cir: projected property has no selected storage declaration");
         var valueReceiver = refs.IsValueType(owner);
         var signature = input.Signature ?? (input.SetValue != null
             ? new[] { BirNodeType.Of(input.SetValue as BirGraphNode) } : Array.Empty<TypeNode>());
         if (signature.Any(t => t == null))
             throw new NotSupportedException($"bir2cir: foreign star call `{owner.Name}.{input.Name}` has an incomplete signature");
         var member = SelectForeignMember(owner, input.Name, input.Property,
-            input.MethodArguments.Length, signature, refs, input.Reference, input.DeclarationId, input.NativeKey);
+            input.MethodArguments.Length, signature, refs, input.Reference, input.DeclarationId, input.NativeKey, input.SelectedStorage);
         var selectedOwnerArguments = input.Reference != null ? ((TypeNode.Fqn)member.DeclaringView).Args ?? [] : null;
         var applied = input.Reference != null && !ContainsExistential(member.DeclaringView);
         var hint = applied ? SourceConstant(TypeN, new BirLiteral.NullLiteral())

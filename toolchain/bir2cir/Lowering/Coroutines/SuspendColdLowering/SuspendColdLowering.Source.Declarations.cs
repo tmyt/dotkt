@@ -17,7 +17,7 @@ static partial class SuspendColdLowering
                 .Concat(Enumerable.Range(0, _typeParams.Count).Select(index => (TypeNode)new TypeNode.Tv("method", index))).ToArray());
         }
 
-        BirFunctionDeclaration ColdEntrySm()
+        BirFunctionDeclaration ColdEntrySm(BirFunctionDeclaration invoke)
         {
             var sm = ColdEntrySmTypeInst();
             var args = new List<IBirExpression>();
@@ -29,7 +29,8 @@ static partial class SuspendColdLowering
                 new BirVariable { Name = StateMachineLocal, Type = sm,
                     Init = AllocateMachine(sm, parameters.Select(BirGraphValue.CopyType).ToArray(), args.ToArray()) },
                 Ret(new BirCallInstance { OwnerType = sm, Virtual = true, Recv = Local(StateMachineLocal),
-                    Method = "invokeSuspend", Sig = new TypeNode[] { AnyTn },
+                    Method = invoke.Name, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
+                    Sig = new TypeNode[] { AnyTn },
                     Args = new IBirExpression[] { NullConst(AnyTn) }, Ret = AnyTn }),
             });
             entry.ColdEntryMachine = (_smType, _ownerTypeParams.Count);

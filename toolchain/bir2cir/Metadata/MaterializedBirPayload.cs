@@ -10,6 +10,15 @@ using DotKt.Bir.Lowering;
 // sweep. Normal source BIR takes the same first step before Program's source helper recognition.
 static partial class MaterializedBirPayload
 {
+    // Restore producer-relative scopes before checking custody. An imported
+    // payload must never acquire the current consumer's local declarations.
+    internal static T AdmitImported<T>(T payload, string producerAssembly, string path) where T : BirGraphValue
+    {
+        OpaqueCarrierTypeBinding.BindImportedExecutablePayload(payload, producerAssembly);
+        DeclarationSelectionCustody.Admit(payload, path);
+        return payload;
+    }
+
     public static void SelfTest()
     {
         BirReturn AnyCall(string name, bool superCall = false) => new() {

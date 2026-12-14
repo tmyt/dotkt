@@ -77,25 +77,31 @@ static partial class InheritedMemberOwnerBinding
     // in the dispatch owner's frame. Project that edge, not the receiver value.
     static bool ApplySelectedNativeAncestor(BirCallInstance call)
     {
+        if (NativeAncestorWitnesses(call) is not { } witnesses) return false;
+        var targets = witnesses.Distinct().Take(2).ToArray();
+        if (targets.Length == 0) return false;
+        if (targets.Length != 1)
+            throw new InvalidOperationException($"bir2cir: inherited CLR call '{((TypeNode.Fqn)call.OwnerType.Value).Name}.{call.Method.OrDefault()}' has multiple selected declaring applications");
+        call.OwnerType = targets[0].Owner;
+        call.NativeMethodKey = targets[0].Key;
+        return true;
+    }
+
+    internal static IEnumerable<(string Key, TypeNode Owner)> NativeAncestorWitnesses(BirCallInstance call)
+    {
         if (HasSelectedPhysicalOwner(call) || call.NativeMethodKey.HasValue || call.DeclarationId.HasValue
             || call.ExternalMember.HasValue || call.AwaitProtocol.HasValue || call.AnySlot.OrDefault()
             || call.ClrFlagsOperation.HasValue || call.Prop.HasValue || call.PropertyAccessor.HasValue
-            || call.OwnerType.OrDefault() is not TypeNode.Fqn { Assembly: not null } receiver) return false;
+            || call.OwnerType.OrDefault() is not TypeNode.Fqn { Assembly: not null } receiver
+            || call.Overrides.OrEmpty().Length == 0) return null;
         var edges = call.Overrides.OrEmpty();
         var explicitEdges = edges.Where(edge => edge.SelectedPublicDeclaration.OrDefault()).ToArray();
         if (explicitEdges.Length != 0) edges = explicitEdges;
-        var selected = edges
+        return edges
             .Where(edge => edge.Kind.OrDefault() == "method" && edge.NativeMethodKey.HasValue
                 && edge.Owner.OrDefault() is TypeNode.Fqn { Assembly: not null })
             .Select(edge => (Key: edge.NativeMethodKey.Value,
-                Owner: SupertypeGraph.SubstOwnerTvs(edge.Owner.Value, receiver.Args ?? [])))
-            .Distinct().Take(2).ToArray();
-        if (selected.Length == 0) return false;
-        if (selected.Length != 1)
-            throw new InvalidOperationException($"bir2cir: inherited CLR call '{receiver.Name}.{call.Method.OrDefault()}' has multiple selected declaring applications");
-        call.OwnerType = selected[0].Owner;
-        call.NativeMethodKey = selected[0].Key;
-        return true;
+                Owner: SupertypeGraph.SubstOwnerTvs(edge.Owner.Value, receiver.Args ?? [])));
     }
 
     static TypeShape SourceShape(IBirTypeDeclaration declaration) => declaration switch {

@@ -31,21 +31,27 @@ static partial class ClrMemberResolution
             var receiver = new BirLocal { Name = "actual", Sty = list };
             var read = new BirPropertyGet { Type = list, Name = "Count", Recv = receiver, Ret = integer,
                 DeclarationId = "selected-before-physical-storage" };
+            Reject(() => Resolve(read));
+            SelectProjectedStorage(references, read);
+            var selectedCount = read.SelectedStorage.Value;
+            Need(!read.MemberRef.HasValue, "Kotlin mapping acted as proof of an exact CLR receiver");
+            read.Name = "diagnostic-only";
             Resolve(read);
             Need(read.Type.Value is TypeNode.Fqn { Name: "System.Collections.Generic.IReadOnlyCollection`1", Args: [var argument] } target
                 && target.Assembly == read.MemberRef.Value.Assembly.Value
                 && argument == text && read.Member.Value == "accessor" && read.Accessor.Value == "get_Count"
                 && read.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.PropertyAccessor
                 && read.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: [var referenceArgument] } && referenceArgument == text
-                && read.ResolvedMemberReturn.Value == integer && !read.DeclarationId.IsPresent
-                && ReferenceEquals(read.Recv.Value, receiver) && read.Ret.Value == integer,
+                && read.ResolvedMemberReturn.Value == integer && !read.DeclarationId.IsPresent && !read.SelectedStorage.IsPresent
+                && ReferenceEquals(read.MemberRef.Value, selectedCount) && ReferenceEquals(read.Recv.Value, receiver) && read.Ret.Value == integer,
                 "base-interface owner projection, selected declaration, return stamp or actual receiver changed");
 
             var listClass = Type("System.Collections.Generic.List", text);
             var capacity = new BirLocal { Name = "capacity", Sty = integer };
             var setter = new BirPropertySet { Type = listClass, Name = "Capacity", Value = capacity,
                 Recv = new BirLocal { Name = "list", Sty = listClass }, DeclarationId = OptionalField<string>.Null };
-            Resolve(setter);
+            Reject(() => Resolve(setter));
+            Resolve(Authored(references, setter));
             Need(setter.Accessor.Value == "set_Capacity" && setter.Member.Value == "accessor"
                 && setter.MemberRef.Value.ParameterTypes.Value.Single() == integer
                 && setter.ResolvedMemberReturn.Value == MemberRefNode.Void
@@ -53,16 +59,17 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(setter.Value.Value, capacity), "property setter physical slot or value ownership changed");
 
             var now = new BirPropertyGet { Type = Type("System.DateTime"), Name = "Now", Static = true, Dispatch = "authored" };
-            Resolve(now);
+            Resolve(Authored(references, now));
             Need(now.MemberRef.Value.Name.Value == "get_Now" && now.Dispatch.Value == "authored",
                 "static property binding overwrote a dispatch fact the old owner did not write");
             var superMessage = new BirPropertyGet { Type = Type("System.Exception"), Name = "Message", Super = true, Recv = new BirThis() };
-            Resolve(superMessage);
+            Resolve(Authored(references, superMessage));
             Need(superMessage.Dispatch.Value == "call" && superMessage.MemberRef.Value.Name.Value == "get_Message",
                 "lexical super property call lost direct base dispatch");
             var tuple = Type("System.ValueTuple", integer, text);
             var tupleReceiver = new BirLocal { Name = "tuple", Sty = tuple };
             var directProperty = new BirPropertyGet { Type = tuple, Name = "Item1", Recv = tupleReceiver };
+            Authored(references, directProperty);
             using var pe = new PEReader(File.OpenRead(typeof(ValueTuple<,>).Assembly.Location));
             var itemOne = typeof(ValueTuple<,>).GetField("Item1")!;
             var key = RawSignatureTypeProvider<object>.FieldKey(pe.GetMetadataReader(),
@@ -77,6 +84,7 @@ static partial class ClrMemberResolution
                 OwnerType = selectedOwner, Name = "Item1", Recv = tupleReceiver, Value = fieldValue, NativeFieldKey = key,
             };
             var directPropertySet = new BirPropertySet { Type = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
+            Authored(references, directPropertySet);
             foreach (var node in new BirGraphValue[] { directProperty, directPropertySet, field, fieldWrite, statementWrite })
             {
                 var instruction = node as IBirStatement ?? new BirExpressionStatement {
@@ -102,7 +110,7 @@ static partial class ClrMemberResolution
             var file = Document(new BirExpressionStatement { Expr = new BirByRefOf { Inner = address } },
                 new BirExpressionStatement { Expr = store });
             var missing = address with { NativeFieldKey = default };
-            Reject(() => DeclarationIdentityBinding.ValidateImportedCallSelections(
+            Reject(() => DeclarationSelectionCustody.ValidateInput(
                 Document(new BirExpressionStatement { Expr = missing }), "missing-selected-field"));
             NetInteropBinding.Apply(file, references, preserveKotlinAbi: true);
             NetInteropBinding.Apply(file, references);
@@ -292,7 +300,7 @@ static partial class ClrMemberResolution
                 Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(),
                 NativeMethodKey = RawSignatureTypeProvider<object>.MethodKey(eventPe.GetMetadataReader(), (MethodDefinitionHandle)MetadataTokens.Handle(
                     typeof(NativeStorageValueOwner).GetMethod(nameof(NativeStorageValueOwner.Read))!.MetadataToken)) };
-            Apply(readValue, eventRefs, localTypes);
+            Apply(Authored(eventRefs, readValue), eventRefs, localTypes);
             NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = readField }), eventRefs);
             Apply(readField, eventRefs, localTypes);
             Apply(readMethod, eventRefs, localTypes);

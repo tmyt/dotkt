@@ -5556,6 +5556,7 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "super": break;
                 case "sty": break;
+                case "selectedStorage": break;
                 case "_capturedGenericArgument": break;
                 case "_capturedGenericResult": break;
                 case "_erasedConstraintDispatch": break;
@@ -5585,6 +5586,7 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
+            SelectedStorage = Field<BirMemberReference>(fields, "selectedStorage", value => ReadBirMemberReference(value!)),
             _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             _erasedConstraintDispatch = Field<bool>(fields, "_erasedConstraintDispatch", value => value!.GetValue<bool>()),
@@ -5619,6 +5621,7 @@ internal static class BirGraphDom
                 case "clrOwnerResolved": break;
                 case "name": break;
                 case "super": break;
+                case "selectedStorage": break;
                 case "sty": break;
                 case "_capturedGenericArgument": break;
                 case "_capturedGenericResult": break;
@@ -5648,6 +5651,7 @@ internal static class BirGraphDom
             ClrOwnerResolved = Field<bool>(fields, "clrOwnerResolved", value => value!.GetValue<bool>()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
+            SelectedStorage = Field<BirMemberReference>(fields, "selectedStorage", value => ReadBirMemberReference(value!)),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
