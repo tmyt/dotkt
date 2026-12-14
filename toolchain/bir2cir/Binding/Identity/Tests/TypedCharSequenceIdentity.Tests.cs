@@ -28,8 +28,11 @@ static class TypedCharSequenceIdentityTests
             DeclarationId = "null-owner-invoke", Args = Array.Empty<IBirExpression>() };
         var nested = new TypeNode.Fn(false, new TypeNode.Array(source, 2, false), new TypeNode[] { new TypeNode.ByRef(source) },
             Recv: source, Ctx: new TypeNode[] { new TypeNode.Ptr(source) });
+        var selectedOverride = new BirOverride { Owner = source, Kind = "method", Member = "not-the-key", DeclarationId = "source-get" };
+        var wrongDeclaration = new BirOverride { Owner = source, Kind = "method", Member = "get", DeclarationId = "other-get" };
+        var wrongOverrideOwner = new BirOverride { Owner = namesake, Kind = "method", Member = "get", DeclarationId = "source-get" };
         var method = new BirFunctionDeclaration { Name = "use", Params = new[] { parameter }, Ret = nested,
-            RetKotlinType = source, Body = new IBirStatement[] {
+            RetKotlinType = source, Overrides = new[] { selectedOverride, wrongDeclaration, wrongOverrideOwner }, Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = other },
                 new BirExpressionStatement { Expr = otherCharSequence },
                 new BirExpressionStatement { Expr = ownerless }, new BirExpressionStatement { Expr = nullOwner },
@@ -41,6 +44,9 @@ static class TypedCharSequenceIdentityTests
         var rewritten = (TypeNode.Fn)method.Ret.Value;
         if (owner.Name.Value != "kotlin.CharSequence" || !ReferenceEquals(owner.Methods.Value, methods)
             || call.DeclarationId.Value != SharedSyntheticSynthesis.CharSequenceSlotId("get") || other.DeclarationId.Value != "other-read"
+            || selectedOverride.DeclarationId.Value != "source-get" || !TypeNodeDataEquality.Equal(selectedOverride.Owner.Value, physical)
+            || selectedOverride.PhysicalDeclarationId.OrDefault() != SharedSyntheticSynthesis.CharSequenceSlotId("get")
+            || wrongDeclaration.PhysicalDeclarationId.HasValue || wrongOverrideOwner.PhysicalDeclarationId.HasValue
             || otherCharSequence.DeclarationId.Value != "other-get"
             || otherCharSequence.OwnerType.Value != namesake || otherCharSequence.Ret.Value != namesake
             || ownerless.OwnerType.IsPresent || !nullOwner.OwnerType.IsNull

@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class FBoundStarProjectionErasure
 {
     static BirFunctionDeclaration InterfaceSlotSource(BirFunctionDeclaration method, string replacement,
-        string semanticOwner, CarrierRealizationContext context)
+        string semanticOwner, CarrierRealizationContext context, string sourceOwner = null)
     {
         var slot = new BirFunctionDeclaration {
             ExistentialCallable = ExistentialCallableRole.Slot,
@@ -52,6 +52,9 @@ static partial class FBoundStarProjectionErasure
                 ?? throw new InvalidOperationException("existential interface slot has no source method name"), sourceIdentity);
         }
         if (method.Mods.HasValue) slot.Mods = (BirModifiers)method.Mods.Value.DeepClone();
+        RuntimeMethodDefinitions.IdentityOf(slot).OverrideOrigin = new(sourceOwner ?? semanticOwner,
+            method.DeclarationId.OrDefault(), method.DeclarationId.HasValue ? []
+                : method.Overrides.OrEmpty().Select(edge => (BirOverride)edge.DeepClone()).ToArray());
         CopyResultFactsSource(method, slot, context);
         return slot;
     }

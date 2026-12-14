@@ -21,6 +21,9 @@ static partial class KotlinOverrideSlotBridge
         internal readonly Func<TypeNode, bool> HasClassifier;
         internal readonly IReadOnlyDictionary<string, Def> AuthoredHierarchy;
         internal readonly SupertypeGraph.NullableEdgeProjections NullableEdges;
+        readonly IReadOnlyDictionary<string, Def> originalHierarchy;
+        readonly SupertypeGraph.NullableEdgeProjections localViewEdges;
+        internal InnerApplicationOrder SourceApplicationOrder => localViewEdges?.SourceOrder;
         internal Action<BirFileDeclaration> NeedNativeCursor;
         internal Action CursorDemand(IBirTypeDeclaration owner) => NeedNativeCursor == null ? null : () => NeedNativeCursor(files[owner]);
         readonly IReadOnlyDictionary<string, string> carriers;
@@ -37,7 +40,8 @@ static partial class KotlinOverrideSlotBridge
             IReadOnlyDictionary<string, string> carriers, Func<TypeNode, bool> hasClassifier,
             Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> materialized,
             IReadOnlyDictionary<string, Def> authoredHierarchy, SupertypeGraph.NullableEdgeProjections nullableEdges,
-            AliasDeclarationTransitions aliases)
+            AliasDeclarationTransitions aliases, IReadOnlyDictionary<string, Def> originalHierarchy = null,
+            SupertypeGraph.NullableEdgeProjections localViewEdges = null)
         {
             Index = CreateSourceSelection(roots); Views = new(Index.Declarations, aliases);
             References = references; IsValue = isValue; LocalNames = localNames; ReferenceBuild = referenceBuild;
@@ -47,6 +51,8 @@ static partial class KotlinOverrideSlotBridge
             HasClassifier = hasClassifier ?? throw new ArgumentNullException(nameof(hasClassifier));
             AuthoredHierarchy = authoredHierarchy;
             NullableEdges = nullableEdges;
+            this.originalHierarchy = originalHierarchy;
+            this.localViewEdges = localViewEdges;
             this.materialized = materialized;
             foreach (var file in roots)
                 foreach (var declaration in file.Types.OrEmpty()) files[declaration] = file;
@@ -67,6 +73,9 @@ static partial class KotlinOverrideSlotBridge
         internal TypeNode InterfaceApplicationKey(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
         internal Func<TypeNode, TypeNode, bool> SelectedInterfaceProjection(Def definition) =>
             SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, AuthoredHierarchy, References, NullableEdges, InterfaceApplicationKey);
+        internal Func<TypeNode, TypeNode, bool> SelectedLocalViewProjection(Def definition) =>
+            SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy, References, localViewEdges,
+                OverrideLineageType, Index.Definitions, includeBaseClasses: true);
         internal Func<TypeNode, TypeNode, bool> SelectedInheritedInterfaceApplication(Def definition)
         {
             var mapping = Mapping(definition);
@@ -121,11 +130,12 @@ static partial class KotlinOverrideSlotBridge
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> onMaterialized = null,
         Action<BirFileDeclaration> needNativeCursor = null, Action<Action> completeSourceInsert = null,
         IReadOnlyDictionary<string, Def> authoredHierarchy = null, SupertypeGraph.NullableEdgeProjections nullableEdges = null,
-        AliasDeclarationTransitions aliases = null)
+        AliasDeclarationTransitions aliases = null, IReadOnlyDictionary<string, Def> originalHierarchy = null,
+        SupertypeGraph.NullableEdgeProjections localViewEdges = null)
     {
         var context = new FinalSourceContext(roots, isValue, refs, localTypeNames, refBuild,
             representations, covariantBridgedSlots, localCarriers, hasClassifier, onMaterialized, authoredHierarchy,
-            nullableEdges, aliases) { NeedNativeCursor = needNativeCursor };
+            nullableEdges, aliases, originalHierarchy, localViewEdges) { NeedNativeCursor = needNativeCursor };
         foreach (var definition in context.Index.Definitions.Values.Where(value => value.Kind is "class" or "interface").ToArray())
             ApplyFinalSourceOwner(definition, context);
         // Allocation on every interface must finish before any class consumes an exact DIM relation.
@@ -220,7 +230,9 @@ static partial class KotlinOverrideSlotBridge
             Phase.PhysicalBridges, context.ReferenceBuild, context.LocalNames, mapping, context.Representations,
             context.CarrierSeam, Fill, signatures, metadataProjection: context.MetadataProjection,
             physicalSlotType: context.Physical, inheritedOwner: method => inherited[method].Owner,
-            selectedInterfaceApplication: selectedInterfaceApplication);
+            selectedInterfaceApplication: selectedInterfaceApplication,
+            selectedLocalViewApplication: context.SelectedLocalViewProjection(definition),
+            sourceApplicationOrder: context.SourceApplicationOrder);
 
         // A fake override may name a descendant as the slot owner although its selected MethodDef
         // belongs to the constructed provider. That path is not another abstract sibling obligation.
@@ -351,6 +363,9 @@ static partial class KotlinOverrideSlotBridge
                     slot.Signature ?? slot.Parameters,slot.Return,typeParameters,slot.UnitValueReturn,local);
                 descriptor.SelectedReferenceMethod = (slot.IsInterface ? slot.NativeInterfaceMethod : slot.NativeBaseMethod)
                     ?? slot.ReferencedMethod;
+                if (slot.SelectedLocal?.Source?.LocalMethodDefinition is { } physicalDefinition
+                    && (physicalDefinition.CompilerOverrideKey != null || physicalDefinition.OverrideOrigin != null))
+                    descriptor.LocalMethodDefinition = physicalDefinition;
                 return descriptor;
             }
             if (!needsSignature && definition.Kind == "class" && selectedBody == null

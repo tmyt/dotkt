@@ -50,7 +50,8 @@ static partial class KotlinOverrideSlotBridge
         IReadOnlyDictionary<OverrideMethod,TypeNode[]> sourceParameters = null,
         BirTypeLowering.PhysicalTypeContext metadataProjection = null, Func<TypeNode,TypeNode> physicalSlotType = null,
         Func<OverrideMethod, TypeNode.Fqn> inheritedOwner = null,
-        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null)
+        Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null,
+        Func<TypeNode, TypeNode, bool> selectedLocalViewApplication = null, InnerApplicationOrder sourceApplicationOrder = null)
     {
         var cls = owner.Definition;
         var inheritedSlots = new List<(SelectedSlot Slot, string Key)>();
@@ -71,7 +72,10 @@ static partial class KotlinOverrideSlotBridge
             }
             fill(slot);
         }
-        foreach (var (spec, supIsInterface) in SupertypeGraph.Reachable(cls, defs, refs))
+        var reached = SupertypeGraph.Reachable(cls, defs, refs).ToArray();
+        bool ReachesSourceApplication(BirOverride edge) => reached.Any(target =>
+            SupertypeGraph.SelectsLocalApplication(edge, target.spec, selectedLocalViewApplication));
+        foreach (var (spec, supIsInterface) in reached)
         {
             // These declarations own Kotlin dispatch, not matching IDictionary MethodDefs.
             // The map capability and native-facade passes own the two independent obligations.
@@ -135,14 +139,17 @@ static partial class KotlinOverrideSlotBridge
                         : slotParams[index]).ToArray();
                 // A prior pass may already have materialized a final inherited method's forwarding declaration.
                 // Its selected override owns this slot; the inherited fact must not make that declaration ambiguous.
-                var impl = FindImplementer(owner, defs, owner.Methods, spec.Name, name, semanticName,
+                var impl = FindImplementer(owner, owner.Methods,
                     slot.DeclarationId, propertyName, accessorKind,
                     methodArity, selectionParams, slot.TypeParameters, supArgs, ownArgs,
-                    semanticSlotTypeParams: SourceParameters(slot), carrierSeam: carrierSeam, slotSource: slot.Source)
-                    ?? FindImplementer(owner, defs, candidates.Where(candidate => inheritedSignatures?.ContainsKey(candidate) == true), spec.Name, name, semanticName,
+                    semanticSlotTypeParams: SourceParameters(slot), carrierSeam: carrierSeam, slotSource: slot.Source,
+                    slotApplication: spec, selectedApplication: selectedLocalViewApplication,
+                    reachesSourceApplication: ReachesSourceApplication, sourceApplicationOrder: sourceApplicationOrder)
+                    ?? FindImplementer(owner, candidates.Where(candidate => inheritedSignatures?.ContainsKey(candidate) == true),
                         slot.DeclarationId, propertyName, accessorKind,
                         methodArity, selectionParams, slot.TypeParameters, supArgs, ownArgs,
-                        inheritedSignatures, SourceParameters(slot), carrierSeam, slot.Source);
+                        inheritedSignatures, SourceParameters(slot), carrierSeam, slot.Source, spec, selectedLocalViewApplication,
+                        ReachesSourceApplication, sourceApplicationOrder);
                 if (impl == null) continue;
                 // A locally-emitted Kotlin interface may itself be @ClrTypeAlias-bound to a referenced CLR
                 // interface. Its Kotlin accessor keeps the dedicated property name, while the MethodImpl descriptor
@@ -847,43 +854,33 @@ static partial class KotlinOverrideSlotBridge
             ? method : null;
     }
 
-    static OverrideMethod FindImplementer(OverrideOwner owner, IReadOnlyDictionary<string,Def> defs,
-        IEnumerable<OverrideMethod> methods, string supName, string physicalName, string semanticName, string slotDeclarationId,
+    static OverrideMethod FindImplementer(OverrideOwner owner,
+        IEnumerable<OverrideMethod> methods, string slotDeclarationId,
         string propertyName, string accessorKind, int methodArity, TypeNode[] slotParams, BirTypeParameter[] slotTypeParams,
         TypeNode[] slotOwnerArgs, TypeNode[] ownArgs,
         IReadOnlyDictionary<OverrideMethod,TypeNode[]> inheritedSignatures = null,
         BirTypeParameter[] semanticSlotTypeParams = null, Func<TypeNode,TypeNode,bool> carrierSeam = null,
-        BirFunctionDeclaration slotSource = null)
+        BirFunctionDeclaration slotSource = null, TypeNode.Fqn slotApplication = null,
+        Func<TypeNode,TypeNode,bool> selectedApplication = null, Func<BirOverride,bool> reachesSourceApplication = null,
+        InnerApplicationOrder sourceApplicationOrder = null)
     {
         OverrideMethod found = null;
         var ownerFrame = owner.Frame;
+        var inheritedView = slotDeclarationId == null && slotSource?.FakeOverride.OrDefault() == true;
+        var physical = slotSource?.LocalMethodDefinition;
+        var generatedSlot = physical?.OverrideOrigin != null
+            || slotDeclarationId == null && !inheritedView && physical?.CompilerOverrideKey != null;
+        if (slotApplication == null || slotDeclarationId == null && !inheritedView && !generatedSlot) return null;
+        var sourceDeclaration = SourceDeclarationId(slotDeclarationId);
+        var kind = accessorKind switch { "get" => "getter", "set" => "setter", _ => "method" };
         foreach (var m in methods)
         {
             if (m.Static || m.PhysicalBridge) continue;
             if (propertyName != null)
             {
-                if (!m.Property(out var candidateProperty, out var candidateKind)
-                    || candidateProperty != propertyName || candidateKind != accessorKind) continue;
+                if (!m.Property(out _, out var candidateKind) || candidateKind != accessorKind) continue;
             }
-            // Suspend lowering has already split one declaration into hot/cold MethodDefs. An explicitly named DIM
-            // gives the base projection its final explicit spelling, while the overriding projection keeps its own
-            // physical name; `kotlinSourceMember` is the carried frontend identity that relates those two projections.
-            // An unchanged implementation still has that semantic name directly even when its local base was renamed.
-            // The override closure below remains the independent proof that this candidate actually fills this slot.
-            else
-            {
-                if (m.Property(out _, out _)) continue;
-                if (m.Name != physicalName)
-                {
-                    if (m.Name != semanticName && m.KotlinSourceMember != semanticName) continue;
-                    // A projected fake override has no declaration ID of its own. Its
-                    // retained source name and the edge to that exact owner identify it.
-                    if (slotDeclarationId == null && !(slotSource?.FakeOverride.OrDefault() == true
-                        && slotSource.KotlinSourceMember.OrDefault() == semanticName
-                        && m.Overrides.Any(edge => edge.Owner is TypeNode.Fqn from && from.Name == supName
-                            && edge.Kind == "method" && edge.Member == semanticName))) continue;
-                }
-            }
+            else if (m.Property(out _, out _)) continue;
             if ((m.Arity) != methodArity) continue;
             // Generic constraints are part of a CLR MethodDef's implementation contract even when name, arity,
             // parameters, and return are otherwise identical. Kotlin's frontend has already selected the override;
@@ -896,9 +893,11 @@ static partial class KotlinOverrideSlotBridge
             var ps = m.Parameters;
             // A local internal declaration can override a virtual slot in the same assembly.
             if (m.Visibility is not (null or "public" or "protected" or "internal")) continue;
-            if (!OverridesInto(m, defs, supName, propertyName ?? semanticName,
-                accessorKind switch { "get" => "getter", "set" => "setter", _ => "method" },
-                slotDeclarationId)) continue;
+            var selected = inheritedView ? SelectsInheritedLocalSlot(m, slotSource, slotApplication, kind, selectedApplication, sourceApplicationOrder)
+                : generatedSlot ? SelectsGeneratedLocalSlot(m, physical, slotApplication, kind, selectedApplication, reachesSourceApplication, sourceApplicationOrder)
+                : m.Overrides.Any(edge => edge.Kind == kind && edge.DeclarationId == sourceDeclaration
+                    && SupertypeGraph.SelectsLocalApplication(edge.Row, slotApplication, selectedApplication));
+            if (!selected) continue;
             // Every position must either already BE the slot or differ from it exactly where the slot was erased —
             // the only positions an override is free to narrow, and so the only ones whose types legitimately differ.
             var ok = true;
@@ -925,14 +924,90 @@ static partial class KotlinOverrideSlotBridge
         return found;
     }
 
+    static TypeNode OverrideLineageType(TypeNode type)
+        => SourceDeclarationSignature.RewriteType(type, named => named with { Classifier = null });
+
+    // An inherited view has no source declaration of its own. Its identity is the selected view application
+    // and the scoped targets it reaches. Compare in the source frame, not the CLR storage-expanded frame.
+    static bool SelectsInheritedLocalSlot(OverrideMethod body, BirFunctionDeclaration slot, TypeNode.Fqn application,
+        string kind, Func<TypeNode,TypeNode,bool> selectedApplication, InnerApplicationOrder sourceApplicationOrder = null)
+    {
+        if (application == null || slot.Overrides.OrDefault() is not { Length: > 0 } lineage) return false;
+        foreach (var edge in body.Overrides)
+        {
+            if (edge.Kind != kind || edge.Owner is not TypeNode.Fqn selected
+                || !SupertypeGraph.SelectsLocalApplication(edge.Row, application, selectedApplication)) continue;
+            if (SameInheritedLineage(edge.Row, lineage, selected, sourceApplicationOrder)) return true;
+        }
+        return false;
+    }
+
+    static bool SelectsGeneratedLocalSlot(OverrideMethod body, MethodDefinitionIdentity slot,
+        TypeNode.Fqn application, string kind, Func<TypeNode,TypeNode,bool> selectedApplication,
+        Func<BirOverride,bool> reachesSourceApplication, InnerApplicationOrder sourceApplicationOrder = null)
+    {
+        foreach (var edge in body.Overrides)
+        {
+            if (edge.Kind != kind || edge.Owner is not TypeNode.Fqn { DeclarationAssembly: null } selected) continue;
+            if (slot.CompilerOverrideKey is { } key && edge.PhysicalDeclarationId == key
+                && SupertypeGraph.SelectsLocalApplication(edge.Row, application, selectedApplication)) return true;
+            if (slot.OverrideOrigin is { } origin && selected.Name == origin.Owner
+                && (application.Name == origin.Owner
+                    ? SupertypeGraph.SelectsLocalApplication(edge.Row, application, selectedApplication)
+                    : reachesSourceApplication?.Invoke(edge.Row) == true)
+                && (origin.DeclarationId is { } declaration ? edge.DeclarationId == declaration
+                    : SameInheritedLineage(edge.Row, origin.Lineage, selected, sourceApplicationOrder))) return true;
+        }
+        return false;
+    }
+
+    static bool SameInheritedLineage(BirOverride edge, BirOverride[] lineage, TypeNode.Fqn selected,
+        InnerApplicationOrder sourceApplicationOrder = null)
+    {
+        if (edge.InheritedTargets.OrDefault() is not { Length: > 0 } targets) return false;
+        // The inherited target rows are rewritten with the live override.
+        // The saved origin is for proving reachability, not substituting those rows.
+        var arguments = sourceApplicationOrder?.DeclarationArguments(selected) ?? selected.Args ?? [];
+        TypeNode Close(TypeNode owner) => SupertypeGraph.SubstOwnerTvs(owner, arguments);
+        var expected = lineage.SelectMany(row => row.InheritedTargets.OrDefault() is { Length: > 0 } inherited
+            ? inherited.Select(target => InheritedTargetKey(target, Close(target.Owner.OrDefault())))
+            : new[] { LineageKey(Close(row.Owner.OrDefault()), row.DeclarationId.OrDefault(),
+                row.NativeMethodKey.OrDefault(), row.IteratorProtocol.OrDefault(), row.NativeEvent.OrDefault()) }).ToHashSet();
+        return expected.Count != 0 && !expected.Contains(default)
+            && expected.SetEquals(targets.Select(target => InheritedTargetKey(target, target.Owner.OrDefault())));
+    }
+
+    static (string Owner, string Role, string Key, string Remove) InheritedTargetKey(BirInheritedOverrideTarget target, TypeNode owner)
+        => LineageKey(owner, target.DeclarationId.OrDefault(), target.NativeMethodKey.OrDefault(),
+            target.IteratorProtocol.OrDefault(), target.NativeEvent.OrDefault());
+
+    static (string Owner, string Role, string Key, string Remove) LineageKey(TypeNode owner, string declaration,
+        string native, string iterator, BirNativeEventBinding nativeEvent)
+    {
+        // A Kotlin function type also owns a selected declaration. Its
+        // constructed receiver/parameter/result frame is stored as a Fn, not
+        // a nominal CLR type. That frame alone cannot select a declaration.
+        if (owner is not TypeNode.Fqn && !(owner is TypeNode.Fn && declaration != null)) return default;
+        var key = SupertypeGraph.TypeKey(OverrideLineageType(owner));
+        if (declaration != null) return (key, "kotlin", declaration, null);
+        if (native != null) return (key, "native", native, null);
+        if (iterator != null) return (key, "iterator", iterator, null);
+        if (nativeEvent?.AddKey.OrDefault() is { } add && nativeEvent.RemoveKey.OrDefault() is { } remove)
+            return (key, "event", add, remove);
+        // The await marker describes a projection, not the selected protocol
+        // or a CLR MethodDef. It cannot prove an inherited slot by itself.
+        return default;
+    }
+
 
     static bool OverridesInto(OverrideMethod method, IReadOnlyDictionary<string,Def> definitions,
         string owner, string member, string kind, string declarationId)
     {
         var selectedId = SourceDeclarationId(declarationId);
+        if (selectedId == null) return false;
         foreach (var edge in method.Overrides)
             if (edge.Owner is TypeNode.Fqn from && edge.Member == member && edge.Kind == kind
-                && (selectedId == null || edge.DeclarationId == selectedId)
+                && edge.DeclarationId == selectedId
                 && (from.Name == owner || IsAncestor(definitions, owner, from.Name))) return true;
         return false;
     }

@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using Def = SupertypeGraph.Def;
 
 static partial class KotlinOverrideSlotBridge
 {
@@ -10,7 +11,8 @@ static partial class KotlinOverrideSlotBridge
         IReadOnlyDictionary<BirFunctionDeclaration, TypeNode[]> sourceParameters,
         Func<TypeNode, bool> hasClassifier,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> onMaterialized = null,
-        AliasDeclarationTransitions aliases = null)
+        AliasDeclarationTransitions aliases = null, IReadOnlyDictionary<string, Def> originalHierarchy = null,
+        SupertypeGraph.NullableEdgeProjections localViewEdges = null)
     {
         var index = CreateSourceSelection(roots);
         var views = new OverrideViews(index.Declarations, aliases);
@@ -46,7 +48,10 @@ static partial class KotlinOverrideSlotBridge
             var ordinal = 0;
             SelectSlots(owner, index.Definitions, views, candidates, ownArguments, isValue, refs,
                 Phase.SuspendValueBridges, refBuild, localTypeNames, mapping, representations, (_, _) => false,
-                Fill, signatures, originals, physicalSlotType: Physical);
+                Fill, signatures, originals, physicalSlotType: Physical,
+                selectedLocalViewApplication: SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy,
+                    refs, localViewEdges, OverrideLineageType, index.Definitions, includeBaseClasses: true),
+                sourceApplicationOrder: localViewEdges?.SourceOrder);
 
             bool CanPassAsObject(TypeNode type, OverrideMethod implementation)
             {

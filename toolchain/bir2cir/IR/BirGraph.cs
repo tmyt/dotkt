@@ -80,6 +80,9 @@ internal abstract record BirGraphValue
     // Assigned by the producer of a generated closure's invoke method.
     internal MethodDefinitionIdentity? ClosureInvokeDefinition { get; set; }
     internal LocalRangeAccessors? SelectedRangeAccessors { get; set; }
+    // Keep the selected application's source frame while its type arguments
+    // are projected along the recorded supertype edges.
+    internal TypeNode.Fqn? SourceOverrideApplication { get; set; }
     public virtual TypeNode? ResultTypeStamp => null;
     public virtual TypeNode? FunctionTypeStamp => null;
     public virtual TypeNode? CallBindingTypeHint => null;

@@ -92,7 +92,8 @@ static partial class SharedSyntheticSynthesis
             throw new InvalidOperationException("bir2cir: the canonical CharSequence declaration is already present");
         var definition = BuildCharSequence(publishSharedDefinitions);
         owner.Types = owner.Types.OrEmpty().Append(definition).ToArray();
-        var localSlots = definition.Methods.Value.ToDictionary(method => CharSequenceSlotId(method.Name.Value), StringComparer.Ordinal);
+        var localSlots = definition.Methods.Value.ToDictionary(method => RuntimeMethodDefinitions.IdentityOf(method).CompilerOverrideKey,
+            StringComparer.Ordinal);
         var referencedOwner = publishSharedDefinitions ? null : references?.PhysicalTypeNamed(CharSeq);
         var bound = new Dictionary<string, MemberRefNode>(StringComparer.Ordinal);
         foreach (var file in files) file.Visit(node => {
@@ -235,14 +236,18 @@ static partial class SharedSyntheticSynthesis
             } },
             KotlinType = new TypeNode.Fqn("kotlin.CharSequence"),
         };
+        foreach (var method in definition.Methods.Value)
+        {
+            var key = CharSequenceSlotId(method.Name.Value);
+            RuntimeMethodDefinitions.IdentityOf(method).CompilerOverrideKey = key;
+            if (publishSharedDefinitions) RoundtripMetadata.PublishPhysicalMethodDefinition(method, key);
+        }
         if (publishSharedDefinitions)
         {
             // This compiler-owned interface is authored independently in both
             // stdlib images. Publish the same definition roles without admitting
             // these synthesized slots to the Kotlin declaration table.
             RoundtripMetadata.PublishTypeDefinitionIdentity(definition, CharSeq, "canonical-interface");
-            foreach (var method in definition.Methods.Value)
-                RoundtripMetadata.PublishPhysicalMethodDefinition(method, CharSequenceSlotId(method.Name.Value));
         }
         return definition;
     }

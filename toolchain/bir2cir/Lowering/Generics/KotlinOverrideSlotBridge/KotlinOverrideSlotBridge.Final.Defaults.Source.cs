@@ -321,6 +321,7 @@ static partial class KotlinOverrideSlotBridge
                 slotParameters,slotReturn,slotTypeParameters,false);
             if (descriptor.MemberRef.HasValue) projected.MemberRef=(BirMemberReference)descriptor.MemberRef.Value.DeepClone();
             projected.LocalOverrideTarget = descriptor.LocalOverrideTarget;
+            projected.LocalMethodDefinition = descriptor.LocalMethodDefinition;
             projected.SelectedReferenceMethod=descriptor.SelectedReferenceMethod;
             context.Attach(declaration,bridge,projected,true);
         }

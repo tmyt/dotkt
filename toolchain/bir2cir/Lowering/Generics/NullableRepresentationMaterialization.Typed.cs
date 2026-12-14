@@ -9,7 +9,8 @@ static partial class NullableRepresentationMaterialization
     public static IReadOnlyDictionary<string, NullableRepresentationFrame> Apply(IReadOnlyList<BirFileDeclaration> roots,
         ValueTypeOracle isValue, ReferenceMetadataIndex references = null,
         Func<TypeNode.Fqn, bool, NullableRepresentationFrame, TypeNode> argumentHead = null,
-        GenericRepresentationPolicy policy = null, IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null)
+        GenericRepresentationPolicy policy = null, IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null,
+        SupertypeGraph.NullableEdgeProjections edgeProjections = null)
     {
         var importedMethods = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, NullableRepresentationFrame> importedTypes = references?.Vocabulary.NullableFrames
@@ -133,7 +134,7 @@ static partial class NullableRepresentationMaterialization
             try
             {
                 PreserveCompanionSourceBounds(view.Node, frame, owner: true);
-                PreserveEdges(view, mapping);
+                PreserveEdges(view, mapping, owner.IsTypeDeclaration ? edgeProjections : null);
                 foreach (var field in view.Fields) PreserveValueFact(field, mapping, mapping.IsNativeField(field));
                 foreach (var constructor in view.Constructors)
                     foreach (var parameter in constructor.Params.OrEmpty()) PreserveValueFact(parameter, mapping);
@@ -282,13 +283,22 @@ static partial class NullableRepresentationMaterialization
             NullableRepresentationViews.BoundsFacts(node) is { } saved ? saved.Merge(bounds) : new SourceBoundsSnapshot(bounds));
     }
 
-    static void PreserveEdges(OwnerView owner, NullableRepresentationTypes mapping)
+    static void PreserveEdges(OwnerView owner, NullableRepresentationTypes mapping,
+        SupertypeGraph.NullableEdgeProjections edgeProjections)
     {
         var bounds = owner.Parameters.OrEmpty().Select((parameter, index) => (parameter, index))
             .Where(pair => pair.parameter.Constraints.HasValue && pair.parameter.Constraints.Value.Any(type => mapping.Slot(type) != type))
             .ToDictionary(pair => pair.index, pair => pair.parameter.Constraints.Value);
-        var baseType = owner.Base is { } edge && mapping.Slot(edge) != edge ? edge : null;
-        var interfaces = owner.Interfaces.Where(edge => mapping.Slot(edge) != edge).ToArray();
+        bool Projected(TypeNode edge)
+        {
+            var physical = mapping.Slot(edge);
+            if (physical == edge) return false;
+            if (edgeProjections != null && edge is TypeNode.Fqn source && physical is TypeNode.Fqn target)
+                edgeProjections.Record(owner.Name, source, target);
+            return true;
+        }
+        var baseType = owner.Base is { } edge && Projected(edge) ? edge : null;
+        var interfaces = owner.Interfaces.Where(Projected).ToArray();
         if (baseType != null || interfaces.Length != 0 || bounds.Count != 0)
             owner.Facts = (owner.Facts ?? SourceTypeFacts.Empty).Merge(baseType, interfaces, bounds);
     }

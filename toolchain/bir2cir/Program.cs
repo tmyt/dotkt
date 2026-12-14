@@ -512,8 +512,11 @@ sealed class Pipeline
                 .Where(pair => pair.Frame != null)
                 .ToDictionary(pair => pair.Id, pair => pair.Frame, StringComparer.Ordinal)
             : null;
+        var authoredSlotHierarchy = SupertypeGraph.CollectSource(captured);
+        var materializedSlotEdges = new SupertypeGraph.NullableEdgeProjections(new InnerApplicationOrder(captured, refs));
         var representationMethodFrames = NullableRepresentationMaterialization.Apply(
-            captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames);
+            captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames,
+            edgeProjections: materializedSlotEdges);
         refs.CaptureLocalAliasFrames(captured);
         restoreDefaultFrames();
         var localFactories = MemberCallSubstitution.CollectLocalFactories(captured);
@@ -529,7 +532,9 @@ sealed class Pipeline
         var localPropertyDeclarations = MemberCallSubstitution.CollectLocalPropertyAccessors(captured);
         genericRepresentations.PrepareSourceLocations(captured);
         var ownership = TypeOwnershipLowering.PrepareOwnershipFacts(captured);
-        TypedCharSequenceIdentity.ApplyAll(captured, refs);
+        var charSequenceSlotEdges = new SupertypeGraph.NullableEdgeProjections();
+        TypedCharSequenceIdentity.ApplyAll(captured, refs, charSequenceSlotEdges);
+        var declarationSlotEdges = materializedSlotEdges.Then(charSequenceSlotEdges);
         var inventory = new TypedModuleInventory(captured);
         // Current local declarations, including file facades, shadow referenced
         // CLR types before the first selected-slot resolver consumes this index.
@@ -537,7 +542,7 @@ sealed class Pipeline
         // Nested invariant override slots adopt the selected declaration shape before
         // snapshots; top-level object seams remain for the later bridge owner.
         KotlinOverrideSlotBridge.PropagateErasedSlots(captured, sourceIsValue, refs, referenceBuild,
-            genericRepresentations, valuePolicy.HasClassifier);
+            genericRepresentations, valuePolicy.HasClassifier, authoredSlotHierarchy, declarationSlotEdges);
         var nullableDeclarations = NullableTvErasureCallRealign.CollectDeclaredMemberRets(captured, refs);
         var uncheckedDeclarations = UncheckedGenericCastReturnErasure.CaptureSource(captured);
         var richEnums = EnumIntrinsicLowering.CollectRichEnums(captured);
@@ -854,7 +859,8 @@ sealed class Pipeline
         FBoundStarProjectionErasure.RecordArrayTypeEdges(captured);
         var pendingOverrideParameters = KotlinOverrideSlotBridge.CaptureSourceParameters(captured);
         TypeOwnershipLowering.RecordNestedSourceTypes(captured, refs);
-        TypeOwnershipLowering.ProjectInnerApplications(captured, refs);
+        var innerApplicationSlotEdges = new SupertypeGraph.NullableEdgeProjections();
+        TypeOwnershipLowering.ProjectInnerApplications(captured, refs, innerApplicationSlotEdges);
         // Bottom collection proofs substitute declaration-relative variables;
         // inner Kotlin applications must first acquire that same frame order.
         if (!referenceBuild) KotlinCollectionIdentitySynthesis.ApplyAll(captured, refs);
@@ -868,7 +874,8 @@ sealed class Pipeline
         // FBound snapshots declarations and exact native proof requirements.
         genericRepresentations.RefreshPhysicalNativeLocations(captured);
         ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured, refs);
-        FBoundStarProjectionErasure.NormalizeRedundantProjections(captured, refs);
+        var normalizedSlotEdges = new SupertypeGraph.NullableEdgeProjections();
+        FBoundStarProjectionErasure.NormalizeRedundantProjections(captured, refs, normalizedSlotEdges);
         var currentDeclarations = FBoundStarProjectionErasure.PrepareCurrentDeclarations(captured, genericRepresentations,
             out var currentDeclarationPreparation);
         var nativeProofs = FBoundStarProjectionErasure.PrepareNativeProofs(currentDeclarations, refs, genericRepresentations);
@@ -926,9 +933,15 @@ sealed class Pipeline
             BindBridgeMethods(owner, appended);
             pendingOverrideParameters.AdmitMaterializedMethods(owner, appended, currentDeclarations);
         }
+        SupertypeGraph.NullableEdgeProjections LocalSlotEdges() =>
+            declarationSlotEdges.Then(nullableHierarchyProjections).Then(innerApplicationSlotEdges)
+                .Then(normalizedSlotEdges).Then(carrierRealization.SupertypeProjections);
+        var bridgeSlotEdges = LocalSlotEdges();
+        var bridgeSlotHierarchy = SupertypeGraph.CollectSource(captured);
         Func<TypeNode, TypeNode, bool> LocalInterfaceProjection(string owner) =>
-            SupertypeGraph.SelectedNullableInterfaceProjection(owner, sourceHierarchy, refs, nullableHierarchyProjections,
-                type => type is TypeNode.Fqn application ? application with { Classifier = null } : type);
+            SupertypeGraph.SelectedNullableInterfaceProjection(owner, authoredSlotHierarchy, refs, bridgeSlotEdges,
+                type => type is TypeNode.Fqn application ? application with { Classifier = null } : type,
+                bridgeSlotHierarchy);
         InheritedClassInterfaceBridge.ApplyAll(captured, AdmitBridgeMethods, LocalInterfaceProjection);
         var sourceCovariantSlots = CovariantInterfaceReturnBridge.ApplyAll(captured, refs, isValueFqn,
             genericRepresentations, pendingOverrideParameters.ReadSourceParameters(), out var listGetters, (file, owner, method) => {
@@ -953,7 +966,7 @@ sealed class Pipeline
             (file, owner, method, descriptor) => {
                 if (method != null) AdmitBridgeMethods(owner, new[] { method });
                 if (descriptor != null) currentDeclarations.GetSource(descriptor);
-            }, aliases: aliasTransitions);
+            }, aliases: aliasTransitions, originalHierarchy: authoredSlotHierarchy, localViewEdges: bridgeSlotEdges);
         pendingOverrideParameters.Complete();
         if (!referenceBuild)
             KotlinCollectionSlotSynthesis.ApplyAll(captured, refs, isValueFqn, valueRepresentations, BindBridgeMethods, aliasTransitions);
@@ -1000,7 +1013,9 @@ sealed class Pipeline
                 if (descriptor != null) currentDeclarations.GetSource(descriptor);
                 if (descriptor is BirMethodImpl slot) selectedSlotOwners.Add(slot);
             }, referenceBuild ? null : file => nativeCursorHost ??= file, complete => completeSourceInsert = complete,
-            authoredHierarchy: sourceHierarchy, nullableEdges: nullableHierarchyProjections, aliases: aliasTransitions);
+            authoredHierarchy: sourceHierarchy, nullableEdges: nullableHierarchyProjections, aliases: aliasTransitions,
+            originalHierarchy: authoredSlotHierarchy,
+            localViewEdges: LocalSlotEdges());
         // Project star-bearing slots copied by final bridges through the same ABI.
         var finalCarrierTypes = FBoundStarProjectionErasure.RewriteLateTypesSource(
             captured, carrierRealization, aliasTransitions, selectedSlotOwners);

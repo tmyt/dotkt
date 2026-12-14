@@ -7,7 +7,8 @@ static partial class FBoundStarProjectionErasure
     // This is the pre-carrier clock: CloseOpenOwners has consumed the original
     // lexical bounds, while native proofs and existential allocation have not
     // captured declaration types yet. Late DOM rewriting uses the same rule.
-    internal static void NormalizeRedundantProjections(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
+    internal static void NormalizeRedundantProjections(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
+        SupertypeGraph.NullableEdgeProjections edges = null)
     {
         // Collect/CollectDefinitions both select the first declaration, unlike
         // SupertypeGraph's last-wins view. Only the declaration's own vector is
@@ -34,8 +35,18 @@ static partial class FBoundStarProjectionErasure
             // This is a source application rewrite, not an edit of a selected
             // CLR signature. The owning callback supplies the assembly of a
             // MemberRef's declaring application and leaves its open signature intact.
-            node.RewriteOwnTypeFieldsInPlace((_, _, type) => type == null ? null
-                : SourceDeclarationSignature.RewriteType(type, Normalize));
+            node.RewriteOwnTypeFieldsInPlace((field, _, type) => {
+                if (type == null) return null;
+                var projected = SourceDeclarationSignature.RewriteType(type, Normalize);
+                if (edges != null && type is TypeNode.Fqn source && projected is TypeNode.Fqn target && source != target)
+                {
+                    if ((field is "base" or "interfaces") && node is IBirTypeDeclaration owner)
+                        edges.Record(owner.Name.Value, source, target);
+                    else if (field == "owner" && node is BirOverride edge)
+                        edge.SourceOverrideApplication ??= source;
+                }
+                return projected;
+            });
         }
         foreach (var root in roots) Rewrite(root);
     }

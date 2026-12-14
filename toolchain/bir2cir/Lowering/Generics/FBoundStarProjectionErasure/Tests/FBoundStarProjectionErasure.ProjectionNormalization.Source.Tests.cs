@@ -34,14 +34,23 @@ static partial class FBoundStarProjectionErasure
         var call = new BirCallInstance { OwnerType = new TypeNode.Fqn("Out"), Method = "read", MemberRef = reference,
             Sig = new[] { projected }, TypeArgs = OptionalField<TypeNode[]>.Null, Args = Array.Empty<IBirExpression>() };
         frozen.Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } };
+        var slot = new BirOverride { Owner = projected, Kind = "method", Member = "read", DeclarationId = "selected" };
+        var derived = new BirClassDefinition { Kind = "class", Name = "Derived", Base = projected,
+            Methods = new[] { new BirFunctionDeclaration { Name = "read", Overrides = new[] { slot } } } };
         var file = new BirFileDeclaration { FileClass = "Projection", Methods = new[] { frozen }, Fields = new[] { shape, opposite, invariant },
             Types = new IBirTypeDeclaration[] {
                 new BirClassDefinition { Kind = "class", Name = "Out", TypeParams = new[] { new BirTypeParameter { Name = "T", Variance = "out" } } },
                 new BirInterfaceDefinition { Kind = "interface", Name = "In", TypeParams = new[] { new BirTypeParameter { Name = "T", Variance = "in" } } },
                 new BirClassDefinition { Kind = "class", Name = "Invariant", TypeParams = new[] { new BirTypeParameter { Name = "T" } } },
+                derived,
             } };
         var fields = file.Fields.Value; var body = frozen.Body.Value;
-        NormalizeRedundantProjections(new[] { file }, null);
+        var edges = new SupertypeGraph.NullableEdgeProjections();
+        NormalizeRedundantProjections(new[] { file }, null, edges);
+        var normalizedBase = Applied(false, "Out", "out");
+        if (derived.Base.Value != normalizedBase || edges.Physical("Derived", (TypeNode.Fqn)projected) != normalizedBase
+            || slot.Owner.Value != normalizedBase || slot.SourceOverrideApplication != projected || slot.DeclarationId.Value != "selected")
+            throw new InvalidOperationException("Variance normalization lost the selected override application or its edge projection");
         if (shape.Type.Value != Shape(false) || opposite.Type.Value != oppositeBefore || invariant.Type.Value != invariantBefore
             || !ReferenceEquals(file.Fields.Value, fields) || !ReferenceEquals(frozen.Body.Value, body)
             || !ReferenceEquals(file.Fields.Value[0], shape) || !ReferenceEquals(call.MemberRef.Value, reference)

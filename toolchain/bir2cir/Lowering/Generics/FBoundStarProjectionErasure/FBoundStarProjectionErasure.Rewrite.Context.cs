@@ -10,6 +10,7 @@ static partial class FBoundStarProjectionErasure
         internal IReadOnlySet<BirMethodImpl> SelectedSlotOwners { get; init; }
         internal SourceCarrierDeclarations Declarations { get; }
         internal CarrierProjectionContext Projection { get; }
+        internal SupertypeGraph.NullableEdgeProjections SupertypeProjections { get; }
         internal ReferenceMetadataIndex References { get; }
         internal IReadOnlyDictionary<string, Owner> Owners => Projection.Owners;
         internal IReadOnlyDictionary<string, string> LocalClrAliases => Projection.LocalClrAliases;
@@ -29,6 +30,7 @@ static partial class FBoundStarProjectionErasure
             Func<TypeNode, IBirExpression, IBirExpression> componentPredicate,
             CurrentPhysicalTypeView currentPhysical = null, CarrierProjectionContext projection = null)
         {
+            SupertypeProjections = realization.SupertypeProjections;
             Demand = realization.Demand;
             MethodWitnesses = realization.MethodWitnesses;
             SelectedMethodArgumentSlots = realization.MethodSlotSelections;

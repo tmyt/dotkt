@@ -122,29 +122,46 @@ static class SupertypeGraph
 
     internal static bool SelectsLocalApplication(BirOverride edge, TypeNode.Fqn application,
         Func<TypeNode, TypeNode, bool> projectedApplication)
-        => edge.Owner.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } selected
-            && application.DeclarationAssembly == null && selected.Name == application.Name
-            && (SameLocalApplication(selected, application) || projectedApplication?.Invoke(selected, application) == true);
+    {
+        if (edge.Owner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } owner
+            || application.DeclarationAssembly != null || owner.Name != application.Name) return false;
+        var selected = edge.SourceOverrideApplication ?? owner;
+        return SameLocalApplication(selected, application) || projectedApplication?.Invoke(selected, application) == true;
+    }
 
     // The establishing lowering records the actual projection of each changed
     // direct edge. Consumers must not reapply erasure to a closed ancestor.
-    internal sealed class NullableEdgeProjections
+    internal sealed class NullableEdgeProjections(InnerApplicationOrder sourceOrder = null)
     {
         readonly Dictionary<(string Owner, TypeNode.Fqn Source), TypeNode.Fqn> edges = new();
+        internal InnerApplicationOrder SourceOrder { get; } = sourceOrder;
         internal bool IsEmpty => edges.Count == 0;
         internal void Record(string owner, TypeNode.Fqn source, TypeNode.Fqn physical) => edges.Add((owner, source), physical);
         internal TypeNode.Fqn Physical(string owner, TypeNode.Fqn source) => edges.GetValueOrDefault((owner, source), source);
+
+        // A later representation pass can rewrite an edge already expanded by the first.
+        internal NullableEdgeProjections Then(NullableEdgeProjections next)
+        {
+            if (IsEmpty && SourceOrder == null) return next;
+            if (next.IsEmpty) return this;
+            var result = new NullableEdgeProjections(SourceOrder ?? next.SourceOrder);
+            foreach (var (edge, physical) in next.edges) result.edges.Add(edge, physical);
+            foreach (var (edge, physical) in edges) result.edges[edge] = next.Physical(edge.Owner, physical);
+            return result;
+        }
     }
 
     internal static Func<TypeNode, TypeNode, bool> SelectedNullableInterfaceProjection(string name,
         IReadOnlyDictionary<string, Def> hierarchy, ReferenceMetadataIndex references, NullableEdgeProjections projections,
-        Func<TypeNode, TypeNode> key)
+        Func<TypeNode, TypeNode> key, IReadOnlyDictionary<string, Def> physicalHierarchy = null,
+        bool includeBaseClasses = false, InnerApplicationOrder physicalOwnFirstOrder = null)
     {
         if (projections is not { IsEmpty: false } || hierarchy?.GetValueOrDefault(name) is not { } authored) return null;
         HashSet<(TypeNode Source, TypeNode Physical)> projected = null;
         return (source, physical) =>
         {
-            projected ??= NullableProjectedInterfaces(authored, hierarchy, references, projections)
+            projected ??= NullableProjectedSupertypes(authored, hierarchy, references, projections, physicalHierarchy,
+                    includeBaseClasses, physicalOwnFirstOrder)
                 .Select(pair => (key(pair.Source), key(pair.Physical))).ToHashSet();
             return projected.Contains((key(source), key(physical)));
         };
@@ -152,8 +169,9 @@ static class SupertypeGraph
 
     // The two closures follow the same path. A referenced CLR edge can itself
     // introduce an exact Nullable<V>; only authored edges have erasure facts.
-    internal static IEnumerable<(TypeNode.Fqn Source, TypeNode.Fqn Physical)> NullableProjectedInterfaces(
-        Def owner, IReadOnlyDictionary<string, Def> authored, ReferenceMetadataIndex refs, NullableEdgeProjections projections)
+    static IEnumerable<(TypeNode.Fqn Source, TypeNode.Fqn Physical)> NullableProjectedSupertypes(
+        Def owner, IReadOnlyDictionary<string, Def> authored, ReferenceMetadataIndex refs, NullableEdgeProjections projections,
+        IReadOnlyDictionary<string, Def> physicalHierarchy, bool includeBaseClasses, InnerApplicationOrder physicalOwnFirstOrder)
     {
         var queue = new Queue<(TypeNode.Fqn Source, TypeNode.Fqn Physical, bool Interface)>();
         var seen = new HashSet<(TypeNode.Fqn, TypeNode.Fqn, bool)>();
@@ -168,22 +186,30 @@ static class SupertypeGraph
             foreach (var edge in definition.Interfaces) Follow(edge, true, fromSource, fromPhysical, definition.Name);
             if (definition.Base != null) Follow(definition.Base, false, fromSource, fromPhysical, definition.Name);
         }
-        var frame = Enumerable.Range(0, owner.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
-        Local(owner, frame, frame);
+        int PhysicalArity(Def declaration) => physicalHierarchy?.GetValueOrDefault(declaration.Name)?.Arity ?? declaration.Arity;
+        static TypeNode[] OpenFrame(int arity) => Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
+        Local(owner, OpenFrame(owner.Arity), OpenFrame(PhysicalArity(owner)));
         while (queue.TryDequeue(out var entry))
         {
             var (source, physical, isInterface) = entry;
             if (!seen.Add(entry)) continue;
-            if (isInterface && source != physical) yield return (source, physical);
+            if ((isInterface || includeBaseClasses) && source != physical) yield return (source, physical);
+            // A source application retains Kotlin's own-first arguments; the
+            // next declaration indexes its enclosing parameters first. Keep
+            // the original application on the edge and reorder only substitution.
+            var sourceFrame = projections.SourceOrder == null ? source
+                : source with { Args = projections.SourceOrder.DeclarationArguments(source) };
+            var physicalFrame = physicalOwnFirstOrder == null ? physical
+                : physical with { Args = physicalOwnFirstOrder.DeclarationArguments(physical) };
             if (source.DeclarationAssembly == null && authored.TryGetValue(source.Name, out var local))
             {
-                var fromSource = EffectiveArgs(source, local.Arity);
-                var fromPhysical = EffectiveArgs(physical, local.Arity);
+                var fromSource = EffectiveArgs(sourceFrame, local.Arity);
+                var fromPhysical = EffectiveArgs(physicalFrame, PhysicalArity(local));
                 if (fromSource != null && fromPhysical != null) Local(local, fromSource, fromPhysical);
                 continue;
             }
             foreach (var (parent, parentIsInterface) in refs.ReferencedSupertypes(source))
-                Follow(parent, parentIsInterface, source.Args ?? [], physical.Args ?? []);
+                Follow(parent, parentIsInterface, sourceFrame.Args ?? [], physicalFrame.Args ?? []);
         }
     }
 

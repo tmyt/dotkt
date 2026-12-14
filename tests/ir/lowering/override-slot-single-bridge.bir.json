@@ -15,6 +15,7 @@
       "methods": [
         {
           "name": "get",
+          "declarationId": "src-get",
           "static": false,
           "override": false,
           "virtual": true,
@@ -38,6 +39,7 @@
       "methods": [
         {
           "name": "get",
+          "declarationId": "int-src-get",
           "static": false,
           "override": false,
           "virtual": true,
@@ -45,7 +47,7 @@
           "params": [],
           "ret": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } },
           "overrides": [
-            { "owner": { "t": "fqn", "name": "Src" }, "member": "get", "kind": "method", "arity": 0 }
+            { "owner": { "t": "fqn", "name": "Src", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }, "member": "get", "kind": "method", "arity": 0, "declarationId": "src-get" }
           ],
           "body": [
             {
