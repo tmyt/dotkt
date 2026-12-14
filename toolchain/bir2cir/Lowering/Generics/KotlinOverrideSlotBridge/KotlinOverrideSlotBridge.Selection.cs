@@ -963,8 +963,9 @@ static partial class KotlinOverrideSlotBridge
         InnerApplicationOrder sourceApplicationOrder = null)
     {
         if (edge.InheritedTargets.OrDefault() is not { Length: > 0 } targets) return false;
-        var source = edge.SourceOverrideApplication ?? selected;
-        var arguments = sourceApplicationOrder?.DeclarationArguments(source) ?? source.Args ?? [];
+        // The inherited target rows are rewritten with the live override.
+        // The saved origin is for proving reachability, not substituting those rows.
+        var arguments = sourceApplicationOrder?.DeclarationArguments(selected) ?? selected.Args ?? [];
         TypeNode Close(TypeNode owner) => SupertypeGraph.SubstOwnerTvs(owner, arguments);
         var expected = lineage.SelectMany(row => row.InheritedTargets.OrDefault() is { Length: > 0 } inherited
             ? inherited.Select(target => InheritedTargetKey(target, Close(target.Owner.OrDefault())))

@@ -160,13 +160,14 @@ static partial class KotlinOverrideSlotBridge
         var innerApplication = new TypeNode.Fqn("Outer.Inner", [kotlinString, kotlinInt]);
         var innerEdge = new BirOverride {
             Owner = innerApplication,
+            SourceOverrideApplication = innerApplication with { Args = [kotlinString, new TypeNode.Fqn("kotlin.Boolean")] },
             InheritedTargets = new[] { selectedRoot with { Owner = rootOwner with { Args = [kotlinInt, kotlinString] } } },
         };
         var innerLineage = new[] { new BirOverride { InheritedTargets = new[] {
             selectedRoot with { Owner = rootOwner with { Args = [variable, new TypeNode.Tv("type", 1)] } },
         } } };
         if (!SameInheritedLineage(innerEdge, innerLineage, innerApplication, order))
-            throw new InvalidOperationException("Inherited lineage must close in the inner declaration's enclosing-first frame");
+            throw new InvalidOperationException("Inherited lineage must close its live application in the enclosing-first frame");
         var clrObject = new TypeNode.Fqn("System.Object");
         var authoredBase = new TypeNode.Fqn("Base", [kotlinString]);
         var materializedBase = authoredBase with { Args = [kotlinString, kotlinString] };
