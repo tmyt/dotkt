@@ -25,6 +25,11 @@ sealed class SourceHelperBinder
         this.references = references;
     }
 
+    internal TypeNode.Fqn StdlibClassifier(string sourceName) =>
+        references == null || references.OwnsStdlibRuntimeDeclaration(sourceName)
+            ? new TypeNode.Fqn(sourceName)
+            : references.SelectedStdlibKotlinType(sourceName, []) with { Args = null };
+
     internal (string Identity, TypeNode Result) Select(string owner, string name, int arity, TypeNode[] parameters)
     {
         var matches = declarations.Where(method => method.Owner == owner && method.Name == name
