@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <DotKtKotcOptions>-module-name SameKotlinModuleName</DotKtKotcOptions>
+    <DotKtKotcOptions>-module-name SameKotlinModuleName -Xallow-kotlin-package</DotKtKotcOptions>
   </PropertyGroup>
   <Import Project="../../../../eng/KotlinClr.targets" />
 </Project>

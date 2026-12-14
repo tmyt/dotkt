@@ -125,7 +125,6 @@ static class Bir2Cir
                 BirGraphNameFieldsTests.SelfTest();
                 StringCharSequenceBridge.SelfTest();
                 StringCharSequenceBridge.SelfTestSource();
-                IteratorConsumerNormalization.SelfTestSource();
                 CatchClauseWidening.SelfTestSource();
                 CharSeqStringLowering.SelfTestSource();
                 PrimitiveOperatorLowering.SelfTest();
@@ -821,7 +820,6 @@ sealed class Pipeline
                 NullableTvErasureCallRealign.ApplyAfterReferencedOwnerBinding(
                     source, sourceUseViews[index], isValueFqn, refs);
             }
-            if (appBuild) IteratorConsumerNormalization.Apply(source, collectionInputs.Helpers.Bind);
             if (!referenceBuild)
             {
                 // Preserve real CharSequence implementations in both runtime
