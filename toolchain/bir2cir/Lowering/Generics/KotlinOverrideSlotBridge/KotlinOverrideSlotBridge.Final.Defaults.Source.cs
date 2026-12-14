@@ -131,7 +131,7 @@ static partial class KotlinOverrideSlotBridge
                     physicalParameters,physicalReturn,selectedParameters,false);
                 exactSlot.SelectedReferenceMethod = selected.PhysicalDeclaration;
                 Add(fact.Member.Value,null,owner,header,null,[exactSlot],[],[],false,callReference:nativeSignature);
-                foreach (var slot in refs.ReferencedMethodImpls(spec,selected.DeclarationId))
+                foreach (var slot in refs.ReferencedMethodImpls(selected))
                     Add(fact.Member.Value,null,owner,header,null,
                         [ImportedMethodImplDescriptor(slot,slot.DeclarationOwner,slot.Parameters,slot.Return,slot.TypeParams)],
                         [],selectedArguments,true,ImportedBody(slot,selectedArguments));

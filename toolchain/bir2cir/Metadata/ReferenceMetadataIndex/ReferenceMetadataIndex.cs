@@ -1302,8 +1302,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var scope = definition.Assembly.GetName().Name;
         if (_scopedExistentialDeclarations.TryGetValue((scope, ExactPhysicalMetadataName(definition)), out var owner))
         {
-            if (ResolveRefTypeIn(owner, scope) is not { } source) return false;
-            definition = source;
+            definition = ResolveRefTypeIn(owner, scope) ?? throw new InvalidOperationException(
+                $"bir2cir: existential '{receiver.Name}' names Kotlin declaration '{owner}' missing from '{scope}'");
         }
         if (_restrictedSuspensionReceivers.TryGetValue(definition, out var restricted)) return restricted;
         // Both TypeDefs matter: the selected receiver and the Kotlin annotation in the compile stdlib.
@@ -1378,19 +1378,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     IEnumerable<MethodImplBinding> MethodImplRows(MemberBinding body) => MethodDefinitionOf(body) is { } origin
         && _methodImplsByBody.TryGetValue(origin, out var rows) ? rows : [];
-
-    bool TryMethodImplMembers(TypeNode.Fqn owner, out List<MemberBinding> members)
-    {
-        if (ClrMemberResolution.ResolveOwnerType(owner, this) is { } definition)
-        {
-            var declaring = DeclaringReference.Of(definition);
-            members = TypeKeyOf(definition) is { } key ? DeclaredMembersOf(key)?
-                .Where(member => member.DeclaringReference == declaring).ToList() : null;
-            return members is { Count: > 0 };
-        }
-        members = null;
-        return false;
-    }
 
     // A trusted class alias declares Kotlin meaning even when the physical class has additional
     // operational interfaces. Derive map-only storage from that declaration, not concrete CLR names
@@ -2144,15 +2131,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var type = ResolveNetType(owner);
         if (type == null || !type.IsEnum || string.IsNullOrEmpty(entry)) return null;
-        var field = type.GetField(entry, BindingFlags.Public | BindingFlags.Static);
+        var field = type.GetField(entry, BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
         if (field == null || !field.IsLiteral) return null;
-        object raw;
-        try { raw = field.GetRawConstantValue(); }
-        catch { return null; }
-        if (raw == null) return null;
-        Type underlying;
-        try { underlying = type.GetEnumUnderlyingType(); }
-        catch { return null; }
+        var raw = field.GetRawConstantValue() ?? throw new InvalidDataException(
+            $"Referenced enum entry '{type.FullName}.{entry}' has no literal value");
+        var underlying = type.GetEnumUnderlyingType();
         return new EnumPhysicalConstant(
             underlying.FullName ?? underlying.Name,
             EnumConstantText(raw));
@@ -2598,12 +2581,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Single(method => method.MetadataToken == System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle));
     }
 
-    internal FieldInfo KotlinRichEnumEntryField(TypeNode.Fqn owner, string entryName) =>
-        KotlinRichEnumEntryField(SelectedKotlinEnum(owner), entryName);
-
-    internal static FieldInfo KotlinRichEnumEntryField(Type owner, string entryName) =>
-        owner != null && RichEnumFacts(owner) is { } metadata
-            ? RichEnumField(owner, metadata.Entries.SingleOrDefault(row => row.Entry.Name == entryName).Field) : null;
+    internal FieldInfo KotlinRichEnumEntryField(TypeNode.Fqn owner, string entryName)
+    {
+        if (SelectedKotlinEnum(owner) is not { } type || RichEnumFacts(type) is not { } metadata) return null;
+        return RichEnumField(type, metadata.Entries.SingleOrDefault(row => row.Entry.Name == entryName).Field)
+            ?? throw new InvalidOperationException($"Kotlin enum '{owner.Name}' has no trusted entry '{entryName}'");
+    }
 
     internal FieldInfo KotlinRichEnumInstanceField(TypeNode.Fqn owner, bool name) =>
         SelectedKotlinEnum(owner) is { } type && RichEnumFacts(type) is { } metadata
@@ -4241,14 +4224,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return ReferencedMethodImplRows(source, bridges);
     }
 
-    // A private generated method's explicit source-declaration association is independent of its erased signature.
-    // Consume only that exact relation; same-name source overloads are never a bridge-selection fallback.
-    public IReadOnlyList<ReferencedMethodImpl> ReferencedMethodImpls(TypeNode.Fqn owner, string sourceDeclaration)
+    // The selected body is a MethodDef, not a method on the receiver's apparent TypeDef. Its private bridges
+    // are the rows that explicitly name that Kotlin declaration in the selected body's module.
+    internal IReadOnlyList<ReferencedMethodImpl> ReferencedMethodImpls(ReferencedMethodDeclaration selection)
     {
-        if (sourceDeclaration == null || !_declarationById.TryGetValue(sourceDeclaration, out var source)
-            || !TryMethodImplMembers(owner, out var members) || !members.Contains(source)) return [];
+        if (selection.DeclarationId is not { } id) return []; // A native selection has no Kotlin bridge association.
+        if (BindingOfMethodDef(selection.MethodDefinition) is not { DeclaringReference: not null } source
+            || source.DeclarationId != id || DeclaredMembersOf(DeclaringTypeKey(source)) is not { } members)
+            throw new InvalidOperationException($"Selected Kotlin declaration '{id}' has no matching referenced MethodDef");
         return ReferencedMethodImplRows(source, members.Where(member =>
-            member.SourceMethodDeclaration == sourceDeclaration
+            member.DeclaringReference == source.DeclaringReference && member.SourceMethodDeclaration == id
             && member.ParamTypeNodes != null && member.ReturnTypeNode != null));
     }
 

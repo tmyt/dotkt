@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Toolchain;
 using static ReferenceMetadataReader;
 
 sealed partial class ReferenceMetadataIndex
@@ -77,6 +79,19 @@ sealed partial class ReferenceMetadataIndex
                     if (constraints is not [var parameter] || !parameter.SpecialConstraints.HasValue
                         || !parameter.SpecialConstraints.Value.SequenceEqual(new[] { scope == first ? "class" : "new" }))
                         throw new InvalidOperationException("MethodImpl constraints came from a competing declaration");
+                    var sourceId = scope + "-read";
+                    if (!index.TrySelectedInheritedKotlinDeclaration(owner, sourceId, out var callable))
+                        throw new InvalidOperationException("Fixture's selected Kotlin MethodDef is missing");
+                    var linked = index.ReferencedMethodImpls(callable).Single();
+                    if (linked.SourceDeclaration != callable.MethodDefinition || linked.Declaration != Target(scope).Method
+                        || linked.DeclarationOwner != row.DeclarationOwner)
+                        throw new InvalidOperationException("Imported bridge did not keep its selected Kotlin MethodDef and PE slot");
+                    try
+                    {
+                        index.ReferencedMethodImpls(callable with { DeclarationId = (scope == first ? second : first) + "-read" });
+                        throw new InvalidOperationException("Accepted an unrelated Kotlin declaration ID on a selected MethodDef");
+                    }
+                    catch (InvalidOperationException error) when (error.Message.Contains("has no matching referenced MethodDef")) { }
                     // Start at the selected reflected body to test the PE/reflection join independently of type lookup.
                     var generic = index._membersByTypeDef.Values.SelectMany(bodies => bodies).Single(body =>
                         body.DeclaringReference.AssemblyName == scope && body.Name == "GenericBridge");
@@ -153,6 +168,19 @@ sealed partial class ReferenceMetadataIndex
                 .DefineGenericParameters("U")[0].SetGenericParameterAttributes(alternative);
             var application = face.CreateType().MakeGenericType(argument.MakeArrayType(2));
             var provider = module.DefineType(bodyOwner, TypeAttributes.Public | TypeAttributes.Abstract);
+            ConstructorInfo Carrier(string name)
+            {
+                var type = module.DefineType("DotKt.Runtime.CompilerServices." + name,
+                    TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
+                type.SetCustomAttribute(new CustomAttributeBuilder(typeof(CompilerGeneratedAttribute).GetConstructor([]), []));
+                var constructor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [typeof(string), typeof(byte[])]);
+                var code = constructor.GetILGenerator();
+                code.Emit(OpCodes.Ldarg_0);
+                code.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [], null));
+                code.Emit(OpCodes.Ret);
+                type.CreateType();
+                return constructor;
+            }
             provider.AddInterfaceImplementation(application);
             var overload = provider.DefineMethod("Bridge", MethodAttributes.Family | MethodAttributes.HideBySig,
                 typeof(string), Type.EmptyTypes);
@@ -167,6 +195,16 @@ sealed partial class ReferenceMetadataIndex
             il.Emit(OpCodes.Ldc_I4_1);
             il.Emit(OpCodes.Ret);
             provider.DefineMethodOverride(body, TypeBuilder.GetMethod(application, method));
+            var sourceId = scope + "-read";
+            var source = provider.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                typeof(int), Type.EmptyTypes);
+            var readIl = source.GetILGenerator();
+            readIl.Emit(OpCodes.Ldc_I4_1);
+            readIl.Emit(OpCodes.Ret);
+            source.SetCustomAttribute(new CustomAttributeBuilder(Carrier("KotlinDeclarationIdentityAttribute"),
+                [BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(new(sourceId))]));
+            body.SetCustomAttribute(new CustomAttributeBuilder(Carrier("KotlinMemberMetadataAttribute"),
+                [BirCarrier.MessagePackV1, MemberMetadataCodec.Encode(new(Origin: new(SourceDeclaration: sourceId)), MemberMetadataTarget.Method)]));
             var shadowApplication = foreign.MakeGenericType(argument.MakeArrayType(2));
             provider.AddInterfaceImplementation(shadowApplication);
             var shadowBody = provider.DefineMethod("ShadowBridge", MethodAttributes.Private | MethodAttributes.Virtual

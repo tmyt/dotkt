@@ -61,7 +61,37 @@ static partial class EnumValueLowering
                 throw new InvalidOperationException("A property spelled like an Enum getter was classified as one");
         }
         ExplicitValuesSelfTest(refs, fields);
+        MissingEntrySelfTest(fields, Selects);
         Console.WriteLine("[enum instance fields] self-test OK (actual slots, selected inherited property, exact ordered constants/parse and both codecs)");
+    }
+
+    static void MissingEntrySelfTest(IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> rich,
+        Func<string, string, string, int, bool, bool> selectsStdlib)
+    {
+        var core = typeof(object).Assembly.Location;
+        using var refs = ReferenceMetadataIndex.Build([core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")]);
+        var explicitEnums = new Dictionary<string, BasicEnumMetadata> {
+            ["Sparse"] = new("System.Int32", [new BasicEnumEntry("FIRST", 0, "4")]) };
+        BirEnumValue Lower(TypeNode.Fqn owner, string entry)
+        {
+            var value = new BirEnumValue { Type = owner, Entry = entry, Ordinal = 0 };
+            var file = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "selected", Init = value } } };
+            Apply(file, refs, rich, new HashSet<string>(), explicitEnums, explicitEnums, selectsStdlib);
+            return value;
+        }
+        void Rejects(TypeNode.Fqn owner, string entry, string diagnostic)
+        {
+            try { Lower(owner, entry); }
+            catch (InvalidOperationException error) when (error.Message.Contains(diagnostic, StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException($"Enum entry '{owner.Name}.{entry}' missing from its declaring table did not fail");
+        }
+        var native = new TypeNode.Fqn("System.DayOfWeek") { Assembly = "System.Runtime" };
+        if (Lower(native, "Friday") is not { Underlying.Value: "System.Int32", PhysicalValue.Value: "5" })
+            throw new InvalidOperationException("Native enum entry used its input ordinal instead of its scoped literal");
+        Rejects(native, "Funday", "has no declaration in this module or its references");
+        Rejects(new TypeNode.Fqn("Sparse"), "SECOND", "has no trusted entry 'SECOND'");
+        if (Lower(new TypeNode.Fqn("MappedRich"), "ANY").PhysicalValue.IsPresent)
+            throw new InvalidOperationException("Local rich enum entry was rebound through a reference table");
     }
 
     static void ExplicitValuesSelfTest(ReferenceMetadataIndex refs, IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> rich)

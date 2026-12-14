@@ -35,15 +35,15 @@ static partial class ClrMemberResolution
     {
         switch (node)
         {
-            case BirNew construction:
+            case BirNew construction when !construction.MemberRef.HasValue || construction.ConstructorNativeKey.HasValue
+                || construction.ConstructorDeclarationId.HasValue:
                 if (construction.Type.OrDefault() is TypeNode.Fqn referenced
-                    && (referenced.DeclarationAssembly != null || !bindingLocalTypes.Contains(referenced.Name))
-                    && ResolveOwnerType(referenced, refs: bindingReferences) != null)
+                    && (referenced.DeclarationAssembly != null || !bindingLocalTypes.Contains(referenced.Name)))
                     ResolveNativeConstructorSource(bindingLocalTypes, bindingReferences, construction, referenced, construction.ArgTypes.OrDefault(),
                         construction.Args.OrDefault(), construction.MemberSignature.OrDefault(),
                         construction.ConstructorDeclarationId.OrDefault(), construction.ConstructorNativeKey.OrDefault(), metadataBuild);
                 break;
-            case BirNewClr construction:
+            case BirNewClr construction when !construction.MemberRef.HasValue || construction.ConstructorNativeKey.HasValue:
                 if (construction.Type.OrDefault() is TypeNode.Fqn owner)
                     ResolveNativeConstructorSource(bindingLocalTypes, bindingReferences, construction, owner, construction.ArgTypes.OrDefault(),
                         construction.Args.OrDefault(), construction.MemberSignature.OrDefault(), null, construction.ConstructorNativeKey.OrDefault(), metadataBuild);
@@ -293,9 +293,10 @@ static partial class ClrMemberResolution
         var name = call.Method.Value;
         if (!call.Args.HasValue) throw new InvalidOperationException(
             $"bir2cir: constrained call '{owner.Name}.{name}' requires an 'args' array");
-        var open = ResolveOwnerType(owner, refs: bindingReferences);
-        // A module-local owner is not a native call; its local declaration binder links it.
-        if (open == null) return;
+        // A module-local owner is bound by its local declaration, not by the imported holder of the same name.
+        if (owner.DeclarationAssembly == null && bindingLocalTypes.Contains(owner.Name)) return;
+        var open = ResolveOwnerType(owner, refs: bindingReferences) ?? throw new InvalidOperationException(
+            $"bir2cir: constrained call '{owner.Name}.{name}' names no local or referenced interface");
         var arity = call.TypeArgs.OrEmpty().Length;
         var selected = call.NativeMethodKey.HasValue
             ? ClrDeclarationMatching.MethodForNativeKey(bindingReferences, open, arity, true, call.NativeMethodKey.Value)

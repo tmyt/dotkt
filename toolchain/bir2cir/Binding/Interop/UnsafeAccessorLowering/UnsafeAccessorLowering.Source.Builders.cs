@@ -31,12 +31,10 @@ static partial class UnsafeAccessorLowering
             Args = new IBirAttributeValue[] { new BirAttributeLiteral { Type = new TypeNode.Fqn(KindFqn),
                 Value = new BirLiteral.IntegerLiteral(kind) } },
         };
-        if (ClrMemberResolution.BindFrameworkConstructor((TypeNode.Fqn)attribute.Attr.Value, attribute.ArgTypes.Value,
-            attribute.AttrAssembly.Value, refs) is { } ctor)
-        {
-            attribute.MemberRef = BirMemberReference.FromPhysical(ctor);
-            attribute.ArgTypes = ctor.ParameterTypes;
-        }
+        var ctor = ClrMemberResolution.BindFrameworkConstructor((TypeNode.Fqn)attribute.Attr.Value, attribute.ArgTypes.Value,
+            attribute.AttrAssembly.Value, refs);
+        attribute.MemberRef = BirMemberReference.FromPhysical(ctor);
+        attribute.ArgTypes = ctor.ParameterTypes;
         if (target != null) attribute.NamedArgs = new[] { new BirAttributeNamedArgument {
             Kind = "property", Name = "Name", Type = new TypeNode.Fqn("System.String"),
             Value = OptionalField<IBirAttributeValue>.Of(new BirAttributeLiteral {

@@ -81,6 +81,9 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(local.BaseCtorRef.Value, previous) && local.DelegationDeclarationId.Value == "local-delegation"
                 && ReferenceEquals(absent.BaseCtorRef.Value, previous),
                 "this delegation, local bases and absent base arguments must stay on their existing paths");
+            ResolveBaseConstructors(file, refs, new HashSet<string>(StringComparer.Ordinal) { "LocalBase" });
+            Check(ReferenceEquals(exception.BaseCtorRef.Value, reference),
+                "a linked base constructor must not require a second selection");
             // A later resolution replaces only the selected operand, not its owning records.
             // The rewrite that changes the base records the constructor it selected.
             definitions[0].Base = new TypeNode.Fqn("System.InvalidOperationException");
