@@ -76,7 +76,7 @@ static partial class BottomCollectionNativeViews
         if (!IsRuntimeExport(reference))
             throw new InvalidOperationException($"bir2cir: collection-view export '{helper}' is not owned by the compiler stdlib");
         var selected = BirMemberReference.FromPhysical(reference);
-        return new BirGenericStatic { Type = new TypeNode.Fqn(Runtime), Method = helper,
+        return new BirGenericStatic { Type = ClrMemberResolution.ExactDeclaringOwner(reference), Method = reference.Name,
             TypeArgs = new[] { element }, Ret = result, Args = new[] { value },
             ExportedCollectionView = sourceStorage ? null : target,
             MemberRef = selected, ResolvedMemberReturn = crossingCheck ? selected.ReturnType : default };
