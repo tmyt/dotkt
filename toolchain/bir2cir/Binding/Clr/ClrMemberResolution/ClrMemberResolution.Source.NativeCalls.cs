@@ -189,7 +189,7 @@ static partial class ClrMemberResolution
         {
             open = ClrDeclarationMatching.SystemArrayMlc(bindingReferences) ?? throw new InvalidOperationException(
                 "bir2cir: clrInstance array-owner method could not resolve System.Array");
-            owner = new TypeNode.Fqn("System.Array");
+            owner = bindingReferences.ScopedTypeNode(open);
             ((BirNativeInstance)node).Type = owner;
         }
         else if (ownerType is TypeNode.Fqn named)

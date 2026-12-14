@@ -116,8 +116,9 @@ static partial class ClrMemberResolution
             Need(valueCall.Dispatch.Value == "constrained" && valueCall.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Name: "System.Object" }
                 && valueCall.ResolvedMemberReturn.Value == text && ReferenceEquals(valueCall.Recv.Value, valueReceiver),
                 "constrained dispatch named the value override body instead of its virtual root slot");
-            Need(arrayCall.Type.Value == new TypeNode.Fqn("System.Array") && arrayCall.MemberRef.Value.Name.Value == "Clone"
-                && ReferenceEquals(arrayCall.Recv.Value, arrayReceiver), "array instance owner was not retargeted without duplicating its receiver");
+            Need(arrayCall.Type.Value == references.ArrayStorageType && arrayCall.MemberRef.Value.Name.Value == "Clone"
+                && arrayCall.MemberRef.Value.Assembly.Value == references.ArrayStorageType.Assembly
+                && ReferenceEquals(arrayCall.Recv.Value, arrayReceiver), "array instance call lost the selected declaring scope or receiver");
             Need(empty.MemberRef.Value.GenericArity.Value == 1 && empty.MemberRef.Value.ReturnType.Value is TypeNode.Array { Elem: TypeNode.Tv { Scope: "method", I: 0 } }
                 && empty._resolvedMethodTypeParams.Value.Length == 1 && !empty.ResolvedMemberParams.IsPresent,
                 "generic static selection closed the open MethodDef or lost its actual generic facts");
