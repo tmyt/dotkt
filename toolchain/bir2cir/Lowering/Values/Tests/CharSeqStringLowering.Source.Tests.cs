@@ -62,6 +62,7 @@ static partial class CharSeqStringLowering
             new BirParameter { Name = "custom", Type = cs }, new BirParameter { Name = "owner", Type = SourceType("Owner") } });
         method.TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new[] { cs } } };
         var field = new BirFieldDeclaration { Name = "value", Type = nullableCs };
+        LocalFieldDefinitions.Select(fieldRead, field);
         var type = new BirClassDefinition { Name = "Owner", Kind = "class", Fields = new[] { field } };
         var root = new BirFileDeclaration { FileClass = "CharSeqFixtureKt", Methods = new[] { method },
             Types = new IBirTypeDeclaration[] { type } };

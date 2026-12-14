@@ -13,15 +13,15 @@ static partial class CharSeqStringLowering
     internal sealed class MemberSlots
     {
         readonly Dictionary<string, (BirFunctionDeclaration Method, bool CollapsedResult)> declarations = new(StringComparer.Ordinal);
-        readonly Dictionary<(string Owner, string Name), TypeNode> fields = new();
-        internal void CollectFields(string owner, BirFieldDeclaration[] declared)
+        readonly Dictionary<FieldDefinitionIdentity, TypeNode> fields = new();
+        internal void CollectFields(BirFieldDeclaration[] declared)
         {
             foreach (var field in declared)
-                if (field.Type.OrDefault() is { } slot && IsStringShape(slot) && field.Name.HasValue)
-                    fields[(owner, field.Name.Value)] = slot;
+                if (field.LocalFieldDefinition is { } definition && field.Type.OrDefault() is { } slot && IsStringShape(slot))
+                    fields[definition] = slot;
         }
-        internal TypeNode Field(TypeNode owner, string name) => owner is TypeNode.Fqn type
-            && fields.TryGetValue((type.Name, name), out var slot) ? slot : null;
+        internal TypeNode Field(BirGraphValue operand) => operand.LocalFieldDefinition is { } definition
+            && fields.TryGetValue(definition, out var slot) ? slot : null;
         internal void Collect(BirFunctionDeclaration method, bool collapsedResult)
         {
             if (method.DeclarationId.OrDefault() is string id)
@@ -126,8 +126,8 @@ static partial class CharSeqStringLowering
                 .ToArray() : null;
         var lowered = WalkSource(root, new SourceEnv(refs), localTopLevelFns ?? new HashSet<string>(StringComparer.Ordinal), exempt);
         if (lowered is BirFileDeclaration unit && results != null) {
-            results.CollectFields(unit.FileClass.OrDefault(), unit.Fields.OrEmpty());
-            foreach (var type in unit.Types.OrEmpty()) results.CollectFields(type.Name.OrDefault(), type.Fields.OrEmpty());
+            results.CollectFields(unit.Fields.OrEmpty());
+            foreach (var type in unit.Types.OrEmpty()) results.CollectFields(type.Fields.OrEmpty());
         }
         if (candidates != null)
             foreach (var (owner, method, sequenceResult) in candidates)
@@ -283,7 +283,7 @@ static partial class CharSeqStringLowering
 
     static BirGraphValue TransformSource(BirGraphValue node, SourceEnv env, IReadOnlySet<string> localFns)
     {
-        if (node is BirFieldGet or BirLateinitGet or BirStaticFieldGet
+        if (node is (BirFieldGet or BirLateinitGet or BirStaticFieldGet) && node.LocalFieldDefinition != null
             || node is BirLocal local && (!local.Name.HasValue
                 || !env.Vars.TryGetValue(local.Name.Value, out var declared) || IsStringShape(declared)))
             node.RewriteOwnTypeFieldsInPlace((field, _, type) => field == "sty"

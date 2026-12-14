@@ -28,6 +28,8 @@ static partial class StringCharSequenceBridge
         void Run()
         {
             _adapterEmitted = false;
+            SelectedFieldOwnsStringView(refs);
+            _adapterEmitted = false;
             var original = Text("first");
             var first = new BirVariable { Name = "text", Type = T("kotlin.String"), Init = original };
             var after = Call(Local("text"), T(CharSeq));
@@ -217,5 +219,61 @@ static partial class StringCharSequenceBridge
                 "late bridge adapter must share the process-wide emission authority");
             Console.WriteLine("[selftest] Owning String/CharSequence bridge: OK");
         }
+    }
+
+    static void SelectedFieldOwnsStringView(ReferenceMetadataIndex refs)
+    {
+        var owner = new TypeNode.Fqn("FieldViewOwner");
+        var externalOwner = owner with { Assembly = "OtherAssembly" };
+        var charSeq = new TypeNode.Fqn(CharSeq) { Assembly = "DotKt.Stdlib" };
+        var stringType = new TypeNode.Fqn("kotlin.String");
+        var field = new BirFieldDeclaration { Name = "value", Type = charSeq, Static = true };
+        var vector = new BirFieldDeclaration { Name = "items", Type = new TypeNode.Array(charSeq), Static = true };
+        BirStaticFieldGet External() => new() {
+            OwnerType = externalOwner, Name = "value", Sty = charSeq,
+            FieldRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Field,
+                externalOwner.Assembly, owner, "value", 0, charSeq)),
+        };
+        var earlyForeign = External();
+        var local = LocalFieldDefinitions.Select(new BirStaticFieldGet {
+            OwnerType = owner, Name = "displayOnly", Sty = charSeq,
+        }, field);
+        var earlyUse = new BirFunctionDeclaration { Name = "early", Body = new IBirStatement[] {
+            new BirExpressionStatement { Expr = earlyForeign },
+            new BirExpressionStatement { Expr = local },
+        } };
+        var file = new BirFileDeclaration { FileClass = owner.Name, Fields = new[] { field, vector }, Methods = new[] { earlyUse } };
+        var slots = new CharSeqStringLowering.MemberSlots();
+
+        var lateForeign = External();
+        var lateLocal = LocalFieldDefinitions.Select(new BirStaticFieldGet {
+            OwnerType = owner, Name = "displayOnly", Sty = charSeq,
+        }, field);
+        var foreignArray = new BirNewArray { Elem = charSeq, Elems = Array.Empty<IBirExpression>() };
+        var localArray = new BirNewArray { Elem = charSeq, Elems = Array.Empty<IBirExpression>() };
+        var foreignWrite = new BirStaticFieldSet {
+            OwnerType = externalOwner, Name = "items", Value = foreignArray,
+            FieldRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Field,
+                externalOwner.Assembly, owner, "items", 0, new TypeNode.Array(charSeq))),
+        };
+        var localWrite = LocalFieldDefinitions.Select(new BirStaticFieldSet {
+            OwnerType = owner, Name = "displayOnly", Value = localArray,
+        }, vector);
+        var late = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "late", Body = new IBirStatement[] {
+            new BirExpressionStatement { Expr = lateForeign }, new BirExpressionStatement { Expr = lateLocal },
+            new BirExpressionStatement { Expr = foreignWrite }, new BirExpressionStatement { Expr = localWrite },
+        } } } };
+
+        CharSeqStringLowering.Apply(file, refs, null, out _, slots);
+        if (field.Type.Value != stringType || local.Sty.Value != stringType)
+            throw new InvalidOperationException("The selected local CharSequence field should use the String view");
+        if (earlyForeign.Sty.Value != charSeq)
+            throw new InvalidOperationException("Early retyping changed the selected foreign CharSequence field");
+
+        Apply(late, refs, null, null, slots);
+        if (lateForeign.Sty.Value != charSeq || lateLocal.Sty.Value != stringType)
+            throw new InvalidOperationException($"Selected CharSequence field read types changed: local {lateLocal.Sty.Value}, foreign {lateForeign.Sty.Value}");
+        if (foreignArray.Elem.Value != charSeq || localArray.Elem.Value != stringType)
+            throw new InvalidOperationException($"Selected CharSequence field write types changed: local {localArray.Elem.Value}, foreign {foreignArray.Elem.Value}");
     }
 }
