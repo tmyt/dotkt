@@ -12,11 +12,6 @@
           "k": "exprStmt",
           "expr": {
             "k": "clrGenericStatic",
-            "type": {
-              "t": "fqn",
-              "name": "System.Linq.Enumerable"
-            },
-            "method": "Cast",
             "args": [],
             "typeArgs": [
               {

@@ -2547,9 +2547,9 @@
         "_resolvedMethodTypeParams": { "x-dotkt-frame-role": "ResolvedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } },
         "nativeMethodKey": { "type": "string" }
-      }, "sourceConsumed": ["ret"], "sourceProperties": { "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" } } },
-      "properties": { "k": { "const": "clrGenericStatic" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "method": { "type": "string" }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } }, "args": { "type": "array", "items": { "$ref": "#/$defs/cirExpressionNode" } }, "memberRef": { "$ref": "#/$defs/memberRef" } },
-      "required": ["k", "type", "method", "typeArgs", "args", "memberRef"], "additionalProperties": false
+      }, "sourceConsumed": ["ret", "type", "method"], "sourceProperties": { "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "method": { "type": "string" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" } } },
+      "properties": { "k": { "const": "clrGenericStatic" }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } }, "args": { "type": "array", "items": { "$ref": "#/$defs/cirExpressionNode" } }, "memberRef": { "$ref": "#/$defs/memberRef" } },
+      "required": ["k", "typeArgs", "args", "memberRef"], "additionalProperties": false
     },
     "cirGenericInstanceNode": {
       "type": "object", "x-dotkt-model": { "name": "CirGenericInstance", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": {
@@ -2677,9 +2677,9 @@
         "_foreignDeclarationSignature": { "$ref": "#/$defs/sourceTypeVectorText" },
         "_resolvedMethodTypeParams": { "x-dotkt-frame-role": "ResolvedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "nativeMethodKey": { "type": "string" }
-      }, "sourceConsumed": ["dispatch", "recv", "argTypes", "sty"], "sourceProperties": { "dispatch": { "type": "string" }, "recv": { "$ref": "#/$defs/birExpressionNode" }, "argTypes": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" } } },
-      "properties": { "k": { "const": "clrStatic" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "method": { "type": "string" }, "args": { "type": "array", "items": { "$ref": "#/$defs/cirExpressionNode" } }, "memberRef": { "$ref": "#/$defs/memberRef" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } }, "accessorOwner": { "$ref": "#/$defs/type" }, "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "calleeParams": { "type": "array", "items": { "$ref": "#/$defs/type" } } },
-      "required": ["k", "type", "method", "args"], "additionalProperties": false
+      }, "sourceConsumed": ["dispatch", "recv", "argTypes", "sty", "type", "method"], "sourceProperties": { "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "method": { "type": "string" }, "dispatch": { "type": "string" }, "recv": { "$ref": "#/$defs/birExpressionNode" }, "argTypes": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" } } },
+      "properties": { "k": { "const": "clrStatic" }, "args": { "type": "array", "items": { "$ref": "#/$defs/cirExpressionNode" } }, "memberRef": { "$ref": "#/$defs/memberRef" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } }, "accessorOwner": { "$ref": "#/$defs/type" }, "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "calleeParams": { "type": "array", "items": { "$ref": "#/$defs/type" } } },
+      "required": ["k", "args", "memberRef"], "additionalProperties": false
     },
     "cirPropertyGetNode": {
       "type": "object", "x-dotkt-model": { "name": "CirPropertyGet", "domain": "cirExecutable", "roles": ["expression"],

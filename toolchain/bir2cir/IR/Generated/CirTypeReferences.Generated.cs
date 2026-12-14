@@ -950,7 +950,6 @@ sealed partial class CirTypeReferences
 
     void Visit_cirGenericStaticNode(CirGenericStatic value)
     {
-        VisitType(value.Type);
         foreach (var item0 in value.TypeArgs)
             VisitType(item0);
         foreach (var item0 in value.Args)
@@ -1154,11 +1153,9 @@ sealed partial class CirTypeReferences
 
     void Visit_cirNativeStaticNode(CirNativeStatic value)
     {
-        VisitType(value.Type);
         foreach (var item0 in value.Args)
             Visit_cirExecutable((CirNode)item0);
-        if (value.MemberRef.HasValue)
-            Visit_memberRef(value.MemberRef.Value);
+        Visit_memberRef(value.MemberRef);
         if (value.Ret.HasValue)
             VisitType(value.Ret.Value);
         if (value.TypeArgs.HasValue)

@@ -5162,11 +5162,11 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "clrGenericStatic") throw new FormatException(); break;
-                case "type": break;
-                case "method": break;
                 case "typeArgs": break;
                 case "args": break;
                 case "memberRef": break;
+                case "type": break;
+                case "method": break;
                 case "ret": break;
                 case "sty": break;
                 case "suspendCall": break;
@@ -5181,11 +5181,11 @@ internal static class BirGraphDom
             }
         return new BirGenericStatic
         {
-            Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
@@ -5484,8 +5484,6 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "clrStatic") throw new FormatException(); break;
-                case "type": break;
-                case "method": break;
                 case "args": break;
                 case "memberRef": break;
                 case "ret": break;
@@ -5493,6 +5491,8 @@ internal static class BirGraphDom
                 case "accessorOwner": break;
                 case "sig": break;
                 case "calleeParams": break;
+                case "type": break;
+                case "method": break;
                 case "dispatch": break;
                 case "recv": break;
                 case "argTypes": break;
@@ -5509,8 +5509,6 @@ internal static class BirGraphDom
             }
         return new BirNativeStatic
         {
-            Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -5518,6 +5516,8 @@ internal static class BirGraphDom
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
             Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
