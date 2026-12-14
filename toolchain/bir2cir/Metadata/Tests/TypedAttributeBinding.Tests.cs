@@ -91,7 +91,32 @@ static partial class TypedAttributeBinding
         RequireRejection(crossingAttribute, "parameter 0");
         CheckDeclaredNamedArgument();
         CheckSynthesizedConstructorSelection();
+        CheckRetainedMethodOwner();
         Console.WriteLine("[typed applied attributes] self-test OK (all carriers, exact identity/presence, opaque payloads, shared crossing policy)");
+    }
+
+    static void CheckRetainedMethodOwner()
+    {
+        var imported = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", [new TypeNode.Star()]) {
+            Assembly = "System.Runtime",
+        };
+        var local = new TypeNode.Fqn("probe.Owner", [new TypeNode.Star()]);
+        var otherProducer = imported with { Assembly = "OtherProducer" };
+        foreach (var owner in new[] { imported, local, otherProducer })
+        {
+            var attribute = new BirAttribute {
+                Attr = new TypeNode.Fqn("kotlin.clr.ClrRetainMethodMetadata"),
+                Args = new IBirAttributeValue[] {
+                    new BirConstant { Value = new BirLiteral.TextLiteral("Read()") },
+                    new BirClassReference { Type = owner },
+                },
+            };
+            PreserveDeclaredMethodMetadata(new BirFileDeclaration { AssemblyAttrs = new[] { attribute } });
+            if (attribute.Args.Value[1] is not BirClassReference { DefinitionToken.Value: true } token
+                || TypedCirProjection.ProjectAttributeArgument(token) is not AttributeArgument.TypeValue { Type: var projected }
+                || projected != owner with { Args = null })
+                throw new InvalidOperationException("Retained method metadata did not keep its selected open TypeDef");
+        }
     }
 
     static void CheckDeclaredNamedArgument()
