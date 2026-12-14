@@ -53,6 +53,7 @@
     },
     {
       "name": "nullableSink",
+      "declarationId": "nullable-charsequence-collapse:sink",
       "static": true,
       "vis": "public",
       "params": [
@@ -104,6 +105,7 @@
           "expr": {
             "k": "callStatic",
             "method": "nullableSink",
+            "declarationId": "nullable-charsequence-collapse:sink",
             "sig": [
               {
                 "t": "nullable",

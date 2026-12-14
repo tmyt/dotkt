@@ -4,6 +4,7 @@
   "methods": [
     {
       "name": "awaitCaptureReceiver",
+      "declarationId": "await-capture-suspending-argument:receiver",
       "static": true,
       "override": false,
       "virtual": false,
@@ -62,14 +63,11 @@
                     "k": "new",
                     "type": {
                       "t": "fqn",
-                      "name": "kotlin.NullPointerException"
+                      "name": "kotlin.NullPointerException",
+                      "kotlinAssembly": "DotKt.Stdlib"
                     },
-                    "argTypes": [
-                      {
-                        "t": "fqn",
-                        "name": "kotlin.String"
-                      }
-                    ],
+                    "constructorDeclarationId": "dotkt-declaration-v1:1e720f8a38b42dc0d5e3abaa8d688d672901a663f5e816ff4797f937efbcbde0",
+                    "argTypes": [{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],
                     "args": [
                       {
                         "k": "const",
@@ -151,14 +149,11 @@
                   "k": "new",
                   "type": {
                     "t": "fqn",
-                    "name": "kotlin.NullPointerException"
+                    "name": "kotlin.NullPointerException",
+                    "kotlinAssembly": "DotKt.Stdlib"
                   },
-                  "argTypes": [
-                    {
-                      "t": "fqn",
-                      "name": "kotlin.String"
-                    }
-                  ],
+                  "constructorDeclarationId": "dotkt-declaration-v1:1e720f8a38b42dc0d5e3abaa8d688d672901a663f5e816ff4797f937efbcbde0",
+                  "argTypes": [{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],
                   "args": [
                     {
                       "k": "const",
@@ -179,6 +174,7 @@
     },
     {
       "name": "awaitCaptureFlag",
+      "declarationId": "await-capture-suspending-argument:flag",
       "static": true,
       "override": false,
       "virtual": false,
@@ -273,14 +269,11 @@
                     "k": "new",
                     "type": {
                       "t": "fqn",
-                      "name": "kotlin.NullPointerException"
+                      "name": "kotlin.NullPointerException",
+                      "kotlinAssembly": "DotKt.Stdlib"
                     },
-                    "argTypes": [
-                      {
-                        "t": "fqn",
-                        "name": "kotlin.String"
-                      }
-                    ],
+                    "constructorDeclarationId": "dotkt-declaration-v1:1e720f8a38b42dc0d5e3abaa8d688d672901a663f5e816ff4797f937efbcbde0",
+                    "argTypes": [{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],
                     "args": [
                       {
                         "k": "const",
@@ -354,6 +347,7 @@
               "k": "callStatic",
               "owner": null,
               "method": "awaitCaptureReceiver",
+              "declarationId": "await-capture-suspending-argument:receiver",
               "sig": [
                 {
                   "t": "fqn",
@@ -396,6 +390,7 @@
                 "k": "callStatic",
                 "owner": null,
                 "method": "awaitCaptureFlag",
+                  "declarationId": "await-capture-suspending-argument:flag",
                 "sig": [],
                 "args": [],
                 "suspendCall": true,

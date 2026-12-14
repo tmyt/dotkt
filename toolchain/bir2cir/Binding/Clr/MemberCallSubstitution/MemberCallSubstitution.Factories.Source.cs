@@ -86,7 +86,9 @@ static partial class MemberCallSubstitution
         var signature = CtorArgTypes(construction.ArgTypes.OrDefault(), count);
         if (MapsAwayLoadFactor(signature, count)) signature = [signature[0]];
         CoerceCharSequenceCtorArgs(null, signature);
-        var target = (TypeNode.Fqn)ClrOwnerType(refs, owner);
+        // The early adapter walk owns a source application; the later splice
+        // walk owns an application whose CLR storage arguments are present.
+        var target = ProjectAliasApplication(refs, owner, includeFrame: currentFrames);
         if (refs.IsKotlinHashStorageOwner(owner))
             signature = [.. signature, KotlinHashStorageLowering.ComparerSlot(target)];
         return ClrMemberResolution.AliasConstructorKey(refs, target, signature, currentFrames);

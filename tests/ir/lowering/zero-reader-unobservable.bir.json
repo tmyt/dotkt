@@ -5,6 +5,12 @@
   "refTypes": [],
   "methods": [
     {
+      "name": "sink", "declarationId": "zero-reader-unobservable:sink", "static": true, "vis": "private",
+      "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+      "ret": { "t": "fqn", "name": "kotlin.Int" },
+      "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
+    },
+    {
       "name": "zeroReaderUnobservableIsDropped",
       "params": [],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
@@ -29,6 +35,7 @@
               "k": "callStatic",
               "owner": { "t": "fqn", "name": "LoweringProbeKt" },
               "method": "sink",
+              "declarationId": "zero-reader-unobservable:sink",
               "sig": [{ "t": "fqn", "name": "kotlin.Int" }],
               "args": [{ "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 1 }]
             }

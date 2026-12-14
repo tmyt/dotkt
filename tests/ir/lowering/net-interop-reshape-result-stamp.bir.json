@@ -27,14 +27,16 @@
             "k": "callStatic",
             "ownerType": {
               "t": "fqn",
-              "name": "System.Activator"
+              "name": "System.Activator",
+              "assembly": "System.Runtime"
             },
             "method": "CreateInstance",
             "nativeMethodKey": "Q3JlYXRlSW5zdGFuY2U=:1:3:!!0:16:0:|[\"System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Activator\"]",
             "typeArgs": [
               {
                 "t": "fqn",
-                "name": "System.Text.StringBuilder"
+                "name": "System.Text.StringBuilder",
+                "assembly": "System.Runtime"
               }
             ],
             "shapeTypes": [],

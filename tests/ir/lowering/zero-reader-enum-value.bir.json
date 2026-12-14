@@ -17,6 +17,12 @@
   "refTypes": [],
   "methods": [
     {
+      "name": "sink", "declarationId": "zero-reader-enum-value:sink", "static": true, "vis": "private",
+      "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+      "ret": { "t": "fqn", "name": "kotlin.Int" },
+      "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
+    },
+    {
       "name": "zeroReaderEnumValueIsEvaluated",
       "params": [],
       "ret": {
@@ -61,6 +67,7 @@
                 "name": "LoweringProbeKt"
               },
               "method": "sink",
+              "declarationId": "zero-reader-enum-value:sink",
               "sig": [
                 {
                   "t": "fqn",

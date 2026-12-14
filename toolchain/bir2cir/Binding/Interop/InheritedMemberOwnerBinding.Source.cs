@@ -96,16 +96,25 @@ static partial class InheritedMemberOwnerBinding
 
     internal static IEnumerable<(string Key, TypeNode Owner)> NativeAncestorWitnesses(BirCallInstance call)
     {
-        if (HasSelectedPhysicalOwner(call) || call.NativeMethodKey.HasValue || call.DeclarationId.HasValue
+        if (HasSelectedPhysicalOwner(call) || call.DeclarationId.HasValue
             || call.ExternalMember.HasValue || call.AwaitProtocol.HasValue || call.AnySlot.OrDefault()
             || call.ClrFlagsOperation.HasValue || call.Prop.HasValue || call.PropertyAccessor.HasValue
-            || call.OwnerType.OrDefault() is not TypeNode.Fqn { Assembly: not null } receiver
+            || call.OwnerType.OrDefault() is not TypeNode.Fqn receiver
             || call.Overrides.OrEmpty().Length == 0) return null;
+        var selectedKey = call.NativeMethodKey.OrDefault();
+        if (selectedKey == null && receiver.Assembly == null) return null;
+        if (selectedKey != null && receiver.Assembly != null) return null;
         var edges = call.Overrides.OrEmpty();
-        var explicitEdges = edges.Where(edge => edge.SelectedPublicDeclaration.OrDefault()).ToArray();
-        if (explicitEdges.Length != 0) edges = explicitEdges;
+        if (selectedKey == null)
+        {
+            var explicitEdges = edges.Where(edge => edge.SelectedPublicDeclaration.OrDefault()).ToArray();
+            if (explicitEdges.Length != 0) edges = explicitEdges;
+        }
+        // A selected key on a Kotlin receiver can still name a CLR ancestor.
+        // Its matching lineage supplies the declaring application, not a new selection.
         return edges
             .Where(edge => edge.Kind.OrDefault() == "method" && edge.NativeMethodKey.HasValue
+                && (selectedKey == null || edge.NativeMethodKey.Value == selectedKey)
                 && edge.Owner.OrDefault() is TypeNode.Fqn { Assembly: not null })
             .Select(edge => (Key: edge.NativeMethodKey.Value,
                 Owner: SupertypeGraph.SubstOwnerTvs(edge.Owner.Value, receiver.Args ?? [])));
