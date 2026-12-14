@@ -1201,11 +1201,12 @@ class V:
                 if "inheritedImplementation" in o:
                     implementation = o["inheritedImplementation"]
                     required = {"owner", "member", "kind", "arity", "typeParams"}
+                    optional = {"sig", "declarationId", "nativeMethodKey", "nativeEvent", "awaitProtocol", "awaitResult"}
                     if (not isinstance(implementation, dict) or not required <= set(implementation)
-                            or not set(implementation) <= required | {"sig", "declarationId", "nativeMethodKey", "nativeEvent"}):
+                            or not set(implementation) <= required | optional):
                         self.err(
                             f, path + "/inheritedImplementation",
-                            "inheritedImplementation must contain the selected owner/member/kind/arity/typeParams and optional sig/declarationId/nativeMethodKey/nativeEvent"
+                            "inheritedImplementation must contain the selected owner/member/kind/arity/typeParams and only supported optional fields"
                         )
                     else:
                         if "declarationId" in implementation and not (
@@ -1214,6 +1215,13 @@ class V:
                         if "nativeMethodKey" in implementation and not (
                                 isinstance(implementation["nativeMethodKey"], str) and implementation["nativeMethodKey"]):
                             self.err(f, path + "/inheritedImplementation/nativeMethodKey", "expected a non-empty native method key")
+                        if {"awaitProtocol", "awaitResult"} & set(implementation):
+                            protocol, result, owner = (implementation.get(key) for key in ("awaitProtocol", "awaitResult", "owner"))
+                            if (not isinstance(protocol, str) or not protocol or not isinstance(result, dict)
+                                    or not isinstance(owner, dict) or not owner.get("assembly")
+                                    or {"declarationId", "nativeMethodKey"} & set(implementation)):
+                                self.err(f, path + "/inheritedImplementation",
+                                         "an inherited await projection needs both protocol and result on its scoped owner, not a MethodDef key")
                         if (not isinstance(implementation.get("owner"), dict)
                                 or implementation["owner"].get("t") != "fqn"):
                             self.err(f, path + "/inheritedImplementation/owner", "inheritedImplementation owner must be an fqn Type node")
