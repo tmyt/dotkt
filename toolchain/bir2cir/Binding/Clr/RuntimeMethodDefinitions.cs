@@ -8,7 +8,10 @@ using DotKt.Cir;
 internal sealed class MethodDefinitionIdentity
 {
     internal FieldDefinitionIdentity ProjectedField { get; set; }
+    internal string CompilerOverrideKey { get; set; }
+    internal ProjectedOverrideOrigin OverrideOrigin { get; set; }
 }
+internal sealed record ProjectedOverrideOrigin(string Owner, string DeclarationId, BirOverride[] Lineage);
 internal sealed record LocalEventAccessors(MethodDefinitionIdentity Add, MethodDefinitionIdentity Remove, MethodDefinitionIdentity Raise);
 internal sealed record LocalPropertyAccessors(MethodDefinitionIdentity Get, MethodDefinitionIdentity Set);
 

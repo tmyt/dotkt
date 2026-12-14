@@ -87,3 +87,20 @@ interface DefaultStringTask<T> : AnyTaskResult<T>, StringTaskResult<T> {
     }
     override suspend fun read(value: T, tag: String): String = tag
 }
+
+interface ProjectedCovariantResult<T> {
+    fun ordinary(): TaskResultBase
+    suspend fun suspending(): TaskResultBase
+}
+
+class CovariantValue<T>(val value: T)
+
+class TextCovariantResult : ProjectedCovariantResult<CharSequence> {
+    override fun ordinary(): TaskResultDerived = TaskResultDerived("text")
+    override suspend fun suspending(): TaskResultDerived = TaskResultDerived("text suspend")
+}
+
+class StarCovariantResult : ProjectedCovariantResult<CovariantValue<*>> {
+    override fun ordinary(): TaskResultDerived = TaskResultDerived("star")
+    override suspend fun suspending(): TaskResultDerived = TaskResultDerived("star suspend")
+}

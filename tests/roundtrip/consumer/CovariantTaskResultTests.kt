@@ -99,5 +99,11 @@ class CovariantTaskResultTests {
         val default = DefaultTaskBody<TaskResultOuter.Nested>()
         checkCovariantTask("default") { pause -> default.read(value, pause) }
         checkCovariantTask("default") { pause -> (default as AnyTaskResult<TaskResultOuter.Nested>).read(value, pause) as String }
+
+        val projectedText: ProjectedCovariantResult<CharSequence> = TextCovariantResult()
+        val projectedStar: ProjectedCovariantResult<CovariantValue<*>> = StarCovariantResult()
+        check(projectedText.ordinary().text == "text" && projectedStar.ordinary().text == "star")
+        checkCovariantTask("text suspend") { pause -> pause(); projectedText.suspending().text }
+        checkCovariantTask("star suspend") { pause -> pause(); projectedStar.suspending().text }
     }
 }

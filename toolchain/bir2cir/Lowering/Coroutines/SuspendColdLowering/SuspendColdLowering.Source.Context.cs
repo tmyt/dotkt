@@ -26,7 +26,7 @@ static partial class SuspendColdLowering
         {
             // Selection may be projected before its declaring type has been lowered.
             if (!coldDefinitions.TryGetValue(selected, out var cold))
-                coldDefinitions.Add(selected, cold = new MethodDefinitionIdentity());
+                coldDefinitions.Add(selected, cold = new MethodDefinitionIdentity { OverrideOrigin = selected.OverrideOrigin });
             return cold;
         }
         ILookup<string, SourceNamedEntry> suspendSlots;

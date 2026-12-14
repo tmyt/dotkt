@@ -6,6 +6,7 @@ static partial class TypeOwnershipLowering
 {
     internal static void SelfTestSourceApplications()
     {
+        RequireTransitiveInnerSlotApplication();
         TypeNode T(string name) => new TypeNode.Fqn(name);
         TypeNode.Fqn Inner() => new("pkg.Outer.Inner", new[] { T("InnerArgument"), T("OuterArgument") });
         void Require(bool condition, string message)
@@ -20,7 +21,9 @@ static partial class TypeOwnershipLowering
         var inner = new BirClassDefinition { Name = "pkg.Outer.Inner", Kind = "class", SemanticOwner = "pkg.Outer",
             Mods = new BirModifiers { Inner = true }, OuterTypeParamCount = 1,
             TypeParams = new[] { new BirTypeParameter { Name = "Outer" }, new BirTypeParameter { Name = "Inner" } } };
-        var marker = new BirClassDefinition { Name = "pkg.Outer.Marker", Kind = "class", SemanticOwner = "pkg.Outer" };
+        var interfaceEdge = new TypeNode.Fqn("pkg.View", new TypeNode[] { Inner() });
+        var marker = new BirClassDefinition { Name = "pkg.Outer.Marker", Kind = "class", SemanticOwner = "pkg.Outer",
+            Base = Inner(), Interfaces = new TypeNode[] { interfaceEdge } };
         var generated = new BirClassDefinition { Name = "Generated", Kind = "class", Generated = true, SemanticOwner = "pkg.Outer" };
         var first = new BirFieldDeclaration { Name = "first", Type = Inner() };
         var prior = new BirFieldDeclaration { Name = "prior", Type = T("physical.Erased"), KotlinType = Inner(),
@@ -84,7 +87,11 @@ static partial class TypeOwnershipLowering
         sourceClassifier.Classifier.OwnerPath[0] = "ChangedAfterCapture";
         Require(explicitClassifier.KotlinType.Value is TypeNode.Fqn { Classifier.OwnerPath: ["Outer"] }, "source classifier snapshot shares mutable owner path");
         var methodParameters = method.Params.Value;
-        ProjectInnerApplications(roots, null);
+        var edges = new SupertypeGraph.NullableEdgeProjections();
+        ProjectInnerApplications(roots, null, edges);
+        Require(PhysicalInner(edges.Physical(marker.Name.Value, Inner()))
+            && edges.Physical(marker.Name.Value, interfaceEdge) is { Args: [var projectedEdge] } && PhysicalInner(projectedEdge),
+            "physical slot evidence must include the same projection of base and interface applications");
         Require(ReferenceEquals(file.Fields.Value, fields) && ReferenceEquals(file.Methods.Value[0], method)
             && ReferenceEquals(method.Params.Value, methodParameters) && ReferenceEquals(call.MemberRef.Value, descriptor)
             && method.DeclarationId.Value == "selected-owner" && descriptor.GenericArity.Value == 2,
@@ -123,5 +130,38 @@ static partial class TypeOwnershipLowering
         Require(nestedArgument.Type.Value is TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "OuterArgument" }, var nested] } && PhysicalInner(nested),
             "nested argument payload must be projected exactly once");
         Console.WriteLine("[inner source applications] self-test OK (lexical classifiers, first writer, full capture/partial projection and descriptor identity)");
+    }
+
+    static void RequireTransitiveInnerSlotApplication()
+    {
+        TypeNode.Fqn App(string name, TypeNode left, TypeNode right) => new(name, [left, right]);
+        var text = new TypeNode.Fqn("kotlin.String");
+        var number = new TypeNode.Fqn("kotlin.Int");
+        var outer = new TypeNode.Tv("type", 0);
+        var own = new TypeNode.Tv("type", 1);
+        var midSource = App("Outer.Mid", text, number);
+        var grandOpen = App("Outer.Grand", own, outer);
+        var grandSource = App("Outer.Grand", text, number);
+        var grandPhysical = App("Outer.Grand", number, text);
+        var definitions = new Dictionary<string, SupertypeGraph.Def> {
+            ["Leaf"] = new() { Name = "Leaf", Base = midSource },
+            ["Outer.Mid"] = new() { Name = "Outer.Mid", Arity = 2, Base = grandOpen },
+            ["Outer.Grand"] = new() { Name = "Outer.Grand", Arity = 2 },
+        };
+        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+            Inner("Outer.Mid"), Inner("Outer.Grand"),
+        } };
+        static BirClassDefinition Inner(string name) => new() {
+            Name = name, SemanticOwner = "Outer", Mods = new BirModifiers { Inner = true }, OuterTypeParamCount = 1,
+        };
+        // First stage has no type changes, but owns the source frame.
+        var authored = new SupertypeGraph.NullableEdgeProjections(new InnerApplicationOrder([file], null));
+        var transitions = new SupertypeGraph.NullableEdgeProjections();
+        transitions.Record("Leaf", midSource, App("Outer.Mid", number, text));
+        transitions.Record("Outer.Mid", grandOpen, App("Outer.Grand", outer, own));
+        var matches = SupertypeGraph.SelectedNullableInterfaceProjection("Leaf", definitions, null, authored.Then(transitions),
+            type => type, includeBaseClasses: true);
+        if (!matches(grandSource, grandPhysical) || matches(grandSource, App("Outer.Grand", text, text)))
+            throw new InvalidOperationException("The projected grandparent lost its selected source/enclosing argument frame");
     }
 }

@@ -49,6 +49,7 @@ static partial class SuspendColdLowering
         target.PhysicalSlotBridge = false;
         target.ClrInterfaceSlotBridge = false;
         var selected = RuntimeMethodDefinitions.IdentityOf(target);
+        selected.OverrideOrigin = new("OriginalContract", "original-visit", []);
         source.ClrInterfaceImpls.Value[0].LocalMethodDefinition = selected;
         sibling.ClrInterfaceImpls.Value[0].LocalMethodDefinition = selected;
         var contract = new BirInterfaceDefinition { Name = "SourceContract", Kind = "interface", Methods = new[] { target } };
@@ -114,6 +115,7 @@ static partial class SuspendColdLowering
             "physical MethodImpl descriptor projection/presence changed");
         var selectedCold = contract.Methods.Value[0].LocalMethodDefinition;
         Require(selectedCold != null && !ReferenceEquals(selectedCold, selected)
+            && ReferenceEquals(selectedCold.OverrideOrigin, selected.OverrideOrigin)
             && ReferenceEquals(cold.ClrInterfaceImpls.Value[0].LocalMethodDefinition, selectedCold)
             && ReferenceEquals(methods[2].ClrInterfaceImpls.Value[0].LocalMethodDefinition, selectedCold)
             && ReferenceEquals(contract.Methods.Value[1].LocalMethodDefinition, selected)

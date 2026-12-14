@@ -80,16 +80,31 @@ static partial class TypeOwnershipLowering
 
     // Kotlin applications are own-first; ECMA-335 nested TypeSpecs are enclosing-first.
     // Project once before CLR-oriented callee-relative substitution.
-    internal static void ProjectInnerApplications(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
+    internal static void ProjectInnerApplications(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
+        SupertypeGraph.NullableEdgeProjections edges = null)
     {
         var order = new InnerApplicationOrder(roots, refs);
+        void RecordEdge(string owner, TypeNode before, TypeNode after)
+        {
+            if (before is TypeNode.Fqn source && after is TypeNode.Fqn target && source != target)
+                edges.Record(owner, source, target);
+        }
         void Rewrite(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
             // This boundary explicitly normalizes Kotlin inner applications,
             // including those in selected descriptors. CLR applications
             // already have metadata order; frozen source facts are not slots.
+            var owner = edges == null ? null : node as IBirTypeDeclaration;
+            var baseBefore = owner?.Base.OrDefault();
+            var interfacesBefore = owner?.Interfaces.OrEmpty();
             node.RewriteTypeFieldsInPlace(type => ProjectInnerApplication(type, order));
+            if (owner != null)
+            {
+                RecordEdge(owner.Name.Value, baseBefore, owner.Base.OrDefault());
+                for (var i = 0; i < interfacesBefore.Length; i++)
+                    RecordEdge(owner.Name.Value, interfacesBefore[i], owner.Interfaces.Value[i]);
+            }
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (role != BirGenericFrameRole.OverrideDeclaration) Rewrite(slot.Value);
             });

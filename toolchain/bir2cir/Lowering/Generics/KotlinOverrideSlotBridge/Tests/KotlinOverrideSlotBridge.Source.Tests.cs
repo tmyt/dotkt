@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using Def = SupertypeGraph.Def;
 
 static partial class KotlinOverrideSlotBridge
 {
@@ -103,24 +104,136 @@ static partial class KotlinOverrideSlotBridge
         var selection = CreateSourceSelection(new[] { new BirFileDeclaration { Types=new IBirTypeDeclaration[] { owner } } });
         var views = new OverrideViews(selection.Declarations);
         var constructedView = new TypeNode.Fqn("ElementBox$star");
-        var hierarchy=new Dictionary<string,SupertypeGraph.Def> {
-            ["Base"]=new() { Interfaces=new[] { new TypeNode.Fqn("Root") } },
-        };
         BirFunctionDeclaration Select(IEnumerable<BirFunctionDeclaration> candidates,string identity="selected-base",
-            BirFunctionDeclaration declaration=null,string slotOwner="Base") =>
-            FindImplementer(views.Owner(selection.Definitions["Derived"]),hierarchy,
-                candidates.Select(views.Method),slotOwner,"NativeAccept","accept",identity,null,null,0,
+            BirFunctionDeclaration declaration=null,string slotOwner="Base",TypeNode.Fqn application=null) =>
+            FindImplementer(views.Owner(selection.Definitions["Derived"]),
+                candidates.Select(views.Method),identity,null,null,0,
                 new TypeNode[] { constructedView },null,Array.Empty<TypeNode>(),new TypeNode[] { variable },
                 carrierSeam:(slot,body)=>slot==constructedView && body is TypeNode.Fqn { Name:"ElementBox",Args.Length:1 },
-                slotSource:declaration)?.Source;
+                slotSource:declaration,slotApplication:application ?? new TypeNode.Fqn(slotOwner))?.Source;
+        var allocated = (BirFunctionDeclaration)constructed.DeepClone();
+        allocated.Name = "allocated-implementation";
         if (!ReferenceEquals(Select(new[] { constructed }),constructed)
+            || !ReferenceEquals(Select([allocated]),allocated)
             || Select(new[] { constructed },"other-base")!=null
             || Select(new[] { constructed,(BirFunctionDeclaration)constructed.DeepClone() })!=null)
             throw new InvalidOperationException("Renamed local slot lost its exact unchanged-source constructed override");
-        var projected=new BirFunctionDeclaration { Name="NativeAccept",KotlinSourceMember="accept",FakeOverride=true };
-        if (!ReferenceEquals(Select(new[] { constructed },null,projected),constructed)
-            || Select(new[] { constructed },null,projected,"Root")!=null)
-            throw new InvalidOperationException("Renamed fake slot must select the exact override owner");
+        var sameIdInOtherAssembly = (BirFunctionDeclaration)constructed.DeepClone();
+        sameIdInOtherAssembly.Overrides.Value[0].Owner = new TypeNode.Fqn("Base") { KotlinAssembly = "Namesake" };
+        var sameIdInOtherApplication = (BirFunctionDeclaration)constructed.DeepClone();
+        sameIdInOtherApplication.Overrides.Value[0].Owner = new TypeNode.Fqn("Base", [new TypeNode.Fqn("kotlin.Int")]);
+        var stringApplication = new TypeNode.Fqn("Base", [new TypeNode.Fqn("kotlin.String")]);
+        var sameIdInSelectedApplication = (BirFunctionDeclaration)constructed.DeepClone();
+        sameIdInSelectedApplication.Overrides.Value[0].Owner = stringApplication;
+        if (Select([sameIdInOtherAssembly]) != null
+            || Select([sameIdInOtherApplication], application: stringApplication) != null
+            || !ReferenceEquals(Select([sameIdInSelectedApplication], application: stringApplication), sameIdInSelectedApplication))
+            throw new InvalidOperationException("A local override declaration key must belong to the selected owner application");
+        var rootOwner = new TypeNode.Fqn("Root");
+        var selectedRoot = new BirInheritedOverrideTarget { Owner = rootOwner, DeclarationId = "selected-root" };
+        var projected=new BirFunctionDeclaration { Name="NativeAccept",FakeOverride=true,
+            Overrides = new[] { new BirOverride { Owner = rootOwner, Member = "accept", Kind = "method", DeclarationId = "selected-root" } } };
+        var inherited = (BirFunctionDeclaration)constructed.DeepClone();
+        inherited.Overrides.Value[0].DeclarationId = default;
+        inherited.Overrides.Value[0].InheritedTargets = new[] { selectedRoot };
+        inherited.Name = "allocated-body";
+        var wrongLineage = (BirFunctionDeclaration)inherited.DeepClone();
+        wrongLineage.Overrides.Value[0].InheritedTargets = new[] { selectedRoot with { DeclarationId = "other-root" } };
+        var wrongOwner = (BirFunctionDeclaration)inherited.DeepClone();
+        wrongOwner.Overrides.Value[0].Owner = new TypeNode.Fqn("Base") { KotlinAssembly = "Namesake" };
+        if (!ReferenceEquals(Select(new[] { inherited },null,projected),inherited)
+            || Select(new[] { wrongLineage },null,projected)!=null
+            || Select(new[] { wrongOwner },null,projected)!=null
+            || Select(new[] { inherited },null,projected,"Root")!=null)
+            throw new InvalidOperationException("Inherited view must bind the selected scoped lineage, regardless of CLR allocation");
+        var awaitOnly = new BirOverride {
+            Owner = rootOwner,
+            InheritedTargets = new[] { new BirInheritedOverrideTarget { Owner = rootOwner, AwaitBridge = true } },
+        };
+        if (SameInheritedLineage(awaitOnly, new[] { new BirOverride { Owner = rootOwner, AwaitBridge = true } }, rootOwner))
+            throw new InvalidOperationException("A shared await projection marker must not substitute for a selected declaration");
+        var kotlinString = new TypeNode.Fqn("kotlin.String");
+        var kotlinInt = new TypeNode.Fqn("kotlin.Int");
+        var inner = new BirClassDefinition { Name = "Outer.Inner", SemanticOwner = "Outer",
+            Mods = new BirModifiers { Inner = true }, OuterTypeParamCount = 1 };
+        var order = new InnerApplicationOrder([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { inner } }], null);
+        var innerApplication = new TypeNode.Fqn("Outer.Inner", [kotlinString, kotlinInt]);
+        var innerEdge = new BirOverride {
+            Owner = innerApplication,
+            InheritedTargets = new[] { selectedRoot with { Owner = rootOwner with { Args = [kotlinInt, kotlinString] } } },
+        };
+        var innerLineage = new[] { new BirOverride { InheritedTargets = new[] {
+            selectedRoot with { Owner = rootOwner with { Args = [variable, new TypeNode.Tv("type", 1)] } },
+        } } };
+        if (!SameInheritedLineage(innerEdge, innerLineage, innerApplication, order))
+            throw new InvalidOperationException("Inherited lineage must close in the inner declaration's enclosing-first frame");
+        var clrObject = new TypeNode.Fqn("System.Object");
+        var authoredBase = new TypeNode.Fqn("Base", [kotlinString]);
+        var materializedBase = authoredBase with { Args = [kotlinString, kotlinString] };
+        var finalBase = materializedBase with { Args = [kotlinString, clrObject] };
+        var sibling = authoredBase with { Args = [kotlinInt, kotlinInt] };
+        var authoredRoot = rootOwner with { Args = [variable] };
+        var materializedRoot = authoredRoot with { Args = [variable, new TypeNode.Tv("type",1)] };
+        var authoredHierarchy = new Dictionary<string, Def> {
+            ["Derived"] = new() { Name = "Derived", Interfaces = [authoredBase] },
+            ["Base"] = new() { Name = "Base", Kind = "interface", Arity = 1, Interfaces = [authoredRoot] },
+            ["Root"] = new() { Name = "Root", Kind = "interface", Arity = 1 },
+        };
+        var materializedHierarchy = new Dictionary<string, Def>(authoredHierarchy) {
+            ["Base"] = new() { Name = "Base", Kind = "interface", Arity = 2, Interfaces = [materializedRoot] },
+            ["Root"] = new() { Name = "Root", Kind = "interface", Arity = 2 },
+        };
+        var edges = new SupertypeGraph.NullableEdgeProjections();
+        edges.Record("Derived", authoredBase, materializedBase);
+        edges.Record("Base", authoredRoot, materializedRoot);
+        var erased = new SupertypeGraph.NullableEdgeProjections();
+        erased.Record("Derived", materializedBase, finalBase);
+        var corresponds = SupertypeGraph.SelectedNullableInterfaceProjection("Derived",
+            authoredHierarchy, null, edges.Then(erased), OverrideLineageType, materializedHierarchy);
+        inherited.Overrides.Value[0].Owner = authoredBase;
+        inherited.Overrides.Value[0].InheritedTargets = new[] { selectedRoot with { Owner = rootOwner with { Args = [kotlinString] } } };
+        projected.Overrides.Value[0].Owner = rootOwner with { Args = [variable] };
+        if (!SelectsInheritedLocalSlot(views.Method(inherited), projected, finalBase, "method", corresponds)
+            || SelectsInheritedLocalSlot(views.Method(inherited), projected, sibling, "method", corresponds)
+            || !corresponds(rootOwner with { Args = [kotlinString] }, rootOwner with { Args = [kotlinString, clrObject] }))
+            throw new InvalidOperationException("Inherited view must use its recorded owner projection, not a sibling's storage frame");
+        var selectedCarrier = new TypeNode.Fqn("Carrier");
+        var carriedView = authoredBase with { Args = [selectedCarrier] };
+        var carriedBase = finalBase with { Args = [selectedCarrier, clrObject] };
+        var carriedEdges = new SupertypeGraph.NullableEdgeProjections();
+        carriedEdges.Record("Derived", finalBase, carriedBase);
+        var baseHierarchy = new Dictionary<string, Def>(authoredHierarchy) {
+            ["Derived"] = new() { Name = "Derived", Base = authoredBase },
+        };
+        var carriedApplication = SupertypeGraph.SelectedNullableInterfaceProjection("Derived", baseHierarchy,
+            null, edges.Then(erased).Then(carriedEdges), OverrideLineageType, materializedHierarchy, includeBaseClasses: true);
+        var carriedOverride = new BirOverride {
+            Owner = carriedView, SourceOverrideApplication = authoredBase, DeclarationId = "selected-base",
+        };
+        if (!SupertypeGraph.SelectsLocalMethodSlot((BirOverride)carriedOverride.DeepClone(), "selected-base", carriedBase, carriedApplication)
+            || SupertypeGraph.SelectsLocalMethodSlot(carriedOverride, "selected-base", sibling, carriedApplication)
+            || SupertypeGraph.SelectsLocalMethodSlot(new BirOverride { Owner = carriedView, DeclarationId = "selected-base" },
+                "selected-base", carriedBase, carriedApplication))
+            throw new InvalidOperationException("Carrier projection must preserve the selected base application through both frames");
+        var physical = new MethodDefinitionIdentity { CompilerOverrideKey = "local-projected-slot" };
+        var edge = inherited.Overrides.Value[0];
+        var projectedOwner = new TypeNode.Fqn("GeneratedFace");
+        if (SelectsGeneratedLocalSlot(views.Method(inherited), physical, projectedOwner, "method", null, null))
+            throw new InvalidOperationException("A physical method must not bind from its spelling or original view alone");
+        var projectedBody = (BirFunctionDeclaration)inherited.DeepClone();
+        projectedBody.Overrides.Value[0].Owner = projectedOwner;
+        projectedBody.Overrides.Value[0].PhysicalDeclarationId = "local-projected-slot";
+        var wrongPhysical = (BirFunctionDeclaration)projectedBody.DeepClone();
+        wrongPhysical.Overrides.Value[0].PhysicalDeclarationId = "other-projected-slot";
+        if (!SelectsGeneratedLocalSlot(views.Method(projectedBody), physical, projectedOwner, "method", null, null)
+            || SelectsGeneratedLocalSlot(views.Method(wrongPhysical), physical, projectedOwner, "method", null, null))
+            throw new InvalidOperationException("A compiler-projected MethodDef must bind with its exact physical key");
+        var carrierSlot = new MethodDefinitionIdentity { OverrideOrigin = new("Base", null, projected.Overrides.Value) };
+        bool Reached(BirOverride candidate) => candidate == edge;
+        if (!SelectsGeneratedLocalSlot(views.Method(inherited), carrierSlot, projectedOwner, "method", null, Reached)
+            || SelectsGeneratedLocalSlot(views.Method(inherited), carrierSlot, projectedOwner, "method", null, _ => false)
+            || SelectsGeneratedLocalSlot(views.Method(wrongLineage), carrierSlot, projectedOwner, "method", null, _ => true))
+            throw new InvalidOperationException("A projected MethodDef must carry the exact source selection and reached application");
         projected.FakeOverride=false;
         if (Select(new[] { constructed },null,projected)!=null)
             throw new InvalidOperationException("An ordinary renamed slot without an ID has no source identity proof");

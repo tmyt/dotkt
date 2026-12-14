@@ -227,6 +227,13 @@ static partial class FBoundStarProjectionErasure
                 || node is BirEventAdd or BirEventRemove && field == "nativeDeclaringOwner"
                 || facts.DeclarationDescriptor && field == "owner", preserveArrayShape: shape,
                 sourceOverrideOwner: node is BirOverride or BirInheritedOverrideTarget);
+            if (type is TypeNode.Fqn source && projectedType is TypeNode.Fqn projected && source != projected)
+            {
+                if (node is IBirTypeDeclaration declaration && (field is "base" or "interfaces"))
+                    state.SupertypeProjections.Record(declaration.Name.Value, source, projected);
+                else if (node is BirOverride && field == "owner")
+                    node.SourceOverrideApplication ??= source;
+            }
             return node is BirTypeParameter row && field == "constraints" && !scope.RepresentationCompanion
                 ? state.Projection.PreserveReferenceBound(row, type, projectedType) : projectedType;
         }, (field, role, child) => {

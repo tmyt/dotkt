@@ -122,6 +122,7 @@ static partial class FBoundStarProjectionErasure
         internal IReadOnlyDictionary<string, DeclarationBinding> SourceDefinitions => Bindings.SourceDefinitions;
         internal IReadOnlyDictionary<string, string> Aliases { get; }
         internal SourceCarrierDeclarations Declarations { get; } = new();
+        internal SupertypeGraph.NullableEdgeProjections SupertypeProjections { get; } = new();
         internal List<ProjectedStorageOwner> ProjectedStorage { get; } = new();
         // A proven constructed CLR MethodSpec argument is physical, even when
         // the same spelling in an ordinary Kotlin value slot requires erasure.

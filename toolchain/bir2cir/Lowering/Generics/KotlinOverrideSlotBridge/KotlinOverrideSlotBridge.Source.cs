@@ -172,7 +172,8 @@ static partial class KotlinOverrideSlotBridge
 
     // The declaration half spans every file: a selected base may be declared in a sibling file.
     public static void PropagateErasedSlots(IReadOnlyList<BirFileDeclaration> roots, ValueTypeOracle isValue,
-        ReferenceMetadataIndex references, bool refBuild, GenericRepresentationPolicy representations, Func<TypeNode,bool> hasClassifier)
+        ReferenceMetadataIndex references, bool refBuild, GenericRepresentationPolicy representations, Func<TypeNode,bool> hasClassifier,
+        IReadOnlyDictionary<string, Def> authoredHierarchy = null, SupertypeGraph.NullableEdgeProjections materializedEdges = null)
     {
         var definitions = SupertypeGraph.CollectSource(roots);
         var declarations = new Dictionary<string,IBirTypeDeclaration>(StringComparer.Ordinal);
@@ -183,6 +184,7 @@ static partial class KotlinOverrideSlotBridge
         foreach (var definition in definitions.Values)
             if (views.Owner(definition).Frame is { } frame) frames[definition.Name] = frame;
         var applications = new InnerApplicationFrames(roots, references).Project(frames, retainPhysicalOrder: true);
+        var applicationOrder = new InnerApplicationOrder(roots, references);
         var localNames = definitions.Keys.ToHashSet(StringComparer.Ordinal);
         TypeNode[] AnnotationArguments(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
             new BirTypeLowering.PhysicalTypeContext(references, refBuild: refBuild, isValue: isValue, localTypes: localNames));
@@ -192,6 +194,8 @@ static partial class KotlinOverrideSlotBridge
             if (!owner.HasMethods) continue;
             var ownArguments = ClassOwnArgs(definition);
             var mapping = new NullableRepresentationTypes(owner.Frame, null, applications, isValue, policy: representations);
+            var selectedApplication = SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, authoredHierarchy, references,
+                materializedEdges, OverrideLineageType, definitions, includeBaseClasses: true, physicalOwnFirstOrder: applicationOrder);
             TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
                 new BirTypeLowering.PhysicalTypeContext(references, refBuild: refBuild, isValue: isValue), typeArg: false);
             SelectSlots(owner, definitions, views, owner.Methods.ToArray(), ownArguments, isValue, references,
@@ -224,7 +228,7 @@ static partial class KotlinOverrideSlotBridge
                         // Only declaration shape is known here. Bind the MethodImpl after the
                         // implemented interface and its type arguments have their final storage.
                         slot.Implementation.SetVirtual();
-                });
+                }, selectedLocalViewApplication: selectedApplication, sourceApplicationOrder: materializedEdges?.SourceOrder);
         }
     }
 }

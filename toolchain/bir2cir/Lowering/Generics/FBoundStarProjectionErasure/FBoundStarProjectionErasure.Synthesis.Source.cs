@@ -89,7 +89,7 @@ static partial class FBoundStarProjectionErasure
                 if (method.TypeParams.OrEmpty().Any(parameter => parameter.Constraints.OrEmpty().Any(ContainsOwnerTv))) continue;
                 var declaring = (IBirTypeDeclaration)context.SourceDefinitions[declaringName].Source;
                 var bridgeName = BaseStarMethodNameSource(declaringName, declaring, method);
-                var slot = InterfaceSlotSource(method, bridgeName, owner.Name, context);
+                var slot = InterfaceSlotSource(method, bridgeName, owner.Name, context, sourceOwner: declaringName);
                 var key = SourceMethodKey(slot);
                 if (key == null || !seen.Add(key)) continue;
                 methods.Add(slot);
