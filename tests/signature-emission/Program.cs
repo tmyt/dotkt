@@ -561,6 +561,8 @@ if ((int)closedBase.GetMethod("Nested")!.Invoke(plainImplementation, [new[] { 0 
 if ((int)emitted.GetMethod("CallInt")!.Invoke(null, null)! != 1
     || (int)emitted.GetMethod("CallText")!.Invoke(null, null)! != 2)
     throw new Exception("CIR modifier-selected call bound to the wrong overload body");
+if ((int?)emitted.GetMethod("ReadNullable")!.Invoke(null, null) != 42)
+    throw new Exception("The fixed nullable constructor was not applied to Nullable<int>");
 for (var i = 0; i < 2; i++)
     foreach (var prefix in new[] { "CallGeneric", "CallOwner" })
         if ((int)emitted.GetMethod(prefix + i)!.Invoke(null, null)! != i + 1)

@@ -167,6 +167,14 @@ for fault in missing wrong-owner; do
     fi
     grep -Fq "$expected" "$OUT/static-$fault.log" || { tail -8 "$OUT/static-$fault.log"; exit 1; }
 done
+wrong_owner="$OUT/fixed-constructor-wrong-owner"
+jq '.wellKnownRefs["NullableT.ctor"] = .wellKnownRefs["IndexOutOfRangeException.ctor"]' \
+    "$OUT/signatures.cir.json" > "$wrong_owner.cir.json"
+if dotnet "$ILEMIT_DLL" "$wrong_owner" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+    "$wrong_owner.cir.json" > "$wrong_owner.log" 2>&1; then
+    die "ilemit accepted a fixed constructor from another declaring type"
+fi
+grep -Fq "cannot apply the selected constructor" "$wrong_owner.log" || { tail -8 "$wrong_owner.log"; exit 1; }
 ordered_fields="$OUT/signatures/OrderedFieldRows.dll"
 dotnet run --project "$signature_project" -c Release --no-build -- consumer \
     "$OUT/signatures.cir.json" "$OUT/signatures-consumer.cir.json" "$ordered_fields"

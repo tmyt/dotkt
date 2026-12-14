@@ -206,26 +206,17 @@ sealed partial class Emitter
         "NullableT.ctor", "SpanT.ctorPointer",
     };
 
-    /// <summary>
-    /// Put a named DECLARATION onto the owner this site holds.
-    /// </summary>
-    /// <remarks>
-    /// Two mechanisms, one rule. An instantiation over a type still being emitted needs Reflection.Emit's own
-    /// re-anchoring; a pure runtime one reflects the declaration back by metadata token, and TypeBuilder.GetMethod
-    /// throws on it. Every site that names a member and anchors it goes through here, because doing that branch
-    /// by hand at each site is how several of them ended up with only one of the two arms.
-    /// </remarks>
-    MethodInfo AnchorOn(Type owner, MethodInfo declaration)
-    {
-        var anchored = ContainsTypeBuilder(owner) ? AnchorMethod(owner, declaration)
-            : ReflectOnConstructed(owner, declaration) as MethodInfo ?? declaration;
-        return IsSanctioned(declaration) ? Sanction(anchored) : anchored;
-    }
-
+    // Instantiating a fixed constructor may change its owner application,
+    // never its declaring type or which declaration was selected.
     ConstructorInfo AnchorOn(Type owner, ConstructorInfo declaration)
     {
+        if (!owner.IsConstructedGenericType || owner.GetGenericTypeDefinition() != declaration.DeclaringType)
+            throw new InvalidOperationException(
+                $"ilemit: cannot apply the selected constructor {Describe(declaration)} to '{owner}'");
         var anchored = ContainsTypeBuilder(owner) ? AnchorConstructor(owner, declaration)
-            : ReflectOnConstructed(owner, declaration) as ConstructorInfo ?? declaration;
+            : ReflectOnConstructed(owner, declaration) as ConstructorInfo
+                ?? throw new InvalidOperationException(
+                    $"ilemit: '{owner}' does not contain the selected constructor {Describe(declaration)}");
         return IsSanctioned(declaration) ? Sanction(anchored) : anchored;
     }
 
