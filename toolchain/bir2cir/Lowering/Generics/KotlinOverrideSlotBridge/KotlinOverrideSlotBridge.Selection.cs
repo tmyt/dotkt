@@ -952,7 +952,9 @@ static partial class KotlinOverrideSlotBridge
             if (slot.CompilerOverrideKey is { } key && edge.PhysicalDeclarationId == key
                 && SupertypeGraph.SelectsLocalApplication(edge.Row, application, selectedApplication)) return true;
             if (slot.OverrideOrigin is { } origin && selected.Name == origin.Owner
-                && reachesSourceApplication?.Invoke(edge.Row) == true
+                && (application.Name == origin.Owner
+                    ? SupertypeGraph.SelectsLocalApplication(edge.Row, application, selectedApplication)
+                    : reachesSourceApplication?.Invoke(edge.Row) == true)
                 && (origin.DeclarationId is { } declaration ? edge.DeclarationId == declaration
                     : SameInheritedLineage(edge.Row, origin.Lineage, selected, sourceApplicationOrder))) return true;
         }
@@ -982,7 +984,10 @@ static partial class KotlinOverrideSlotBridge
     static (string Owner, string Role, string Key, string Remove) LineageKey(TypeNode owner, string declaration,
         string native, string iterator, BirNativeEventBinding nativeEvent)
     {
-        if (owner is not TypeNode.Fqn) return default;
+        // A Kotlin function type also owns a selected declaration. Its
+        // constructed receiver/parameter/result frame is stored as a Fn, not
+        // a nominal CLR type. That frame alone cannot select a declaration.
+        if (owner is not TypeNode.Fqn && !(owner is TypeNode.Fn && declaration != null)) return default;
         var key = SupertypeGraph.TypeKey(OverrideLineageType(owner));
         if (declaration != null) return (key, "kotlin", declaration, null);
         if (native != null) return (key, "native", native, null);

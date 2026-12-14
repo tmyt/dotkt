@@ -154,6 +154,17 @@ static partial class KotlinOverrideSlotBridge
             throw new InvalidOperationException("A shared await projection marker must not substitute for a selected declaration");
         var kotlinString = new TypeNode.Fqn("kotlin.String");
         var kotlinInt = new TypeNode.Fqn("kotlin.Int");
+        var functionView = new TypeNode.Fqn("FunctionView", [kotlinString, kotlinInt]);
+        var openFunction = new TypeNode.Fn(false, new TypeNode.Tv("type", 1), [variable]);
+        var selectedFunction = new TypeNode.Fn(false, kotlinInt, [kotlinString]);
+        var functionLineage = new[] { new BirOverride { Owner = openFunction, DeclarationId = "function-slot" } };
+        var functionEdge = new BirOverride { Owner = functionView, InheritedTargets = new[] {
+            new BirInheritedOverrideTarget { Owner = selectedFunction, DeclarationId = "function-slot" },
+        } };
+        if (!SameInheritedLineage(functionEdge, functionLineage, functionView)
+            || SameInheritedLineage(functionEdge, new[] { functionLineage[0] with { DeclarationId = "other-slot" } }, functionView)
+            || SameInheritedLineage(functionEdge, functionLineage, functionView with { Args = [kotlinInt, kotlinInt] }))
+            throw new InvalidOperationException("Inherited function slots need the selected declaration and its constructed function type");
         var inner = new BirClassDefinition { Name = "Outer.Inner", SemanticOwner = "Outer",
             Mods = new BirModifiers { Inner = true }, OuterTypeParamCount = 1 };
         var order = new InnerApplicationOrder([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { inner } }], null);

@@ -177,6 +177,13 @@ static partial class SuspendColdLowering
         Require(inheritedOwner.Methods.OrEmpty().Select(method => method.RoundtripDeclarationIdentity.Value.DeclarationId.Value)
             .SequenceEqual(new[] { inheritedId + "|cold", inheritedId, carrierId + "|cold", carrierId }),
             "the selected inherited entries must have binary IDs without creating source declarations");
+        var inheritedCold = inheritedOwner.Methods.Value[0].LocalMethodDefinition;
+        var inheritedTask = inheritedOwner.Methods.Value[1].LocalMethodDefinition;
+        Require(!ReferenceEquals(inheritedCold, inheritedTask)
+            && inheritedCold?.OverrideOrigin is { Owner: "InheritedOwner", Lineage: [{ DeclarationId.HasValue: true }] } inheritedOrigin
+            && inheritedOrigin.Lineage[0].DeclarationId.Value == "selected-base"
+            && ReferenceEquals(inheritedOrigin, inheritedTask?.OverrideOrigin),
+            "the two physical inherited slots must both retain their selected source lineage");
         RoundtripMetadata.FinalizeDeclarationRecords(inheritedFile, runtimeMode: false);
         Console.WriteLine("[typed suspend declarations] self-test OK (actual registry, cold/Task source identities, MethodImpls, order, explicit births and body moves)");
     }

@@ -76,6 +76,12 @@ static partial class SuspendColdLowering
             var id = DeclarationIdentityBinding.InheritedProjectionId(_ownerClass, selected);
             RoundtripMetadata.PublishPhysicalMethodDefinition(task, id);
             RoundtripMetadata.PublishPhysicalMethodDefinition(cold, id + "|cold");
+            // These MethodDefs now own the physical slots. They are not
+            // source declarations, but late bridges still need the view's
+            // selected lineage instead of inferring an override from a name.
+            var origin = new ProjectedOverrideOrigin(_ownerClass, null, _overrideMarkers);
+            RuntimeMethodDefinitions.IdentityOf(task).OverrideOrigin ??= origin;
+            RuntimeMethodDefinitions.IdentityOf(cold).OverrideOrigin ??= origin;
         }
 
         BirFunctionDeclaration ColdEntryStub(string reason) => ColdMethod(UnsupportedThrowBody(
