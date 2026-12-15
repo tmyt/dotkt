@@ -137,7 +137,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             : FindIteratorProvider(def, defs, refs, declarations);
         if (iterator == null) return null;
         if (reservation != null) return (iterator, reservation.Elements);
-        var elements = IterationElements(def, defs, refs, iterator);
+        var elements = IterationElements(def, defs, refs, iterator, declarations[def.Name]);
         if (elements.Length != 0) return (iterator, elements);
         // A raw CLR slot has no element argument. Only a declaration overriding
         // the projected slot can replace its inherited native implementation.
@@ -149,7 +149,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
     // One selected implementation can satisfy several Kotlin protocols. Preserve
     // each construction before aliases erase the distinction from native faces.
     static TypeNode[] IterationElements(SupertypeGraph.Def def, IReadOnlyDictionary<string, SupertypeGraph.Def> defs,
-        ReferenceMetadataIndex refs, IteratorProvider iterator)
+        ReferenceMetadataIndex refs, IteratorProvider iterator, IBirTypeDeclaration receiver)
     {
         var projection = new BirTypeLowering.PhysicalTypeContext(refs,
             localTypes: defs.Keys.ToHashSet(StringComparer.Ordinal), includeFrames: false);
@@ -170,7 +170,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         // Override edges retain source frames and may also name a native iterator.
         // They select a body, not a physical enumeration obligation.
         if (elements.Count == 0 && faces.Any(face => face.Name == KotlinCollectionIdentitySynthesis.IterableIdentity)
-            && IteratorElement(iterator.SemanticReturn, defs, refs) is { } provided)
+            && IteratorElement(iterator.SemanticReturn, receiver, defs, refs) is { } provided)
         {
             var element = Physical(provided);
             foreach (var face in faces)
@@ -212,9 +212,9 @@ static partial class ReverseEnumeratorBridgeSynthesis
         }
         var owner = CurrentApplication();
         var current = selected.Local != null
-            ? LocalProvider(owner, defs[owner.Name], declarations[owner.Name].Methods.OrEmpty()
+            ? LocalProvider(owner, defs[owner.Name], declarations[owner.Name], declarations[owner.Name].Methods.OrEmpty()
                 .Single(method => ReferenceEquals(method.LocalMethodDefinition, selected.Local)), refs)
-            : ReferencedProvider(owner, selected.Reference);
+            : ReferencedProvider(owner, selected.Reference, refs);
         return selected.Bottom ? current with { SemanticReturn = new TypeNode.Fqn("kotlin.Nothing") } : current;
     }
 
@@ -261,54 +261,78 @@ static partial class ReverseEnumeratorBridgeSynthesis
             if (local != null)
             {
                 if (SupertypeGraph.EffectiveArgs(application, local.Arity) == null) continue;
-                provider = LocalProvider(application, local, method, refs);
+                provider = LocalProvider(application, local, declarations[selectedOwner.Name], method, refs);
                 interfaceOwned = local.Kind == "interface";
             }
             else
             {
                 if (refs.SelectedDeclaredKotlinInstanceMethod(application, id) is not { ParamCount: 0 } binding) continue;
-                provider = ReferencedProvider(application, binding);
+                provider = ReferencedProvider(application, binding, refs);
                 interfaceOwned = refs.IsInterfaceType(application);
             }
             if (provider.Abstract && interfaceOwned) continue;
             if (provider.RawOverride || NodeType.IsNothing(provider.SemanticReturn)
-                || IteratorElement(provider.SemanticReturn, defs, refs) != null) providers.Add(provider);
+                || IteratorElement(provider.SemanticReturn, declaration, defs, refs) != null) providers.Add(provider);
         }
         if (providers.Count > 1)
             throw new InvalidOperationException($"bir2cir: '{cls.Name}' reaches its iterator owner '{selectedOwner.Name}' at {providers.Count} constructions");
         return providers.SingleOrDefault();
     }
 
-    static IteratorProvider LocalProvider(TypeNode.Fqn owner, SupertypeGraph.Def definition,
+    static IteratorProvider LocalProvider(TypeNode.Fqn owner, SupertypeGraph.Def definition, IBirTypeDeclaration declaration,
         BirFunctionDeclaration method, ReferenceMetadataIndex refs)
     {
         var args = SupertypeGraph.EffectiveArgs(owner, definition.Arity);
-        return new(owner, method.Name.Value, SupertypeGraph.SubstOwnerTvs(method.Ret.Value, args),
-            SupertypeGraph.SubstOwnerTvs(method.RetKotlinType.OrDefault() ?? method.Ret.Value, args), method.Abstract.OrDefault(),
+        var physical = SupertypeGraph.SubstOwnerTvs(method.Ret.Value, args);
+        var frame = NullableRepresentationViews.TypeFacts((BirGraphValue)declaration)?.NullableFrame;
+        var semantic = method.RetKotlinType.HasValue
+            ? SupertypeGraph.SubstOwnerTvs(method.RetKotlinType.Value, frame?.OrdinaryArguments(args) ?? args) : physical;
+        return new(owner, method.Name.Value, physical, semantic, method.Abstract.OrDefault(),
             OverridesRawMember(method, IteratorMember, refs), Local: method);
     }
 
-    static IteratorProvider ReferencedProvider(TypeNode.Fqn owner, MemberBinding method) =>
+    static IteratorProvider ReferencedProvider(TypeNode.Fqn owner, MemberBinding method, ReferenceMetadataIndex refs) =>
         new(owner, method.Name, null,
-            SupertypeGraph.SubstOwnerTvs(method.KotlinReturnType ?? method.ReturnTypeNode, owner.Args ?? []),
+            method.KotlinReturnType is { } source
+                ? SupertypeGraph.SubstOwnerTvs(source, refs.SourceArgumentsOfPhysicalOwner(owner))
+                : SupertypeGraph.SubstOwnerTvs(method.ReturnTypeNode, owner.Args ?? []),
             method.IsAbstract, Reference: method);
 
     // Resolve the actual `Iterator<E>` face of the provider's declared return. The return may itself be Iterator<E>,
     // but it may equally be a non-generic primitive iterator, a user non-generic cursor, or a generic subtype whose
     // own first argument is unrelated to E. Preserve construction through every local/reference supertype edge and
     // accept exactly one E; guessing from the returned type's own arity would mis-state the adapter constructor ABI.
-    static TypeNode IteratorElement(TypeNode iteratorReturn,
+    static TypeNode IteratorElement(TypeNode iteratorReturn, IBirTypeDeclaration receiver,
         IReadOnlyDictionary<string, SupertypeGraph.Def> defs, ReferenceMetadataIndex refs)
     {
-        if (iteratorReturn is not TypeNode.Fqn start) return null;
-        var queue = new Queue<TypeNode.Fqn>();
-        queue.Enqueue(start);
+        var queue = new Queue<TypeNode>();
+        queue.Enqueue(iteratorReturn);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var elements = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
         while (queue.Count > 0)
         {
-            var spec = queue.Dequeue();
-            if (!seen.Add(SupertypeGraph.TypeKey(spec))) continue;
+            var current = queue.Dequeue();
+            if (current == null || !seen.Add(SupertypeGraph.TypeKey(current))) continue;
+            // LocalProvider and ReferencedProvider have already substituted the
+            // selected owner's arguments. Remaining !N slots belong to the receiver.
+            if (current is TypeNode.Tv { Scope: "type" } variable)
+            {
+                var source = NullableRepresentationViews.TypeFacts((BirGraphValue)receiver);
+                var frame = source?.NullableFrame;
+                var index = frame?.PhysicalSlot(variable.I).SourceIndex ?? variable.I;
+                if (source?.Bounds.GetValueOrDefault(index) is { } saved)
+                {
+                    var args = frame == null ? null : frame.OrdinaryArguments(((TypeNode.Fqn)SelfOwner(receiver.Name.Value, frame.PhysicalArity)).Args);
+                    foreach (var bound in saved) queue.Enqueue(args == null ? bound : SupertypeGraph.SubstOwnerTvs(bound, args));
+                }
+                else
+                {
+                    var parameter = TypeParameterFrame.Declarations(receiver).ElementAt(frame?.SourcePosition(index) ?? index);
+                    foreach (var bound in parameter.Constraints.OrEmpty()) queue.Enqueue(bound);
+                }
+                continue;
+            }
+            if (current is not TypeNode.Fqn spec) continue;
             var bare = Bare(spec.Name);
             if (bare == KotlinIterator && spec.Args is { Length: 1 } iteratorArgs)
             {
@@ -316,7 +340,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 continue;
             }
 
-            if ((defs.TryGetValue(spec.Name, out var def) || defs.TryGetValue(bare, out def))
+            if (spec.DeclarationAssembly == null && (defs.TryGetValue(spec.Name, out var def) || defs.TryGetValue(bare, out def))
                 && SupertypeGraph.EffectiveArgs(spec, def.Arity) is { } localArgs)
             {
                 foreach (var parent in def.Interfaces)

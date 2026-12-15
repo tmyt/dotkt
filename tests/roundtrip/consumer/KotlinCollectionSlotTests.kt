@@ -79,6 +79,11 @@ private class ReverseBottomIterator : Sequence<String>, Iterable<Int> {
 private class SharedIterator : Iterable<Int>, Sequence<Int> {
     override fun iterator() = listOf(17).iterator()
 }
+private class BoundSlots<I : Iterator<String>>(private val cursor: I) : Iterable<String>, Sequence<Any> {
+    override fun iterator(): I = cursor
+}
+private class InheritedBoundSlots<E, I : Iterator<E>, J : I>(cursor: J) :
+    roundtrip.collslots.ExternalBoundIterator<E, J>(cursor), Iterable<E>
 private class ReturningSlots : Iterable<Any>, Sequence<String> {
     override fun iterator(): Iterator<String> = listOf("a", "b").iterator()
 }
@@ -114,6 +119,9 @@ class KotlinCollectionSlotTests {
             while ((cursor as System.Collections.IEnumerator).MoveNext()) result.add(cursor.Current)
             return result
         }
+        check(collect<String>(BoundSlots(listOf("x").iterator())) == listOf("x"))
+        check(collect<Any>(BoundSlots(listOf("y").iterator())) == listOf("y"))
+        check(collect<Int>(InheritedBoundSlots<Int, Iterator<Int>, Iterator<Int>>(listOf(42).iterator())) == listOf(42))
         val returning = ReturningSlots()
         check(collect<Any>(returning) == listOf("a", "b"))
         check(collect<String>(returning) == listOf("a", "b"))
