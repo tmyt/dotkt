@@ -52,5 +52,17 @@ class CoroutineLexicalSelfFrameTests {
         check(star.context === EmptyCoroutineContext)
         star.resumeWith(Result.failure(error))
         check(references.result!!.exceptionOrNull() === error && references.resumes == 3)
+
+        val fallback = object : Continuation<String> {
+            override val context = EmptyCoroutineContext
+            var observed = ""
+            override fun resumeWith(outcome: Result<String>) {
+                observed = outcome.getOrDefault<String, String>("fallback")
+            }
+        }
+        resumeLexicalCompletion(fallback, Result.success("selected"))
+        check(fallback.observed == "selected")
+        resumeLexicalCompletion(fallback, Result.failure(error))
+        check(fallback.observed == "fallback")
     }
 }
