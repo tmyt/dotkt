@@ -4,12 +4,14 @@ using DotKt.Cir;
 
 static partial class ReadOnlyCollectionStorageSynthesis
 {
-    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
+    internal static IReadOnlyList<string> ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> projectReferencedValueType,
         Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> publishMethods,
+        Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes,
         CurrentDeclarationBindings currentDeclarations)
     {
         var definitions = SupertypeGraph.CollectSource(roots);
+        bool used = false, listUsed = false;
         foreach (var file in roots)
         foreach (var owner in file.Types.OrEmpty().OfType<BirClassDefinition>())
         {
@@ -17,9 +19,16 @@ static partial class ReadOnlyCollectionStorageSynthesis
             var reached = SupertypeGraph.Reachable(definition, definitions, refs, linkedDefinitions: true)
                 .Select(edge => edge.spec).ToArray();
             var appended = new List<BirFunctionDeclaration>();
-            foreach (var face in StorageFaces(reached, definitions, refs).Distinct())
+            var faces = StorageFaces(reached, definitions, refs).Distinct().ToArray();
+            foreach (var face in faces)
             {
                 var element = face.Args[0];
+                bool list = face.Name == CollectionViewFaces.IList;
+                used = true;
+                listUsed |= list;
+                if (list || !faces.Any(other => other.Name == CollectionViewFaces.IList && other.Args[0] == element))
+                    owner.Interfaces = owner.Interfaces.OrEmpty().Append<TypeNode>(
+                        Face(list ? ListCarrierName : CarrierName, SourceType(element))).ToArray();
                 appended.AddRange(face.Name == CollectionViewFaces.IList
                     ? ListMethods(refs, projectReferencedValueType, element)
                     : CollectionMethods(refs, projectReferencedValueType, element));
@@ -34,6 +43,25 @@ static partial class ReadOnlyCollectionStorageSynthesis
             owner.Methods = owner.Methods.OrEmpty().Concat(appended).ToArray();
             publishMethods(file, owner, appended);
         }
+        if (!used) return [];
+        // Keep storage edges behind internal interfaces. Direct IList/ICollection
+        // edges advertise Kotlin mutability to consumers of the assembly.
+        BirInterfaceDefinition Carrier(string name, params TypeNode[] parents) => new() {
+            Name = name, Kind = "interface", Vis = "internal", Generated = true,
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
+            Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
+            Interfaces = parents, Methods = Array.Empty<BirFunctionDeclaration>(),
+        };
+        var carriers = new List<IBirTypeDeclaration> {
+            Carrier(CarrierName, CoreFace(refs, CollectionViewFaces.ICollection, Element),
+                CoreFace(refs, CollectionViewFaces.IReadOnlyCollection, Element)),
+        };
+        if (listUsed) carriers.Add(Carrier(ListCarrierName, Face(CarrierName, SourceType(Element)),
+            CoreFace(refs, CollectionViewFaces.IList, Element), CoreFace(refs, CollectionViewFaces.IReadOnlyList, Element)));
+        var host = roots.First();
+        host.Types = host.Types.OrEmpty().Concat(carriers).ToArray();
+        publishTypes(host, carriers);
+        return carriers.Select(type => type.Name.Value).ToArray();
     }
 
     static TypeNode SourceType(TypeNode type) => BirGraphValue.CopyType(type);
@@ -43,7 +71,7 @@ static partial class ReadOnlyCollectionStorageSynthesis
     static BirFunctionDeclaration SourceMethod(ReferenceMetadataIndex refs, TypeNode.Fqn face, string slot,
         TypeNode result, BirParameter[] parameters, IBirStatement[] body) => new() {
         Name = "dotkt$storage$" + slot, Static = false, Virtual = true,
-        Abstract = false, Override = false, Vis = "private", ClrFinal = true, Generated = true, ClrInterfaceSlotBridge = true,
+        Abstract = false, Override = false, Vis = "private", ClrFinal = true,
         Params = parameters, Ret = SourceType(result), Body = body,
         ClrInterfaceImpls = new[] { ClrMemberResolution.CompilerCoreInterfaceSlot(refs, face, slot,
             parameters.Select(parameter => SourceType(parameter.Type.Value)).ToArray(), SourceType(result)) },

@@ -61,9 +61,12 @@ static partial class CollectionBclSlotSynthesis
                 if (methods.SelectMany(method => method.ClrInterfaceImpls.OrEmpty()).Any(impl =>
                     impl.SelectedReferenceMethod == target.SelectedReferenceMethod &&
                     impl.Owner.OrDefault() is TypeNode.Fqn face && FaceKey(face) == FaceKey((TypeNode.Fqn)target.Owner.Value))) return;
-                var fresh = "dotkt$native$" + name;
-                while (methods.Any(method => method.Name.OrDefault() == fresh)) fresh += "$";
-                slot.Name = fresh; slot.Vis = "private"; slot.ClrFinal = true;
+                if (methods.Any(method => method.Name.OrDefault() == name))
+                {
+                    var fresh = "dotkt$native$" + name;
+                    while (methods.Any(method => method.Name.OrDefault() == fresh)) fresh += "$";
+                    slot.Name = fresh; slot.Vis = "private"; slot.ClrFinal = true;
+                }
                 slot.ClrInterfaceImpls = new[] { target };
                 selectBodyTarget?.Invoke();
                 methods.Add(slot); appended.Add(slot);

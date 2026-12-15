@@ -37,7 +37,8 @@ static partial class ReadOnlyCollectionStorageSynthesis
         var vector = mapFile.Types.Value;
         ApplyAll(new[] { mapFile }, refs, type => type,
                 (_, _, _) => throw new InvalidOperationException("Unselected read-only carrier was published"),
-                new CurrentDeclarationBindings(new[] { mapFile }));
+                (_, _) => throw new InvalidOperationException("Unselected storage edge was published"),
+            new CurrentDeclarationBindings(new[] { mapFile }));
         Check(ReferenceEquals(mapFile.Types.Value, vector), "dictionary storage acquired a fabricated read-only Count carrier");
         var mutableList = CoreFace(refs, CollectionViewFaces.IList, item);
         var mutation = SourceMethod(refs, mutableList, "set_Item", Void,

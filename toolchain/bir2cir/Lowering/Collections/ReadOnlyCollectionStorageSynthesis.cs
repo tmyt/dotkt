@@ -8,6 +8,9 @@ using DotKt.Bir;
 // implementation loses to any same-signature public virtual on the class.
 static partial class ReadOnlyCollectionStorageSynthesis
 {
+    internal const string CarrierName = "DotKt.Runtime.CompilerServices.dotkt$ReadOnlyCollectionStorage";
+    const string ListCarrierName = "DotKt.Runtime.CompilerServices.dotkt$ReadOnlyListStorage";
+    static readonly TypeNode Element = new TypeNode.Tv("type", 0);
     static readonly TypeNode Void = new TypeNode.Fqn("void");
     static readonly TypeNode Bool = new TypeNode.Fqn("System.Boolean");
     static readonly TypeNode Int = new TypeNode.Fqn("System.Int32");

@@ -38,7 +38,7 @@ static partial class CollectionBclSlotSynthesis
             publications.AddRange(appended);
         });
         Require(owner.Methods.Value.Take(3).SequenceEqual(original, ReferenceEqualityComparer.Instance)
-            && publications.Select(method => method.Name.Value).SequenceEqual(new[] { "dotkt$native$Contains", "dotkt$native$get_IsReadOnly", "dotkt$native$CopyTo$", "dotkt$native$IndexOf" })
+            && publications.Select(method => method.Name.Value).SequenceEqual(new[] { "dotkt$native$Contains", "get_IsReadOnly", "dotkt$native$CopyTo$", "IndexOf" })
             && publications.All(method => method.ClrInterfaceImpls.Value.Single().SelectedReferenceMethod != null)
             && !unused.Methods.IsPresent && !owner.DotktKotlinMutableCollectionContract.IsPresent,
             "explicit slot ownership, collision order or captured-only eligibility changed");
