@@ -178,6 +178,7 @@ static class Bir2Cir
                 KotlinMapStorageSynthesis.SourceSelfTest();
                 ReadOnlyCollectionStorageSynthesis.SourceSelfTest();
                 ReverseEnumeratorBridgeSynthesis.SourceSelfTest();
+                PhysicalInterfaceIdentity.SelfTest();
                 ExactExternalDeclarationIdentity.SourceSelfTest();
                 ValueRepresentationLowering.SourceTypesSelfTest();
                 DeclNullableFlags.SourceSelfTest();
@@ -1696,8 +1697,8 @@ sealed class Pipeline
             localTypes: emittedLocalTypes,
             interfaceMarkers: valueRepresentations.InterfaceMarkers,
             file: file.OutputName)).ToArray();
-        var declarations = ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
-            new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs);
+        var declarations = PhysicalInterfaceIdentity.ApplyAll(ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
+            new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs), refs);
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;
