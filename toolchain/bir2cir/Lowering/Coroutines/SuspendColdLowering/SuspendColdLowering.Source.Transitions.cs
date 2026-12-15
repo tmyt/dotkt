@@ -7,6 +7,7 @@ static partial class SuspendColdLowering
     // pipeline supplies the declaration/proof continuation, not this lowerer.
     internal abstract class SourceDeclarationTransitions
     {
+        internal abstract (BirFunctionDeclaration Method, IBirTypeDeclaration Owner) LocalDelegateTarget(IBirExpression target);
         internal abstract BirGraphValue CloneIndependent(BirGraphValue source);
         internal abstract void RetireDiscardedSubtree(BirGraphValue source);
         internal abstract void RetireMethod(BirFileDeclaration file, IBirTypeDeclaration owner,

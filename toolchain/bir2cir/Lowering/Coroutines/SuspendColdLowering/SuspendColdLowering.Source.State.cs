@@ -53,8 +53,6 @@ static partial class SuspendColdLowering
         readonly BirTypeParameter[] _ownerTypeParamDecls, _methodTypeParamDecls;
         readonly TypeNode _selfType, _smTypeInst, _resultType, _taskResultType, _logicalSuspendResult;
         readonly bool _memberAbstract, _memberOverride, _memberVirtual;
-        readonly IReadOnlyDictionary<string, IBirTypeDeclaration> _closures;
-        readonly IReadOnlyDictionary<string, BirFunctionDeclaration> _lambdaMethods;
         readonly bool _isLambda, _restrictedBase;
         readonly int _arity;
         readonly List<(string name, TypeNode type)> _captures;
@@ -96,7 +94,6 @@ static partial class SuspendColdLowering
         {
             _module = module; _input = input;
             if (!module.Stage0Complete) throw new InvalidOperationException("Suspend generator precedes Stage0");
-            _closures = module.Closures;
             if (input is SourceFunctionInput.Named named)
             {
                 _m = named.Method;
@@ -108,7 +105,6 @@ static partial class SuspendColdLowering
                 _declarationId = _m.DeclarationId.OrDefault();
                 _declarationSourceName = _m.DeclarationSourceName.OrDefault();
                 _explicitClrName = _m.ExplicitClrName.OrDefault();
-                _lambdaMethods = module.FileLambdaMethods(named.File);
                 _ownerTypeParamDecls = named.OwnerParameters.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
                 _methodTypeParamDecls = ConstrainedTypeParameterReceiverBinding.CloneMethodParametersWithErasedSourceBounds(_m);
                 _memberAbstract = _isMember && _m.Abstract.OrDefault();
@@ -147,8 +143,6 @@ static partial class SuspendColdLowering
                     .Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
                 _methodTypeParamDecls = lambda.DeclarationParameters.Skip(lambda.OwnerParameterCount)
                     .Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
-                _closures = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
-                _lambdaMethods = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
                 var captures = _lambda.Captures.OrEmpty();
                 var outer = captures.Where(capture => capture.Outer.OrDefault()).ToArray();
                 if (outer.Length > 1) throw new NotSupportedException($"suspend lambda '{_smType}' has multiple enclosing-receiver captures");

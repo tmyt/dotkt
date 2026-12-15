@@ -8,6 +8,7 @@ static partial class SuspendColdLowering
     {
         sealed record MethodVector(BirFileDeclaration File, IBirTypeDeclaration Owner, BirFunctionDeclaration[] Continuing);
         readonly CurrentDeclarationBindings bindings;
+        internal override (BirFunctionDeclaration Method, IBirTypeDeclaration Owner) LocalDelegateTarget(IBirExpression target) => bindings.LocalDelegateTarget(target);
         readonly FBoundStarProjectionErasure.NativeProofPlan proofs;
         readonly GenericRepresentationPolicy generic;
         readonly AliasDeclarationTransitions aliases;

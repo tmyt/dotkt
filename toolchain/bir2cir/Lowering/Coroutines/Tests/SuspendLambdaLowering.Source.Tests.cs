@@ -134,6 +134,7 @@ static partial class SuspendLambdaLowering
 
     sealed class LambdaSourceTestTransitions : SuspendColdLowering.SourceDeclarationTransitions
     {
+        internal override (BirFunctionDeclaration Method, IBirTypeDeclaration Owner) LocalDelegateTarget(IBirExpression target) => throw new InvalidOperationException("Unexpected delegate body lookup");
         internal readonly HashSet<BirGraphValue> Retired = new(ReferenceEqualityComparer.Instance);
         internal readonly List<IBirTypeDeclaration> Published = new();
         internal override BirGraphValue CloneIndependent(BirGraphValue source) => source.DeepClone();
