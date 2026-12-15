@@ -163,9 +163,8 @@ static partial class FBoundStarProjectionErasure
             BirNewClosure value => (value.ClosureType.OrDefault() as TypeNode.Fqn, value.Method.OrDefault()),
             _ => default,
         };
-        if (selection.Item1 == null || selection.Item2 == null
-            || !preparation.Bindings.SourceLocalMethods.TryGetValue(selection.Item1.Name + "\0" + selection.Item2, out var candidates)
-            || UniqueLocalDelegateTarget(candidates) is not { Source: BirFunctionDeclaration { Body.HasValue: true } method }) return false;
+        if (SourceLocalDelegateTarget(selection.Item1, selection.Item2, preparation.Bindings)
+            is not { Body.HasValue: true } method) return false;
         bool Inspect(BirGraphValue node) => node switch {
             BirValueBlock value => Inspect(value.Result.OrDefault() as BirGraphValue),
             BirConditional value => Inspect(value.Then.OrDefault() as BirGraphValue) || Inspect(value.Else.OrDefault() as BirGraphValue),

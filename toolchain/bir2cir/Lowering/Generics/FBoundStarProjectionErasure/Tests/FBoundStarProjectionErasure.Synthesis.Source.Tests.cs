@@ -68,6 +68,15 @@ static partial class FBoundStarProjectionErasure
             Require(!SourceAncestors(demand.Owners["Child"], demand.Owners).Any()
                 && ProjectSourceOwnerArguments(demand.Owners["Child"], [text], "Parent", demand) == null,
                 "a foreign base supplied the declaration or arguments of a local namesake");
+            var plain = new BirClassDefinition { Name = "Plain", Kind = "class", Methods = new[] {
+                new BirFunctionDeclaration { Name = "read", Ret = text, Params = Array.Empty<BirParameter>() } } };
+            var foreignChild = child with { Name = "ForeignChild", Base = new TypeNode.Fqn("Plain") { KotlinAssembly = "Foreign" } };
+            var localChild = child with { Name = "LocalChild", Base = new TypeNode.Fqn("Plain") };
+            var plainDemand = SourceSynthesisTestContext(new BirFileDeclaration { FileClass = "PlainAncestors",
+                Types = new IBirTypeDeclaration[] { plain, foreignChild, localChild } }, references).Demand;
+            Require(!InheritedConcreteBaseMethodsSource(plainDemand.Owners["ForeignChild"], plainDemand).Any()
+                && InheritedConcreteBaseMethodsSource(plainDemand.Owners["LocalChild"], plainDemand).Single().Method == plain.Methods.Value[0],
+                "inherited synthesis selected a foreign base's nongeneric local namesake");
 
             var defaultCarrier = DefaultBirCarrier.Create(1, new BirConstant {
                 Type = text, Value = new BirLiteral.TextLiteral("opaque") });

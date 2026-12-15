@@ -64,7 +64,7 @@ static partial class GenericDowncastRealignment
             if (!seen.Add(current)) continue;
             if (SameDefinition(current, target, refs))
             {
-                if (match != null) return null; // Multiple distinct constructions do not determine a unique equation.
+                if (match != null && !SameConstruction(match, current, refs)) return null;
                 match = current;
                 continue;
             }
@@ -83,12 +83,34 @@ static partial class GenericDowncastRealignment
             || left.DeclarationAssembly != null && right.DeclarationAssembly != null
                 && refs?.SameNominalTypeDefinition(left, right) == true);
 
+    // A diamond may spell the same selected declaration differently. Compare the
+    // entire construction, not just the head or its unqualified spelling.
+    static bool SameConstruction(TypeNode left, TypeNode right, ReferenceMetadataIndex refs)
+    {
+        if (left == right) return true;
+        bool Same(TypeNode a, TypeNode b) => SameConstruction(a, b, refs);
+        bool SameItems(TypeNode[] a, TypeNode[] b) => a == null || b == null ? a == b
+            : a.Length == b.Length && a.Zip(b, Same).All(equal => equal);
+        return (left, right) switch {
+            (TypeNode.Fqn a, TypeNode.Fqn b) => SameDefinition(a, b, refs) && SameItems(a.Args, b.Args),
+            (TypeNode.Nullable a, TypeNode.Nullable b) => Same(a.Of, b.Of),
+            (TypeNode.Oblivious a, TypeNode.Oblivious b) => Same(a.Of, b.Of),
+            (TypeNode.Projection a, TypeNode.Projection b) => a.Variance == b.Variance && Same(a.Of, b.Of),
+            (TypeNode.Array a, TypeNode.Array b) => (a with { Elem = b.Elem }) == b && Same(a.Elem, b.Elem),
+            (TypeNode.ByRef a, TypeNode.ByRef b) => Same(a.Of, b.Of),
+            (TypeNode.Ptr a, TypeNode.Ptr b) => Same(a.Of, b.Of),
+            (TypeNode.Fn a, TypeNode.Fn b) => (a with { Ret = b.Ret, Params = b.Params, Recv = b.Recv, Ctx = b.Ctx }) == b
+                && Same(a.Ret, b.Ret) && SameItems(a.Params, b.Params) && Same(a.Recv, b.Recv) && SameItems(a.Ctx, b.Ctx),
+            _ => false,
+        };
+    }
+
     static bool Unify(TypeNode pattern, TypeNode actual, TypeNode[] solved, ReferenceMetadataIndex refs)
     {
         if (pattern is TypeNode.Tv { Scope: "type" } tv && tv.I >= 0 && tv.I < solved.Length)
         {
             if (solved[tv.I] == null) { solved[tv.I] = actual; return true; }
-            return solved[tv.I] == actual;
+            return SameConstruction(solved[tv.I], actual, refs);
         }
         if (pattern is TypeNode.Fqn pf && actual is TypeNode.Fqn af && SameDefinition(pf, af, refs))
         {
