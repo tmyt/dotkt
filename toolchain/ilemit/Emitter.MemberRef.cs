@@ -73,10 +73,16 @@ sealed partial class Emitter
             throw new InvalidOperationException($"ilemit: {position} requires exactly one selected local or external FieldDef");
         if (localSlot.HasValue)
             return LinkLocalField(owner, name, localSlot.Value, isStatic, out fieldType, position);
-        var field = RequiredRef<FieldInfo>(reference.Value, position);
+        var field = LinkExternalField(reference.Value, isStatic, position);
+        fieldType = FieldTypeOf(field);
+        return field;
+    }
+
+    FieldInfo LinkExternalField(MemberRefNode reference, bool? isStatic, string position)
+    {
+        var field = RequiredRef<FieldInfo>(reference, position);
         if (isStatic.HasValue && field.IsStatic != isStatic.Value)
             throw new InvalidOperationException($"ilemit: {position} does not match its selected FieldDef's staticness");
-        fieldType = FieldTypeOf(field);
         return field;
     }
 

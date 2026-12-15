@@ -508,9 +508,9 @@ sealed partial class Emitter
         // The reference first: a field is a member like any other, and re-finding it by name is the selection
         // this change exists to remove — a derived type's static field can hide a base instance field of the
         // same name, and a name lookup cannot tell which one bir2cir resolved.
-        var fld = RequiredRef<FieldInfo>(e.MemberRef.OrDefault(), "an external field access");
+        var fld = LinkExternalField(e.MemberRef.OrDefault(), isStatic, "an external field access");
         if (fld.IsLiteral) return EmitLiteralValue(fld.GetRawConstantValue(), FieldTypeOf(fld));
-        if (!isStatic && !fld.IsStatic) { if (IsValueType(type)) EmitAddr(e.Recv.Value); else EmitExpr(e.Recv.Value); }
+        if (!isStatic) { if (IsValueType(type)) EmitAddr(e.Recv.Value); else EmitExpr(e.Recv.Value); }
         MaybeVolatile(fld, e.Volatile.OrDefault());
         EmitField(_il, fld.IsStatic ? OpCodes.Ldsfld : OpCodes.Ldfld, fld);
         return FieldTypeOf(fld);
@@ -534,8 +534,8 @@ sealed partial class Emitter
         // The reference first: a field is a member like any other, and re-finding it by name is the selection
         // this change exists to remove — a derived type's static field can hide a base instance field of the
         // same name, and a name lookup cannot tell which one bir2cir resolved.
-        var fld = RequiredRef<FieldInfo>(e.MemberRef.OrDefault(), "an external field access");
-        if (!isStatic && !fld.IsStatic) { if (IsValueType(type)) EmitAddr(e.Recv.Value); else EmitExpr(e.Recv.Value); }
+        var fld = LinkExternalField(e.MemberRef.OrDefault(), isStatic, "an external field access");
+        if (!isStatic) { if (IsValueType(type)) EmitAddr(e.Recv.Value); else EmitExpr(e.Recv.Value); }
         EmitNullableCoerced(e.Value, FieldTypeOf(fld));
         MaybeVolatile(fld, e.Volatile.OrDefault());
         EmitField(_il, fld.IsStatic ? OpCodes.Stsfld : OpCodes.Stfld, fld);

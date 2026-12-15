@@ -1,1 +1,1 @@
-methodDefinition must carry exactly one of localMethodDefinitionSlot or memberRef
+methodDefinition requires a compatible selected declaration link

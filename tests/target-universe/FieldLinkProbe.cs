@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 public class FieldLinkProbeOwner
 {
     public static int Value = 44;
+    public int InstanceValue = 42;
 }
 
 public class FieldLinkProbeExternal<T>
@@ -158,6 +159,11 @@ static class FieldLinkProbe
         Reject(Method("OpenDeclaringApplication", Ret(Read(Type("LocalFieldBase"), localSlot: baseSlot))), "declaring application");
         Reject(Method("UnknownSlot", Ret(Read(Type(owner), localSlot: 9499))), "unknown local FieldDef slot");
         Reject(Method("WrongStaticness", Ret(Read(Type("LocalFieldDerived"), localSlot: instanceSlot))), "staticness");
+        var instanceRef = referenceField.DeepClone();
+        instanceRef["name"] = nameof(FieldLinkProbeOwner.InstanceValue);
+        Reject(Method("WrongExternalStaticness", Ret(new JsonObject {
+            ["k"] = "clrStaticField", ["fieldRef"] = instanceRef,
+        })), "staticness");
         Reject(Method("UnboundWrite", new JsonObject {
             ["k"] = "exprStmt", ["expr"] = new JsonObject {
                 ["k"] = "staticFieldSet", ["ownerType"] = Type(owner, scope), ["name"] = "Value",

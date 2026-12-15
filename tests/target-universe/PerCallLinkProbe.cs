@@ -162,6 +162,17 @@ static class PerCallLinkProbe
         objectBody["requiresClrOverride"] = true;
         objectBody["clrOverrideRef"] = objectSlot;
 
+        var selectedEcho = echo["memberRef"]!;
+        echo["k"] = "clrGenericStatic";
+        echo.Remove("method");
+        echo.Remove("ret");
+        echo["memberRef"] = objectSlot.DeepClone();
+        RequireRejection("InstanceAsGenericStatic", "SelectedEcho", "'clrGenericStatic' must carry exactly one selected declaration link");
+        echo["memberRef"] = selectedEcho;
+        echo["k"] = "callStatic";
+        echo["method"] = "Echo";
+        echo["ret"] = intType.DeepClone();
+
         var localDelegate = Fqn("SelectedDelegate");
         localDelegate["args"] = new JsonArray(intType.DeepClone());
         root["types"]!.AsArray().Add(new JsonObject {
@@ -180,6 +191,8 @@ static class PerCallLinkProbe
         });
         delegateFactory["ret"] = localDelegate;
         bound["funcType"] = localDelegate.DeepClone();
+        bound["delegateCtorRef"] = text["memberRef"]!.DeepClone();
+        RequireRejection("MethodAsDelegateCtor", "BindLocal", "'newBoundDelegate' must carry exactly one selected declaration link");
         bound.Remove("delegateCtorRef");
         bound["localDelegateCtorIndex"] = 0;
         // Type-argument counts equal the selected definition's generic arity, for the method and its declarer alike.

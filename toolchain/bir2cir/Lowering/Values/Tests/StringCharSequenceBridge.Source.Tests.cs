@@ -7,9 +7,9 @@ static partial class StringCharSequenceBridge
     internal static void SelfTestSource()
     {
         using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
-        var saved = (_adapterEmitted, _fired, _retLambdas, _counter, _delegateAdapterCounter);
+        var saved = (_physicalWrapDefinition, _fired, _retLambdas, _counter, _delegateAdapterCounter);
         try { Run(); }
-        finally { (_adapterEmitted, _fired, _retLambdas, _counter, _delegateAdapterCounter) = saved; }
+        finally { (_physicalWrapDefinition, _fired, _retLambdas, _counter, _delegateAdapterCounter) = saved; }
 
         static void Require(bool condition, string message)
         {
@@ -27,9 +27,9 @@ static partial class StringCharSequenceBridge
 
         void Run()
         {
-            _adapterEmitted = false;
+            _physicalWrapDefinition = null;
             SelectedFieldOwnsStringView(refs);
-            _adapterEmitted = false;
+            _physicalWrapDefinition = null;
             var original = Text("first");
             var first = new BirVariable { Name = "text", Type = T("kotlin.String"), Init = original };
             var after = Call(Local("text"), T(CharSeq));
@@ -96,6 +96,16 @@ static partial class StringCharSequenceBridge
                 && adapter.Methods.Value[0].Mods.Value.Operator.Value && !adapter.Methods.Value[2].Attrs.IsPresent,
                 "single adapter declaration shape/order/presence");
             var actualAdapter = result.AppendedTypes.Single();
+            var conversion = (BirCallStatic)AdaptPhysicalSlotReturn(Local("text"), T("kotlin.String"), T(CharSeq));
+            var forwarder = new BirFunctionDeclaration { Name = "forward", Body = new IBirStatement[] { Statement(conversion) } };
+            var wrapper = actualAdapter.Methods.Value.Single(m => m.Name.Value == PhysicalWrap);
+            RuntimeMethodDefinitions.BindLocalSlots([new BirFileDeclaration { FileClass = "Caller", Methods = new[] { forwarder },
+                Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = actualAdapter.Name,
+                    Methods = new[] { wrapper } } } }], refs, firstSlot: 17);
+            var physicalCall = new TypedCirProjection(new HashSet<string> { Adapter },
+                new BirTypeLowering.PhysicalTypeContext(refs)).ProjectCirCallStatic(conversion);
+            Require(wrapper.LocalMethodDefinitionSlot.HasValue && physicalCall.LocalMethodDefinitionSlot == wrapper.LocalMethodDefinitionSlot
+                && !physicalCall.MemberRef.IsPresent, "late CharSequence conversion lost its generated method definition");
             var objectOverride = actualAdapter.Methods.Value.Single(method => method.Name.Value == nameof(object.ToString));
             var coreObject = refs.CoreType("System.Object");
             Require(!objectOverride.ObjectOverride.IsPresent && !objectOverride.Overrides.IsPresent
@@ -199,7 +209,7 @@ static partial class StringCharSequenceBridge
                 && ((BirCallStatic)((BirExpressionStatement)opaqueBody[0]).Expr.Value).Args.Value[0] is BirConstant,
                 "executable carrier must remain opaque");
 
-            _adapterEmitted = false;
+            _physicalWrapDefinition = null;
             var lateValue = Local("lateText");
             var untouched = Text("argument");
             var lateCall = Call(untouched, T(CharSeq));
