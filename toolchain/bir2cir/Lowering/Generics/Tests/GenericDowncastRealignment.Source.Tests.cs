@@ -45,6 +45,15 @@ static partial class GenericDowncastRealignment
                 new BirExpressionStatement { Expr = E(shadow) } } };
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { definition }, Methods = new[] { method, sibling } };
         var snapshot = Collect(new[] { root });
+        var foreignTarget = Derived(text) with { KotlinAssembly = "Selected" };
+        var foreignSource = Face(any) with { Assembly = "Selected" };
+        Need(Realign(foreignTarget, Face(any), snapshot) == null
+            && Realign(Derived(text), foreignSource, snapshot) == null,
+            "a scoped type entered a same-spelled local hierarchy");
+        var externalEdge = Collect(new[] { root });
+        externalEdge["RealignDerived"].Interfaces = [Face(variable) with { Assembly = "Selected" }];
+        Need(Realign(Derived(text), foreignSource, externalEdge) == Derived(any),
+            "an exact external base could no longer constrain a local cast");
         var capturedEdge = snapshot["RealignDerived"].Interfaces[0];
         // The caller passes this SAME earlier hierarchy, not a later recapture.
         definition.Interfaces = new TypeNode[] { Face(text) };

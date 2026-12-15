@@ -44,18 +44,18 @@ static partial class FBoundStarProjectionErasure
                 if (node is IBirExecutablePayload) return;
                 if (node is BirParameter parameter && ordinary.Contains(parameter)
                     && StripSourceNullability(parameter.Type.OrDefault()) is TypeNode.Fqn { Args: { Length: > 0 } } type
-                    && owners.TryGetValue(type.Name, out var owner)
+                    && owners.TryGetLocalOwner(type, out var owner)
                     && owner.Kind is "class" or "interface" && !refs.IsValueType(type)) owner.Needed = true;
                 if (node is BirNewArray array && array.Elems.HasValue
                     && TryVarianceProjectedArrayOwner(array.Elem.OrDefault(), array.Elems.Value.Select(element =>
                         (element is BirConstant constant && constant.Value.OrDefault() is null or BirLiteral.NullLiteral,
                             SourceCarrierExpressionType(element as BirGraphValue))).ToArray(), context, out var arrayOwner)
-                    && owners.TryGetValue(arrayOwner.Name, out var projected)) projected.Needed = true;
+                    && owners.TryGetLocalOwner(arrayOwner, out var projected)) projected.Needed = true;
                 if (node is BirSpreadConcat spread && TrySourceSpreadOwner(spread, context, out var spreadOwner)
-                    && owners.TryGetValue(spreadOwner.Name, out var projectedSpread)) projectedSpread.Needed = true;
+                    && owners.TryGetLocalOwner(spreadOwner, out var projectedSpread)) projectedSpread.Needed = true;
                 if (node is BirNewArrayInit initializer
                     && TrySourceInitializerOwner(initializer, preparation, context, out var initializerOwner)
-                    && owners.TryGetValue(initializerOwner.Name, out var projectedInitializer)) projectedInitializer.Needed = true;
+                    && owners.TryGetLocalOwner(initializerOwner, out var projectedInitializer)) projectedInitializer.Needed = true;
 
                 var runtime = node is BirIsInstance or BirInstanceOrNull or BirCast
                     || node is BirClassReference classifier && classifier.KotlinClassifierRef.OrDefault();

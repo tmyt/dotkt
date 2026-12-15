@@ -127,7 +127,7 @@ static partial class TypeOwnershipLowering
         {
             if (value.Args == null) return value;
             var arguments = value.Args.Select(Applications).ToArray();
-            if (!permutations.TryGetValue(value.Name, out var permutation)) return value with { Args = arguments };
+            if (!permutations.TryGetLocalOwner(value, out var permutation)) return value with { Args = arguments };
             if (arguments.Length != permutation.NewToOld.Length)
                 throw new InvalidOperationException($"Kotlin lifted type application '{value.Name}' has {arguments.Length} arguments [{string.Join(", ", arguments.Select(argument => TypeJson.Write(argument).ToJsonString()))}] but its declaration has {permutation.NewToOld.Length}");
             return value with { Args = permutation.NewToOld.Select(index => arguments[index]).ToArray() };

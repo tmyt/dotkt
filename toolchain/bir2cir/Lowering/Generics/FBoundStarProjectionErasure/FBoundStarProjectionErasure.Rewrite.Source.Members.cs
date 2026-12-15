@@ -66,7 +66,7 @@ static partial class FBoundStarProjectionErasure
             && (invocation.ExternalMember.HasValue || invocation.Super.OrDefault())) return node;
         var context = state.Demand;
         var refs = state.References;
-        var start = owner.DeclarationAssembly == null ? state.Owners.GetValueOrDefault(owner.Name) : null;
+        state.Owners.TryGetLocalOwner(owner, out var start);
         var projected = state.ProjectedType(call.Receiver as BirGraphValue);
         var ownerArguments = projected is { Args: { } projectedArgs } && (projected.Name == owner.Name
             || refs.TryExactPhysicalTypeName(projected, out var exact) && exact == owner.Name)
@@ -376,8 +376,8 @@ static partial class FBoundStarProjectionErasure
 
     static IEnumerable<Owner> SourceAncestors(Owner owner, IReadOnlyDictionary<string, Owner> owners)
     {
-        if (owner.BaseType is { } baseType && owners.TryGetValue(baseType.Name, out var baseOwner)) yield return baseOwner;
-        foreach (var parent in owner.InterfaceTypes) if (owners.TryGetValue(parent.Name, out var ancestor)) yield return ancestor;
+        if (owner.BaseType is { } baseType && owners.TryGetLocalOwner(baseType, out var baseOwner)) yield return baseOwner;
+        foreach (var parent in owner.InterfaceTypes) if (owners.TryGetLocalOwner(parent, out var ancestor)) yield return ancestor;
     }
 
     static IReadOnlyList<TypeNode> ProjectSourceOwnerArguments(Owner start, IReadOnlyList<TypeNode> arguments,
@@ -397,7 +397,7 @@ static partial class FBoundStarProjectionErasure
             if (owner.Name == target) { nearest = depth; matches.TryAdd(key, current); continue; }
             var edges = owner.BaseType == null ? owner.InterfaceTypes : new[] { owner.BaseType }.Concat(owner.InterfaceTypes);
             foreach (var edge in edges)
-                if (context.Owners.TryGetValue(edge.Name, out var ancestor)
+                if (context.Owners.TryGetLocalOwner(edge, out var ancestor)
                     && SubstituteDeclarationTypeArguments(edge, current, Array.Empty<TypeNode>()) is TypeNode.Fqn projected)
                 {
                     var values = projected.Args ?? Array.Empty<TypeNode>();

@@ -357,7 +357,7 @@ static partial class KotlinOverrideSlotBridge
         var current=definition.Base; var seen=new HashSet<string>(StringComparer.Ordinal);
         while (current!=null && seen.Add(SupertypeGraph.TypeKey(current)))
         {
-            if (context.Index.Definitions.TryGetValue(current.Name,out var parent) && parent.Kind=="class")
+            if (context.Index.Definitions.TryGetLocalOwner(current,out var parent) && parent.Kind=="class")
             {
                 var arguments=SupertypeGraph.EffectiveArgs(current,parent.Arity);
                 if (arguments==null) return false;

@@ -58,6 +58,17 @@ static partial class FBoundStarProjectionErasure
             var variable = new TypeNode.Tv("type", 0);
             var use = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { variable });
             var text = new TypeNode.Fqn("kotlin.String");
+            var parent = new BirClassDefinition { Name = "Parent", Kind = "class",
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
+            var child = new BirClassDefinition { Name = "Child", Kind = "class",
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+                Base = new TypeNode.Fqn("Parent", [variable]) { KotlinAssembly = "Foreign" } };
+            var demand = SourceSynthesisTestContext(new BirFileDeclaration { FileClass = "ScopedAncestors",
+                Types = new IBirTypeDeclaration[] { parent, child } }, references).Demand;
+            Require(!SourceAncestors(demand.Owners["Child"], demand.Owners).Any()
+                && ProjectSourceOwnerArguments(demand.Owners["Child"], [text], "Parent", demand) == null,
+                "a foreign base supplied the declaration or arguments of a local namesake");
+
             var defaultCarrier = DefaultBirCarrier.Create(1, new BirConstant {
                 Type = text, Value = new BirLiteral.TextLiteral("opaque") });
             var bytes = ((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value;

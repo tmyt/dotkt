@@ -37,7 +37,7 @@ static partial class FBoundStarProjectionErasure
             var declaredOuter = innerDefinition.SemanticOwner.OrDefault();
             if (declaredOuter == null || !LocalDeclarationReachesSource(selectedOuter.Name, declaredOuter, state)
                 || !state.Owners.TryGetValue(declaredOuter, out var outer)
-                || !state.Owners.TryGetValue(innerType.Name, out var inner) || !outer.Needed || !inner.Needed)
+                || !state.Owners.TryGetLocalOwner(innerType, out var inner) || !outer.Needed || !inner.Needed)
                 throw new InvalidOperationException($"bir2cir: local inner construction '{innerType.Name}' has no exact existential owner '{selectedOuter.Name}<*>'");
             if (ClrMemberResolution.SelectedLocalConstructorIndex(innerDefinition,
                 construction.ConstructorDeclarationId.OrDefault(), construction.LocalCtorIndex) is not int constructorSlot
