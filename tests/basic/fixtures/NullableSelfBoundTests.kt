@@ -9,6 +9,10 @@ private open class Node<N : Node<N>>(previous: N?) {
 }
 private abstract class Segment<S : Segment<S>>(previous: S?) : Node<S>(previous)
 private class Concrete(previous: Concrete?) : Segment<Concrete>(previous)
+private open class NativeBox<A> : System.IO.MemoryStream()
+private class BoundedOwner<A, T : NativeBox<A>> {
+    fun <R : T> count(values: List<R>): Int = values.size
+}
 private class SegmentResult<S : Segment<S>>(val value: S)
 
 private fun <S : Segment<S>> wrap(value: S): SegmentResult<S> = SegmentResult(value)
@@ -36,6 +40,8 @@ class NullableSelfBoundTests {
         check(first.previous.value == null)
         val erased: Node<*> = second
         check(erased.countNodes(emptyList()) == 0)
+        val bounded: BoundedOwner<String, *> = BoundedOwner<String, NativeBox<String>>()
+        check(bounded.count(emptyList()) == 0)
     }
 
     @TestAttribute

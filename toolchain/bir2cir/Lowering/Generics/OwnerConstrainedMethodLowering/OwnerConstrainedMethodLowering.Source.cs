@@ -12,6 +12,9 @@ static partial class OwnerConstrainedMethodLowering
         internal DeclarationBinding OwnerBinding => owner;
         internal BirFunctionDeclaration Method => (BirFunctionDeclaration)method.Source;
         internal BirGraphValue Owner => owner.Source;
+        // Class projection can subsequently add construction-only native proofs.
+        // Those are not independent Kotlin bounds on the method's variables.
+        internal TypeNode[][] SourceOwnerBounds { get; } = ConstraintVectors(ContinuationParameters(owner.Source));
     }
     static CurrentDeclarationBindings MethodBindings;
     static bool PreparedMethods;

@@ -336,6 +336,17 @@ static partial class FBoundStarProjectionErasure
             is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
         var factory = call switch { BirCallInstance value => value._innerFactoryArguments.OrDefault(),
             BirCallStatic value => value._innerFactoryArguments.OrDefault(), _ => false };
+        // Nothing has no runtime instances. Its ordinary object representation
+        // is not a valid method witness for a constrained existential slot.
+        if (witness && selection.Slot != null && NodeType.IsNothing(argument))
+        {
+            var applicationSlot = state.Projection.SelectPhysicalMethodApplication(selected?.Source as BirFunctionDeclaration,
+                identity, frame, owner, call.ApplicationTypeArguments.Value).Slot(index);
+            if (applicationSlot.Formal?.Constraints.OrEmpty() is [TypeNode.Fqn { Args: null or [] } constraint]
+                && (state.Owners.Values.Any(row => row.ErasedName == constraint.Name)
+                    || state.References.IsExistentialPhysicalOwner(constraint)))
+                return constraint;
+        }
         var nestedNative = witness && PreservesNestedNativeWitnessHead(argument, state.Projection)
             && (sourceId != null ? NeedsMaterialPrimary(index) : ClrMemberResolution.HasInvariantGenericUse(call, index, state.References));
         var projected = state.Projection.Rewrite(argument, bound, preserveArrayShape: preserveArray || elementWitness,
