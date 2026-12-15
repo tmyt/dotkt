@@ -215,7 +215,7 @@ static class PerCallLinkProbe
         text["owner"] = owner.DeepClone();
         text["owner"]!["assembly"] = assembly.GetName().Name;
         text["sig"] = new JsonArray(stringType.DeepClone());
-        RequireRejection("Unbound", "SelectedString", "the selected callStatic method has no resolved member reference");
+        RequireRejection("Unbound", "SelectedString", "'callStatic' must carry exactly one selected declaration link");
         Console.WriteLine("PASS  explicit per-call link authority for closed generic overloads");
 
         void RequireRejection(string name, string? site, string reason)

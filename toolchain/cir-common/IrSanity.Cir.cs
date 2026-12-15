@@ -102,8 +102,53 @@ public static partial class IrSanity
                     case CirCallStatic call when call.Owner.IsNull && !call.CalleeOwner.HasValue:
                         throw new IrSanityException(label, "'callStatic' with owner:null is missing required 'calleeOwner'");
                 }
+                if (!HasSelectedOperand(node))
+                    throw new IrSanityException(label, $"'{node.Tag}' must carry exactly one selected declaration link");
             }
     }
+
+    // CIR operands below have optional fields because the selected link can
+    // take more than one form. Check the alternatives on the final graph,
+    // including calls or storage accesses generated after CLR binding.
+    static bool HasSelectedOperand(ICirNode node) => node switch
+    {
+        CirCallStatic n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot)
+            && (!n.MemberRef.HasValue || n.MemberRef.Value.CallingConvention is MemberRefNode.Static or MemberRefNode.VarargStatic),
+        CirCallInstance n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot),
+        CirConstrainedCall n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot),
+        CirDelegate n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex),
+        CirBoundDelegate n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex),
+        CirMethodDefinition n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot),
+        CirNew n => OneLink(n.MemberRef, n.LocalCtorIndex),
+        CirConstructorDefinition n => OneLink(n.MemberRef, n.LocalCtorIndex),
+        CirFieldInfo n => OneLink(n.MemberRef, n.LocalFieldDefinitionSlot),
+        CirFieldRead n => StorageLink(n.Member, n.MemberRef, n.LocalFieldDefinitionSlot),
+        CirFieldStore n => StorageLink(n.Member, n.MemberRef, n.LocalFieldDefinitionSlot),
+        CirFieldStoreExpression n => StorageLink(n.Member, n.MemberRef, n.LocalFieldDefinitionSlot),
+        CirStaticField n => OneLink(n.FieldRef, n.LocalFieldDefinitionSlot),
+        CirStaticFieldSet n => OneLink(n.FieldRef, n.LocalFieldDefinitionSlot),
+        CirNativeInstance n => n.MemberRef.HasValue,
+        CirPropertyGet n => n.MemberRef.HasValue,
+        CirPropertySet n => n.MemberRef.HasValue,
+        CirLateinitGet { Value.HasValue: true } n => !n.FieldRef.IsPresent && !n.LocalFieldDefinitionSlot.IsPresent,
+        CirLateinitGet n => OneLink(n.FieldRef, n.LocalFieldDefinitionSlot),
+        CirBoundClrDelegate n => n.MemberRef.HasValue && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex),
+        CirClrStaticDelegate n => n.MemberRef.HasValue && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex),
+        CirDelegateInvoke n => OneLink(n.InvokeRef, n.LocalDelegateInvokeSlot),
+        CirNewArrayInitialized n => OneLink(n.InvokeRef, n.LocalDelegateInvokeSlot),
+        CirEventAccessorBody { Kind: "raise" } n => OneLink(n.InvokeRef, n.LocalDelegateInvokeSlot),
+        CirEventAccessorBody { Kind: "add" } n => n.CombineRef.HasValue && n.CompareExchangeRef.HasValue,
+        CirEventAccessorBody { Kind: "remove" } n => n.RemoveRef.HasValue && n.CompareExchangeRef.HasValue,
+        CirEventAdd n => n.MemberRef.HasValue,
+        CirEventRemove n => n.MemberRef.HasValue,
+        _ => true,
+    };
+
+    static bool OneLink(OptionalField<MemberRefNode> external, OptionalField<int> local)
+        => external.HasValue ? !local.IsPresent : !external.IsPresent && local.HasValue;
+
+    static bool StorageLink(OptionalField<string> form, OptionalField<MemberRefNode> external, OptionalField<int> local)
+        => form.OrDefault() == "accessor" ? external.HasValue && !local.IsPresent : OneLink(external, local);
 
     static void CheckCirPInvoke(CirMethod method, string label)
     {

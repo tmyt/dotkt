@@ -155,7 +155,7 @@ for fault in missing wrong-owner; do
     if [[ $fault == missing ]]; then
         jq 'del(.methods[] | select(.name=="CallInt") | .body[0].value.localMethodDefinitionSlot)' \
             "$OUT/signatures.cir.json" > "$OUT/static-$fault.cir.json"
-        expected="the selected callStatic method"
+        expected="'callStatic' must carry exactly one selected declaration link"
     else
         jq '(.methods[] | select(.name=="CallInt") | .body[0].value.owner.name) = "DeclarationSlots"' \
             "$OUT/signatures.cir.json" > "$OUT/static-$fault.cir.json"

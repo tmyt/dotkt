@@ -33,7 +33,49 @@
 #   9. SUSPEND MODIFIER CONSUMED — no method DECLARATION (abstract or concrete) still carries mods.suspend:
 #      the Kotlin modifier is bir2cir's to consume (cold lowering and KotlinMemberMetadata),
 #      and CIR describes a physical CLR graph.
+#  11. DECLARATION LINKS — late physical operands stating optional reference/slot
+#      fields must carry exactly one of those alternatives.
 import json, sys, glob, os
+
+# Mirror the final CIR executable linkage rule; required fields are checked by
+# the schema and neither checker infers a target from the operand's name.
+_DECLARATION_LINKS = dict.fromkeys(
+    ("callStatic", "callInstance", "constrainedCall", "newDelegate", "newBoundDelegate", "methodDefinition"),
+    ("memberRef", "localMethodDefinitionSlot"))
+_DECLARATION_LINKS.update(dict.fromkeys(("new", "constructorDefinition"), ("memberRef", "localCtorIndex")))
+_DECLARATION_LINKS.update(dict.fromkeys(
+    ("fieldInfo", "field", "setField", "setFieldExpr"), ("memberRef", "localFieldDefinitionSlot")))
+_DECLARATION_LINKS.update(dict.fromkeys(("staticField", "staticFieldSet"), ("fieldRef", "localFieldDefinitionSlot")))
+_DECLARATION_LINKS.update(dict.fromkeys(
+    ("clrInstance", "clrPropGet", "clrPropSet", "newBoundClrDelegate", "newClrStaticDelegate", "clrEventAdd", "clrEventRemove"),
+    ("memberRef",)))
+_DECLARATION_LINKS.update(dict.fromkeys(("delegateInvoke", "newArrayInit"), ("invokeRef", "localDelegateInvokeSlot")))
+
+
+def _has_selected_operand(k, node):
+    def one_link(*keys):
+        present = [node[key] for key in keys if key in node]
+        return len(present) == 1 and present[0] is not None
+
+    if k == "lateinitGet":
+        return ("fieldRef" not in node and "localFieldDefinitionSlot" not in node if node.get("value") is not None
+                else one_link("fieldRef", "localFieldDefinitionSlot"))
+    if k in ("field", "setField", "setFieldExpr") and node.get("member") == "accessor":
+        return node.get("memberRef") is not None and "localFieldDefinitionSlot" not in node
+    if k == "callStatic" and isinstance(ref := node.get("memberRef"), dict):
+        if ref.get("callingConvention") not in ("static", "varargStatic"):
+            return False
+    if k in ("newDelegate", "newBoundDelegate", "newBoundClrDelegate", "newClrStaticDelegate"):
+        if not one_link("delegateCtorRef", "localDelegateCtorIndex"):
+            return False
+    if k == "clrEventAccessorImpl":
+        if node.get("kind") == "raise":
+            return one_link("invokeRef", "localDelegateInvokeSlot")
+        if node.get("kind") in ("add", "remove"):
+            key = "combineRef" if node["kind"] == "add" else "removeRef"
+            return node.get(key) is not None and node.get("compareExchangeRef") is not None
+    links = _DECLARATION_LINKS.get(k)
+    return not links or one_link(*links)
 
 
 # ---- check 8: the read-only sibling of a mutable collection face -----------------------------------------
@@ -271,6 +313,8 @@ class Sanity:
                 cmp = o.get("cmp")
                 if isinstance(cmp, str) and cmp not in ("<=", "<", ">="):
                     self.err(_f, _dl, f"'for' loop has unsupported 'cmp' operator '{cmp}' (expected '<=', '<', or '>=')")
+            if not f.endswith(".bir.json") and isinstance(k, str) and not _has_selected_operand(k, o):
+                self.err(_f, _dl, f"'{k}' must carry exactly one selected declaration link")
         for r in roots:
             _walk(r, reff)
 

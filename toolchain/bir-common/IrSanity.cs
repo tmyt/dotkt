@@ -32,6 +32,8 @@
 //      Kotlin modifier is bir2cir's to consume, and CIR is a physical CLR graph.
 //  10. P/INVOKE COMPLETENESS — a `pinvoke` descriptor belongs only to a static, non-generic, bodyless CIR extern;
 //      Kotlin's `mods.external` source fact never survives beside it.
+//  11. DECLARATION LINKS — final CIR operations consume links selected by their producer, not by the emitter.
+//      Where the representation has alternatives, the selected link must agree with the operation's form.
 //
 // SCOPE units mirror ilemit's `_locals`/`_cfgLabels` lifetimes exactly: a method = params ∪ body; a ctor ALSO folds
 // in preStmts/thisArgs/baseArgs (emitted in the same frame); the static-field-initializer group shares ONE .cctor `_locals`

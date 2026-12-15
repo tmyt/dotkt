@@ -1,0 +1,33 @@
+{
+  "fileClass": "ConflictingPhysicalLinks",
+  "types": [],
+  "fields": [],
+  "methods": [{
+    "name": "construct",
+    "static": true,
+    "override": false,
+    "virtual": false,
+    "params": [],
+    "ret": {"t": "fqn", "name": "System.Object"},
+    "body": [{
+      "k": "return",
+      "value": {
+        "k": "new",
+        "type": {"t": "fqn", "name": "System.Object"},
+        "args": [],
+        "argTypes": [],
+        "localCtorIndex": 0,
+        "memberRef": {
+          "kind": "ctor",
+          "assembly": "System.Runtime",
+          "declaringType": {"t": "fqn", "name": "System.Object"},
+          "name": ".ctor",
+          "genericArity": 0,
+          "returnType": {"t": "fqn", "name": "System.Void"},
+          "callingConvention": "instance",
+          "parameterTypes": []
+        }
+      }
+    }]
+  }]
+}
