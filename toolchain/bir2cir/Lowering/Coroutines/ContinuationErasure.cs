@@ -56,8 +56,6 @@ static partial class ContinuationErasure
             return (1, false);
         return null;
     }
-    static bool IsResultFactory(string owner, string method, bool arguments)
-        => owner == ResultFqn && method is "success" or "failure" && arguments;
     // A fixture with no stdlib declaration in scope.
     static readonly RangeConstructionLowering.SelectsStdlibDeclaration NoStdlibDeclaration = (_, _, _, _, _) => false;
     static bool IsLexicalTypeKind(string kind) => kind is "class" or "interface" or "struct" or "enum" or "delegate";

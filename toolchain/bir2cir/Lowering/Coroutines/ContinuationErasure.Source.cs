@@ -8,15 +8,12 @@ static partial class ContinuationErasure
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
         => Apply(root, refs.Vocabulary.PhysicalTypeNames, selectsStdlib);
 
-    static RangeConstructionLowering.SelectsStdlibDeclaration _selectsStdlib;
-
     static void Apply(BirFileDeclaration root, IReadOnlyDictionary<string, string> physicalTypeNames,
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
     {
         SetTypeNames(physicalTypeNames);
-        _selectsStdlib = selectsStdlib;
         RecordSourceDeclarationSurfaces(root);
-        WalkSource(root, false, null);
+        WalkSource(root, null, null, selectsStdlib);
     }
 
     // Capture only declaration carriers that own a current type slot. Encoded
@@ -88,26 +85,25 @@ static partial class ContinuationErasure
         Walk(root);
     }
 
-    // The existing resume protocol recognizes named declarations, including
-    // executable initializers/defaults on such declarations, not call names.
-    // Frozen metadata records are never visited as executable declarations.
-    static bool IsSourceResumeDeclaration(BirGraphValue node) => (node switch {
-        BirFunctionDeclaration value => value.Name.OrDefault(),
-        BirFieldDeclaration value => value.Name.OrDefault(),
-        BirPropertyDeclaration value => value.Name.OrDefault(),
-        BirParameter value => value.Name.OrDefault(),
-        BirLambdaParameter value => value.Name.OrDefault(),
-        BirCaptureDescriptor value => value.Name.OrDefault(),
-        IBirTypeDeclaration value => value.Name.OrDefault(),
-        _ => null,
-    }) == "resumeWith";
+    // The selected Continuation slot owns the incoming erased Result. Its
+    // parameter is a lexical slot, independent of either declaration's spelling.
+    static string ResumeParameter(BirFunctionDeclaration method, RangeConstructionLowering.SelectsStdlibDeclaration selects)
+    {
+        bool IsResume(string id) => id != null && selects(id, Cont, "resumeWith", 1, false);
+        if (method.Params.OrEmpty() is not [var parameter]) return null;
+        return IsResume(method.DeclarationId.OrDefault()) || method.Overrides.OrEmpty().Any(edge =>
+            IsResume(edge.DeclarationId.OrDefault()) ||
+            edge.InheritedTargets.OrEmpty().Any(target => IsResume(target.DeclarationId.OrDefault())))
+            ? parameter.Name.OrDefault() : null;
+    }
 
-    static void WalkSource(BirGraphValue node, bool inResumeWith, string lexicalOwner)
+    static void WalkSource(BirGraphValue node, string resumeParameter, string lexicalOwner,
+        RangeConstructionLowering.SelectsStdlibDeclaration selects)
     {
         if (node is IBirExecutablePayload) return;
         if (node is IBirTypeDeclaration declaration && IsLexicalTypeKind(declaration.Kind.OrDefault()))
             lexicalOwner = declaration.Name.OrDefault();
-        var here = inResumeWith || IsSourceResumeDeclaration(node);
+        var bodyParameter = node is BirFunctionDeclaration method ? ResumeParameter(method, selects) : null;
         BirGraphValue receiver = null;
         node.VisitOwnChildSlots((field, _, slot) => { if (field == "recv") receiver = slot.Value; });
         // Compute the exact-owner decision before visiting/retyping descendants.
@@ -117,7 +113,7 @@ static partial class ContinuationErasure
             if (IsExactReceiverTypeSlot(field, type, lexicalOwner, SourceExactOuter(node), node is BirThis,
                 receiver is BirThis, SourceExactOuter(receiver), SourceExactOuter(receiver) ? BirNodeType.Of(receiver as BirGraphNode) : null)) exactKeys.Add(field);
         });
-        EraseSourceResultProtocol(node, here);
+        EraseSourceResultProtocol(node, resumeParameter, selects);
         node.RewriteOwnFieldsInPlace((field, role, type) => {
             // Static containers and semantic override owners are declarations;
             // MethodImpl owners instead name constructed physical interfaces.
@@ -126,19 +122,28 @@ static partial class ContinuationErasure
             // EraseType is also used for scalar comparison and can return its
             // shared AnyArg template. Owning type slots get independent vectors.
             return BirGraphValue.CopyType(EraseType(type));
-        }, (_, role, slot) => {
-            if (!NullableRepresentationViews.Frozen(role)) WalkSource(slot.Value, here, lexicalOwner);
+        }, (field, role, slot) => {
+            if (NullableRepresentationViews.Frozen(role)) return;
+            var parameter = node switch {
+                BirFunctionDeclaration => field == "body" ? bodyParameter : null,
+                IBirTypeDeclaration or BirClosureDefinition => null,
+                BirNewSuspendLambda or BirLocalFunction when field == "body" => null,
+                _ => resumeParameter,
+            };
+            WalkSource(slot.Value, parameter, lexicalOwner, selects);
         });
     }
 
-    static void EraseSourceResultProtocol(BirGraphValue node, bool inResumeWith)
+    static void EraseSourceResultProtocol(BirGraphValue node, string resumeParameter,
+        RangeConstructionLowering.SelectsStdlibDeclaration selects)
     {
+        if (resumeParameter == null) return;
         void RewriteReceiver(string selected, OptionalField<TypeNode[]> arguments, IBirExpression[] values,
             OptionalField<TypeNode> result, OptionalField<TypeNode> stamp,
             Action<TypeNode[]> setArguments, Action<TypeNode> setResult, Action<TypeNode> setStamp)
         {
-            if (!inResumeWith || values.FirstOrDefault() is not BirLocal { Name.Value: "result" }
-                || ResultReceiverArgument(selected, _selectsStdlib) is not { } protocol
+            if (values.FirstOrDefault() is not BirLocal local || local.Name.OrDefault() != resumeParameter
+                || ResultReceiverArgument(selected, selects) is not { } protocol
                 || arguments.OrEmpty().Length <= protocol.Slot) return;
             var rewritten = arguments.Value.ToArray();
             rewritten[protocol.Slot] = new TypeNode.Fqn("kotlin.Any");
@@ -156,8 +161,6 @@ static partial class ContinuationErasure
             case BirCallStatic call:
                 RewriteReceiver(call.DeclarationId.OrDefault(), call.TypeArgs, call.Args.OrEmpty(), call.Ret, call.Sty,
                     types => call.TypeArgs = types, type => call.Ret = type, type => call.Sty = type);
-                if (IsResultFactory((call.Owner.OrDefault() as TypeNode.Fqn)?.Name, call.Method.OrDefault(), call.TypeArgs.HasValue))
-                    call.TypeArgs = ErasedSourceArguments(call.TypeArgs.Value.Length);
                 break;
             case BirCallInstance call:
                 RewriteReceiver(call.DeclarationId.OrDefault(), call.TypeArgs, call.Args.OrEmpty(), call.Ret, call.Sty,
@@ -165,6 +168,4 @@ static partial class ContinuationErasure
                 break;
         }
     }
-    static TypeNode[] ErasedSourceArguments(int count)
-        => Enumerable.Range(0, count).Select(_ => (TypeNode)new TypeNode.Fqn("kotlin.Any")).ToArray();
 }

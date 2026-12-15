@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Use the selected Continuation override and its actual Result parameter when erasing the resume protocol. Leave calls to unrelated Result factory namesakes unchanged (#2390).
+
 - Preserve the selected native await protocol when an inherited awaitable implements a Kotlin suspend interface, including when an unrelated member owns the same CLR name (#2390).
 
 - Preserve the selected iterator call when another assembly defines a same-named function (#2390).
