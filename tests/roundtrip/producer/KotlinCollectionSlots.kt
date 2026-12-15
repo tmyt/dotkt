@@ -57,6 +57,9 @@ open class ExternalIteratorProvider<T>(private val items: List<T>) {
     open operator fun iterator(): Iterator<T> = items.iterator()
 }
 
+open class ExternalBoundIterator<E, I : Iterator<E>>(private val cursor: I) {
+    operator fun iterator(): I = cursor
+}
 open class ExternalBottomIterator {
     open operator fun iterator(): Nothing = throw UnsupportedOperationException("inherited iterator")
 }

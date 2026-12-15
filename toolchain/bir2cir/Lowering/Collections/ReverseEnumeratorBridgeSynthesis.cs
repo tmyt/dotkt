@@ -220,9 +220,9 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
     // The frontend selected this class's `iterator()` implementation: kotc's `iteratorImplementation` fact names the
     // declaration (declared here, inherited from a class, or an interface default) by its identity. Bind that declaration
-    // at its construction in the receiver's own type-parameter frame; no member is searched for by name. A construction
-    // at which the selected declaration does not return an iterator (or an abstract interface member) supplies no
-    // provider; two constructions that both do are ambiguous.
+    // at its construction in the receiver's own type-parameter frame; no member is searched for by name. The
+    // Kotlin face supplies the element type even when the selected method returns an erased type parameter.
+    // A repeated declaring interface can still require distinguishing several constructed applications.
     static IteratorProvider FindIteratorProvider(SupertypeGraph.Def cls,
         IReadOnlyDictionary<string, SupertypeGraph.Def> defs, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, IBirTypeDeclaration> declarations)
@@ -271,7 +271,9 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 interfaceOwned = refs.IsInterfaceType(application);
             }
             if (provider.Abstract && interfaceOwned) continue;
-            if (provider.RawOverride || NodeType.IsNothing(provider.SemanticReturn)
+            // The receiver's Kotlin faces establish the obligation. Only
+            // competing constructions need disambiguation by return shape.
+            if (applications.Length == 1 || provider.RawOverride || NodeType.IsNothing(provider.SemanticReturn)
                 || IteratorElement(provider.SemanticReturn, defs, refs) != null) providers.Add(provider);
         }
         if (providers.Count > 1)
