@@ -42,14 +42,13 @@ static partial class StringCharSequenceBridge
     }
 
     internal static IReadOnlyList<BirClassDefinition> EmitPendingAdapter(BirFileDeclaration file, ReferenceMetadataIndex refs) =>
-        _fired && !_adapterEmitted ? EmitSourceAdapter(file, refs) : Array.Empty<BirClassDefinition>();
+        _fired && _physicalWrapDefinition == null ? EmitSourceAdapter(file, refs) : Array.Empty<BirClassDefinition>();
 
     static IReadOnlyList<BirClassDefinition> EmitSourceAdapter(BirFileDeclaration file, ReferenceMetadataIndex refs)
     {
-        if (_adapterEmitted) return Array.Empty<BirClassDefinition>();
+        if (_physicalWrapDefinition != null) return Array.Empty<BirClassDefinition>();
         var adapter = BuildAdapterDeclaration(refs);
         file.Types = file.Types.OrEmpty().Append(adapter).ToArray();
-        _adapterEmitted = true;
         return new[] { adapter };
     }
 
@@ -111,7 +110,7 @@ static partial class StringCharSequenceBridge
         WalkSourceBridge(new BirGraphSlot(() => file, _ => throw new InvalidOperationException("A bridge cannot replace its file")),
             new SourceBridgeEnv(context, refs, constructorSlots), materialized, results: results);
         IReadOnlyList<BirClassDefinition> appended = Array.Empty<BirClassDefinition>();
-        if (!_adapterEmitted && (_fired || SourceUsesCharSequenceView(file))) appended = EmitSourceAdapter(file, refs);
+        if (_physicalWrapDefinition == null && (_fired || SourceUsesCharSequenceView(file))) appended = EmitSourceAdapter(file, refs);
         return new SourceBridgeResult(appended, materialized);
     }
 
@@ -586,7 +585,9 @@ static partial class StringCharSequenceBridge
     const string PhysicalWrap = "FromNativeText";
     internal static IBirExpression AdaptPhysicalSlotReturn(IBirExpression value, TypeNode source, TypeNode target) =>
         !CanAdaptSlotReturn(source, target) ? null : new BirCallStatic {
-            Owner = new TypeNode.Fqn(Adapter), Method = PhysicalWrap, Sig = new TypeNode[] { new TypeNode.Fqn("System.Object") },
+            Owner = new TypeNode.Fqn(Adapter), Method = PhysicalWrap,
+            LocalMethodDefinition = _physicalWrapDefinition ?? throw new InvalidOperationException("Missing emitted CharSequence adapter"),
+            Sig = new TypeNode[] { new TypeNode.Fqn("System.Object") },
             Ret = target is TypeNode.Nullable nullable ? nullable.Of : target is TypeNode.Oblivious platform ? platform.Of : target,
             Args = new[] { value }
         };
@@ -679,7 +680,9 @@ static partial class StringCharSequenceBridge
                 }, storage) } } },
             Methods = new[] { get, subsequence, value, length,
                 Method(PhysicalWrap, charSequence, [new BirParameter { Name = "text", Type = T("object") }],
-                    SourceRestoreErasedCharSequence(Local("text"), charSequence, refs), @virtual: false) with { Static = true, Vis = "internal" },
+                    SourceRestoreErasedCharSequence(Local("text"), charSequence, refs), @virtual: false) with {
+                        Static = true, Vis = "internal", LocalMethodDefinition = _physicalWrapDefinition = new MethodDefinitionIdentity(),
+                    },
                 ClrMemberResolution.AuthoredClrObjectOverride(refs,
                     Method(nameof(object.ToString), T("kotlin.String"), Array.Empty<BirParameter>(), ReadStorage(), @override: true),
                     nameof(object.ToString)) },

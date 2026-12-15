@@ -180,6 +180,8 @@ static class PerCallLinkProbe
         });
         delegateFactory["ret"] = localDelegate;
         bound["funcType"] = localDelegate.DeepClone();
+        bound["delegateCtorRef"] = text["memberRef"]!.DeepClone();
+        RequireRejection("MethodAsDelegateCtor", "BindLocal", "'newBoundDelegate' must carry exactly one selected declaration link");
         bound.Remove("delegateCtorRef");
         bound["localDelegateCtorIndex"] = 0;
         // Type-argument counts equal the selected definition's generic arity, for the method and its declarer alike.

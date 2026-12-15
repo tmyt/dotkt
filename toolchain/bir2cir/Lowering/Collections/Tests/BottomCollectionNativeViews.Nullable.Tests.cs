@@ -76,6 +76,11 @@ static partial class BottomCollectionNativeViews
             .Body.Value[0]).Branches[0].Body[0]).Value.Value;
         Require(source.LocalMethodDefinitionSlot.Value == sourceSlot && sourceCall.LocalMethodDefinitionSlot.Value == sourceSlot
             && !sourceCall.MemberRef.IsPresent, "the source view probe lost its selected local interface method");
+        var recovery = exports.Single(method => method.Name == "Source");
+        var reads = exports.SelectMany(method => method.Body.OrEmpty()).OfType<CirVariable>()
+            .Select(variable => variable.Init.OrDefault()).OfType<CirCallStatic>().ToArray();
+        Require(reads.Length > 0 && reads.All(read => read.LocalMethodDefinitionSlot == recovery.LocalMethodDefinitionSlot),
+            "native view source recovery lost the selected export");
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var method in exports)
         {

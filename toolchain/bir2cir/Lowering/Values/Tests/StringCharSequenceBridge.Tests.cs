@@ -83,8 +83,8 @@ static partial class StringCharSequenceBridge
         var late = new BirFileDeclaration { Methods = new[] { lateMethod } };
         var statements = lateMethod.Body.Value;
         var blockStatements = block.Stmts.Value;
-        var emitted = _adapterEmitted;
-        _adapterEmitted = false;
+        var emitted = _physicalWrapDefinition;
+        _physicalWrapDefinition = null;
         try
         {
             var appended = ApplyMaterializedReturns(late, lateMethod, refs);
@@ -100,7 +100,7 @@ static partial class StringCharSequenceBridge
                 && text[1] == '\ud800' && text[3] == '\udfff',
                 "materialized return changed UTF-16 units or duplicated the literal occurrence");
         }
-        finally { _adapterEmitted = emitted; }
+        finally { _physicalWrapDefinition = emitted; }
         Console.WriteLine("[selftest] String/CharSequence receiver and materialized return boundaries: OK");
     }
 }

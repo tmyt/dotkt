@@ -107,9 +107,9 @@ static partial class BottomCollectionNativeViews
 
     internal static Definitions SynthDefsFile(ReferenceMetadataIndex refs, bool release, int firstMethodSlot, Func<int> allocateFieldSlot)
     {
-        var sourceViewSlot = firstMethodSlot;
-        var recoverySlot = sourceViewSlot + 1;
-        var nextMethodSlot = recoverySlot + 1;
+        var nextMethodSlot = firstMethodSlot;
+        var sourceView = new CirMethod { Name = "get_Source", Static = false, Override = false, Virtual = true, Abstract = true,
+            Vis = "public", Ret = Obj, Params = [], LocalMethodDefinitionSlot = nextMethodSlot++ };
         var links = new Dictionary<MemberRefNode, int>();
         var tv = new TypeNode.Tv("type", 0);
         // These declarations are physical CIR: a framework face carries its platform assembly here, and the runtime
@@ -121,28 +121,34 @@ static partial class BottomCollectionNativeViews
                 && refs.VocabularyDefinition(name, element == null ? 0 : 1) is { } definition
                 ? refs.ScopedTypeNode(definition, element == null ? null : [element])
             : BottomCollectionNativeViews.Face(name, element);
-        MemberRefNode Bind(TypeNode.Fqn owner, string method, int parameterCount)
+        // First binding of a generated platform operation. Select on the
+        // stated TypeDef with its constructed physical signature, then use
+        // that same MethodDef for the call or MethodImpl.
+        MemberRefNode Bind(TypeNode.Fqn owner, string method, TypeNode result, TypeNode[] parameters)
         {
             var definition = refs.DefinitionOf(owner);
-            var selected = definition.GetMethods().Single(m => m.Name == method && m.GetParameters().Length == parameterCount);
-            return ClrMemberResolution.MemberRefOf(null, refs, selected, "method", definition, owner.Args) with { DeclaringType = owner };
+            TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, refs, linkedDefinition: true);
+            TypeNode Applied(TypeNode type) => Key(owner.Args == null ? type : SupertypeGraph.SubstOwnerTvs(type, owner.Args));
+            return definition.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.DeclaredOnly)
+                .Where(m => m.Name == method && !m.IsGenericMethod && m.GetParameters().Length == parameters.Length)
+                .Select(m => ClrMemberResolution.MemberRefOf(null, refs, m, "method", definition, owner.Args) with { DeclaringType = owner })
+                .Single(m => Applied(m.ReturnType) == Key(result)
+                    && m.ParameterTypes.Select(Applied).SequenceEqual(parameters.Select(Key)));
         }
-        CirNativeInstance Call(TypeNode.Fqn owner, string method, TypeNode result, ICirExpression receiver, params ICirExpression[] args) => new() {
-            Type = owner, Method = method, Ret = result, Recv = receiver, Args = args, Dispatch = "callvirt",
-            MemberRef = Bind(owner, method, args.Length),
+        CirNativeInstance Call(TypeNode.Fqn owner, string method, TypeNode result, ICirExpression receiver,
+            params (TypeNode Type, ICirExpression Value)[] args) => new() {
+            Type = owner, Method = method, Ret = result, Recv = receiver, Args = args.Select(a => a.Value).ToArray(), Dispatch = "callvirt",
+            MemberRef = Bind(owner, method, result, args.Select(a => a.Type).ToArray()),
         };
         CirCallInstance SourceCall(ICirExpression value) => new() {
-            OwnerType = Face(Capability), Method = "get_Source", Recv = Cast(Face(Capability), value),
-            Args = [], Sig = Array.Empty<TypeNode>(), Ret = Obj, Virtual = true, LocalMethodDefinitionSlot = sourceViewSlot,
-        };
-        CirCallStatic Recover(ICirExpression value) => new() {
-            Owner = Face(Runtime), Method = "Source", Ret = Obj, Sig = new[] { Obj }, Args = [value],
-            LocalMethodDefinitionSlot = recoverySlot,
+            OwnerType = Face(Capability), Method = sourceView.Name, Recv = Cast(Face(Capability), value),
+            Args = [], Sig = Array.Empty<TypeNode>(), Ret = Obj, Virtual = true, LocalMethodDefinitionSlot = sourceView.LocalMethodDefinitionSlot,
         };
         CirMethod Method(string name, TypeNode result, CirParameter[] parameters, ICirStatement[] body,
             TypeNode.Fqn slot = null, string slotName = null)
         {
-            var target = slot == null || slot.Name == Capability ? null : Bind(slot, slotName ?? name, parameters.Length);
+            var target = slot == null || slot.Name == Capability ? null : Bind(slot, slotName ?? name, result, parameters.Select(p => p.Type).ToArray());
             return new() {
                 Name = name, Static = slot == null, Override = false, Virtual = slot != null,
                 Vis = "public", Generated = true, ClrFinal = slot != null, Ret = result, Params = parameters, Body = body,
@@ -150,7 +156,7 @@ static partial class BottomCollectionNativeViews
                     Owner = target == null ? slot : slot with { Assembly = target.Assembly }, Member = slotName ?? name, Arity = 0,
                     Params = parameters.Select(p => p.Type).ToArray(), Ret = result,
                     MemberRef = target == null ? default(OptionalField<MemberRefNode>) : target,
-                    LocalMethodDefinitionSlot = target == null ? OptionalField<int>.Of(sourceViewSlot) : default,
+                    LocalMethodDefinitionSlot = target == null ? sourceView.LocalMethodDefinitionSlot : default,
                 } },
             };
         }
@@ -171,8 +177,7 @@ static partial class BottomCollectionNativeViews
         };
         var types = new List<CirTypeDeclaration>();
         types.Add(new CirTypeDeclaration { Name = Capability, Kind = CirTypeKind.Interface, Vis = "public", Abstract = true, Generated = true,
-            Methods = new[] { new CirMethod { Name = "get_Source", Static = false, Override = false, Virtual = true, Abstract = true,
-                Vis = "public", Ret = Obj, Params = [], LocalMethodDefinitionSlot = sourceViewSlot } },
+            Methods = new[] { sourceView },
             Fields = Array.Empty<CirField>(), Ctors = Array.Empty<CirConstructor>(), Interfaces = Array.Empty<TypeNode>() });
 
         foreach (var list in new[] { false, true })
@@ -193,7 +198,7 @@ static partial class BottomCollectionNativeViews
                 Method("rawEnumerator", Face(RawEnumerator), [], [Return(IteratorView())], Face(RawEnumerable), "GetEnumerator"),
             };
             if (list) methods.Add(Method("get_Item", tv, [Parameter("index", Int)], [Return(Cast(tv,
-                Call(Face(List, Obj), "get_Item", Obj, Cast(Face(List, Obj), Source()), Read("index"))))], Face(List, tv)));
+                Call(Face(List, Obj), "get_Item", Obj, Cast(Face(List, Obj), Source()), (Int, Read("index")))))], Face(List, tv)));
             types.Add(Carrier(owner, viewField, [Face(Capability), Face(list ? List : Collection, tv), Face(Enumerable, tv), Face(RawEnumerable)], methods.ToArray()));
 
             // A nullable value is never object, so these two closed faces
@@ -221,9 +226,9 @@ static partial class BottomCollectionNativeViews
             if (list)
             {
                 storageMethods.Add(Method("get_Item", Obj, [Parameter("index", Int)], [Return(Call(Face(List, Obj), "get_Item", Obj,
-                    Cast(Face(List, Obj), StoredSource()), Read("index")))], Face(List, Obj)));
+                    Cast(Face(List, Obj), StoredSource()), (Int, Read("index"))))], Face(List, Obj)));
                 storageMethods.Add(Method("nativeItem", nullable, [Parameter("index", Int)], [Return(Cast(nullable, Call(Face(List, Obj), "get_Item", Obj,
-                    Cast(Face(List, Obj), StoredSource()), Read("index"))))], Face(List, nullable), "get_Item"));
+                    Cast(Face(List, Obj), StoredSource()), (Int, Read("index")))))], Face(List, nullable), "get_Item"));
             }
             types.Add(Carrier(storage, storageField, [Face(Capability), Face(list ? List : Collection, Obj), Face(Enumerable, Obj),
                 Face(list ? List : Collection, nullable), Face(Enumerable, nullable), Face(RawEnumerable)], storageMethods.ToArray()) with {
@@ -242,12 +247,15 @@ static partial class BottomCollectionNativeViews
             Method("Dispose", Void, [], [new CirExpressionStatement { Expr = Call(disposable, "Dispose", Void, Iterator()) }], disposable),
         ]));
 
-        var exports = new List<CirMethod> {
-            Method("Source", Obj, [Parameter("value", Obj)], [
+        var recovery = PublishExport(Method("Source", Obj, [Parameter("value", Obj)], [
                 When(new CirIsInstance { Type = Face(Capability), E = Read("value") }, Return(SourceCall(Read("value")))),
                 Return(Read("value")),
-            ]),
+            ]));
+        CirCallStatic Recover(ICirExpression value) => new() {
+            Owner = Face(Runtime), Method = recovery.Name, Ret = recovery.Ret, Sig = new[] { Obj }, Args = [value],
+            LocalMethodDefinitionSlot = recovery.LocalMethodDefinitionSlot,
         };
+        var exports = new List<CirMethod>();
         foreach (var (faceName, helper, marker, adapter) in new[] {
             (List, "AsList", BottomList, ListView), (Collection, "AsCollection", BottomCollection, CollectionView),
             (Enumerable, "AsEnumerable", BottomCollection, CollectionView),
@@ -292,8 +300,9 @@ static partial class BottomCollectionNativeViews
             ]) with { TypeParams = new[] { new CirTypeParameter { Name = "T", SpecialConstraints = new[] { "struct", "new" },
                 Constraints = new TypeNode[] { Face("System.ValueType") } } } });
         }
-        CirMethod PublishExport(CirMethod method, int slot)
+        CirMethod PublishExport(CirMethod method)
         {
+            var slot = nextMethodSlot++;
             var id = ExportId(method.Name);
             // The metadata twin is built first and may have no paired input.
             // In the runtime build, a referenced use must find its exact twin
@@ -309,8 +318,7 @@ static partial class BottomCollectionNativeViews
         }
         types.Add(new CirTypeDeclaration { Name = Runtime, Kind = CirTypeKind.Class, Vis = "public", Generated = true,
             Abstract = true, Final = true, Base = Obj, Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(),
-            Ctors = Array.Empty<CirConstructor>(), Methods = exports.Select((method, index) =>
-                PublishExport(method, index == 0 ? recoverySlot : nextMethodSlot++)).ToArray() });
+            Ctors = Array.Empty<CirConstructor>(), Methods = exports.Select(PublishExport).Prepend(recovery).ToArray() });
         return new(new CirFileDeclaration { FileClass = "", Fields = [], Methods = [], Types = types.ToArray() },
             links, nextMethodSlot);
     }

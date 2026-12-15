@@ -36,6 +36,7 @@
 #  11. DECLARATION LINKS — late physical operands stating optional reference/slot
 #      fields must carry exactly one of those alternatives.
 import json, sys, glob, os
+from cir_operand_links import compatible_refs
 
 # Mirror the final CIR executable linkage rule; required fields are checked by
 # the schema and neither checker infers a target from the operand's name.
@@ -57,15 +58,13 @@ def _has_selected_operand(k, node):
         present = [node[key] for key in keys if key in node]
         return len(present) == 1 and present[0] is not None
 
+    if not compatible_refs(k, node):
+        return False
     if k == "lateinitGet":
         return ("fieldRef" not in node and "localFieldDefinitionSlot" not in node if node.get("value") is not None
                 else one_link("fieldRef", "localFieldDefinitionSlot"))
     if k in ("field", "setField", "setFieldExpr") and node.get("member") == "accessor":
         return node.get("memberRef") is not None and "localFieldDefinitionSlot" not in node
-    if k in ("callStatic", "callInstance", "constrainedCall", "newDelegate", "newBoundDelegate") and isinstance(ref := node.get("memberRef"), dict):
-        conventions = ("static", "varargStatic") if k in ("callStatic", "newDelegate") else ("instance", "varargInstance")
-        if ref.get("kind") not in ("method", "propertyAccessor", "eventAccessor") or ref.get("callingConvention") not in conventions:
-            return False
     if k in ("newDelegate", "newBoundDelegate", "newBoundClrDelegate", "newClrStaticDelegate"):
         if not one_link("delegateCtorRef", "localDelegateCtorIndex"):
             return False

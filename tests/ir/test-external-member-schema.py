@@ -124,6 +124,7 @@ local_call = {"k": "callStatic", "owner": namesake, "method": "invoke", "args": 
 method_ref = dict(field_reference, kind="method", name="invoke", callingConvention="static", parameterTypes=[])
 assert not errors(dict(local_call, localMethodDefinitionSlot=0), "cir")
 assert not errors(dict(local_call, memberRef=method_ref), "cir")
+assert errors(dict(static_field, fieldRef=method_ref), "cir")
 instance_call = dict(local_call, k="callInstance", ownerType=namesake, recv={"k": "local", "name": "self"})
 del instance_call["owner"]
 assert errors(dict(instance_call, memberRef=method_ref), "cir")
