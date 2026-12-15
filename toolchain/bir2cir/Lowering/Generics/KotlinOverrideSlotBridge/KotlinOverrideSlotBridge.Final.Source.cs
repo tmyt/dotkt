@@ -172,7 +172,7 @@ static partial class KotlinOverrideSlotBridge
                 inherited.Add(context.Views.Method(selected.Method), selected);
         var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
         var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
-        var bridges = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
+        var bridges = new Dictionary<(string Shape, System.Reflection.MethodInfo InterfaceSlot), BirFunctionDeclaration>();
         var claims = new Dictionary<(OverrideMethod Body, string Shape), List<OverrideMethod>>();
         var carrier = context.CarrierOf(definition);
         Def declaredFaces = null;
@@ -326,7 +326,7 @@ static partial class KotlinOverrideSlotBridge
                 Phase.PhysicalBridges, selectedBody != null, isValue, refs, context.LocalNames, mapping,
                 context.Physical, context.CarrierSeam, (source,target) => context.Assignable(source,target),
                 type => CanPassAsObject(type, implementation), (source,target) => CanReturn(source,target,implementation),
-                () => HasExistingFinalSourceBridge(declaration, slot, implementation.Arity, typeParameters, context),
+                () => HasExistingFinalSourceBridge(declaration, slot, Descriptor(slot.SelectedLocal?.DeclarationId), typeParameters, context),
                 () => implementation.Source != null && context.Covariant?.Contains(new(
                     implementation.Source, CovariantInterfaceReturnBridge.DescriptorKey(slot.DescriptorSpec,
                         slot.DescriptorMember, implementation.Arity, slot.Parameters, slot.Return, refs, isValue))) == true,
@@ -361,11 +361,8 @@ static partial class KotlinOverrideSlotBridge
             {
                 var descriptor = SourceImplDescriptor(slot.DescriptorSpec,slot.DescriptorMember,implementation.Arity,
                     slot.Signature ?? slot.Parameters,slot.Return,typeParameters,slot.UnitValueReturn,local);
-                descriptor.SelectedReferenceMethod = (slot.IsInterface ? slot.NativeInterfaceMethod : slot.NativeBaseMethod)
-                    ?? slot.ReferencedMethod;
-                if (slot.SelectedLocal?.Source?.LocalMethodDefinition is { } physicalDefinition
-                    && (physicalDefinition.CompilerOverrideKey != null || physicalDefinition.OverrideOrigin != null))
-                    descriptor.LocalMethodDefinition = physicalDefinition;
+                descriptor.SelectedReferenceMethod = slot.ReferenceMethod;
+                BindSelectedLocalSlot(descriptor, slot.SelectedLocal);
                 return descriptor;
             }
             if (!needsSignature && definition.Kind == "class" && selectedBody == null
@@ -432,7 +429,8 @@ static partial class KotlinOverrideSlotBridge
             // in an inherited interface chain. Classes may share a body across independent slots.
             if (definition.Kind == "interface") key += "[slot:" + SupertypeGraph.TypeKey(slot.DescriptorSpec) + "::" + slot.DescriptorMember + "]";
             if (slot.UnitValueReturn) key += "[value-return]";
-            if (!bridges.TryGetValue(key,out var bridge))
+            var bridgeKey = (key, definition.Kind == "interface" ? slot.ReferenceMethod : null);
+            if (!bridges.TryGetValue(bridgeKey,out var bridge))
             {
                 var name = $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}";
                 bridge = selectedBody == null
@@ -450,7 +448,7 @@ static partial class KotlinOverrideSlotBridge
                     RoundtripMetadata.AddSourceMethodIdentity(bridge,slot.IdentityName,implementation.DeclarationId);
                     if (definition.Kind == "interface" && implementation.DeclarationId is {} id) context.ExactSources[bridge] = id;
                 }
-                bridges[key] = bridge;
+                bridges[bridgeKey] = bridge;
                 context.Append(declaration,bridge);
                 if (slot.PropertyAccessor != null)
                 {
@@ -513,13 +511,15 @@ static partial class KotlinOverrideSlotBridge
         }
     }
 
-    static bool HasExistingFinalSourceBridge(IBirTypeDeclaration declaration,SelectedSlot slot,int arity,
+    static bool HasExistingFinalSourceBridge(IBirTypeDeclaration declaration,SelectedSlot slot,BirMethodImpl selected,
         BirTypeParameter[] parameters,FinalSourceContext context)
     {
         foreach (var method in declaration.Methods.OrEmpty().Where(value => value.PhysicalSlotBridge.OrDefault()))
             foreach (var descriptor in (slot.IsInterface ? method.ClrInterfaceImpls : method.ClrBaseImpls).OrEmpty())
-                if (descriptor.Owner.OrDefault() is {} owner && descriptor.Member.OrDefault()==slot.DescriptorMember
-                    && descriptor.Arity.HasValue && descriptor.Arity.Value==arity && descriptor.Params.HasValue && descriptor.Ret.HasValue
+                if (descriptor.Owner.OrDefault() is {} owner && descriptor.Arity.Equals(selected.Arity)
+                    && descriptor.Params.HasValue && descriptor.Ret.HasValue
+                    && ClrMemberResolution.SameSelectedMethodImplDeclaration(descriptor, selected, context.References,
+                        id => slot.SelectedLocal?.DeclarationId == id ? slot.SelectedLocal.Source?.LocalMethodDefinition : null)
                     && BirTypeLowering.SamePhysicalSlotType(owner,
                         slot.DescriptorSpec,
                         context.SlotProjection,

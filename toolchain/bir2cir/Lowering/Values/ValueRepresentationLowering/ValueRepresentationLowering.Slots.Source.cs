@@ -20,7 +20,8 @@ sealed partial class ValueRepresentationLowering
         var completed = new HashSet<string>(StringComparer.Ordinal);
         var active = new HashSet<string>(StringComparer.Ordinal);
         var bridges = new Dictionary<(string Owner, string Slot), BirFunctionDeclaration>();
-        var physicalSlots = new Dictionary<string, ReferenceMetadataIndex.MetadataMethodSlot?>(StringComparer.Ordinal);
+        var physicalSlots = new Dictionary<string, (ReferenceMetadataIndex.MetadataMethodSlot? Referenced,
+            MethodDefinitionIdentity Local)>(StringComparer.Ordinal);
         static bool Selects(IEnumerable<BirOverride> facts, string identity)
             => facts.Any(fact => fact.DeclarationId.OrDefault() == identity);
         void Apply(SupertypeGraph.Def cls)
@@ -50,14 +51,21 @@ sealed partial class ValueRepresentationLowering
                 var split = source.Slot.LastIndexOf('.');
                 var slotOwner = source.Slot[..split];
                 var slotMember = source.Slot[(split + 1)..];
-                if (!physicalSlots.TryGetValue(sourceId, out var selectedSlot))
+                if (!physicalSlots.TryGetValue(sourceId, out var selected))
                 {
                     // A slot produced by this stdlib compilation is local.
                     // Imported policies bind in the selected stdlib image.
-                    if (!locals.ContainsKey(sourceId) || !actual.ContainsKey(slotOwner))
-                        selectedSlot = refs?.PhysicalValueSlot(slotOwner, slotMember);
-                    physicalSlots.Add(sourceId, selectedSlot);
+                    if (locals.ContainsKey(sourceId) && actual.TryGetValue(slotOwner, out var localOwner))
+                    {
+                        var slot = localOwner.Methods.OrEmpty().Single(method =>
+                            !method.Static.OrDefault() && method.Name.OrDefault() == slotMember);
+                        selected.Local = RuntimeMethodDefinitions.IdentityOf(slot);
+                    }
+                    else selected.Referenced = refs?.PhysicalValueSlot(slotOwner, slotMember)
+                        ?? throw new InvalidOperationException($"The selected stdlib does not define nominal slot '{source.Slot}'");
+                    physicalSlots.Add(sourceId, selected);
                 }
+                var selectedSlot = selected.Referenced;
                 var slotType = selectedSlot is { } slotDeclaration
                     ? slotDeclaration.Owner.Owner with { Assembly = refs.LinkAssemblyName(slotDeclaration.Owner.Owner.Assembly) }
                     : new TypeNode.Fqn(slotOwner);
@@ -137,6 +145,7 @@ sealed partial class ValueRepresentationLowering
                     Owner = BirGraphValue.CopyType(slotType), Member = slotMember, Arity = 0,
                     Params = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = TypeFact(declaration.Return),
                     SelectedReferenceMethod = selectedSlot?.Method,
+                    LocalMethodDefinition = selected.Local,
                 };
                 var bridge = new BirFunctionDeclaration {
                     Name = name, Static = false, Virtual = true,
@@ -154,10 +163,11 @@ sealed partial class ValueRepresentationLowering
                 };
                 if (hasSelectedBody)
                 {
-                    var selected = selectedBodies[0];
-                    var body = KotlinOverrideSlotBridge.BuildBridgeSource(owner, selected,
-                        parameters, declaration.Return, name, isValue, refs, selected.Owner,
-                        virtualCall: !selected.IsDefault, callMember: selected.Method.ExplicitClrName.OrDefault() ?? selected.Method.Name.OrDefault());
+                    var selectedBody = selectedBodies[0];
+                    var body = KotlinOverrideSlotBridge.BuildBridgeSource(owner, selectedBody,
+                        parameters, declaration.Return, name, isValue, refs, selectedBody.Owner,
+                        virtualCall: !selectedBody.IsDefault,
+                        callMember: selectedBody.Method.ExplicitClrName.OrDefault() ?? selectedBody.Method.Name.OrDefault());
                     bridge.Params = body.Params;
                     bridge.Body = body.Body;
                 }

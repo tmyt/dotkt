@@ -70,11 +70,10 @@ static partial class CollectionBclSlotSynthesis
                     var fresh = "dotkt$native$" + name;
                     while (methods.Any(method => method.Name.OrDefault() == fresh)) fresh += "$";
                     slot.Name = fresh; slot.Vis = "private"; slot.ClrFinal = true;
-                    slot.ClrInterfaceImpls = new[] { new BirMethodImpl {
-                        Owner = new TypeNode.Fqn(slotOwner, new[] { BirGraphValue.CopyType(element) }),
-                        Member = name, Arity = 0, Params = signature,
-                        Ret = BirGraphValue.CopyType(slot.Ret.Value),
-                    } };
+                    slot.ClrInterfaceImpls = new[] {
+                        ClrMemberResolution.CompilerCoreInterfaceSlot(refs, new TypeNode.Fqn(slotOwner, [element]),
+                            name, signature, slot.Ret.Value),
+                    };
                 }
                 selectBodyTarget?.Invoke();
                 methods.Add(slot); appended.Add(slot);

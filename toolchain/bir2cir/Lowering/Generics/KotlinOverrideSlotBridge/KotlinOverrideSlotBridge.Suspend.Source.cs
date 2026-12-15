@@ -72,9 +72,7 @@ static partial class KotlinOverrideSlotBridge
             void Fill(SelectedSlot slot)
             {
                 var implementation = slot.Implementation;
-                var selectedReference = slot.NativeInterfaceMethod ?? slot.NativeBaseMethod
-                    ?? slot.ReferencedMethod
-                    ?? (slot.Referenced ? refs.SelectedReferenceMethod(slot.SelectedReferencedDeclarationId) : null);
+                var selectedReference = slot.ReferenceMethod;
                 inherited.TryGetValue(implementation, out var selectedBody);
                 if (selectedBody != null && !slot.IsInterface) return;
                 var reimplements = slot.IsInterface && definition.Kind == "class"
@@ -141,6 +139,7 @@ static partial class KotlinOverrideSlotBridge
                     var exact = SourceImplDescriptor(slot.DescriptorSpec, slot.DescriptorMember, implementation.Arity,
                         slot.Signature ?? slot.Parameters, slot.Return, typeParams, slot.UnitValueReturn, slot.SelectedLocal?.DeclarationId);
                     exact.SelectedReferenceMethod = selectedReference;
+                    BindSelectedLocalSlot(exact, slot.SelectedLocal);
                     if (slot.Signature == null)
                         for (var at = 0; at < implementation.Parameters.Length; at++)
                             if (implementation.Parameters[at].Signature is { } discriminator)
@@ -193,6 +192,7 @@ static partial class KotlinOverrideSlotBridge
                 var descriptor = SourceImplDescriptor(slot.DescriptorSpec, slot.DescriptorMember, implementation.Arity,
                     slot.Signature ?? slot.Parameters, slot.Return, typeParams, slot.UnitValueReturn, slot.SelectedLocal?.DeclarationId);
                 descriptor.SelectedReferenceMethod = selectedReference;
+                BindSelectedLocalSlot(descriptor, slot.SelectedLocal);
                 descriptor = AddSourceImpl(bridge, descriptor, slot.IsInterface);
                 if (!slot.IsInterface && implementation.Source is { } source
                     && source.PendingOverrideOwner.OrDefault() is { } pending
@@ -211,6 +211,16 @@ static partial class KotlinOverrideSlotBridge
                 onMaterialized?.Invoke(files[declaration], declaration, authored ? bridge : null, descriptor);
             }
         }
+    }
+
+    // Synthesized inherited slots may not have source declaration IDs.
+    // Select their actual graph definition while the override walk owns it.
+    static void BindSelectedLocalSlot(BirMethodImpl descriptor, OverrideMethod local)
+    {
+        if (descriptor.SelectedReferenceMethod == null && local?.Source is { } definition
+            && (descriptor.LocalOverrideTarget == null || definition.LocalMethodDefinition
+                is { CompilerOverrideKey: not null } or { OverrideOrigin: not null }))
+            descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(definition);
     }
 
     static BirMethodImpl SourceImplDescriptor(TypeNode.Fqn owner, string member, int arity, TypeNode[] parameters,

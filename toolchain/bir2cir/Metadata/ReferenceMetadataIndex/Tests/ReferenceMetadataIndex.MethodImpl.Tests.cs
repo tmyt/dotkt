@@ -143,6 +143,31 @@ sealed partial class ReferenceMetadataIndex
                         || !overloads.Any(target => target.ParameterTypes.Value is [TypeNode.Fqn { Name: "System.String" }])
                         || targets.Count(target => target.DeclaringType.Value is TypeNode.Fqn { Name: simpleContract }) != 1)
                         throw new InvalidOperationException("A MethodImpl operand did not retain its recorded open declaration");
+                    var selectedOverloads = rows.Where(row => row.DeclarationOwner.Name == collisionContract).ToArray();
+                    foreach (var ordered in new[] { selectedOverloads, selectedOverloads.Reverse().ToArray() })
+                    {
+                        var owner = ordered[0].DeclarationOwner;
+                        var implementation = new BirFunctionDeclaration { Name = "Put", DeclarationId = "consumer-put",
+                            Vis = "public", Abstract = false, Virtual = true,
+                            Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Fqn("System.String") } },
+                            Ret = MemberRefNode.Void, Body = Array.Empty<IBirStatement>(),
+                            Overrides = ordered.Select(row => new BirOverride {
+                                Owner = row.DeclarationOwner, Member = row.Declaration.Name, Kind = "method", Arity = 0,
+                                NativeMethodKey = index.NativeMethodKeyOf(row.Declaration),
+                            }).ToArray(),
+                        };
+                        var consumer = new BirInterfaceDefinition { Name = "ConsumerFace", Kind = "interface",
+                            Interfaces = new TypeNode[] { owner }, Methods = new[] { implementation } };
+                        var roots = new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { consumer } } };
+                        KotlinOverrideSlotBridge.ApplyAll(roots, _ => false, index, new HashSet<string> { "ConsumerFace" },
+                            false, null, null, null, _ => false);
+                        var attached = consumer.Methods.Value.Where(method => method.ClrInterfaceImpls.HasValue)
+                            .SelectMany(method => method.ClrInterfaceImpls.Value).ToArray();
+                        if (attached.Length != 2 || !attached.Select(row => row.SelectedReferenceMethod).ToHashSet()
+                                .SetEquals(ordered.Select(row => row.Declaration)))
+                            throw new InvalidOperationException("The override walk lost one of two selected equal-shape MethodDefs");
+                        ClrMemberResolution.ResolveInterfaceSlots(null, roots, index);
+                    }
                     var modifiedBody = index.DeclaredMembersOf(new ReferenceTypeKey(scope, collisionOwner))
                         .Single(body => body.Name == "ModifiedBridge");
                     var modified = index.ReferencedMethodImplRows(modifiedBody, [modifiedBody]).Single();

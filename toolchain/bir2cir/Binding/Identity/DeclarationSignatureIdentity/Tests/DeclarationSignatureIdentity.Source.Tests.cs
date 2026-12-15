@@ -186,6 +186,7 @@ static partial class DeclarationSignatureIdentity
                 {
                     var selected = new BirMethodImpl { Owner = new TypeNode.Fqn(isInterface ? "NativeSlot" : "NativeBase"),
                         Member = "keep", Arity = 0, Params = new TypeNode[] { obj }, Ret = text,
+                        SelectedReferenceMethod = typeof(IDictionary<object, string>).GetMethod("get_Item"),
                         TypeParams = OptionalField<BirTypeParameter[]>.Null, DotktValueReturn = false };
                     RecordSelectedPhysicalSlot(first, selected, isInterface);
                     if (isInterface) first.ClrInterfaceImpls = new[] { selected }; else first.ClrBaseImpls = new[] { selected };

@@ -32,7 +32,9 @@ static partial class DeclarationSignatureIdentity
             var descriptors = isInterface ? method.ClrInterfaceImpls.OrEmpty() : method.ClrBaseImpls.OrEmpty();
             // Retarget only this selected relation, regardless of its old
             // signature: a body cannot retain the obsolete plain-slot mapping.
-            var removed = descriptors.Where(value => SameSlot(value, descriptor)).ToArray();
+            var removed = descriptors.Where(value => TypeNodeDataEquality.Equal(value.Owner.OrDefault(), descriptor.Owner.OrDefault())
+                && ClrMemberResolution.SameSelectedMethodImplDeclaration(value, descriptor, refs,
+                    id => declarations.TryGetValue(id, out var selected) ? selected.Method.LocalMethodDefinition : null)).ToArray();
             foreach (var actual in removed) retireDescriptor(actual);
             descriptors = descriptors.Where(value => !removed.Any(actual => ReferenceEquals(actual, value))).ToArray();
             if (isInterface) method.ClrInterfaceImpls = descriptors;
@@ -201,14 +203,6 @@ static partial class DeclarationSignatureIdentity
                 method.SignatureOverrideDeclarations = default;
             }
     }
-
-    static bool SameSlot(BirMethodImpl left, BirMethodImpl right) =>
-        TypeNodeDataEquality.Equal(left.Owner.OrDefault(), right.Owner.OrDefault())
-        && (left.SelectedReferenceMethod != null || right.SelectedReferenceMethod != null
-            ? Equals(left.SelectedReferenceMethod, right.SelectedReferenceMethod)
-            : left.LocalOverrideTarget != null && right.LocalOverrideTarget != null
-                ? left.LocalOverrideTarget == right.LocalOverrideTarget
-                : left.Member.OrDefault() == right.Member.OrDefault() && left.Arity.Equals(right.Arity));
 
     // Preserve the old compact metadata-leaf hash input without constructing a
     // DOM expression/declaration or admitting the prototype into the program.

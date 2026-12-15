@@ -37,6 +37,7 @@ static partial class KotlinMapStorageSynthesis
         declarationsByIdentity.LinkAuthoredStdlibCalls(carrier, refs.OwnsStdlibRuntimeDeclaration);
         IBirTypeDeclaration[] appended = { carrier,
             ReverseEnumeratorBridgeSynthesis.AdapterSource(refs, EnumeratorName, iterator,
+                declarationsByIdentity,
                 externalFunctionRuntime: !refs.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime)) };
         host.Types = host.Types.OrEmpty().Concat(appended).ToArray();
         publishTypes(host, appended);
@@ -93,16 +94,14 @@ static partial class KotlinMapStorageSynthesis
         Type = SourceType(Bool), Cond = OptionalField<IBirExpression>.Of(condition),
         Then = OptionalField<IBirExpression>.Of(whenTrue), Else = OptionalField<IBirExpression>.Of(whenFalse),
     };
-    static BirFunctionDeclaration SourceMethod(TypeNode owner, string member, TypeNode ret,
+    static BirFunctionDeclaration SourceMethod(ReferenceMetadataIndex refs, TypeNode owner, string member, TypeNode ret,
         BirParameter[] parameters, IBirStatement[] body) => new() {
         Name = "dotkt$map$" + ReferenceMetadataIndex.BareOwnerFqn(((TypeNode.Fqn)owner).Name).Replace('.', '$') + "$" + member,
         Static = false, Virtual = true, Abstract = false, Override = false,
         Vis = "private", Generated = true, ClrInterfaceSlotBridge = true,
         Params = parameters, Ret = SourceType(ret), Body = body,
-        ClrInterfaceImpls = new[] { new BirMethodImpl {
-            Owner = SourceType(owner), Member = member, Arity = 0,
-            Params = parameters.Select(parameter => SourceType(parameter.Type.Value)).ToArray(), Ret = SourceType(ret),
-        } },
+        ClrInterfaceImpls = new[] { ClrMemberResolution.CompilerCoreInterfaceSlot(refs, (TypeNode.Fqn)owner, member,
+            parameters.Select(FunctionSignatureIdentity.SignatureType).ToArray(), ret) },
     };
 
     static BirCallStatic SourceHelper(ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> projectReferencedValueType,
@@ -187,7 +186,7 @@ static partial class KotlinMapStorageSynthesis
         BirParameter[] KeyParams() => new[] { SourceParameter("key", K) };
         BirParameter[] PairParams() => new[] { SourceParameter("pair", pair) };
         BirFunctionDeclaration Define(TypeNode owner, string member, TypeNode ret, BirParameter[] parameters,
-            Func<IBirStatement[]> body) => SourceMethod(owner, member, ret, parameters,
+            Func<IBirStatement[]> body) => SourceMethod(refs, owner, member, ret, parameters,
                 declarationOnly ? new IBirStatement[] { SourceThrow(refs, "System.NotSupportedException") } : body());
         var methods = new List<BirFunctionDeclaration> {
             Define(dictionary, "get_Item", V, KeyParams(), () => new IBirStatement[] {

@@ -11,6 +11,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> publishMethods,
         Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes,
         Lazy<KotlinIteratorPhysicalProtocol> iteratorProtocol,
+        CurrentDeclarationBindings currentDeclarations,
         IReadOnlyDictionary<string, SlotReservation> reservations = null)
     {
         var definitions = SupertypeGraph.CollectSource(roots);
@@ -98,7 +99,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             }
         if (adapterHost == null) return Array.Empty<BirClassDefinition>();
         var externalFunctionRuntime = !refs.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime);
-        var adapter = AdapterSource(refs, AdapterName, iteratorProtocol.Value, externalFunctionRuntime);
+        var adapter = AdapterSource(refs, AdapterName, iteratorProtocol.Value, currentDeclarations, externalFunctionRuntime);
         adapterHost.Types = adapterHost.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
         publishTypes(adapterHost, new IBirTypeDeclaration[] { adapter });
         return new[] { adapter };
@@ -107,7 +108,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
     // Fresh authored output only: no source declaration is represented by this
     // template. Callers attach the actual returned record before publication.
     internal static BirClassDefinition AdapterSource(ReferenceMetadataIndex refs, string name,
-        KotlinIteratorPhysicalProtocol protocol, bool externalFunctionRuntime)
+        KotlinIteratorPhysicalProtocol protocol, CurrentDeclarationBindings currentDeclarations, bool externalFunctionRuntime)
     {
         var targetElement = Tv0;
         var wrapped = protocol.Carrier;
@@ -150,8 +151,17 @@ static partial class ReverseEnumeratorBridgeSynthesis
         // its T can differ from the erased element carried by this iterator.
         var erasedCurrent = SourceMethod("dotktCurrentValue", "public", rawElement,
             new IBirStatement[] { SourceReturn(Read(currentField)) });
-        erasedCurrent.ClrInterfaceImpls = new[] {
-            SourceDescriptor(new TypeNode.Fqn(ErasedEnumerator), "dotktCurrentValue", rawElement) };
+        var erasedSlot = refs.CompilerRuntimeInstanceSlot(ErasedEnumerator, "dotktCurrentValue", 0);
+        var erasedDescriptor = SourceDescriptor(erasedSlot.Owner, "dotktCurrentValue", rawElement);
+        if (erasedSlot.Reference is { } imported)
+        {
+            var owner = ReferenceMetadataIndex.ClrDefinitionType(imported.DeclaringType);
+            erasedDescriptor.Owner = owner with { Assembly = refs.LinkAssemblyName(owner.Assembly) };
+            erasedDescriptor.SelectedReferenceMethod = imported;
+        }
+        else erasedDescriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(
+            currentDeclarations.RequireLocalMethod(erasedSlot.Owner.Name, erasedSlot.Identity));
+        erasedCurrent.ClrInterfaceImpls = new[] { erasedDescriptor };
         var reset = SourceMethod("Reset", "public", new TypeNode.Fqn("void"), new IBirStatement[] {
             new BirThrow { Value = E(ClrMemberResolution.CoreConstruction(refs, "System.NotSupportedException",
                 Array.Empty<TypeNode>(), Array.Empty<IBirExpression>())) },
@@ -174,7 +184,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
             Name = name, Kind = "class", Generated = true, Abstract = false, Final = true,
             BeforeFieldInit = true, Vis = "internal", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = OptionalField<TypeNode>.Null,
-            Interfaces = new TypeNode[] { genericFace, rawFace, BirGraphValue.CopyType(disposable), new TypeNode.Fqn(ErasedEnumerator) },
+            Interfaces = new TypeNode[] { genericFace, rawFace, BirGraphValue.CopyType(disposable),
+                BirGraphValue.CopyType(erasedDescriptor.Owner.Value) },
             Fields = new[] { iteratorField, currentField },
             Ctors = new[] { new BirConstructor {
                 Params = new[] { new BirParameter { Name = "source", Type = BirGraphValue.CopyType(wrapped) } },
@@ -225,11 +236,12 @@ static partial class ReverseEnumeratorBridgeSynthesis
             && (m.Virtual.OrDefault() || m.Override.OrDefault())
             && m.Vis.OrDefault() == "public" && m.Params.OrEmpty().Length == 0 && m.TypeParams.OrEmpty().Length == 0
             && m.Ret.OrDefault() is TypeNode.Fqn ret && PhysicalName(ret) == IEnumerator)) return null;
-        var interfaceSlot = (TypeNode.Fqn)generic[0].Owner.Value;
-        var definitionType = ClrMemberResolution.ResolveOwnerType(interfaceSlot, refs);
-        if (definitionType == null || definitionType != refs.CoreType(IEnumerableT + "`1")) return null;
-        return RawBridge(ClrMemberResolution.CompilerCoreInstanceCall(refs,
-            refs.ScopedTypeNode(definitionType, interfaceSlot.Args), GetEnumeratorName, new BirThis(), [], []), refs);
+        var descriptor = generic[0];
+        var selected = descriptor.SelectedReferenceMethod
+            ?? (descriptor.MemberRef.HasValue ? refs.ResolveSelectedMethod(descriptor.MemberRef.Value) : null);
+        if (selected == null || selected.DeclaringType != refs.CoreType(IEnumerableT + "`1")) return null;
+        return RawBridge(ClrMemberResolution.SelectedPhysicalInstanceCall(refs, (TypeNode.Fqn)descriptor.Owner.Value,
+            selected, new BirThis(), []), refs);
     }
 
     static OptionalField<IBirExpression> E(IBirExpression expression) => OptionalField<IBirExpression>.Of(expression);

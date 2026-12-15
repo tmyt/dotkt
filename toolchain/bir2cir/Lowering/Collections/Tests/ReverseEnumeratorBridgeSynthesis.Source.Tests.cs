@@ -9,6 +9,13 @@ static partial class ReverseEnumeratorBridgeSynthesis
         static void Need(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Owning reverse iterator: " + message); }
         var refs = ReferenceMetadataIndex.CreateIteratorProtocolSourceTestIndex();
+        var erasedSlotSource = new BirFunctionDeclaration { Name = "dotktCurrentValue", DeclarationId = "erased-current",
+            Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("System.Object") };
+        var erasedFace = new BirInterfaceDefinition { Name = ErasedEnumerator, Kind = "interface",
+            Methods = new[] { erasedSlotSource } };
+        refs.WithFixtureLocalAliases(erasedFace);
+        var currentDeclarations = new CurrentDeclarationBindings([new BirFileDeclaration { FileClass = "RuntimeSlots",
+            Types = new IBirTypeDeclaration[] { erasedFace } }]);
         var iteratorType = new BirInterfaceDefinition { Name = KotlinIterator, Methods = new[] {
             ProtocolMethod("hasNext", "hasNext"), ProtocolMethod("next", "next"),
         } };
@@ -75,7 +82,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 "adapter was published before attachment or outside the first file actually owing a bridge");
             notifications.Add("adapter");
         }
-        var emitted = ApplyAll(roots, refs, Methods, Types, protocol);
+        var emitted = ApplyAll(roots, refs, Methods, Types, protocol, currentDeclarations);
         Need(emitted.Count == 1 && ReferenceEquals(firstBridge.Types.Value.Last(), emitted[0])
             && empty.Types.Value.Length == 1 && laterBridge.Types.Value.Length == 1,
             "adapter publication/return did not report the actual sole attached type");
@@ -136,6 +143,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var erasedCurrent = adapter.Methods.Value[3];
         Need(erasedCurrent.ClrInterfaceImpls.Value.Single().Owner.Value == new TypeNode.Fqn(ErasedEnumerator)
             && erasedCurrent.ClrInterfaceImpls.Value.Single().Member.Value == "dotktCurrentValue"
+            && erasedCurrent.ClrInterfaceImpls.Value.Single().LocalMethodDefinition is { } selectedErased
+            && ReferenceEquals(selectedErased, erasedSlotSource.LocalMethodDefinition)
             && erasedCurrent.Ret.Value == new TypeNode.Fqn("System.Object")
             && erasedCurrent.Body.Value is [BirReturn { Value.Value: BirFieldGet { Name.Value: "_cur" } }],
             "erased Current capability advanced the cursor, cast its payload, or selected a native Current slot");
@@ -148,7 +157,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             && next.OwnerType.Value == carrier && next.Ret.Value == new TypeNode.Fqn("System.Object") && !next.MemberRef.IsPresent
             && next.LocalMethodDefinition != null && ReferenceEquals(next.LocalMethodDefinition, localCarrier.Methods.Value[1].LocalMethodDefinition),
             "iterator protocol bypassed its selected physical slot/result or bound MemberRef before the genuine binder");
-        var independent = AdapterSource(refs, "IndependentAdapter", protocol.Value, externalFunctionRuntime: true);
+        var independent = AdapterSource(refs, "IndependentAdapter", protocol.Value, currentDeclarations, externalFunctionRuntime: true);
         Need(!ReferenceEquals(independent, adapter) && !ReferenceEquals(independent.Fields.Value[0], adapter.Fields.Value[0])
             && !roots.SelectMany(root => root.Types.OrEmpty()).Any(type => ReferenceEquals(type, independent)),
             "AdapterSource reused an attached declaration/template instead of returning fresh unattached output");
@@ -198,7 +207,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         Need(ReserveSlots(repeatedGraph["RepeatedBag"], repeatedGraph, refs,
             repeatedRoot.Types.Value.ToDictionary(type => type.Name.Value), repeatedSlots)?.Element == text,
             "a second construction displaced the iteration provider");
-        ApplyAll(new[] { repeatedRoot }, refs, (_, _, _) => {}, (_, _) => {}, protocol, repeatedSlots);
+        ApplyAll(new[] { repeatedRoot }, refs, (_, _, _) => {}, (_, _) => {}, protocol, currentDeclarations, repeatedSlots);
         var selectedCall = (BirCallInstance)((BirNew)((BirReturn)repeated.Methods.Value[0].Body.Value.Single()).Value.Value).Args.Value.Single();
         Need(selectedCall.OwnerType.Value == selectedFace
             && ReferenceEquals(selectedCall.LocalMethodDefinition, genericDefault.LocalMethodDefinition),
@@ -218,7 +227,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         namesake.DeclarationId = "iterator-declaration-namesake";
         mixed.Methods = new[] { namesake, bottomMethod };
         bottomMethod.RetKotlinType = default;
-        var noAdapter = ApplyAll(bottomRoots, refs, (_, _, _) => {}, (_, _) => {}, protocol, slots);
+        var noAdapter = ApplyAll(bottomRoots, refs, (_, _, _) => {}, (_, _) => {}, protocol, currentDeclarations, slots);
         Need(noAdapter.Count == 0 && bottomRoot.Types.Value.Length == 1
             && mixed.Methods.Value[2].Body.Value.Single() is BirReturn { Value.Value: BirThrowExpression { Value.Value: BirCallInstance call } }
             && call.Method.Value == bottomMethod.Name.Value && call.LocalMethodDefinition != null
