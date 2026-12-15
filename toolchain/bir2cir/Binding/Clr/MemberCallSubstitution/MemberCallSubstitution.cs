@@ -8,10 +8,6 @@ using DotKt.Cir;
 
 static partial class MemberCallSubstitution
 {
-    // Real Kotlin iterator declarations, including abstract and inherited slots, take precedence over the
-    // IEnumerable adapter. The adapter cannot preserve an authored MutableIterator return contract.
-    static HashSet<string> _typesWithDeclaredIterator = new(StringComparer.Ordinal);
-    static IReadOnlyDictionary<string, SupertypeGraph.Def> _iteratorTypeDefinitions;
     // Module-wide local property accessor declarations: declaration id -> physical name. A call selecting one of
     // them is recognized before an external ancestor PropertyInfo is considered (notably a Kotlin newslot overriding a
     // non-virtual CLR property); its physical name is consumed only after the declaration rename passes have run.
@@ -54,61 +50,6 @@ static partial class MemberCallSubstitution
     static IReadOnlyDictionary<string, LocalFactory> _localFactories;
     static IReadOnlySet<string> _localDeclarationIds;
 
-
-    internal static HashSet<string> CollectDeclaredIteratorTypes(BirFileDeclaration root)
-    {
-        var result = new HashSet<string>(StringComparer.Ordinal);
-        void Walk(BirGraphValue value)
-        {
-            if (value is IBirExecutablePayload) return;
-            var (name, methods) = value switch {
-                BirClassDefinition owner => (owner.Name.OrDefault(), owner.Methods.OrEmpty()),
-                BirInterfaceDefinition owner => (owner.Name.OrDefault(), owner.Methods.OrEmpty()),
-                BirEnumDefinition owner => (owner.Name.OrDefault(), owner.Methods.OrEmpty()),
-                _ => ((string)null, Array.Empty<BirFunctionDeclaration>()),
-            };
-            if (name != null && methods.Any(method => IsDeclaredIterator(method.Name.OrDefault(),
-                method.PropertyName.OrDefault(), method.PropertyAccessor.OrDefault(), method.Static.OrDefault(),
-                method.TypeParams.OrEmpty().Length, method.Params.HasValue ? method.Params.Value.Length : null)))
-                result.Add(name);
-            value.VisitChildren(Walk);
-        }
-        Walk(root);
-        return result;
-    }
-
-    static bool IsDeclaredIterator(string name, string property, string accessor, bool isStatic, int arity, int? parameters)
-        => name == "iterator" && !KotlinPropertyAccessors.HasIdentity(property, accessor)
-            && !isStatic && arity == 0 && parameters == 0;
-
-    internal enum IteratorProtocol { Declared, Generic, NonGeneric }
-
-    internal static IteratorProtocol ResolveIteratorProtocol(TypeNode.Fqn owner, IReadOnlySet<string> declaredTypes,
-        IReadOnlyDictionary<string, SupertypeGraph.Def> definitions, ReferenceMetadataIndex references,
-        IReadOnlyDictionary<string, string> aliases, out TypeNode.Fqn patternOwner, bool sourceFrames = false)
-    {
-        bool raw = false, generic = false;
-        patternOwner = null;
-        foreach (var (candidate, _) in SupertypeGraph.Reachable(
-            new SupertypeGraph.Def { Base = owner }, definitions, references, sourceFrames))
-        {
-            // An alias's source declaration is implemented through its native face, not a Kotlin MethodDef.
-            var alias = aliases != null && aliases.TryGetOwner(candidate, out var target) ? target : null;
-            if (references != null)
-            {
-                var faces = references.EnumerableFaces(candidate);
-                raw |= faces.Raw;
-                generic |= faces.Generic;
-                if (faces.TypedPattern) patternOwner ??= candidate;
-            }
-            if (alias != null) continue;
-            if (declaredTypes.Contains(candidate.Name)
-                || references?.DeclaresExactInstanceMember(candidate, "iterator", 0,
-                    Array.Empty<TypeNode>(), candidate.Args, sourceNames: true) == true)
-                return IteratorProtocol.Declared;
-        }
-        return raw && !generic ? IteratorProtocol.NonGeneric : IteratorProtocol.Generic;
-    }
 
     static TypeNode CanonicalArrayElem(TypeNode elem)
         => elem == null ? null : NullableGenericErasure.EraseArgument(elem, _isValue);
