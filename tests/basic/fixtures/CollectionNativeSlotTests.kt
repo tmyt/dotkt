@@ -13,10 +13,22 @@ private open class Read : Collection<String> by listOf("x", "y") {
     open fun Contains(element: String) = false
     open fun get_IsReadOnly() = false
 }
+private class ReadChild : Read()
 private open class Inherited : AbstractList<String>() {
     override val size get() = 2
     override fun get(index: Int) = if (index == 0) "x" else "y"
     open fun IndexOf(element: String) = 99
+}
+
+private open class Parent : MutableList<String> by arrayListOf("x", "y")
+private class Restated : Parent(), MutableList<String> {
+    open fun IndexOf(element: String) = 99
+}
+@Suppress("UNCHECKED_CAST")
+private class NativeOverride : MutableCollection<Int> by arrayListOf(1, 2),
+    ICollection<Int> by (arrayListOf(1, 2) as Any as ICollection<Int>) {
+    override fun iterator() = mutableListOf(1, 2).iterator()
+    override fun Contains(element: Int) = false
 }
 
 class CollectionNativeSlotTests {
@@ -29,7 +41,12 @@ class CollectionNativeSlotTests {
         check(collection.Contains("x") && !collection.IsReadOnly)
         check((mutable as IList<String>).IndexOf("y") == 1)
 
-        val read = Read()
+        val restated = Restated()
+        check(restated.IndexOf("y") == 99 && (restated as IList<String>).IndexOf("y") == 1)
+        val both = NativeOverride()
+        check(both.contains(1) && !(both as ICollection<Int>).Contains(1))
+
+        val read = ReadChild()
         check(!read.Contains("x") && !read.get_IsReadOnly())
         val storage = read as ICollection<String>
         check(storage.Contains("x") && storage.IsReadOnly)

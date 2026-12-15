@@ -12,7 +12,7 @@ using DotKt.Bir;
 // of whether other collection factories happen to allocate native BCL storage.
 //
 // State compiler-owned slots with explicit MethodImpls. A public namesake is not an implementation edge.
-// A class base already supplies its native faces; inherit those implementations rather than replacing their policy.
+// An inherited face keeps its map unless this class states an interface that remaps the slot.
 // An IList face also reaches ICollection through that same graph. Contains and
 // IndexOf dispatch through the already-resolved Kotlin query slots, which own the ordinary/storage argument
 // boundary and the selected implementation (including renamed overrides). CopyTo consumes the exact CLR IEnumerable<E> face.

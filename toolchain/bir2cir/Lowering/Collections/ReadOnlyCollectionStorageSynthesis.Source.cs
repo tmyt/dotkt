@@ -20,6 +20,16 @@ static partial class ReadOnlyCollectionStorageSynthesis
                 .Select(edge => edge.spec).ToArray();
             var appended = new List<BirFunctionDeclaration>();
             var faces = StorageFaces(reached, definitions, refs).Distinct().ToArray();
+            // The frozen graph does not yet include local storage carriers. Account
+            // for the base's obligations in this exact construction, independently
+            // of file order, just as for an already emitted base.
+            if (faces.Length != 0 && definition.Base is { DeclarationAssembly: null } parent
+                && definitions.ContainsKey(parent.Name))
+            {
+                var inherited = SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = parent },
+                    definitions, refs, linkedDefinitions: true).Select(edge => edge.spec).ToArray();
+                faces = faces.Except(StorageFaces(inherited, definitions, refs)).ToArray();
+            }
             foreach (var face in faces)
             {
                 var element = face.Args[0];
