@@ -202,6 +202,10 @@ sealed partial class ValueRepresentationLowering
              {"name":"convert","declarationId":"leaf-convert","params":[],"ret":{"t":"fqn","name":"kotlin.Int"},
               "overrides":[{"declarationId":"convert"}],"abstract":false}]}
             """));
+        root["types"].AsArray().Add(JsonNode.Parse("""
+            {"name":"Slots","kind":"interface","methods":[
+             {"name":"convert","abstract":true,"params":[],"ret":{"t":"fqn","name":"kotlin.Int"}}]}
+            """));
         var referenceRoot = root.DeepClone();
         var source = ReadFixture(root);
         var sourcePolicy = new ValueRepresentationSourcePolicy(new[] { source }, null, false);
