@@ -141,6 +141,7 @@ static partial class KotlinOverrideSlotBridge
                     var exact = SourceImplDescriptor(slot.DescriptorSpec, slot.DescriptorMember, implementation.Arity,
                         slot.Signature ?? slot.Parameters, slot.Return, typeParams, slot.UnitValueReturn, slot.SelectedLocal?.DeclarationId);
                     exact.SelectedReferenceMethod = selectedReference;
+                    BindSelectedLocalSlot(exact, slot.SelectedLocal);
                     if (slot.Signature == null)
                         for (var at = 0; at < implementation.Parameters.Length; at++)
                             if (implementation.Parameters[at].Signature is { } discriminator)

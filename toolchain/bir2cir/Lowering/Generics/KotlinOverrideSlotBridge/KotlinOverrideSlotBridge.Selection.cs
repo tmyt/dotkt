@@ -12,7 +12,11 @@ static partial class KotlinOverrideSlotBridge
         System.Reflection.MethodInfo NativeInterfaceMethod = null, TypeNode[] NativeBaseParameterViews = null,
         System.Reflection.MethodInfo NativeBaseMethod = null, OverrideEdge SelectedReferenceOverride = null,
         System.Reflection.MethodInfo ReferencedMethod = null,
-        TypeNode[] DeclaredParameters = null, TypeNode DeclaredReturn = null);
+        TypeNode[] DeclaredParameters = null, TypeNode DeclaredReturn = null)
+    {
+        internal System.Reflection.MethodInfo ReferenceMethod =>
+            (IsInterface ? NativeInterfaceMethod : NativeBaseMethod) ?? ReferencedMethod;
+    }
 
     // The selected Kotlin declaration's own types, read from its identity before its owner's arguments close them:
     // they say which slot positions the declaration states as a literal Any and which hold one of its type
@@ -832,11 +836,11 @@ static partial class KotlinOverrideSlotBridge
                     NativeBaseParameterViews: !lookupArgs.SequenceEqual(selectedSlotArgs)
                         ? slotParams0.Select(type => type is TypeNode.Tv { Scope: "type" } tv
                             ? lookupArgs[tv.I] : null).ToArray() : null));
-                // Flattened property override facts can name several distinct CLR obligations (a redeclared Kotlin
-                // accessor and its aliased BCL ancestor). Let each exact owner contribute its descriptor; the common
-                // Fill/AddImplDescriptor path deduplicates genuinely identical rows. A fake alias can likewise
-                // introduce multiple actual CLR declarations, independent of the single ordinary selected slot.
-                if (accessorKind == null && inheritedAliasTarget == null) break;
+                // Physical interface obligations are independent even when distinct MethodDefs have the same
+                // closed signature. The consumer deduplicates the exact declaration and application.
+                if (accessorKind == null && inheritedAliasTarget == null
+                    && !(phase == Phase.PhysicalBridges && descriptorIsInterface && (selectedInterfaceMethod ?? referencedMethod) != null))
+                    break;
             }
         }
     }

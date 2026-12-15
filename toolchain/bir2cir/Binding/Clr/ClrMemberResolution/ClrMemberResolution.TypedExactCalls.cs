@@ -18,8 +18,12 @@ static partial class ClrMemberResolution
     // operands are already physical; don't insert casts or source stamps.
     internal static BirCallInstance CompilerCoreInstanceCall(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
         string name, IBirExpression receiver, Type[] parameters, IBirExpression[] arguments, IReadOnlySet<string> localTypes = null)
+        => SelectedPhysicalInstanceCall(refs, owner, CompilerCoreInstanceMethod(refs, owner.Name, name, parameters),
+            receiver, arguments, localTypes);
+
+    internal static BirCallInstance SelectedPhysicalInstanceCall(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
+        MethodInfo method, IBirExpression receiver, IBirExpression[] arguments, IReadOnlySet<string> localTypes = null)
     {
-        var method = CompilerCoreInstanceMethod(refs, owner.Name, name, parameters);
         var plan = PlanExactDispatch(localTypes, refs, method, owner, isStatic: false);
         return new BirCallInstance {
             OwnerType = ExactDeclaringOwner(plan.Reference), Method = plan.Name, Recv = OptionalField<IBirExpression>.Of(receiver),

@@ -317,6 +317,27 @@ static partial class ClrMemberResolution
         return (descriptor.Member.Value, descriptor.Arity.Value, descriptor.Params.Value, descriptor.Ret.Value);
     }
 
+    // Compare selection keys, not ABI shape. The owner application is checked by the caller.
+    internal static bool SameSelectedMethodImplDeclaration(BirMethodImpl left, BirMethodImpl right,
+        ReferenceMetadataIndex refs, Func<string, MethodDefinitionIdentity> findLocal = null)
+    {
+        if (left.SelectedReferenceMethod is { } leftReference)
+            return right.SelectedReferenceMethod is { } other ? Equals(leftReference, other)
+                : right.MemberRef.HasValue && refs.IsSelectedMethodImplOperand(right.MemberRef.Value, leftReference);
+        if (right.SelectedReferenceMethod is { } rightReference)
+            return left.MemberRef.HasValue && refs.IsSelectedMethodImplOperand(left.MemberRef.Value, rightReference);
+        if (left.MemberRef.HasValue || right.MemberRef.HasValue)
+            return left.MemberRef.HasValue && right.MemberRef.HasValue
+                && left.MemberRef.Value.StructurallyEquals(right.MemberRef.Value);
+        if (left.LocalMethodDefinition != null || right.LocalMethodDefinition != null)
+        {
+            MethodDefinitionIdentity Local(BirMethodImpl row) => row.LocalMethodDefinition
+                ?? (row.LocalOverrideTarget is { } id ? findLocal?.Invoke(id) : null);
+            return Local(left) is { } definition && ReferenceEquals(definition, Local(right));
+        }
+        return left.LocalOverrideTarget != null && left.LocalOverrideTarget == right.LocalOverrideTarget;
+    }
+
     static void BindLocalMethodImpl(TypeNode.Fqn owner, IBirTypeDeclaration definition, BirMethodImpl descriptor, bool isInterface)
     {
         var kind = isInterface ? "interface" : "base";

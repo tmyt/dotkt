@@ -110,6 +110,12 @@ static partial class ClrMemberResolution
         };
         var first = Target("left", 0);
         var second = Target("right", 1);
+        var leftMethod = left with { LocalOverrideTarget = null, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(first) };
+        var rightMethod = right with { LocalOverrideTarget = null, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(second) };
+        if (SameSelectedMethodImplDeclaration(leftMethod, rightMethod, null)
+            || SameSelectedMethodImplDeclaration(leftMethod, right, null, _ => second.LocalMethodDefinition)
+            || !SameSelectedMethodImplDeclaration(leftMethod, left, null, _ => first.LocalMethodDefinition))
+            throw new InvalidOperationException("Changing a MethodImpl slot confused distinct local definitions or lost the same selection");
         var definition = new BirInterfaceDefinition { Name = application.Name, Kind = "interface",
             TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" } },
             Methods = new[] { second, first } };

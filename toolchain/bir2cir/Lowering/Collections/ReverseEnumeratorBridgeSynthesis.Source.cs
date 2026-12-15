@@ -236,11 +236,12 @@ static partial class ReverseEnumeratorBridgeSynthesis
             && (m.Virtual.OrDefault() || m.Override.OrDefault())
             && m.Vis.OrDefault() == "public" && m.Params.OrEmpty().Length == 0 && m.TypeParams.OrEmpty().Length == 0
             && m.Ret.OrDefault() is TypeNode.Fqn ret && PhysicalName(ret) == IEnumerator)) return null;
-        var interfaceSlot = (TypeNode.Fqn)generic[0].Owner.Value;
-        var definitionType = ClrMemberResolution.ResolveOwnerType(interfaceSlot, refs);
-        if (definitionType == null || definitionType != refs.CoreType(IEnumerableT + "`1")) return null;
-        return RawBridge(ClrMemberResolution.CompilerCoreInstanceCall(refs,
-            refs.ScopedTypeNode(definitionType, interfaceSlot.Args), GetEnumeratorName, new BirThis(), [], []), refs);
+        var descriptor = generic[0];
+        var selected = descriptor.SelectedReferenceMethod
+            ?? (descriptor.MemberRef.HasValue ? refs.ResolveSelectedMethod(descriptor.MemberRef.Value) : null);
+        if (selected == null || selected.DeclaringType != refs.CoreType(IEnumerableT + "`1")) return null;
+        return RawBridge(ClrMemberResolution.SelectedPhysicalInstanceCall(refs, (TypeNode.Fqn)descriptor.Owner.Value,
+            selected, new BirThis(), []), refs);
     }
 
     static OptionalField<IBirExpression> E(IBirExpression expression) => OptionalField<IBirExpression>.Of(expression);
