@@ -1154,7 +1154,7 @@ sealed class Pipeline
             // enclosing receiver frames. Consume outer facts only after erasure.
             ContinuationErasure.Apply(source, refs);
             ContinuationErasure.ConsumeExactOuterSource(source);
-            GenericDowncastRealignment.Apply(source, genericDowncastHierarchy);
+            GenericDowncastRealignment.Apply(source, genericDowncastHierarchy, refs);
             ExistentialReceiverBinding.Apply(source, existentialReceiverMembers, refs);
             // Body retirement must precede projection while actual registered
             // owners remain attached. Signatures and opaque metadata survive.

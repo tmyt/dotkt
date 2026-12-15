@@ -9,6 +9,9 @@ static partial class MapVarianceRealign
         TypeNode M(int index) => new TypeNode.Tv("method", index);
         var text = new TypeNode.Fqn("kotlin.String");
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
+        var selectedMap = new TypeNode.Fqn("kotlin.collections.Map", [any, any]) { KotlinAssembly = "DotKt.Private.Stdlib" };
+        if (RealignArgs(selectedMap, selectedMap.Args, [text, any]) != (selectedMap with { Args = [text, any] }))
+            throw new InvalidOperationException("Map variance correction changed the selected declaration");
         var frames = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal) {
             ["kotlin.collections.Map"] = new(2, Array.Empty<int>(), storageIndices: new[] { 0, 1 }),
             ["kotlin.collections.MutableMap"] = new(2, new[] { 1 }, storageIndices: new[] { 0, 1 }),
@@ -91,6 +94,9 @@ static partial class MapVarianceRealign
         var absent = new BirClassDefinition { Name = "Absent" };
         var currentFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { current, absent } };
         var overlaid = CollectTypeFrames(currentFile, referenced);
+        var foreign = new TypeNode.Fqn("Current", [text]) { KotlinAssembly = "Other" };
+        if (ArgumentRoles(foreign, foreign.Args, overlaid).Single().Value != text)
+            throw new InvalidOperationException("External map argument acquired a namesake local frame");
         if (!ReferenceEquals(overlaid["Current"], currentFrame) || overlaid.ContainsKey("Absent")
             || !ReferenceEquals(referenced["Absent"], referenceFrame)
             || !ReferenceEquals(CollectTypeFrames(new BirFileDeclaration(), referenced)["Current"], referenceFrame))

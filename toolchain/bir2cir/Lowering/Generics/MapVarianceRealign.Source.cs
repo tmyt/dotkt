@@ -8,9 +8,9 @@ static partial class MapVarianceRealign
         IReadOnlyDictionary<string, TypeNode[]> calleeTypeParams, ReferenceMetadataIndex refs)
     {
         var typeFrames = CollectTypeFrames(root, refs?.Vocabulary.NullableFrames);
-        ProcessMethods(root.Methods.OrEmpty(), calleeTypeParams, typeFrames);
+        ProcessMethods(root.Methods.OrEmpty(), calleeTypeParams, typeFrames, refs);
         foreach (var owner in root.Types.OrEmpty())
-            ProcessMethods(owner.Methods.OrEmpty(), calleeTypeParams, typeFrames);
+            ProcessMethods(owner.Methods.OrEmpty(), calleeTypeParams, typeFrames, refs);
         return root;
     }
 
@@ -33,7 +33,7 @@ static partial class MapVarianceRealign
 
     static void ProcessMethods(IEnumerable<BirFunctionDeclaration> methods,
         IReadOnlyDictionary<string, TypeNode[]> declarations,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> typeFrames)
+        IReadOnlyDictionary<string, NullableRepresentationFrame> typeFrames, ReferenceMetadataIndex refs = null)
     {
         foreach (var method in methods)
         {
@@ -46,7 +46,7 @@ static partial class MapVarianceRealign
             var parameters = method.TypeParams.OrEmpty();
             for (var index = 0; index < parameters.Length; index++)
                 foreach (var constraint in parameters[index].Constraints.OrEmpty())
-                    if (InvariantGenericArgs(constraint) != null) { constraints[index] = constraint; break; }
+                    if (InvariantGenericArgs(constraint, refs) != null) { constraints[index] = constraint; break; }
             var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
             // Whole-body precollection is intentional. This pass does not use
             // sequential lexical inference, including in nested body regions.
@@ -62,7 +62,7 @@ static partial class MapVarianceRealign
                 {
                     var root = ResolveAliasRoot(variable.Name.Value, aliases);
                     if (env.TryGetValue(root, out var source)
-                        && RealignedType(variable.Type.Value, source, constraints) is { } aligned && aligned != variable.Type.Value)
+                        && RealignedType(variable.Type.Value, source, constraints, refs) is { } aligned && aligned != variable.Type.Value)
                     { variable.Type = aligned; env[variable.Name.Value] = aligned; }
                 }
             });
@@ -70,17 +70,17 @@ static partial class MapVarianceRealign
                 switch (node)
                 {
                     case BirCallStatic call:
-                        Realign(call.TypeArgs.OrDefault(), call.DeclarationId.OrDefault(), call.Args.OrDefault(), env, declarations, typeFrames);
+                        Realign(call.TypeArgs.OrDefault(), call.DeclarationId.OrDefault(), call.Args.OrDefault(), env, declarations, typeFrames, refs);
                         break;
                     case BirCallInstance call:
-                        Realign(call.TypeArgs.OrDefault(), call.DeclarationId.OrDefault(), call.Args.OrDefault(), env, declarations, typeFrames);
+                        Realign(call.TypeArgs.OrDefault(), call.DeclarationId.OrDefault(), call.Args.OrDefault(), env, declarations, typeFrames, refs);
                         // Inlined member calls can still name the approximated
                         // owner. Restore its arguments from the alias-root bound.
-                        if (call.OwnerType.OrDefault() is { } owner && InvariantGenericArgs(owner) is { } arguments
+                        if (call.OwnerType.OrDefault() is { } owner && InvariantGenericArgs(owner, refs) is { } arguments
                             && arguments.Any(IsObjectish) && call.Recv.OrDefault() is BirLocal { Name.HasValue: true } local
                             && env.TryGetValue(ResolveAliasRoot(local.Name.Value, aliases), out var source)
                             && source is TypeNode.Tv variable && constraints.TryGetValue(variable.I, out var bound)
-                            && InvariantGenericArgs(bound) is { } boundArguments && boundArguments.Length == arguments.Length)
+                            && InvariantGenericArgs(bound, refs) is { } boundArguments && boundArguments.Length == arguments.Length)
                         {
                             var aligned = RealignArgs((TypeNode.Fqn)owner, arguments, boundArguments);
                             if (aligned != owner) call.OwnerType = aligned;
@@ -102,15 +102,15 @@ static partial class MapVarianceRealign
 
     static void Realign(TypeNode[] arguments, string identity, IBirExpression[] values,
         Dictionary<string, TypeNode> env, IReadOnlyDictionary<string, TypeNode[]> declarations,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> typeFrames)
+        IReadOnlyDictionary<string, NullableRepresentationFrame> typeFrames, ReferenceMetadataIndex refs = null)
     {
         if (arguments == null || arguments.Length == 0 || identity == null || values == null
             || !declarations.TryGetValue(identity, out var parameters)) return;
         Dictionary<int, TypeNode> substitution = null;
         for (var index = 0; index < Math.Min(parameters.Length, values.Length); index++)
         {
-            if (parameters[index] is not { } parameter || InvariantGenericArgs(parameter) is not { } parameterArguments
-                || ActualArgType(values[index], env) is not { } actual || InvariantGenericArgs(actual) is not { } actualArguments) continue;
+            if (parameters[index] is not { } parameter || InvariantGenericArgs(parameter, refs) is not { } parameterArguments
+                || ActualArgType(values[index], env) is not { } actual || InvariantGenericArgs(actual, refs) is not { } actualArguments) continue;
             var formal = ArgumentRoles((TypeNode.Fqn)parameter, parameterArguments, typeFrames);
             var concrete = ArgumentRoles((TypeNode.Fqn)actual, actualArguments, typeFrames);
             foreach (var (role, type) in formal)

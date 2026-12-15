@@ -194,7 +194,8 @@ static partial class FBoundStarProjectionErasure
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (next != null && seen.Add(next.Name))
         {
-            if (context.Owners.ContainsKey(next.Name) || !context.Preparation.Bindings.SourceDefinitions.TryGetValue(next.Name, out var source)) yield break;
+            if (context.Owners.TryGetLocalOwner(next, out _)
+                || !context.Preparation.Bindings.SourceDefinitions.TryGetLocalOwner(next, out var source)) yield break;
             var definition = (IBirTypeDeclaration)source.Source;
             foreach (var method in definition.Methods.OrEmpty())
                 if (!method.Static.OrDefault() && method.Vis.OrDefault() != "private") yield return (next.Name, method);
