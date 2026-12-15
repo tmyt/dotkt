@@ -121,6 +121,9 @@ sealed class CurrentDeclarationBindings
         return retiredMethods.ContainsKey(method);
     }
 
+    internal void AdmitDelegateTarget(BirClassDefinition owner, BirFunctionDeclaration method) =>
+        delegateTargets.Add(owner.Name.Value, method, new(GetSource(method), GetSource(owner)));
+
     internal (BirFunctionDeclaration Method, IBirTypeDeclaration Owner) LocalDelegateTarget(IBirExpression target)
     {
         if (delegateTargets.Selected(target) is not { } binding) return default;

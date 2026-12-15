@@ -124,6 +124,13 @@ static partial class SuspendColdLowering
             var body = invoke.Body.OrEmpty().Select(statement =>
                 (IBirStatement)_module.Transitions.CloneIndependent((BirGraphValue)statement)).ToArray();
             if (declaration != null) InstantiateClosureBody(body, declaration, construction);
+            else if (argument is BirNewDelegate lift && invoke.TypeParams.OrEmpty().Length is > 0 and var arity)
+            {
+                var arguments = lift.TypeArgs.OrEmpty();
+                if (arguments.Length != arity) throw new InvalidOperationException("Incomplete intrinsic block method frame");
+                foreach (var statement in body)
+                    TypedExecutableFrames.SubstituteInPlace((BirGraphValue)statement, arguments, arity);
+            }
             return (body, invoke.Params.OrEmpty().FirstOrDefault()?.Name.OrDefault(), captures, declaration?.Name.OrDefault());
         }
 

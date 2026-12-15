@@ -23,7 +23,9 @@ static partial class NullableTvErasureCallRealign
         };
         var receiver = new BirVariable { Name = "receiver", Type = integer,
             Init = new BirLocal { Name = "source", Sty = nullable } };
-        var block = new BirValueBlock { Stmts = new IBirStatement[] { receiver }, Result = callback };
+        var receiverLambda = new BirExpressionStatement { Expr = new BirNewDelegate {
+            CalleeOwner = new TypeNode.Fqn("Materialized"), DeclarationId = "existing", FuncType = callback.FuncType } };
+        var block = new BirValueBlock { Stmts = new IBirStatement[] { receiverLambda, receiver }, Result = callback };
         var statement = new BirExpressionStatement { Expr = block };
         // This sibling is deliberately not an input: late normalization must
         // not broaden into an enclosing declaration or recapture its locals.
@@ -42,7 +44,7 @@ static partial class NullableTvErasureCallRealign
             || untouched.Init.Value is not BirLocal || callback.SynthClass.IsPresent != true)
             throw new InvalidOperationException("Exact materialized source flow lost its owning root, fixed receiver or work-item boundary");
         var result = ClosureSynthesis.ApplyMaterialized(file, roots, null);
-        if (!DelegateTargetSlotAlignment.ApplyMaterialized(roots, result.AppendedTypes, type => type.Name == "kotlin.Int"))
+        if (!DelegateTargetSlotAlignment.ApplyMaterialized(result, type => type.Name == "kotlin.Int"))
             throw new InvalidOperationException("Materialized delegate target was not aligned to its consuming slot");
         foreach (var owner in result.AppendedTypes)
             ApplyAfterDelegateSlotAlignment(owner, index, type => type.Name == "kotlin.Int", null);

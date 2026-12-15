@@ -17,7 +17,7 @@ using DotKt.Bir.Lowering;
 static partial class DelegateTargetSlotAlignment
 {
     static ValueTypeOracle _isValue = _ => false;
-    static bool _moved;
+    sealed record Target(int File, BirFunctionDeclaration Method);
 
     // Parameter indices address the delegate vector, including an extension
     // receiver first. Accumulate requirements from every use of one target.
@@ -27,7 +27,7 @@ static partial class DelegateTargetSlotAlignment
         public bool Ret;
     }
 
-    static void Demanded(Dictionary<BirFunctionDeclaration, Demand> into, BirFunctionDeclaration key, TypeNode.Fn fn)
+    static void Demanded(Dictionary<Target, Demand> into, Target key, TypeNode.Fn fn)
     {
         if (!into.TryGetValue(key, out var d)) into[key] = d = new Demand();
         var ps = fn.DelegateParams;
