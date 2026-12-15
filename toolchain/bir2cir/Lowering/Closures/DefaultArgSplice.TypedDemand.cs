@@ -7,28 +7,23 @@ using DotKt.Cir;
 
 static partial class DefaultArgSplice
 {
-    readonly record struct DefaultCallFacts(TypeNode Owner, TypeNode DefaultOwner, string Method, int Arity,
-        bool Static, string Identity, string DefaultIdentity, TypeNode[] Signature, string NativeKey, string DefaultNativeKey);
+    readonly record struct DefaultCallFacts(TypeNode Owner, string Method, int Arity,
+        bool Static, string Identity, TypeNode[] Signature, string NativeKey);
 
     static DefaultCallFacts CallFacts(BirGraphValue node) => node switch {
         BirCallStatic call => new(call.OwnerType.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.Owner.OrDefault(),
-            call.DefaultOwnerType.OrDefault(), call.Method.OrDefault(), call.TypeArgs.OrEmpty().Length, true,
-            call.DeclarationId.OrDefault(), call.DefaultDeclarationId.OrDefault(), call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault(), call.NativeMethodKey.OrDefault(), call.DefaultNativeMethodKey.OrDefault()),
+            call.Method.OrDefault(), call.TypeArgs.OrEmpty().Length, true,
+            call.DeclarationId.OrDefault(), call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault(), call.NativeMethodKey.OrDefault()),
         BirCallInstance call => new(call.NativeMethodKey.HasValue && call.ExternalMember.HasValue
                 ? NetInteropBinding.SelectedProjectedInstanceOwner(call.OwnerType.OrDefault(), call.ExternalMember.Value)
-                : call.OwnerType.OrDefault(), call.DefaultOwnerType.OrDefault(), call.Method.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, false, call.DeclarationId.OrDefault(), call.DefaultDeclarationId.OrDefault(),
-            call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault(), call.NativeMethodKey.OrDefault(), call.DefaultNativeMethodKey.OrDefault()), _ => default,
+                : call.OwnerType.OrDefault(), call.Method.OrDefault(),
+            call.TypeArgs.OrEmpty().Length, false, call.DeclarationId.OrDefault(),
+            call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault(), call.NativeMethodKey.OrDefault()), _ => default,
     };
 
     static Dictionary<int, IBirExpression> DefaultValuesForCall(DefaultCallFacts call, ReferenceMetadataIndex refs, out string[] names)
     {
         names = null;
-        if (call.DefaultIdentity != null)
-            return refs.DefaultValuesForInheritedKotlinMethod(call.DefaultOwner as TypeNode.Fqn, call.DefaultIdentity);
-        // A distinct inherited default is not owned by the selected call target.
-        if (call.DefaultOwner != null || call.DefaultNativeKey != null)
-            return refs.DefaultValuesForNativeMethod(call.DefaultOwner as TypeNode.Fqn, call.Method, call.Arity, call.Static, call.DefaultNativeKey, out names);
         if (call.Identity != null) return refs.KotlinDefaultValuesForDeclarationIdentity(call.Identity);
         return refs.DefaultValuesForNativeMethod(call.Owner as TypeNode.Fqn, call.Method, call.Arity, call.Static, call.NativeKey, out names);
     }

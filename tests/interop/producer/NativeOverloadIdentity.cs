@@ -61,6 +61,9 @@ public sealed class CompletedSlot : IHiddenCompletedSlot<string> { }
 public sealed class GenericCompletedSlot<A, B> : IHiddenCompletedSlot<B> { }
 public sealed class DualCompletedSlot : IHiddenCompletedSlot<string>, IHiddenCompletedSlot<long> { }
 
+public interface IDefaultRead<T> { T Read(T value, T fallback = default) => fallback; }
+public sealed class DualDefaultRead : IDefaultRead<int>, IDefaultRead<string> { }
+
 public interface ICompletedProperty<T> { T ItemValue { get; set; } }
 public interface ICompletedIndexer<T> { T this[T key] { get; set; } }
 internal static class AccessorStorage<T> { internal static T Value = default!; }

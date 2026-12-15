@@ -26,7 +26,7 @@ internal fun BirExpression.yieldsNullAtJoin(): Boolean = when (this) {
     is BirArrayGet, is BirArraySet, is BirArrayLength, is BirNewArray,
     is BirNewArraySized, is BirNewArrayInit, is BirSpreadConcat, is BirDefaultValue,
     is BirEnumName, is BirEnumOrdinal, is BirEnumParse, is BirObjectMethod,
-    is BirCallEvaluation, BirDefaultArgument,
+    is BirCallEvaluation, is BirDefaultArgument,
     is BirCallStatic, is BirCallInstance, is BirCallLocal,
     is BirFieldGet, is BirStaticFieldGet, is BirFieldSetExpression, is BirStaticFieldSet,
     is BirLateinitGet, is BirLateinitIsInitialized, is BirCallInline, is BirNewBoundDelegate,

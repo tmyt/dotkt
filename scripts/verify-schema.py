@@ -262,8 +262,7 @@ STR_OK = {
     "propertyName", "propertyAccessor", "propertyAssociation", # #397: BIR-only Kotlin property identity,
                                                  # explicit get/set role, and file-local Property/accessor association.
                                                  # bir2cir consumes these after every semantic property pass has run.
-    "defaultDeclarationId",                    # selected Kotlin default-argument declaration; consumed by DefaultArgSplice.
-    "nativeMethodKey", "defaultNativeMethodKey", "nativeFieldKey",  # opaque imported declaration identities
+    "nativeMethodKey", "nativeFieldKey",  # opaque imported declaration identities
     "iteratorProtocol",                          # opaque imported iteration-view identity on an override fact
     "constructorDeclarationId", "constructorNativeKey", "delegationDeclarationId", "delegationNativeKey",  # BIR selected constructor identities, not type slots.
     "declarationId", "declarationSourceName",    # #395: frontend declaration fingerprint + original Kotlin callable name;
@@ -1165,8 +1164,8 @@ class V:
                                      "inheritedDefaultMethods", "inheritedClassMethods"):
                     if property_key in o:
                         self.err(f, path, f"{property_key} is a BIR property-accessor fact and must be consumed before CIR")
-                for declaration_key in ("declarationId", "defaultDeclarationId", "declarationSourceName", "explicitClrName",
-                                        "nativeMethodKey", "defaultNativeMethodKey", "nativeDeclaringOwner",
+                for declaration_key in ("declarationId", "declarationSourceName", "explicitClrName",
+                                        "nativeMethodKey", "nativeDeclaringOwner",
                                         "constructorDeclarationId", "constructorNativeKey", "delegationDeclarationId", "delegationNativeKey", "signatureOverrideDeclarations",
                                         "declarationSignatureAllocation"):
                     if declaration_key in o:

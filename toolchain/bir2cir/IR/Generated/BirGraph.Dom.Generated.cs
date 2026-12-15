@@ -1000,10 +1000,16 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "defaultArg") throw new FormatException(); break;
+                case "declarationId": break;
+                case "ownerType": break;
+                case "nativeMethodKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirDefaultArgument at {source.GetPath()}");
             }
         return new BirDefaultArgument
         {
+            DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
         };
     }
 
@@ -1105,8 +1111,6 @@ internal static class BirGraphDom
                 case "calleeOwner": break;
                 case "companionReceiver": break;
                 case "declarationId": break;
-                case "defaultDeclarationId": break;
-                case "defaultOwnerType": break;
                 case "clrFlagsOperation": break;
                 case "anySlot": break;
                 case "sty": break;
@@ -1117,7 +1121,6 @@ internal static class BirGraphDom
                 case "memberReturnType": break;
                 case "externalMember": break;
                 case "nativeMethodKey": break;
-                case "defaultNativeMethodKey": break;
                 case "projectedMethodWitnesses": break;
                 case "_erasedValueVariable": break;
                 case "retSuspendFnTypePre": break;
@@ -1168,8 +1171,6 @@ internal static class BirGraphDom
             CalleeOwner = Field<TypeNode>(fields, "calleeOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
-            DefaultDeclarationId = Field<string>(fields, "defaultDeclarationId", value => value!.GetValue<string>()),
-            DefaultOwnerType = Field<TypeNode>(fields, "defaultOwnerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             ClrFlagsOperation = Field<string>(fields, "clrFlagsOperation", value => value!.GetValue<string>()),
             AnySlot = Field<bool>(fields, "anySlot", value => value!.GetValue<bool>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -1180,7 +1181,6 @@ internal static class BirGraphDom
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             ExternalMember = Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!)),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
-            DefaultNativeMethodKey = Field<string>(fields, "defaultNativeMethodKey", value => value!.GetValue<string>()),
             ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -1242,8 +1242,6 @@ internal static class BirGraphDom
                 case "super": break;
                 case "companionReceiver": break;
                 case "declarationId": break;
-                case "defaultDeclarationId": break;
-                case "defaultOwnerType": break;
                 case "clrFlagsOperation": break;
                 case "sty": break;
                 case "memberVisibility": break;
@@ -1252,7 +1250,6 @@ internal static class BirGraphDom
                 case "memberSignature": break;
                 case "memberReturnType": break;
                 case "nativeMethodKey": break;
-                case "defaultNativeMethodKey": break;
                 case "projectedMethodWitnesses": break;
                 case "_erasedValueVariable": break;
                 case "retSuspendFnTypePre": break;
@@ -1308,8 +1305,6 @@ internal static class BirGraphDom
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
-            DefaultDeclarationId = Field<string>(fields, "defaultDeclarationId", value => value!.GetValue<string>()),
-            DefaultOwnerType = Field<TypeNode>(fields, "defaultOwnerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             ClrFlagsOperation = Field<string>(fields, "clrFlagsOperation", value => value!.GetValue<string>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
@@ -1318,7 +1313,6 @@ internal static class BirGraphDom
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
-            DefaultNativeMethodKey = Field<string>(fields, "defaultNativeMethodKey", value => value!.GetValue<string>()),
             ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),

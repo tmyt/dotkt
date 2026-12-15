@@ -687,9 +687,25 @@ data class BirCallEvaluation(
     }
 }
 
-data object BirDefaultArgument : BirExpression() {
+data class BirDefaultArgument(
+    val declarationId: String? = null,
+    val ownerType: TypeNode? = null,
+    val nativeMethodKey: String? = null
+) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"defaultArg\"")
+        declarationId?.let { value ->
+            output.append(",\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        ownerType?.let { value ->
+            output.append(",\"ownerType\":")
+            value.writeJson(output)
+        }
+        nativeMethodKey?.let { value ->
+            output.append(",\"nativeMethodKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append('}')
     }
 }
@@ -840,8 +856,6 @@ data class BirCallStatic(
     val calleeOwner: TypeNode? = null,
     val companionReceiver: TypeNode? = null,
     val declarationId: String? = null,
-    val defaultDeclarationId: String? = null,
-    val defaultOwnerType: TypeNode? = null,
     val clrFlagsOperation: String? = null,
     val anySlot: Boolean? = null,
     val sty: TypeNode? = null,
@@ -851,8 +865,7 @@ data class BirCallStatic(
     val memberSignature: List<TypeNode>? = null,
     val memberReturnType: TypeNode? = null,
     val externalMember: BirExternalMemberBinding? = null,
-    val nativeMethodKey: String? = null,
-    val defaultNativeMethodKey: String? = null
+    val nativeMethodKey: String? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"callStatic\"")
@@ -952,14 +965,6 @@ data class BirCallStatic(
             output.append(",\"declarationId\":")
             TypeNodeJson.writeString(value, output)
         }
-        defaultDeclarationId?.let { value ->
-            output.append(",\"defaultDeclarationId\":")
-            TypeNodeJson.writeString(value, output)
-        }
-        defaultOwnerType?.let { value ->
-            output.append(",\"defaultOwnerType\":")
-            value.writeJson(output)
-        }
         clrFlagsOperation?.let { value ->
             output.append(",\"clrFlagsOperation\":")
             TypeNodeJson.writeString(value, output)
@@ -1015,10 +1020,6 @@ data class BirCallStatic(
             output.append(",\"nativeMethodKey\":")
             TypeNodeJson.writeString(value, output)
         }
-        defaultNativeMethodKey?.let { value ->
-            output.append(",\"defaultNativeMethodKey\":")
-            TypeNodeJson.writeString(value, output)
-        }
         output.append('}')
     }
 }
@@ -1046,8 +1047,6 @@ data class BirCallInstance(
     val superCall: Boolean? = null,
     val companionReceiver: TypeNode? = null,
     val declarationId: String? = null,
-    val defaultDeclarationId: String? = null,
-    val defaultOwnerType: TypeNode? = null,
     val clrFlagsOperation: String? = null,
     val sty: TypeNode? = null,
     val memberVisibility: String? = null,
@@ -1055,8 +1054,7 @@ data class BirCallInstance(
     val memberMethodTypeParams: List<TypeParameterDeclaration>? = null,
     val memberSignature: List<TypeNode>? = null,
     val memberReturnType: TypeNode? = null,
-    val nativeMethodKey: String? = null,
-    val defaultNativeMethodKey: String? = null
+    val nativeMethodKey: String? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"callInstance\"")
@@ -1172,14 +1170,6 @@ data class BirCallInstance(
             output.append(",\"declarationId\":")
             TypeNodeJson.writeString(value, output)
         }
-        defaultDeclarationId?.let { value ->
-            output.append(",\"defaultDeclarationId\":")
-            TypeNodeJson.writeString(value, output)
-        }
-        defaultOwnerType?.let { value ->
-            output.append(",\"defaultOwnerType\":")
-            value.writeJson(output)
-        }
         clrFlagsOperation?.let { value ->
             output.append(",\"clrFlagsOperation\":")
             TypeNodeJson.writeString(value, output)
@@ -1225,10 +1215,6 @@ data class BirCallInstance(
         }
         nativeMethodKey?.let { value ->
             output.append(",\"nativeMethodKey\":")
-            TypeNodeJson.writeString(value, output)
-        }
-        defaultNativeMethodKey?.let { value ->
-            output.append(",\"defaultNativeMethodKey\":")
             TypeNodeJson.writeString(value, output)
         }
         output.append('}')

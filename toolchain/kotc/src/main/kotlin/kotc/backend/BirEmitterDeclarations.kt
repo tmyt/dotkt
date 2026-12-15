@@ -2142,9 +2142,9 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 			}
 			val value = supplied ?: parameter.defaultValue?.expression
 			args += when {
-				value is org.jetbrains.kotlin.ir.expressions.IrErrorExpression -> BirDefaultArgument
+				value is org.jetbrains.kotlin.ir.expressions.IrErrorExpression -> BirDefaultArgument()
 				value != null -> expr(value)
-				else -> omittedVararg(ann, ann.symbol.owner, parameter, null) ?: BirDefaultArgument
+				else -> omittedVararg(ann, ann.symbol.owner, parameter, null) ?: BirDefaultArgument()
 			}
 			types += birType(parameter.type)
 		}

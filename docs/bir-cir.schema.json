@@ -453,7 +453,8 @@
     },
     "birDefaultArgument": {
       "type": "object", "x-dotkt-model": { "name": "BirDefaultArgument", "domain": "birCore", "role": "expression" },
-      "properties": { "k": { "const": "defaultArg" } }, "required": ["k"], "additionalProperties": false
+      "properties": { "k": { "const": "defaultArg" }, "declarationId": { "type": "string" },
+        "ownerType": { "$ref": "#/$defs/type" }, "nativeMethodKey": { "type": "string" } }, "required": ["k"], "additionalProperties": false
     },
     "birInheritedOverrideTarget": {
       "type": "object", "x-dotkt-model": { "name": "BirInheritedOverrideTarget", "domain": "birCoreValues" },
@@ -521,12 +522,12 @@
         "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "suspendCall": { "type": "boolean" }, "awaitProtocol": { "type": "string" }, "awaitResult": { "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
         "calleeOwner": { "$ref": "#/$defs/type" }, "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true, "$comment": "Frozen source TypeNode. Typed in kotc; the current JSON wire spells the semantic association as an encoded type string." },
-        "declarationId": { "type": "string" }, "defaultDeclarationId": { "type": "string" }, "defaultOwnerType": { "$ref": "#/$defs/type" }, "clrFlagsOperation": { "type": "string" }, "anySlot": { "type": "boolean" },
+        "declarationId": { "type": "string" }, "clrFlagsOperation": { "type": "string" }, "anySlot": { "type": "boolean" },
         "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }, "memberVisibility": { "type": "string" },
         "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberMethodTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Method", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "memberSignature": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "memberReturnType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
         "externalMember": { "$ref": "#/$defs/birExternalMemberBinding", "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-frame-role": "ReferencedDeclaration" },
-        "nativeMethodKey": { "type": "string" }, "defaultNativeMethodKey": { "type": "string" }
+        "nativeMethodKey": { "type": "string" }
       },
       "required": ["k", "method", "args"], "additionalProperties": false
     },
@@ -557,11 +558,11 @@
         "dynRet": { "$ref": "#/$defs/type" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "suspendCall": { "type": "boolean" }, "awaitProtocol": { "type": "string" }, "awaitResult": { "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
         "overrides": { "x-dotkt-frame-role": "OverrideDeclaration", "type": "array", "items": { "$ref": "#/$defs/birOverride" } }, "anySlot": { "type": "boolean" }, "super": { "type": "boolean", "x-dotkt-kotlin-name": "superCall" },
-        "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "declarationId": { "type": "string" }, "defaultDeclarationId": { "type": "string" }, "defaultOwnerType": { "$ref": "#/$defs/type" }, "clrFlagsOperation": { "type": "string" },
+        "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "declarationId": { "type": "string" }, "clrFlagsOperation": { "type": "string" },
         "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }, "memberVisibility": { "type": "string" },
         "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberMethodTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Method", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "memberSignature": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "memberReturnType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
-        "nativeMethodKey": { "type": "string" }, "defaultNativeMethodKey": { "type": "string" }
+        "nativeMethodKey": { "type": "string" }
       },
       "required": ["k", "recv", "method", "args"], "additionalProperties": false
     },
@@ -3372,7 +3373,8 @@
         { "properties": { "k": { "const": "forRange" }, "var": { "type": "string" }, "from": { "$ref": "#/$defs/node" }, "to": { "$ref": "#/$defs/node" }, "step": { "$ref": "#/$defs/node" }, "body": { "type": "array", "items": { "$ref": "#/$defs/node" } } }, "required": ["var", "from", "to", "body"] },
         { "properties": { "k": { "const": "forArray" }, "var": { "type": "string" }, "array": { "$ref": "#/$defs/node" }, "body": { "type": "array", "items": { "$ref": "#/$defs/node" } } }, "required": ["var", "array", "body"] },
         { "properties": { "k": { "const": "try" }, "body": { "type": "array", "items": { "$ref": "#/$defs/node" } }, "catches": { "type": "array" }, "finally": { "type": "array", "items": { "$ref": "#/$defs/node" } } }, "required": ["body"] },
-        { "properties": { "k": { "const": "defaultArg" } }, "$comment": "§2.7: a reservation for an omitted default. In executable code it belongs to the expr of a default-phase plan binding. In an applied attribute it occupies a fixed constructor slot, not a named argument; bir2cir fills it from the referenced constructor's default metadata. Never in CIR." },
+        { "properties": { "k": { "const": "defaultArg" }, "declarationId": { "type": "string" },
+        "ownerType": { "$ref": "#/$defs/type" }, "nativeMethodKey": { "type": "string" } }, "$comment": "§2.7: a reservation for an omitted default. In executable code it belongs to the expr of a default-phase plan binding. In an applied attribute it occupies a fixed constructor slot, not a named argument; bir2cir fills it from the referenced constructor's default metadata. Never in CIR." },
         { "properties": { "k": { "const": "defaultCarrier" }, "expr": { "$ref": "#/$defs/node" }, "lifted": { "type": "array", "items": { "$ref": "#/$defs/decl" } } }, "required": ["expr", "lifted"], "$comment": "Only inside a BIR parameter's defaultBir.body: a closed default expression plus its lifted declarations. Frozen before ordinary lowering." },
         { "properties": { "k": { "const": "defaultArgReceiver" }, "kind": { "enum": ["dispatch", "extension", "enclosing"] } }, "required": ["kind"], "$comment": "Only inside defaultBir.body: a source receiver token bound by the default splice." },
         { "properties": { "k": { "const": "defaultArgParam" }, "idx": { "type": "integer", "minimum": 0 } }, "required": ["idx"], "$comment": "Only inside defaultBir.body: an earlier-argument token bound by the default splice." },
