@@ -66,7 +66,7 @@ static partial class BirTypeLowering
         && (type.KotlinAssembly == null || DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(type.KotlinAssembly)
             == DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false));
 
-    static bool IsKotlinUnitToken(TypeNode type) =>
+    internal static bool IsKotlinUnitToken(TypeNode type) =>
         type is TypeNode.Fqn { Name: "kotlin.Unit", Args: null } unit && UsesCompilerVocabulary(unit);
 
     internal static TypeNode LowerSlot(TypeNode type, PhysicalTypeContext context, PhysicalSlotRole role,

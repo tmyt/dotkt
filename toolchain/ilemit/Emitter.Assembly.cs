@@ -576,14 +576,26 @@ sealed partial class Emitter
             var gm = p.GetSlot.HasValue ? RequiredMetadataAccessor(ti, p.GetSlot.Value, "property get").Builder : null;
             var sm = p.SetSlot.HasValue ? RequiredMetadataAccessor(ti, p.SetSlot.Value, "property set").Builder : null;
             var accessor = gm ?? sm ?? throw new InvalidOperationException($"ilemit: property '{ti.TB.Name}.{p.Name}' has no selected accessor");
-            // ECMA-335 requires the Property signature to describe the accessor's index parameters. Most Kotlin
-            // properties have none, but a context/extension property's getter physically receives those arguments.
-            // A setter's final parameter is the value, not an index parameter.
-            var accessorSlots = _declaredMethodSignatures.TryGetValue(accessor, out var signature)
-                ? signature.Parameters
-                : _mparams[accessor].Select(type => new DeclaredSignatureSlot(type, [], [])).ToArray();
-            var propertySlots = gm != null ? accessorSlots : accessorSlots[..^1];
             var propertyType = MapSignatureSlot(p.Type);
+            DeclaredMethodSignature Signature(MethodBuilder method) =>
+                _declaredMethodSignatures.TryGetValue(method, out var signature) ? signature :
+                    new(new(method.ReturnType, [], []), _mparams[method].Select(type => new DeclaredSignatureSlot(type, [], [])).ToArray());
+            var getter = gm == null ? null : Signature(gm);
+            var setter = sm == null ? null : Signature(sm);
+            // Context and extension receivers are index parameters. The final
+            // setter argument is the property value, not part of that index.
+            // Optional modifiers can distinguish erased method signatures without
+            // changing the value exposed by the property.
+            bool SameValue(DeclaredSignatureSlot left, DeclaredSignatureSlot right) =>
+                SlotParamMatches(left.Type, right.Type) && MatchModifiers(left.Required, right.Required);
+            if (getter != null && (gm.IsGenericMethod || !SameValue(getter.Return, propertyType))
+                || setter != null && (sm.IsGenericMethod || setter.Return.Type != Bcl("System.Void")
+                    || setter.Parameters.Length == 0 || !SameValue(setter.Parameters[^1], propertyType))
+                || getter != null && setter != null && (gm.IsStatic != sm.IsStatic
+                    || getter.Parameters.Length != setter.Parameters.Length - 1
+                    || !getter.Parameters.Zip(setter.Parameters, SameValue).All(equal => equal)))
+                throw new InvalidOperationException($"ilemit: property '{ti.TB.Name}.{p.Name}' has inconsistent accessor signatures");
+            var propertySlots = getter?.Parameters ?? setter.Parameters[..^1];
             // The Property signature must carry the same instance/static convention as its linked accessor.
             // Omitting HASTHIS makes an instance override's signature differ from its inherited Property row.
             var convention = accessor.IsStatic

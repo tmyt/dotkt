@@ -10,7 +10,7 @@ static partial class KotlinPropertyAccessors
     // The readers describe existing declaration facts. Both owning representations
     // use this one association/signature/carrier decision, including late bridges.
     sealed record AccessorFacts(string Name, string Association, string Role, int Arity, int ParameterCount,
-        string SourceAssociation, string EventAdderId, bool Inherited);
+        string SourceAssociation, string EventAdderId, bool Inherited, bool ReturnsVoid);
     sealed record AccessorPlan(int Index, string Role, bool StampCarrier);
     sealed record PropertyPlan(string Name, string Association, bool Representable, AccessorPlan[] Accessors);
     readonly record struct AllocatedProperty(bool Representable, BirFunctionDeclaration Get, BirFunctionDeclaration Set,
@@ -29,7 +29,10 @@ static partial class KotlinPropertyAccessors
                 $"Kotlin property record '{name}' association '{association}' resolves {matches.Length} '{role}' accessor declaration(s)");
             resolved.Add((matches[0], role));
         }
-        var representable = resolved.All(item => methods[item.Index].Arity == 0);
+        // A void getter has no CLI property value. Preserve its Kotlin
+        // association on the methods just like a method-generic accessor.
+        var representable = resolved.All(item => methods[item.Index].Arity == 0
+            && (item.Role != "get" || !methods[item.Index].ReturnsVoid));
         if (representable && resolved.Count == 2)
         {
             var getter = methods[resolved.Single(item => item.Role == "get").Index];
@@ -51,7 +54,9 @@ static partial class KotlinPropertyAccessors
         method.PropertyAccessor.OrDefault(), method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length,
         method.KotlinPropertyAccessorCarrier.OrDefault()?.SourceAssociation.OrDefault(),
         method.KotlinPropertyAccessorCarrier.OrDefault()?.EventAdderId.OrDefault(),
-        method.KotlinPropertyAccessorCarrier.OrDefault()?.Inherited.OrDefault() == true);
+        method.KotlinPropertyAccessorCarrier.OrDefault()?.Inherited.OrDefault() == true,
+        SignatureValueTypes.IsVoid(method.Ret.OrDefault())
+            || !method.DotktValueReturn.OrDefault() && BirTypeLowering.IsKotlinUnitToken(method.Ret.OrDefault()));
 
     internal static bool TryIdentity(BirFunctionDeclaration declaration, out string sourceName, out string kind)
     {
@@ -109,7 +114,7 @@ static partial class KotlinPropertyAccessors
         foreach (var root in roots) Walk(root);
     }
 
-    static AllocatedProperty AllocateProperty(BirPropertyDeclaration property, IReadOnlyList<BirFunctionDeclaration> methods)
+    static AllocatedProperty AllocateProperty(BirPropertyDeclaration property, IReadOnlyList<BirFunctionDeclaration> methods, bool methodsOnly = false)
     {
         if (!property.KotlinAccessors.HasValue) return new(true, null, null, false);
         var facts = methods.Select(Facts).ToArray();
@@ -119,7 +124,7 @@ static partial class KotlinPropertyAccessors
         foreach (var item in plan.Accessors)
         {
             var method = methods[item.Index]; var fact = facts[item.Index];
-            if (item.StampCarrier) method.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
+            if (methodsOnly || item.StampCarrier) method.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
                 Name = plan.Name, Kind = item.Role, Association = plan.Association,
                 SourceAssociation = fact.SourceAssociation != null ? OptionalField<string>.Of(fact.SourceAssociation) : default,
                 EventAdderId = fact.EventAdderId != null ? OptionalField<string>.Of(fact.EventAdderId) : default,

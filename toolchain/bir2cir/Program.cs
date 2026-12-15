@@ -1212,11 +1212,7 @@ sealed class Pipeline
             catch (IrSanityException ex)
             { throw new InvalidOperationException($"{outputName}: {ex.Decl}: sanity: {ex.Message}"); }
             KotlinHashStorageLowering.Complete(source, refs);
-            KotlinPropertyAccessors.AllocateAll(source, physicalPreparation.PropertyAccessors,
-                (owner, removed) => {
-                    currentDeclarations.RetireSourceProperties(owner, removed);
-                    foreach (var property in removed) suspendTransitions.RetireDiscardedSubtree(property);
-                });
+            KotlinPropertyAccessors.AllocateAll(source, physicalPreparation.PropertyAccessors, RetireProperties);
 
             // This private terminal projection is a runtime collision witness,
             // never another admitted source occurrence. Clone before either
@@ -1257,7 +1253,12 @@ sealed class Pipeline
         nativeProofs.ApplyRefLikeOverrideRows();
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, suspendTransitions.ReportPhysicalIdentityConsumption);
-        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements, refs);
+        void RetireProperties(BirGraphValue owner, IReadOnlyList<BirPropertyDeclaration> removed)
+        {
+            currentDeclarations.RetireSourceProperties(owner, removed);
+            foreach (var property in removed) suspendTransitions.RetireDiscardedSubtree(property);
+        }
+        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements, refs, RetireProperties);
         finalCarrierTypes = FBoundStarProjectionErasure.RefreshCurrentPhysicalTypesSource(captured, carrierRealization);
 
         // These selections consume the complete physical declarations, after
@@ -1678,7 +1679,11 @@ sealed class Pipeline
         // These declarations already own physical CIR. Include their names in
         // the module's annotation-admission set, without projecting them to DOM.
         files.AddRange(physicalDefinitions);
-        RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root).ToArray(), refs, nextLocalMethodSlot);
+        var finalRoots = pendingOutput.Select(file => file.Root).ToArray();
+        var finalOwners = DeclarationSelectionCustody.LocalOwners.OfModule(finalRoots);
+        foreach (var file in pendingOutput)
+            DeclarationSelectionCustody.Validate(file.Root, DeclarationSelectionCustody.Boundary.Binder, file.OutputName, finalOwners);
+        RuntimeMethodDefinitions.BindLocalSlots(finalRoots, refs, nextLocalMethodSlot);
         VolatileFieldLowering.ApplyAll(pendingOutput.Select(file => file.Root));
         LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
         // Publish the selected CLR TypeDef in physical slots. Kotlin shapes in

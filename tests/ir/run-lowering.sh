@@ -172,7 +172,9 @@ run_fixture() {
 	if [[ "$fixture" == *.bir.json && -f "$stem.args" ]]; then
 		mapfile -t mode < <(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$stem.args")
 		for option in "${mode[@]}"; do
-			[[ "$option" != --build-stdlib=* ]] || fixture_refs="$reference_refs"
+			# Runtime fixtures supply only part of the library. Keep the real
+			# runtime image for helper declarations not defined by those inputs.
+			[[ "$option" != --build-stdlib=metadata ]] || fixture_refs="$reference_refs"
 		done
 	fi
 	if ! log="$(dotnet "$BIR2CIR_DLL" "$out" --compile-refs "$fixture_refs" "${mode[@]}" "${inputs[@]}" 2>&1)"; then

@@ -124,6 +124,10 @@ local_call = {"k": "callStatic", "owner": namesake, "method": "invoke", "args": 
 method_ref = dict(field_reference, kind="method", name="invoke", callingConvention="static", parameterTypes=[])
 assert not errors(dict(local_call, localMethodDefinitionSlot=0), "cir")
 assert not errors(dict(local_call, memberRef=method_ref), "cir")
+instance_call = dict(local_call, k="callInstance", ownerType=namesake, recv={"k": "local", "name": "self"})
+del instance_call["owner"]
+assert errors(dict(instance_call, memberRef=method_ref), "cir")
+assert not errors(dict(instance_call, memberRef=dict(method_ref, callingConvention="instance")), "cir")
 for malformed in (local_call, dict(local_call, localMethodDefinitionSlot=0, memberRef=method_ref)):
     assert any("exactly one of localMethodDefinitionSlot or memberRef" in str(e)
                for e in errors(malformed, "cir")), malformed

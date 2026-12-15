@@ -1339,6 +1339,10 @@ class V:
                     has_local = "localMethodDefinitionSlot" in o
                     if has_local == ("memberRef" in o):
                         self.err(f, path, f"{kind} must carry exactly one of localMethodDefinitionSlot or memberRef")
+                    if kind != "methodDefinition" and isinstance(ref := o.get("memberRef"), dict):
+                        conventions = ("static", "varargStatic") if kind in ("callStatic", "newDelegate") else ("instance", "varargInstance")
+                        if ref.get("kind") not in ("method", "propertyAccessor", "eventAccessor") or ref.get("callingConvention") not in conventions:
+                            self.err(f, path, f"{kind} has an incompatible method reference")
                     if has_local and (type(o["localMethodDefinitionSlot"]) is not int or o["localMethodDefinitionSlot"] < 0):
                         self.err(f, path, f"{kind} localMethodDefinitionSlot must be a nonnegative integer")
                 if kind == "forRange":

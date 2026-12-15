@@ -17,6 +17,7 @@ static partial class LocalRuntimeStaticCalls
         var otherOwner = Helper(count);
         var picked = Call("Runtime", "convert", count, [value], false, new BirLocal { Name = "arg" });
         var external = Call("Runtime", "convert", count, [value], true, new BirLocal { Name = "arg" });
+        PublishContract(external);
         var ordinary = picked with { RuntimeStaticSlot = null };
         var caller = new BirFunctionDeclaration { Name = "caller", Body = new[] { picked, external, ordinary }
             .Select(x => (IBirStatement)new BirExpressionStatement { Expr = x }).ToArray() };
@@ -46,8 +47,13 @@ static partial class LocalRuntimeStaticCalls
         caller.Body = new[] { new BirExpressionStatement { Expr = deferred } };
         using var app = ReferenceMetadataIndex.Build([]);
         app.SetLocalEmittedTypes(new HashSet<string> { "Runtime" });
-        RuntimeMethodDefinitions.BindLocalSlots([namesake, host], app);
-        if (deferred.MemberRef.OrDefault()?.Assembly.OrDefault() != "DotKt.Stdlib" || deferred.LocalMethodDefinition != null)
+        try
+        {
+            RuntimeMethodDefinitions.BindLocalSlots([namesake, host], app);
+            throw new InvalidOperationException("Missing runtime image supplied an external method");
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("has no declaration", StringComparison.Ordinal)) { }
+        if (deferred.MemberRef.IsPresent || deferred.LocalMethodDefinition != null)
             throw new InvalidOperationException("An application file class took ownership of a compiler runtime declaration");
 
         var outcome = new TypeNode.Fqn("Runtime.Outcome");
@@ -59,6 +65,7 @@ static partial class LocalRuntimeStaticCalls
         var shape = new TypeNode[] { new TypeNode.Array(runtimeRelative), supplied };
         var localScoped = Call("Runtime", "consume", runtimeRelative, shape, false);
         var externalScoped = Call("Runtime", "consume", runtimeRelative, shape, true);
+        PublishContract(externalScoped);
         host.Methods = new[] { consume, caller };
         caller.Body = new[] { new BirExpressionStatement { Expr = localScoped } };
         RuntimeMethodDefinitions.BindLocalSlots([host]);
@@ -83,7 +90,7 @@ static partial class LocalRuntimeStaticCalls
         using var stdlib = ReferenceMetadataIndex.Build([], runtimeStdlibBuild: true);
         stdlib.SetLocalEmittedTypes(new HashSet<string> { "Runtime" });
         RuntimeMethodDefinitions.BindLocalSlots([host], stdlib);
-        BindReferenceIfExternal(externalGeneric, app);
+        PublishContract(externalGeneric);
         if (!integerUse.LocalMethodDefinitionSlot.HasValue || !objectUse.LocalMethodDefinitionSlot.HasValue ||
             integerUse.LocalMethodDefinitionSlot.Value != objectUse.LocalMethodDefinitionSlot.Value ||
             !ReferenceEquals(generic.LocalMethodDefinition, integerUse.LocalMethodDefinition) || closedNamesake.LocalMethodDefinition != null)

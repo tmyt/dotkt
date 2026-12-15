@@ -37,7 +37,7 @@ static partial class TypedPhysicalValueCoercion
             || view.TypeArgs.Value.Single() != element || view.Ret.Value != enumerable
             || invariant.Type.Value != selectedCollection
             || view.Args.Value.Single() is not BirCast { Type.Value: var raw,
-                E.Value: BirCallStatic { Method.Value: "collectionCopySource", MemberRef.HasValue: true } prepared }
+                E.Value: BirCallStatic { Method.Value: "collectionCopySource", RuntimeStaticSlot.External: true } prepared }
             || view.MemberRef.Value.Assembly.Value != "System.Linq"
             || view.Type.Value != new TypeNode.Fqn("System.Linq.Enumerable") { Assembly = "System.Linq" }
             || view.MemberRef.Value.ParameterTypes.Value.Single() != selectedInput
@@ -46,7 +46,7 @@ static partial class TypedPhysicalValueCoercion
             || witness != enumerable
             || !ReferenceEquals(input.E.Value, source))
             throw new InvalidOperationException("Selected copy did not MOVE the source into the exact physical element witness");
-        if (document.Types.OrEmpty().Length != 0 || prepared.MemberRef.Value.Assembly.Value != "DotKt.Stdlib")
+        if (document.Types.OrEmpty().Length != 0 || prepared.RuntimeStaticSlot.Owner.Name != CollectionCopyRuntime)
             throw new InvalidOperationException("Collection copy bypassed the shared runtime cursor selection or fabricated a local source facade");
         _ = new TypedCirProjection(new HashSet<string>(),
             new BirTypeLowering.PhysicalTypeContext(null)).ProjectCirFileDeclaration(document);

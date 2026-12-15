@@ -15,7 +15,8 @@ static partial class KotlinPropertyAccessors
         FinalAccessor[] Accessors);
 
     internal static void FinalizePhysicalProperties(IReadOnlyList<BirFileDeclaration> roots,
-        IReadOnlyDictionary<string, string> displacedNames = null, ReferenceMetadataIndex refs = null)
+        IReadOnlyDictionary<string, string> displacedNames = null, ReferenceMetadataIndex refs = null,
+        Action<BirGraphValue, IReadOnlyList<BirPropertyDeclaration>> retire = null)
     {
         // Resolve associations in each actual file before combining file facades.
         foreach (var owners in roots.GroupBy(root => root.FileClass.OrDefault() ?? "<file>"))
@@ -33,6 +34,7 @@ static partial class KotlinPropertyAccessors
                     IBirTypeDeclaration type => (type.Methods.OrEmpty(), type.Properties.OrEmpty()),
                     _ => (Array.Empty<BirFunctionDeclaration>(), Array.Empty<BirPropertyDeclaration>()),
                 };
+                var removed = new List<BirPropertyDeclaration>();
                 foreach (var property in owned)
                 {
                     // Earlier allocation retires actual unsupported source rows.
@@ -41,6 +43,21 @@ static partial class KotlinPropertyAccessors
                     properties.Add(property);
                     if (!property.KotlinAccessors.HasValue) continue;
                     var (_, get, set, getterPrecedesSetter) = AllocateProperty(property, methods);
+                    // Interface and override lowering may specialize the physical value
+                    // slot after property allocation. Its selected accessor owns the
+                    // final signature; KotlinType remains the source contract.
+                    property.Type = BirGraphValue.CopyType(get != null ? get.Ret.Value : set.Params.Value[^1].Type.Value);
+                    // A getter overriding a native slot and an independent Kotlin
+                    // setter can have distinct value representations. Keep their
+                    // Kotlin association, not a mismatched CLI MethodSemantics pair.
+                    if (get != null && set != null && refs != null
+                        && DeclarationIdentityBinding.PhysicalPropertyTypeSignature(get.Ret.Value, refs)
+                            != DeclarationIdentityBinding.PhysicalPropertyTypeSignature(set.Params.Value[^1].Type.Value, refs))
+                    {
+                        AllocateProperty(property, methods, methodsOnly: true);
+                        removed.Add(property);
+                        continue;
+                    }
                     property.SelectedPropertyAccessors = new(get == null ? null : RuntimeMethodDefinitions.IdentityOf(get),
                         set == null ? null : RuntimeMethodDefinitions.IdentityOf(set));
                     // Naming, round-trip attribution and MethodSemantics use
@@ -50,6 +67,13 @@ static partial class KotlinPropertyAccessors
                         set == null ? [Accessor(get, "get")] : get == null ? [Accessor(set, "set")]
                             : getterPrecedesSetter ? [Accessor(get, "get"), Accessor(set, "set")]
                             : [Accessor(set, "set"), Accessor(get, "get")]));
+                }
+                if (removed.Count != 0)
+                {
+                    retire(owner, removed);
+                    var survivors = owned.Except(removed, ReferenceEqualityComparer.Instance).Cast<BirPropertyDeclaration>().ToArray();
+                    if (owner is BirFileDeclaration file) file.Properties = survivors;
+                    else ((IBirTypeDeclaration)owner).Properties = survivors;
                 }
             }
             AllocateFinalPropertyNames(rows, displacedNames);
