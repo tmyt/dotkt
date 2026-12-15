@@ -4,8 +4,8 @@ using System.Linq;
 using DotKt.Bir;
 
 // Read-only Kotlin collections inhabit invariant CLR storage without acquiring
-// Kotlin mutability or losing identity. Default interface methods keep reads on
-// the original read-only face and reject mutation.
+// Kotlin mutability or losing identity. Bind on the class: a default interface
+// implementation loses to any same-signature public virtual on the class.
 static partial class ReadOnlyCollectionStorageSynthesis
 {
     internal const string CarrierName = "DotKt.Runtime.CompilerServices.dotkt$ReadOnlyCollectionStorage";
@@ -45,21 +45,20 @@ static partial class ReadOnlyCollectionStorageSynthesis
             && !StorageOnly(type)
             && !reached.Any(other => IsFace(other, CollectionViewFaces.IList)
                 && other.Args[0] == type.Args[0])).ToArray();
-        foreach (var list in lists) yield return Face(ListCarrierName, list.Args[0]);
+        foreach (var list in lists) yield return Face(CollectionViewFaces.IList, list.Args[0]);
         foreach (var readOnly in reached.Where(type => IsFace(type, CollectionViewFaces.IReadOnlyCollection)))
         {
             if (StorageOnly(readOnly)) continue;
             var element = readOnly.Args[0];
-            if (lists.Any(list => list.Args[0] == element)) continue;
             if (reached.Any(type => IsFace(type, CollectionViewFaces.ICollection)
                     && type.Args[0] == element)) continue;
-            yield return Face(CarrierName, element);
+            yield return Face(CollectionViewFaces.ICollection, element);
         }
     }
 
     sealed record HelperPlan(string DeclarationId, TypeNode[] TypeArguments, TypeNode[] Signature);
 
-    static HelperPlan PlanStorageHelper(ReferenceMetadataIndex refs, string name, string sourceCollection,
+    static HelperPlan PlanStorageHelper(ReferenceMetadataIndex refs, string name, string sourceCollection, TypeNode element,
         Func<TypeNode, TypeNode> projectReferencedValueType)
     {
         const string owner = "kotlin.collections.ClrCollectionDefaultsKt";
@@ -70,8 +69,8 @@ static partial class ReadOnlyCollectionStorageSynthesis
         // argument already share that representation, with no nullable witness.
         TypeNode NoNullableWitness(TypeNode _) => throw new InvalidOperationException(
             "Physical collection storage carrier has no nullable representation witness");
-        var arguments = helper.NullableFrame?.Close(new TypeNode[] { Element },
-            type => type, NoNullableWitness, type => type, NoNullableWitness) ?? new TypeNode[] { Element };
+        var arguments = helper.NullableFrame?.Close(new TypeNode[] { element },
+            type => type, NoNullableWitness, type => type, NoNullableWitness) ?? new TypeNode[] { element };
         TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(projectReferencedValueType(type), new BirTypeLowering.PhysicalTypeContext(refs), typeArg: false);
         return new(helper.DeclarationId, arguments, helper.ParamTypeNodes.Select(Physical).ToArray());
     }

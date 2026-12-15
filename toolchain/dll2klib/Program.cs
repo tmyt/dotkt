@@ -2232,6 +2232,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         // abstract obligation. Reconstruct accessor pairs generically from
         // their declarations; the actual private body remains a bir2cir
         // binding concern.
+        var carrierSlots = new HashSet<TypeNode.Fqn>();
+        var inheritedDefaults = InheritedHiddenInterfaceDefaults(def, names, signatures, typeContext, carrierSlots).ToArray();
         var explicitImplementations = new List<InheritedDefaultImplementation>();
         ResolvedTypeDefinition? rawEnumerable = null;
         var interfaceKeys = ProjectedPublicInterfaces(
@@ -2335,7 +2337,10 @@ internal sealed partial class AssemblyScanner : IDisposable
                         TypeNode.ToJson(nativeOwner),
                     IsAbstract: (body.Attributes & MethodAttributes.Abstract) != 0,
                     Depth: 0,
-                    IsExplicit: !isInterface,
+                    // A slot contributed by internal storage has no Kotlin supertype
+                    // to inherit it from. Surface the selected declaration just as for
+                    // a default implementation on the omitted carrier itself.
+                    IsExplicit: !isInterface && !carrierSlots.Contains(nativeOwner),
                     NativeOwner: nativeOwner,
                     EventDefinition: accessor?.Association.Kind == HandleKind.EventDefinition
                         ? (EventDefinitionHandle)accessor.Value.Association : default));
@@ -2359,7 +2364,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
         var functionKeys = result.Function.Select(f => FunctionKey(f, names))
             .ToHashSet(StringComparer.Ordinal);
-        var inheritedDefaults = InheritedHiddenInterfaceDefaults(def, names, signatures, typeContext).ToArray();
         // A class-level MethodImpl is the authoritative implementation of its exact interface slot. If the same slot
         // is also reachable through an omitted non-public default provider, retain the class MethodImpl rather than
         // whichever hierarchy walk happened to be enumerated first.
@@ -2900,9 +2904,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             string? definitionPath)
         {
             if (!surface.IsInterface) return;
-            // A compiler-owned operational carrier and its physical parents are not Kotlin supertypes,
-            // regardless of the carrier's CLR visibility.
-            if (signatures.IsCompilerOwnedSlotCarrier(type)) return;
+            // Operational carriers do not introduce Kotlin supertypes, but their public
+            // ancestors are still valid declaration owners for explicit CLR MethodImpls.
+            if (!includePublicAncestors && signatures.IsCompilerOwnedSlotCarrier(type)) return;
             var typeKey = TypeKey(type);
             if (surface.IsPublic)
             {
@@ -2997,7 +3001,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         TypeDefinition classDefinition,
         NameTable names,
         SignatureDecoder signatures,
-        GenericContext classContext)
+        GenericContext classContext,
+        HashSet<TypeNode.Fqn> carrierSlots)
     {
         var instances = new List<LocalInterfaceInstance>();
         var visited = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -3129,11 +3134,15 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var parentType = DecoderFor(
                         reader, names, signatures, instance.Definition.DefinitionPath)
                     .DecodeEntity(parentEntity, context, platform: false);
+                var nativeParent = SelectedMetadataTypeApplication(reader, parentEntity, parentDefinition, instance.NativeType.Args);
+                var surface = _publicTypeCatalog.Surface(reader, parentEntity, instance.Surface.TypeArguments);
+                if (!instance.Surface.IsPublic && surface.IsPublic && signatures.IsCompilerOwnedSlotCarrier(instance.Type))
+                    carrierSlots.Add(nativeParent);
                 Visit(new LocalInterfaceInstance(
                     parentDefinition,
                     SubstituteTypeParameters(parentType, arguments),
-                    SelectedMetadataTypeApplication(reader, parentEntity, parentDefinition, instance.NativeType.Args),
-                    _publicTypeCatalog.Surface(reader, parentEntity, instance.Surface.TypeArguments),
+                    nativeParent,
+                    surface,
                     instance.Depth + 1));
             }
         }

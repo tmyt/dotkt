@@ -1299,7 +1299,8 @@ sealed class Pipeline
                          type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, iteratorProtocol, currentDeclarations))
                 physicalPreparation.EmittedLocalTypes.Add(name);
             foreach (var name in ReadOnlyCollectionStorageSynthesis.ApplyAll(captured, refs,
-                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, currentDeclarations))
+                         type => referencedValues.Rewrite(type), suspendTransitions.PublishMethods,
+                         suspendTransitions.PublishTypes, currentDeclarations))
                 physicalPreparation.EmittedLocalTypes.Add(name);
             foreach (var adapter in ReverseEnumeratorBridgeSynthesis.ApplyAll(captured, refs,
                          suspendTransitions.PublishMethods, suspendTransitions.PublishTypes, iteratorProtocol, currentDeclarations, iterationSlots))

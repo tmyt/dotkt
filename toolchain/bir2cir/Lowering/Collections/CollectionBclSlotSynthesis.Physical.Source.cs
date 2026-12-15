@@ -35,16 +35,13 @@ static partial class CollectionBclSlotSynthesis
                 .Where(edge => edge.isInterface).Select(edge => CollectionFace(edge.spec))
                 .OfType<TypeNode.Fqn>().Where(face => owned.Contains(FaceKey(face))).ToList();
             if (faces.Count == 0) continue;
-            var inherited = definition.Base == null ? new HashSet<string>()
-                : SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = definition.Base }, definitions, refs)
-                    .Where(edge => edge.isInterface).Select(edge => CollectionFace(edge.spec))
-                    .OfType<TypeNode.Fqn>().Select(FaceKey).ToHashSet();
+            // This closure starts only at the interfaces stated on this class.
+            // Restating a face remaps its CLR slots even if a base also implements it.
             var interfaces = owner.Interfaces.Value.ToList();
             var stated = interfaces.OfType<TypeNode.Fqn>().Select(CollectionFace).OfType<TypeNode.Fqn>().Select(FaceKey).ToHashSet();
             TypeNode collectionElement = null, listElement = null;
             foreach (var face in faces)
             {
-                if (inherited.Contains(FaceKey(face))) continue;
                 if (face.Name == IList) listElement ??= face.Args[0];
                 else collectionElement ??= face.Args[0];
                 if (stated.Add(FaceKey(face))) interfaces.Add(BirGraphValue.CopyType(face));
@@ -56,25 +53,21 @@ static partial class CollectionBclSlotSynthesis
             void AddSlot(BirFunctionDeclaration slot, string slotOwner, TypeNode element, Action selectBodyTarget = null)
             {
                 var name = slot.Name.Value;
-                static string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(type));
-                var signature = slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
-                if (methods.Any(method => method.Name.OrDefault() == name && method.Vis.OrDefault() == "public"
-                    && method.Virtual.OrDefault() && !method.Static.OrDefault() && method.TypeParams.OrEmpty().Length == 0
-                    && method.Params.HasValue && method.Params.Value.Length == signature.Length
-                    && method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(Key).SequenceEqual(signature.Select(Key))
-                    && Key(method.Ret.OrDefault()) == Key(slot.Ret.Value))) return;
-                // A same-name overload/non-virtual member is not a native slot.
-                // Keep it and state an exact private MethodImpl without a duplicate MethodDef.
+                var target = ClrMemberResolution.CompilerCoreInterfaceSlot(refs, new TypeNode.Fqn(slotOwner, [element]),
+                    name, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), slot.Ret.Value);
+                // An authored override can use implicit dispatch. Its selected slot,
+                // not the existence of a public namesake, discharges this obligation.
+                if (methods.SelectMany(method => method.ClrInterfaceImpls.OrEmpty()
+                    .Concat(DeclarationSignatureIdentity.SelectedInterfaceSlots(method))).Any(impl =>
+                    impl.SelectedReferenceMethod == target.SelectedReferenceMethod &&
+                    impl.Owner.OrDefault() is TypeNode.Fqn face && FaceKey(face) == FaceKey((TypeNode.Fqn)target.Owner.Value))) return;
                 if (methods.Any(method => method.Name.OrDefault() == name))
                 {
                     var fresh = "dotkt$native$" + name;
                     while (methods.Any(method => method.Name.OrDefault() == fresh)) fresh += "$";
                     slot.Name = fresh; slot.Vis = "private"; slot.ClrFinal = true;
-                    slot.ClrInterfaceImpls = new[] {
-                        ClrMemberResolution.CompilerCoreInterfaceSlot(refs, new TypeNode.Fqn(slotOwner, [element]),
-                            name, signature, slot.Ret.Value),
-                    };
                 }
+                slot.ClrInterfaceImpls = new[] { target };
                 selectBodyTarget?.Invoke();
                 methods.Add(slot); appended.Add(slot);
             }
