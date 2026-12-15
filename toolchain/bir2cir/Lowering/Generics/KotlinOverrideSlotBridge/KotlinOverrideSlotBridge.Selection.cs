@@ -601,8 +601,7 @@ static partial class KotlinOverrideSlotBridge
                         continue;
                     if (!suspendDeclaration.IsOverridable) continue;
                     hasSelectedBody = suspendDeclaration.HasPublicInstanceBody;
-                    if (inheritedProjectionId != null)
-                        referencedMethod = refs.ReadPublishedMethodDefinition(owner, inheritedProjectionId);
+                    referencedMethod = suspendDeclaration.MethodDefinition;
                     // The hot MethodDef states the completion type. Retain the logical result
                     // when it already has that representation (notably nullable Unit).
                     slotRet0 = suspendDeclaration.Return;
