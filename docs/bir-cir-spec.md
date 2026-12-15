@@ -383,6 +383,8 @@ Notes:
   A construction names its constructor; `delegateInvoke` and `newArrayInit` get their callable signature
   from the selected `invokeRef`, not from the type arguments of the delegate. A same-named delegate in
   another assembly cannot supply that reference or share its CLR encoding helper.
+  A Kotlin fun-interface implementation carried by BIR `newSam` becomes an ordinary CIR `new`.
+  It carries the selected local constructor ordinal, applied owner, and capture parameter types.
   A non-literal projected SAM conversion is a BIR `samConvert` expression with its frontend-selected interface
   in `type`, operand function type in `funcType`, and the operand in `e`. The conversion is independent of operand
   replacement during inline expansion, call evaluation and suspension lowering. bir2cir realizes it when the

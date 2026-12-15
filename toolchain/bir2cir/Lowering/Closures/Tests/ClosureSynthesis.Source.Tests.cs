@@ -34,6 +34,7 @@ static partial class ClosureSynthesis
         var sourceSam = new BirClassDefinition {
             Name = "TypedFile.Sam", Kind = "class", Generated = true, Fields = Array.Empty<BirFieldDeclaration>(),
             Methods = new[] { sourceInvoke }, Interfaces = new TypeNode[] { new TypeNode.Fqn("TypedFile.KotlinSam") },
+            Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() } },
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "TNullable" } },
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(ownerFrame),
         };
@@ -95,6 +96,30 @@ static partial class ClosureSynthesis
             throw new InvalidOperationException("Typed full closure synthesis changed source identity/order, bottom-up append or name deduplication");
         if (SourceInputContext(field) != new CaptureContext("initializer", "/source/TypedFile.kt", 23))
             throw new InvalidOperationException("Typed full closure synthesis lost its field initializer source context");
+
+        var allocation = Statement(sam);
+        var scope = (TypeNode.Fqn)sam.SamType.Value;
+        // The full closure test above leaves a nested closure in this SAM's
+        // body; the allocation test only needs the admitted type and ctor.
+        var selected = new BirClassDefinition { Name = synthesizedSam.Name, Ctors = synthesizedSam.Ctors };
+        var allocations = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { selected },
+            Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] { allocation } } } };
+        Reject(sam with { SamType = scope with { Assembly = "Foreign" } }, "no selected local constructor");
+        Reject(sam with { LocalCtorIndex = default }, "no selected local constructor");
+        Reject(sam with { LocalCtorIndex = 1 }, "disagrees with its selected constructor");
+        allocation.Expr = sam;
+        LowerClosureConstructions(new[] { allocations });
+        if (allocation.Expr.Value is not BirNew { LocalCtorIndex.Value: 0, Type.Value: TypeNode.Fqn applied }
+            || applied != scope with { Args = sam.TypeArgs.Value })
+            throw new InvalidOperationException("SAM allocation lost the selected constructor or its generic application");
+
+        void Reject(BirNewSam invalid, string diagnostic)
+        {
+            allocation.Expr = invalid;
+            try { LowerClosureConstructions(new[] { allocations }); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains(diagnostic, StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException("SAM allocation accepted a missing or invalid constructor link");
+        }
 
         var action = new TypeNode.Fqn("System.Action");
         var nominal = new BirNewSam {

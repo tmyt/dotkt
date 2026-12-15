@@ -18880,6 +18880,7 @@ internal sealed record BirNewSam : BirGraphNode, IBirExpression, IBirAttributeVa
     public OptionalField<IBirExpression[]> Captures { get; set; }
     public OptionalField<TypeNode[]> TypeArgs { get; set; }
     public OptionalField<BirClassDefinition> SynthClass { get; set; }
+    public OptionalField<int> LocalCtorIndex { get; set; }
     public override OptionalField<TypeNode[]> ApplicationTypeArguments { get => TypeArgs; set => TypeArgs = value; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
@@ -19021,7 +19022,8 @@ internal sealed record BirNewSam : BirGraphNode, IBirExpression, IBirAttributeVa
             && EqualField(SamType, value.SamType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Captures, value.Captures, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(TypeArgs, value.TypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
-            && EqualField(SynthClass, value.SynthClass, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right));
+            && EqualField(SynthClass, value.SynthClass, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
+            && EqualField(LocalCtorIndex, value.LocalCtorIndex, (left, right) => EqualityComparer<int>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -19030,6 +19032,7 @@ internal sealed record BirNewSam : BirGraphNode, IBirExpression, IBirAttributeVa
         WriteOptional(writer, "captures", Captures, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "typeArgs", TypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "synthClass", SynthClass, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
+        WriteOptional(writer, "localCtorIndex", LocalCtorIndex, (writer, value) => { writer.WriteNumberValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -19040,6 +19043,7 @@ internal sealed record BirNewSam : BirGraphNode, IBirExpression, IBirAttributeVa
         if (Captures.IsPresent) result["captures"] = Captures.IsNull ? null : new JsonArray(Captures.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (TypeArgs.IsPresent) result["typeArgs"] = TypeArgs.IsNull ? null : new JsonArray(TypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (SynthClass.IsPresent) result["synthClass"] = SynthClass.IsNull ? null : ((BirGraphValue)SynthClass.Value).ToDom(projected);
+        if (LocalCtorIndex.IsPresent) result["localCtorIndex"] = LocalCtorIndex.IsNull ? null : JsonValue.Create(LocalCtorIndex.Value);
         projected?.Invoke(this, result);
         return result;
     }

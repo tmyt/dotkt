@@ -60,6 +60,7 @@ static class PreparedClosureDefaultFrames
                     var restored = (BirClassDefinition)samDeclaration.DeepClone();
                     restored._syntheticFrameBound = true;
                     sam.SynthClass = restored;
+                    sam.LocalCtorIndex = default;
                 }
                 node.VisitChildren(RestoreNode);
             }
