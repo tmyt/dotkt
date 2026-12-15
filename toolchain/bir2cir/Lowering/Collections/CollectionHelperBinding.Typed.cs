@@ -16,12 +16,11 @@ static partial class CollectionHelperBinding
         bool IsInterface(TypeNode.Fqn owner) => owner.DeclarationAssembly == null && owner.ProducerRelative != true
             && captured.Kinds.TryGetValue(owner.Name, out var kind) ? kind == "interface"
             : references != null && references.TryResolveClrOwner(owner, out _, out var referenceKind) && referenceKind == "interface";
-        BirGraphValue Walk(BirGraphValue node, CollectionSourceContext context, TypeNode.Fqn lexicalBase = null)
+        BirGraphValue Walk(BirGraphValue node, CollectionSourceContext context)
         {
             if (node == null || node is IBirExecutablePayload or BirAttribute or BirOverride) return node;
             context = context.Extend(node);
-            if (node is IBirTypeDeclaration type) lexicalBase = type.Base.OrDefault() as TypeNode.Fqn;
-            node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, context, lexicalBase)));
+            node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, context)));
             if (node is not BirCallInstance operation || operation.ClrOwnerResolved.OrDefault()
                 || operation.OwnerType.OrDefault() is not TypeNode.Fqn owner || !operation.Args.HasValue) return node;
             if (ProjectedNativeIterator.Selection(operation) != null) return operation;
@@ -61,39 +60,10 @@ static partial class CollectionHelperBinding
             }
             var arguments = operation.Args.Value;
             BirCallStatic call;
-            if (!HasAlias(owner))
-            {
-                if (operation.Method.OrDefault() != "iterator" || arguments.Length != 0) return operation;
-                var protocol = MemberCallSubstitution.ResolveIteratorProtocol(owner, captured.DeclaredIterators,
-                    captured.Definitions, references, aliases, out var enumeratorOwner, sourceFrames: true);
-                var plan = MemberCallSubstitution.SelectMissingCollectionIterator(operation.Method.OrDefault(), arguments.Length,
-                    protocol, KotlinPropertyAccessors.HasIdentity(operation.PropertyName.OrDefault(), operation.PropertyAccessor.OrDefault())
-                        || operation.Prop.OrDefault() is "get" or "set", operation.TypeArgs.OrEmpty().Length,
-                    operation.Sty.OrDefault() ?? operation.Ret.OrDefault(), enumeratorOwner);
-                if (plan == null) return operation;
-                call = RenderCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Source);
-                if (operation.Super.OrDefault() && protocol == MemberCallSubstitution.IteratorProtocol.NonGeneric &&
-                    enumeratorOwner == null && plan.Method == "iteratorOverRawEnumerable")
-                {
-                    var baseOwner = lexicalBase ?? owner;
-                    if (operation.Recv.OrDefault() is not BirThis && context.Receiver(operation.Recv.OrDefault()) is TypeNode.Fqn receiver &&
-                        captured.Definitions.TryGetValue(receiver.Name, out var host) && host.Base != null)
-                        baseOwner = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(host.Base, receiver.Args ?? []);
-                    while (captured.Definitions.TryGetValue(baseOwner.Name, out var local) && local.Base != null)
-                        baseOwner = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(local.Base, baseOwner.Args ?? []);
-                    var (target, targetOwner) = references.RawEnumeratorBaseTarget(baseOwner);
-                    var ret = new TypeNode.Fqn("System.Collections.IEnumerator");
-                    call.Method = "iteratorOverRawEnumerator";
-                    call.Args = new IBirExpression[] { new BirCallInstance {
-                        OwnerType = targetOwner, Method = target.Name, Recv = operation.Recv, MemberSignature = Array.Empty<TypeNode>(),
-                        Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = ret, MemberReturnType = ret,
-                        MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references, target,
-                            "method", target.DeclaringType, targetOwner.Args)), ClrOwnerResolved = true,
-                        Super = true, Virtual = false, MemberVisibility = target.IsPublic ? "public" : "protected",
-                    } };
-                }
-            }
-            else if (owner.Name is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
+            // An imported CLR iterator has a selected protocol. Without an alias or
+            // that protocol, the chosen Kotlin call is not a request for an adapter.
+            if (!HasAlias(owner)) return operation;
+            if (owner.Name is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
             {
                 var helper = MemberCallSubstitution.MapDefaultHelper(operation.Method.OrDefault(),
                     operation.PropertyAccessor.OrDefault() ?? operation.Prop.OrDefault(), arguments.Length,
@@ -168,15 +138,7 @@ static partial class CollectionHelperBinding
         IBirExpression Operand(IBirExpression expression) => phase == MemberCallSubstitution.CollectionOperationPhase.Source
             ? expression : (IBirExpression)((BirGraphValue)expression).DeepClone();
         var operands = new List<IBirExpression>();
-        if (operation.Recv.HasValue)
-        {
-            var receiver = Operand(operation.Recv.Value);
-            operands.Add(plan.EnumeratorOwner == null ? receiver : new BirNativeInstance {
-                Type = plan.EnumeratorOwner, Method = "GetEnumerator", Recv = OptionalField<IBirExpression>.Of(receiver),
-                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
-                Ret = references.PlatformTypeNode("System.Collections.Generic.IEnumerator`1", [plan.Element])
-            });
-        }
+        if (operation.Recv.HasValue) operands.Add(Operand(operation.Recv.Value));
         if (plan.NativePreference != null)
             operands.Add(MemberCallSubstitution.CollectionPreferenceType(plan.PreferenceView, references, plan.NativePreference,
                 phase) is { } preference
@@ -194,10 +156,8 @@ static partial class CollectionHelperBinding
             var carrier = new TypeNode.Fqn("kotlin.collections.Iterator$star") { ProducerRelative = true };
             var semanticTwin = new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("kotlin.Any")]);
             var physical = new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("System.Object")]);
-            return plan.Element == null
-                ? LocalRuntimeStaticCalls.KotlinCall(plan.Owner, plan.Method, semanticTwin, carrier, physical.Params, operands.ToArray())
-                : LocalRuntimeStaticCalls.KotlinGenericCall(plan.Owner, plan.Method, semanticTwin, physical,
-                    [plan.Element], carrier with { ProducerRelative = null }, operands.ToArray());
+            return LocalRuntimeStaticCalls.KotlinGenericCall(plan.Owner, plan.Method, semanticTwin, physical,
+                [plan.Element], carrier with { ProducerRelative = null }, operands.ToArray());
         }
         return new BirCallStatic {
             Owner = new TypeNode.Fqn(plan.Owner), Method = plan.Method, Sig = MemberCallSubstitution.CollectionOperationTypes(plan),

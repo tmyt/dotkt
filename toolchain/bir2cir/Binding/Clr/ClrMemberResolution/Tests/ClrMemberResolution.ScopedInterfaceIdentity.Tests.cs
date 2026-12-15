@@ -106,8 +106,12 @@ static partial class ClrMemberResolution
             var baseRaw = refs.MetadataInterfaceOwners(parent).Single(row => row.Definition.Name == "IRaw`1");
             if (!directRaw.Equals(baseRaw))
                 throw new InvalidOperationException("A constructed base lost its decoded argument's defining assembly");
-            var rawTarget = refs.RawEnumeratorBaseTarget(Join("ScopedDerived"));
-            if (rawTarget.Method.DeclaringType != directRaw.Definition || rawTarget.Owner != directRaw.Owner)
+            var raw = refs.CoreType("System.Collections.IEnumerable");
+            var factory = raw.GetMethod("GetEnumerator");
+            var factorySlot = refs.BindNativeInterfaceSlot(refs.ScopedTypeNode(raw), factory);
+            if (factorySlot is not { } selectedFactory
+                || refs.NativeInterfaceBaseTarget(Join("ScopedDerived"), selectedFactory) is not { } rawTarget
+                || rawTarget.Method.DeclaringType != directRaw.Definition || rawTarget.Owner.Owner != directRaw.Owner)
                 throw new InvalidOperationException("The same default cursor body through a constructed base became ambiguous");
             var inheritedReference = ClrMemberReferences.MemberRefOf(refs, null, rawTarget.Method,
                 MemberRefNode.Kinds.Method, inherited.Definition, []);

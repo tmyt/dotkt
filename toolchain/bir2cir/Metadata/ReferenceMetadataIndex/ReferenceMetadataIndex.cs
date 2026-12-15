@@ -1531,28 +1531,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Compare TypeDefs in this compile set: a user-defined interface can have the same
     // arity-free name as the BCL protocol without providing its GetEnumerator slot.
-    readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (bool Raw, bool Generic, bool TypedPattern)> _enumerableFaces = new();
-
-    internal (bool Raw, bool Generic, bool TypedPattern) EnumerableFaces(TypeNode.Fqn owner)
-    {
-        var resolved = PhysicalOwnerDefinition(owner);
-        if (resolved == null) return default;
-        if (_enumerableFaces.TryGetValue(resolved, out var cached)) return cached;
-        var raw = _universe.CoreType("System.Collections.IEnumerable");
-        var typed = _universe.CoreType("System.Collections.Generic.IEnumerable`1");
-        bool hasRaw = false, hasGeneric = false;
-        foreach (var face in resolved.GetInterfaces().Append(resolved))
-        {
-            hasRaw |= face == raw;
-            hasGeneric |= face.IsGenericType && face.GetGenericTypeDefinition() == typed;
-        }
-        var enumerator = _universe.CoreType("System.Collections.Generic.IEnumerator`1");
-        var pattern = hasRaw && !hasGeneric && !resolved.IsInterface &&
-            resolved.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                .Any(m => m.Name == "GetEnumerator" && !m.IsGenericMethod && m.GetParameters().Length == 0 &&
-                    m.ReturnType.IsGenericType && m.ReturnType.GetGenericTypeDefinition() == enumerator);
-        return _enumerableFaces[resolved] = (hasRaw, hasGeneric, pattern);
-    }
+    internal bool HasRawEnumerableFace(TypeNode.Fqn owner) =>
+        PhysicalOwnerDefinition(owner) is { } selected
+        && _universe.CoreType("System.Collections.IEnumerable") is { } raw
+        && (selected == raw || selected.GetInterfaces().Contains(raw));
 
     // ---- Call-substitution lookups (consumed by MemberCallSubstitution) ----
 
@@ -4451,26 +4433,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         selectedOwner?.DeclarationAssembly != null && DefinitionOf(selectedOwner) is { } definition
             ? definition.Assembly.FullName + "|" + ExactPhysicalMetadataName(definition)
             : ReferenceWalkKey(owner, arguments);
-
-    // Recognize the signature of a compiler-owned protocol on an already chosen type.
-    public bool DeclaresExactInstanceMember(TypeNode.Fqn ownerToken, string memberName, int methodArity,
-        IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, bool sourceNames = false)
-    {
-        if (ownerToken == null || memberName == null || IsAliasedOwner(ownerToken)
-            || !TryMembersOnExactOwner(ownerToken, out var list)) return false;
-        // Protocol recognition precedes physical declaration binding; an accessor is not a source method slot.
-        var candidates = list.Where(m => !m.IsStatic && (!sourceNames || m.AccessorKind == null)
-            && (sourceNames ? m.DeclarationSourceName ?? m.SourceMethodName ?? m.Name : m.Name) == memberName
-            && m.MethodArity == methodArity && m.ParamCount == signature.Count).ToArray();
-        candidates = candidates.Where(m => m.ParamTypeNodes is { Length: var length } && length == signature.Count).ToArray();
-        var matches = candidates.Where(m => m.ParamTypeNodes
-            .Select((p, i) => p == signature[i]).All(x => x)).ToList();
-        if (matches.Count == 0)
-            matches = candidates.Where(m => m.ParamTypeNodes
-                .Select((p, i) => SupertypeGraph.SubstOwnerTvs(p, ownerTypeArguments) == signature[i]).All(x => x))
-                .ToList();
-        return matches.Count == 1;
-    }
 
     // Return the declaration-shape of a referenced owner, normalized to BIR's dotted nested-type
     // spelling.  The returned base/interfaces may contain type-scoped Tvs and are substituted by

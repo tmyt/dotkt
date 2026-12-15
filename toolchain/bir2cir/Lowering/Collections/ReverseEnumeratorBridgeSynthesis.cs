@@ -115,7 +115,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
     static bool OverridesRawMember(BirFunctionDeclaration method, string name, ReferenceMetadataIndex refs) =>
         method.Overrides.OrEmpty().Any(edge => edge.Member.OrDefault() == name
-            && edge.Owner.OrDefault() is TypeNode.Fqn { Name: IEnumerable } face && refs?.EnumerableFaces(face).Raw == true);
+            && edge.Owner.OrDefault() is TypeNode.Fqn { Name: IEnumerable } face && refs?.HasRawEnumerableFace(face) == true);
 
     static bool KotlinIterationProtocol(string name) => Bare(name) is "kotlin.collections.Iterable" or "kotlin.sequences.Sequence";
 

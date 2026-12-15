@@ -18,8 +18,6 @@ static partial class MemberCallSubstitution
         _localFactories = localFactories;
         _localDeclarationIds = localDeclarationIds;
         _localPropertyAccessors = localPropertyAccessors ?? new Dictionary<string, string>();
-        _typesWithDeclaredIterator = CollectDeclaredIteratorTypes(root);
-        _iteratorTypeDefinitions = SupertypeGraph.CollectSource(new[] { root });
         RewriteSource(root, refs, new CollectionHelperBinding.CollectionSourceContext(), localIntrinsics, selectsStdlib);
         return root;
     }

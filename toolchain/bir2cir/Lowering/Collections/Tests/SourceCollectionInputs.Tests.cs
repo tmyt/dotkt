@@ -50,7 +50,6 @@ sealed partial class SourceCollectionInputs
                 || !ReferenceEquals(selected.Args.Value, call.Args.Value)
                 || application[0] != text || application[1] != slot
                 || !application.SequenceEqual(domApplications.DeclarationArguments(applied))
-                || !typed.DeclaredIterators.SetEquals(new[] { "probe.Inner" })
                 || typed.Definitions["probe.Inner"].Arity != 2 || typed.Definitions["probe.Inner"].Arity != domDefinitions["probe.Inner"].Arity
                 || typed.Definitions["probe.Inner"].Interfaces.Single().Name != "probe.Contract"
                 || !typed.Definitions["probe.Inner"].Interfaces.SequenceEqual(domDefinitions["probe.Inner"].Interfaces))
@@ -60,7 +59,6 @@ sealed partial class SourceCollectionInputs
         inner.Mods.Value.Inner = false;
         inner.Methods = Array.Empty<BirFunctionDeclaration>();
         if (typed.Helpers.Bind(call).DeclarationId.OrDefault() != "array-content"
-            || !typed.DeclaredIterators.Contains("probe.Inner")
             || typed.Applications.DeclarationArguments(new TypeNode.Fqn("probe.Inner", new TypeNode[] { slot, text }))[0] != text)
             throw new InvalidOperationException("Source collection inputs retained mutable declaration occurrences");
 

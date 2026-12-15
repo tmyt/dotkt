@@ -187,73 +187,14 @@ static partial class CollectionHelperBinding
         innerQuery["overrides"][0]["owner"]["args"][0] = TypeJson.Write(new TypeNode.Tv("type", 1));
         var innerIndex = body.Count;
         body.Add(innerQuery);
-        BirClassDefinition IteratorOwner(string name, bool abstractSlot = false, bool propertySlot = false) => new() {
-            Name = name, Kind = "class", Methods = new[] { new BirFunctionDeclaration {
-                Name = "iterator", Abstract = abstractSlot, Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>(),
-                PropertyName = propertySlot ? OptionalField<string>.Of("iterator") : default,
-                PropertyAccessor = propertySlot ? OptionalField<string>.Of("get") : default,
-            } },
-        };
-        var iteratorOwner = new TypeNode.Fqn("kotlin.collections.NestedIteratorProbe", new[] { variable });
-        var declarations = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
-            Name = "nestedIterator", Body = new IBirStatement[] {
-                new BirExpressionStatement { Expr = new BirNewSam { SynthClass = IteratorOwner(iteratorOwner.Name) } },
-            },
-        } }, Types = new IBirTypeDeclaration[] {
-            IteratorOwner("kotlin.collections.AbstractIteratorProbe", true),
-            IteratorOwner("probe.IteratorProperty", propertySlot: true),
-        } };
-        var declaredIterators = MemberCallSubstitution.CollectDeclaredIteratorTypes(declarations);
-        var iteratorCall = new BirCallInstance {
-            OwnerType = iteratorOwner, Method = "iterator", Recv = new BirLocal { Name = "receiver" },
-            Args = Array.Empty<IBirExpression>(),
-            Ret = new TypeNode.Fqn("kotlin.collections.Iterator", new[] { variable }),
-            Sty = new TypeNode.Fqn("kotlin.collections.Iterator", new[] { variable }),
-        };
-        BirCallStatic Missing(BirCallInstance call, bool declared)
-        {
-            var property = KotlinPropertyAccessors.TryCallIdentity(call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(),
-                call.Method.OrDefault(), call.Prop.OrDefault(), out _, out _);
-            var plan = MemberCallSubstitution.SelectMissingCollectionIterator(call.Method.OrDefault(), call.Args.OrEmpty().Length,
-                declared ? MemberCallSubstitution.IteratorProtocol.Declared : MemberCallSubstitution.IteratorProtocol.Generic,
-                property, call.TypeArgs.OrEmpty().Length, call.Sty.OrDefault() ?? call.Ret.OrDefault());
-            return plan == null ? null : RenderCollectionOperation(plan, call, framework, MemberCallSubstitution.CollectionOperationPhase.Physical);
-        }
-        if (!declaredIterators.Contains(iteratorOwner.Name)
-            || !declaredIterators.Contains("kotlin.collections.AbstractIteratorProbe")
-            || declaredIterators.Contains("probe.IteratorProperty")
-            || Missing(iteratorCall, true) != null || Missing(iteratorCall, false) == null)
-            throw new InvalidOperationException("Source iterator binding lost a concrete or abstract source iterator declaration");
-        var mutableCall = (BirCallInstance)iteratorCall.DeepClone();
-        mutableCall.OwnerType = new TypeNode.Fqn("probe.OtherOwner", new TypeNode[] { boolType, variable });
-        mutableCall.Ret = new TypeNode.Fqn("kotlin.collections.MutableIterator", new TypeNode[] { new TypeNode.Tv("type", 0) });
-        mutableCall.Sty = new TypeNode.Fqn("kotlin.collections.MutableIterator", new[] { variable });
-        var mutableHelper = Missing(mutableCall, false);
-        var readonlyCall = (BirCallInstance)mutableCall.DeepClone();
-        readonlyCall.Ret = new TypeNode.Fqn("kotlin.collections.Iterator", new TypeNode[] { new TypeNode.Tv("type", 0) });
-        readonlyCall.Sty = iteratorCall.Sty;
-        var readonlyHelper = Missing(readonlyCall, false);
-        var genericIteratorCall = (BirCallInstance)mutableCall.DeepClone();
-        genericIteratorCall.TypeArgs = new[] { variable };
-        var propertyCall = (BirCallInstance)mutableCall.DeepClone();
-        propertyCall.Prop = "get";
-        var preservedPropertyCall = (BirCallInstance)mutableCall.DeepClone();
-        preservedPropertyCall.PropertyName = "iterator";
-        preservedPropertyCall.PropertyAccessor = "get";
-        if (mutableHelper.Method.Value != "clrMutableIterator" || mutableHelper.TypeArgs.Value[0] != variable
-            || readonlyHelper.Method.Value != "iteratorOverEnumerable" || readonlyHelper.TypeArgs.Value[0] != variable
-            || readonlyHelper.RuntimeStaticSlot is not { GenericArity: 1, Return: TypeNode.Fqn { Name: "kotlin.collections.Iterator$star", ProducerRelative: true } }
-            || Missing(genericIteratorCall, false) != null || Missing(propertyCall, false) != null
-            || Missing(preservedPropertyCall, false) != null)
-            throw new InvalidOperationException("Undeclared iterator binding lost its source protocol or element");
-        var iteratorDefinitions = new Dictionary<string, SupertypeGraph.Def> {
-            ["probe.Derived"] = new() { Base = iteratorOwner },
-        };
-        if (MemberCallSubstitution.ResolveIteratorProtocol(new TypeNode.Fqn("probe.Derived"), declaredIterators,
-                iteratorDefinitions, null, new Dictionary<string, string>(), out _) != MemberCallSubstitution.IteratorProtocol.Declared
-            || MemberCallSubstitution.ResolveIteratorProtocol(new TypeNode.Fqn("probe.Derived"), declaredIterators,
-                iteratorDefinitions, null, new Dictionary<string, string> { [iteratorOwner.Name] = "System.Object" }, out _) == MemberCallSubstitution.IteratorProtocol.Declared)
-            throw new InvalidOperationException("Iterator binding lost inheritance or treated an alias as a Kotlin slot");
+        var selectedIteratorIndex = body.Count;
+        body.Add(new JsonObject {
+            ["k"] = "callInstance", ["method"] = "iterator", [DeclarationIdentityBinding.Key] = "selected-iterator",
+            ["ownerType"] = TypeJson.Write(new TypeNode.Fqn("probe.IndirectReceiver", [variable])),
+            ["recv"] = new JsonObject { ["k"] = "local", ["name"] = "receiver" },
+            ["args"] = new JsonArray(),
+            ["sty"] = TypeJson.Write(new TypeNode.Fqn("kotlin.collections.Iterator", [variable])),
+        });
         var methods = new JsonArray(new[] { "clrProjectedViewIsEmpty", "clrProjectedViewIterator",
                 "clrProjectedViewContains", "clrProjectedViewContainsAll", "clrProjectedViewListIterator", "clrProjectedCollAdd" }
             .Select(name => (JsonNode)Helper(name)).ToArray());
@@ -313,7 +254,9 @@ static partial class CollectionHelperBinding
             || Text(body[inheritedIndex][DeclarationIdentityBinding.Key]) != "clrProjectedViewContains"
             || TypeJson.Read(body[inheritedIndex]["typeArgs"][0]) != variable
             || Text(body[inheritedIndex + 1]["k"]) != "callInstance"
-            || TypeJson.Read(body[innerIndex]["typeArgs"][0]) != variable)
+            || TypeJson.Read(body[innerIndex]["typeArgs"][0]) != variable
+            || Text(body[selectedIteratorIndex]["k"]) != "callInstance"
+            || Text(body[selectedIteratorIndex][DeclarationIdentityBinding.Key]) != "selected-iterator")
             throw new InvalidOperationException("Source collection helper selection changed projection, default index or exact-owner routing");
         var materialized = ReadFixture(root);
         NullableRepresentationMaterialization.Apply(new[] { materialized }, _ => false,
@@ -321,6 +264,25 @@ static partial class CollectionHelperBinding
         var materializedCall = (BirCallStatic)((BirExpressionStatement)materialized.Methods.Value[^1].Body.Value[0]).Expr.Value;
         if (materializedCall.TypeArgs.Value.Length != 1 || materializedCall.TypeArgs.Value[0] != variable)
             throw new InvalidOperationException("Source collection helper changed its canonical argument");
+        // The selected iterator's declaration is not in this file. The late
+        // pass must not mistake that for an implicit CLR iterator request.
+        var iteratorUse = (BirExpressionStatement)materialized.Methods.Value[^1].Body.Value[selectedIteratorIndex];
+        var late = new BirFileDeclaration { FileClass = "probe.IteratorConsumer", Methods = new[] {
+            new BirFunctionDeclaration { Name = "call", Body = new IBirStatement[] { iteratorUse } }
+        } };
+        MemberCallSubstitution.Apply(late, framework, null, null, null, null, null, null);
+        if (iteratorUse.Expr.Value is not BirCallInstance { DeclarationId.Value: "selected-iterator" })
+            throw new InvalidOperationException("Physical call substitution replaced a selected Kotlin iterator");
+        var sequence = new TypeNode.Fqn("kotlin.sequences.Sequence", [variable]);
+        var sequencePlan = MemberCallSubstitution.SelectCollectionDefault("iterator", null, 0, true, sequence, variable, false, null);
+        var sequenceCall = RenderCollectionOperation(sequencePlan, new BirCallInstance {
+            Recv = new BirLocal { Name = "sequence" },
+        }, framework, MemberCallSubstitution.CollectionOperationPhase.Physical);
+        if (sequenceCall.Method.Value != "iteratorOverEnumerable"
+            || sequenceCall.RuntimeStaticSlot is not { GenericArity: 1, Return: TypeNode.Fqn {
+                Name: "kotlin.collections.Iterator$star", ProducerRelative: true
+            } })
+            throw new InvalidOperationException("The Sequence alias lost its selected physical iterator helper");
         Console.WriteLine("[collection helper binding] self-test OK (static family/preference, source selection, mutation, default index, exact owner, canonical argument)");
     }
 

@@ -8,7 +8,6 @@ sealed partial class SourceCollectionInputs
     internal SourceHelperBinder Helpers { get; }
     internal InnerApplicationOrder Applications { get; }
     internal IReadOnlyDictionary<string, TypeNode.Fqn> ClosedViews { get; }
-    internal IReadOnlySet<string> DeclaredIterators { get; }
     internal IReadOnlyDictionary<string, SupertypeGraph.Def> Definitions { get; }
     internal IReadOnlyDictionary<string, string> Kinds { get; }
 
@@ -18,7 +17,6 @@ sealed partial class SourceCollectionInputs
         Applications = new(roots, references);
         ClosedViews = references == null ? new Dictionary<string, TypeNode.Fqn>()
             : ForeignStarProjectionBinding.CollectClosedViewHints(roots, references);
-        DeclaredIterators = roots.SelectMany(MemberCallSubstitution.CollectDeclaredIteratorTypes).ToHashSet(StringComparer.Ordinal);
         Definitions = SupertypeGraph.CollectSource(roots);
         Kinds = Definitions.ToDictionary(pair => pair.Key, pair => pair.Value.Kind, StringComparer.Ordinal);
     }

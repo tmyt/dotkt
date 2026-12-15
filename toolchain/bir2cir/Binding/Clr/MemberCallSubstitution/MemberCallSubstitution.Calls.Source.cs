@@ -309,14 +309,6 @@ static partial class MemberCallSubstitution
                         }
             }
         }
-        if (instance && node.Method.OrDefault() == "iterator" && node.Args.HasValue && companionArguments.Length == 0
-            && !refs.TryResolveClrOwner(owner, out _, out _))
-        {
-            var plan = SelectMissingCollectionIterator(node.Method.OrDefault(), companionArguments.Length,
-                ResolveIteratorProtocol(owner, _typesWithDeclaredIterator, _iteratorTypeDefinitions, refs, refs.Vocabulary.Aliases, out var enumeratorOwner),
-                node.HasIdentity(out _, out _), node.TypeArgs.OrEmpty().Length, node.Sty.OrDefault() ?? node.Ret.OrDefault(), enumeratorOwner);
-            if (plan != null) return CollectionHelperBinding.RenderCollectionOperation(plan, node.Instance, refs, CollectionOperationPhase.Physical);
-        }
         if (instance && AliasHelperHoist.IsNativeArrayOwner(owner.Name))
         {
             if (AliasHelperHoist.UsesNativeArrayObjectSlot(owner.Name, node.Instance.AnySlot.OrDefault()))
