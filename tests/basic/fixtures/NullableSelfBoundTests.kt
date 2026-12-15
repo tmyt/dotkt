@@ -5,6 +5,7 @@ import NUnit.Framework.TestAttribute
 private class Cell<T>(var value: T)
 private open class Node<N : Node<N>>(previous: N?) {
     val previous = Cell<N?>(previous)
+    fun <R : N> countNodes(nodes: List<R>): Int = nodes.size
 }
 private abstract class Segment<S : Segment<S>>(previous: S?) : Node<S>(previous)
 private class Concrete(previous: Concrete?) : Segment<Concrete>(previous)
@@ -33,6 +34,8 @@ class NullableSelfBoundTests {
         check(wrapLater<String, Concrete>(second).value === second)
         check(second.previous.value === first)
         check(first.previous.value == null)
+        val erased: Node<*> = second
+        check(erased.countNodes(emptyList()) == 0)
     }
 
     @TestAttribute
