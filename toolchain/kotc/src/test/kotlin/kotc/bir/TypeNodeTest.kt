@@ -163,7 +163,7 @@ class TypeNodeTest {
             BirNewArrayInit(frame, index, input), spread, BirDefaultValue(frame),
             BirEnumName(frame, input), BirEnumOrdinal(input, frame), BirEnumParse(frame, input),
             BirObjectMethod("equals", input, input),
-            BirDefaultArgument,
+            BirDefaultArgument(),
         )
         samples.forEach { assertEquals(false, it.yieldsNullAtJoin()) }
         val binding = BirCallBinding("selected", "default", "value", false, frame, "value", input)
@@ -174,7 +174,7 @@ class TypeNodeTest {
             """{"k":"callEval","type":{"t":"tv","scope":"method","i":1},"semanticOwner":"owner","bindings":[{"id":"selected","phase":"default","kind":"value","stable":false,"type":{"t":"tv","scope":"method","i":1},"role":"value","expr":{"k":"local","name":"input","sty":{"t":"fqn","name":"kotlin.Any"}}}],"expr":{"k":"bindRef","id":"selected","sty":{"t":"tv","scope":"method","i":1}}}""",
             call.toJson(),
         )
-        assertEquals("""{"k":"defaultArg"}""", BirDefaultArgument.toJson())
+        assertEquals("""{"k":"defaultArg"}""", BirDefaultArgument().toJson())
     }
 
     @Test

@@ -38,62 +38,65 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 var nameTaken = type.Methods.Value.Any(method => method.Name.OrDefault() == GetEnumeratorName
                     && !method.Static.OrDefault() && method.Params.HasValue && method.Params.Value.Length == 0
                     && method.TypeParams.OrEmpty().Length == 0);
-                var genericName = nameTaken ? AliasGetEnumeratorName : GetEnumeratorName;
-                var (iterator, element) = plan;
-                var iteratorCall = new BirCallInstance {
-                    OwnerType = BirGraphValue.CopyType(iterator.Owner), Virtual = true,
-                    Recv = E(new BirThis()), Method = iterator.Name, Sig = Array.Empty<TypeNode>(),
-                    Args = Array.Empty<IBirExpression>(),
-                };
-                if (iterator.Local is { } selected)
+                var (iterator, elements) = plan;
+                IBirExpression Result(TypeNode element)
                 {
-                    iteratorCall.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selected);
-                    iteratorCall.Ret = BirGraphValue.CopyType(iterator.LocalReturn);
-                }
-                else
-                {
-                    var declaration = refs.SelectedReferenceMethod(iterator.Reference);
-                    var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localNames,
-                        declaration, declaration.DeclaringType, iterator.Owner.Args ?? []);
-                    iteratorCall.MemberRef = BirMemberReference.FromPhysical(reference);
-                    iteratorCall.Ret = SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(reference.ReturnType),
-                        ((TypeNode.Fqn)reference.DeclaringType).Args ?? []);
-                    iteratorCall.Method = reference.Name;
-                    iteratorCall.DotktDeclarationIdentityBound = true;
-                }
-                IBirExpression result;
-                if (NodeType.IsNothing(iterator.SemanticReturn))
-                {
-                    // The face supplies E, but there is no iterator value to adapt.
-                    iteratorCall.Sty = iterator.SemanticReturn;
-                    result = MaterializedExecutable.ReturnedCall(iteratorCall);
-                }
-                else
-                {
-                    result = new BirNew {
-                        Type = Constructed(AdapterName, element == null ? new TypeNode.Fqn("System.Object") : BirGraphValue.CopyType(element)),
-                        ArgTypes = new[] { BirGraphValue.CopyType(iteratorProtocol.Value.Carrier) },
-                        Args = new IBirExpression[] { iteratorCall }, LocalCtorIndex = 0,
+                    var iteratorCall = new BirCallInstance {
+                        OwnerType = BirGraphValue.CopyType(iterator.Owner), Virtual = true,
+                        Recv = E(new BirThis()), Method = iterator.Name, Sig = Array.Empty<TypeNode>(),
+                        Args = Array.Empty<IBirExpression>(),
                     };
-                    adapterHost ??= root;
+                    if (iterator.Local is { } selected)
+                    {
+                        iteratorCall.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selected);
+                        iteratorCall.Ret = BirGraphValue.CopyType(iterator.LocalReturn);
+                    }
+                    else
+                    {
+                        var declaration = refs.SelectedReferenceMethod(iterator.Reference);
+                        var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localNames,
+                            declaration, declaration.DeclaringType, iterator.Owner.Args ?? []);
+                        iteratorCall.MemberRef = BirMemberReference.FromPhysical(reference);
+                        iteratorCall.Ret = SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(reference.ReturnType),
+                            ((TypeNode.Fqn)reference.DeclaringType).Args ?? []);
+                        iteratorCall.Method = reference.Name;
+                        iteratorCall.DotktDeclarationIdentityBound = true;
+                    }
+                    IBirExpression result;
+                    if (NodeType.IsNothing(iterator.SemanticReturn))
+                    {
+                        // The face supplies E, but there is no iterator value to adapt.
+                        iteratorCall.Sty = iterator.SemanticReturn;
+                        result = MaterializedExecutable.ReturnedCall(iteratorCall);
+                    }
+                    else
+                    {
+                        result = new BirNew {
+                            Type = Constructed(AdapterName, element == null ? new TypeNode.Fqn("System.Object") : BirGraphValue.CopyType(element)),
+                            ArgTypes = new[] { BirGraphValue.CopyType(iteratorProtocol.Value.Carrier) },
+                            Args = new IBirExpression[] { iteratorCall }, LocalCtorIndex = 0,
+                        };
+                        adapterHost ??= root;
+                    }
+                    return result;
                 }
-                if (element == null)
+                var appended = new List<BirFunctionDeclaration>();
+                foreach (var element in elements)
                 {
-                    var raw = RawBridge(result, refs);
-                    type.Methods = type.Methods.Value.Append(raw).ToArray();
-                    publishMethods(root, type, [raw]);
-                    continue;
+                    var explicitSlot = nameTaken || appended.Count != 0;
+                    var name = !explicitSlot ? GetEnumeratorName : appended.Count == 0 ? AliasGetEnumeratorName
+                        : AliasGetEnumeratorName + "$" + appended.Count;
+                    var slot = ClrMemberResolution.CompilerCoreNullaryInterfaceSlot(refs,
+                        Constructed(IEnumerableT, element), GetEnumeratorName);
+                    var generic = SourceMethod(name, explicitSlot ? "private" : "public", slot.Ret.Value,
+                        [SourceReturn(Result(element))]);
+                    if (explicitSlot) generic.Generated = true;
+                    generic.ClrInterfaceImpls = new[] { slot };
+                    appended.Add(generic);
                 }
-                var genericSlot = ClrMemberResolution.CompilerCoreNullaryInterfaceSlot(refs,
-                    Constructed(IEnumerableT, element), GetEnumeratorName);
-                var genericResult = genericSlot.Ret.Value;
-                var generic = SourceMethod(genericName, nameTaken ? "private" : "public", BirGraphValue.CopyType(genericResult),
-                    new IBirStatement[] { SourceReturn(result) });
-                if (nameTaken) generic.Generated = true;
-                generic.ClrInterfaceImpls = new[] { genericSlot };
-                var nonGeneric = RawForwarder(SelfOwner(type.Name.Value, TypeParameterFrame.Count(type)), genericName,
-                    BirGraphValue.CopyType(genericResult), RuntimeMethodDefinitions.IdentityOf(generic), refs);
-                var appended = new[] { generic, nonGeneric };
+                appended.Add(appended.Count == 0 ? RawBridge(Result(null), refs)
+                    : RawForwarder(SelfOwner(type.Name.Value, TypeParameterFrame.Count(type)), appended[0].Name.Value,
+                        appended[0].Ret.Value, RuntimeMethodDefinitions.IdentityOf(appended[0]), refs));
                 type.Methods = type.Methods.Value.Concat(appended).ToArray();
                 publishMethods(root, type, appended);
             }

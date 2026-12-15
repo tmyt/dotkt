@@ -5,7 +5,7 @@ using DotKt.Cir;
 
 static partial class GenericDowncastRealignment
 {
-    internal static void Apply(BirFileDeclaration root, IReadOnlyDictionary<string, Def> defs)
+    internal static void Apply(BirFileDeclaration root, IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs = null)
     {
         var originalTargets = new Dictionary<BirCast, TypeNode.Fqn>(ReferenceEqualityComparer.Instance);
         RewriteCasts(root);
@@ -18,7 +18,7 @@ static partial class GenericDowncastRealignment
             // must not become a new source-type inference for its parent.
             if (node is BirCast { Type.HasValue: true, Type.Value: TypeNode.Fqn target } cast
                 && SourceExpressionType(cast.E.OrDefault() as BirGraphValue) is TypeNode.Fqn source
-                && Realign(target, source, defs) is TypeNode.Fqn aligned)
+                && Realign(target, source, defs, refs) is TypeNode.Fqn aligned)
             {
                 originalTargets.Add(cast, target);
                 cast.Type = aligned;
@@ -37,8 +37,8 @@ static partial class GenericDowncastRealignment
                 variable.Type = BirGraphValue.CopyType(type);
             if (node is BirCallInstance { Recv.HasValue: true, Recv.Value: BirLocal { Name.HasValue: true } local,
                     OwnerType.HasValue: true, OwnerType.Value: TypeNode.Fqn owner } call
-                && locals.TryGetValue(local.Name.Value, out var actual) && actual.Name == owner.Name)
-                call.OwnerType = BirGraphValue.CopyType(actual);
+                && locals.TryGetValue(local.Name.Value, out var actual) && SameDefinition(actual, owner, refs))
+                call.OwnerType = owner with { Args = actual.Args.Select(BirGraphValue.CopyType).ToArray() };
 
             var childScope = locals;
             node.VisitSourceParameters((name, _) => childScope = childScope.Remove(name));

@@ -46,16 +46,22 @@ static partial class DefaultArgSplice
                     arguments[i] = defaults != null && defaults.TryGetValue(i, out var expression)
                         ? expression : throw new InvalidOperationException(UnrepresentableDefault(diagnosticContext, name, i, null));
         }
-        void Fill(List<IBirExpression> arguments, BirCallBinding[] bindings, int count, Dictionary<int, IBirExpression> defaults,
+        void Fill(List<IBirExpression> arguments, BirCallBinding[] bindings, int count,
+            Func<BirDefaultArgument, (Dictionary<int, IBirExpression> Values, TypeNode[] Owners)> provider,
             IBirExpression dispatch, IBirExpression extension, IBirExpression enclosing, string semantic,
-            TypeNode[] methods, TypeNode[] owners, string label)
+            TypeNode[] methods, string label)
         {
             BirCallBinding Binding(IBirExpression argument) => argument is BirBindingReference { Id.HasValue: true } read
                 ? bindings.FirstOrDefault(binding => binding.Id.OrDefault() == read.Id.Value) : null;
             for (var index = 0; index < arguments.Count; index++)
             {
                 var binding = Binding(arguments[index]);
-                if (binding?.Expr.OrDefault() is not BirDefaultArgument || !defaults.TryGetValue(index, out var expression)) continue;
+                if (binding?.Expr.OrDefault() is not BirDefaultArgument omitted) continue;
+                var (defaults, owners) = provider(omitted);
+                // Leave an unrepresentable omission in place for the final
+                // source-context assertion. The demand view has no authored
+                // use-site location and must not diagnose it prematurely.
+                if (defaults?.TryGetValue(index, out var expression) != true) continue;
                 var fill = SpliceOne(expression, dispatch, extension, enclosing, arguments, hoist, owner, semantic, methods, owners, label, index);
                 if (fill == null) continue;
                 binding.Expr = OptionalField<IBirExpression>.Of(fill);
@@ -64,7 +70,8 @@ static partial class DefaultArgSplice
             }
             for (var index = arguments.Count; index < count; index++)
             {
-                if (!defaults.TryGetValue(index, out var expression)) break;
+                var (defaults, owners) = provider(null);
+                if (defaults?.TryGetValue(index, out var expression) != true) break;
                 var fill = SpliceOne(expression, dispatch, extension, enclosing, arguments, hoist, owner, semantic, methods, owners, label, index);
                 if (fill == null) break;
                 arguments.Add(fill);
@@ -86,24 +93,34 @@ static partial class DefaultArgSplice
             if (constructor != null && arguments.Length != signature.Length)
                 throw new InvalidOperationException(ConstructorDefaultPosition(((TypeNode.Fqn)calledOwner).Name, arguments.Length, signature.Length));
             var label = constructor == null ? facts.Method : ((TypeNode.Fqn)calledOwner).Name + " constructor";
-            // The same selected constructor owns both its allocation and its omitted arguments.
-            var defaults = constructor == null ? DefaultValuesForCall(facts, refs, out _)
-                : refs.DefaultValuesForSelectedConstructor((TypeNode.Fqn)calledOwner,
-                    constructor.ConstructorDeclarationId.OrDefault(), constructor.ConstructorNativeKey.OrDefault());
-            if (defaults == null) return;
+            // A default can read earlier positions supplied by different declarations.
+            // Resolve only its own carrier and close it in its provider's owner frame.
+            (Dictionary<int, IBirExpression>, TypeNode[]) Provider(BirDefaultArgument omitted)
+            {
+                if (omitted?.OwnerType.OrDefault() is TypeNode.Fqn provider)
+                {
+                    var inherited = omitted.DeclarationId.HasValue
+                        ? refs.DefaultValuesForInheritedKotlinMethod(provider, omitted.DeclarationId.Value)
+                        : refs.DefaultValuesForNativeMethod(provider, facts.Method, facts.Arity, facts.Static,
+                            omitted.NativeMethodKey.OrDefault(), out _);
+                    return (inherited, refs.SourceDeclarationArguments(provider));
+                }
+                var direct = constructor == null ? DefaultValuesForCall(facts, refs, out _)
+                    : refs.DefaultValuesForSelectedConstructor((TypeNode.Fqn)calledOwner,
+                        constructor.ConstructorDeclarationId.OrDefault(), constructor.ConstructorNativeKey.OrDefault());
+                return (direct, refs.SourceDeclarationArguments(calledOwner));
+            }
             var methodArguments = call switch {
                 BirCallStatic value => value.TypeArgs.OrDefault(), BirCallInstance value => value.TypeArgs.OrDefault(), _ => null,
             };
-            var ownerApplication = facts.DefaultOwner ?? (constructor?.Type.OrDefault() ?? facts.Owner);
             var values = arguments.ToList();
-            Fill(values, bindings, signature.Length, defaults, (call as BirCallInstance)?.Recv.OrDefault(),
-                arguments.FirstOrDefault(), constructor == null ? null : arguments.FirstOrDefault(), semantic, methodArguments,
-                refs.SourceDeclarationArguments(ownerApplication), label);
+            Fill(values, bindings, signature.Length, Provider, (call as BirCallInstance)?.Recv.OrDefault(),
+                arguments.FirstOrDefault(), constructor == null ? null : arguments.FirstOrDefault(), semantic, methodArguments, label);
             switch (call)
             {
                 case BirNew value: value.Args = values.ToArray(); break;
-                case BirCallStatic value: value.Args = values.ToArray(); value.DefaultDeclarationId = default; value.DefaultOwnerType = default; value.DefaultNativeMethodKey = default; break;
-                case BirCallInstance value: value.Args = values.ToArray(); value.DefaultDeclarationId = default; value.DefaultOwnerType = default; value.DefaultNativeMethodKey = default; break;
+                case BirCallStatic value: value.Args = values.ToArray(); break;
+                case BirCallInstance value: value.Args = values.ToArray(); break;
             }
         }
         void Delegation(IBirExpression[] arguments, string calledOwner, TypeNode[] application, BirConstructor constructor,
@@ -115,7 +132,8 @@ static partial class DefaultArgSplice
             var defaults = refs.DefaultValuesForSelectedConstructor(baseOwner,
                 constructor.DelegationDeclarationId.OrDefault(), constructor.DelegationNativeKey.OrDefault());
             if (defaults == null) return;
-            Fill(arguments.ToList(), bindings, arguments.Length, defaults, null, null, arguments.FirstOrDefault(), semantic, null, application,
+            Fill(arguments.ToList(), bindings, arguments.Length, _ => (defaults, application), null, null,
+                arguments.FirstOrDefault(), semantic, null,
                 calledOwner + " constructor");
         }
         void ExpandTrailing(BirGraphValue node)
@@ -134,7 +152,7 @@ static partial class DefaultArgSplice
                 var fill = (IBirExpression)ObjectSlotRename.Apply((BirGraphValue)Clone(expression));
                 var methodArguments = node is BirCallStatic staticCall ? staticCall.TypeArgs.OrEmpty() : ((BirCallInstance)node).TypeArgs.OrEmpty();
                 fill = (IBirExpression)TypedExecutableFrames.Substitute((BirGraphValue)fill, methodArguments, methodArguments.Length,
-                    refs.SourceDeclarationArguments(facts.DefaultOwner ?? facts.Owner));
+                    refs.SourceDeclarationArguments(facts.Owner));
                 if (!IsMetadataConstant(fill))
                     throw new InvalidOperationException(UnrepresentableDefault(diagnosticContext, label, index, parameterNames));
                 values.Add(fill);

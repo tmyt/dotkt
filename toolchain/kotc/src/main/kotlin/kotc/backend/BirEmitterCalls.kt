@@ -21,6 +21,7 @@ import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlock
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrCall
+import org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrDelegatingConstructorCall
@@ -99,10 +100,15 @@ import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import java.io.File
 
-/** The BIR placeholder for an OMITTED default argument this build cannot inline (a cross-module default whose VALUE
- *  the frontend KLIB dropped → IrErrorExpression). Emitted POSITIONALLY so a later provided arg keeps its slot;
- *  bir2cir's DefaultArgSplice replaces it (by array index) from the selected reference DLL. */
-private val defaultArgPlaceholder = kotc.bir.BirDefaultArgument
+/** Keep the selected call target independent from the provider of this omitted position. */
+private fun BirEmitter.defaultArgPlaceholder(call: IrFunctionAccessExpression, provider: IrFunction): BirExpression {
+	if (call !is IrCall || provider === call.symbol.owner) return kotc.bir.BirDefaultArgument()
+	return kotc.bir.BirDefaultArgument(
+		ownerType = defaultOwnerType(provider),
+		declarationId = declarationIdForPhysicalAllocation(provider),
+		nativeMethodKey = nativeDeclarationKey(provider, "methodKey"),
+	)
+}
 
 /** A field-routed property's selected declaration, closed through the receiver's Kotlin supertype graph. */
 internal fun BirEmitter.fieldDeclarationOwner(callee: IrSimpleFunction, receiverType: IrType): TypeNode {
@@ -144,36 +150,18 @@ internal fun BirEmitter.filledArgs(
 	parameterCount: Int = call.symbol.owner.parameters.size,
 ): List<BirExpression> {
 	val callee = (call.symbol.owner as? org.jetbrains.kotlin.ir.declarations.IrFunction) ?: return emptyList()
-	// The selected declaration owns both the call shape and any defaults it carries (including ordinary CLR optional
-	// parameters). Only a selected override with no defaults of its own inherits them from its override closure; that
-	// owner may itself be abstract and owns the symbols referenced by the default expressions.
-	val inheritedDefaultCallee = defaultArgumentOwner(callee)
-	val defaultCallee = inheritedDefaultCallee?.takeIf { resolved ->
-		resolved.parameters.size == callee.parameters.size &&
-			resolved.parameters.indices.all { resolved.parameters[it].kind == callee.parameters[it].kind }
-	} ?: callee
-	val receiverParams = defaultCallee.parameters.filter {
-		it.kind == IrParameterKind.DispatchReceiver || it.kind == IrParameterKind.ExtensionReceiver
+	val vals = callee.parameters.mapIndexedNotNull { i, selected ->
+		if (i >= parameterCount || !isValueParameter(selected)) null
+		else Triple(i, selected, if (call.arguments.getOrNull(i) != null) selected else defaultParameter(call, callee, i))
 	}
-	val receiverSyms = receiverParams.map { it.symbol }.toHashSet()
-	// Every POSITIONAL parameter ([isValueParameter]: contexts then regulars) — a default reading any of them is bound
-	// to this call's argument in that slot. A CONTEXT parameter belongs here for the same reason a regular one does: it
-	// is an ordinary argument of this call, so `b: Int = a + c.n` substitutes both `a` and `c` from the emitted args.
-	val valueSyms = defaultCallee.parameters.filter { isValueParameter(it) }.map { it.symbol }.toHashSet()
-	// A default may also read an ENCLOSING instance (`inner class In(val x: Int = outerProp)`, or a member of an inner
-	// class). That read is the enclosing class's own `thisReceiver` — NOT one of the callee's parameters — so it is
-	// bound separately, together with the lexical values stored by a lifted enclosing instance (see
-	// [enclosingThisChain] / [enclosingThisSubst]). These reads also require the receiver's evaluation plan.
-	val enclosingThis = enclosingThisChain(defaultCallee)
-	val enclosingSyms = enclosingThis.flatMap { (receiver, inner) ->
+	val providers = vals.map { it.third.parent as IrFunction }.distinct()
+	val providerParameters = providers.flatMap { it.parameters }
+	fun IrValueParameter.isReceiver() = kind == IrParameterKind.DispatchReceiver || kind == IrParameterKind.ExtensionReceiver
+	val receiverSyms = providerParameters.filter { it.isReceiver() }.map { it.symbol }.toHashSet()
+	val valueSyms = providerParameters.filter { isValueParameter(it) }.map { it.symbol }.toHashSet()
+	val enclosingSyms = providers.flatMap { enclosingThisChain(it) }.flatMap { (receiver, inner) ->
 		listOf(receiver.symbol) + localClassCaptures[inner.parent as? IrClass].orEmpty().map { it.symbol }
 	}.toHashSet()
-	// The callee's POSITIONAL parameters with their `call.arguments` index — contexts then regulars, the SAME sequence
-	// [sourceParameters] emits as `params` and [overloadSignature] keys `sig` by, so the returned list is index-for-index
-	// the declaration's arg array (the caller prepends `__self` on both sides).
-	val vals = callee.parameters.mapIndexedNotNull { i, selected ->
-		if (i < parameterCount && isValueParameter(selected)) Triple(i, selected, defaultCallee.parameters[i]) else null
-	}
 	val provided = vals.map { (i, _, _) -> if (i < call.arguments.size) call.arguments[i] else null }
 	// The SAME-MODULE defaults this call actually fills. A CROSS-MODULE omission's value is an IrErrorExpression the
 	// frontend artifact dropped: nothing of this call is spliced into it HERE (bir2cir's carrier splice does that).
@@ -238,16 +226,10 @@ internal fun BirEmitter.filledArgs(
 	// The emitted JSON per POSITIONAL slot — a `bindRef` under a plan, the rendered expression without one. Null for a
 	// slot this pass drops (a purely-trailing uncarried cross-module omission ilemit backfills).
 	val slots = arrayOfNulls<BirExpression>(vals.size)
-	// The filled JSON for each already-processed value parameter — the substitution source for a same-module default
-	// that reads ANOTHER value parameter (`b: Int = a * 10`). A Kotlin default may reference only EARLIER params, and
-	// every supplied value is processed before any default, so every referenced param is recorded by then.
-	val filledByParam = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrValueParameter, BirExpression>()
-
 	// PHASE 1 — every value the call SUPPLIES, in positional order (contexts then regulars). Kotlin evaluates all of
 	// them before ANY of the callee's defaults, which is why they are bound first and the defaults follow in phase 2.
 	vals.forEachIndexed { idx, pair ->
 		val p = pair.second
-		val defaultP = pair.third
 		val arg = provided[idx] ?: return@forEachIndexed
 		// A `byref(x)` / @ClrRefArgument slot takes an ADDRESSABLE lvalue, not a copied value. Under a plan it is an
 		// ADDRESS binding: it marks WHERE in the evaluation order the location is computed, and no storage is minted
@@ -266,7 +248,6 @@ internal fun BirEmitter.filledArgs(
 				argExpr(arg, p)   // the slot's own coercion (nullable unwrap / boxed-Any cast) wraps the bound read
 			}
 		slots[idx] = emitted
-		filledByParam[defaultP] = emitted
 	}
 
 	// PHASE 2 — every OMITTED default this call FILLS, in the callee's DECLARATION order (the order the `$default`
@@ -277,12 +258,11 @@ internal fun BirEmitter.filledArgs(
 		val defaultP = pair.third
 		// An omitted VARARG is filled first: it has no default expression to reach the branch below (Kotlin forbids one),
 		// so leaving it to the default fill dropped the slot entirely — see [omittedVararg]. What lands in
-		// `filledByParam` is the BINDING's read, exactly like every other fill: a later default naming the vararg
+		// `slots[idx]` is the BINDING's read, exactly like every other fill: a later default naming the vararg
 		// (`fun f(vararg xs: Int, y: IntArray = xs)`) splices what is recorded here, and splicing the raw `newArray`
 		// would allocate a second empty array for `y` — one Kotlin value, two identities.
 		omittedVararg(call, callee, p, plan)?.let {
 			slots[idx] = it
-			filledByParam[defaultP] = it
 			return@forEachIndexed
 		}
 		val def = defaultP.defaultValue?.expression ?: return@forEachIndexed
@@ -291,38 +271,44 @@ internal fun BirEmitter.filledArgs(
 		// read nothing at all and still mention the callee's type parameters in its TYPES
 		// (`fun <U> f(x: List<Pair<T, U>> = emptyList())` in a `class C<T>`), and those types belong to the callee's
 		// frame whatever the expression does.
+		val defaultCallee = defaultP.parent as IrFunction
 		val filled = withDefaultTypeScope(call, defaultCallee) {
 			fillOmitted(call, defaultCallee, plan, defaultP, def,
-				valueSyms, receiverSyms, enclosingSyms, receiverParams, enclosingThis, dispatchRecv, extRecv,
-				enclosingRecv, filledByParam, label)
+				valueSyms, receiverSyms, enclosingSyms, defaultCallee.parameters.filter { it.isReceiver() },
+				enclosingThisChain(defaultCallee), dispatchRecv, extRecv, enclosingRecv, slots, label)
 		}
-		if (filled != null) { slots[idx] = filled; filledByParam[defaultP] = filled }
+		slots[idx] = filled
 	}
 	return slots.filterNotNull()
 }
 
-/** The declaration whose IR owns this callable's Kotlin default expressions.
- *
- * The selected declaration is authoritative when it carries defaults itself: this covers both a Kotlin declaration's
- * `KotlinDefault` carrier and an ordinary CLR optional parameter. Only an override with no defaults of its own inherits
- * the first declaration in its override closure that has them. */
-internal fun defaultArgumentOwner(declaration: IrFunction): IrFunction? {
-	val visited = java.util.Collections.newSetFromMap(
-		java.util.IdentityHashMap<IrFunction, Boolean>()
-	)
-
-	fun find(current: IrFunction): IrFunction? {
-		if (!visited.add(current)) return null
-		current.takeIf { function -> function.parameters.any { it.defaultValue != null } }?.let { return it }
-		if (current is IrSimpleFunction) {
-			current.overriddenSymbols.forEach { overridden ->
-				find(overridden.owner)?.let { return it }
-			}
-		}
-		return null
+/** Follow override edges only for this omitted parameter. A diamond contributes its declaration once. */
+private fun BirEmitter.defaultParameter(call: IrFunctionAccessExpression, callee: IrFunction, index: Int): IrValueParameter {
+	// FIR can select one declaration before Fir2Ir merges overloads whose
+	// signatures coincide after owner substitution. Follow only that declaration's
+	// override graph, not the merged fake override's unrelated defaults.
+	val selectedDeclaration = (call as? IrCall)?.let {
+		kotc.frontend.SelectedCallDeclarations.forCall(it, sourcePathOf(it))
+	} ?: callee
+	val selected = selectedDeclaration.parameters[index]
+	val branches = (call as? IrCall)?.let {
+		kotc.frontend.SelectedCallDeclarations.defaultBranchesForCall(it, sourcePathOf(it))
+	} ?: listOfNotNull(selectedDeclaration as? IrSimpleFunction)
+	if (branches.isEmpty()) return selected
+	val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
+	val sources = mutableListOf<IrValueParameter>()
+	fun visit(method: IrSimpleFunction) {
+		if (!seen.add(method)) return
+		if (method.parameters.size != selectedDeclaration.parameters.size ||
+			selectedDeclaration.parameters.indices.any { method.parameters[it].kind != selectedDeclaration.parameters[it].kind }) return
+		val parameter = method.parameters[index]
+		if (parameter.defaultValue != null) sources.add(parameter)
+		else method.overriddenSymbols.forEach { visit(it.owner) }
 	}
-
-	return find(declaration)
+	branches.forEach(::visit)
+	// Some multiple-inheritance conflicts are accepted with a frontend warning.
+	// Preserve the first inherited provider in the selected scope's order.
+	return sources.firstOrNull() ?: selected
 }
 
 /** Render ONE omitted default of `call` and, under a plan, bind it — the body of [filledArgs]'s phase 2, extracted so
@@ -343,17 +329,14 @@ private fun BirEmitter.fillOmitted(
 	dispatchRecv: Lazy<BirExpression?>,
 	extRecv: Lazy<BirExpression?>,
 	enclosingRecv: BirExpression?,
-	filledByParam: java.util.IdentityHashMap<IrValueParameter, BirExpression>,
+	slots: Array<BirExpression?>,
 	label: String,
 ): BirExpression? {
 		// Is this fill free to be READ twice — a constant, or the metadata constant a cross-module slot resolves to?
 		var stableFill = false
 		val emitted: BirExpression? = when {
 			def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression -> {
-				// The frontend has already selected a reference-KLIB declaration and admitted the omission. Preserve
-				// only that positional fact; bir2cir reads the authoritative KotlinDefault or ECMA-335 constant from
-				// the selected reference DLL after overload resolution, including generated data-class copy defaults.
-				defaultArgPlaceholder
+				defaultArgPlaceholder(call, callee)
 			}
 			refsAny(def, valueSyms) || refsAny(def, receiverSyms) || refsAny(def, enclosingSyms) -> {
 				// SAME-MODULE default reading the CALLEE'S OWN SCOPE — an earlier VALUE parameter (a CONTEXT
@@ -368,7 +351,11 @@ private fun BirEmitter.fillOmitted(
 				// What gets spliced is a `bindRef`, a pure READ of the one binding, so the value is evaluated exactly
 				// once however many defaults read it.
 				val subst = ArrayList<Pair<IrValueDeclaration, BirExpression>>()
-				filledByParam.forEach { (vp, js) -> subst.add(vp to js) }
+				// Earlier slots may have come from other declarations. Bind them
+				// by position to the symbols of THIS expression's provider.
+				callee.parameters.filter { isValueParameter(it) }.forEachIndexed { index, parameter ->
+					slots.getOrNull(index)?.let { subst.add(parameter to it) }
+				}
 				// A receiver expression is read ONLY for a default that actually READS it (see the lazies above). So each
 				// gate below names exactly the symbol whose value it needs:
 				//  - a receiver PARAM binds to the call's receiver of ITS OWN KIND (a member extension has two, and binding
@@ -511,7 +498,14 @@ internal fun BirEmitter.callSiteSubstitutor(
 			// `Base<String>`), not through the derived receiver's unrelated own argument vector.
 			val receiverType = (dispatchReceiver(call) ?: extensionReceiver(call))?.type
 			val ownerType = receiverType?.let { type -> ownerClass?.let { owner ->
-				correspondingSupertypeInstantiation(type, owner, allowCapturedArguments)
+				val selected = (call as? IrCall)?.let {
+					kotc.frontend.SelectedCallDeclarations.ownerForCall(it, sourcePathOf(it))
+				}?.takeIf { it.type.classifierOrNull?.owner === owner }
+				// A receiver may implement the same generic interface more than
+				// once. Use FIR's selected application for this provider, rather
+				// than searching the receiver graph for the first matching owner.
+				if (selected != null) selectedMemberOwnerType(owner, type, selected)
+				else correspondingSupertypeInstantiation(type, owner, allowCapturedArguments)
 			} }
 			(ownerType as? IrSimpleType)
 				?.arguments?.takeIf { it.size == semanticOwnerTps.size }?.let { a ->
@@ -609,14 +603,6 @@ internal fun BirEmitter.filledExternalArgs(
 	dropPhantomExtensionReceiver: Boolean = false,
 ): List<BirExpression> {
 	val callee = (call.symbol.owner as? org.jetbrains.kotlin.ir.declarations.IrFunction) ?: return emptyList()
-	// As in [filledArgs], the selected declaration's own defaults win; only a declaration with none inherits a default
-	// owner from its override graph. Reference KLIBs replace carried values with IrErrorExpression, so use that owner
-	// before deciding whether an omission needs a carrier placeholder.
-	val inheritedDefaultCallee = defaultArgumentOwner(callee)
-	val defaultCallee = inheritedDefaultCallee?.takeIf { resolved ->
-		resolved.parameters.size == callee.parameters.size &&
-			resolved.parameters.indices.all { resolved.parameters[it].kind == callee.parameters[it].kind }
-	} ?: callee
 	// A projected companion extension's lazy declaration retains an extension-receiver parameter that is absent from
 	// the call's argument coordinate space. Remove that one semantic-only slot when mapping declaration positions to
 	// call positions; this is selected only from the explicit companion-extension fact at the caller.
@@ -629,10 +615,12 @@ internal fun BirEmitter.filledExternalArgs(
 	// Every default of a reference-KLIB callee arrives without a usable dependency-IR value,
 	// so any omission this pass fills is a cross-module one — see [filledArgs]'s granularity note for why the test is
 	// taken whole rather than per fill kind.
-	val planNeeded = callee.parameters.withIndex().any { (i, p) ->
-		val ai = callIndex(i)
-		isValueParameter(p) && (ai >= call.arguments.size || call.arguments[ai] == null) &&
-			defaultCallee.parameters[i].defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression
+	val vals = callee.parameters.withIndex().filter { isValueParameter(it.value) }.map { (i, selected) ->
+		Triple(i, selected, if (call.arguments.getOrNull(callIndex(i)) != null) selected else defaultParameter(call, callee, i))
+	}
+	val planNeeded = vals.any { (i, _, parameter) ->
+		call.arguments.getOrNull(callIndex(i)) == null &&
+			parameter.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression
 	}
 	val plan = if (planNeeded) callPlan(call) else null
 	val label = calleeLabel(callee)
@@ -649,9 +637,6 @@ internal fun BirEmitter.filledExternalArgs(
 	val out = ArrayList<BirExpression>()
 	// PHASE 1 — the SUPPLIED values, positionally; PHASE 2 below fills the omissions, which Kotlin evaluates after all
 	// of them. `slots` keeps each fill in its own position while the two phases run in evaluation order.
-	val vals = callee.parameters.withIndex().filter { isValueParameter(it.value) }.map { (i, selected) ->
-		Triple(i, selected, defaultCallee.parameters[i])
-	}
 	val slots = arrayOfNulls<BirExpression>(vals.size)
 	vals.forEachIndexed { valIdx, (i, p, _) ->
 		val ai = callIndex(i)
@@ -679,9 +664,10 @@ internal fun BirEmitter.filledExternalArgs(
 		val def = defaultP.defaultValue?.expression ?: return@forEachIndexed
 		// The same unconditional type-frame scope as [filledArgs], covering the binding TYPE as well as the rendering.
 		var stableFill = false
+		val defaultCallee = defaultP.parent as IrFunction
 		val bound: BirExpression? = withDefaultTypeScope(call, defaultCallee) {
 			val rendered =
-				if (def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression) defaultArgPlaceholder
+				if (def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression) defaultArgPlaceholder(call, defaultCallee)
 				else { stableFill = isStableValue(def); argExpr(def, defaultP) }
 			// The BINDING TYPE is rendered here too, INSIDE the scope. `p.type` is the callee's, so reading it after
 			// the restore leaves an external generic callee's own `!!0` open in the consumer's frame — and a binding a
@@ -708,7 +694,7 @@ internal fun BirEmitter.filledExternalArgs(
  *  BOUND like every other value this call supplies wherever a plan exists (§2.7): the array is ALLOCATED here, and an
  *  allocation is observable through its identity, so a second reader must read the one allocation rather than a second
  *  rendering of this expression. The readers are real — a later default naming the vararg (`fun f(vararg xs: Int,
- *  y: IntArray = xs)`) splices this slot through [filledArgs]'s `filledByParam`, a cross-module carrier clones it for
+ *  y: IntArray = xs)`) splices this slot through [filledArgs]'s slots, a cross-module carrier clones it for
  *  its `{defaultArgParam n}` token, and a spliced inline body reads it once per occurrence. `stable` is FALSE for the
  *  same reason: an allocation may never be re-rendered. Without a plan the slot is the value's only reader and the
  *  expression stands in place. The binding lands with the FILLS rather than among the supplied arguments, which its
@@ -899,28 +885,6 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	// Only an inherited Kotlin view needs the lineage it will dispatch through.
 	if (rendered is BirCallInstance && rendered.nativeMethodKey == null && selection.overrideFacts != null)
 		rendered = rendered.copy(overrides = selection.overrideFacts.invoke())
-	// A reference-KLIB override can lack its own physical declaration identity while still selecting a valid method by
-	// name/signature. Its inherited default belongs to a different declaration and must be carried independently of
-	// whether the selected call itself can carry an identity. Attach that fact before the selected-ID early return.
-	val defaultOwner = defaultArgumentOwner(selectedTarget)?.takeIf { owner ->
-		owner !== identityTarget && owner.parameters.size == selectedTarget.parameters.size &&
-			owner.parameters.indices.all { owner.parameters[it].kind == selectedTarget.parameters[it].kind } &&
-			owner.parameters.indices.any { index ->
-				isValueParameter(owner.parameters[index]) &&
-					(index >= call.arguments.size || call.arguments[index] == null) &&
-					owner.parameters[index].defaultValue?.expression is
-						org.jetbrains.kotlin.ir.expressions.IrErrorExpression
-			}
-	}
-	val defaultIdentity = defaultOwner?.let { declarationIdForPhysicalAllocation(it) }
-	val defaultFrame = defaultOwner?.let { defaultOwnerType(call, it) }
-	val defaultKey = defaultOwner?.let { nativeDeclarationKey(it, "methodKey") }
-	if (defaultIdentity != null || defaultFrame != null)
-		rendered = when (val node = rendered) {
-			is BirCallStatic -> node.copy(defaultDeclarationId = defaultIdentity, defaultOwnerType = defaultFrame, defaultNativeMethodKey = defaultKey)
-			is BirCallInstance -> node.copy(defaultDeclarationId = defaultIdentity, defaultOwnerType = defaultFrame, defaultNativeMethodKey = defaultKey)
-			else -> node
-		}
 	val physicalIdentityTarget = identityTarget ?: run {
 		// Dispatch through the source view can have meaning of its own. Record which
 		// declaration was selected without replacing that view with a parent type.
@@ -948,15 +912,11 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	}
 }
 
-/** Close the class frame of the selected default declaration, separately from the selected override. */
-private fun BirEmitter.defaultOwnerType(call: IrCall, defaultOwner: IrFunction): TypeNode? {
-	val owner = defaultOwner.parent as? IrClass ?: return null
-	val ownerTypeParameters = owner.typeParameters + innerSemanticEnclosingTypeParams(owner)
-	val args = if (ownerTypeParameters.isEmpty()) emptyList() else
-		withDefaultTypeScope(call, defaultOwner) {
-			ownerTypeParameters.map { typeParameter -> birTypeArgument(typeParameter.symbol.classifierDefaultType) }
-		}
-	return classifierApplication(owner, args)
+/** Called inside the omitted parameter's withDefaultTypeScope, just like its binding type. */
+private fun BirEmitter.defaultOwnerType(defaultOwner: IrFunction): TypeNode {
+	val owner = defaultOwner.parent as IrClass
+	val parameters = owner.typeParameters + innerSemanticEnclosingTypeParams(owner)
+	return classifierApplication(owner, parameters.map { birTypeArgument(it.symbol.classifierDefaultType) })
 }
 
 private fun BirEmitter.eventVisibilityFact(property: IrProperty): String? {

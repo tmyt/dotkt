@@ -178,6 +178,7 @@ static class Bir2Cir
                 KotlinMapStorageSynthesis.SourceSelfTest();
                 ReadOnlyCollectionStorageSynthesis.SourceSelfTest();
                 ReverseEnumeratorBridgeSynthesis.SourceSelfTest();
+                PhysicalInterfaceIdentity.SelfTest();
                 ExactExternalDeclarationIdentity.SourceSelfTest();
                 ValueRepresentationLowering.SourceTypesSelfTest();
                 DeclNullableFlags.SourceSelfTest();
@@ -1154,7 +1155,7 @@ sealed class Pipeline
             // enclosing receiver frames. Consume outer facts only after erasure.
             ContinuationErasure.Apply(source, refs);
             ContinuationErasure.ConsumeExactOuterSource(source);
-            GenericDowncastRealignment.Apply(source, genericDowncastHierarchy);
+            GenericDowncastRealignment.Apply(source, genericDowncastHierarchy, refs);
             ExistentialReceiverBinding.Apply(source, existentialReceiverMembers, refs);
             // Body retirement must precede projection while actual registered
             // owners remain attached. Signatures and opaque metadata survive.
@@ -1701,8 +1702,8 @@ sealed class Pipeline
             localTypes: emittedLocalTypes,
             interfaceMarkers: valueRepresentations.InterfaceMarkers,
             file: file.OutputName)).ToArray();
-        var declarations = ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
-            new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs);
+        var declarations = PhysicalInterfaceIdentity.ApplyAll(ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
+            new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs), refs);
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;

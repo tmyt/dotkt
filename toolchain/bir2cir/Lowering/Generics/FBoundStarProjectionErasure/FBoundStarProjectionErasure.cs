@@ -87,7 +87,7 @@ static partial class FBoundStarProjectionErasure
         switch (type)
         {
             case TypeNode.Fqn { Args: { } args } f:
-                if (args.Any(ContainsOwnerTv) && owners.TryGetValue(f.Name, out var nested))
+                if (args.Any(ContainsOwnerTv) && owners.TryGetLocalOwner(f, out var nested))
                     nested.Needed = true;
                 foreach (var arg in args) MarkDependentResult(arg, owners);
                 break;
@@ -115,7 +115,7 @@ static partial class FBoundStarProjectionErasure
                 void Mark(TypeNode slot)
                 {
                     if (slot is TypeNode.Fqn f
-                        && owners.TryGetValue(f.Name, out var ancestor) && !ancestor.Needed)
+                        && owners.TryGetLocalOwner(f, out var ancestor) && !ancestor.Needed)
                     {
                         ancestor.Needed = true;
                         changed = true;
@@ -252,7 +252,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Fqn { Args.Length: > 0, DeclarationAssembly: not null } selected =>
             refs.TryInnerCapturedOwner(selected, out var count, out _) && count > 0,
         TypeNode.Fqn { Args: { Length: > 0 } } named =>
-            owners.TryGetValue(named.Name, out var local) && local.Inner && local.OuterCount > 0
+            owners.TryGetLocalOwner(named, out var local) && local.Inner && local.OuterCount > 0
             || refs.TryInnerCapturedCount(named, out var captured) && captured > 0,
         TypeNode.Nullable nullable => IsCapturedInner(nullable.Of, owners, refs),
         TypeNode.Oblivious oblivious => IsCapturedInner(oblivious.Of, owners, refs),
@@ -262,8 +262,7 @@ static partial class FBoundStarProjectionErasure
 
     static void MarkNeededType(TypeNode type, IReadOnlyDictionary<string, Owner> owners, bool runtimeClassifier)
     {
-        Owner LocalOwner(TypeNode.Fqn application) => application.DeclarationAssembly == null
-            ? owners.GetValueOrDefault(application.Name) : null;
+        Owner LocalOwner(TypeNode.Fqn application) => owners.TryGetLocalOwner(application, out var local) ? local : null;
         switch (type)
         {
             case TypeNode.Fqn { Args: { } args } f:
@@ -971,7 +970,7 @@ static partial class FBoundStarProjectionErasure
     {
         TypeNode.Tv { Scope: "type" } => new TypeNode.Fqn("kotlin.Any"),
         TypeNode.Fqn { Args: { } args } f when args.Any(ContainsOwnerTv)
-            && f.DeclarationAssembly == null && owners.TryGetValue(f.Name, out var nested) && nested.Needed
+            && owners.TryGetLocalOwner(f, out var nested) && nested.Needed
             => new TypeNode.Fqn(nested.ErasedName),
         TypeNode.Fqn { Args: { } args } f when args.Any(ContainsOwnerTv)
             && refs.TryReferenceExistentialCarrier(f, out var referenced)

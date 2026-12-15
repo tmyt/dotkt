@@ -45,6 +45,38 @@ static partial class GenericDowncastRealignment
                 new BirExpressionStatement { Expr = E(shadow) } } };
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { definition }, Methods = new[] { method, sibling } };
         var snapshot = Collect(new[] { root });
+        var foreignTarget = Derived(text) with { KotlinAssembly = "Selected" };
+        var foreignSource = Face(any) with { Assembly = "Selected" };
+        Need(Realign(foreignTarget, Face(any), snapshot) == null
+            && Realign(Derived(text), foreignSource, snapshot) == null,
+            "a scoped type entered a same-spelled local hierarchy");
+        var externalEdge = Collect(new[] { root });
+        externalEdge["RealignDerived"].Interfaces = [Face(variable) with { Assembly = "Selected" }];
+        Need(Realign(Derived(text), foreignSource, externalEdge) == Derived(any),
+            "an exact external base could no longer constrain a local cast");
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var scope = typeof(object).Assembly.GetName().Name;
+        TypeNode.Fqn External(TypeNode arg, string assembly) => new("System.Collections.Generic.IEnumerable`1", [arg]) { Assembly = assembly };
+        var diamond = new Dictionary<string, Def> {
+            ["RealignDerived"] = new() { Arity = 1, Interfaces = [new("Left", [variable]), new("Right", [variable])] },
+            ["Left"] = new() { Arity = 1, Interfaces = [External(variable, scope)] },
+            ["Right"] = new() { Arity = 1, Interfaces = [External(variable, scope.ToLowerInvariant())] },
+        };
+        var selectedTarget = Derived(text) with { Classifier = new TypeNode.SourceClassifier("probe", [], "Derived") };
+        var realigned = Realign(selectedTarget, External(any, scope), diamond, refs);
+        Need(realigned == (selectedTarget with { Args = [any] }) && realigned.Classifier == selectedTarget.Classifier,
+            "equivalent scoped diamond or target head identity was lost");
+        diamond["Right"].Interfaces = [External(text, scope)];
+        Need(Realign(selectedTarget, External(any, scope), diamond, refs) == null,
+            "distinct constructed paths were treated as a unique equation");
+        var solved = new TypeNode[1];
+        var stringType = new TypeNode.Fqn("System.String") { Assembly = scope };
+        Need(Unify(variable, stringType, solved, refs)
+            && Unify(variable, stringType with { Assembly = scope.ToLowerInvariant() }, solved, refs)
+            && !Unify(variable, new TypeNode.Fqn("System.Int32") { Assembly = scope }, solved, refs),
+            "repeated equations did not use selected declaration identity");
+        Need(Realign(selectedTarget, External(any, scope) with { ProducerRelative = true }, diamond, refs) == null,
+            "producer-relative owner matched a selected declaration");
         var capturedEdge = snapshot["RealignDerived"].Interfaces[0];
         // The caller passes this SAME earlier hierarchy, not a later recapture.
         definition.Interfaces = new TypeNode[] { Face(text) };

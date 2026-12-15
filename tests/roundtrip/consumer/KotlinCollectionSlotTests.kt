@@ -72,7 +72,31 @@ class CrossModuleFeedNumbers : Feed<Int> {
 
 class CrossModuleInheritedIterator(items: List<String>) : ExternalIteratorProvider<String>(items), Feed<String>
 class CrossModuleDefaultIterator : ExternalDefaultIterator, Iterable<Int>
-private class CrossModuleBottomIterator : roundtrip.collslots.ExternalBottomIterator(), Iterable<Int>
+private class CrossModuleBottomIterator : roundtrip.collslots.ExternalBottomIterator(), Iterable<Int>, Sequence<String>
+private class ReverseBottomIterator : Sequence<String>, Iterable<Int> {
+    override fun iterator(): Iterator<Nothing> = throw UnsupportedOperationException("local iterator")
+}
+private class SharedIterator : Iterable<Int>, Sequence<Int> {
+    override fun iterator() = listOf(17).iterator()
+}
+private class ReturningSlots : Iterable<Any>, Sequence<String> {
+    override fun iterator(): Iterator<String> = listOf("a", "b").iterator()
+}
+private class NullableSlots : Iterable<Int?> {
+    override fun iterator(): Iterator<Int?> = listOf(1, null).iterator()
+}
+private class GenericNullableSlots<T>(private val item: T) : Iterable<T?> {
+    override fun iterator(): Iterator<T?> = listOf(item, null).iterator()
+}
+private class InheritedMultipleSlots(items: List<String>) : ExternalIteratorProvider<String>(items), Feed<String>, Sequence<Any>
+private class NativeAndKotlinSlots : Iterable<String>, System.Collections.Generic.IEnumerable<Int> {
+    override fun iterator(): Iterator<Nothing> = throw UnsupportedOperationException("kotlin")
+    override fun GetEnumerator(): System.Collections.Generic.IEnumerator<Int> =
+        (listOf(73) as System.Collections.Generic.IEnumerable<Int>).GetEnumerator()
+}
+private class DelegateSlots : Iterable<() -> Any>, Sequence<System.Func1<Any>> {
+    override fun iterator(): Iterator<Nothing> = throw UnsupportedOperationException("delegate")
+}
 class CrossModuleDefaultCollection : ExternalDefaultCollection {
     private val backing = listOf(1)
     override val size: Int get() = backing.size
@@ -82,6 +106,30 @@ class CrossModuleDefaultCollection : ExternalDefaultCollection {
 }
 
 class KotlinCollectionSlotTests {
+    @TestAttribute
+    fun constructedEnumerationSlotsUseTheirOwnPhysicalIdentities() {
+        fun <T> collect(value: Any): List<T> {
+            val cursor = (value as System.Collections.Generic.IEnumerable<T>).GetEnumerator()
+            val result = mutableListOf<T>()
+            while ((cursor as System.Collections.IEnumerator).MoveNext()) result.add(cursor.Current)
+            return result
+        }
+        val returning = ReturningSlots()
+        check(collect<Any>(returning) == listOf("a", "b"))
+        check(collect<String>(returning) == listOf("a", "b"))
+        val raw = (returning as System.Collections.IEnumerable).GetEnumerator()
+        check(raw.MoveNext() && raw.Current == "a")
+        check(collect<Int>(SharedIterator()) == listOf(17))
+        check(collect<Int?>(NullableSlots()) == listOf(1, null))
+        check(collect<String?>(GenericNullableSlots("x")) == listOf("x", null))
+        check(collect<String>(InheritedMultipleSlots(listOf("x"))) == listOf("x"))
+        check(collect<Any>(InheritedMultipleSlots(listOf("x"))) == listOf("x"))
+        check(collect<Int>(NativeAndKotlinSlots()) == listOf(73))
+        val delegates: Any = DelegateSlots()
+        try { (delegates as System.Collections.Generic.IEnumerable<System.Func1<Any>>).GetEnumerator(); error("returned") }
+        catch (ex: UnsupportedOperationException) { check(ex.message == "delegate") }
+    }
+
     @TestAttribute
     fun crossModuleAddKeepsTheAuthoredBooleanWithoutGrowingTheCollection() {
         val value = ReplacingResultList(mutableListOf(1))
@@ -157,9 +205,19 @@ class KotlinCollectionSlotTests {
         val values = CrossModuleInheritedIterator(listOf("x", "yy", "zzz"))
         assertEquals("x|yy|zzz", values.joinToString("|"))
         assertEquals(6, values.sumOf { it.length })
-        val bottom: Any = CrossModuleBottomIterator()
-        try { (bottom as ClrEnumerable<Int>).GetEnumerator(); error("iterator returned") }
-        catch (ex: UnsupportedOperationException) { assertEquals("inherited iterator", ex.message) }
+    }
+
+    @TestAttribute
+    fun oneIteratorBodyImplementsEveryConstructedEnumerationSlot() {
+        fun checkBoth(bottom: Any, message: String) {
+            try { (bottom as ClrEnumerable<Int>).GetEnumerator(); error("iterator returned") }
+            catch (ex: UnsupportedOperationException) { assertEquals(message, ex.message) }
+            try { (bottom as ClrEnumerable<String>).GetEnumerator(); error("iterator returned") }
+            catch (ex: UnsupportedOperationException) { assertEquals(message, ex.message) }
+        }
+        checkBoth(CrossModuleBottomIterator(), "inherited iterator")
+        checkBoth(ReverseBottomIterator(), "local iterator")
+        assertEquals(17, SharedIterator().iterator().next())
     }
 
     @TestAttribute
