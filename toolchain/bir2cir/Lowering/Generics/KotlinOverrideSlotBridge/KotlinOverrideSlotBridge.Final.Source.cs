@@ -363,9 +363,7 @@ static partial class KotlinOverrideSlotBridge
                     slot.Signature ?? slot.Parameters,slot.Return,typeParameters,slot.UnitValueReturn,local);
                 descriptor.SelectedReferenceMethod = (slot.IsInterface ? slot.NativeInterfaceMethod : slot.NativeBaseMethod)
                     ?? slot.ReferencedMethod;
-                if (slot.SelectedLocal?.Source?.LocalMethodDefinition is { } physicalDefinition
-                    && (physicalDefinition.CompilerOverrideKey != null || physicalDefinition.OverrideOrigin != null))
-                    descriptor.LocalMethodDefinition = physicalDefinition;
+                BindSelectedLocalSlot(descriptor, slot.SelectedLocal);
                 return descriptor;
             }
             if (!needsSignature && definition.Kind == "class" && selectedBody == null

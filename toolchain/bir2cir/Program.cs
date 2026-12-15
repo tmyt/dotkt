@@ -1301,7 +1301,7 @@ sealed class Pipeline
                          type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, currentDeclarations))
                 physicalPreparation.EmittedLocalTypes.Add(name);
             foreach (var adapter in ReverseEnumeratorBridgeSynthesis.ApplyAll(captured, refs,
-                         suspendTransitions.PublishMethods, suspendTransitions.PublishTypes, iteratorProtocol, iterationSlots))
+                         suspendTransitions.PublishMethods, suspendTransitions.PublishTypes, iteratorProtocol, currentDeclarations, iterationSlots))
                 physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
             if (nativeCursorHost != null)
             {

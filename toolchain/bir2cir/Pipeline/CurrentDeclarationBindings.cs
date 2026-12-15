@@ -126,6 +126,14 @@ sealed class CurrentDeclarationBindings
         return retiredMethods.ContainsKey(method);
     }
 
+    internal BirFunctionDeclaration RequireLocalMethod(string owner, string identity)
+    {
+        if (SourceLocalDeclarations.GetValueOrDefault((owner, identity))?.Source
+                is not BirFunctionDeclaration selected || IsRetiredSource(selected))
+            throw new InvalidOperationException($"Selected method '{identity}' has no current local declaration on '{owner}'");
+        return selected;
+    }
+
     // Late stdlib adapters already selected a declaration in the reference
     // twin. Link it to the allocated occurrence in the runtime build by
     // that identity. Application namesakes cannot become local targets.
@@ -135,10 +143,7 @@ sealed class CurrentDeclarationBindings
             if (node is not BirCallStatic { DeclarationId.HasValue: true, Owner.Value: TypeNode.Fqn owner } call
                 || !ownsStdlib(owner.Name))
                 return;
-            var id = call.DeclarationId.Value;
-            if (SourceLocalDeclarations.GetValueOrDefault((owner.Name, id))?.Source
-                    is not BirFunctionDeclaration selected || IsRetiredSource(selected))
-                throw new InvalidOperationException($"Stdlib helper '{id}' has no current local declaration on '{owner.Name}'");
+            var selected = RequireLocalMethod(owner.Name, call.DeclarationId.Value);
             call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selected);
             call.Method = selected.Name;
             call.CalleeParams = selected.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();

@@ -37,7 +37,10 @@ sealed partial class ValueRepresentationLowering
                 Type = OptionalField<TypeNode>.Null, Attrs = Array.Empty<BirAttribute>() };
             var abs = new BirClassDefinition { Name = "AbstractChild", Kind = "class", Base = new TypeNode.Fqn("Union"),
                 Methods = new[] { placeholder }, Properties = new[] { property } };
-            var root = new BirFileDeclaration { FileClass = "Helpers", Types = new IBirTypeDeclaration[] { alias, child, abs, descendant },
+            var slot = new BirFunctionDeclaration { Name = "convert", Abstract = true,
+                Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Int") };
+            var slots = new BirInterfaceDefinition { Name = "Slots", Kind = "interface", Methods = new[] { slot } };
+            var root = new BirFileDeclaration { FileClass = "Helpers", Types = new IBirTypeDeclaration[] { alias, child, abs, descendant, slots },
                 Methods = new[] { Helper("matches", new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.String")),
                     Helper("classifier", new TypeNode.Fqn("kotlin.String")),
                     Helper("component", new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType")),
@@ -76,6 +79,8 @@ sealed partial class ValueRepresentationLowering
                 && !bridge.Override.Value && !bridge.Abstract.Value && bridge.DeclarationId.HasValue
                 && bridge.ClrInterfaceImpls.Value[0].Member.Value == "convert"
                 && bridge.ClrInterfaceImpls.Value[0].Owner.Value == new TypeNode.Fqn("Slots")
+                && bridge.ClrInterfaceImpls.Value[0].LocalMethodDefinition is { } definition
+                && ReferenceEquals(definition, ((BirInterfaceDefinition)originalTypes[^1]).Methods.Value[0].LocalMethodDefinition)
                 && bridge.Body.Value[0] is BirReturn { Value.Value: BirCallInstance call }
                 && call.Method.Value == "physicalBody" && call.DeclarationId.Value == "child-convert"
                 && call.Virtual.Value && call.ClrOwnerResolved.Value,

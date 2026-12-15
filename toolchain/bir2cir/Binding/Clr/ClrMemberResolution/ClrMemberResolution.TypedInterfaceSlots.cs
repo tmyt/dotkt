@@ -9,7 +9,7 @@ static partial class ClrMemberResolution
     /// <summary>The exact external operands of the resolved interface MethodImpl tables.</summary>
     /// <remarks>
     /// Exact name/signature implementations bind under ordinary CLR rules. Each explicit obligation already names
-    /// its body and declaration shape in clrInterfaceImpls. Freeze the selected external MethodRef on that same
+    /// its body and selected declaration in clrInterfaceImpls. Freeze the selected external MethodRef on that same
     /// directive so ilemit never has to join a table of slots back to implementing bodies.
     /// </remarks>
     // Final physical declarations are indexed module-wide before any owner is stamped.
@@ -124,66 +124,27 @@ static partial class ClrMemberResolution
                 owners.Add((iface, null, null));
                 continue;
             }
-            var open = group.Key.Selected ? null : ExternalSlotOwner(iface, refs)
-                ?? throw new InvalidOperationException($"bir2cir: interface MethodImpl owner '{iface.Name}' does not resolve in the reference set");
-            var arguments = iface.Args ?? Array.Empty<TypeNode>();
-            ReferenceMetadataIndex.MetadataInterfaceOwner[] declarationOwners = null;
             foreach (var entry in group)
             {
                 var descriptor = entry.Descriptor;
                 var (member, arity, parameters, result) = ReadInterfaceDescriptor(iface, descriptor, local: false);
-                InterfaceCandidate Candidate(MethodInfo method, MemberRefNode reference,
-                    ReferenceMetadataIndex.MetadataInterfaceOwner selectedOwner)
-                {
-                    var declaringArguments = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? [];
-                    return new InterfaceCandidate(method, reference, declaringArguments,
-                        reference.ParameterTypes.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, declaringArguments)).ToArray(),
-                        SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), selectedOwner);
-                }
-                var named = descriptor.SelectedReferenceMethod is { } exact
-                    ? new List<InterfaceCandidate> { Candidate(exact,
-                        NativeInterfaceDeclarationReference(refs, bindingLocalTypes, exact, iface, metadataBuild),
-                        refs.MetadataInterfaceRoot(exact.DeclaringType, arguments)) }
-                    : (declarationOwners ??= refs.MetadataInterfaceOwners(open, arguments, openShape: !metadataBuild).ToArray())
-                    .SelectMany(edge => edge.Definition.GetMethods(
-                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                    .Where(method => method.Name == member && IsPublicOrProtected(method) && method.GetGenericArguments().Length == arity
-                        && method.GetParameters().Length == parameters.Length && (metadataBuild || refs.IsPhysicalSlotCandidate(method)))
-                    .Select(method => {
-                        var reference = metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, method, edge.Owner)
-                            : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, arguments, selectedMetadataEdge: edge.Owner);
-                        return Candidate(method, reference, edge);
-                    })).ToList();
-                var candidates = named.Where(candidate => candidate.Parameters.SequenceEqual(parameters, slotComparer)
-                    && slotComparer.Equals(candidate.Return, result)).ToList();
-                if (descriptor.TypeParams.HasValue)
-                {
-                    var shape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(descriptor.TypeParams.Value,
-                        Array.Empty<TypeNode>(), refs.WitnessConstraintKey);
-                    candidates = candidates.Where(candidate => {
-                        var declared = candidate.Method.GetGenericArguments().Select(gp =>
-                            descriptor.SelectedReferenceMethod == null && refs.HasDotKtOwner(iface)
-                            ? ReferenceMetadataReader.GenericParamSourceDeclaration(gp, refs) : refs.SelectedNativeTypeParameter(gp)).ToArray();
-                        return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments,
-                            refs.WitnessConstraintKey) == shape;
-                    }).ToList();
-                }
-                var declarations = ConstructedInterfaceWinners(candidates, refs);
-                if (declarations.Count != 1)
-                {
-                    var body = methods.FirstOrDefault(method => method.ClrInterfaceImpls.OrEmpty().Any(value => ReferenceEquals(value, descriptor)));
-                    var wanted = $"({string.Join(", ", parameters.Select(TypeNode.ToJson))}) -> {TypeNode.ToJson(result)}";
-                    var available = named.Count == 0 ? "<none>" : string.Join("; ", named.Select(candidate =>
-                        $"{candidate.Reference.DeclaringType}.({string.Join(", ", candidate.Parameters.Select(TypeNode.ToJson))}) -> {TypeNode.ToJson(candidate.Return)}"));
-                    throw new InvalidOperationException($"bir2cir: interface MethodImpl '{iface.Name}.{member}`{arity}' resolves to "
-                        + $"{declarations.Count} external declaration(s), expected exactly one; wanted {wanted}; named candidates: {available}; "
-                        + $"body: {type.Name.OrDefault() ?? "?"}.{body?.Name.OrDefault() ?? "?"}");
-                }
-                var selected = declarations[0];
-                if (selected.Reference.DeclaringType is not TypeNode.Fqn declaringOwner)
+                var selected = descriptor.SelectedReferenceMethod ?? throw new InvalidOperationException(
+                    $"bir2cir: interface MethodImpl '{type.Name.OrDefault()} -> {iface.Name}.{member}' has no selected MethodDef");
+                var reference = NativeInterfaceDeclarationReference(refs, bindingLocalTypes, selected, iface, metadataBuild);
+                if (reference.DeclaringType is not TypeNode.Fqn declaringOwner)
                     throw new InvalidOperationException($"bir2cir: interface MethodImpl '{iface.Name}.{member}`{arity}' resolved without a declaring type");
-                descriptor.Member = selected.Reference.Name;
-                var assembly = selected.Reference.Assembly;
+                var frame = declaringOwner.Args ?? [];
+                TypeNode Applied(TypeNode slot) => SupertypeGraph.SubstOwnerTvs(slot, frame);
+                if (reference.GenericArity != arity
+                    || !reference.ParameterTypes.Select(Applied).SequenceEqual(parameters, slotComparer)
+                    || !slotComparer.Equals(Applied(reference.ReturnType), result)
+                    || descriptor.TypeParams.HasValue && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
+                        descriptor.TypeParams.Value, [], refs.WitnessConstraintKey)
+                    != KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
+                        selected.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray(), frame, refs.WitnessConstraintKey))
+                    throw new InvalidOperationException($"bir2cir: interface MethodImpl '{type.Name.OrDefault()} -> {iface.Name}.{member}' disagrees with its selected MethodDef signature");
+                descriptor.Member = reference.Name;
+                var assembly = reference.Assembly;
                 if (string.IsNullOrEmpty(assembly))
                     throw new InvalidOperationException($"bir2cir: external interface '{declaringOwner.Name}' has no assembly identity");
                 // Direct and inherited views of one TypeSpec emit the same linked owner, including the
@@ -192,13 +153,13 @@ static partial class ClrMemberResolution
                     preserveUnresolvedName: true, linkScopes: true);
                 var slotArgs = declaringOwner.Args ?? Array.Empty<TypeNode>();
                 TypeNode Close(TypeNode slot) => BirGraphValue.CopyType(SupertypeGraph.SubstOwnerTvs(slot, slotArgs));
-                descriptor.Params = selected.Reference.ParameterTypes.Select(Close).ToArray();
-                descriptor.Ret = Close(selected.Reference.ReturnType);
+                descriptor.Params = reference.ParameterTypes.Select(Close).ToArray();
+                descriptor.Ret = Close(reference.ReturnType);
                 descriptor.Owner = BirGraphValue.CopyType(declaringOwner);
-                descriptor.MemberRef = BirMemberReference.FromPhysical(selected.Reference with {
+                descriptor.MemberRef = BirMemberReference.FromPhysical(reference with {
                     DeclaringType = declaringOwner with { Assembly = null },
                 });
-                owners.Add((declaringOwner, selected.Method.DeclaringType, selected.SelectionOwner));
+                owners.Add((declaringOwner, selected.DeclaringType, refs.MetadataInterfaceRoot(selected.DeclaringType, iface.Args ?? [])));
             }
         }
         // Normalize to exact declarations before deduplication: mixed Kotlin/CLR
@@ -361,39 +322,17 @@ static partial class ClrMemberResolution
         var kind = isInterface ? "interface" : "base";
         var arguments = SupertypeGraph.EffectiveArgs(owner, TypeParameterFrame.Count(definition))
             ?? throw new InvalidOperationException($"bir2cir: local {kind} MethodImpl owner '{SupertypeGraph.TypeKey(owner)}' has invalid arity");
-        var (member, arity, parameters, result) = ReadInterfaceDescriptor(owner, descriptor, local: true);
+        var (member, arity, _, _) = ReadInterfaceDescriptor(owner, descriptor, local: true);
         var methods = definition.Methods.OrEmpty();
         BirFunctionDeclaration selected;
         TypeNode Close(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, arguments);
         if (descriptor.LocalMethodDefinition is { } identity)
             selected = methods.SingleOrDefault(method => ReferenceEquals(method.LocalMethodDefinition, identity))
                 ?? throw new InvalidOperationException($"bir2cir: local {kind} MethodImpl '{owner.Name}.{member}' lost its selected MethodDef");
-        else
-        {
-            if (descriptor.LocalOverrideTarget is { } target)
-            {
-                // A late producer can name an ID still on the emitted declaration.
-                selected = methods.SingleOrDefault(method => method.DeclarationId.OrDefault() == target)
-                    ?? throw new InvalidOperationException($"bir2cir: local {kind} MethodImpl '{owner.Name}.{member}' lost declaration '{target}'");
-            }
-            else
-            {
-                // A physical directive not bound by a source declaration selects
-                // its emitted MethodDef here, never again at the CIR consumer.
-                var candidates = methods.Where(method => !method.Static.OrDefault()
-                    && (!isInterface || !method.PhysicalSlotBridge.OrDefault()) && method.Name.OrDefault() == member
-                    && method.TypeParams.OrEmpty().Length == arity && method.Params.HasValue && method.Ret.HasValue
-                    && method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(Close)
-                        .SequenceEqual(parameters, InterfaceSlotTypeComparer.Instance)
-                    && SameInterfaceSlotType(Close(method.Ret.Value), result)
-                    && (!descriptor.TypeParams.HasValue || KotlinOverrideSlotBridge.SameSourceMethodTypeParameterShape(
-                        method.TypeParams.OrDefault(), descriptor.TypeParams.Value, arguments, Array.Empty<TypeNode>()))).ToArray();
-                if (candidates is not [var candidate])
-                    throw new InvalidOperationException($"bir2cir: local {kind} MethodImpl '{owner.Name}.{member}`{arity}' "
-                        + $"resolved to {candidates.Length} declarations");
-                selected = candidate;
-            }
-        }
+        else if (descriptor.LocalOverrideTarget is { } target)
+            selected = methods.SingleOrDefault(method => method.DeclarationId.OrDefault() == target)
+                ?? throw new InvalidOperationException($"bir2cir: local {kind} MethodImpl '{owner.Name}.{member}' lost declaration '{target}'");
+        else throw new InvalidOperationException($"bir2cir: local {kind} MethodImpl '{owner.Name}.{member}' has no selected MethodDef");
         if (selected.Static.OrDefault() || selected.TypeParams.OrEmpty().Length != arity
             || !selected.Params.HasValue || !selected.Ret.HasValue)
             throw new InvalidOperationException($"bir2cir: local {kind} MethodImpl '{owner.Name}.{member}' has an invalid selected declaration");

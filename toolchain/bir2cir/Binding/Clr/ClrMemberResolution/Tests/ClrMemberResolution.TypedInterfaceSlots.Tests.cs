@@ -36,6 +36,14 @@ static partial class ClrMemberResolution
         var second = new BirFileDeclaration { FileClass = "Declaration", Types = new IBirTypeDeclaration[] { iface } };
         var roots = new[] { first, second };
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        try {
+            ResolveInterfaceSlots(null, roots, refs);
+            throw new InvalidOperationException("An unbound local MethodImpl selected a declaration by shape");
+        } catch (InvalidOperationException error) when (error.Message.Contains("has no selected MethodDef")) { }
+        var selectedGet = RuntimeMethodDefinitions.IdentityOf(get);
+        var selectedConvert = RuntimeMethodDefinitions.IdentityOf(method);
+        foreach (var descriptor in implementation.ClrInterfaceImpls.Value)
+            descriptor.LocalMethodDefinition = descriptor.Member.Value == "get_Value" ? selectedGet : selectedConvert;
         ResolveInterfaceSlots(null, roots, refs);
         if (!ReferenceEquals(cls.Methods.Value[0], implementation) || !ReferenceEquals(implementation.ClrInterfaceImpls.Value[0], getter)
             || implementation.ClrInterfaceImpls.Value.Length != 2 || getter.Member.Value != "get_Value" || getter.Ret.Value != text
@@ -47,14 +55,21 @@ static partial class ClrMemberResolution
         ResolveInterfaceSlots(null, roots, refs);
         if (!first.StructurallyEquals(stable)) throw new InvalidOperationException("Final typed local interface resolution was not stable");
 
-        var external = new BirMethodImpl { Owner = new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { text }),
+        using var native = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var nativeOwner = CoreOwner(native, "System.Collections.Generic.IEnumerable`1", [text]);
+        var enumerator = CoreOwner(native, "System.Collections.Generic.IEnumerator`1", [text]);
+        var external = new BirMethodImpl { Owner = nativeOwner,
             Member = "GetEnumerator", Arity = 0, Params = Array.Empty<TypeNode>(),
-            Ret = new TypeNode.Fqn("System.Collections.Generic.IEnumerator", new TypeNode[] { text }) };
-        var externalMethod = new BirFunctionDeclaration { Name = "GetEnumerator", ClrInterfaceImpls = new[] {
-            external, (BirMethodImpl)external.DeepClone() } };
+            Ret = enumerator };
+        var externalMethod = new BirFunctionDeclaration { Name = "GetEnumerator", ClrInterfaceImpls = new[] { external } };
         var externalClass = new BirClassDefinition { Name = "Fixture.External", Kind = "class", Methods = new[] { externalMethod } };
         var externalRoot = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { externalClass } };
-        var native = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        try {
+            ResolveInterfaceSlots(null, new[] { externalRoot }, native);
+            throw new InvalidOperationException("An unbound external MethodImpl selected a declaration by shape");
+        } catch (InvalidOperationException error) when (error.Message.Contains("has no selected MethodDef")) { }
+        external = CompilerCoreNullaryInterfaceSlot(native, nativeOwner, "GetEnumerator", enumerator);
+        externalMethod.ClrInterfaceImpls = new[] { external, (BirMethodImpl)external.DeepClone() };
         var bareAction = new TypeNode.Fqn("System.Action", [text]);
         var exactAction = new TypeNode.Fqn("System.Action`1", [text]);
         if (!native.SameNativeDeclaration(bareAction, exactAction)
@@ -142,10 +157,8 @@ static partial class ClrMemberResolution
             var argument = Clr(typeof(MetadataBase));
             var directOwner = Clr(typeof(IMetadataSlot<>), [argument]);
             var inheritedOwner = Clr(typeof(ISameConstructedSlot));
-            var directSlot = new BirMethodImpl { Owner = directOwner, Member = "Ping", Arity = 0,
-                Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void };
-            var inheritedSlot = new BirMethodImpl { Owner = inheritedOwner, Member = "Put", Arity = 0,
-                Params = new TypeNode[] { argument }, Ret = MemberRefNode.Void };
+            var directSlot = SelectFixtureInterfaceSlot(refs, directOwner, "Ping", []);
+            var inheritedSlot = SelectFixtureInterfaceSlot(refs, inheritedOwner, "Put", [argument]);
             var implementation = new BirClassDefinition { Name = "Fixture.MixedInterfaceViews", Kind = "class",
                 Methods = new[] { new BirFunctionDeclaration { Name = "body",
                     ClrInterfaceImpls = inheritedFirst ? new[] { inheritedSlot, directSlot } : new[] { directSlot, inheritedSlot } } } };
@@ -185,8 +198,7 @@ static partial class ClrMemberResolution
         var required = Clr(typeof(MetadataOuter.IFace<,>), arguments);
         var derived = new BirClassDefinition { Name = "Fixture.Derived", Base = Clr(typeof(MetadataBase)),
             Interfaces = new TypeNode[] { direct }, Methods = new[] { new BirFunctionDeclaration { Name = "replacement",
-                ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = required, Member = "Ping", Arity = 0,
-                    Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void } } } } };
+                ClrInterfaceImpls = new[] { SelectFixtureInterfaceSlot(refs, required, "Ping", []) } } } };
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derived } };
         ResolveInterfaceSlots(null, [root], refs, metadataBuild: true);
         TypeNode.Fqn Linked(TypeNode.Fqn owner) => owner with { Assembly = typeof(MetadataOuter).Assembly.GetName().Name };
@@ -194,15 +206,15 @@ static partial class ClrMemberResolution
         if (root.Types.Value is not [_, BirInterfaceDefinition bridge] || !bridge.Interfaces.Value.SequenceEqual([linkedRequired])
             || !derived.Interfaces.Value.SequenceEqual(new TypeNode[] { direct, new TypeNode.Fqn(bridge.Name.Value) }))
             throw new InvalidOperationException("An unrelated nested TypeDef covered an inherited interface MethodImpl");
-        BirMethodImpl Resolve(bool metadata, TypeNode.Fqn receiver, string name, params TypeNode[] parameters)
+        BirMethodImpl BindDescriptor(bool metadata, BirMethodImpl descriptor)
         {
-            var descriptor = new BirMethodImpl { Owner = receiver, Member = name, Arity = 0,
-                Params = parameters, Ret = MemberRefNode.Void };
             var cls = new BirClassDefinition { Name = "Fixture.Pair", Methods = new[] {
                 new BirFunctionDeclaration { Name = "body", ClrInterfaceImpls = new[] { descriptor } } } };
             ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { cls } }], refs, metadataBuild: metadata);
             return descriptor;
         }
+        BirMethodImpl Resolve(bool metadata, TypeNode.Fqn receiver, string name, params TypeNode[] parameters) =>
+            BindDescriptor(metadata, SelectFixtureInterfaceSlot(refs, receiver, name, parameters));
         var nestedPair = Clr(typeof(INestedPair));
         foreach (var argument in new[] { direct, required })
             if (Resolve(false, nestedPair, "Put", argument).Owner.Value is not TypeNode.Fqn { Args: [var exact] }
@@ -210,7 +222,11 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException("Nested generic TypeDefs with different declaring arities selected the same slot");
         var nullable = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
         var nestedArray = new TypeNode.Array(nullable);
-        if (Resolve(false, Clr(typeof(IMixed<>), [nullable]), "Put", nestedArray).Owner.Value
+        var nullableOwner = Clr(typeof(IMetadataSlot<>), [nestedArray]);
+        var nullableSlot = new BirMethodImpl { Owner = nullableOwner, Member = "Put", Arity = 0,
+            Params = new TypeNode[] { nestedArray }, Ret = MemberRefNode.Void,
+            SelectedReferenceMethod = refs.ResolveSelectedType(nullableOwner)!.GetMethod("Put")! };
+        if (BindDescriptor(false, nullableSlot).Owner.Value
             is not TypeNode.Fqn { Args: [var array] } || array != nestedArray)
             throw new InvalidOperationException("Final MethodImpl slot re-lowered a physical nullable owner argument");
         foreach (var metadata in new[] { false, true })
@@ -224,15 +240,27 @@ static partial class ClrMemberResolution
             try {
                 Resolve(metadata, Clr(typeof(IShadow)), "Ping");
                 throw new InvalidOperationException("A redeclaration hid an unrelated construction of its ancestor");
-            } catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 external declaration(s)")) { }
+            } catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 declarations")) { }
             var selectedOwner = Resolve(metadata, owner, "Put", text).Owner.Value;
             if (selectedOwner is not TypeNode.Fqn { Args: [var selected] } || selected != text
                 || metadata && selectedOwner != Linked(Clr(typeof(IMetadataSlot<>), [text])))
                 throw new InvalidOperationException("MethodImpl did not select the constructed string declaration");
             try { Resolve(metadata, owner, "Ping"); }
-            catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 external declaration(s)")) { continue; }
+            catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 declarations")) { continue; }
             throw new InvalidOperationException("Distinct constructed slots collapsed to one MethodDef");
         }
+    }
+
+    // Exercise the real initial selector separately, then pass only its
+    // exact declaring application and MethodDef to the final binder.
+    static BirMethodImpl SelectFixtureInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn receiver,
+        string member, TypeNode[] parameters)
+    {
+        var method = ResolveAliasedInterfaceMethodByShape(null, refs, receiver, member, 0, parameters, null,
+            out var owner, out var name, out var signature, out var result, wantedReturn: MemberRefNode.Void)
+            ?? throw new InvalidOperationException($"Fixture '{receiver.Name}.{member}' has no selected slot");
+        return new BirMethodImpl { Owner = owner, Member = name, Arity = 0,
+            Params = signature, Ret = result, SelectedReferenceMethod = method };
     }
 
     static void TypedInterfaceConstraintSelfTest()

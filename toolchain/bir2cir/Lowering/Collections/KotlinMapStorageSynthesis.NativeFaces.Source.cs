@@ -19,7 +19,7 @@ static partial class KotlinMapStorageSynthesis
         BirCallInstance Contains() => slotCall("dotktMapContainsKey", Bool, SourceCast(Any, SourceLocal("key")));
         BirCallInstance Get() => slotCall("dotktMapGet", Any, SourceCast(Any, SourceLocal("key")));
         void Define(TypeNode owner, string member, TypeNode ret, BirParameter[] parameters, Func<IBirStatement[]> body) =>
-            methods.Add(SourceMethod(owner, member, ret, parameters, declarationOnly
+            methods.Add(SourceMethod(refs, owner, member, ret, parameters, declarationOnly
                 ? new IBirStatement[] { SourceThrow(refs, "System.NotSupportedException") } : body()));
         BirCallStatic Helper(string name, TypeNode ret, params IBirExpression[] args) => SourceHelper(refs, projectReferencedValueType, name, ret,
             Array.Empty<TypeNode>(), new[] { (TypeNode)new TypeNode.Fqn("kotlin.Any") }

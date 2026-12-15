@@ -83,25 +83,20 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException("A redeclaration hid a different defining assembly's construction");
             foreach (var metadata in new[] { false, true })
             {
-                foreach (var owner in new[] { "IDirect", "IJoin" })
-                {
-                    try { Resolve(owner, metadata); throw new Exception("Expected two scoped candidates"); }
-                    catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 external declaration(s)")) { }
-                }
                 var selected = Resolve("IOnlyA", metadata);
                 if (selected.Owner.Value != hiddenA.Owner || selected.Member.Value != "Ping")
-                    throw new InvalidOperationException("An unused same-name peer rejected a unique interface slot");
-                if (!TryResolveAliasedInterfaceSlotByShape(null, refs, Join("IOnlyA"), "Ping", 0, [], null,
-                        out var ordinary, out _, out _, out _) || ordinary != hiddenA.Owner)
-                    throw new InvalidOperationException("Ordinary unique selection lost its selected owner's assembly");
-                foreach (var owner in new[] { "IDirect", "IJoin" })
-                {
-                    try {
-                        TryResolveAliasedInterfaceSlotByShape(null, refs, Join(owner), "Ping", 0, [], null,
-                            out _, out _, out _, out _);
-                        throw new Exception("Expected ordinary scoped ambiguity");
-                    } catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 declarations")) { }
-                }
+                    throw new InvalidOperationException("Final binding lost the selected owner's assembly");
+            }
+            if (!TryResolveAliasedInterfaceSlotByShape(null, refs, Join("IOnlyA"), "Ping", 0, [], null,
+                    out var ordinary, out _, out _, out _) || ordinary != hiddenA.Owner)
+                throw new InvalidOperationException("Ordinary unique selection lost its selected owner's assembly");
+            foreach (var owner in new[] { "IDirect", "IJoin" })
+            {
+                try {
+                    TryResolveAliasedInterfaceSlotByShape(null, refs, Join(owner), "Ping", 0, [], null,
+                        out _, out _, out _, out _);
+                    throw new Exception("Expected ordinary scoped ambiguity");
+                } catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 declarations")) { }
             }
             if (Slots("IObjectDiamond").Length != 1)
                 throw new InvalidOperationException("Primitive and forwarded nominal encodings of the same core type diverged");
@@ -131,8 +126,7 @@ static partial class ClrMemberResolution
                 var derived = new BirClassDefinition { Name = "GenericReimplementation", Base = new TypeNode.Fqn("System.Object"),
                     TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                     Methods = separate.Select((face, i) => new BirFunctionDeclaration { Name = "body" + i,
-                        ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = face, Member = "Ping", Arity = 0,
-                            Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void } } }).ToArray() };
+                        ClrInterfaceImpls = new[] { SelectFixtureInterfaceSlot(refs, face, "Ping", []) } }).ToArray() };
                 ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derived } }], refs, metadataBuild: metadata);
                 if (!derived.Interfaces.HasValue || !separate.All(face =>
                         derived.Interfaces.Value.Contains(face with { Assembly = "ScopedJoin" })))
@@ -193,8 +187,7 @@ static partial class ClrMemberResolution
                 var derived = new BirClassDefinition { Name = "ScopedReimplementation",
                     Base = Join("ScopedCollisionBase"), Interfaces = new TypeNode[] { Join("IClosedA") },
                     Methods = new[] { new BirFunctionDeclaration { Name = "replacement", ClrInterfaceImpls = new[] {
-                        new BirMethodImpl { Owner = Join("IClosedB"), Member = "Ping", Arity = 0,
-                            Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void } } } } };
+                        SelectFixtureInterfaceSlot(refs, Join("IClosedB"), "Ping", []) } } } };
                 var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derived } };
                 ResolveInterfaceSlots(null, [root], refs, metadataBuild: metadata);
                 if (root.Types.Value is not [_, BirInterfaceDefinition bridge]
@@ -229,8 +222,7 @@ static partial class ClrMemberResolution
 
             BirMethodImpl Resolve(string owner, bool metadata)
             {
-                var descriptor = new BirMethodImpl { Owner = Join(owner), Member = "Ping", Arity = 0,
-                    Params = Array.Empty<TypeNode>(), Ret = new TypeNode.Fqn("System.Void") };
+                var descriptor = SelectFixtureInterfaceSlot(refs, Join(owner), "Ping", []);
                 var type = new BirClassDefinition { Name = "ScopedConsumer", Methods = new[] {
                     new BirFunctionDeclaration { Name = "body", ClrInterfaceImpls = new[] { descriptor } } } };
                 ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { type } }], refs, metadataBuild: metadata);
