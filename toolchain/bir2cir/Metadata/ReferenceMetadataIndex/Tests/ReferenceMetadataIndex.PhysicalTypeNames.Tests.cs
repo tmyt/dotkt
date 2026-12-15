@@ -21,6 +21,7 @@ sealed partial class ReferenceMetadataIndex
     static void SelfTestPhysicalTypeNameSnapshots()
     {
         SelfTestHierarchyDelegateNamesake();
+        SelfTestPhysicalTypeAuthority();
         // The snapshot is compiler vocabulary: `first` plays the compile stdlib. `second` is an ordinary reference
         // whose namesake of a stdlib spelling must neither populate the snapshot nor make the spelling ambiguous.
         var firstMetadata = new ReferenceDotKtMetadata();
@@ -138,6 +139,59 @@ sealed partial class ReferenceMetadataIndex
             }
             catch (InvalidOperationException error) when (error.Message.Contains("No definition for selected Kotlin classifier")) { }
         }
+    }
+
+    static void SelfTestPhysicalTypeAuthority()
+    {
+        var scratch = Directory.CreateTempSubdirectory("dotkt-physical-type-authority-");
+        try
+        {
+            string Write(string assemblyName, params string[] types)
+            {
+                var writer = new PersistedAssemblyBuilder(new AssemblyName(assemblyName), typeof(object).Assembly);
+                var module = writer.DefineDynamicModule(assemblyName);
+                foreach (var name in types) module.DefineType(name, TypeAttributes.Public).CreateType();
+                var path = Path.Combine(scratch.FullName, assemblyName + ".dll");
+                writer.Save(path);
+                return path;
+            }
+
+            const string runtime = "DotKt.Stdlib", runtimeOnly = "probe.RuntimeOnly";
+            var implementation = Write(runtime, runtimeOnly, SharedSyntheticSynthesis.CharSeq, " Wide", "Wide");
+            string[] paths = [typeof(object).Assembly.Location, Write("DotKt.Private.Stdlib", "probe.CompileVocabulary"), implementation];
+            using (var refs = Build(paths))
+            {
+                var bare = new TypeNode.Fqn(runtimeOnly);
+                var selected = bare with { Assembly = runtime };
+                var vocabulary = new TypeNode.Fqn("System.String");
+                var relative = vocabulary with { ProducerRelative = true };
+                if (refs.PhysicalTypeForProof(bare) != null
+                    || refs.PhysicalTypeForProof(selected)?.Assembly.GetName().Name != runtime
+                    || refs.PhysicalTypeForProof(new TypeNode.Fqn(" Wide") { Assembly = runtime })?.Name != " Wide"
+                    || !refs.ReferenceNameOccupied(runtimeOnly, 0)
+                    || refs.SelectSharedRuntimeType(SharedSyntheticSynthesis.CharSeq)?.Assembly.GetName().Name != runtime
+                    || refs.DefinitionOf(vocabulary) == null || refs.DefinitionOf(relative) != null
+                    || refs.ReferenceTypeOf(relative, 0) != null
+                    || refs.TypeFact(relative, 0, _ => true))
+                    throw new InvalidOperationException("A runtime-only or producer-relative type was treated as caller vocabulary");
+            }
+
+            var catalog = ManagedReferenceCatalog.Create(paths, "test-physical-type-authority", refStdlibAliasesRuntime: true);
+            if (catalog.PhysicalStdlibPath != implementation)
+                throw new InvalidOperationException("The test did not select a separate runtime twin");
+            using var universe = new ReferenceMetadataUniverse(catalog);
+            File.Move(implementation, implementation + ".unavailable");
+            for (var i = 0; i < 2; i++)
+            {
+                try
+                {
+                    _ = universe.PhysicalStdlib;
+                    throw new Exception("The selected runtime twin failed to load but was treated as absent");
+                }
+                catch (InvalidOperationException error) when (error.Message.Contains("could not read the selected runtime stdlib")) { }
+            }
+        }
+        finally { scratch.Delete(recursive: true); }
     }
 
     static void SelfTestHierarchyDelegateNamesake()

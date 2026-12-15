@@ -273,6 +273,7 @@ static partial class ClrMemberResolution
             || analysisSequence != refs.ResolveRefTypeIn(sequence.Name, compile)
             || !analysisSequence.IsAssignableFrom(implementationType)
             || !refs.SameNominalTypeDefinition(sequence, sequence with { Assembly = facade })
+            || refs.PhysicalTypeForProof(sequence with { Assembly = facade })?.Assembly.GetName().Name != shipped
             || refs.ResolvePhysicalMemberOwner(sequence, shipped).Assembly.GetName().Name != shipped)
             throw new InvalidOperationException("A shipped CharSequence operand must use the compile reference for analysis");
         var runtimeParent = refs.ResolvePhysicalMemberOwner(new TypeNode.Fqn(parentName), shipped);

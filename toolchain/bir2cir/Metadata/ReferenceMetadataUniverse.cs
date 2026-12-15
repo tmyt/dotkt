@@ -45,13 +45,22 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         get { EnsureReferences(); return references; }
     }
 
-    // Whether any compile reference defines `name` (or its `arity spelling). A name-space question for compiler-
+    // Whether any reference defines `name` (or its `arity spelling). A name-space question for compiler-
     // synthesized names; it selects nothing.
     internal bool AnyReferenceDefines(string name, int arity)
     {
         EnsureReferences();
-        return references.Any(assembly => TryType(assembly, name) != null
-            || arity > 0 && !name.Contains('`') && TryType(assembly, name + "`" + arity) != null);
+        bool Defines(Assembly assembly) => TryType(assembly, name) != null
+            || arity > 0 && !name.Contains('`') && TryType(assembly, name + "`" + arity) != null;
+        bool CompileReferenceDefines(Assembly assembly)
+        {
+            try { return Defines(assembly); }
+            // A foreign manifest can be present while one of its optional
+            // modules/forwarding targets is not. This is a collision probe,
+            // not consumption of a TypeDef selected from that manifest.
+            catch (FileNotFoundException) { return false; }
+        }
+        return references.Any(CompileReferenceDefines) || PhysicalStdlib is { } physical && Defines(physical);
     }
 
     internal Type ResolveTypeIn(string name, string assemblySimpleName)
@@ -64,6 +73,13 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         return scopedTypes[key] = referencesContext != null && catalog.TryGet(new AssemblyName(assemblySimpleName), out var entry)
             ? TryType(referencesContext.LoadFromAssemblyPath(entry.Path), name) : null;
     }
+
+    // Resolve this same exact scope in the shipped universe, including its
+    // forwarders. Do not return a non-runtime TypeDef from a second context.
+    internal Type ResolveRuntimeTypeIn(string name, string scope) =>
+        PhysicalStdlib is { } physical
+        && TryType(physicalContext.LoadFromAssemblyName(new AssemblyName(scope)), name) is { } selected
+        && selected.Assembly == physical ? selected : null;
 
     // An already selected physical declaration belongs to the exact-path
     // context, not the source catalog that aliases the shipped image.
@@ -147,19 +163,23 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         {
             RequireActive();
             if (physicalInitialized) return physicalStdlib;
-            physicalInitialized = true;
             var path = catalog.PhysicalStdlibPath;
-            if (string.IsNullOrEmpty(path)) return null;
+            if (string.IsNullOrEmpty(path))
+            {
+                physicalInitialized = true;
+                return null;
+            }
             try
             {
                 physicalContext = catalog.CreatePhysicalStdlibMetadataLoadContext();
-                physicalStdlib = physicalContext?.LoadFromAssemblyPath(path);
+                physicalStdlib = physicalContext.LoadFromAssemblyPath(path);
+                physicalInitialized = true;
             }
             catch (Exception error)
             {
-                Console.Error.WriteLine($"bir2cir: warning: could not read the shipped stdlib twin {path} — {error.GetType().Name}: {error.Message}");
                 Release(physicalContext);
                 physicalContext = null;
+                throw new InvalidOperationException($"bir2cir: could not read the selected runtime stdlib '{path}': {error.Message}", error);
             }
             return physicalStdlib;
         }
@@ -191,11 +211,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         }
     }
 
-    static Type TryType(Assembly assembly, string name)
-    {
-        try { return ExactReferenceTypeName.Find(assembly, name); }
-        catch { return null; }
-    }
+    static Type TryType(Assembly assembly, string name) => ExactReferenceTypeName.Find(assembly, name);
 
     void RequireActive() => ObjectDisposedException.ThrowIf(disposed, this);
 

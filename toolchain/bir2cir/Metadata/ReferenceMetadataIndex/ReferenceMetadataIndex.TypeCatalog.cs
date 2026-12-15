@@ -92,7 +92,8 @@ sealed partial class ReferenceMetadataIndex
 
     // A scoped owner decodes exactly; an unscoped one goes through the single unscoped entry point.
     internal ReferenceTypeKey? ReferenceTypeOf(TypeNode.Fqn owner, int? unscopedArity) =>
-        owner == null ? null : owner.DeclarationAssembly != null ? SelectedTypeKey(owner) : Vocabulary.Type(owner.Name, unscopedArity);
+        owner == null ? null : owner.DeclarationAssembly != null ? SelectedTypeKey(owner)
+            : owner.ProducerRelative == true ? null : Vocabulary.Type(owner.Name, unscopedArity);
 
     // A fact about the TypeDef an owner node names. A scoped owner decodes exactly in its scope; an unscoped owner is
     // read by the vocabulary rule (VocabularyNames.Fact), which rejects a spelling whose reference scope was dropped.
@@ -100,6 +101,7 @@ sealed partial class ReferenceMetadataIndex
     {
         if (owner == null) return absent;
         if (owner.DeclarationAssembly != null) return SelectedTypeKey(owner) is { } key ? fact(key) : absent;
+        if (owner.ProducerRelative == true) return absent;
         return Vocabulary.Fact(owner.Name, unscopedArity, fact, absent);
     }
 

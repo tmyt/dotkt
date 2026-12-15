@@ -10,7 +10,9 @@ sealed partial class ReferenceMetadataIndex
         static void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Typed shipped parameter facts: " + message); }
         var index = Build(new[] { typeof(object).Assembly.Location });
-        var enumerable = index.PhysicalOwnerTypeParametersInPhysicalFrame(new TypeNode.Fqn("System.Collections.Generic.IEnumerable`1"));
+        var enumerableType = new TypeNode.Fqn("System.Collections.Generic.IEnumerable`1");
+        var enumerable = index.PhysicalOwnerTypeParametersInPhysicalFrame(enumerableType);
+        var pending = enumerableType with { ProducerRelative = true };
         // Current CLR IEnumerable<T> is covariant AND permits byref-like type
         // arguments. Its absence of type bounds does not mean no special flags.
         var enumerableAttributes = typeof(IEnumerable<>).GetGenericArguments().Single().GenericParameterAttributes;
@@ -21,6 +23,8 @@ sealed partial class ReferenceMetadataIndex
             && item.SpecialConstraints.OrEmpty().SequenceEqual(enumerableSpecial),
             "physical variance or actual CLR-only flag presence changed");
         Require(index.PhysicalOwnerTypeParametersInPhysicalFrame((TypeNode.Fqn)null) == null
+            && index.PhysicalOwnerTypeParametersInPhysicalFrame(pending) == null
+            && index.PhysicalOwnerTypeParameterVariance(pending, 1, 0) == null
             && index.PhysicalOwnerTypeParametersInPhysicalFrame(new TypeNode.Fqn("Missing.Reference.Owner")) == null
             && index.PhysicalOwnerTypeParametersInPhysicalFrame(new TypeNode.Fqn("System.String")) is { Length: 0 }
             && index.PhysicalMethodTypeParametersInPhysicalFrame(null) == null

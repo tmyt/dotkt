@@ -94,7 +94,7 @@ static partial class SharedSyntheticSynthesis
         owner.Types = owner.Types.OrEmpty().Append(definition).ToArray();
         var localSlots = definition.Methods.Value.ToDictionary(method => RuntimeMethodDefinitions.IdentityOf(method).CompilerOverrideKey,
             StringComparer.Ordinal);
-        var referencedOwner = publishSharedDefinitions ? null : references?.PhysicalTypeNamed(CharSeq);
+        var referencedOwner = publishSharedDefinitions ? null : references?.SelectSharedRuntimeType(CharSeq);
         var bound = new Dictionary<string, MemberRefNode>(StringComparer.Ordinal);
         foreach (var file in files) file.Visit(node => {
             if (node is not BirCallInstance call || call.DeclarationId.OrDefault() is not { } id

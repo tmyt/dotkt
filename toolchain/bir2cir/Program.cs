@@ -1056,7 +1056,7 @@ sealed class Pipeline
         var externalCanonicalTypes = (appBuild ? captured.SelectMany(file => file.Types.OrEmpty())
             .Where(type => type.Generated.OrDefault()).Select(type => type.Name.OrDefault())
             .Where(name => !string.IsNullOrEmpty(name) && ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(name)
-                && refs.PhysicalTypeNamed(name) != null) : Enumerable.Empty<string>())
+                && refs.SelectSharedRuntimeType(name) != null) : Enumerable.Empty<string>())
             .ToHashSet(StringComparer.Ordinal);
         OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures, externalCanonicalTypes, sourceIndex.CollisionAliases,
             companionRepresentations.Associations, publishExecutableField);

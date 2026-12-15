@@ -82,7 +82,7 @@ static partial class ClrMemberResolution
     // but not the runtime interface that owns a resolved MethodImpl.
     static Type ExternalSlotOwner(TypeNode.Fqn face, ReferenceMetadataIndex refs) =>
         face.DeclarationAssembly is { } scope ? refs.ResolvePhysicalMemberOwner(face, scope)
-            : ResolveOwnerType(face, refs) ?? refs.PhysicalTypeNamed(face.Name, face.Args?.Length ?? 0);
+            : ResolveOwnerType(face, refs);
 
     internal static MemberRefNode NativeInterfaceDeclarationReference(ReferenceMetadataIndex refs,
         IReadOnlySet<string> localTypes, MethodInfo selected, TypeNode.Fqn owner, bool metadataBuild)
@@ -117,7 +117,7 @@ static partial class ClrMemberResolution
             if (!group.Key.Selected && iface.DeclarationAssembly == null
                 && definitions.TryGetValue((iface.Name, iface.Args?.Length ?? 0), out var local)
                 && (!local.Generated.OrDefault() || !ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(iface.Name)
-                    || refs.PhysicalTypeNamed(iface.Name, TypeParameterFrame.Count(local)) == null))
+                    || refs.SelectSharedRuntimeType(iface.Name) == null))
             {
                 foreach (var entry in group)
                     BindLocalMethodImpl(iface, local, entry.Descriptor, isInterface: true);
@@ -261,7 +261,7 @@ static partial class ClrMemberResolution
             if (external == null && face.DeclarationAssembly == null
                 && definitions.TryGetValue((face.Name, args.Length), out var local)
                 && (!local.Generated.OrDefault() || !ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(face.Name)
-                    || refs.PhysicalTypeNamed(face.Name, args.Length) == null))
+                    || refs.SelectSharedRuntimeType(face.Name) == null))
             {
                 if (!result.Add(Key(null, face))) return;
                 foreach (var parent in local.Interfaces.OrEmpty().OfType<TypeNode.Fqn>())
