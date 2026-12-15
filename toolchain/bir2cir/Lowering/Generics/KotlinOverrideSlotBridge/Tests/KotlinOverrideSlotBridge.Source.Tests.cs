@@ -7,6 +7,7 @@ static partial class KotlinOverrideSlotBridge
 {
     static void SourceDeclarationSelfTest()
     {
+        ConstructedBaseClaimSelfTest();
         var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
         var variable = new TypeNode.Tv("type", 0);
         var integer = new TypeNode.Fqn("kotlin.Int");
@@ -63,6 +64,30 @@ static partial class KotlinOverrideSlotBridge
         if (callback.FunctionSignatureType.Value != Box(function) || callback.NullableGeneric.Value != Box(function))
             throw new InvalidOperationException("Typed override move lost its original ordinary-function discriminator");
         Console.WriteLine("[source override declarations] self-test OK (nested moves, preserved presence/identity, suspend results, exact property slots)");
+    }
+
+    static void ConstructedBaseClaimSelfTest()
+    {
+        TypeNode.Fqn Base(TypeNode arg) => new("ClaimBase", [arg]);
+        var text = new TypeNode.Fqn("kotlin.String");
+        var any = new TypeNode.Fqn("kotlin.Any");
+        var unit = new TypeNode.Fqn("kotlin.Unit");
+        var edge = new BirOverride { Owner = Base(new TypeNode.Tv("type", 0)), Member = "run",
+            Kind = "method", DeclarationId = "selected-run" };
+        var implementation = new OverrideMethod(new BirFunctionDeclaration { Name = "run", Overrides = new[] { edge } });
+        var definitions = new Dictionary<string, Def> {
+            ["ClaimBase"] = new() { Name = "ClaimBase", Kind = "class", Arity = 1 },
+        };
+        var nearer = new SelectedSlot(new TypeNode.Fqn("ClaimMid", [text]), new TypeNode.Fqn("ClaimMid", [text]),
+            false, false, false, "run", "run", null, [], unit, implementation, [],
+            SelectedLocal: implementation);
+        var farther = new SelectedSlot(Base(text), Base(text), false, true, false, "run", "run", null,
+            [], unit, implementation, [], SelectedReferencedDeclarationId: "selected-run");
+        bool Shadows(SelectedSlot slot) => ShadowsBaseSlot(nearer, slot, definitions, null, null);
+        if (!Shadows(farther) || Shadows(farther with { SemanticSpec = Base(any) })
+            || Shadows(farther with { SemanticSpec = Base(text) with { KotlinAssembly = "Namesake" } })
+            || Shadows(farther with { SelectedReferencedDeclarationId = "other-run" }))
+            throw new InvalidOperationException("A base claim shadowed a different constructed application or declaration");
     }
 
     // The unique former physical-owner assertions now exercise the same typed views used by all three phases.

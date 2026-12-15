@@ -1003,15 +1003,22 @@ static partial class KotlinOverrideSlotBridge
     }
 
 
-    static bool OverridesInto(OverrideMethod method, IReadOnlyDictionary<string,Def> definitions,
-        string owner, string member, string kind, string declarationId)
+    // An erased shape can group several claims, but only a carried edge on the
+    // same constructed application can show that one claim overrides another.
+    static bool ShadowsBaseSlot(SelectedSlot nearer, SelectedSlot farther, IReadOnlyDictionary<string,Def> definitions,
+        ReferenceMetadataIndex refs, InnerApplicationOrder sourceOrder)
     {
-        var selectedId = SourceDeclarationId(declarationId);
-        if (selectedId == null) return false;
-        foreach (var edge in method.Overrides)
-            if (edge.Owner is TypeNode.Fqn from && edge.Member == member && edge.Kind == kind
-                && edge.DeclarationId == selectedId
-                && (from.Name == owner || IsAncestor(definitions, owner, from.Name))) return true;
+        var selectedId = SourceDeclarationId(farther.SelectedReferencedDeclarationId ?? farther.SelectedLocal?.DeclarationId);
+        if (selectedId == null || nearer.SelectedLocal == null) return false;
+        var kind = farther.PropertyAccessor switch { "get" => "getter", "set" => "setter", _ => "method" };
+        var arguments = sourceOrder?.DeclarationArguments(nearer.SemanticSpec) ?? nearer.SemanticSpec.Args ?? [];
+        var destination = (TypeNode.Fqn)OverrideLineageType(farther.SemanticSpec);
+        foreach (var edge in nearer.SelectedLocal.Overrides)
+            if (edge.Kind == kind && edge.DeclarationId == selectedId
+                && (edge.Row?.SourceOverrideApplication ?? edge.Owner) is TypeNode.Fqn from
+                && SupertypeGraph.SubstOwnerTvs(from, arguments) is TypeNode.Fqn application
+                && SupertypeGraph.Reaches((TypeNode.Fqn)OverrideLineageType(application), destination, definitions, refs))
+                return true;
         return false;
     }
 

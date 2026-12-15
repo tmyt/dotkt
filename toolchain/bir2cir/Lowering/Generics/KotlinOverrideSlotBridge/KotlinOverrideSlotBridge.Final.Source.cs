@@ -173,7 +173,7 @@ static partial class KotlinOverrideSlotBridge
         var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
         var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
         var bridges = new Dictionary<(string Shape, System.Reflection.MethodInfo InterfaceSlot), BirFunctionDeclaration>();
-        var claims = new Dictionary<(OverrideMethod Body, string Shape), List<OverrideMethod>>();
+        var claims = new Dictionary<(OverrideMethod Body, string Shape), List<SelectedSlot>>();
         var carrier = context.CarrierOf(definition);
         Def declaredFaces = null;
         Def Authored() => declaredFaces ??= DeclaredFaces(definition, carrier);
@@ -382,14 +382,12 @@ static partial class KotlinOverrideSlotBridge
                         type => BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type)))
                     + (slot.UnitValueReturn ? "[value-return]" : "");
                 var claim = (implementation,shape);
-                var selectedId = slot.SelectedReferencedDeclarationId ?? slot.SelectedLocal?.DeclarationId;
-                if (claims.TryGetValue(claim,out var declarations) && selectedId != null
-                    && declarations.Any(previous => OverridesInto(previous,defs,slot.SemanticSpec.Name,slot.IdentityName,
-                        slot.PropertyAccessor switch { "get" => "getter", "set" => "setter", _ => "method" },selectedId))) return;
+                if (claims.TryGetValue(claim,out var declarations)
+                    && declarations.Any(previous => ShadowsBaseSlot(previous, slot, defs, refs, context.SourceApplicationOrder))) return;
                 if (slot.SelectedLocal != null)
                 {
                     if (declarations == null) claims[claim] = declarations = new();
-                    declarations.Add(slot.SelectedLocal);
+                    declarations.Add(slot);
                 }
             }
             // An inherited selection is metadata, not a MethodDef here: even an exact slot needs
