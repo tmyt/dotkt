@@ -72,7 +72,13 @@ class CrossModuleFeedNumbers : Feed<Int> {
 
 class CrossModuleInheritedIterator(items: List<String>) : ExternalIteratorProvider<String>(items), Feed<String>
 class CrossModuleDefaultIterator : ExternalDefaultIterator, Iterable<Int>
-private class CrossModuleBottomIterator : roundtrip.collslots.ExternalBottomIterator(), Iterable<Int>
+private class CrossModuleBottomIterator : roundtrip.collslots.ExternalBottomIterator(), Iterable<Int>, Sequence<String>
+private class ReverseBottomIterator : Sequence<String>, Iterable<Int> {
+    override fun iterator(): Iterator<Nothing> = throw UnsupportedOperationException("local iterator")
+}
+private class SharedIterator : Iterable<Int>, Sequence<Int> {
+    override fun iterator() = listOf(17).iterator()
+}
 class CrossModuleDefaultCollection : ExternalDefaultCollection {
     private val backing = listOf(1)
     override val size: Int get() = backing.size
@@ -157,9 +163,19 @@ class KotlinCollectionSlotTests {
         val values = CrossModuleInheritedIterator(listOf("x", "yy", "zzz"))
         assertEquals("x|yy|zzz", values.joinToString("|"))
         assertEquals(6, values.sumOf { it.length })
-        val bottom: Any = CrossModuleBottomIterator()
-        try { (bottom as ClrEnumerable<Int>).GetEnumerator(); error("iterator returned") }
-        catch (ex: UnsupportedOperationException) { assertEquals("inherited iterator", ex.message) }
+    }
+
+    @TestAttribute
+    fun oneIteratorBodyImplementsEveryConstructedEnumerationSlot() {
+        fun checkBoth(bottom: Any, message: String) {
+            try { (bottom as ClrEnumerable<Int>).GetEnumerator(); error("iterator returned") }
+            catch (ex: UnsupportedOperationException) { assertEquals(message, ex.message) }
+            try { (bottom as ClrEnumerable<String>).GetEnumerator(); error("iterator returned") }
+            catch (ex: UnsupportedOperationException) { assertEquals(message, ex.message) }
+        }
+        checkBoth(CrossModuleBottomIterator(), "inherited iterator")
+        checkBoth(ReverseBottomIterator(), "local iterator")
+        assertEquals(17, SharedIterator().iterator().next())
     }
 
     @TestAttribute

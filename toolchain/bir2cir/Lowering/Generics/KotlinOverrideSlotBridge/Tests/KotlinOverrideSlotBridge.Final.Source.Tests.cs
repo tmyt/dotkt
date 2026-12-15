@@ -416,7 +416,7 @@ static partial class KotlinOverrideSlotBridge
         var bagFile=new BirFileDeclaration { Types=new IBirTypeDeclaration[] { bag } };
         var inventory=CreateSourceSelection(new[] { bagFile });
         var reservation=ReverseEnumeratorBridgeSynthesis.ReserveSlots(inventory.Definitions["Bag"],inventory.Definitions,references,inventory.Declarations);
-        Require(reservation!=null && reservation.Element==text,"typed iterator reader lost provider/element selection");
+        Require(reservation!=null && reservation.Elements.Single() == text,"typed iterator reader lost provider/element selection");
         Require(reservation.Owns(new TypeNode.Fqn("System.Collections.Generic.IEnumerable",new TypeNode[] { text }),"GetEnumerator",0,[],
             new TypeNode.Fqn("System.Collections.Generic.IEnumerator",new TypeNode[] { text }),type=>type,references),"enumerator slot reservation changed");
         DeclarationSignatureIdentity.PhysicalSlotSourceSelfTest();

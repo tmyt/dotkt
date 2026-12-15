@@ -205,7 +205,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var repeatedSlots = new Dictionary<string, SlotReservation>();
         var repeatedGraph = SupertypeGraph.CollectSource(new[] { repeatedRoot });
         Need(ReserveSlots(repeatedGraph["RepeatedBag"], repeatedGraph, refs,
-            repeatedRoot.Types.Value.ToDictionary(type => type.Name.Value), repeatedSlots)?.Element == text,
+            repeatedRoot.Types.Value.ToDictionary(type => type.Name.Value), repeatedSlots)?.Elements.Single() == text,
             "a second construction displaced the iteration provider");
         ApplyAll(new[] { repeatedRoot }, refs, (_, _, _) => {}, (_, _) => {}, protocol, currentDeclarations, repeatedSlots);
         var selectedCall = (BirCallInstance)((BirNew)((BirReturn)repeated.Methods.Value[0].Body.Value.Single()).Value.Value).Args.Value.Single();
@@ -220,7 +220,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var bottomRoots = new[] { bottomRoot };
         var slots = new Dictionary<string, SlotReservation>();
         Need(ReserveSlots(SupertypeGraph.CollectSource(bottomRoots)["Mixed"], SupertypeGraph.CollectSource(bottomRoots),
-            refs, bottomRoot.Types.Value.ToDictionary(t => t.Name.Value), slots)?.Element == text,
+            refs, bottomRoot.Types.Value.ToDictionary(t => t.Name.Value), slots)?.Elements.Single() == text,
             "bottom override reserved the delegated native element instead of the Kotlin iterable element");
         bottomMethod.Name = "relocated";
         var namesake = Iterator("never", new TypeNode.Fqn("kotlin.Nothing"));

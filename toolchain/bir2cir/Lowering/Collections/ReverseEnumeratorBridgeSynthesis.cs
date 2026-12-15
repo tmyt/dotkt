@@ -70,7 +70,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
     // foreign base's enumeration onto them when Kotlin's selected iterator owns the iteration protocol.
     // The comparison uses constructed physical signatures, not generated bridge names or method names alone.
     // A raw-only reservation has no generic element and owns only IEnumerable.GetEnumerator.
-    public sealed record SlotReservation(TypeNode Element)
+    public sealed record SlotReservation(TypeNode[] Elements)
     {
         internal ReservedProvider Provider { get; init; }
         public bool Owns(TypeNode.Fqn owner, string member, int arity, TypeNode[] parameters,
@@ -91,10 +91,10 @@ static partial class ReverseEnumeratorBridgeSynthesis
             }
             if (Bare(face.Name) == IEnumerable && face.Args is not { Length: > 0 })
                 return Bare(ret.Name) == IEnumerator && ret.Args is not { Length: > 0 };
-            return Element != null && Bare(face.Name) == IEnumerableT && face.Args is { Length: 1 } args
+            return Bare(face.Name) == IEnumerableT && face.Args is { Length: 1 } args
                 && Bare(ret.Name) == IEnumeratorT && ret.Args is { Length: 1 } retArgs
-                && ClrMemberResolution.SameInterfaceSlotType(args[0], Element)
-                && ClrMemberResolution.SameInterfaceSlotType(retArgs[0], Element);
+                && Elements.Any(element => ClrMemberResolution.SameInterfaceSlotType(args[0], element)
+                    && ClrMemberResolution.SameInterfaceSlotType(retArgs[0], element));
         }
     }
 
@@ -103,7 +103,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         IReadOnlyDictionary<string, IBirTypeDeclaration> declarations, IDictionary<string, SlotReservation> reservations = null)
     {
         if (Plan(def, defs, refs, declarations) is not { } plan) return null;
-        var slot = new SlotReservation(plan.Element) {
+        var slot = new SlotReservation(plan.Elements) {
             Provider = new(plan.Iterator.Owner, plan.Iterator.Local == null ? null : RuntimeMethodDefinitions.IdentityOf(plan.Iterator.Local),
                 plan.Iterator.Reference, NodeType.IsNothing(plan.Iterator.SemanticReturn)),
         };
@@ -119,7 +119,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
     static bool KotlinIterationProtocol(string name) => Bare(name) is "kotlin.collections.Iterable" or "kotlin.sequences.Sequence";
 
-    static (IteratorProvider Iterator, TypeNode Element)? Plan(SupertypeGraph.Def def,
+    static (IteratorProvider Iterator, TypeNode[] Elements)? Plan(SupertypeGraph.Def def,
         IReadOnlyDictionary<string, SupertypeGraph.Def> defs, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, IBirTypeDeclaration> declarations, IReadOnlyDictionary<string, SlotReservation> reserved = null)
     {
@@ -129,35 +129,52 @@ static partial class ReverseEnumeratorBridgeSynthesis
             ? ContinueProvider(def, selected, defs, refs, declarations)
             : FindIteratorProvider(def, defs, refs, declarations);
         if (iterator == null) return null;
-        // Nothing can have become System.Object by the physical clock. Keep
-        // the early bottom/raw classification, not an inference from the ABI.
-        if (reservation?.Provider is { } slot && (slot.Bottom || reservation.Element == null))
-            return (iterator, reservation.Element);
+        if (reservation != null) return (iterator, reservation.Elements);
+        var elements = IterationElements(def, defs, refs, iterator);
+        if (elements.Length != 0) return (iterator, elements);
         // A raw CLR slot has no element argument. Only a declaration overriding
         // the projected slot can replace its inherited native implementation.
-        bool overridesRaw = iterator.Owner.Name == def.Name && iterator.RawOverride &&
-            !declarations[def.Name].Methods.OrEmpty().Any(m => OverridesRawMember(m, GetEnumeratorName, refs));
-        if (NodeType.IsNothing(iterator.SemanticReturn))
+        return iterator.Owner.Name == def.Name && iterator.RawOverride &&
+            !declarations[def.Name].Methods.OrEmpty().Any(m => OverridesRawMember(m, GetEnumeratorName, refs))
+            ? (iterator, Array.Empty<TypeNode>()) : null;
+    }
+
+    // One selected implementation can satisfy several Kotlin protocols. Preserve
+    // each construction before aliases erase the distinction from native faces.
+    static TypeNode[] IterationElements(SupertypeGraph.Def def, IReadOnlyDictionary<string, SupertypeGraph.Def> defs,
+        ReferenceMetadataIndex refs, IteratorProvider iterator)
+    {
+        var projection = new BirTypeLowering.PhysicalTypeContext(refs,
+            localTypes: defs.Keys.ToHashSet(StringComparer.Ordinal), includeFrames: false);
+        TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, projection, typeArg: true);
+        var elements = new List<TypeNode>();
+        void Add(TypeNode type)
         {
-            if (reserved != null) return null;
-            // Bottom has no element argument. Select the actual Kotlin iterable
-            // obligation, not an unrelated, co-implemented native enumerable.
-            var edges = SupertypeGraph.Reachable(def, defs, refs).Where(edge => edge.isInterface).Select(edge => edge.spec);
-            var semantic = edges.FirstOrDefault(face => KotlinIterationProtocol(face.Name) && face.Args is { Length: 1 });
-            if (semantic == null && iterator.Local is { } method)
-            {
-                semantic = method.Overrides.OrEmpty().Select(edge => edge.Owner.OrDefault()).OfType<TypeNode.Fqn>()
-                    .FirstOrDefault(face => (KotlinIterationProtocol(face.Name) || Bare(face.Name) == IEnumerableT) && face.Args is { Length: 1 });
-                if (semantic != null) semantic = SupertypeGraph.SubstOwnerTvs(semantic, iterator.Owner.Args ?? []) as TypeNode.Fqn;
-            }
-            if (semantic == null) return overridesRaw ? (iterator, null) : null;
-            return (iterator, BirTypeLowering.LowerPhysicalType(semantic.Args[0],
-                new BirTypeLowering.PhysicalTypeContext(refs, localTypes: defs.Keys.ToHashSet(StringComparer.Ordinal), includeFrames: false),
-                typeArg: true));
+            var physical = Physical(type);
+            if (!elements.Any(existing => ClrMemberResolution.SameInterfaceSlotType(existing, physical)))
+                elements.Add(physical);
         }
-        if (Element(def, defs, refs, iterator.SemanticReturn, reservation != null) is not { } element)
-            return overridesRaw ? (iterator, null) : null;
-        return (iterator, element);
+        var faces = SupertypeGraph.Reachable(def, defs, refs).Where(edge => edge.isInterface).Select(edge => edge.spec).ToArray();
+        foreach (var face in faces)
+            if (KotlinIterationProtocol(face.Name) && face.Args is { Length: 1 }) Add(face.Args[0]);
+
+        // Referenced Kotlin bases can already expose a physical enumerable.
+        // Its selected override edge still identifies the obligated construction.
+        if (iterator.Local is { } method)
+            foreach (var edge in method.Overrides.OrEmpty())
+                if (edge.Owner.OrDefault() is TypeNode.Fqn { Args.Length: 1 } face &&
+                    (KotlinIterationProtocol(face.Name) || Bare(face.Name) == IEnumerableT))
+                    Add(SupertypeGraph.SubstOwnerTvs(face.Args[0], iterator.Owner.Args ?? []));
+        if (elements.Count == 0 && faces.Any(face => face.Name == KotlinCollectionIdentitySynthesis.IterableIdentity)
+            && IteratorElement(iterator.SemanticReturn, defs, refs) is { } provided)
+        {
+            var element = Physical(provided);
+            foreach (var face in faces)
+                if (face.Args is { Length: 1 } && Array.IndexOf(EnumerableFaces, Bare(face.Name)) >= 0
+                    && ClrMemberResolution.SameInterfaceSlotType(Physical(face.Args[0]), element))
+                    Add(face.Args[0]);
+        }
+        return elements.ToArray();
     }
 
     // Kotlin declaration facts choose the iteration protocol. The physical
@@ -317,45 +334,6 @@ static partial class ReverseEnumeratorBridgeSynthesis
     }
 
     static string Bare(string name) => ReferenceMetadataIndex.BareOwnerFqn(name);
-
-    // The element the class must enumerate: the argument of a BCL enumerable face it reaches, in its own type-
-    // parameter frame. When several faces are reachable the one instantiated at the iterator's own element wins, so
-    // the constructed adapter and the wrapped iterator agree; otherwise the first reachable face decides, which is
-    // the only element any slot on this type can be about.
-    static TypeNode Element(SupertypeGraph.Def def, IReadOnlyDictionary<string, SupertypeGraph.Def> defs,
-        ReferenceMetadataIndex refs, TypeNode iteratorReturn, bool kotlinIteration)
-    {
-        var localNames = defs.Keys.ToHashSet(StringComparer.Ordinal);
-        TypeNode PhysicalElement(TypeNode type) => type == null ? null
-            : BirTypeLowering.LowerPhysicalType(type,
-                new BirTypeLowering.PhysicalTypeContext(refs, localTypes: localNames, includeFrames: false),
-                typeArg: true);
-        var iteratorElement = PhysicalElement(IteratorElement(iteratorReturn, defs, refs));
-        TypeNode first = null, matching = null;
-        foreach (var (spec, isInterface) in SupertypeGraph.Reachable(def, defs, refs))
-        {
-            if (!isInterface) continue;
-            kotlinIteration |= KotlinIterationProtocol(spec.Name) || spec.Name == KotlinCollectionIdentitySynthesis.IterableIdentity;
-            // Reference declarations carry CLR arity; alias bindings use the Kotlin declaration owner. A scoped edge
-            // reads the alias fact of its own selected TypeDef, never a namesake spelling in the vocabulary.
-            var declaration = refs.Vocabulary.Aliases.ContainsOwner(OwnerFactViews.BareSpelling(spec))
-                ? new TypeNode.Fqn(Bare(spec.Name), spec.Args) : spec;
-            var physicalFace = BirTypeLowering.LowerPhysicalType(declaration,
-                new BirTypeLowering.PhysicalTypeContext(refs, localTypes: localNames, includeFrames: false),
-                typeArg: false) as TypeNode.Fqn;
-            if (physicalFace?.Args is not { Length: 1 } args) continue;
-            // Bare names: a face stated by this unit carries no arity, one reached through a reference assembly does.
-            if (Array.IndexOf(EnumerableFaces, Bare(physicalFace.Name)) < 0) continue;
-            // Referenced supertype metadata retains Kotlin arguments even though this pass authors CLR CIR.
-            var physicalElement = PhysicalElement(args[0]);
-            if (iteratorElement != null && SupertypeGraph.TypeKey(physicalElement) == SupertypeGraph.TypeKey(iteratorElement))
-                matching = physicalElement;
-            first ??= physicalElement;
-        }
-        // The same CLR face can come from ClrEnumerable. An unrelated iterator() helper
-        // does not implement a Kotlin iteration protocol merely because its name matches.
-        return kotlinIteration ? matching ?? first : null;
-    }
 
     // The constructed self `Owner<!0,…,!n-1>` of a generic declaration, else the bare owner: a self-call must name
     // the instantiation `this` actually has, or the callee resolves on the open definition and mismatches it.
