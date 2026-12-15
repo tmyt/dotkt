@@ -28,7 +28,8 @@ static partial class FBoundStarProjectionErasure
                     {
                         removed.Add(ProjectOwnerMethodBound(bound, context.Projection, physical: false));
                         if (PhysicalBoundClassifier(bound, context.Projection) is { } classifier) retained.Add(classifier);
-                        retained.AddRange(OwnerConstrainedMethodLowering.IndependentBounds(bound, parameters));
+                        retained.AddRange(OwnerConstrainedMethodLowering.IndependentBounds(bound, parameters,
+                            type => PhysicalBoundClassifier(type, context.Projection)));
                     }
                     else retained.Add(bound);
                 if (removed.Count == 0) continue;

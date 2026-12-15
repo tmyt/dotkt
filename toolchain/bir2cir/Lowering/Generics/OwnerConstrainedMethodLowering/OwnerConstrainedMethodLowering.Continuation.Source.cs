@@ -21,13 +21,13 @@ static partial class OwnerConstrainedMethodLowering
         _ => throw new InvalidOperationException("Unaccounted constraint declaration: " + declaration.GetType().Name),
     };
 
-    static void RewriteConstraintsSource(BirFunctionDeclaration method, IReadOnlyList<BirTypeParameter> owner,
+    static void RewriteConstraintsSource(BirFunctionDeclaration method, TypeNode[][] ownerBounds,
         BirTypeParameter[] parameters, Context context, Func<TypeNode, bool> depends,
         Func<TypeNode, TypeNode> projected, Func<TypeNode, TypeNode> classifier)
     {
         var binding = method != null ? context.Bindings.GetCapturedSource(method) : null;
         var plan = PlanConstraintRewrite(parameters.Select(parameter => parameter?.Constraints.OrDefault()).ToArray(),
-            owner.Select(parameter => parameter?.Constraints.OrEmpty() ?? Array.Empty<TypeNode>()).ToArray(),
+            ownerBounds,
             method?.NullableRepresentationFrame.OrDefault(), method?._ownerConstraintOverrideBounds.OrDefault(),
             context.References, depends, projected, classifier,
             index => binding != null ? context.NativeProofs.Bounds(binding, index) : Enumerable.Empty<TypeNode>());
@@ -72,7 +72,7 @@ static partial class OwnerConstrainedMethodLowering
             var method = (BirFunctionDeclaration)row.MethodBinding.Source;
             var owner = row.OwnerBinding.Source;
             var parameters = method.TypeParams.OrEmpty().Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
-            RewriteConstraintsSource(method, ContinuationParameters(owner), parameters, context, depends, projected, classifier);
+            RewriteConstraintsSource(method, ConstraintVectors(ContinuationParameters(owner)), parameters, context, depends, projected, classifier);
             ConstrainedTypeParameterReceiverBinding.CloseMethodOwners(method, owner, parameters, context.References);
         }
     }
@@ -82,7 +82,7 @@ static partial class OwnerConstrainedMethodLowering
         Func<TypeNode, TypeNode> projected, Func<TypeNode, TypeNode> classifier)
     {
         var parameters = methodParameters.Select(parameter => parameter == null ? null : (BirTypeParameter)parameter.DeepClone()).ToArray();
-        RewriteConstraintsSource(null, ownerParameters, parameters, context, depends, projected, classifier);
+        RewriteConstraintsSource(null, ConstraintVectors(ownerParameters), parameters, context, depends, projected, classifier);
         ConstrainedTypeParameterReceiverBinding.CloseMethodOwners(body, ownerParameters, parameters, context.References);
     }
 
@@ -93,7 +93,7 @@ static partial class OwnerConstrainedMethodLowering
         {
             var method = (BirFunctionDeclaration)row.MethodBinding.Source;
             var parameters = method.TypeParams.Value;
-            RewriteConstraintsSource(method, ContinuationParameters(row.OwnerBinding.Source), parameters, context, depends, projected, classifier);
+            RewriteConstraintsSource(method, row.SourceOwnerBounds, parameters, context, depends, projected, classifier);
             method._ownerConstraintOverrideBounds = default;
             PreserveDispatchBoundsSource(method, parameters);
         }
@@ -131,7 +131,7 @@ static partial class OwnerConstrainedMethodLowering
             if (!ownerSet.Add(owner)) continue;
             var parameters = ContinuationParameters(method).Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
             var original = parameters.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
-            RewriteConstraintsSource(method as BirFunctionDeclaration, ContinuationParameters(owner), parameters,
+            RewriteConstraintsSource(method as BirFunctionDeclaration, ConstraintVectors(ContinuationParameters(owner)), parameters,
                 context, depends, projected, classifier);
             pending.Enqueue((method, owner, parameters, original));
         }

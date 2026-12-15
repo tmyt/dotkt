@@ -40,7 +40,7 @@ static partial class OwnerConstrainedMethodLowering
                     removed.Add(projectedBound(ProjectMethodVariables(bound, index, frame)));
                     if (physicalClassifier(bound) is { } classifier) retained.Add(classifier);
                     foreach (var consequence in dependsOnOwner(bound)
-                        ? IndependentBounds(bound, ownerParameters?.Count ?? 0, index => ownerParameters[index])
+                        ? IndependentBounds(bound, ownerParameters?.Count ?? 0, index => ownerParameters[index], physicalClassifier)
                         : Enumerable.Empty<TypeNode>())
                         if (!retained.Any(row => row.Equals(consequence))) retained.Add(consequence);
                 }

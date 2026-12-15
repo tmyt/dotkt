@@ -185,7 +185,8 @@ static partial class FBoundStarProjectionErasure
                     if (PhysicalBoundClassifier(bound, context.Projection) is { } classifier && !erased.Contains(classifier))
                         erased.Add(ProjectBound(original, classifier));
                     foreach (var consequence in ContainsOwnerTv(bound)
-                        ? OwnerConstrainedMethodLowering.IndependentBounds(bound, ownerParameters) : Enumerable.Empty<TypeNode>())
+                        ? OwnerConstrainedMethodLowering.IndependentBounds(bound, ownerParameters,
+                            type => PhysicalBoundClassifier(type, context.Projection)) : Enumerable.Empty<TypeNode>())
                         if (!IsReferenceRoot(consequence, context.References) && !erased.Contains(consequence)) erased.Add(consequence);
                     continue;
                 }

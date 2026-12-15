@@ -192,10 +192,12 @@ static partial class OwnerConstrainedMethodLowering
             ownerParameters[index] is JsonObject parameter && parameter["constraints"] is JsonArray constraints
                 ? constraints.Select(TypeJson.Read) : Enumerable.Empty<TypeNode>());
 
-    internal static IEnumerable<TypeNode> IndependentBounds(TypeNode bound, IReadOnlyList<BirTypeParameter> ownerParameters) =>
-        IndependentBounds(bound, ownerParameters?.Count ?? 0, index => ownerParameters[index].Constraints.OrEmpty());
+    internal static IEnumerable<TypeNode> IndependentBounds(TypeNode bound, IReadOnlyList<BirTypeParameter> ownerParameters,
+        Func<TypeNode, TypeNode> physicalClassifier) =>
+        IndependentBounds(bound, ownerParameters?.Count ?? 0, index => ownerParameters[index].Constraints.OrEmpty(), physicalClassifier);
 
-    static IEnumerable<TypeNode> IndependentBounds(TypeNode bound, int arity, Func<int, IEnumerable<TypeNode>> constraints)
+    static IEnumerable<TypeNode> IndependentBounds(TypeNode bound, int arity, Func<int, IEnumerable<TypeNode>> constraints,
+        Func<TypeNode, TypeNode> physicalClassifier = null)
     {
         var visited = new HashSet<int>();
         IEnumerable<TypeNode> Visit(TypeNode current)
@@ -208,6 +210,8 @@ static partial class OwnerConstrainedMethodLowering
                     foreach (var result in Visit(constraint)) yield return result;
             }
             else if (!FBoundStarProjectionErasure.ContainsOwnerTv(current)) yield return current;
+            // R : T, T : B<T> still entails the owner-independent carrier of B<T>.
+            else if (visited.Count != 0 && physicalClassifier?.Invoke(current) is { } carrier) yield return carrier;
         }
         return Visit(bound).Distinct();
     }
