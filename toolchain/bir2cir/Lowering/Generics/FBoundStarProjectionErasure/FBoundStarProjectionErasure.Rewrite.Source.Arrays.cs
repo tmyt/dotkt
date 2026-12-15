@@ -131,10 +131,7 @@ static partial class FBoundStarProjectionErasure
             _ => null,
         };
         if (owner is not TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true } local) return null;
-        var target = (BirGraphValue)initializer.Init.Value;
-        return target.LocalMethodDefinition is { } method
-            ? bindings.RequireLocalMethod(local.Name, method)
-            : bindings.RequireLocalMethod(local.Name, target.DeclarationIdentityFact.OrDefault());
+        return bindings.RequireLocalDelegateTarget(local.Name, (BirGraphValue)initializer.Init.Value);
     }
 
     static void RewriteSourceInitializer(BirNewArrayInit array, TypeNode.Fqn semantic, TypeNode.Fqn physical, SourceRewriteState state)

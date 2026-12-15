@@ -131,10 +131,14 @@ static partial class FBoundStarProjectionErasure
                 && SourceLocalDelegateTarget(init, arrayPreparation.Bindings) == null,
                 "a scoped initializer selected or rewrote a local namesake");
         }
-        var unrelated = Method("initialize") with { DeclarationId = "other" };
+        // Noncapturing lambdas are staged on the file until type placement.
+        arrays.FileClass = "SourceFile";
+        initializerMethod.SemanticOwner = "Arrays";
+        var unrelated = Method("initialize") with { DeclarationId = "other", SemanticOwner = "Arrays" };
         var occurrence = RuntimeMethodDefinitions.IdentityOf(initializerMethod);
         arrays.Methods = new[] { unrelated, initializerMethod };
         var overloaded = PrepareDeclarationContinuation(new CurrentDeclarationBindings(new[] { arrays }));
+        initializerMethod.SemanticOwner = default;
         var scoped = CarrierTypeContext.ForSource(overloaded, refs);
         BirNewArrayInit ArrayInit(IBirExpression target) => new() { Elem = Use("Invariant", any), Init = OptionalField<IBirExpression>.Of(target) };
         var direct = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Arrays"), Method = "initialize",
