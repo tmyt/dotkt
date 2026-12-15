@@ -59,18 +59,20 @@ static partial class MapVarianceRealign
     // source collection face in an alias local rather than storing, for example,
     // MutableList<Int> as MutableIterable<Any?> and producing unverifiable IL.
     // A type-variable source similarly restores its precise invariant bound.
-    static TypeNode RealignedType(TypeNode declType, TypeNode srcType, IReadOnlyDictionary<int, TypeNode> constraints)
+    static TypeNode RealignedType(TypeNode declType, TypeNode srcType, IReadOnlyDictionary<int, TypeNode> constraints,
+        ReferenceMetadataIndex refs)
     {
-        if (declType is TypeNode.Fqn { Name: "kotlin.collections.MutableIterable", Args.Length: 1 }
+        if (declType is TypeNode.Fqn { Name: "kotlin.collections.MutableIterable", Args.Length: 1 } target
             && srcType is TypeNode.Fqn { Args.Length: 1 } source
             && source.Name is "kotlin.collections.MutableIterable" or "kotlin.collections.MutableCollection"
-                or "kotlin.collections.MutableSet" or "kotlin.collections.MutableList")
+                or "kotlin.collections.MutableSet" or "kotlin.collections.MutableList"
+            && CollectionOwner(target, refs) && CollectionOwner(source, refs))
             return srcType;
         if (srcType is not TypeNode.Tv srcTv) return declType;
         if (IsObjectish(declType)) return srcType;
         if (!constraints.TryGetValue(srcTv.I, out var bound)) return declType;
-        if (InvariantGenericArgs(declType) is not TypeNode[] declArgs) return declType;
-        if (InvariantGenericArgs(bound) is not TypeNode[] boundArgs || boundArgs.Length != declArgs.Length) return declType;
+        if (InvariantGenericArgs(declType, refs) is not TypeNode[] declArgs) return declType;
+        if (InvariantGenericArgs(bound, refs) is not TypeNode[] boundArgs || boundArgs.Length != declArgs.Length) return declType;
         return RealignArgs((TypeNode.Fqn)declType, declArgs, boundArgs);
     }
     // Wrappers do not change the invariant collection head selected below.
@@ -89,7 +91,7 @@ static partial class MapVarianceRealign
         for (var i = 0; i < args.Length; i++)
             if (IsObjectish(args[i]) && !IsObjectish(boundArgs[i])) { realigned[i] = boundArgs[i]; changed = true; }
             else realigned[i] = args[i];
-        return changed ? new TypeNode.Fqn(owner.Name, realigned) : owner;
+        return changed ? owner with { Args = realigned } : owner;
     }
 
     static string ResolveAliasRoot(string name, IReadOnlyDictionary<string, string> aliases)
@@ -101,7 +103,7 @@ static partial class MapVarianceRealign
     static Dictionary<NullableRepresentationFrame.Slot, TypeNode> ArgumentRoles(TypeNode.Fqn owner, TypeNode[] arguments,
         IReadOnlyDictionary<string, NullableRepresentationFrame> frames)
     {
-        frames.TryGetValue(owner.Name, out var frame);
+        frames.TryGetOwner(owner, out var frame);
         if (frame != null && frame.PhysicalArity != arguments.Length)
             throw new InvalidOperationException("Collection arguments disagree with their declaration-owned frame");
         return arguments.Select((argument, index) => (argument,
@@ -112,8 +114,12 @@ static partial class MapVarianceRealign
 
     // The generic type-argument tokens of a type whose head is an INVARIANT collection generic, e.g.
     // `kotlin.collections.Map<K,V>` -> [K,V]. Null for a non-collection / non-generic type.
-    static TypeNode[] InvariantGenericArgs(TypeNode t) =>
-        t is TypeNode.Fqn { Args: { } args } f && InvariantCollections.Contains(f.Name) ? args : null;
+    static TypeNode[] InvariantGenericArgs(TypeNode t, ReferenceMetadataIndex refs) =>
+        t is TypeNode.Fqn { Args: { } args } f && InvariantCollections.Contains(f.Name) && CollectionOwner(f, refs) ? args : null;
+
+    static bool CollectionOwner(TypeNode.Fqn type, ReferenceMetadataIndex refs) =>
+        type.ProducerRelative != true && (type.DeclarationAssembly == null || refs?.TrySelectStdlibType(type) != null);
+
     // The `in`/`out` use-site variance over-approximation is `kotlin.Any` — but a projected key/value is genuinely
     // NULLABLE (`Map<in K, V>` -> the key projects to `Any?`), so post-#37/#48 kotc emits the marker as the wrapped
     // `{t:nullable,of:kotlin.Any}` rather than a bare `kotlin.Any` (pre-#48 the `?` was a retired scalar flag, leaving a

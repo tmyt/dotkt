@@ -123,15 +123,18 @@ static partial class FBoundStarProjectionErasure
         }
     }
 
+    static BirFunctionDeclaration SourceLocalDelegateTarget(TypeNode.Fqn owner, string name, CurrentDeclarationBindings bindings)
+        => owner is { DeclarationAssembly: null, ProducerRelative: not true } && name != null
+            && bindings.SourceLocalMethods.TryGetValue(owner.Name + "\0" + name, out var methods)
+            ? UniqueLocalDelegateTarget(methods)?.Source as BirFunctionDeclaration : null;
+
     static BirFunctionDeclaration SourceLocalDelegateTarget(BirNewArrayInit initializer, SourceRewriteState state)
     {
         var selected = initializer.Init.OrDefault() switch {
             BirNewDelegate value => (value.CalleeOwner.OrDefault() as TypeNode.Fqn, value.Method.OrDefault()),
             BirNewClosure value => (value.ClosureType.OrDefault() as TypeNode.Fqn, value.Method.OrDefault()), _ => default,
         };
-        return selected.Item1 != null && selected.Item2 != null
-            && state.Demand.Preparation.Bindings.SourceLocalMethods.TryGetValue(selected.Item1.Name + "\0" + selected.Item2, out var methods)
-            ? UniqueLocalDelegateTarget(methods)?.Source as BirFunctionDeclaration : null;
+        return SourceLocalDelegateTarget(selected.Item1, selected.Item2, state.Demand.Preparation.Bindings);
     }
 
     static void RewriteSourceInitializer(BirNewArrayInit array, TypeNode.Fqn semantic, TypeNode.Fqn physical, SourceRewriteState state)

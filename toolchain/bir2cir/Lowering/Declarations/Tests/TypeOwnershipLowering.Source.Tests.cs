@@ -20,7 +20,9 @@ static partial class TypeOwnershipLowering
             MemberSignature = new TypeNode[] { Tv(0) } };
         lifted.Methods = new[] { new BirFunctionDeclaration { Name = "read", Body = new IBirStatement[] { Expr(descriptor), Expr(call), Expr(construction) } } };
         var application = new BirFieldDeclaration { Name = "application", Type = new TypeNode.Fqn("Lifted", new TypeNode[] { Named("OwnArgument"), Named("OuterArgument") }) };
-        var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { outer, lifted, child }, Fields = new[] { application } };
+        var foreign = new BirFieldDeclaration { Name = "foreign", Type =
+            new TypeNode.Fqn("Lifted", [Named("String"), application.Type.Value]) { KotlinAssembly = "Other" } };
+        var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { outer, lifted, child }, Fields = new[] { application, foreign } };
         PrepareOwnershipFacts(new[] { root });
         if (!lifted.TypeParams.Value.Select(parameter => parameter.Name.Value).SequenceEqual(new[] { "O", "Own" })
             || !child.TypeParams.Value.Select(parameter => parameter.Name.Value).SequenceEqual(new[] { "O", "Own", "Child" })
@@ -28,6 +30,7 @@ static partial class TypeOwnershipLowering
             || construction.ArgTypes.Value[0] != Tv(1) || construction.MemberSignature.Value[0] != Tv(1)
             || descriptor.MemberType.Value != Tv(1) || descriptor.MemberOwnerTypeParams.Value[0].Constraints.Value[0] != Tv(1)
             || application.Type.Value != new TypeNode.Fqn("Lifted", new TypeNode[] { Named("OuterArgument"), Named("OwnArgument") })
+            || foreign.Type.Value != new TypeNode.Fqn("Lifted", [Named("String"), application.Type.Value]) { KotlinAssembly = "Other" }
             || lifted.OuterTypeParamOffset.IsPresent || !ReferenceEquals(root.Types.Value[1], lifted))
             throw new InvalidOperationException("Ownership prefix preparation changed descriptor boundaries, source facts, or exact declaration identity");
 

@@ -122,6 +122,15 @@ static partial class FBoundStarProjectionErasure
             && TrySourceInitializerOwner(new BirNewArrayInit { Elem = Use("Invariant", any), Init = new BirNewDelegate {
                 CalleeOwner = new TypeNode.Fqn("Arrays"), Method = "initialize" } }, arrayPreparation, context, out _),
             "spread or uniquely selected local initializer lost nested return demand");
+        foreach (var foreign in new[] { new TypeNode.Fqn("Arrays") { Assembly = "Foreign" },
+            new TypeNode.Fqn("Arrays") { KotlinAssembly = "Foreign" }, new TypeNode.Fqn("Arrays") { ProducerRelative = true } })
+        {
+            var init = new BirNewArrayInit { Elem = Use("Invariant", any), Init = new BirNewDelegate {
+                CalleeOwner = foreign, Method = "initialize" } };
+            Require(!TrySourceInitializerOwner(init, arrayPreparation, context, out _)
+                && SourceLocalDelegateTarget(foreign, "initialize", arrayPreparation.Bindings) == null,
+                "a scoped initializer selected or rewrote a local namesake");
+        }
         var duplicate = (BirFunctionDeclaration)initializerMethod.DeepClone();
         duplicate.DeclarationId = "other";
         arrays.Methods = new[] { initializerMethod, duplicate };

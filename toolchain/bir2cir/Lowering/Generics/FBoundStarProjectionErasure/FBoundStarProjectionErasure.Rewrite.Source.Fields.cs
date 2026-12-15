@@ -85,7 +85,7 @@ static partial class FBoundStarProjectionErasure
         if (field.Name.OrDefault() is not string name || field.OwnerType.OrDefault() is not TypeNode.Fqn { Args: { } } owner) return node;
         (Owner Owner, SourceSlot Slot)? canonical = null;
         var definition = field.LocalFieldDefinition?.CanonicalGetter;
-        if (definition != null && state.Owners.TryGetValue(owner.Name, out var start) && start.Needed)
+        if (definition != null && state.Owners.TryGetLocalOwner(owner, out var start) && start.Needed)
             canonical = FindDeclaringSourceOwner(start, 0, 0, null, definition, state.Demand, state.Declarations);
         if (canonical is not { } selectedGetter || selectedGetter.Owner.Name != owner.Name
             || selectedGetter.Slot.Declaration.Virtual.OrDefault() && !generatedEquals)
@@ -95,7 +95,7 @@ static partial class FBoundStarProjectionErasure
         var receiver = field.Recv.Value;
         // Tentative binding must not stamp the live field receiver when the
         // getter selection fails. A local read has no declaration children.
-        if (generatedEquals && receiver is BirLocal read && state.Owners.TryGetValue(owner.Name, out var equalityOwner) && equalityOwner.Needed)
+        if (generatedEquals && receiver is BirLocal read && state.Owners.TryGetLocalOwner(owner, out var equalityOwner) && equalityOwner.Needed)
             receiver = read with { Sty = new TypeNode.Fqn(equalityOwner.ErasedName) };
         if (KotlinPropertyAccessors.TryIdentity(selectedGetter.Slot.Declaration, out var property, out _))
             name = property;
