@@ -52,7 +52,15 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         EnsureReferences();
         bool Defines(Assembly assembly) => TryType(assembly, name) != null
             || arity > 0 && !name.Contains('`') && TryType(assembly, name + "`" + arity) != null;
-        return references.Any(Defines) || PhysicalStdlib is { } physical && Defines(physical);
+        bool CompileReferenceDefines(Assembly assembly)
+        {
+            try { return Defines(assembly); }
+            // A foreign manifest can be present while one of its optional
+            // modules/forwarding targets is not. This is a collision probe,
+            // not consumption of a TypeDef selected from that manifest.
+            catch (FileNotFoundException) { return false; }
+        }
+        return references.Any(CompileReferenceDefines) || PhysicalStdlib is { } physical && Defines(physical);
     }
 
     internal Type ResolveTypeIn(string name, string assemblySimpleName)
@@ -65,6 +73,13 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         return scopedTypes[key] = referencesContext != null && catalog.TryGet(new AssemblyName(assemblySimpleName), out var entry)
             ? TryType(referencesContext.LoadFromAssemblyPath(entry.Path), name) : null;
     }
+
+    // Resolve this same exact scope in the shipped universe, including its
+    // forwarders. Do not return a non-runtime TypeDef from a second context.
+    internal Type ResolveRuntimeTypeIn(string name, string scope) =>
+        PhysicalStdlib is { } physical
+        && TryType(physicalContext.LoadFromAssemblyName(new AssemblyName(scope)), name) is { } selected
+        && selected.Assembly == physical ? selected : null;
 
     // An already selected physical declaration belongs to the exact-path
     // context, not the source catalog that aliases the shipped image.

@@ -2290,7 +2290,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // reference catalog aliases the shipped stdlib to its Kotlin-facing twin.
         if (string.Equals(assembly, ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
                 StringComparison.OrdinalIgnoreCase) && _universe.PhysicalStdlib is { } shipped)
-            return shipped.GetType(owner.Name, throwOnError: false);
+            return ExactReferenceTypeName.Find(shipped, owner.Name);
         return ResolveRefTypeIn(owner.Name, assembly);
     }
 
@@ -2668,14 +2668,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Proof obligations come from the shipped declaration, not the Kotlin reference surface. In particular,
     // stdlib reference/runtime twins need not carry the same physical GenericParamConstraint rows.
-    Type PhysicalOwnerForParameterFacts(string owner, int? arity) =>
-        owner == null ? null : PhysicalGenericOwner(owner, OwnerArity(owner, arity));
+    Type PhysicalOwnerForParameterFacts(TypeNode.Fqn owner, int? arity) =>
+        owner.DeclarationAssembly != null ? PhysicalTypeForProof(owner)
+        : owner.ProducerRelative == true ? null : PhysicalGenericOwner(owner.Name, OwnerArity(owner.Name, arity));
 
     // Variance is a physical GenericParam fact, including for Kotlin-authored owners. ResolveNetType intentionally
     // excludes those owners for semantic call binding; the reference twin's flags are not runtime proof either.
     internal string PhysicalOwnerTypeParameterVariance(TypeNode.Fqn owner, int arity, int index)
     {
-        var type = owner.DeclarationAssembly != null ? PhysicalTypeForProof(owner) : PhysicalGenericOwner(owner.Name, arity);
+        var type = PhysicalOwnerForParameterFacts(owner, arity);
         var parameters = type?.IsGenericTypeDefinition == true ? type.GetGenericArguments() : null;
         if (parameters == null || index < 0 || index >= parameters.Length) return null;
         return (parameters[index].GenericParameterAttributes & GenericParameterAttributes.VarianceMask) switch
@@ -2692,8 +2693,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (owner == null) return null;
         if (owner.Assembly is { } physical)
-            return PhysicalProofOwner(ResolvePhysicalMemberOwner(owner, physical)
-                ?? throw new InvalidOperationException($"Selected physical type '{owner.Name}' has no definition in '{physical}'"));
+        {
+            // A link scope to the shipped image is not a Kotlin selection on
+            // the compile twin. Other scopes retain the selected availability
+            // check; a facade can forward to a runtime-only TypeDef.
+            if (physical == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false)
+                && _universe.PhysicalStdlib is { } image)
+                return ExactReferenceTypeName.Find(image, owner.Name)
+                    ?? throw new InvalidOperationException($"Selected physical type '{owner.Name}' has no definition in '{physical}'");
+            var selected = FindSelectedType(owner);
+            if (selected != null && !UsesShippedImage(selected)) return PhysicalProofOwner(selected);
+            if ((selected != null || _universe.References(physical))
+                && _universe.ResolveRuntimeTypeIn(owner.Name, physical) is { } forwarded) return forwarded;
+            return PhysicalProofOwner(selected ?? ResolveSelectedType(owner));
+        }
         if (owner.DeclarationAssembly == null && IsLocalEmittedType(owner.Name)) return null;
         var type = DefinitionOf(owner);
         return type == null ? null : PhysicalProofOwner(type);
@@ -2786,7 +2799,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var assembly = reference.Assembly.GetName().Name;
         // A reference-only declaration absent from its required runtime twin has no physical rows. It must not
         // become a runtime proof merely because PhysicalOwnerOf also returns null for ordinary non-twin assemblies.
-        return ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly ? reference : PhysicalOwnerOf(reference);
+        if (ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly) return reference;
+        if (UsesShippedImage(reference) && _universe.PhysicalStdlib == null)
+            throw new InvalidOperationException($"The selected reference type '{reference}' requires the shipped stdlib image");
+        return PhysicalOwnerOf(reference);
     }
 
     // The exact metadata name an unscoped spelling decodes to. Same-name TypeDefs of several references agree on it;

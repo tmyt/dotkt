@@ -115,8 +115,7 @@ sealed partial class ReferenceMetadataIndex
         owner == null ? null : SelectedOwnerTypeParametersInPhysicalFrame(owner);
 
     internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner) =>
-        SelectedPhysicalOwnerTypeParameters(owner.DeclarationAssembly != null
-            ? PhysicalTypeForProof(owner) : PhysicalOwnerForParameterFacts(owner.Name, StatedArity(owner)));
+        SelectedPhysicalOwnerTypeParameters(PhysicalOwnerForParameterFacts(owner, StatedArity(owner)));
 
     // The arity an owner spelling states: its type arguments, or none for a bare Kotlin/CLR name. An exact metadata
     // spelling already names its TypeDef (`Foo`1`, `Outer+Leaf`), so it states no separate arity.

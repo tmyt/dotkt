@@ -157,7 +157,7 @@ sealed partial class ReferenceMetadataIndex
             }
 
             const string runtime = "DotKt.Stdlib", runtimeOnly = "probe.RuntimeOnly";
-            var implementation = Write(runtime, runtimeOnly, SharedSyntheticSynthesis.CharSeq);
+            var implementation = Write(runtime, runtimeOnly, SharedSyntheticSynthesis.CharSeq, " Wide", "Wide");
             string[] paths = [typeof(object).Assembly.Location, Write("DotKt.Private.Stdlib", "probe.CompileVocabulary"), implementation];
             using (var refs = Build(paths))
             {
@@ -167,6 +167,7 @@ sealed partial class ReferenceMetadataIndex
                 var relative = vocabulary with { ProducerRelative = true };
                 if (refs.PhysicalTypeForProof(bare) != null
                     || refs.PhysicalTypeForProof(selected)?.Assembly.GetName().Name != runtime
+                    || refs.PhysicalTypeForProof(new TypeNode.Fqn(" Wide") { Assembly = runtime })?.Name != " Wide"
                     || !refs.ReferenceNameOccupied(runtimeOnly, 0)
                     || refs.SelectSharedRuntimeType(SharedSyntheticSynthesis.CharSeq)?.Assembly.GetName().Name != runtime
                     || refs.DefinitionOf(vocabulary) == null || refs.DefinitionOf(relative) != null

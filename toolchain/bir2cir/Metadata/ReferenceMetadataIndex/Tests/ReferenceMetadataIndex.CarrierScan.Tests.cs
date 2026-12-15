@@ -640,9 +640,10 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("A foreign reference's unreadable type was skipped without a diagnostic");
             var trusted = Emit("UnreadableTrusted", true);
             using (var index = Build([typeof(object).Assembly.Location, trusted]))
+            foreach (var query in new Func<TypeNode.Fqn, Type>[] { index.ResolveSelectedType, index.PhysicalTypeForProof })
                 try
                 {
-                    index.ResolveSelectedType(new TypeNode.Fqn("Unreadable.Derived") { Assembly = "UnreadableTrusted" });
+                    query(new TypeNode.Fqn("Unreadable.Derived") { Assembly = "UnreadableTrusted" });
                     throw new InvalidOperationException("An explicitly selected but unavailable TypeDef was treated as absent or usable");
                 }
                 catch (InvalidDataException error) when (error.InnerException is FileNotFoundException
@@ -1093,8 +1094,16 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("A consumer used a reference MethodDef when the runtime image was missing");
             }
             catch (InvalidOperationException error) when (error.Message.Contains("requires the shipped stdlib image", StringComparison.Ordinal)) { }
+            var selectedType = new TypeNode.Fqn("CarrierScanSubject") { Assembly = "DotKt.Private.Stdlib" };
+            try
+            {
+                consumer.PhysicalTypeForProof(selectedType);
+                throw new InvalidOperationException("A consumer used a reference TypeDef when the runtime image was missing");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("requires the shipped stdlib image", StringComparison.Ordinal)) { }
             using var producer = Build([typeof(object).Assembly.Location, reference], runtimeStdlibBuild: true);
-            if (producer.PhysicalTwinOf(producer.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read")) != null)
+            if (producer.PhysicalTwinOf(producer.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read")) != null
+                || producer.PhysicalTypeForProof(selectedType) != null)
                 throw new InvalidOperationException("The runtime build tried to bind against a shipped image");
             if (producer.TrySelectGeneratedStatic(new TypeNode.Fqn("CarrierScanSubject") { Assembly = "DotKt.Stdlib" },
                     "Read", 0, [], out _, out _))
