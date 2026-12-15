@@ -6,12 +6,9 @@ static partial class SuspendColdLowering
 {
     internal sealed partial class SourceFunGen
     {
-        static bool IsSuspendCoroutineCall(BirGraphValue node) => IsSuspendCoroutineCallSource(node);
-
-        IBirExpression EmitSuspendCoroutineCall(BirGraphValue source, List<IBirStatement> output)
+        IBirExpression EmitSuspendCoroutineCall(BirGraphValue source, string method, List<IBirStatement> output)
         {
             var call = (BirCallStatic)source;
-            var method = call.Method.OrDefault();
             var wrapper = method == "suspendCoroutine";
             var argument = call.Args.OrEmpty().FirstOrDefault();
             var (body, parameter, captures, closure) = ResolveBlockLambda(argument);

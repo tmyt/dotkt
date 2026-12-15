@@ -11,7 +11,7 @@ static partial class SuspendColdLowering
         static bool SourceOperandLowering(BirGraphValue node, bool suspensionOnly)
         {
             if (node == null || node is IBirExecutablePayload or BirNewSuspendLambda) return false;
-            if (TrySourceSuspension(node, out _) || IsSuspendCoroutineCallSource(node)) return true;
+            if (TrySourceSuspension(node, out _)) return true;
             if (!suspensionOnly && node is BirGoto or BirBranchIf or BirReturn or BirReturnExpression or BirThrow or BirThrowExpression)
                 return true;
             var found = false;

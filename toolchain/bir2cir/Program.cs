@@ -664,7 +664,7 @@ sealed class Pipeline
         {
             FaithfulHintRecognition.Apply(source, collectionInputs.Helpers.Bind, refs, numericText,
                 collectionInputs.Helpers.SelectsKotlinConsolePrint, SelectsStdlibDeclaration);
-            CharCodeInvokeLowering.Apply(source);
+            CharCodeInvokeLowering.Apply(source, SelectedStdlibDeclaration);
         }
         // Projected FieldDefs are already selected in both builds. Bind them
         // even when retaining the Kotlin ABI in the reference assembly.

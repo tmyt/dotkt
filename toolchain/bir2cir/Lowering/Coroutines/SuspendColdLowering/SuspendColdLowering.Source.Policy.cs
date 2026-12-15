@@ -55,44 +55,47 @@ static partial class SuspendColdLowering
         && (!topLevel || method.Static.OrDefault())
         && (appBuild || method.Mods.OrDefault()?.Inline.OrDefault() != true);
 
-    internal static bool IsSuspendCoroutineCallSource(BirGraphValue node)
+    internal sealed partial class SourceFunGen
     {
-        if (node is not BirCallStatic call || !call.SuspendCall.OrDefault()
-            || !call.Method.HasValue || !SuspendCoroutineIntrinsicOwners.TryGetValue(call.Method.Value, out var expected))
-            return false;
-        if (call.Owner.OrDefault() is TypeNode.Fqn owner && owner.Name != expected) return false;
-        if (call.CalleeOwner.OrDefault() is TypeNode.Fqn calleeOwner && calleeOwner.Name != expected) return false;
-        return call.Args.HasValue && call.Args.Value.Length == 1 && call.Args.Value[0] != null;
-    }
-
-    static string SuspensionRefusalReasonSource(IEnumerable<IBirStatement> statements, bool inHandler, int tryDepth)
-    {
-        foreach (var statement in statements)
-            if (SuspensionRefusalReasonSource((BirGraphValue)statement, inHandler, tryDepth) is { } reason) return reason;
-        return null;
-    }
-
-    static string SuspensionRefusalReasonSource(BirGraphValue node, bool inHandler, int tryDepth)
-    {
-        if (node == null || node is IBirExecutablePayload) return null;
-        if (IsSuspendCoroutineCallSource(node) || node is BirNewSuspendLambda) return null;
-        if (node is BirNewClosure or BirNewDelegate && !HasSuspensionSource(node)) return null;
-        if (node is BirForRange range && HasOwnSuspensionSource(range.Body.OrEmpty()))
-            return "suspension buried in an unsupported 'forRange' loop position";
-        if (IsSourceOtherFrame(node))
-            return $"suspension buried in an unsupported '{((BirGraphNode)node).Tag}' lambda/closure position";
-        if (node is BirTry attempt)
+        string SuspendIntrinsic(BirGraphValue node)
         {
-            var bodySuspends = HasOwnSuspensionSource(attempt.Body.OrEmpty());
-            if (SuspensionRefusalReasonSource(attempt.Body.OrEmpty(), inHandler,
-                bodySuspends ? tryDepth + 1 : tryDepth) is { } bodyReason) return bodyReason;
-            foreach (var handler in attempt.Catches.OrEmpty())
-                if (SuspensionRefusalReasonSource(handler.Body.OrEmpty(), inHandler, tryDepth) is { } handlerReason)
-                    return handlerReason;
-            return SuspensionRefusalReasonSource(attempt.Finally.OrEmpty(), inHandler, tryDepth);
+            if (node is not BirCallStatic call || !call.SuspendCall.OrDefault()
+                || call.DeclarationId.OrDefault() is not { } id
+                || _module.SelectedStdlibDeclaration(id) is not ({ } owner, { } method, 1, true)
+                || !SuspendCoroutineIntrinsicOwners.TryGetValue(method, out var expected) || owner != expected)
+                return null;
+            return method;
         }
-        string result = null;
-        node.VisitChildren(child => result ??= SuspensionRefusalReasonSource(child, inHandler, tryDepth));
-        return result;
+
+        string SuspensionRefusalReasonSource(IEnumerable<IBirStatement> statements, bool inHandler, int tryDepth)
+        {
+            foreach (var statement in statements)
+                if (SuspensionRefusalReasonSource((BirGraphValue)statement, inHandler, tryDepth) is { } reason) return reason;
+            return null;
+        }
+
+        string SuspensionRefusalReasonSource(BirGraphValue node, bool inHandler, int tryDepth)
+        {
+            if (node == null || node is IBirExecutablePayload) return null;
+            if (SuspendIntrinsic(node) != null || node is BirNewSuspendLambda) return null;
+            if (node is BirNewClosure or BirNewDelegate && !HasSuspensionSource(node)) return null;
+            if (node is BirForRange range && HasOwnSuspensionSource(range.Body.OrEmpty()))
+                return "suspension buried in an unsupported 'forRange' loop position";
+            if (IsSourceOtherFrame(node))
+                return $"suspension buried in an unsupported '{((BirGraphNode)node).Tag}' lambda/closure position";
+            if (node is BirTry attempt)
+            {
+                var bodySuspends = HasOwnSuspensionSource(attempt.Body.OrEmpty());
+                if (SuspensionRefusalReasonSource(attempt.Body.OrEmpty(), inHandler,
+                    bodySuspends ? tryDepth + 1 : tryDepth) is { } bodyReason) return bodyReason;
+                foreach (var handler in attempt.Catches.OrEmpty())
+                    if (SuspensionRefusalReasonSource(handler.Body.OrEmpty(), inHandler, tryDepth) is { } handlerReason)
+                        return handlerReason;
+                return SuspensionRefusalReasonSource(attempt.Finally.OrEmpty(), inHandler, tryDepth);
+            }
+            string result = null;
+            node.VisitChildren(child => result ??= SuspensionRefusalReasonSource(child, inHandler, tryDepth));
+            return result;
+        }
     }
 }
