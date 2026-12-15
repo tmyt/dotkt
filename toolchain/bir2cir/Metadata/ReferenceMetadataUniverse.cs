@@ -45,13 +45,14 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         get { EnsureReferences(); return references; }
     }
 
-    // Whether any compile reference defines `name` (or its `arity spelling). A name-space question for compiler-
+    // Whether any reference defines `name` (or its `arity spelling). A name-space question for compiler-
     // synthesized names; it selects nothing.
     internal bool AnyReferenceDefines(string name, int arity)
     {
         EnsureReferences();
-        return references.Any(assembly => TryType(assembly, name) != null
-            || arity > 0 && !name.Contains('`') && TryType(assembly, name + "`" + arity) != null);
+        bool Defines(Assembly assembly) => TryType(assembly, name) != null
+            || arity > 0 && !name.Contains('`') && TryType(assembly, name + "`" + arity) != null;
+        return references.Any(Defines) || PhysicalStdlib is { } physical && Defines(physical);
     }
 
     internal Type ResolveTypeIn(string name, string assemblySimpleName)
@@ -147,19 +148,23 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         {
             RequireActive();
             if (physicalInitialized) return physicalStdlib;
-            physicalInitialized = true;
             var path = catalog.PhysicalStdlibPath;
-            if (string.IsNullOrEmpty(path)) return null;
+            if (string.IsNullOrEmpty(path))
+            {
+                physicalInitialized = true;
+                return null;
+            }
             try
             {
                 physicalContext = catalog.CreatePhysicalStdlibMetadataLoadContext();
-                physicalStdlib = physicalContext?.LoadFromAssemblyPath(path);
+                physicalStdlib = physicalContext.LoadFromAssemblyPath(path);
+                physicalInitialized = true;
             }
             catch (Exception error)
             {
-                Console.Error.WriteLine($"bir2cir: warning: could not read the shipped stdlib twin {path} — {error.GetType().Name}: {error.Message}");
                 Release(physicalContext);
                 physicalContext = null;
+                throw new InvalidOperationException($"bir2cir: could not read the selected runtime stdlib '{path}': {error.Message}", error);
             }
             return physicalStdlib;
         }
@@ -191,11 +196,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         }
     }
 
-    static Type TryType(Assembly assembly, string name)
-    {
-        try { return ExactReferenceTypeName.Find(assembly, name); }
-        catch { return null; }
-    }
+    static Type TryType(Assembly assembly, string name) => ExactReferenceTypeName.Find(assembly, name);
 
     void RequireActive() => ObjectDisposedException.ThrowIf(disposed, this);
 

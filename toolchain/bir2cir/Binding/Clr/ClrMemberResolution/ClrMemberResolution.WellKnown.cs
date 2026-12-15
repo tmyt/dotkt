@@ -136,7 +136,7 @@ static partial class ClrMemberResolution
         declarationParams = null;
         declarationReturn = null;
         refs = refs ?? throw new ArgumentNullException(nameof(refs));
-        var open = ResolveOwnerType(physicalOwner, refs: refs) ?? refs.PhysicalTypeNamed(physicalOwner.Name);
+        var open = ResolveOwnerType(physicalOwner, refs: refs);
         if (open == null || !open.IsInterface) return null;
         var ownerArgs = physicalOwner.Args ?? Array.Empty<TypeNode>();
         var slotComparer = new InterfaceSlotTypeComparer(refs);

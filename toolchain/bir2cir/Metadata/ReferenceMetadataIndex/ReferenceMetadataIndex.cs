@@ -280,6 +280,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type DefinitionOf(TypeNode.Fqn type)
     {
         if (type.DeclarationAssembly != null) return ResolveSelectedType(type);
+        // A serialized executable can name a declaration relative to its producer.
+        // Until materialization supplies that scope it is not compiler vocabulary.
+        if (type.ProducerRelative == true) return null;
         return VocabularyDefinition(type.Name, type.Args?.Length ?? 0);
     }
 
@@ -2323,7 +2326,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Whether a compiler-synthesized type name would collide with a TypeDef of any reference. This is a question
     // about the name space, not a selection: no identity is taken from the answer.
     internal bool ReferenceNameOccupied(string name, int arity) =>
-        _universe.AnyReferenceDefines(name, arity) || PhysicalTypeNamed(name, arity) != null;
+        _universe.AnyReferenceDefines(name, arity);
 
     /// <summary>
     /// The shipped declaration of a member resolved against a reference twin.
@@ -2478,24 +2481,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return PhysicalTypeDefinition(module, _universe.ModuleMetadata(module), (TypeDefinitionHandle)MetadataTokens.EntityHandle(matches[0]));
     }
 
-    /// <summary>
-    /// The shipped declaration of a type named only by the assembly that ships it. A canonical synthetic
-    /// interface is emitted once into the runtime stdlib and referenced from there; the reference twin
-    /// describes the Kotlin surface and has no name for it at all, so the reference surface can never
-    /// resolve one. Naming a slot on such a type therefore has to read the twin that ships it — the same
-    /// type the emitter resolves, reached by the same bare name.
-    /// </summary>
-    public Type PhysicalTypeNamed(string name, int arity = 0)
+    // First selection of a compiler-owned, runtime-only declaration by its synthesis recipe.
+    // Ordinary type/proof consumers must use their original selected owner instead.
+    internal Type SelectSharedRuntimeType(string metadataName)
     {
-        if (string.IsNullOrEmpty(name)) return null;
+        if (!ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(metadataName))
+            throw new ArgumentException("Not a shared runtime synthesis recipe.", nameof(metadataName));
         var asm = _universe.PhysicalStdlib;
-        if (asm == null) return null;
-        try
-        {
-            return asm.GetType(name, throwOnError: false)
-                ?? (arity > 0 ? asm.GetType($"{name}`{arity}", throwOnError: false) : null);
-        }
-        catch { return null; }
+        // Detached lowering fixtures and stdlib builds can have no shipped image.
+        return asm?.GetType(metadataName, throwOnError: true);
     }
 
     TypeNode.Fqn _charSequenceRepresentation;
@@ -2505,8 +2499,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal TypeNode.Fqn CharSequenceRepresentation => _charSequenceRepresentation ??=
         CompilesStdlib || _compileRefs.PhysicalStdlibPath == null
             ? new TypeNode.Fqn(SharedSyntheticSynthesis.CharSeq)
-            : ScopedTypeNode(PhysicalTypeNamed(SharedSyntheticSynthesis.CharSeq)
-                ?? throw new InvalidOperationException("The selected runtime stdlib does not declare its CharSequence interface"));
+            : ScopedTypeNode(SelectSharedRuntimeType(SharedSyntheticSynthesis.CharSeq));
 
     public void Dispose()
     {
@@ -2698,10 +2691,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type PhysicalTypeForProof(TypeNode.Fqn owner)
     {
         if (owner == null) return null;
-        if (owner.DeclarationAssembly != null) return PhysicalProofOwner(ResolveSelectedType(owner));
-        if (IsLocalEmittedType(owner.Name)) return null;
-        var arity = owner.Args?.Length ?? 0;
-        var type = DefinitionOf(owner) ?? PhysicalTypeNamed(owner.Name, arity);
+        if (owner.Assembly is { } physical)
+            return PhysicalProofOwner(ResolvePhysicalMemberOwner(owner, physical)
+                ?? throw new InvalidOperationException($"Selected physical type '{owner.Name}' has no definition in '{physical}'"));
+        if (owner.DeclarationAssembly == null && IsLocalEmittedType(owner.Name)) return null;
+        var type = DefinitionOf(owner);
         return type == null ? null : PhysicalProofOwner(type);
     }
 
@@ -2715,8 +2709,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (HasDotKtOwner(owner)
             && !Vocabulary.SemanticTypeDefs.TryGetValue(StripGenericArity(DottedFqn(owner)), out physicalName))
             return null;
-        var type = VocabularyDefinition(physicalName, HasExactOwnerPunctuation(physicalName) ? 0 : arity)
-            ?? PhysicalTypeNamed(physicalName, arity);
+        var type = VocabularyDefinition(physicalName, HasExactOwnerPunctuation(physicalName) ? 0 : arity);
         if (type == null) return null;
         return PhysicalProofOwner(type);
     }
