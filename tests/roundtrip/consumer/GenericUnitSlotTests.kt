@@ -29,6 +29,15 @@ private class ConsumerComparableUnitControl : ComparableBody(), Comparable<Int>
 
 class GenericUnitSlotRoundtripTests {
     @TestAttribute
+    fun voidGetterKeepsItsSourcePropertyAcrossAssemblies() {
+        effects = 0
+        val holder = PlainUnitProperty()
+        holder.value = Unit
+        assertSame(Unit, holder.value)
+        assertEquals(11, effects)
+    }
+
+    @TestAttribute
     fun importedPropertyAndInheritedArgumentSlotsKeepTheirPhysicalContracts() {
         effects = 0
         val property: PropertySource<Unit> = UnitPropertySource()

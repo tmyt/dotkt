@@ -5867,10 +5867,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         var carrierMethods = def.GetMethods()
             .Select(methodHandle => (Method: methodHandle, Carrier: KotlinPropertyAccessorCarrier(methodHandle)))
             .Where(item => item.Carrier is not null).ToArray();
-        var bridgeSourceAssociations = carrierMethods
-            .Select(item => item.Carrier!.Value.SourceAssociation)
-            .Where(association => association is not null)
-            .ToHashSet(StringComparer.Ordinal);
         foreach (var (methodHandle, carrierValue) in carrierMethods)
         {
             if (associatedMethods.Contains(methodHandle)) continue;
@@ -5913,14 +5909,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 continue;
             }
             var representative = _md.GetMethodDefinition(representativeHandle);
-            var representativeSignature = representative.DecodeProjectedSignature(
-                RawSignatureTypeProvider.Instance,
-                new GenericContext(owner, representativeHandle, typeParameterIds));
-            if (representativeSignature.GenericParameterCount == 0
-                && !bridgeSourceAssociations.Contains(association))
-                throw new InvalidDataException(
-                    $"[KotlinMemberMetadata] property association without a Property row requires a method-generic accessor: " +
-                    $"{MetadataTypeName(owner)}::{_md.GetString(representative.Name)}");
+            // The trusted association also represents Unit getters and source
+            // properties whose native override and Kotlin setter have different
+            // value slots. A CLI Property signature cannot describe those pairs.
             if (!pair.Getter.IsNil && !pair.Setter.IsNil)
             {
                 var getter = _md.GetMethodDefinition(pair.Getter);
@@ -5943,8 +5934,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     || setterParameterCount != getterParameterCount + 1
                     || !getterSignature.ParameterTypes.Take(getterParameterCount).SequenceEqual(
                         setterSignature.ParameterTypes.Take(getterParameterCount),
-                        StringComparer.Ordinal)
-                    || getterSignature.ReturnType != setterSignature.ParameterTypes[setterParameterCount - 1])
+                        StringComparer.Ordinal))
                     throw new InvalidDataException(
                         "[KotlinMemberMetadata] getter/setter signatures are incompatible");
             }
@@ -5952,8 +5942,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var propertyPhysical = pair.Getter.IsNil ? physical.Take(physical.Count - 1).ToList() : physical;
             var hasReceiver = HasKotlinExtensionReceiver(representativeHandle);
             var contextStart = hasReceiver ? 1 : 0;
-            if (!hasReceiver && propertyPhysical.Count == 0 ||
-                propertyPhysical.Skip(contextStart).Any(x =>
+            if (propertyPhysical.Skip(contextStart).Any(x =>
                     _attrs.SlotRole(x.Handle) != DeclarationSlotRole.ContextParameter))
                 continue;
             result.Add((pair.Name, default, pair.Getter, pair.Setter));

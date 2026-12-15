@@ -21,6 +21,11 @@ class DefaultBody : UnitDefault
 class GenericOwner<T>(private val value: T) : Source<T> {
     override fun get(): T = value
 }
+class PlainUnitProperty {
+    var value: Unit
+        get() { effects++; return Unit }
+        set(value) { effects += 10 }
+}
 interface PropertySource<T> { val value: T }
 class UnitPropertySource : PropertySource<Unit> { override val value: Unit get() = Unit }
 class NullableUnitSource : Source<Unit?> { override fun get(): Unit? = null }

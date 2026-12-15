@@ -1211,11 +1211,7 @@ sealed class Pipeline
             catch (IrSanityException ex)
             { throw new InvalidOperationException($"{outputName}: {ex.Decl}: sanity: {ex.Message}"); }
             KotlinHashStorageLowering.Complete(source, refs);
-            KotlinPropertyAccessors.AllocateAll(source, physicalPreparation.PropertyAccessors,
-                (owner, removed) => {
-                    currentDeclarations.RetireSourceProperties(owner, removed);
-                    foreach (var property in removed) suspendTransitions.RetireDiscardedSubtree(property);
-                });
+            KotlinPropertyAccessors.AllocateAll(source, physicalPreparation.PropertyAccessors, RetireProperties);
 
             // This private terminal projection is a runtime collision witness,
             // never another admitted source occurrence. Clone before either
@@ -1256,7 +1252,12 @@ sealed class Pipeline
         nativeProofs.ApplyRefLikeOverrideRows();
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, suspendTransitions.ReportPhysicalIdentityConsumption);
-        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements, refs);
+        void RetireProperties(BirGraphValue owner, IReadOnlyList<BirPropertyDeclaration> removed)
+        {
+            currentDeclarations.RetireSourceProperties(owner, removed);
+            foreach (var property in removed) suspendTransitions.RetireDiscardedSubtree(property);
+        }
+        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements, refs, RetireProperties);
         finalCarrierTypes = FBoundStarProjectionErasure.RefreshCurrentPhysicalTypesSource(captured, carrierRealization);
 
         // These selections consume the complete physical declarations, after

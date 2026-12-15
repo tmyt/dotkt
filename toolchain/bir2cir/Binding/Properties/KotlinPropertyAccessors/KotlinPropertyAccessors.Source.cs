@@ -114,7 +114,7 @@ static partial class KotlinPropertyAccessors
         foreach (var root in roots) Walk(root);
     }
 
-    static AllocatedProperty AllocateProperty(BirPropertyDeclaration property, IReadOnlyList<BirFunctionDeclaration> methods)
+    static AllocatedProperty AllocateProperty(BirPropertyDeclaration property, IReadOnlyList<BirFunctionDeclaration> methods, bool methodsOnly = false)
     {
         if (!property.KotlinAccessors.HasValue) return new(true, null, null, false);
         var facts = methods.Select(Facts).ToArray();
@@ -124,7 +124,7 @@ static partial class KotlinPropertyAccessors
         foreach (var item in plan.Accessors)
         {
             var method = methods[item.Index]; var fact = facts[item.Index];
-            if (item.StampCarrier) method.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
+            if (methodsOnly || item.StampCarrier) method.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
                 Name = plan.Name, Kind = item.Role, Association = plan.Association,
                 SourceAssociation = fact.SourceAssociation != null ? OptionalField<string>.Of(fact.SourceAssociation) : default,
                 EventAdderId = fact.EventAdderId != null ? OptionalField<string>.Of(fact.EventAdderId) : default,

@@ -53,7 +53,16 @@ private class PartialNativeCollection : NativeCollectionReimplementation(), Muta
     override fun clear() { ownClears++; super.clear() }
 }
 
+private class WritableSource<T>(override var Item: T) : Source<T>
+
 class NativeGenericNullableSlotTests {
+    @TestAttribute
+    fun independentSetterAndNativeGetterUseTheirOwnValueSlots() {
+        val cell = WritableSource("before")
+        val source: Source<String> = cell
+        cell.Item = "after"
+        check(source.Item == "after" && cell.Item == "after")
+    }
     @TestAttribute fun interfaceGetterClosesInItsErasedApplicationFrame() {
         val present = NativeGenericIntSource(42)
         val absent = NativeGenericIntSource(null)
