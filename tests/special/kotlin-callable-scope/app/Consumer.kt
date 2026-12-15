@@ -20,6 +20,9 @@ import callableScope.producerCompanion
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.intrinsics.otherInlineOverload
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
+import kotlin.coroutines.inlineOverload
 import kotlin.coroutines.ordinaryOverload
 import kotlin.coroutines.standardBlock
 import kotlin.coroutines.suspendCoroutine
@@ -33,7 +36,19 @@ private fun runSuspended(invoke: suspend () -> Int): Int {
     return checkNotNull(completed)
 }
 
+private suspend fun importedInline(): Int {
+    return suspendCoroutine(90) { return it + 1 }
+}
+
+private suspend fun otherImportedInline(): Int {
+    return suspendCoroutineUninterceptedOrReturn(110) { return it + 1 }
+}
+
 fun main() {
+    check(runSuspended { inlineOverload() } == 81)
+    check(runSuspended { importedInline() } == 91)
+    check(runSuspended { otherInlineOverload() } == 101)
+    check(runSuspended { otherImportedInline() } == 111)
     check(callableScope.userCode() == 42 && 'a'.code == 97)
     check(runSuspended { ordinaryOverload() } == 717)
     check(runSuspended { suspendCoroutine(98) } == 99)

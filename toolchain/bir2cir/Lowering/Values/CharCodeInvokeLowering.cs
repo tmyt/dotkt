@@ -5,8 +5,8 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 // Realize faithful Char.code and Function/KFunction.invoke operations before
-// native/member/type binding. Both choices consume authored operation facts;
-// reference lookup and overload selection belong to the later owning passes.
+// native/member/type binding. Char.code consumes the declaration already
+// selected by the frontend. This pass does not resolve overloads.
 static partial class CharCodeInvokeLowering
 {
     public static BirFileDeclaration Apply(BirFileDeclaration root, Func<string, SourceModuleIndex.Declaration?> selectedStdlib)
