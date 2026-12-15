@@ -33,7 +33,21 @@
 #   9. SUSPEND MODIFIER CONSUMED — no method DECLARATION (abstract or concrete) still carries mods.suspend:
 #      the Kotlin modifier is bir2cir's to consume (cold lowering and KotlinMemberMetadata),
 #      and CIR describes a physical CLR graph.
+#  10. DECLARATION LINK — late physical operands stating optional reference/slot
+#      fields must carry exactly one of those alternatives.
 import json, sys, glob, os
+
+# Mirror the final CIR executable linkage rule; required fields are checked by
+# the schema and neither checker infers a target from the operand's name.
+_DECLARATION_LINKS = dict.fromkeys(
+    ("callStatic", "callInstance", "constrainedCall", "newDelegate", "newBoundDelegate", "methodDefinition"),
+    ("memberRef", "localMethodDefinitionSlot"))
+_DECLARATION_LINKS.update(dict.fromkeys(("new", "constructorDefinition"), ("memberRef", "localCtorIndex")))
+_DECLARATION_LINKS.update(dict.fromkeys(
+    ("fieldInfo", "field", "setField", "setFieldExpr"), ("memberRef", "localFieldDefinitionSlot")))
+_DECLARATION_LINKS.update(dict.fromkeys(("staticField", "staticFieldSet"), ("fieldRef", "localFieldDefinitionSlot")))
+_DECLARATION_LINKS.update(dict.fromkeys(
+    ("clrInstance", "clrPropGet", "clrPropSet", "newBoundClrDelegate", "newClrStaticDelegate"), ("memberRef",)))
 
 
 # ---- check 8: the read-only sibling of a mutable collection face -----------------------------------------
@@ -271,6 +285,10 @@ class Sanity:
                 cmp = o.get("cmp")
                 if isinstance(cmp, str) and cmp not in ("<=", "<", ">="):
                     self.err(_f, _dl, f"'for' loop has unsupported 'cmp' operator '{cmp}' (expected '<=', '<', or '>=')")
+            if not f.endswith(".bir.json") and isinstance(k, str) and (links := _DECLARATION_LINKS.get(k)):
+                present = [o[key] for key in links if key in o]
+                if len(present) != 1 or present[0] is None:
+                    self.err(_f, _dl, f"'{k}' must carry exactly one selected declaration link")
         for r in roots:
             _walk(r, reff)
 
