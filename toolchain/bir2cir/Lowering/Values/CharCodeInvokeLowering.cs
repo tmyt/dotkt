@@ -5,33 +5,34 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 // Realize faithful Char.code and Function/KFunction.invoke operations before
-// native/member/type binding. Both choices consume authored operation facts;
-// reference lookup and overload selection belong to the later owning passes.
+// native/member/type binding. Char.code consumes the declaration already
+// selected by the frontend. This pass does not resolve overloads.
 static partial class CharCodeInvokeLowering
 {
-    public static BirFileDeclaration Apply(BirFileDeclaration root)
+    public static BirFileDeclaration Apply(BirFileDeclaration root, Func<string, SourceModuleIndex.Declaration?> selectedStdlib)
     {
-        Walk(root);
+        Walk(root, selectedStdlib);
         return root;
     }
 
-    static BirGraphValue Walk(BirGraphValue node)
+    static BirGraphValue Walk(BirGraphValue node, Func<string, SourceModuleIndex.Declaration?> selectedStdlib)
     {
         if (node == null || node is IBirExecutablePayload) return node;
-        node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
+        node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, selectedStdlib)));
         return node switch {
-            BirCallStatic call => LowerCharCode(call),
+            BirCallStatic call => LowerCharCode(call, selectedStdlib),
             BirCallInstance call => LowerInvoke(call),
             _ => node,
         };
     }
 
-    static BirGraphValue LowerCharCode(BirCallStatic call)
+    static BirGraphValue LowerCharCode(BirCallStatic call, Func<string, SourceModuleIndex.Declaration?> selectedStdlib)
     {
         // Presence is semantic here: owner:null is the top-level operation.
         // Even an explicitly null ownerType field is a different input shape.
         if (call.OwnerType.IsPresent || !call.Owner.IsNull
-            || call.Method.OrDefault() != "code" || call.Prop.OrDefault() != "get"
+            || call.Prop.OrDefault() != "get" || call.DeclarationId.OrDefault() is not { } id
+            || selectedStdlib(id) is not ("kotlin.CharCodeKt", "code", 1, true)
             || call.Args.OrDefault() is not { Length: 1 } args
             || call.Sig.OrDefault() is not { Length: > 0 } signature
             || signature[0] is not TypeNode.Fqn receiver

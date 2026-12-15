@@ -58,7 +58,8 @@ static partial class SuspendColdLowering
         SuspendModuleContext Context(BirFileDeclaration file, SourceDeclarationSignatures signatures = null) => new(
             new[] { file }, references, runtimeTypes, false,
             new Dictionary<string, string> { [ContinuationFqn] = localCarrier.Name },
-            _ => false, signatures, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall);
+            _ => false, signatures, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall,
+            id => id == "stdlib-intrinsic" ? new(IntrinsicsKtFqn, "suspendCoroutineUninterceptedOrReturn", 1, true) : null);
 
         var methodParameter = new BirTypeParameter { Name = "M" };
         var selected = new BirCallInstance { OwnerType = new TypeNode.Fqn("Base"), Method = "work", SuspendCall = true,
@@ -212,7 +213,7 @@ static partial class SuspendColdLowering
         var literal = new BirNewClosure { ClosureType = new TypeNode.Fqn("IntrinsicBlock"), Captures = new IBirExpression[] { captured },
             TypeArgs = new TypeNode[] { integer }, FuncType = new TypeNode.Fn(false, any,
                 new TypeNode[] { new TypeNode.Fqn(ContinuationFqn, new TypeNode[] { integer }) }) };
-        var intrinsic = new BirCallStatic { Owner = new TypeNode.Fqn(IntrinsicsKtFqn), Method = "suspendCoroutineUninterceptedOrReturn",
+        var intrinsic = new BirCallStatic { DeclarationId = "stdlib-intrinsic", Owner = new TypeNode.Fqn(IntrinsicsKtFqn), Method = "suspendCoroutineUninterceptedOrReturn",
             SuspendCall = true, Ret = integer, Sty = integer, Args = new IBirExpression[] { literal } };
         caller = Caller(intrinsic); caller.SuspendRet = integer; caller.SuspendResult = integer; caller.Ret = integer;
         owner = new BirClassDefinition { Name = "Caller", Kind = "class", Methods = new[] { caller } };

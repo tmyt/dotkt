@@ -8,11 +8,12 @@ static partial class CharCodeInvokeLowering
 {
     internal static void SelfTestSource()
     {
+        SourceModuleIndex.Declaration? Stdlib(string id) => id == "std-code" ? new("kotlin.CharCodeKt", "code", 1, true) : null;
         var character = new TypeNode.Fqn("kotlin.Char");
         var integer = new TypeNode.Fqn("kotlin.Int") { Classifier = new("kotlin", Array.Empty<string>(), "Int") };
         var characterRead = new BirLocal { Name = "character", Sty = character };
         BirCallStatic Code() => new() {
-            Owner = OptionalField<TypeNode>.Null, Method = "code", Prop = "get",
+            Owner = OptionalField<TypeNode>.Null, DeclarationId = "std-code", Method = "code", Prop = "get",
             Sig = new TypeNode[] { character }, Ret = integer,
             Args = new IBirExpression[] { characterRead },
         };
@@ -22,13 +23,14 @@ static partial class CharCodeInvokeLowering
         var memberOwner = Code(); memberOwner.Owner = new TypeNode.Fqn("UserCharOperations");
         var differentGetter = Code(); differentGetter.Prop = "set";
         var otherExtension = Code(); otherExtension.Sig = new TypeNode[] { integer };
-        var statements = new[] { code, absentOwner, nullOwnerType, memberOwner, differentGetter, otherExtension }
+        var shadow = Code(); shadow.DeclarationId = "user-code";
+        var statements = new[] { code, absentOwner, nullOwnerType, memberOwner, differentGetter, otherExtension, shadow }
             .Select(value => new BirExpressionStatement { Expr = value }).ToArray();
         var file = File(statements);
         var method = file.Methods.Value[0];
         var methods = file.Methods.Value;
         var body = method.Body.Value;
-        if (!ReferenceEquals(Apply(file), file) || !ReferenceEquals(file.Methods.Value, methods)
+        if (!ReferenceEquals(Apply(file, Stdlib), file) || !ReferenceEquals(file.Methods.Value, methods)
             || !ReferenceEquals(file.Methods.Value[0], method) || !ReferenceEquals(method.Body.Value, body)
             || statements[0].Expr.Value is not BirConvert converted
             || !ReferenceEquals(converted.To.Value, integer) || !ReferenceEquals(converted.E.Value, characterRead)
@@ -36,7 +38,8 @@ static partial class CharCodeInvokeLowering
             || !ReferenceEquals(statements[2].Expr.Value, nullOwnerType)
             || !ReferenceEquals(statements[3].Expr.Value, memberOwner)
             || !ReferenceEquals(statements[4].Expr.Value, differentGetter)
-            || !ReferenceEquals(statements[5].Expr.Value, otherExtension))
+            || !ReferenceEquals(statements[5].Expr.Value, otherExtension)
+            || !ReferenceEquals(statements[6].Expr.Value, shadow))
             throw new InvalidOperationException("Char.code changed its getter/source-slot/presence contract or declaration ownership");
 
         var variable = new TypeNode.Tv("method", 0);
@@ -66,7 +69,7 @@ static partial class CharCodeInvokeLowering
             new BirParameter { Name = "reflective", Type = new TypeNode.Fqn("kotlin.reflect.KFunction0", new TypeNode[] { text }) },
             new BirParameter { Name = "ordinary", Type = new TypeNode.Fqn("UserInvoker") },
         }).ToArray();
-        Apply(invokeFile);
+        Apply(invokeFile, Stdlib);
         if (invocation.Expr.Value is not BirDelegateInvoke delegated || !ReferenceEquals(delegated.Recv.Value, receiver)
             || !ReferenceEquals(delegated.Args.Value, arguments) || delegated.Args.Value[0] is not BirConvert
             || delegated.FuncType.Value is not TypeNode.Fn { Suspend: false, Params.Length: 2 } function
@@ -82,7 +85,7 @@ static partial class CharCodeInvokeLowering
 
         var opaqueCall = Code();
         var payload = new BirInlinePayload { Body = new IBirStatement[] { new BirExpressionStatement { Expr = opaqueCall } } };
-        if (!ReferenceEquals(Walk(payload), payload)
+        if (!ReferenceEquals(Walk(payload, Stdlib), payload)
             || !ReferenceEquals(((BirExpressionStatement)payload.Body.Value[0]).Expr.Value, opaqueCall))
             throw new InvalidOperationException("Char/invoke lowering traversed an opaque executable payload");
         Console.WriteLine("[typed char code/invoke] self-test OK (presence, bottom-up operands, exact function arguments, ownership and opaque payloads)");

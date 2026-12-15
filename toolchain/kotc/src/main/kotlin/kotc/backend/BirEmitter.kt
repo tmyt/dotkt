@@ -197,6 +197,12 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			.getOrPut(capture, ::allocateSourceStorageId)
 	}
 
+	// Only the compiler's frontend KLIB supplies external Kotlin declarations
+	// without a projected CLR owner or a producer's callable identity.
+	internal fun isStdlibCallable(fn: IrSimpleFunction): Boolean =
+		if (ownsSourceCallable(fn)) compilerStdlibSource
+		else clrExternalOwner(fn) == null && carriedDeclarationId(fn) == null
+
 	internal fun ownsSourceCallable(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 		fn.getPackageFragment() in sourceFragments && (fn !is IrSimpleFunction || !isInheritedSynthetic(fn))
 	internal fun ownsInheritedAbstractDeclaration(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
