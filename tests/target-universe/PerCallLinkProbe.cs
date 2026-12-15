@@ -211,6 +211,20 @@ static class PerCallLinkProbe
         RequireRejection("ConflictingDelegate", "BindLocal", "mismatches required calleeOwner");
         bound["calleeOwner"] = instanceOwner.DeepClone();
 
+        var selectedOwner = root["types"]![1]!.AsObject();
+        selectedOwner["properties"] = new JsonArray(new JsonObject {
+            ["name"] = "WrongType", ["type"] = stringType.DeepClone(), ["getSlot"] = 1,
+        });
+        RequireRejection("WrongAccessor", null, "inconsistent accessor signatures");
+        selectedOwner.Remove("properties");
+
+        text["k"] = "callInstance";
+        text["ownerType"] = owner.DeepClone();
+        text["recv"] = text["args"]![0]!.DeepClone();
+        RequireRejection("StaticAsInstance", "SelectedString", "'callInstance' must carry exactly one selected declaration link");
+        text.Remove("recv");
+        text.Remove("ownerType");
+        text["k"] = "callStatic";
         text.Remove("memberRef");
         text["owner"] = owner.DeepClone();
         text["owner"]!["assembly"] = assembly.GetName().Name;

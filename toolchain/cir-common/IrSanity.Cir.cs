@@ -112,12 +112,11 @@ public static partial class IrSanity
     // including calls or storage accesses generated after CLR binding.
     static bool HasSelectedOperand(ICirNode node) => node switch
     {
-        CirCallStatic n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot)
-            && (!n.MemberRef.HasValue || n.MemberRef.Value.CallingConvention is MemberRefNode.Static or MemberRefNode.VarargStatic),
-        CirCallInstance n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot),
-        CirConstrainedCall n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot),
-        CirDelegate n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex),
-        CirBoundDelegate n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex),
+        CirCallStatic n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, true),
+        CirCallInstance n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, false),
+        CirConstrainedCall n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, false),
+        CirDelegate n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, true) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex),
+        CirBoundDelegate n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, false) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex),
         CirMethodDefinition n => OneLink(n.MemberRef, n.LocalMethodDefinitionSlot),
         CirNew n => OneLink(n.MemberRef, n.LocalCtorIndex),
         CirConstructorDefinition n => OneLink(n.MemberRef, n.LocalCtorIndex),
@@ -143,6 +142,12 @@ public static partial class IrSanity
         CirEventRemove n => n.MemberRef.HasValue,
         _ => true,
     };
+
+    static bool MethodLink(OptionalField<MemberRefNode> external, OptionalField<int> local, bool isStatic)
+        => OneLink(external, local) && (!external.HasValue || (
+            external.Value.Kind is MemberRefNode.Kinds.Method or MemberRefNode.Kinds.PropertyAccessor or MemberRefNode.Kinds.EventAccessor
+            && (isStatic ? external.Value.CallingConvention is MemberRefNode.Static or MemberRefNode.VarargStatic
+                         : external.Value.CallingConvention is MemberRefNode.Instance or MemberRefNode.VarargInstance)));
 
     static bool OneLink(OptionalField<MemberRefNode> external, OptionalField<int> local)
         => external.HasValue ? !local.IsPresent : !external.IsPresent && local.HasValue;

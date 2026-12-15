@@ -3,8 +3,9 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 internal sealed record LocalRuntimeStaticSlot(TypeNode.Fqn Owner, string Name, TypeNode[] Parameters, TypeNode Return,
-    bool RequireLocal, TypeNode.Fn ReferenceSignature = null, int GenericArity = 0)
+    bool? External, TypeNode.Fn ReferenceSignature = null, int GenericArity = 0)
 {
+    internal bool RequireLocal => External == false;
     internal TypeNode.Fn Signature(bool referenceView) => referenceView && ReferenceSignature is { } source
         ? source : new TypeNode.Fn(false, Return, Parameters);
 }
@@ -16,8 +17,7 @@ static partial class LocalRuntimeStaticCalls
     {
         var owner = new TypeNode.Fqn(declaringType);
         var call = new BirCallStatic { Owner = owner, Method = name, Sig = signature, Ret = result, Args = operands };
-        call.RuntimeStaticSlot = new(owner, name, signature.ToArray(), result, RequireLocal: external == false);
-        if (external == true) SetExternal(call);
+        call.RuntimeStaticSlot = new(owner, name, signature.ToArray(), result, external);
         return call;
     }
 
@@ -43,7 +43,7 @@ static partial class LocalRuntimeStaticCalls
         return call;
     }
 
-    static void SetExternal(BirCallStatic call)
+    static void PublishContract(BirCallStatic call)
     {
         var slot = RequireUnbound(call);
         call.MemberRef = new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method", DeclaringType = slot.Owner,
@@ -69,14 +69,24 @@ static partial class LocalRuntimeStaticCalls
 
     internal static void BindReferenceIfExternal(BirCallStatic call, ReferenceMetadataIndex references)
     {
-        if (call.RuntimeStaticSlot is { RequireLocal: false } slot
-            && references?.OwnsStdlibRuntimeDeclaration(slot.Owner.Name) != true) SetExternal(call);
+        if (call.RuntimeStaticSlot is not { RequireLocal: false } slot
+            || slot.External != true && references?.OwnsStdlibRuntimeDeclaration(slot.Owner.Name) == true) return;
+        RequireUnbound(call);
+        var owner = slot.Owner with { Assembly = "DotKt.Stdlib" };
+        var signature = (TypeNode.Fn)BindSignatureScope(slot.Signature(false), owner.Assembly);
+        var selected = ClrMemberResolution.BindGeneratedStatic(references, owner, slot.Name, slot.GenericArity, signature.Params);
+        TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, references, linkedDefinition: true);
+        if (Key(selected.ReturnType.Value) != Key(signature.Ret) ||
+            !selected.ParameterTypes.Value.Select(Key).SequenceEqual(signature.Params.Select(Key)))
+            throw new InvalidOperationException($"bir2cir: selected runtime helper '{owner.Name}.{slot.Name}' has a different physical signature");
+        call.MemberRef = selected;
+        call.RuntimeStaticSlot = null;
     }
 
     // An outgoing executable payload must name the shipped library even when
     // the producer's live graph will use an emitted local MethodDef.
     internal static void PublishReferences(BirInlinePayload outgoing) =>
-        outgoing.Visit(node => { if (node is BirCallStatic { RuntimeStaticSlot: not null } call) SetExternal(call); });
+        outgoing.Visit(node => { if (node is BirCallStatic { RuntimeStaticSlot: not null } call) PublishContract(call); });
 
     // This is the initial binding of an explicit open runtime signature on its
     // stated file class, not overload resolution on an unlinked call operand.

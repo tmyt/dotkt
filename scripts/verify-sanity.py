@@ -62,8 +62,9 @@ def _has_selected_operand(k, node):
                 else one_link("fieldRef", "localFieldDefinitionSlot"))
     if k in ("field", "setField", "setFieldExpr") and node.get("member") == "accessor":
         return node.get("memberRef") is not None and "localFieldDefinitionSlot" not in node
-    if k == "callStatic" and isinstance(ref := node.get("memberRef"), dict):
-        if ref.get("callingConvention") not in ("static", "varargStatic"):
+    if k in ("callStatic", "callInstance", "constrainedCall", "newDelegate", "newBoundDelegate") and isinstance(ref := node.get("memberRef"), dict):
+        conventions = ("static", "varargStatic") if k in ("callStatic", "newDelegate") else ("instance", "varargInstance")
+        if ref.get("kind") not in ("method", "propertyAccessor", "eventAccessor") or ref.get("callingConvention") not in conventions:
             return False
     if k in ("newDelegate", "newBoundDelegate", "newBoundClrDelegate", "newClrStaticDelegate"):
         if not one_link("delegateCtorRef", "localDelegateCtorIndex"):

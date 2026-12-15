@@ -1676,7 +1676,11 @@ sealed class Pipeline
         // These declarations already own physical CIR. Include their names in
         // the module's annotation-admission set, without projecting them to DOM.
         files.AddRange(physicalDefinitions);
-        RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root).ToArray(), refs, nextLocalMethodSlot);
+        var finalRoots = pendingOutput.Select(file => file.Root).ToArray();
+        var finalOwners = DeclarationSelectionCustody.LocalOwners.OfModule(finalRoots);
+        foreach (var file in pendingOutput)
+            DeclarationSelectionCustody.Validate(file.Root, DeclarationSelectionCustody.Boundary.Binder, file.OutputName, finalOwners);
+        RuntimeMethodDefinitions.BindLocalSlots(finalRoots, refs, nextLocalMethodSlot);
         VolatileFieldLowering.ApplyAll(pendingOutput.Select(file => file.Root));
         LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
         // Publish the selected CLR TypeDef in physical slots. Kotlin shapes in

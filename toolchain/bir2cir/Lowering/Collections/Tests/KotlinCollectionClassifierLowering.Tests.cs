@@ -37,8 +37,8 @@ static partial class KotlinCollectionClassifierLowering
         var lastStorage = (BirCallStatic)candidate.Args.Value[0];
         var firstStorage = (BirCallStatic)lastStorage.Args.Value[0];
         Check(candidate.Method.Value == CastCandidate && candidate.Args.Value.Length == 11 && candidate.Sig.Value.Length == 11
-            && candidate.MemberRef.Value.Assembly.Value == "DotKt.Stdlib"
-            && candidate.MemberRef.Value.ParameterTypes.Value.SequenceEqual(candidate.Sig.Value)
+            && candidate.RuntimeStaticSlot is { External: true, Owner.Name: RuntimeOwner }
+            && candidate.RuntimeStaticSlot.Parameters.SequenceEqual(candidate.Sig.Value)
             && candidate.Args.Value.Skip(2).OfType<BirClassReference>().All(arg =>
                 arg.Type.Value is TypeNode.Fqn { Assembly: not null } face
                 && refs.FindSelectedType(face) == refs.CoreType(face.Name))
