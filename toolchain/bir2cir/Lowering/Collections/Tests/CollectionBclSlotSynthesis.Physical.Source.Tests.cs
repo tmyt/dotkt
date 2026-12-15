@@ -27,7 +27,9 @@ static partial class CollectionBclSlotSynthesis
         var namesake = Slot("dotktIndexOf", "otherIndex");
         var provider = new BirInterfaceDefinition { Name = KotlinCollectionSlotSynthesis.ListDefaultSlots,
             Kind = "interface", Methods = new[] { namesake, selected } };
-        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner, unused, provider } };
+        var collection = new BirInterfaceDefinition { Name = KotlinCollectionSlotSynthesis.CollectionDefaultSlots,
+            Kind = "interface", Methods = new[] { Slot("renamed$contains", "dotktContains") } };
+        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner, unused, provider, collection } };
         var publications = new List<BirFunctionDeclaration>();
         ApplyAll(new[] { file }, refs, true, type => type, (actualFile, actualOwner, appended) => {
             Require(ReferenceEquals(actualFile, file) && ReferenceEquals(actualOwner, owner)
@@ -36,10 +38,11 @@ static partial class CollectionBclSlotSynthesis
             publications.AddRange(appended);
         });
         Require(owner.Methods.Value.Take(3).SequenceEqual(original, ReferenceEqualityComparer.Instance)
-            && publications.Select(method => method.Name.Value).SequenceEqual(new[] { "get_IsReadOnly", "dotkt$native$CopyTo$", "IndexOf" })
+            && publications.Select(method => method.Name.Value).SequenceEqual(new[] { "dotkt$native$Contains", "dotkt$native$get_IsReadOnly", "dotkt$native$CopyTo$", "dotkt$native$IndexOf" })
+            && publications.All(method => method.ClrInterfaceImpls.Value.Single().SelectedReferenceMethod != null)
             && !unused.Methods.IsPresent && !owner.DotktKotlinMutableCollectionContract.IsPresent,
-            "exact public slot suppression, collision order or captured-only eligibility changed");
-        var copy = publications[1];
+            "explicit slot ownership, collision order or captured-only eligibility changed");
+        var copy = publications[2];
         var descriptor = copy.ClrInterfaceImpls.Value.Single();
         Require(copy.Vis.Value == "private" && copy.ClrFinal.Value && copy.Virtual.Value && !copy.Static.Value
             && !copy.Override.Value && !copy.Abstract.Value && !copy.DeclarationId.IsPresent
@@ -50,7 +53,7 @@ static partial class CollectionBclSlotSynthesis
             && descriptor.Params.Value is [TypeNode.Array { Elem: TypeNode.Fqn { Name: "System.String" } }, TypeNode.Fqn { Name: "System.Int32" }]
             && descriptor.Ret.Value is TypeNode.Fqn { Name: "void" },
             "explicit native slot identity or exact physical signature changed");
-        var query = (BirCallInstance)((BirReturn)publications[2].Body.Value.Single()).Value.Value;
+        var query = (BirCallInstance)((BirReturn)publications[3].Body.Value.Single()).Value.Value;
         Require(query.OwnerType.Value is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinListDefaultSlots" }
             && query.Method.Value == selected.Name.Value
             && query.LocalMethodDefinition != null && ReferenceEquals(query.LocalMethodDefinition, selected.LocalMethodDefinition)

@@ -56,25 +56,15 @@ static partial class CollectionBclSlotSynthesis
             void AddSlot(BirFunctionDeclaration slot, string slotOwner, TypeNode element, Action selectBodyTarget = null)
             {
                 var name = slot.Name.Value;
-                static string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(type));
-                var signature = slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
-                if (methods.Any(method => method.Name.OrDefault() == name && method.Vis.OrDefault() == "public"
-                    && method.Virtual.OrDefault() && !method.Static.OrDefault() && method.TypeParams.OrEmpty().Length == 0
-                    && method.Params.HasValue && method.Params.Value.Length == signature.Length
-                    && method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(Key).SequenceEqual(signature.Select(Key))
-                    && Key(method.Ret.OrDefault()) == Key(slot.Ret.Value))) return;
-                // A same-name overload/non-virtual member is not a native slot.
-                // Keep it and state an exact private MethodImpl without a duplicate MethodDef.
-                if (methods.Any(method => method.Name.OrDefault() == name))
-                {
-                    var fresh = "dotkt$native$" + name;
-                    while (methods.Any(method => method.Name.OrDefault() == fresh)) fresh += "$";
-                    slot.Name = fresh; slot.Vis = "private"; slot.ClrFinal = true;
-                    slot.ClrInterfaceImpls = new[] {
-                        ClrMemberResolution.CompilerCoreInterfaceSlot(refs, new TypeNode.Fqn(slotOwner, [element]),
-                            name, signature, slot.Ret.Value),
-                    };
-                }
+                var target = ClrMemberResolution.CompilerCoreInterfaceSlot(refs, new TypeNode.Fqn(slotOwner, [element]),
+                    name, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), slot.Ret.Value);
+                if (methods.SelectMany(method => method.ClrInterfaceImpls.OrEmpty()).Any(impl =>
+                    impl.SelectedReferenceMethod == target.SelectedReferenceMethod &&
+                    impl.Owner.OrDefault() is TypeNode.Fqn face && FaceKey(face) == FaceKey((TypeNode.Fqn)target.Owner.Value))) return;
+                var fresh = "dotkt$native$" + name;
+                while (methods.Any(method => method.Name.OrDefault() == fresh)) fresh += "$";
+                slot.Name = fresh; slot.Vis = "private"; slot.ClrFinal = true;
+                slot.ClrInterfaceImpls = new[] { target };
                 selectBodyTarget?.Invoke();
                 methods.Add(slot); appended.Add(slot);
             }

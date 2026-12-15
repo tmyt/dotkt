@@ -66,10 +66,10 @@ static partial class CollectionBclSlotSynthesis
             });
         var methods = baseType.Methods.Value;
         Check(publications == 1 && !baseType.DotktKotlinMutableCollectionContract.IsPresent && !child.DotktKotlinMutableCollectionContract.IsPresent
-            && methods.Select(method => method.Name.Value).Order().SequenceEqual(new[] { "Contains", "CopyTo", "get_IsReadOnly" }.Order())
+            && methods.Select(method => method.ClrInterfaceImpls.Value.Single().Member.Value).Order().SequenceEqual(new[] { "Contains", "CopyTo", "get_IsReadOnly" }.Order())
             && child.Methods.Value.Length == 0,
             "typed consumer did not consume frozen contracts or duplicated inherited native slots");
-        var contains = methods.Single(method => method.Name.Value == "Contains");
+        var contains = methods.Single(method => method.ClrInterfaceImpls.Value.Single().Member.Value == "Contains");
         Check(contains.Params.Value[0].Type.Value is TypeNode.Tv { Scope: "type", I: 1 },
             "native consumer lost the exact physical captured-prefix position");
         var projections = 0;

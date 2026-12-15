@@ -11,7 +11,7 @@ using DotKt.Bir;
 // have an implementation" → TypeLoadException). Concrete Kotlin-backed collections need these native slots regardless
 // of whether other collection factories happen to allocate native BCL storage.
 //
-// Fill each missing slot with an ordinary public forwarding member, following the constructed interface closure.
+// State compiler-owned slots with explicit MethodImpls. A public namesake is not an implementation edge.
 // A class base already supplies its native faces; inherit those implementations rather than replacing their policy.
 // An IList face also reaches ICollection through that same graph. Contains and
 // IndexOf dispatch through the already-resolved Kotlin query slots, which own the ordinary/storage argument

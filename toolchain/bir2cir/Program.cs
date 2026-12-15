@@ -1297,9 +1297,8 @@ sealed class Pipeline
             foreach (var name in KotlinMapStorageSynthesis.ApplyAll(captured, refs, substituteStdlibBuild,
                          type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, iteratorProtocol, currentDeclarations))
                 physicalPreparation.EmittedLocalTypes.Add(name);
-            foreach (var name in ReadOnlyCollectionStorageSynthesis.ApplyAll(captured, refs,
-                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, currentDeclarations))
-                physicalPreparation.EmittedLocalTypes.Add(name);
+            ReadOnlyCollectionStorageSynthesis.ApplyAll(captured, refs,
+                type => referencedValues.Rewrite(type), suspendTransitions.PublishMethods, currentDeclarations);
             foreach (var adapter in ReverseEnumeratorBridgeSynthesis.ApplyAll(captured, refs,
                          suspendTransitions.PublishMethods, suspendTransitions.PublishTypes, iteratorProtocol, currentDeclarations, iterationSlots))
                 physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
