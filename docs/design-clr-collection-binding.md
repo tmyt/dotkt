@@ -117,13 +117,10 @@ return type and can reject a value that Kotlin's erased getter can return.
 
 Members with direct BCL equivalents are substituted from stdlib metadata, for example `size` to `Count` and indexed access to the CLR indexer. Members without a one-to-one BCL operation retain real Kotlin bodies that use bound primitive members. This keeps stdlib policy in the stdlib rather than adding symbol recognition to the compiler.
 
-A declared Kotlin `iterator()` keeps its virtual slot whether abstract or concrete, in the current module or a
-reference assembly, including a slot inherited from a base declaration. Early binding follows source hierarchy
-metadata and source declaration names, including `ClrName`-renamed methods; property accessors are not iterator
-method slots. After frame materialization the physical hierarchy is authoritative. An owner without a declared
-iterator uses the source call's protocol and element type: readonly iteration adapts native enumeration, while
-mutable iteration dispatches through `KotlinMutableIteratorSlots` before native mutable fallbacks. A readonly
-adapter must not replace an authored mutable iterator or its removal contract.
+A selected Kotlin `iterator()` keeps its virtual slot, including inherited, abstract, and `ClrName`-renamed methods.
+For imported CLR iteration, dll2klib selects the factory and cursor members and the call carries that protocol
+to bir2cir. Stdlib aliases retain their own declared adapter operations, including mutable dispatch through
+`KotlinMutableIteratorSlots`. A receiver's hierarchy or an `iterator` spelling alone never replaces a selected call.
 
 Native `ICollection<T>.Contains` on a Kotlin read-only collection uses the same declaration-owned membership
 slot as Kotlin callers, including a native dictionary's checked Keys/Values views. Default membership bodies perform

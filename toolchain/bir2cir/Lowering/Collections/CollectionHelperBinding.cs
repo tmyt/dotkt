@@ -264,6 +264,25 @@ static partial class CollectionHelperBinding
         var materializedCall = (BirCallStatic)((BirExpressionStatement)materialized.Methods.Value[^1].Body.Value[0]).Expr.Value;
         if (materializedCall.TypeArgs.Value.Length != 1 || materializedCall.TypeArgs.Value[0] != variable)
             throw new InvalidOperationException("Source collection helper changed its canonical argument");
+        // The selected iterator's declaration is not in this file. The late
+        // pass must not mistake that for an implicit CLR iterator request.
+        var iteratorUse = (BirExpressionStatement)materialized.Methods.Value[^1].Body.Value[selectedIteratorIndex];
+        var late = new BirFileDeclaration { FileClass = "probe.IteratorConsumer", Methods = new[] {
+            new BirFunctionDeclaration { Name = "call", Body = new IBirStatement[] { iteratorUse } }
+        } };
+        MemberCallSubstitution.Apply(late, framework, null, null, null, null, null, null);
+        if (iteratorUse.Expr.Value is not BirCallInstance { DeclarationId.Value: "selected-iterator" })
+            throw new InvalidOperationException("Physical call substitution replaced a selected Kotlin iterator");
+        var sequence = new TypeNode.Fqn("kotlin.sequences.Sequence", [variable]);
+        var sequencePlan = MemberCallSubstitution.SelectCollectionDefault("iterator", null, 0, true, sequence, variable, false, null);
+        var sequenceCall = RenderCollectionOperation(sequencePlan, new BirCallInstance {
+            Recv = new BirLocal { Name = "sequence" },
+        }, framework, MemberCallSubstitution.CollectionOperationPhase.Physical);
+        if (sequenceCall.Method.Value != "iteratorOverEnumerable"
+            || sequenceCall.RuntimeStaticSlot is not { GenericArity: 1, Return: TypeNode.Fqn {
+                Name: "kotlin.collections.Iterator$star", ProducerRelative: true
+            } })
+            throw new InvalidOperationException("The Sequence alias lost its selected physical iterator helper");
         Console.WriteLine("[collection helper binding] self-test OK (static family/preference, source selection, mutation, default index, exact owner, canonical argument)");
     }
 

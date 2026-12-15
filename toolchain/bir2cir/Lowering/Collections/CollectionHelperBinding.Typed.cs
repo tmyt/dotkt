@@ -156,10 +156,8 @@ static partial class CollectionHelperBinding
             var carrier = new TypeNode.Fqn("kotlin.collections.Iterator$star") { ProducerRelative = true };
             var semanticTwin = new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("kotlin.Any")]);
             var physical = new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("System.Object")]);
-            return plan.Element == null
-                ? LocalRuntimeStaticCalls.KotlinCall(plan.Owner, plan.Method, semanticTwin, carrier, physical.Params, operands.ToArray())
-                : LocalRuntimeStaticCalls.KotlinGenericCall(plan.Owner, plan.Method, semanticTwin, physical,
-                    [plan.Element], carrier with { ProducerRelative = null }, operands.ToArray());
+            return LocalRuntimeStaticCalls.KotlinGenericCall(plan.Owner, plan.Method, semanticTwin, physical,
+                [plan.Element], carrier with { ProducerRelative = null }, operands.ToArray());
         }
         return new BirCallStatic {
             Owner = new TypeNode.Fqn(plan.Owner), Method = plan.Method, Sig = MemberCallSubstitution.CollectionOperationTypes(plan),

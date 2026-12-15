@@ -424,7 +424,6 @@ static partial class MemberCallSubstitution
         {
             ("kotlin.collections.ClrIteratorBridgeKt", "iteratorOverEnumerable") => new[] { Gen("kotlin.collections.ClrEnumerable") },
             ("kotlin.collections.ClrIteratorBridgeKt", "iteratorOverEnumerator") => new[] { Gen("kotlin.collections.ClrEnumerator") },
-            ("kotlin.collections.ClrIteratorBridgeKt", "iteratorOverRawEnumerable") => new TypeNode[] { new TypeNode.Fqn("kotlin.Any") },
             (_, "clrCollAdd") => new TypeNode[] { Gen("kotlin.collections.MutableCollection"), tv },
             (_, "clrProjectedCollAdd") => new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), tv },
             (_, "clrProjectedListAdd") => new TypeNode[]
