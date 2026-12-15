@@ -11,9 +11,9 @@ private class Completion<T> : Continuation<T> {
     var value: Any? = "pending"
     var failure: Throwable? = null
     override val context: CoroutineContext get() = EmptyCoroutineContext
-    override fun resumeWith(result: Result<T>) {
-        failure = result.exceptionOrNull()
-        if (failure == null) value = result.getOrThrow()
+    override fun resumeWith(outcome: Result<T>) {
+        failure = outcome.exceptionOrNull()
+        if (failure == null) value = outcome.getOrThrow()
         completed = true
     }
 }
