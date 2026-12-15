@@ -269,7 +269,7 @@ static partial class SuspendColdLowering
             if (node is BirThis) return _isMember ? FieldOf(ThisField, _selfType) : (BirGraphValue)CapturedOuterField() ?? node;
             if (node is BirNewSuspendLambda lambda) return RewriteSuspendLambdaNew(lambda);
             if (IsContextRead(node)) return CoroutineContextValue(true);
-            if (IsSuspendCoroutineCallSource(node)) return (BirGraphValue)EmitSuspendCoroutineCall(node, output);
+            if (SuspendIntrinsic(node) is { } intrinsic) return (BirGraphValue)EmitSuspendCoroutineCall(node, intrinsic, output);
             if (node is BirValueBlock block && (HasOwnSuspensionSource(block) || EscapesExpression(block)))
             {
                 SourceScopeBinding.BeginLifted(block, output);

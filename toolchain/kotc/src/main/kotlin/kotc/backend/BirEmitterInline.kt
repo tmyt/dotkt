@@ -558,18 +558,13 @@ internal fun BirEmitter.callNeedsSplice(call: IrCall): Boolean {
 	return callee.isInline && hasLambdaArg(call) && !isSuspendCoroutineIntrinsic(callee)
 }
 
-/** The two coroutine SUSPENSION intrinsics (`suspendCoroutine`, `suspendCoroutineUninterceptedOrReturn`) that must NOT
- *  be source-inlined despite being inline+lambda. `suspendCoroutineUninterceptedOrReturn`'s body is the FAKE
- *  `throw NotImplementedError("…is intrinsic")` — splicing it would replace the suspension with a throw — and BOTH are
- *  the suspension POINT that bir2cir's SuspendColdLowering reconstructs from the PLAIN `callStatic <name>(<delegate>)
- *  suspendCall:true` shape (its F2 recognizer keys on that by FQN, `owner` null-or-stdlib, arg[0] a newClosure/
- *  newDelegate). So they fall through to the ordinary call path with the block materialized as a real delegate — kotc
- *  does NOT splice them, in ANY build (the crossinline exclusion that used to protect them is gone under #75's
- *  splice-all). A Kotlin-language coroutine identity (like kotc's other name-recognized intrinsics), NOT CLR knowledge. */
+/** Only the stdlib suspension points must reach cold lowering as ordinary calls.
+ *  User overloads follow the normal inline policy, including across DLLs. */
 internal fun BirEmitter.isSuspendCoroutineIntrinsic(callee: IrSimpleFunction): Boolean =
-	callee.fqNameWhenAvailable?.asString().let {
-		it == "kotlin.coroutines.suspendCoroutine" ||
-			it == "kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn"
+	when (callee.fqNameWhenAvailable?.asString()) {
+		"kotlin.coroutines.suspendCoroutine",
+		"kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn" -> isStdlibCallable(callee)
+		else -> false
 	}
 
 /**

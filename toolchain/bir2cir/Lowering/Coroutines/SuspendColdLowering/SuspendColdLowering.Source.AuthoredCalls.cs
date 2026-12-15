@@ -10,6 +10,7 @@ static partial class SuspendColdLowering
         {
             var selected = SelectAuthoredCall((call.Owner.OrDefault() as TypeNode.Fqn)?.Name,
                 call.Method.OrDefault(), true, call.TypeArgs, sourceArity, sourceParameters);
+            call.Owner = selected.Owner;
             call.DeclarationId = selected.Identity; call.TypeArgs = selected.Arguments; call.Sig = selected.Parameters;
             return call;
         }
@@ -18,17 +19,19 @@ static partial class SuspendColdLowering
         {
             var selected = SelectAuthoredCall((call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name,
                 call.Method.OrDefault(), false, call.TypeArgs, sourceArity, sourceParameters);
+            call.OwnerType = selected.Owner with { Args = ((TypeNode.Fqn)call.OwnerType.Value).Args };
             call.DeclarationId = selected.Identity; call.TypeArgs = selected.Arguments; call.Sig = selected.Parameters;
             return call;
         }
 
-        (string Identity, TypeNode[] Arguments, TypeNode[] Parameters) SelectAuthoredCall(string owner,
+        (TypeNode.Fqn Owner, string Identity, TypeNode[] Arguments, TypeNode[] Parameters) SelectAuthoredCall(string owner,
             string name, bool isStatic, OptionalField<TypeNode[]> supplied, int sourceArity, TypeNode[] sourceParameters)
         {
             NullableRepresentationFrame frame;
             TypeNode[] parameters;
+            TypeNode.Fqn declaringOwner;
             string identity;
-            if (_localTypeFqns.Contains(owner))
+            if (_refs.OwnsStdlibRuntimeDeclaration(owner))
             {
                 var matches = _module.HelperDeclarations.Where(entry => entry.Owner == owner
                     && entry.Method.Static.OrDefault() == isStatic
@@ -40,6 +43,7 @@ static partial class SuspendColdLowering
                         parameter, sourceParameters[index])).All(match => match)).ToArray();
                 if (matches.Length != 1)
                     throw new InvalidOperationException($"Compiler-authored helper '{owner}.{name}' has {matches.Length} exact local source declarations");
+                declaringOwner = new TypeNode.Fqn(owner);
                 var method = matches[0].Method;
                 identity = method.DeclarationId.OrDefault();
                 frame = method.NullableRepresentationFrame.OrDefault();
@@ -48,13 +52,14 @@ static partial class SuspendColdLowering
             else
             {
                 var helper = _refs.AuthoredKotlinHelper(owner, name, sourceArity, sourceParameters, isStatic);
+                declaringOwner = new TypeNode.Fqn(owner) { KotlinAssembly = helper.DeclaringReference.AssemblyName };
                 identity = helper.DeclarationId; frame = helper.NullableFrame; parameters = helper.ParamTypeNodes;
             }
             var sourceArguments = supplied.HasValue ? supplied.Value : Enumerable.Repeat(AnyTn, sourceArity).ToArray();
             var arguments = frame == null ? sourceArguments : frame.Close(sourceArguments, type => type,
                 type => NullableGenericErasure.EraseArgument(new TypeNode.Nullable(type), _isValueFqn),
                 type => type, type => NullableGenericErasure.EraseArgument(new TypeNode.Nullable(type), _isValueFqn));
-            return (identity, arguments.Select(BirGraphValue.CopyType).ToArray(),
+            return (declaringOwner, identity, arguments.Select(BirGraphValue.CopyType).ToArray(),
                 parameters.Select(BirTypeLowering.CanonicalPhysicalSlotType).Select(BirGraphValue.CopyType).ToArray());
         }
 

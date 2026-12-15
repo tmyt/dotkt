@@ -20,6 +20,9 @@ import callableScope.producerCompanion
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.ordinaryOverload
+import kotlin.coroutines.standardBlock
+import kotlin.coroutines.suspendCoroutine
 
 private fun runSuspended(invoke: suspend () -> Int): Int {
     var completed: Int? = null
@@ -31,6 +34,10 @@ private fun runSuspended(invoke: suspend () -> Int): Int {
 }
 
 fun main() {
+    check(callableScope.userCode() == 42 && 'a'.code == 97)
+    check(runSuspended { ordinaryOverload() } == 717)
+    check(runSuspended { suspendCoroutine(98) } == 99)
+    check(runSuspended { standardBlock(731) } == 731)
     checkSelectedMapIterators()
     checkOrdinaryMapIterators()
     checkSelectedIteratorValues()
