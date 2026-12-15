@@ -1018,7 +1018,9 @@ signature alone need not distinguish the native declarations: a delegate returni
 and one returning void may project to the same function type. dll2klib records the open CLR
 method declaration key, and kotc passes it through as `nativeMethodKey` without changing the
 Kotlin function signature. If an omitted argument belongs to a different native declaration,
-`defaultNativeMethodKey` identifies that provider, not the override to invoke. bir2cir reads
+the positional `defaultArg` carries the provider's `ownerType` and `nativeMethodKey`.
+An inherited Kotlin default instead uses `ownerType` and `declarationId` on the same node.
+Each omitted parameter can have a distinct provider; a direct default uses the call target. bir2cir reads
 defaults from the provider, binds the selected call target, and adapts the argument to its
 actual delegate parameter. Neither key reaches CIR.
 

@@ -43,3 +43,10 @@ open class InheritedMappedMiddle<T>(seed: T) : InheritedBase<List<T>>(listOf(see
     override fun describe(value: List<T>, tail: String): String = "mapped:${value.first()}/$tail"
 }
 class InheritedMappedLeaf(seed: String) : InheritedMappedMiddle<String>(seed)
+
+interface DefaultFirst { fun combine(x: Int = 10, y: Int): Int }
+interface DefaultSecond { fun combine(x: Int, y: Int = x + 3): Int }
+private class LocalDefaults : DefaultFirst, DefaultSecond {
+    override fun combine(x: Int, y: Int) = x + y
+}
+fun combinedLocally() = LocalDefaults().combine()

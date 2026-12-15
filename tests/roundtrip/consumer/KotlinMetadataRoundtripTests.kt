@@ -44,6 +44,9 @@ import roundtrip.defaultarguments.box
 import roundtrip.defaultarguments.flags
 import roundtrip.defaultarguments.kinds
 import roundtrip.defaultarguments.Pt
+import roundtrip.defaultarguments.DefaultFirst
+import roundtrip.defaultarguments.DefaultSecond
+import roundtrip.defaultarguments.combinedLocally
 import roundtrip.defaultarguments.InheritedMiddle
 import roundtrip.defaultarguments.InheritedLeaf
 import roundtrip.defaultarguments.InheritedMappedLeaf
@@ -273,6 +276,12 @@ private class CrossModuleReferencedSuspendCovariant : ReferencedSuspendCovariant
         ReferencedNarrowCovariantValue(65)
 }
 
+private interface LeftDefaults : DefaultFirst
+private interface RightDefaults : DefaultFirst
+private class CombinedDefaults : DefaultSecond, LeftDefaults, RightDefaults {
+    override fun combine(x: Int, y: Int) = x + y
+}
+
 class KotlinApiShapeRoundtripTests {
     @TestAttribute
     fun crossModuleContextParameters() {
@@ -453,6 +462,14 @@ class KotlinApiShapeRoundtripTests {
         ClassicAssert.AreEqual("middle:middle/middle!", InheritedMiddle("middle").describe())
         ClassicAssert.AreEqual("middle:leaf/leaf!", InheritedLeaf("leaf").describe())
         ClassicAssert.AreEqual("mapped:mapped/[mapped]!", InheritedMappedLeaf("mapped").describe())
+
+        val combined = CombinedDefaults()
+        ClassicAssert.AreEqual(23, combinedLocally())
+        ClassicAssert.AreEqual(23, combined.combine())
+        ClassicAssert.AreEqual(14, combined.combine(y = 4))
+        var next = 2
+        ClassicAssert.AreEqual(7, combined.combine(x = next++))
+        ClassicAssert.AreEqual(3, next)
 
         var value = 6
         ClassicAssert.AreEqual(12, readReference(kotlin.clr.byref(value), 6))
