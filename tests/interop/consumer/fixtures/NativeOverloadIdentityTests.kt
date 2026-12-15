@@ -10,6 +10,7 @@ import NativeOverloadIdentity.GenericCompletedSlot
 import NativeOverloadIdentity.ClassSlot
 import NativeOverloadIdentity.IIndexedSlot
 import NativeOverloadIdentity.IReverseIndexedSlot
+import NativeOverloadIdentity.DualDefaultRead
 import System.Threading.Tasks.Task
 import System.Threading.Tasks.Task1
 import System.Runtime.CompilerServices.TaskAwaiter1
@@ -104,6 +105,9 @@ class NativeOverloadIdentityTests {
         check(direct.Optional<String>(127) == "int-default")
         check(NativeImplementation().Optional<String>(131) == "int-default")
         check(NativeReverseImplementation().Optional<String>(167) == "reverse-int-default")
+        val dual = DualDefaultRead()
+        check(dual.Read(1) == 0)
+        check(dual.Read("x") == null)
     }
 
     @TestAttribute fun unitCoercionAdaptersKeepTheSelectedNativeTarget() {

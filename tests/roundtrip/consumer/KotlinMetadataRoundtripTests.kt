@@ -46,6 +46,7 @@ import roundtrip.defaultarguments.kinds
 import roundtrip.defaultarguments.Pt
 import roundtrip.defaultarguments.DefaultFirst
 import roundtrip.defaultarguments.DefaultSecond
+import roundtrip.defaultarguments.DefaultJoined
 import roundtrip.defaultarguments.combinedLocally
 import roundtrip.defaultarguments.InheritedMiddle
 import roundtrip.defaultarguments.InheritedLeaf
@@ -281,6 +282,28 @@ private interface RightDefaults : DefaultFirst
 private class CombinedDefaults : DefaultSecond, LeftDefaults, RightDefaults {
     override fun combine(x: Int, y: Int) = x + y
 }
+private class JoinedDefaults : DefaultJoined {
+    override fun combine(x: Int, y: Int) = x + y
+}
+private object DefaultTrace {
+    var log = ""
+    fun mark(tag: String, value: Int): Int { log += tag; return value }
+}
+private interface TraceFirst { fun combine(x: Int = DefaultTrace.mark("x", 10), y: Int, z: Int): Int }
+private interface TraceSecond { fun combine(x: Int, y: Int = DefaultTrace.mark("y", x + 3), z: Int): Int }
+private interface TraceJoined : TraceFirst, TraceSecond
+private class TraceDefaults : TraceJoined {
+    override fun combine(x: Int, y: Int, z: Int) = x + y + z
+}
+private interface ConflictFirst { fun same(value: String = "first"): String }
+private interface ConflictMiddle : ConflictFirst
+private interface ConflictSecond { fun same(value: String = "second"): String }
+private class ConflictDefaults : ConflictMiddle, ConflictSecond {
+    override fun same(value: String) = value
+}
+private class ReverseConflictDefaults : ConflictSecond, ConflictMiddle {
+    override fun same(value: String) = value
+}
 
 class KotlinApiShapeRoundtripTests {
     @TestAttribute
@@ -467,6 +490,14 @@ class KotlinApiShapeRoundtripTests {
         ClassicAssert.AreEqual(23, combinedLocally())
         ClassicAssert.AreEqual(23, combined.combine())
         ClassicAssert.AreEqual(14, combined.combine(y = 4))
+        val joined: DefaultJoined = JoinedDefaults()
+        ClassicAssert.AreEqual(23, joined.combine())
+        val traced: TraceJoined = TraceDefaults()
+        DefaultTrace.log = ""
+        ClassicAssert.AreEqual(28, traced.combine(z = DefaultTrace.mark("z", 5)))
+        ClassicAssert.AreEqual("zxy", DefaultTrace.log)
+        ClassicAssert.AreEqual("first", ConflictDefaults().same())
+        ClassicAssert.AreEqual("second", ReverseConflictDefaults().same())
         var next = 2
         ClassicAssert.AreEqual(7, combined.combine(x = next++))
         ClassicAssert.AreEqual(3, next)

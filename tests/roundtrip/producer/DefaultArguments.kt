@@ -46,6 +46,7 @@ class InheritedMappedLeaf(seed: String) : InheritedMappedMiddle<String>(seed)
 
 interface DefaultFirst { fun combine(x: Int = 10, y: Int): Int }
 interface DefaultSecond { fun combine(x: Int, y: Int = x + 3): Int }
+interface DefaultJoined : DefaultFirst, DefaultSecond
 private class LocalDefaults : DefaultFirst, DefaultSecond {
     override fun combine(x: Int, y: Int) = x + y
 }

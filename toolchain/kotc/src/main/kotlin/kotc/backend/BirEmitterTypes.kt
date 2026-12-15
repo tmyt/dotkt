@@ -709,7 +709,12 @@ internal fun BirEmitter.externalMemberDeclarationOwner(declaration: IrSimpleFunc
 
 /** A member belongs to a constructed classifier, not to the nullable type of the receiver expression. */
 internal fun BirEmitter.selectedMemberOwner(owner: IrClass, receiver: IrType,
-	selection: kotc.frontend.SelectedCallDeclarations.SelectedOwner? = null): TypeNode {
+	selection: kotc.frontend.SelectedCallDeclarations.SelectedOwner? = null): TypeNode =
+	birType(selectedMemberOwnerType(owner, receiver, selection))
+
+/** The selected Kotlin owner application, before projecting it into BIR. */
+internal fun BirEmitter.selectedMemberOwnerType(owner: IrClass, receiver: IrType,
+	selection: kotc.frontend.SelectedCallDeclarations.SelectedOwner? = null): IrType {
 	fun application(type: IrType, classifier: IrClass): IrType =
 		correspondingSupertypeInstantiation(type, classifier, allowCapturedArguments = true, requireUnique = true)
 			?: error("Selected member declaration has no unique owner application for its receiver")
@@ -723,7 +728,7 @@ internal fun BirEmitter.selectedMemberOwner(owner: IrClass, receiver: IrType,
 		org.jetbrains.kotlin.ir.types.IrTypeSubstitutor(parameters.map { it.symbol }, arguments, true)
 			.substitute(selection.type)
 	} else selection?.type ?: receiver
-	return birType(application(selected, owner).makeNotNull())
+	return application(selected, owner).makeNotNull()
 }
 
 /** The Kotlin-facing declaration owner written by dll2klib. This fact is kept distinct from the exact TypeDef name;

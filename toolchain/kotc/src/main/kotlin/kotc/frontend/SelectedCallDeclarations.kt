@@ -22,6 +22,8 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.unwrapFakeOverrides
+import org.jetbrains.kotlin.fir.unwrapSubstitutionOverrides
+import org.jetbrains.kotlin.fir.symbols.impl.FirIntersectionOverrideFunctionSymbol
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.resolve.ScopeSession
 import org.jetbrains.kotlin.fir.resolve.scope
@@ -63,6 +65,8 @@ object SelectedCallDeclarations {
 	data class SelectedOwner(val type: IrType, val frame: IrClass?)
 	private val source = linkedMapOf<Key, FirNamedFunctionSymbol>()
 	private val ir = mutableMapOf<Key, IrSimpleFunction>()
+	private val intersections = mutableMapOf<Key, List<FirNamedFunctionSymbol>>()
+	private val irIntersections = mutableMapOf<Key, List<IrSimpleFunction>>()
 	private val adapterCalls = java.util.IdentityHashMap<IrCall, Key>()
 	private val libraryEnumSymbols = linkedSetOf<FirNamedFunctionSymbol>()
 	private val libraryEnumProperties = linkedSetOf<FirPropertySymbol>()
@@ -73,7 +77,7 @@ object SelectedCallDeclarations {
 	private val irExplicitReceiverCasts = mutableMapOf<Key, IrType>()
 
 	fun reset() {
-		source.clear(); ir.clear(); adapterCalls.clear(); owners.clear(); irOwners.clear()
+		source.clear(); ir.clear(); intersections.clear(); irIntersections.clear(); adapterCalls.clear(); owners.clear(); irOwners.clear()
 		libraryEnumSymbols.clear(); libraryEnumProperties.clear(); libraryEnumDeclarations.clear()
 		explicitReceiverCasts.clear(); irExplicitReceiverCasts.clear()
 	}
@@ -127,6 +131,17 @@ object SelectedCallDeclarations {
 						libraryEnumSymbols += original
 					val location = access.source ?: return
 					val key = Key(path, location.endOffset, symbol.name.asString(), access is FirCallableReferenceAccess)
+					// An intersection is one selected callable with several inherited
+					// declarations. Unwrapping it to a single representative loses
+					// defaults supplied by its other branches.
+					fun branches(function: FirNamedFunctionSymbol): List<FirNamedFunctionSymbol> {
+						val unwrapped = function.unwrapSubstitutionOverrides()
+						return if (unwrapped is FirIntersectionOverrideFunctionSymbol)
+							unwrapped.intersections.filterIsInstance<FirNamedFunctionSymbol>().flatMap(::branches)
+						else listOf(function.unwrapFakeOverrides())
+					}
+					if (symbol.unwrapSubstitutionOverrides() is FirIntersectionOverrideFunctionSymbol)
+						intersections[key] = branches(symbol).distinct()
 					// FIR2IR can omit an explicit cast on a fake override of Any.toString.
 					// Keep its selected Kotlin view, not the fake owner's open parameters.
 					val cast = access.explicitReceiver as? FirTypeOperatorCall
@@ -189,6 +204,8 @@ object SelectedCallDeclarations {
 			}
 		for ((key, symbol) in source)
 			ir[key] = components.declarationStorage.getIrFunctionSymbol(symbol).owner as IrSimpleFunction
+		for ((key, symbols) in intersections)
+			irIntersections[key] = symbols.map { components.declarationStorage.getIrFunctionSymbol(it).owner as IrSimpleFunction }
 		for (symbol in libraryEnumSymbols)
 			libraryEnumDeclarations += components.declarationStorage.getIrFunctionSymbol(symbol).owner as IrSimpleFunction
 		for (symbol in libraryEnumProperties) {
@@ -223,6 +240,7 @@ object SelectedCallDeclarations {
 		adapterCalls[call] ?: file?.let { Key(it, call.endOffset, call.symbol.owner.name.asString(), reference = false) }
 
 	fun forCall(call: IrCall, file: String?): IrSimpleFunction? = keyForCall(call, file)?.let(ir::get)
+	fun defaultBranchesForCall(call: IrCall, file: String?): List<IrSimpleFunction>? = keyForCall(call, file)?.let(irIntersections::get)
 	fun ownerForCall(call: IrCall, file: String?): SelectedOwner? = keyForCall(call, file)?.let(irOwners::get)
 
 	fun at(file: String?, end: Int, name: String, reference: Boolean = false): IrSimpleFunction? =

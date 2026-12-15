@@ -291,7 +291,10 @@ private fun BirEmitter.defaultParameter(call: IrFunctionAccessExpression, callee
 		kotc.frontend.SelectedCallDeclarations.forCall(it, sourcePathOf(it))
 	} ?: callee
 	val selected = selectedDeclaration.parameters[index]
-	if (selected.defaultValue != null || selectedDeclaration !is IrSimpleFunction) return selected
+	val branches = (call as? IrCall)?.let {
+		kotc.frontend.SelectedCallDeclarations.defaultBranchesForCall(it, sourcePathOf(it))
+	} ?: listOfNotNull(selectedDeclaration as? IrSimpleFunction)
+	if (branches.isEmpty()) return selected
 	val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
 	val sources = mutableListOf<IrValueParameter>()
 	fun visit(method: IrSimpleFunction) {
@@ -302,9 +305,10 @@ private fun BirEmitter.defaultParameter(call: IrFunctionAccessExpression, callee
 		if (parameter.defaultValue != null) sources.add(parameter)
 		else method.overriddenSymbols.forEach { visit(it.owner) }
 	}
-	visit(selectedDeclaration)
-	// Kotlin diagnoses conflicting defaults before IR emission.
-	return if (sources.isEmpty()) selected else sources.single()
+	branches.forEach(::visit)
+	// Some multiple-inheritance conflicts are accepted with a frontend warning.
+	// Preserve the first inherited provider in the selected scope's order.
+	return sources.firstOrNull() ?: selected
 }
 
 /** Render ONE omitted default of `call` and, under a plan, bind it — the body of [filledArgs]'s phase 2, extracted so
@@ -494,7 +498,14 @@ internal fun BirEmitter.callSiteSubstitutor(
 			// `Base<String>`), not through the derived receiver's unrelated own argument vector.
 			val receiverType = (dispatchReceiver(call) ?: extensionReceiver(call))?.type
 			val ownerType = receiverType?.let { type -> ownerClass?.let { owner ->
-				correspondingSupertypeInstantiation(type, owner, allowCapturedArguments)
+				val selected = (call as? IrCall)?.let {
+					kotc.frontend.SelectedCallDeclarations.ownerForCall(it, sourcePathOf(it))
+				}?.takeIf { it.type.classifierOrNull?.owner === owner }
+				// A receiver may implement the same generic interface more than
+				// once. Use FIR's selected application for this provider, rather
+				// than searching the receiver graph for the first matching owner.
+				if (selected != null) selectedMemberOwnerType(owner, type, selected)
+				else correspondingSupertypeInstantiation(type, owner, allowCapturedArguments)
 			} }
 			(ownerType as? IrSimpleType)
 				?.arguments?.takeIf { it.size == semanticOwnerTps.size }?.let { a ->
