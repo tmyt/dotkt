@@ -40,7 +40,7 @@ var buildIndex = indexType.GetMethod("Build", BindingFlags.Static | BindingFlags
 IDisposable OpenIndex(string[] paths) => (IDisposable)buildIndex.Invoke(null, new object[] { paths, false, false })!;
 using var index = OpenIndex(inputs);
 var resolverType = compiler.GetType("ClrMemberResolution", true)!;
-var resolve = resolverType.GetMethod("TryResolveAliasedInterfaceSlotByShape", BindingFlags.Static | BindingFlags.NonPublic)!;
+var resolve = resolverType.GetMethod("ResolveAliasedInterfaceMethodByShape", BindingFlags.Static | BindingFlags.NonPublic)!;
 var stamp = resolverType.GetMethod("ResolveInterfaceSlots", BindingFlags.Static | BindingFlags.Public)!;
 // The owning BIR records are internal compiler implementation types. Construct
 // the small authored MethodImpl input through their real setters, without
@@ -83,14 +83,14 @@ using (var referenceOnly = OpenIndex(inputs.Where(path => Path.GetFileName(path)
 {
     object[] contextCall = { null!, referenceOnly, contextOwner, "Ping", 0, Array.Empty<TypeNode>(), null!,
         null!, null!, null!, null!, null!, null!, null! };
-    if (!(bool)resolve.Invoke(null, contextCall)! || (TypeNode)contextCall[7] != contextOwner)
+    if (resolve.Invoke(null, contextCall) is not MethodInfo || (TypeNode)contextCall[7] != contextOwner)
         throw new Exception("Reference-only stdlib ancestor prevented binding an interface's own method");
 }
 Console.WriteLine("Reference-only stdlib ancestor: PASS");
 var mark = new TypeNode.Fqn("kotlin.time.ComparableTimeMark");
 object[] compare = { null!, index, mark, "compareTo", 0, new TypeNode[] { mark }, null!,
     null!, null!, null!, null!, null!, null!, null! };
-if (!(bool)resolve.Invoke(null, compare)! || (TypeNode)compare[7] != mark || (string)compare[8] != "CompareTo")
+if (resolve.Invoke(null, compare) is not MethodInfo || (TypeNode)compare[7] != mark || (string)compare[8] != "CompareTo")
     throw new Exception("The redeclared comparison was hidden by its emitted CLR alias");
 foreach (var (name, argument) in expected)
 {
@@ -108,14 +108,16 @@ foreach (var (name, argument) in expected)
         TypeNode[] parameters = member == "Ping" ? [] : [argument];
         object[] values = { null!, index, receiver, member, 0, parameters, null!,
             null!, null!, null!, null!, null!, null!, null! };
-        if (!(bool)resolve.Invoke(null, values)! || (TypeNode)values[7] != linkedDeclaration
+        if (resolve.Invoke(null, values) is not MethodInfo selected || (TypeNode)values[7] != linkedDeclaration
             || (string)values[8] != member || !((TypeNode[])values[9]).SequenceEqual(parameters)
             || (TypeNode)values[10] != MemberRefNode.Void)
             throw new Exception($"Ordinary constructed slot lost its exact native signature: {name}.{member}; owner={values[7]}; return={values[10]}");
         // The final MethodImpl binder must retain the same selected owner and
         // the open MethodDef signature, not only make the shape lookup succeed.
-        var descriptor = Bir("BirMethodImpl", ("Owner", receiver), ("Member", member), ("Arity", 0),
-            ("Params", parameters), ("Ret", MemberRefNode.Void));
+        var descriptor = Bir("BirMethodImpl", ("Owner", values[7]), ("Member", values[8]), ("Arity", 0),
+            ("Params", values[9]), ("Ret", values[10]));
+        descriptor.GetType().GetProperty("SelectedReferenceMethod", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(descriptor, selected);
         var body = Bir("BirFunctionDeclaration", ("Name", "body"), ("ClrInterfaceImpls", BirArray("BirMethodImpl", descriptor)));
         var type = Bir("BirClassDefinition", ("Name", "Fixture." + name + member), ("Methods", BirArray("BirFunctionDeclaration", body)));
         var root = Bir("BirFileDeclaration", ("Types", BirArray("IBirTypeDeclaration", type)));
@@ -133,7 +135,7 @@ foreach (var (name, argument) in expected)
         var other = expected[name == "IPointers" ? "IUnmanagedPointers" : "IPointers"];
         object[] mismatch = { null!, index, receiver, "Put", 0, new TypeNode[] { other }, null!,
             null!, null!, null!, null!, null!, null!, null! };
-        if ((bool)resolve.Invoke(null, mismatch)!) throw new Exception("Managed and Cdecl native slots were conflated");
+        if (resolve.Invoke(null, mismatch) != null) throw new Exception("Managed and Cdecl native slots were conflated");
     }
     Console.WriteLine($"Exact inherited native array slots: {name} PASS");
 }
