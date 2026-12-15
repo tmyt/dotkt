@@ -44,13 +44,14 @@ static partial class KotlinOverrideSlotBridge
             var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
             var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
             var bridges = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
-            var claims = new Dictionary<(OverrideMethod Body, string Shape), List<OverrideMethod>>();
+            var claims = new Dictionary<(OverrideMethod Body, string Shape), List<SelectedSlot>>();
             var ordinal = 0;
+            var localViewProjection = SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy,
+                refs, localViewEdges, OverrideLineageType, index.Definitions, includeBaseClasses: true);
             SelectSlots(owner, index.Definitions, views, candidates, ownArguments, isValue, refs,
                 Phase.SuspendValueBridges, refBuild, localTypeNames, mapping, representations, (_, _) => false,
                 Fill, signatures, originals, physicalSlotType: Physical,
-                selectedLocalViewApplication: SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy,
-                    refs, localViewEdges, OverrideLineageType, index.Definitions, includeBaseClasses: true),
+                selectedLocalViewApplication: localViewProjection,
                 sourceApplicationOrder: localViewEdges?.SourceOrder);
 
             bool CanPassAsObject(TypeNode type, OverrideMethod implementation)
@@ -123,14 +124,12 @@ static partial class KotlinOverrideSlotBridge
                             type => BirTypeLowering.CanonicalPhysicalSlotType(Physical(type)))
                         + (slot.UnitValueReturn ? "[value-return]" : "");
                     var claim = (implementation, shape);
-                    var selectedId = slot.SelectedReferencedDeclarationId ?? slot.SelectedLocal?.DeclarationId;
-                    if (claims.TryGetValue(claim, out var declarations) && selectedId != null
-                        && declarations.Any(previous => OverridesInto(previous, index.Definitions, slot.SemanticSpec.Name,
-                            slot.IdentityName, slot.PropertyAccessor switch { "get" => "getter", "set" => "setter", _ => "method" }, selectedId))) return;
+                    if (claims.TryGetValue(claim, out var declarations)
+                        && declarations.Any(previous => ShadowsBaseSlot(previous, slot, index.Definitions, refs, localViewEdges?.SourceOrder, localViewProjection))) return;
                     if (slot.SelectedLocal != null)
                     {
-                        if (declarations == null) claims[claim] = declarations = new List<OverrideMethod>();
-                        declarations.Add(slot.SelectedLocal);
+                        if (declarations == null) claims[claim] = declarations = new();
+                        declarations.Add(slot);
                     }
                 }
                 if (!needsSignature && definition.Kind != "interface" && selectedBody == null)

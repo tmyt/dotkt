@@ -346,9 +346,6 @@ static partial class KotlinOverrideSlotBridge
         return shapes.Count == 0 ? "0" : shapes.Count + ":" + string.Join(";", shapes);
     }
 
-    // True iff this method declares itself an override of `supName`'s member — directly, or of some owner that
-    // `supName` is a supertype of (a redeclared slot on a base interface is a DISTINCT CLR slot with the same shape).
-
     internal static string SourceDeclarationId(string declarationId)
     {
         if (declarationId == null) return null;
@@ -359,23 +356,6 @@ static partial class KotlinOverrideSlotBridge
         return declarationId.EndsWith(coldSuffix, StringComparison.Ordinal)
             ? declarationId[..^coldSuffix.Length]
             : declarationId;
-    }
-
-    static bool IsAncestor(IReadOnlyDictionary<string, Def> defs, string ancestor, string of)
-    {
-        var queue = new Queue<string>();
-        queue.Enqueue(of);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (queue.Count > 0)
-        {
-            var n = queue.Dequeue();
-            if (!seen.Add(n)) continue;
-            if (n == ancestor) return true;
-            if (!defs.TryGetValue(n, out var d)) continue;
-            foreach (var i in d.Interfaces) queue.Enqueue(i.Name);
-            if (d.Base != null) queue.Enqueue(d.Base.Name);
-        }
-        return false;
     }
 
     internal static Def DeclaredFaces(Def owner, string carrier) => new() {
