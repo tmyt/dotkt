@@ -124,15 +124,7 @@ static partial class FBoundStarProjectionErasure
     }
 
     static BirFunctionDeclaration SourceLocalDelegateTarget(BirNewArrayInit initializer, CurrentDeclarationBindings bindings)
-    {
-        var owner = initializer.Init.OrDefault() switch {
-            BirNewDelegate value when !value.MemberRef.HasValue => value.CalleeOwner.OrDefault(),
-            BirNewClosure value => value.ClosureType.OrDefault(),
-            _ => null,
-        };
-        if (owner is not TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true } local) return null;
-        return bindings.RequireLocalDelegateTarget(local.Name, (BirGraphValue)initializer.Init.Value);
-    }
+        => bindings.LocalDelegateTarget(initializer.Init.OrDefault()).Method;
 
     static void RewriteSourceInitializer(BirNewArrayInit array, TypeNode.Fqn semantic, TypeNode.Fqn physical, SourceRewriteState state)
     {

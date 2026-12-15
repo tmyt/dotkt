@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 // A lifted method's ordinary declaration slots must match the reified delegate
 // construction that consumes it. `(T?) -> String` can become Func<object,string>
@@ -16,7 +17,7 @@ using DotKt.Bir;
 static partial class DelegateTargetSlotAlignment
 {
     static ValueTypeOracle _isValue = _ => false;
-    static bool _moved;
+    sealed record Target(int File, BirFunctionDeclaration Method);
 
     // Parameter indices address the delegate vector, including an extension
     // receiver first. Accumulate requirements from every use of one target.
@@ -26,42 +27,13 @@ static partial class DelegateTargetSlotAlignment
         public bool Ret;
     }
 
-    static void Demanded(Dictionary<string, Demand> into, string key, TypeNode.Fn fn)
+    static void Demanded(Dictionary<Target, Demand> into, Target key, TypeNode.Fn fn)
     {
         if (!into.TryGetValue(key, out var d)) into[key] = d = new Demand();
         var ps = fn.DelegateParams;
         for (var i = 0; i < ps.Length; i++) if (IsBareObject(ps[i])) d.Params.Add(i);
         if (IsBareObject(fn.Ret)) d.Ret = true;
     }
-
-    // The wildcard is only for a target without an authored sig: kotc minted
-    // that unique lifted target. AMBIGUOUS MEANS NONE. Method generic arity is
-    // part of a CLI signature, but the reference cannot distinguish two targets
-    // with coinciding erased value vectors. Moving both would rewrite a public
-    // declaration never selected by the construction; moving neither leaves a
-    // malformed binding to fail at emission rather than guessing a declaration.
-    static IEnumerable<(T Method, Demand Demand)> SelectedTargets<T>(IEnumerable<T> methods, string owner,
-        Dictionary<string, Demand> byTarget, Func<T, string> name, Func<T, string> semanticOwner,
-        Func<T, TypeNode[]> parameters)
-    {
-        var matched = new Dictionary<Demand, List<T>>();
-        foreach (var method in methods)
-        {
-            if (name(method) is not { } member) continue;
-            var targetOwner = semanticOwner(method) ?? owner;
-            if (!byTarget.TryGetValue(targetOwner + "|" + member + "|" + SignatureKey(parameters(method)), out var demand)
-                && !byTarget.TryGetValue(targetOwner + "|" + member + "|" + AnySig, out demand)) continue;
-            if (!matched.TryGetValue(demand, out var hits)) matched[demand] = hits = new();
-            hits.Add(method);
-        }
-        foreach (var (demand, hits) in matched)
-            if (hits.Count == 1) yield return (hits[0], demand);
-    }
-
-    static string SignatureKey(IEnumerable<TypeNode> parameters)
-        => string.Join(",", parameters.Select(type => type == null ? "?" : TypeNode.ToJson(type)));
-
-    const string AnySig = "*";
 
     readonly record struct AlignmentPlan(int[] Parameters, bool Return);
     static AlignmentPlan Plan(TypeNode[] parameters, TypeNode result, Demand demand)

@@ -4,74 +4,62 @@ using DotKt.Cir;
 
 static partial class DelegateTargetSlotAlignment
 {
-    // Late producers publish exact construction roots and their newly appended
-    // target classes. Share the declaration-selection and slot rules without
-    // revisiting unrelated constructions or authored declarations in the file.
-    internal static bool ApplyMaterialized(IEnumerable<ClosureSynthesis.MaterializedOccurrence> roots,
-        IEnumerable<BirClassDefinition> declarations, ValueTypeOracle isValue)
+    // Receivers can contain previously lowered lambdas. Only constructions
+    // born in this materialization own new delegate-slot demands.
+    internal static bool ApplyMaterialized(ClosureSynthesis.MaterializedClosures materialized, ValueTypeOracle isValue)
+        => Apply([], isValue, null, materialized).Count != 0;
+
+    internal static HashSet<int> Apply(IReadOnlyList<BirFileDeclaration> files, ValueTypeOracle isValue,
+        Action<BirFunctionDeclaration, TypeNode, TypeNode> returnChanged,
+        ClosureSynthesis.MaterializedClosures materialized = null)
     {
         _isValue = isValue ?? (_ => false);
-        var statics = new Dictionary<string, Demand>(StringComparer.Ordinal);
-        var closures = new Dictionary<string, Demand>(StringComparer.Ordinal);
-        foreach (var root in roots) CollectSource(root.Slot.Value, statics, closures);
-        _moved = false;
-        foreach (var owner in declarations)
+        var targets = new LocalDelegateTargets<Target>();
+        void Add(int file, string owner, IEnumerable<BirFunctionDeclaration> methods)
         {
-            AlignSourceMethods(owner.Methods.OrEmpty(), owner.Name.OrDefault(), statics, null);
-            if (owner.Name.HasValue && closures.TryGetValue(owner.Name.Value, out var demand))
-                foreach (var method in owner.Methods.OrEmpty())
-                    if (method.Name.OrDefault() == "invoke") AlignSource(method, demand, null);
+            foreach (var method in methods) targets.Add(owner, method, new Target(file, method));
         }
-        return _moved;
-    }
-
-    internal static bool Apply(BirFileDeclaration root, ValueTypeOracle isValue,
-        Action<BirFunctionDeclaration, TypeNode, TypeNode> returnChanged)
-    {
-        _isValue = isValue ?? (_ => false);
-        var statics = new Dictionary<string, Demand>(StringComparer.Ordinal);
-        var closures = new Dictionary<string, Demand>(StringComparer.Ordinal);
-        CollectSource(root, statics, closures);
-        if (statics.Count == 0 && closures.Count == 0) return false;
-        _moved = false;
-        AlignSourceMethods(root.Methods.OrEmpty(), root.FileClass.OrDefault(), statics, returnChanged);
-        foreach (var owner in root.Types.OrEmpty())
+        var demands = new Dictionary<Target, Demand>(ReferenceEqualityComparer.Instance);
+        if (materialized != null)
         {
-            AlignSourceMethods(owner.Methods.OrEmpty(), owner.Name.OrDefault(), statics, returnChanged);
-            if (owner.Name.HasValue && closures.TryGetValue(owner.Name.Value, out var demand))
-                foreach (var method in owner.Methods.OrEmpty())
-                    if (method.Name.OrDefault() == "invoke") AlignSource(method, demand, returnChanged);
+            foreach (var owner in materialized.AppendedTypes) Add(0, owner.Name.Value, owner.Methods.OrEmpty());
+            foreach (var row in materialized.Provenance) CollectSource(row.Construction);
         }
-        return _moved;
+        else
+        {
+            for (var i = 0; i < files.Count; i++)
+            {
+                var file = files[i];
+                Add(i, file.FileClass.OrDefault(), file.Methods.OrEmpty());
+                foreach (var owner in file.Types.OrEmpty()) Add(i, owner.Name.OrDefault(), owner.Methods.OrEmpty());
+            }
+            foreach (var file in files) CollectSource(file);
+        }
+        var moved = new HashSet<int>();
+        foreach (var (target, demand) in demands)
+            if (AlignSource(target.Method, demand, returnChanged)) moved.Add(target.File);
+        return moved;
+
+        void CollectSource(BirGraphValue node)
+        {
+            if (node is IBirExecutablePayload) return;
+            var function = node switch {
+                BirNewDelegate { Sig.HasValue: false } target => target.FuncType.OrDefault(),
+                BirNewClosure closure => closure.FuncType.OrDefault(),
+                _ => null,
+            };
+            if (function is TypeNode.Fn { Suspend: false } fn && targets.Selected((IBirExpression)node) is { } selected)
+                Demanded(demands, selected, fn);
+            if (materialized != null) return;
+            node.VisitGenericFrame((_, _) => { }, (role, child) => {
+                if (!NullableRepresentationViews.Frozen(role)
+                    && role is not (BirGenericFrameRole.ReferencedDeclaration or BirGenericFrameRole.ResolvedDeclaration
+                        or BirGenericFrameRole.OverrideDeclaration)) CollectSource(child);
+            });
+        }
     }
 
-    static void CollectSource(BirGraphValue node, Dictionary<string, Demand> statics, Dictionary<string, Demand> closures)
-    {
-        if (node is IBirExecutablePayload) return;
-        if (node is BirNewDelegate { Sig.HasValue: false, FuncType.HasValue: true, FuncType.Value: TypeNode.Fn { Suspend: false } function } target
-            && target.Method.HasValue && target.CalleeOwner.OrDefault() is TypeNode.Fqn owner)
-            Demanded(statics, owner.Name + "|" + target.Method.Value + "|" + AnySig, function);
-        else if (node is BirNewClosure { FuncType.HasValue: true, FuncType.Value: TypeNode.Fn { Suspend: false } closureFunction } closure
-            && closure.ClosureType.OrDefault() is TypeNode.Fqn closureType)
-            Demanded(closures, closureType.Name, closureFunction);
-        node.VisitGenericFrame((_, _) => { }, (role, child) => {
-            if (!NullableRepresentationViews.Frozen(role)
-                && role is not (BirGenericFrameRole.ReferencedDeclaration or BirGenericFrameRole.ResolvedDeclaration
-                    or BirGenericFrameRole.OverrideDeclaration)) CollectSource(child, statics, closures);
-        });
-    }
-
-    static void AlignSourceMethods(BirFunctionDeclaration[] methods, string owner, Dictionary<string, Demand> demands,
-        Action<BirFunctionDeclaration, TypeNode, TypeNode> returnChanged)
-    {
-        if (owner == null) return;
-        foreach (var (method, demand) in SelectedTargets(methods, owner, demands,
-            method => method.Name.OrDefault(), method => method.SemanticOwner.OrDefault(),
-            method => method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()).ToArray()))
-            AlignSource(method, demand, returnChanged);
-    }
-
-    static void AlignSource(BirFunctionDeclaration method, Demand demand,
+    static bool AlignSource(BirFunctionDeclaration method, Demand demand,
         Action<BirFunctionDeclaration, TypeNode, TypeNode> returnChanged)
     {
         var parameters = method.Params.OrEmpty();
@@ -92,7 +80,6 @@ static partial class DelegateTargetSlotAlignment
                         FunctionValueRestoration = true, E = new BirLocal { Name = physicalName, Sty = ObjFqn } } });
             }
             parameter.Type = ObjFqn;
-            _moved = true;
         }
         if (prologue != null) method.Body = prologue.Concat(method.Body.Value).ToArray();
         if (plan.Return)
@@ -100,7 +87,7 @@ static partial class DelegateTargetSlotAlignment
             var before = method.Ret.Value;
             method.Ret = ObjFqn;
             returnChanged?.Invoke(method, before, ObjFqn);
-            _moved = true;
         }
+        return plan.Parameters.Length != 0 || plan.Return;
     }
 }

@@ -18,24 +18,24 @@ static partial class UncheckedGenericCastReturnErasure
             Params = new[] { new BirParameter { Name = "value", Type = nullable } },
             Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "value", Sty = nullable } } } };
         BirVariable Bind(string name, TypeNode result, string method, TypeNode[] signature = null) => new() { Name = name,
-            Init = new BirNewDelegate { Method = method, CalleeOwner = new TypeNode.Fqn("Owner"),
+            Init = new BirNewDelegate { Method = method, DeclarationId = method, CalleeOwner = new TypeNode.Fqn("Owner"),
                 FuncType = new TypeNode.Fn(false, result, new TypeNode[] { erased }),
                 Sig = signature == null ? default : OptionalField<TypeNode[]>.Of(signature) } };
         var target = Target("lifted", nullable);
         var originalParameter = target.Params.Value[0];
         var referenceTarget = Target("reference", text);
         var direct = Target("direct", nullable);
-        var invoke = Target("invoke", nullable); invoke.Static = false;
+        var invoke = Target("invoke", nullable); invoke.Static = false; invoke.SemanticOwner = default;
         var closureType = new BirClassDefinition { Name = "Closure", Kind = "class", Methods = new[] { invoke } };
         var caller = new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] {
             Bind("a", erased, "lifted"), Bind("b", erased, "reference"), Bind("c", erased, "direct", new TypeNode[] { nullable }),
-            new BirVariable { Name = "closure", Init = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"),
+            new BirVariable { Name = "closure", Init = new BirNewClosure { LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invoke), ClosureType = new TypeNode.Fqn("Closure"),
                 FuncType = new TypeNode.Fn(false, erased, new TypeNode[] { erased }) } },
         } };
         var root = new BirFileDeclaration { FileClass = "Facade", Methods = new[] { target, referenceTarget, direct, caller },
             Types = new IBirTypeDeclaration[] { closureType } };
         var pending = CaptureSource(new[] { root });
-        Require(pending.AlignDelegateTargets(root, type => type.Name == "kotlin.Int"), "alignment did not report moved declarations");
+        Require(pending.AlignDelegateTargets([root], type => type.Name == "kotlin.Int").Contains(0), "alignment did not report moved declarations");
         Require(ReferenceEquals(root.Methods.Value[0], target) && ReferenceEquals(target.Params.Value[0], originalParameter)
             && target.Ret.Value == erased && originalParameter.Type.Value == erased && originalParameter.Name.Value != "value"
             && target.Body.Value[0] is BirVariable { Name.Value: "value", Init.Value: BirCast {
@@ -49,15 +49,16 @@ static partial class UncheckedGenericCastReturnErasure
         NullableTvErasureCallRealign.ApplyAfterDelegateSlotAlignment(root, declarations, type => type.Name == "kotlin.Int", null);
         Require(((BirReturn)target.Body.Value[1]).Value.Value is BirCast { Type.Value: var returnTarget } && returnTarget == erased,
             "moved declaration was not reflowed by the typed nullable-use capability");
-        Require(!pending.AlignDelegateTargets(root, type => type.Name == "kotlin.Int"), "alignment is not idempotent");
+        Require(!pending.AlignDelegateTargets([root], type => type.Name == "kotlin.Int").Contains(0), "alignment is not idempotent");
 
         var ambiguousA = Target("ambiguous", nullable);
         var ambiguousB = Target("ambiguous", nullable); ambiguousB.DeclarationId = "other";
         ambiguousB.TypeParams = new[] { new BirTypeParameter { Name = "T" } };
-        var ambiguousRoot = new BirFileDeclaration { FileClass = "Facade", Methods = new[] { ambiguousA, ambiguousB,
+        var declarationsFile = new BirFileDeclaration { FileClass = "Facade", Methods = new[] { ambiguousA, ambiguousB } };
+        var usage = new BirFileDeclaration { FileClass = "Other", Methods = new[] {
             new BirFunctionDeclaration { Name = "bind", Body = new IBirStatement[] { Bind("x", erased, "ambiguous") } } } };
-        Require(!CaptureSource(new[] { ambiguousRoot }).AlignDelegateTargets(ambiguousRoot, _ => true)
-            && ambiguousA.Ret.Value == nullable && ambiguousB.Ret.Value == nullable, "ambiguous wildcard selected a declaration");
+        Require(CaptureSource([usage, declarationsFile]).AlignDelegateTargets([usage, declarationsFile], _ => true).SetEquals([1])
+            && ambiguousA.Ret.Value == erased && ambiguousB.Ret.Value == nullable, "namesake changed the selected target");
 
         BirFunctionDeclaration Unchecked(string name) => new() { Name = name, DeclarationId = name, Static = true,
             Generated = true, Ret = variable, Params = Array.Empty<BirParameter>(),
@@ -67,12 +68,12 @@ static partial class UncheckedGenericCastReturnErasure
         var reported = Unchecked("reported");
         var reportedRoot = new BirFileDeclaration { FileClass = "Reported", Methods = new[] { reported,
             new BirFunctionDeclaration { Name = "bind", Body = new IBirStatement[] {
-                new BirVariable { Name = "function", Init = new BirNewDelegate { Method = "reported", CalleeOwner = new TypeNode.Fqn("Reported"),
+                new BirVariable { Name = "function", Init = new BirNewDelegate { Method = "reported", DeclarationId = "reported", CalleeOwner = new TypeNode.Fqn("Reported"),
                     FuncType = new TypeNode.Fn(false, erased, Array.Empty<TypeNode>()) } } } } } };
         var reportedPending = CaptureSource(new[] { reportedRoot });
         var reportedIndex = reportedPending.SourceDeclarations;
         var row = reportedIndex.ByIdentity["reported"];
-        Require(reportedPending.AlignDelegateTargets(reportedRoot, _ => true) && reported.Ret.Value == erased
+        Require(reportedPending.AlignDelegateTargets([reportedRoot], _ => true).Contains(0) && reported.Ret.Value == erased
             && row.Return == variable, "reported physical alignment changed the captured body variable");
         Apply(reportedRoot, reportedPending);
         var reportedBindings = new CurrentDeclarationBindings(new[] { reportedRoot });
@@ -90,7 +91,7 @@ static partial class UncheckedGenericCastReturnErasure
             var source = (BirFileDeclaration)reportedRoot.DeepClone();
             source.Methods.Value[0].Ret = variable;
             var captured = CaptureSource(new[] { source });
-            if (tamperAfterReport) captured.AlignDelegateTargets(source, _ => true);
+            if (tamperAfterReport) captured.AlignDelegateTargets([source], _ => true);
             source.Methods.Value[0].Ret = text;
             var bindings = new CurrentDeclarationBindings(new[] { source });
             var ledger = new SourceDeclarationProjection(new[] { source }, bindings);

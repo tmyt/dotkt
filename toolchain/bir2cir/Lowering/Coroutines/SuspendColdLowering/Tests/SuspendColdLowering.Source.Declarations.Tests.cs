@@ -190,6 +190,8 @@ static partial class SuspendColdLowering
 
     sealed class DeclarationTestTransitions : SourceDeclarationTransitions
     {
+        internal CurrentDeclarationBindings Bindings;
+        internal override (BirFunctionDeclaration Method, IBirTypeDeclaration Owner) LocalDelegateTarget(IBirExpression target) => Bindings.LocalDelegateTarget(target);
         internal readonly List<BirGraphValue> Cloned = new();
         internal readonly List<BirFunctionDeclaration> Retired = new(), Published = new();
         internal override BirGraphValue CloneIndependent(BirGraphValue source) { Cloned.Add(source); return source.DeepClone(); }

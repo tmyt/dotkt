@@ -58,7 +58,7 @@ static partial class SuspendColdLowering
         SuspendModuleContext Context(BirFileDeclaration file, SourceDeclarationSignatures signatures = null) => new(
             new[] { file }, references, runtimeTypes, false,
             new Dictionary<string, string> { [ContinuationFqn] = localCarrier.Name },
-            _ => false, signatures, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall,
+            _ => false, signatures, null, null, new DeclarationTestTransitions { Bindings = new CurrentDeclarationBindings([file]) }, callSignatures.ProjectColdCall,
             id => id == "stdlib-intrinsic" ? new(IntrinsicsKtFqn, "suspendCoroutineUninterceptedOrReturn", 1, true) : null);
 
         var methodParameter = new BirTypeParameter { Name = "M" };
@@ -210,7 +210,7 @@ static partial class SuspendColdLowering
         var closure = new BirClassDefinition { Name = "IntrinsicBlock", Kind = "class", TypeParams = new[] {
             new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { any } },
         }, Fields = new[] { new BirFieldDeclaration { Name = "captured", Type = new TypeNode.Tv("type", 0) } }, Methods = new[] { invoke } };
-        var literal = new BirNewClosure { ClosureType = new TypeNode.Fqn("IntrinsicBlock"), Captures = new IBirExpression[] { captured },
+        var literal = new BirNewClosure { LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invoke), ClosureType = new TypeNode.Fqn("IntrinsicBlock"), Captures = new IBirExpression[] { captured },
             TypeArgs = new TypeNode[] { integer }, FuncType = new TypeNode.Fn(false, any,
                 new TypeNode[] { new TypeNode.Fqn(ContinuationFqn, new TypeNode[] { integer }) }) };
         var intrinsic = new BirCallStatic { DeclarationId = "stdlib-intrinsic", Owner = new TypeNode.Fqn(IntrinsicsKtFqn), Method = "suspendCoroutineUninterceptedOrReturn",
@@ -229,6 +229,20 @@ static partial class SuspendColdLowering
         Require(((DeclarationTestTransitions)module.Transitions).Cloned.Contains(originalReturn)
             && ((DeclarationTestTransitions)module.Transitions).Cloned.Contains(captured),
             "intrinsic executable copies bypassed the shared independent-birth observer");
+        var chosen = new BirReturn { Value = captured };
+        var block = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("CallerKt"), Method = "other",
+            DeclarationId = "selected-block", FuncType = literal.FuncType };
+        intrinsic.Args = new IBirExpression[] { block };
+        file.Methods = new[] {
+            new BirFunctionDeclaration { Name = "other", Static = true, DeclarationId = "other-block", Params = invoke.Params,
+                Ret = any, Body = new IBirStatement[] { originalReturn } },
+            new BirFunctionDeclaration { Name = "chosen", Static = true, DeclarationId = "selected-block", Params = invoke.Params,
+                Ret = any, Body = new IBirStatement[] { chosen } },
+        };
+        module = Context(file); module.PrepareStage0();
+        new SourceFunGen(module, new SourceFunctionInput.Named(file, owner, caller, "", [])).Build();
+        var cloned = ((DeclarationTestTransitions)module.Transitions).Cloned;
+        Require(cloned.Contains(chosen) && !cloned.Contains(originalReturn), "block body was selected by display name");
         Console.WriteLine("[typed suspend calls] self-test OK (selected signature/dispatch, result stamp, retained source independent birth, configured await metadata/order, shared helper identity)");
     }
 }

@@ -725,10 +725,15 @@ sealed class Pipeline
             var sourceUses = nullableDeclarations.BindSourceVisibility();
             sourceUseViews[index] = sourceUses;
             NullableTvErasureCallRealign.ApplySourceUses(source, sourceUses, isValueFqn, refs);
-            // Function constructions now state their consuming slots. Align
-            // their owned targets, then reflow only when a declaration changed.
-            if (uncheckedDeclarations.AlignDelegateTargets(source, isValueFqn))
-                NullableTvErasureCallRealign.ApplyAfterDelegateSlotAlignment(source, sourceUses, isValueFqn, refs);
+        }
+        // Collect demands across files before mutating any target. Reflow the
+        // declaring file with the same source visibility it owned above.
+        var aligned = uncheckedDeclarations.AlignDelegateTargets(captured, isValueFqn);
+        for (var index = 0; index < captured.Length; index++)
+        {
+            var source = captured[index];
+            if (aligned.Contains(index))
+                NullableTvErasureCallRealign.ApplyAfterDelegateSlotAlignment(source, sourceUseViews[index], isValueFqn, refs);
             // Keep unchecked generic results object-typed until a real typed
             // consumer; the captured body-Tv facts retain their exact identity.
             UncheckedGenericCastReturnErasure.Apply(source, uncheckedDeclarations);
@@ -784,7 +789,7 @@ sealed class Pipeline
             NullableTvErasureCallRealign.ApplyMaterialized(materializedEventHandles, sourceUses, isValueFqn, refs);
             var eventClosures = ClosureSynthesis.ApplyMaterialized(source, materializedEventHandles, refs, scalarSlots.ProjectMethod);
             aliasTransitions.AdmitMaterializedTypes(source, eventClosures.AppendedTypes);
-            if (DelegateTargetSlotAlignment.ApplyMaterialized(materializedEventHandles, eventClosures.AppendedTypes, isValueFqn))
+            if (DelegateTargetSlotAlignment.ApplyMaterialized(eventClosures, isValueFqn))
                 foreach (var owner in eventClosures.AppendedTypes)
                     NullableTvErasureCallRealign.ApplyAfterDelegateSlotAlignment(owner, sourceUses, isValueFqn, refs);
             // SharedSyntheticSynthesis already consumed the original classes.

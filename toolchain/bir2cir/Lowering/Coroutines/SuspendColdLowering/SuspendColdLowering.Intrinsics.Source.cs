@@ -100,30 +100,34 @@ static partial class SuspendColdLowering
             ResolveBlockLambda(IBirExpression argument)
         {
             var captures = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
-            BirFunctionDeclaration invoke;
+            // Suspend-lambda bodies use the ordinary stored-block invocation.
+            if (_isLambda || argument is BirNewDelegate { Sig.HasValue: true }
+                || _module.Transitions.LocalDelegateTarget(argument) is not ({ } invoke, var owner))
+                return (null, null, null, null);
             IBirTypeDeclaration declaration = null;
             BirNewClosure construction = null;
             if (argument is BirNewClosure closure)
             {
                 construction = closure;
-                if (closure.ClosureType.OrDefault() is not TypeNode.Fqn type || !_closures.TryGetValue(type.Name, out declaration))
-                    return (null, null, null, null);
-                invoke = declaration.Methods.OrEmpty().FirstOrDefault(method => method.Name.OrDefault() == "invoke");
-                if (invoke != null) _module.ConsumedIntrinsicClosures.Add(declaration);
+                declaration = owner ?? throw new InvalidOperationException("Selected closure body has no declaring type");
+                _module.ConsumedIntrinsicClosures.Add(declaration);
                 var fields = declaration.Fields.OrEmpty();
                 var values = closure.Captures.OrEmpty();
                 for (var index = 0; index < fields.Length && index < values.Length; index++)
                     if (fields[index].Name.HasValue) captures[fields[index].Name.Value] = values[index];
             }
-            else if (argument is BirNewDelegate method && method.Method.HasValue
-                && _lambdaMethods.TryGetValue(method.Method.Value, out invoke)) { }
-            else return (null, null, null, null);
-            if (invoke == null) return (null, null, null, null);
             // Each copied executable occurrence is born through the shared
             // declaration/proof observer before any in-place instantiation.
             var body = invoke.Body.OrEmpty().Select(statement =>
                 (IBirStatement)_module.Transitions.CloneIndependent((BirGraphValue)statement)).ToArray();
             if (declaration != null) InstantiateClosureBody(body, declaration, construction);
+            else if (argument is BirNewDelegate lift && invoke.TypeParams.OrEmpty().Length is > 0 and var arity)
+            {
+                var arguments = lift.TypeArgs.OrEmpty();
+                if (arguments.Length != arity) throw new InvalidOperationException("Incomplete intrinsic block method frame");
+                foreach (var statement in body)
+                    TypedExecutableFrames.SubstituteInPlace((BirGraphValue)statement, arguments, arity);
+            }
             return (body, invoke.Params.OrEmpty().FirstOrDefault()?.Name.OrDefault(), captures, declaration?.Name.OrDefault());
         }
 

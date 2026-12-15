@@ -28,10 +28,10 @@ static partial class UncheckedGenericCastReturnErasure
 
         // Only the actual compiler-owned declaration transitions can report a
         // changed physical return. Captured body-Tv facts remain unchanged.
-        internal bool AlignDelegateTargets(BirFileDeclaration root, ValueTypeOracle isValue)
+        internal HashSet<int> AlignDelegateTargets(IReadOnlyList<BirFileDeclaration> files, ValueTypeOracle isValue)
         {
             _ = SourceDeclarations;
-            return DelegateTargetSlotAlignment.Apply(root, isValue, RecordPhysicalReturnChange);
+            return DelegateTargetSlotAlignment.Apply(files, isValue, RecordPhysicalReturnChange);
         }
 
         void RecordPhysicalReturnChange(BirFunctionDeclaration actual, TypeNode before, TypeNode after)

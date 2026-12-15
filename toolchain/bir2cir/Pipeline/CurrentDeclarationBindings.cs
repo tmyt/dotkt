@@ -26,8 +26,8 @@ sealed class CurrentDeclarationBindings
     internal IReadOnlyList<DeclarationBinding> SourceRoots { get; }
     internal IReadOnlyDictionary<string, DeclarationBinding> SourceDefinitions { get; }
     internal IReadOnlyDictionary<(string Owner, string Identity), DeclarationBinding> SourceLocalDeclarations { get; }
-    readonly Dictionary<(string Owner, MethodDefinitionIdentity Method), DeclarationBinding> localDefinitions = new();
-    readonly ILookup<(string Owner, string Identity), DeclarationBinding> delegateDeclarations;
+    sealed record DelegateBinding(DeclarationBinding Method, DeclarationBinding Owner);
+    readonly LocalDelegateTargets<DelegateBinding> delegateTargets = new();
     internal IReadOnlyDictionary<string, SupertypeGraph.Def> SourceSupertypes { get; }
 
     internal CurrentDeclarationBindings(IReadOnlyList<BirFileDeclaration> roots)
@@ -41,12 +41,12 @@ sealed class CurrentDeclarationBindings
                     definitions.TryAdd(declaration.Name.Value, GetSource((BirGraphValue)declaration));
         SourceDefinitions = definitions;
         var declarations = new Dictionary<(string Owner, string Identity), DeclarationBinding>();
-        void AddMethods(string owner, IEnumerable<BirFunctionDeclaration> rows)
+        void AddMethods(string owner, IEnumerable<BirFunctionDeclaration> rows, DeclarationBinding container = null)
         {
             foreach (var method in rows)
             {
                 var binding = GetSource(method);
-                if (method.LocalMethodDefinition is { } selected) localDefinitions.Add((method.SemanticOwner.OrDefault() ?? owner, selected), binding);
+                delegateTargets.Add(owner, method, new(binding, container));
                 if (method.DeclarationId.HasValue) declarations.Add((owner, method.DeclarationId.Value), binding);
             }
         }
@@ -56,15 +56,9 @@ sealed class CurrentDeclarationBindings
             if (!root.FileClass.HasValue) continue;
             AddMethods(root.FileClass.Value, root.Methods.OrEmpty());
             foreach (var owner in root.Types.OrEmpty())
-                if (owner.Name.HasValue) AddMethods(owner.Name.Value, owner.Methods.OrEmpty());
+                if (owner.Name.HasValue) AddMethods(owner.Name.Value, owner.Methods.OrEmpty(), GetSource((BirGraphValue)owner));
         }
         SourceLocalDeclarations = declarations;
-        // A lifted helper can still be stored on the file while a delegate
-        // already names its semantic owner. Freeze that key before placement
-        // consumes SemanticOwner. Keep the original membership for MOVE.
-        delegateDeclarations = declarations.ToLookup(pair =>
-            (((BirFunctionDeclaration)pair.Value.Source).SemanticOwner.OrDefault() ?? pair.Key.Owner, pair.Key.Identity),
-            pair => pair.Value);
         SourceSupertypes = SupertypeGraph.CollectSource(roots);
     }
 
@@ -127,14 +121,16 @@ sealed class CurrentDeclarationBindings
         return retiredMethods.ContainsKey(method);
     }
 
-    internal BirFunctionDeclaration RequireLocalDelegateTarget(string owner, BirGraphValue target)
+    internal void AdmitDelegateTarget(BirClassDefinition owner, BirFunctionDeclaration method) =>
+        delegateTargets.Add(owner.Name.Value, method, new(GetSource(method), GetSource(owner)));
+
+    internal (BirFunctionDeclaration Method, IBirTypeDeclaration Owner) LocalDelegateTarget(IBirExpression target)
     {
-        var binding = target.LocalMethodDefinition is { } method
-            ? localDefinitions.GetValueOrDefault((owner, method))
-            : delegateDeclarations[(owner, target.DeclarationIdentityFact.OrDefault())].SingleOrDefault();
-        if (binding?.Source is not BirFunctionDeclaration selected || IsRetiredSource(selected))
-            throw new InvalidOperationException($"Selected method has no current local definition on '{owner}'");
-        return selected;
+        if (delegateTargets.Selected(target) is not { } binding) return default;
+        var selected = (BirFunctionDeclaration)binding.Method.Source;
+        if (IsRetiredSource(selected))
+            throw new InvalidOperationException("Selected local delegate target was retired");
+        return (selected, (IBirTypeDeclaration)binding.Owner?.Source);
     }
 
     internal BirFunctionDeclaration RequireLocalMethod(string owner, string identity)

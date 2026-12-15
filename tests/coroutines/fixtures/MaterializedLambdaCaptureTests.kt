@@ -7,6 +7,7 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import dotkt.support.blockOn
@@ -30,6 +31,8 @@ private suspend inline fun <T> materializedConstructedSuspend(
 }
 
 private class MaterializedConstructedOwner<T>(private val value: T) {
+    suspend fun empty(): List<T> = suspendCoroutine { it.resume(emptyList<T>()) }
+
     suspend fun awaitList(): List<T> = materializedConstructedSuspend<List<T>> { box ->
         box.continuation.resume(listOf(value))
     }
@@ -59,7 +62,9 @@ class MaterializedLambdaCaptureTests {
 
     @TestAttribute
     fun constructedSpecializationKeepsTheOwnersExactGenericFrame() {
-        assertEquals(listOf("OK"), blockOn { MaterializedConstructedOwner("OK").awaitList() })
+        val owner = MaterializedConstructedOwner("OK")
+        assertEquals(0, blockOn { owner.empty() }.size)
+        assertEquals(listOf("OK"), blockOn { owner.awaitList() })
     }
 
     @TestAttribute

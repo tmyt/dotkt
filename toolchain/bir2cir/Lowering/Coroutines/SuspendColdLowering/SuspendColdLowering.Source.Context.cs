@@ -41,7 +41,6 @@ static partial class SuspendColdLowering
             return SupertypeGraph.SelectedOverrideOwners(taskHierarchy[bodyOwner], taskHierarchy, References,
                 edges, id, slotOwner, local ? null : id);
         }
-        internal IReadOnlyDictionary<string, IBirTypeDeclaration> Closures { get; private set; }
         internal IReadOnlyList<SourceHelperDeclaration> HelperDeclarations { get; private set; }
         internal IReadOnlyDictionary<string, TypeNode> CalleeReturns { get; }
         internal IReadOnlyDictionary<string, TypeNode> MethodReturns { get; }
@@ -74,7 +73,6 @@ static partial class SuspendColdLowering
             ProjectCallSignature = projectCallSignature ?? throw new ArgumentNullException(nameof(projectCallSignature));
             SelectedStdlibDeclaration = selectedStdlibDeclaration ?? references.SelectedStdlibDeclaration;
             var entries = new List<SourceNamedEntry>();
-            var closures = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
             var helpers = new List<SourceHelperDeclaration>();
             var calleeReturns = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
             var methodReturns = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
@@ -87,12 +85,11 @@ static partial class SuspendColdLowering
                 foreach (var owner in file.Types.OrEmpty())
                 {
                     var name = owner.Name.OrDefault();
-                    if (name != null) closures[name] = owner;
                     RecordMethods(owner.Methods.OrEmpty(), owner, name, file);
                     RecordFields(owner.Fields.OrEmpty(), name);
                 }
             }
-            NamedEntries = entries; Closures = closures; HelperDeclarations = helpers;
+            NamedEntries = entries; HelperDeclarations = helpers;
             CalleeReturns = calleeReturns; MethodReturns = methodReturns; FieldTypes = fieldTypes;
 
             void RecordMethods(BirFunctionDeclaration[] methods, IBirTypeDeclaration owner,
@@ -177,21 +174,12 @@ static partial class SuspendColdLowering
             LambdaOwnerParameters = parameters;
         }
 
-        internal IReadOnlyDictionary<string, BirFunctionDeclaration> FileLambdaMethods(BirFileDeclaration file)
-        {
-            var result = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
-            foreach (var method in file.Methods.OrEmpty())
-                if (method.Name.HasValue) result[method.Name.Value] = method;
-            return result;
-        }
-
         internal void ReleaseSourceDeclarations()
         {
             if (!Stage0Complete || sourceReleased) throw new InvalidOperationException("Invalid suspend source release clock");
             sourceReleased = true;
             Roots = Array.Empty<BirFileDeclaration>(); NamedEntries = Array.Empty<SourceNamedEntry>();
             suspendSlots = null; taskHierarchy = null;
-            Closures = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
             HelperDeclarations = Array.Empty<SourceHelperDeclaration>();
             ConsumedIntrinsicClosures.Clear(); LambdaOwnerParameters = null;
         }

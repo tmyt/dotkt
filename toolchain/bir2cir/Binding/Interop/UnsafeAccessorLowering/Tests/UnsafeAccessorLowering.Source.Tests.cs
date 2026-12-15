@@ -19,6 +19,7 @@ static partial class UnsafeAccessorLowering
         => ((BirExpressionStatement)method.Body.Value[index]).Expr.Value;
     sealed class SourceAccessTestTransitions : SuspendColdLowering.SourceDeclarationTransitions
     {
+        internal override (BirFunctionDeclaration Method, IBirTypeDeclaration Owner) LocalDelegateTarget(IBirExpression target) => throw new InvalidOperationException("Unexpected delegate body lookup");
         internal readonly List<BirFunctionDeclaration> Methods = new();
         internal readonly List<IBirTypeDeclaration> Types = new();
         internal override BirGraphValue CloneIndependent(BirGraphValue source) => throw new InvalidOperationException("UnsafeAccess cloned an executable occurrence");

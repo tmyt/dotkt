@@ -37,7 +37,7 @@ static partial class FBoundStarProjectionErasure
                     foreach (var constructor in type.Ctors.OrEmpty()) context.Bindings.GetSource(constructor);
                     foreach (var method in type.Methods.OrEmpty())
                     {
-                        context.Bindings.GetSource(method);
+                        context.Bindings.AdmitDelegateTarget(type, method);
                         foreach (var implementation in method.ClrInterfaceImpls.OrEmpty())
                             context.Bindings.GetSource(implementation);
                     }
