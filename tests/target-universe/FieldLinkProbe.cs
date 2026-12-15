@@ -169,7 +169,7 @@ static class FieldLinkProbe
             new JsonObject { ["t"] = "byRef", ["of"] = integer.DeepClone() }));
         Console.WriteLine("PASS  field operands keep the selected owner and assembly");
 
-        void Reject(JsonObject method, string expected = "requires exactly one selected local or external FieldDef")
+        void Reject(JsonObject method, string expected = "must carry exactly one selected declaration link")
         {
             var site = method["name"]!.GetValue<string>();
             methods.Add(method);
