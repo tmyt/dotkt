@@ -26,7 +26,7 @@ sealed class CurrentDeclarationBindings
     internal IReadOnlyList<DeclarationBinding> SourceRoots { get; }
     internal IReadOnlyDictionary<string, DeclarationBinding> SourceDefinitions { get; }
     internal IReadOnlyDictionary<(string Owner, string Identity), DeclarationBinding> SourceLocalDeclarations { get; }
-    internal IReadOnlyDictionary<string, IReadOnlyList<DeclarationBinding>> SourceLocalMethods { get; }
+    readonly Dictionary<(string Owner, MethodDefinitionIdentity Method), DeclarationBinding> localDefinitions = new();
     internal IReadOnlyDictionary<string, SupertypeGraph.Def> SourceSupertypes { get; }
 
     internal CurrentDeclarationBindings(IReadOnlyList<BirFileDeclaration> roots)
@@ -40,16 +40,12 @@ sealed class CurrentDeclarationBindings
                     definitions.TryAdd(declaration.Name.Value, GetSource((BirGraphValue)declaration));
         SourceDefinitions = definitions;
         var declarations = new Dictionary<(string Owner, string Identity), DeclarationBinding>();
-        var methods = new Dictionary<string, List<DeclarationBinding>>(StringComparer.Ordinal);
         void AddMethods(string owner, IEnumerable<BirFunctionDeclaration> rows)
         {
             foreach (var method in rows)
             {
-                if (!method.Name.HasValue) continue;
-                var key = owner + "\0" + method.Name.Value;
-                if (!methods.TryGetValue(key, out var candidates)) methods.Add(key, candidates = new());
                 var binding = GetSource(method);
-                candidates.Add(binding);
+                if (method.LocalMethodDefinition is { } selected) localDefinitions.Add((owner, selected), binding);
                 if (method.DeclarationId.HasValue) declarations.Add((owner, method.DeclarationId.Value), binding);
             }
         }
@@ -62,8 +58,6 @@ sealed class CurrentDeclarationBindings
                 if (owner.Name.HasValue) AddMethods(owner.Name.Value, owner.Methods.OrEmpty());
         }
         SourceLocalDeclarations = declarations;
-        SourceLocalMethods = methods.ToDictionary(pair => pair.Key,
-            pair => (IReadOnlyList<DeclarationBinding>)pair.Value, StringComparer.Ordinal);
         SourceSupertypes = SupertypeGraph.CollectSource(roots);
     }
 
@@ -124,6 +118,14 @@ sealed class CurrentDeclarationBindings
     {
         if (bound) throw new InvalidOperationException("Source retirement read after its owning frontier");
         return retiredMethods.ContainsKey(method);
+    }
+
+    internal BirFunctionDeclaration RequireLocalMethod(string owner, MethodDefinitionIdentity identity)
+    {
+        if (localDefinitions.GetValueOrDefault((owner, identity))?.Source
+                is not BirFunctionDeclaration selected || IsRetiredSource(selected))
+            throw new InvalidOperationException($"Selected method has no current local definition on '{owner}'");
+        return selected;
     }
 
     internal BirFunctionDeclaration RequireLocalMethod(string owner, string identity)

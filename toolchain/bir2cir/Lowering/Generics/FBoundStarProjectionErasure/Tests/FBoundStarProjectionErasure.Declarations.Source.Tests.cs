@@ -65,7 +65,7 @@ static partial class FBoundStarProjectionErasure
         owner.Base = new TypeNode.Fqn("PhysicalBase");
         read.Name = "physicalRead";
         ((BirConstant)alias.Attrs.Value[0].Args.Value[0]).Value = new BirLiteral.TextLiteral("Physical.Alias.Target");
-        var late = Method("late");
+        var late = Method("late", "late");
         owner.Methods = owner.Methods.Value.Append(late).ToArray();
         bindings.GetSource(late); // Actual producer birth, not original membership.
         ledger.PublishMethods(first, owner, new[] { late });
@@ -73,9 +73,6 @@ static partial class FBoundStarProjectionErasure
         Require(ReferenceEquals(bindings.SourceDefinitions["Owner"].Source, owner)
             && !bindings.SourceDefinitions.ContainsKey("PhysicalOwner")
             && ReferenceEquals(bindings.SourceDefinitions["Shared"].Source, shared)
-            && ReferenceEquals(bindings.SourceLocalMethods["Owner\0read"].Single().Source, read)
-            && ReferenceEquals(bindings.SourceLocalMethods["First\0top"].Single().Source, top)
-            && bindings.SourceLocalMethods["Shared\0invoke"].Count == 2
             && ReferenceEquals(bindings.SourceLocalDeclarations[("Owner", "owner-read")].Source, read)
             && ReferenceEquals(bindings.SourceLocalDeclarations[("First", "facade-top")].Source, top)
             && ledger.WasIdentityConsumed(read, "owner-read")
@@ -91,8 +88,7 @@ static partial class FBoundStarProjectionErasure
             "hierarchy scalar shapes, original owner identity or root membership was replaced");
         Require(owner.Methods.Value.Length == 2 && ReferenceEquals(ownerBinding.Source, owner)
             && ((BirFunctionDeclaration)readBinding.Source).Name.Value == "physicalRead"
-            && bindings.SourceLocalMethods["Owner\0read"].Count == 1
-            && !bindings.SourceLocalMethods.ContainsKey("Owner\0late") && ledger.IsPublished(late),
+            && !bindings.SourceLocalDeclarations.ContainsKey(("Owner", "late")) && ledger.IsPublished(late),
             "current method facts froze or appended membership was recaptured");
         bindings.CompleteSourceCustody(ledger);
         var released = false;

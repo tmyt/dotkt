@@ -120,7 +120,7 @@ static partial class FBoundStarProjectionErasure
         Require(TrySourceSpreadOwner(new BirSpreadConcat { Elem = Use("Invariant", any), Parts = new[] {
             new BirSpreadPart { Spread = true, E = new BirNewArray { Elem = Use("Invariant", text) } } } }, context, out _)
             && TrySourceInitializerOwner(new BirNewArrayInit { Elem = Use("Invariant", any), Init = new BirNewDelegate {
-                CalleeOwner = new TypeNode.Fqn("Arrays"), Method = "initialize" } }, arrayPreparation, context, out _),
+                CalleeOwner = new TypeNode.Fqn("Arrays"), Method = "initialize", DeclarationId = "initialize" } }, arrayPreparation, context, out _),
             "spread or uniquely selected local initializer lost nested return demand");
         foreach (var foreign in new[] { new TypeNode.Fqn("Arrays") { Assembly = "Foreign" },
             new TypeNode.Fqn("Arrays") { KotlinAssembly = "Foreign" }, new TypeNode.Fqn("Arrays") { ProducerRelative = true } })
@@ -128,16 +128,32 @@ static partial class FBoundStarProjectionErasure
             var init = new BirNewArrayInit { Elem = Use("Invariant", any), Init = new BirNewDelegate {
                 CalleeOwner = foreign, Method = "initialize" } };
             Require(!TrySourceInitializerOwner(init, arrayPreparation, context, out _)
-                && SourceLocalDelegateTarget(foreign, "initialize", arrayPreparation.Bindings) == null,
+                && SourceLocalDelegateTarget(init, arrayPreparation.Bindings) == null,
                 "a scoped initializer selected or rewrote a local namesake");
         }
-        var duplicate = (BirFunctionDeclaration)initializerMethod.DeepClone();
-        duplicate.DeclarationId = "other";
-        arrays.Methods = new[] { initializerMethod, duplicate };
-        var ambiguous = PrepareDeclarationContinuation(new CurrentDeclarationBindings(new[] { arrays }));
-        Require(!TrySourceInitializerOwner(new BirNewArrayInit { Elem = Use("Invariant", any), Init = new BirNewClosure {
-            ClosureType = new TypeNode.Fqn("Arrays"), Method = "initialize" } }, ambiguous,
-                CarrierTypeContext.ForSource(ambiguous, refs), out _), "ambiguous local initializer was selected by a name fallback");
+        var unrelated = Method("initialize") with { DeclarationId = "other" };
+        var occurrence = RuntimeMethodDefinitions.IdentityOf(initializerMethod);
+        arrays.Methods = new[] { unrelated, initializerMethod };
+        var overloaded = PrepareDeclarationContinuation(new CurrentDeclarationBindings(new[] { arrays }));
+        var scoped = CarrierTypeContext.ForSource(overloaded, refs);
+        BirNewArrayInit ArrayInit(IBirExpression target) => new() { Elem = Use("Invariant", any), Init = OptionalField<IBirExpression>.Of(target) };
+        var direct = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Arrays"), Method = "initialize",
+            DeclarationId = "initialize" };
+        var captured = new BirNewClosure { ClosureType = new TypeNode.Fqn("Arrays"), Method = "initialize",
+            LocalMethodDefinition = occurrence };
+        foreach (var init in new[] { ArrayInit(direct), ArrayInit(captured) })
+            Require(TrySourceInitializerOwner(init, overloaded, scoped, out _)
+                && ReferenceEquals(SourceLocalDelegateTarget(init, overloaded.Bindings), initializerMethod),
+                "array demand and rewriting did not follow the same selected initializer");
+        Require(!TrySourceInitializerOwner(ArrayInit(direct with { DeclarationId = "other" }), overloaded, scoped, out _),
+            "a namesake supplied an unrelated initializer body");
+        foreach (var init in new[] { ArrayInit(direct with { DeclarationId = default }),
+            ArrayInit(captured with { LocalMethodDefinition = null }) })
+        {
+            try { SourceLocalDelegateTarget(init, arrayPreparation.Bindings); }
+            catch (InvalidOperationException) { continue; }
+            throw new InvalidOperationException("initializer with no selected declaration used the only namesake");
+        }
 
         // The same prepared owners and reservation set remain authoritative;
         // terminal custody does not collect another declaration graph.

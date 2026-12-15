@@ -123,18 +123,18 @@ static partial class FBoundStarProjectionErasure
         }
     }
 
-    static BirFunctionDeclaration SourceLocalDelegateTarget(TypeNode.Fqn owner, string name, CurrentDeclarationBindings bindings)
-        => owner is { DeclarationAssembly: null, ProducerRelative: not true } && name != null
-            && bindings.SourceLocalMethods.TryGetValue(owner.Name + "\0" + name, out var methods)
-            ? UniqueLocalDelegateTarget(methods)?.Source as BirFunctionDeclaration : null;
-
-    static BirFunctionDeclaration SourceLocalDelegateTarget(BirNewArrayInit initializer, SourceRewriteState state)
+    static BirFunctionDeclaration SourceLocalDelegateTarget(BirNewArrayInit initializer, CurrentDeclarationBindings bindings)
     {
-        var selected = initializer.Init.OrDefault() switch {
-            BirNewDelegate value => (value.CalleeOwner.OrDefault() as TypeNode.Fqn, value.Method.OrDefault()),
-            BirNewClosure value => (value.ClosureType.OrDefault() as TypeNode.Fqn, value.Method.OrDefault()), _ => default,
+        var owner = initializer.Init.OrDefault() switch {
+            BirNewDelegate value when !value.MemberRef.HasValue => value.CalleeOwner.OrDefault(),
+            BirNewClosure value => value.ClosureType.OrDefault(),
+            _ => null,
         };
-        return SourceLocalDelegateTarget(selected.Item1, selected.Item2, state.Demand.Preparation.Bindings);
+        if (owner is not TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true } local) return null;
+        var target = (BirGraphValue)initializer.Init.Value;
+        return target.LocalMethodDefinition is { } method
+            ? bindings.RequireLocalMethod(local.Name, method)
+            : bindings.RequireLocalMethod(local.Name, target.DeclarationIdentityFact.OrDefault());
     }
 
     static void RewriteSourceInitializer(BirNewArrayInit array, TypeNode.Fqn semantic, TypeNode.Fqn physical, SourceRewriteState state)
@@ -148,7 +148,7 @@ static partial class FBoundStarProjectionErasure
         var projectedFunction = new TypeNode.Fn(function.Suspend, physical, function.Params, function.Recv, function.Clr, function.Ctx);
         initializer.RewriteOwnTypeFieldsInPlace((field, _, type) => field == "funcType" ? BirGraphValue.CopyType(projectedFunction) : type);
         array.FuncType = BirGraphValue.CopyType(projectedFunction);
-        if (SourceLocalDelegateTarget(array, state) is not { } method) return;
+        if (SourceLocalDelegateTarget(array, state.Demand.Preparation.Bindings) is not { } method) return;
         if (method.Ret.HasValue) PreserveNormalizedSourceReturn(method, method.Ret.Value, physical, state);
         else { method.Ret = BirGraphValue.CopyType(physical); state.MarkNormalized(method); }
         foreach (var statement in method.Body.OrEmpty())
