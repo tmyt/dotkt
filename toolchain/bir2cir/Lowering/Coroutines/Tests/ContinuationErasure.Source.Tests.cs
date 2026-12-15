@@ -20,29 +20,25 @@ static partial class ContinuationErasure
             Body = new IBirStatement[] { new BirReturn { Value = new BirConstant {
                 Type = new TypeNode.Nullable(original), Value = new BirLiteral.NullLiteral() } } },
         });
-        // The fixture stdlib selects `<owner>.<name>/<parameters>/<static>` ids; any other id is a user declaration.
-        RangeConstructionLowering.SelectsStdlibDeclaration stdlib = (id, owner, name, parameters, isStatic) =>
-            id == $"{owner}.{name}/{parameters}/{isStatic}";
         BirCallStatic ResultCall(string method, string receiver = "outcome", string selected = null) => new() {
             Owner = new TypeNode.Fqn("kotlin.ResultKt"), Method = method, TypeArgs = new TypeNode[] { integer },
             Args = new IBirExpression[] { new BirLocal { Name = receiver } }, Ret = unit, Sty = unit,
             DeclarationId = selected ?? method switch {
                 "getOrThrow" => "kotlin.ResultKt.getOrThrow/1/True",
-                "getOrElse" => "kotlin.ResultKt.getOrElse/2/True",
+                "getOrDefault" => "kotlin.ResultKt.getOrDefault/2/True",
                 "getOrNull" => "kotlin.Result.getOrNull/0/False",
                 "exceptionOrNull" => "kotlin.Result.exceptionOrNull/0/False",
                 _ => "user." + method,
             },
         };
-        var promoted = ResultCall("getOrThrow"); var notResult = ResultCall("getOrThrow", "result");
-        // A user extension spelled like the accessor keeps its declared return; the selected
-        // accessor is promoted whatever its call spelling.
+        var callbackRead = ResultCall("getOrThrow"); var notResult = ResultCall("getOrThrow", "result");
+        // The receiver representation is not permission to change the method application.
         var homonym = ResultCall("getOrThrow", selected: "user.getOrThrow");
         var renamed = ResultCall("getOrThrow$physical", selected: "kotlin.ResultKt.getOrThrow/1/True");
         var exception = ResultCall("exceptionOrNull"); exception.Ret = new TypeNode.Fqn("kotlin.Throwable");
         var nullStamp = ResultCall("getOrNull"); nullStamp.Sty = OptionalField<TypeNode>.Null;
-        var absentStamp = ResultCall("getOrElse"); absentStamp.Sty = default;
-        absentStamp.TypeArgs = new TypeNode[] { unit, integer };
+        var bounded = ResultCall("getOrDefault"); bounded.Sty = default;
+        bounded.TypeArgs = new TypeNode[] { integer, integer }; bounded.Ret = integer;
         var lambdaParameter = new BirLambdaParameter { Name = "value", Type = original };
         var lambda = new BirNewSuspendLambda { Arity = 1, Params = new[] { lambdaParameter }, SuspendRet = unit,
             Captures = Array.Empty<BirCaptureDescriptor>(), CapValues = Array.Empty<IBirExpression>(), Body = Array.Empty<IBirStatement>() };
@@ -62,9 +58,9 @@ static partial class ContinuationErasure
                 Type = new TypeNode.Fqn(ResultFqn, [integer]) } },
             Overrides = new[] { new BirOverride { Owner = original, Kind = "method", DeclarationId = Cont + ".resumeWith/1/False" } },
             Body = new IBirStatement[] {
-                new BirExpressionStatement { Expr = promoted }, new BirExpressionStatement { Expr = notResult },
+                new BirExpressionStatement { Expr = callbackRead }, new BirExpressionStatement { Expr = notResult },
                 new BirExpressionStatement { Expr = exception }, new BirExpressionStatement { Expr = nullStamp },
-                new BirExpressionStatement { Expr = absentStamp }, new BirExpressionStatement { Expr = lambda },
+                new BirExpressionStatement { Expr = bounded }, new BirExpressionStatement { Expr = lambda },
                 new BirExpressionStatement { Expr = homonym }, new BirExpressionStatement { Expr = renamed },
             } };
         var bounds = method.MethodTypeParameterBoundsPre.Value; var boundBytes = bounds.FrozenText;
@@ -89,7 +85,7 @@ static partial class ContinuationErasure
         var file = new BirFileDeclaration { Methods = new[] { method, resume, ordinaryResume, retainedReturn, plain },
             Fields = new[] { field, normalField }, Properties = new[] { property } };
         var statements = resume.Body.Value; var parameters = method.Params.Value; var methods = file.Methods.Value;
-        Apply(file, names, stdlib);
+        Apply(file, names);
         var erased = new TypeNode.Fqn(Cont, new TypeNode[] { any });
         EqualSourceType(success.TypeArgs.Value[0], integer, "foreign success type argument");
         EqualSourceType(failure.TypeArgs.Value[0], integer, "foreign failure type argument");
@@ -107,27 +103,27 @@ static partial class ContinuationErasure
             && ReferenceEquals(existing.KotlinType.Value, sourceFact) && !unchanged.KotlinType.IsPresent
             && !retainedReturn.RetKotlinType.IsPresent && ReferenceEquals(retainedReturn.NullableGenericRet.Value, sourceFact),
             "earlier source/nullable carrier precedence changed");
-        EqualSourceType(promoted.TypeArgs.Value[0], any, "resume Result receiver application");
-        EqualSourceType(promoted.Ret.Value, any, "resume Result receiver return");
-        EqualSourceType(promoted.Sty.Value, any, "resume Result receiver stamp");
+        EqualSourceType(callbackRead.TypeArgs.Value[0], integer, "selected resume Result method application");
+        EqualSourceType(callbackRead.Ret.Value, unit, "selected resume Result method return");
+        EqualSourceType(callbackRead.Sty.Value, unit, "selected resume Result result stamp");
         EqualSourceType(notResult.TypeArgs.Value[0], integer, "ordinary receiver application");
         EqualSourceType(homonym.TypeArgs.Value[0], integer, "homonym's unrelated method type argument");
         EqualSourceType(homonym.Ret.Value, unit, "homonym Result receiver return");
         EqualSourceType(homonym.Sty.Value, unit, "homonym Result receiver stamp");
-        EqualSourceType(renamed.Ret.Value, any, "selected Result accessor return");
-        EqualSourceType(renamed.Sty.Value, any, "selected Result accessor stamp");
-        EqualSourceType(exception.TypeArgs.Value[0], any, "non-T-returning Result receiver application");
+        EqualSourceType(renamed.Ret.Value, unit, "selected Result accessor return");
+        EqualSourceType(renamed.Sty.Value, unit, "selected Result accessor stamp");
+        EqualSourceType(exception.TypeArgs.Value[0], integer, "non-T-returning Result receiver application");
         EqualSourceType(exception.Ret.Value, new TypeNode.Fqn("kotlin.Throwable"), "non-T-returning Result receiver return");
-        EqualSourceType(absentStamp.TypeArgs.Value[0], unit, "fallback return argument is independent of receiver");
-        EqualSourceType(absentStamp.TypeArgs.Value[1], any, "fallback receiver argument erasure");
-        EqualSourceType(absentStamp.Ret.Value, unit, "fallback return stays independent of receiver");
+        EqualSourceType(bounded.TypeArgs.Value[0], integer, "fallback result argument");
+        EqualSourceType(bounded.TypeArgs.Value[1], integer, "fallback argument must still satisfy the selected constraint");
+        EqualSourceType(bounded.Ret.Value, integer, "fallback return stays independent of receiver");
         EqualSourceType(fieldCall.TypeArgs.Value[0], integer, "namesake field initializer is not a resume protocol");
         EqualSourceType(ordinaryResumeCall.TypeArgs.Value[0], integer, "namesake method is not a resume protocol");
         EqualSourceType(normalFieldCall.TypeArgs.Value[0], integer, "ordinary initializer application");
         EqualSourceType(staticContainer.Owner.Value, original, "static container is not an application slot");
-        Require(nullStamp.Sty.IsNull && !absentStamp.Sty.IsPresent
+        Require(nullStamp.Sty.IsNull && !bounded.Sty.IsPresent
             && ReferenceEquals(resume.Body.Value, statements) && ReferenceEquals(method.Params.Value, parameters) && ReferenceEquals(file.Methods.Value, methods)
-            && ReferenceEquals(((BirExpressionStatement)resume.Body.Value[0]).Expr.Value, promoted), "owning vectors, result presence or expression identity changed");
+            && ReferenceEquals(((BirExpressionStatement)resume.Body.Value[0]).Expr.Value, callbackRead), "owning vectors, result presence or expression identity changed");
         Require(ReferenceEquals(method.SuspendResult.Value, sourceFact) && ReferenceEquals(method.MethodTypeParameterBoundsPre.Value, bounds)
             && bounds.FrozenText == boundBytes && ReferenceEquals(method.InlineBir.Value, encoded)
             && ReferenceEquals(((BirOpaqueBytes)ordinary.Attrs.Value[0].Args.Value[2]).Bytes.Value, defaultBytes), "frozen source or opaque executable bytes were rewritten");

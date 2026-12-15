@@ -4,16 +4,14 @@ using DotKt.Cir;
 
 static partial class ContinuationErasure
 {
-    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
-        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
-        => Apply(root, refs.Vocabulary.PhysicalTypeNames, selectsStdlib);
+    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs)
+        => Apply(root, refs.Vocabulary.PhysicalTypeNames);
 
-    static void Apply(BirFileDeclaration root, IReadOnlyDictionary<string, string> physicalTypeNames,
-        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
+    static void Apply(BirFileDeclaration root, IReadOnlyDictionary<string, string> physicalTypeNames)
     {
         SetTypeNames(physicalTypeNames);
         RecordSourceDeclarationSurfaces(root);
-        WalkSource(root, null, null, selectsStdlib);
+        WalkSource(root, null);
     }
 
     // Capture only declaration carriers that own a current type slot. Encoded
@@ -85,25 +83,14 @@ static partial class ContinuationErasure
         Walk(root);
     }
 
-    // The selected Continuation slot owns the incoming erased Result. Its
-    // parameter is a lexical slot, independent of either declaration's spelling.
-    static string ResumeParameter(BirFunctionDeclaration method, RangeConstructionLowering.SelectsStdlibDeclaration selects)
-    {
-        bool IsResume(string id) => id != null && selects(id, Cont, "resumeWith", 1, false);
-        if (method.Params.OrEmpty() is not [var parameter]) return null;
-        return IsResume(method.DeclarationId.OrDefault()) || method.Overrides.OrEmpty().Any(edge =>
-            IsResume(edge.DeclarationId.OrDefault()) ||
-            edge.InheritedTargets.OrEmpty().Any(target => IsResume(target.DeclarationId.OrDefault())))
-            ? parameter.Name.OrDefault() : null;
-    }
-
-    static void WalkSource(BirGraphValue node, string resumeParameter, string lexicalOwner,
-        RangeConstructionLowering.SelectsStdlibDeclaration selects)
+    // Project the Result/Continuation value representation. The selected
+    // method's generic application and the call's return are not a second
+    // receiver representation to infer from the current declaration.
+    static void WalkSource(BirGraphValue node, string lexicalOwner)
     {
         if (node is IBirExecutablePayload) return;
         if (node is IBirTypeDeclaration declaration && IsLexicalTypeKind(declaration.Kind.OrDefault()))
             lexicalOwner = declaration.Name.OrDefault();
-        var bodyParameter = node is BirFunctionDeclaration method ? ResumeParameter(method, selects) : null;
         BirGraphValue receiver = null;
         node.VisitOwnChildSlots((field, _, slot) => { if (field == "recv") receiver = slot.Value; });
         // Compute the exact-owner decision before visiting/retyping descendants.
@@ -113,7 +100,6 @@ static partial class ContinuationErasure
             if (IsExactReceiverTypeSlot(field, type, lexicalOwner, SourceExactOuter(node), node is BirThis,
                 receiver is BirThis, SourceExactOuter(receiver), SourceExactOuter(receiver) ? BirNodeType.Of(receiver as BirGraphNode) : null)) exactKeys.Add(field);
         });
-        EraseSourceResultProtocol(node, resumeParameter, selects);
         node.RewriteOwnFieldsInPlace((field, role, type) => {
             // Static containers and semantic override owners are declarations;
             // MethodImpl owners instead name constructed physical interfaces.
@@ -122,50 +108,8 @@ static partial class ContinuationErasure
             // EraseType is also used for scalar comparison and can return its
             // shared AnyArg template. Owning type slots get independent vectors.
             return BirGraphValue.CopyType(EraseType(type));
-        }, (field, role, slot) => {
-            if (NullableRepresentationViews.Frozen(role)) return;
-            var parameter = node switch {
-                BirFunctionDeclaration => field == "body" ? bodyParameter : null,
-                IBirTypeDeclaration or BirClosureDefinition => null,
-                BirNewSuspendLambda or BirLocalFunction when field == "body" => null,
-                _ => resumeParameter,
-            };
-            WalkSource(slot.Value, parameter, lexicalOwner, selects);
+        }, (_, role, slot) => {
+            if (!NullableRepresentationViews.Frozen(role)) WalkSource(slot.Value, lexicalOwner);
         });
-    }
-
-    static void EraseSourceResultProtocol(BirGraphValue node, string resumeParameter,
-        RangeConstructionLowering.SelectsStdlibDeclaration selects)
-    {
-        if (resumeParameter == null) return;
-        void RewriteReceiver(string selected, OptionalField<TypeNode[]> arguments, IBirExpression[] values,
-            OptionalField<TypeNode> result, OptionalField<TypeNode> stamp,
-            Action<TypeNode[]> setArguments, Action<TypeNode> setResult, Action<TypeNode> setStamp)
-        {
-            if (values.FirstOrDefault() is not BirLocal local || local.Name.OrDefault() != resumeParameter
-                || ResultReceiverArgument(selected, selects) is not { } protocol
-                || arguments.OrEmpty().Length <= protocol.Slot) return;
-            var rewritten = arguments.Value.ToArray();
-            rewritten[protocol.Slot] = new TypeNode.Fqn("kotlin.Any");
-            setArguments(rewritten);
-            // T-returning Unit/void hints must become object; otherwise an
-            // expression statement leaves the value pushed by the erased call.
-            if (protocol.ReturnsReceiverArgument && result.OrDefault() is TypeNode.Fqn { Args: null, Name: "void" or "kotlin.Unit" })
-            {
-                setResult(new TypeNode.Fqn("kotlin.Any"));
-                if (stamp.HasValue) setStamp(new TypeNode.Fqn("kotlin.Any"));
-            }
-        }
-        switch (node)
-        {
-            case BirCallStatic call:
-                RewriteReceiver(call.DeclarationId.OrDefault(), call.TypeArgs, call.Args.OrEmpty(), call.Ret, call.Sty,
-                    types => call.TypeArgs = types, type => call.Ret = type, type => call.Sty = type);
-                break;
-            case BirCallInstance call:
-                RewriteReceiver(call.DeclarationId.OrDefault(), call.TypeArgs, call.Args.OrEmpty(), call.Ret, call.Sty,
-                    types => call.TypeArgs = types, type => call.Ret = type, type => call.Sty = type);
-                break;
-        }
     }
 }
