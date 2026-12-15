@@ -117,7 +117,14 @@ static partial class ReverseEnumeratorBridgeSynthesis
         method.Overrides.OrEmpty().Any(edge => edge.Member.OrDefault() == name
             && edge.Owner.OrDefault() is TypeNode.Fqn { Name: IEnumerable } face && refs?.HasRawEnumerableFace(face) == true);
 
-    static bool KotlinIterationProtocol(string name) => Bare(name) is "kotlin.collections.Iterable" or "kotlin.sequences.Sequence";
+    // Kotlin collection aliases are terminal in the source hierarchy reader;
+    // each also carries the Kotlin iteration contract. Native collection faces
+    // do not establish that contract.
+    static bool KotlinIterationProtocol(string name) => Bare(name) is
+        "kotlin.collections.Iterable" or "kotlin.collections.MutableIterable" or
+        "kotlin.collections.Collection" or "kotlin.collections.MutableCollection" or
+        "kotlin.collections.List" or "kotlin.collections.MutableList" or
+        "kotlin.collections.Set" or "kotlin.collections.MutableSet" or "kotlin.sequences.Sequence";
 
     static (IteratorProvider Iterator, TypeNode[] Elements)? Plan(SupertypeGraph.Def def,
         IReadOnlyDictionary<string, SupertypeGraph.Def> defs, ReferenceMetadataIndex refs,
@@ -147,24 +154,21 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var projection = new BirTypeLowering.PhysicalTypeContext(refs,
             localTypes: defs.Keys.ToHashSet(StringComparer.Ordinal), includeFrames: false);
         TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, projection, typeArg: true);
+        TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, refs, valueShape: true);
         var elements = new List<TypeNode>();
         void Add(TypeNode type)
         {
             var physical = Physical(type);
-            if (!elements.Any(existing => ClrMemberResolution.SameInterfaceSlotType(existing, physical)))
+            if (!elements.Any(existing => Key(existing) == Key(physical)))
                 elements.Add(physical);
         }
-        var faces = SupertypeGraph.Reachable(def, defs, refs).Where(edge => edge.isInterface).Select(edge => edge.spec).ToArray();
+        var faces = SupertypeGraph.Reachable(def, defs, refs, sourceFrames: true, physicalSourceApplications: true)
+            .Where(edge => edge.isInterface).Select(edge => edge.spec).ToArray();
         foreach (var face in faces)
             if (KotlinIterationProtocol(face.Name) && face.Args is { Length: 1 }) Add(face.Args[0]);
 
-        // Referenced Kotlin bases can already expose a physical enumerable.
-        // Its selected override edge still identifies the obligated construction.
-        if (iterator.Local is { } method)
-            foreach (var edge in method.Overrides.OrEmpty())
-                if (edge.Owner.OrDefault() is TypeNode.Fqn { Args.Length: 1 } face &&
-                    (KotlinIterationProtocol(face.Name) || Bare(face.Name) == IEnumerableT))
-                    Add(SupertypeGraph.SubstOwnerTvs(face.Args[0], iterator.Owner.Args ?? []));
+        // Override edges retain source frames and may also name a native iterator.
+        // They select a body, not a physical enumeration obligation.
         if (elements.Count == 0 && faces.Any(face => face.Name == KotlinCollectionIdentitySynthesis.IterableIdentity)
             && IteratorElement(iterator.SemanticReturn, defs, refs) is { } provided)
         {
