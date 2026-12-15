@@ -41,6 +41,10 @@ static partial class KotlinPropertyAccessors
                     properties.Add(property);
                     if (!property.KotlinAccessors.HasValue) continue;
                     var (_, get, set, getterPrecedesSetter) = AllocateProperty(property, methods);
+                    // Interface and override lowering may specialize the physical value
+                    // slot after property allocation. Its selected accessor owns the
+                    // final signature; KotlinType remains the source contract.
+                    property.Type = BirGraphValue.CopyType(get != null ? get.Ret.Value : set.Params.Value[^1].Type.Value);
                     property.SelectedPropertyAccessors = new(get == null ? null : RuntimeMethodDefinitions.IdentityOf(get),
                         set == null ? null : RuntimeMethodDefinitions.IdentityOf(set));
                     // Naming, round-trip attribution and MethodSemantics use
