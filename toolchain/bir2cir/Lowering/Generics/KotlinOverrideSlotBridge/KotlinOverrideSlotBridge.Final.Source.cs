@@ -226,12 +226,13 @@ static partial class KotlinOverrideSlotBridge
             }
             return Prove(source);
         }
+        var localViewProjection = context.SelectedLocalViewProjection(definition);
         SelectSlots(owner, defs, context.Views, candidates, ownArguments, isValue, refs,
             Phase.PhysicalBridges, context.ReferenceBuild, context.LocalNames, mapping, context.Representations,
             context.CarrierSeam, Fill, signatures, metadataProjection: context.MetadataProjection,
             physicalSlotType: context.Physical, inheritedOwner: method => inherited[method].Owner,
             selectedInterfaceApplication: selectedInterfaceApplication,
-            selectedLocalViewApplication: context.SelectedLocalViewProjection(definition),
+            selectedLocalViewApplication: localViewProjection,
             sourceApplicationOrder: context.SourceApplicationOrder);
 
         // A fake override may name a descendant as the slot owner although its selected MethodDef
@@ -383,7 +384,7 @@ static partial class KotlinOverrideSlotBridge
                     + (slot.UnitValueReturn ? "[value-return]" : "");
                 var claim = (implementation,shape);
                 if (claims.TryGetValue(claim,out var declarations)
-                    && declarations.Any(previous => ShadowsBaseSlot(previous, slot, defs, refs, context.SourceApplicationOrder))) return;
+                    && declarations.Any(previous => ShadowsBaseSlot(previous, slot, defs, refs, context.SourceApplicationOrder, localViewProjection))) return;
                 if (slot.SelectedLocal != null)
                 {
                     if (declarations == null) claims[claim] = declarations = new();

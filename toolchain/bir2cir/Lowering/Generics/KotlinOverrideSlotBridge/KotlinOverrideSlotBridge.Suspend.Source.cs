@@ -46,11 +46,12 @@ static partial class KotlinOverrideSlotBridge
             var bridges = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
             var claims = new Dictionary<(OverrideMethod Body, string Shape), List<SelectedSlot>>();
             var ordinal = 0;
+            var localViewProjection = SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy,
+                refs, localViewEdges, OverrideLineageType, index.Definitions, includeBaseClasses: true);
             SelectSlots(owner, index.Definitions, views, candidates, ownArguments, isValue, refs,
                 Phase.SuspendValueBridges, refBuild, localTypeNames, mapping, representations, (_, _) => false,
                 Fill, signatures, originals, physicalSlotType: Physical,
-                selectedLocalViewApplication: SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy,
-                    refs, localViewEdges, OverrideLineageType, index.Definitions, includeBaseClasses: true),
+                selectedLocalViewApplication: localViewProjection,
                 sourceApplicationOrder: localViewEdges?.SourceOrder);
 
             bool CanPassAsObject(TypeNode type, OverrideMethod implementation)
@@ -124,7 +125,7 @@ static partial class KotlinOverrideSlotBridge
                         + (slot.UnitValueReturn ? "[value-return]" : "");
                     var claim = (implementation, shape);
                     if (claims.TryGetValue(claim, out var declarations)
-                        && declarations.Any(previous => ShadowsBaseSlot(previous, slot, index.Definitions, refs, localViewEdges?.SourceOrder))) return;
+                        && declarations.Any(previous => ShadowsBaseSlot(previous, slot, index.Definitions, refs, localViewEdges?.SourceOrder, localViewProjection))) return;
                     if (slot.SelectedLocal != null)
                     {
                         if (declarations == null) claims[claim] = declarations = new();

@@ -80,14 +80,27 @@ static partial class KotlinOverrideSlotBridge
         };
         var nearer = new SelectedSlot(new TypeNode.Fqn("ClaimMid", [text]), new TypeNode.Fqn("ClaimMid", [text]),
             false, false, false, "run", "run", null, [], unit, implementation, [],
-            SelectedLocal: implementation);
+            SelectedLocal: implementation, AuthoredOwner: new TypeNode.Fqn("ClaimMid", [text]));
         var farther = new SelectedSlot(Base(text), Base(text), false, true, false, "run", "run", null,
             [], unit, implementation, [], SelectedReferencedDeclarationId: "selected-run");
-        bool Shadows(SelectedSlot slot) => ShadowsBaseSlot(nearer, slot, definitions, null, null);
+        bool Shadows(SelectedSlot slot) => ShadowsBaseSlot(nearer, slot, definitions, null, null, null);
         if (!Shadows(farther) || Shadows(farther with { SemanticSpec = Base(any) })
             || Shadows(farther with { SemanticSpec = Base(text) with { KotlinAssembly = "Namesake" } })
             || Shadows(farther with { SelectedReferencedDeclarationId = "other-run" }))
             throw new InvalidOperationException("A base claim shadowed a different constructed application or declaration");
+
+        var inner = new BirClassDefinition { Name = "ClaimMid", SemanticOwner = "ClaimOuter",
+            Mods = new BirModifiers { Inner = true }, OuterTypeParamCount = 1 };
+        var order = new InnerApplicationOrder([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { inner } }], null);
+        var expanded = new TypeNode.Fqn("ClaimBase", [any, any]);
+        nearer = nearer with { SemanticSpec = new TypeNode.Fqn("ClaimMid", [text, any, any]),
+            AuthoredOwner = new TypeNode.Fqn("ClaimMid", [any, text]) };
+        farther = farther with { SemanticSpec = expanded };
+        if (!ShadowsBaseSlot(nearer, farther, definitions, null, order,
+                (source, physical) => source == Base(text) && physical == expanded)
+            || ShadowsBaseSlot(nearer, farther, definitions, null, order,
+                (source, physical) => source == Base(any) && physical == expanded))
+            throw new InvalidOperationException("A base claim ignored the selected source-to-physical application or reordered a live inner frame");
     }
 
     // The unique former physical-owner assertions now exercise the same typed views used by all three phases.
@@ -135,7 +148,7 @@ static partial class KotlinOverrideSlotBridge
                 candidates.Select(views.Method),identity,null,null,0,
                 new TypeNode[] { constructedView },null,Array.Empty<TypeNode>(),new TypeNode[] { variable },
                 carrierSeam:(slot,body)=>slot==constructedView && body is TypeNode.Fqn { Name:"ElementBox",Args.Length:1 },
-                slotSource:declaration,slotApplication:application ?? new TypeNode.Fqn(slotOwner))?.Source;
+                slotSource:declaration,slotApplication:application ?? new TypeNode.Fqn(slotOwner))?.Method.Source;
         var allocated = (BirFunctionDeclaration)constructed.DeepClone();
         allocated.Name = "allocated-implementation";
         if (!ReferenceEquals(Select(new[] { constructed }),constructed)
