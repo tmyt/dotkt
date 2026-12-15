@@ -22,7 +22,7 @@
 # method's body (validated here). See spec §7.
 import json, re, sys, glob, os
 from pathlib import Path
-from cir_operand_links import compatible_refs
+from cir_operand_links import has_selected_operand
 from typealias_schema import validate_source_declarations
 
 with (Path(__file__).resolve().parents[1] / "docs/bir-cir.schema.json").open() as source:
@@ -82,7 +82,6 @@ COLLECTION_TEMPLATE_REFS = {
 REQUIRED_OPERATION_REFS = {
     **{kind: ("fromHandleRef",) for kind, shape in CIR_NODE_SHAPES.items()
        if "fromHandleRef" in shape.get("required", ())},
-    "newArrayInit": ("invokeRef",),
     "clrStaticField": ("fieldRef",),
 }
 
@@ -1336,14 +1335,8 @@ class V:
                     if required_key not in o:
                         self.err(f, path, f"{o['k']} must carry {required_key}: the operation emits that external member operand")
                 kind = o.get("k")
-                if kind in ("methodDefinition", "callStatic", "callInstance", "constrainedCall", "newDelegate", "newBoundDelegate"):
-                    has_local = "localMethodDefinitionSlot" in o
-                    if has_local == ("memberRef" in o):
-                        self.err(f, path, f"{kind} must carry exactly one of localMethodDefinitionSlot or memberRef")
-                    if has_local and (type(o["localMethodDefinitionSlot"]) is not int or o["localMethodDefinitionSlot"] < 0):
-                        self.err(f, path, f"{kind} localMethodDefinitionSlot must be a nonnegative integer")
-                if not compatible_refs(kind, o):
-                    self.err(f, path, f"{kind} has an incompatible selected declaration")
+                if not has_selected_operand(kind, o):
+                    self.err(f, path, f"{kind} requires a compatible selected declaration link")
                 if kind == "forRange":
                     for key in ("firstSlot", "lastSlot", "stepSlot"):
                         if type(o.get(key)) is not int or o[key] < 0:

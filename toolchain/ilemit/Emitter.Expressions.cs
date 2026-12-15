@@ -248,7 +248,7 @@ sealed partial class Emitter
             }
             case CirClrStaticField e:
             {
-                var cf = RequiredRef<FieldInfo>(e.FieldRef, "clrStaticField");
+                var cf = LinkExternalField(e.FieldRef, true, "clrStaticField");
                 EmitField(_il, OpCodes.Ldsfld, cf);
                 return FieldTypeOf(cf);
             }

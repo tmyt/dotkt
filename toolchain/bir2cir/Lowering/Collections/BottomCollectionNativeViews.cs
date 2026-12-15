@@ -105,6 +105,22 @@ static partial class BottomCollectionNativeViews
 
     internal sealed record Definitions(CirFileDeclaration File, IReadOnlyDictionary<MemberRefNode, int> ReferenceLinks, int NextMethodSlot);
 
+    // First binding of a generated platform operation. Select on the
+    // stated TypeDef with its constructed physical signature, then use
+    // that same MethodDef for the call or MethodImpl.
+    static MemberRefNode Bind(ReferenceMetadataIndex refs, TypeNode.Fqn owner, string method, TypeNode result, TypeNode[] parameters)
+    {
+        var definition = refs.DefinitionOf(owner);
+        TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, refs, linkedDefinition: true);
+        TypeNode Applied(TypeNode type) => Key(owner.Args == null ? type : SupertypeGraph.SubstOwnerTvs(type, owner.Args));
+        return definition.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.DeclaredOnly)
+            .Where(m => m.Name == method && !m.IsGenericMethod && m.GetParameters().Length == parameters.Length)
+            .Select(m => ClrMemberResolution.MemberRefOf(null, refs, m, "method", definition, owner.Args) with { DeclaringType = owner })
+            .Single(m => Applied(m.ReturnType) == Key(result)
+                && m.ParameterTypes.Select(Applied).SequenceEqual(parameters.Select(Key)));
+    }
+
     internal static Definitions SynthDefsFile(ReferenceMetadataIndex refs, bool release, int firstMethodSlot, Func<int> allocateFieldSlot)
     {
         var nextMethodSlot = firstMethodSlot;
@@ -121,25 +137,10 @@ static partial class BottomCollectionNativeViews
                 && refs.VocabularyDefinition(name, element == null ? 0 : 1) is { } definition
                 ? refs.ScopedTypeNode(definition, element == null ? null : [element])
             : BottomCollectionNativeViews.Face(name, element);
-        // First binding of a generated platform operation. Select on the
-        // stated TypeDef with its constructed physical signature, then use
-        // that same MethodDef for the call or MethodImpl.
-        MemberRefNode Bind(TypeNode.Fqn owner, string method, TypeNode result, TypeNode[] parameters)
-        {
-            var definition = refs.DefinitionOf(owner);
-            TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, refs, linkedDefinition: true);
-            TypeNode Applied(TypeNode type) => Key(owner.Args == null ? type : SupertypeGraph.SubstOwnerTvs(type, owner.Args));
-            return definition.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance
-                    | System.Reflection.BindingFlags.DeclaredOnly)
-                .Where(m => m.Name == method && !m.IsGenericMethod && m.GetParameters().Length == parameters.Length)
-                .Select(m => ClrMemberResolution.MemberRefOf(null, refs, m, "method", definition, owner.Args) with { DeclaringType = owner })
-                .Single(m => Applied(m.ReturnType) == Key(result)
-                    && m.ParameterTypes.Select(Applied).SequenceEqual(parameters.Select(Key)));
-        }
         CirNativeInstance Call(TypeNode.Fqn owner, string method, TypeNode result, ICirExpression receiver,
             params (TypeNode Type, ICirExpression Value)[] args) => new() {
             Type = owner, Method = method, Ret = result, Recv = receiver, Args = args.Select(a => a.Value).ToArray(), Dispatch = "callvirt",
-            MemberRef = Bind(owner, method, result, args.Select(a => a.Type).ToArray()),
+            MemberRef = Bind(refs, owner, method, result, args.Select(a => a.Type).ToArray()),
         };
         CirCallInstance SourceCall(ICirExpression value) => new() {
             OwnerType = Face(Capability), Method = sourceView.Name, Recv = Cast(Face(Capability), value),
@@ -148,7 +149,7 @@ static partial class BottomCollectionNativeViews
         CirMethod Method(string name, TypeNode result, CirParameter[] parameters, ICirStatement[] body,
             TypeNode.Fqn slot = null, string slotName = null)
         {
-            var target = slot == null || slot.Name == Capability ? null : Bind(slot, slotName ?? name, result, parameters.Select(p => p.Type).ToArray());
+            var target = slot == null || slot.Name == Capability ? null : Bind(refs, slot, slotName ?? name, result, parameters.Select(p => p.Type).ToArray());
             return new() {
                 Name = name, Static = slot == null, Override = false, Virtual = slot != null,
                 Vis = "public", Generated = true, ClrFinal = slot != null, Ret = result, Params = parameters, Body = body,

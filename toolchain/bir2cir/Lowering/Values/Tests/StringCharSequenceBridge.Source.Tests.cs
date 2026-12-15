@@ -96,10 +96,16 @@ static partial class StringCharSequenceBridge
                 && adapter.Methods.Value[0].Mods.Value.Operator.Value && !adapter.Methods.Value[2].Attrs.IsPresent,
                 "single adapter declaration shape/order/presence");
             var actualAdapter = result.AppendedTypes.Single();
-            Require(AdaptPhysicalSlotReturn(new BirLocal { Name = "text" }, T("kotlin.String"), T(CharSeq))
-                is BirCallStatic { LocalMethodDefinition: { } selectedWrap }
-                && ReferenceEquals(selectedWrap, actualAdapter.Methods.Value[4].LocalMethodDefinition),
-                "late CharSequence conversion lost its generated method definition");
+            var conversion = (BirCallStatic)AdaptPhysicalSlotReturn(Local("text"), T("kotlin.String"), T(CharSeq));
+            var forwarder = new BirFunctionDeclaration { Name = "forward", Body = new IBirStatement[] { Statement(conversion) } };
+            var wrapper = actualAdapter.Methods.Value.Single(m => m.Name.Value == PhysicalWrap);
+            RuntimeMethodDefinitions.BindLocalSlots([new BirFileDeclaration { FileClass = "Caller", Methods = new[] { forwarder },
+                Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = actualAdapter.Name,
+                    Methods = new[] { wrapper } } } }], refs, firstSlot: 17);
+            var physicalCall = new TypedCirProjection(new HashSet<string> { Adapter },
+                new BirTypeLowering.PhysicalTypeContext(refs)).ProjectCirCallStatic(conversion);
+            Require(wrapper.LocalMethodDefinitionSlot.HasValue && physicalCall.LocalMethodDefinitionSlot == wrapper.LocalMethodDefinitionSlot
+                && !physicalCall.MemberRef.IsPresent, "late CharSequence conversion lost its generated method definition");
             var objectOverride = actualAdapter.Methods.Value.Single(method => method.Name.Value == nameof(object.ToString));
             var coreObject = refs.CoreType("System.Object");
             Require(!objectOverride.ObjectOverride.IsPresent && !objectOverride.Overrides.IsPresent

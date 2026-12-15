@@ -451,7 +451,7 @@ sealed partial class Emitter
                 // through to the temporary-address path; a field remains the same addressable CIR location it was
                 // before that physical reshape.
                 if (e.Member != "field") break;
-                var projected = RequiredRef<FieldInfo>(e.MemberRef.OrDefault(), "an external field address");
+                var projected = LinkExternalField(e.MemberRef.OrDefault(), e.Static, "an external field address");
                 if (projected.IsLiteral) break; // a CLR literal has no storage
                 if (projected.IsStatic)
                 {

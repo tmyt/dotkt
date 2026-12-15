@@ -54,6 +54,10 @@ static partial class BottomCollectionNativeViews
         }
 
         using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var indexOf = Bind(refs, refs.PlatformTypeNode("System.String"), "IndexOf", Int,
+            [refs.PlatformTypeNode("System.Char")]);
+        Require(indexOf.ParameterTypes is [TypeNode.Fqn { Name: "System.Char" }],
+            "a generated platform call must distinguish equal-arity overloads");
         var nextStorage = 7;
         const int sourceSlot = 31;
         var synthesized = SynthDefsFile(refs, release: true, firstMethodSlot: sourceSlot, allocateFieldSlot: () => nextStorage++);

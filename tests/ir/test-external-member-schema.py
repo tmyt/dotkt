@@ -124,13 +124,25 @@ local_call = {"k": "callStatic", "owner": namesake, "method": "invoke", "args": 
 method_ref = dict(field_reference, kind="method", name="invoke", callingConvention="static", parameterTypes=[])
 assert not errors(dict(local_call, localMethodDefinitionSlot=0), "cir")
 assert not errors(dict(local_call, memberRef=method_ref), "cir")
-assert errors(dict(static_field, fieldRef=method_ref), "cir")
+array_init = {"k": "newArrayInit", "elem": namesake, "size": {"k": "local", "name": "n"},
+              "init": {"k": "local", "name": "make"}, "funcType": namesake, "localDelegateInvokeSlot": 0}
+assert not errors(array_init, "cir"), errors(array_init, "cir")
+assert errors(dict(array_init, invokeRef=dict(method_ref, callingConvention="instance")), "cir")
+assert errors({k: v for k, v in array_init.items() if k != "funcType"}, "cir")
+for kind, expects_static, links in (
+        ("clrStatic", True, {}), ("clrGenericStatic", True, {}), ("clrGenericInstance", False, {}),
+        ("clrPropGet", False, {"member": "accessor", "static": False}),
+        ("clrEventAdd", True, {"static": True}), ("newBoundDelegate", False, {"localDelegateCtorIndex": 0})):
+    node = dict(links, k=kind, memberRef=method_ref)
+    instance = dict(node, memberRef=dict(method_ref, callingConvention="instance"))
+    assert schema.has_selected_operand(kind, node) == expects_static, kind
+    assert schema.has_selected_operand(kind, instance) != expects_static, kind
 instance_call = dict(local_call, k="callInstance", ownerType=namesake, recv={"k": "local", "name": "self"})
 del instance_call["owner"]
 assert errors(dict(instance_call, memberRef=method_ref), "cir")
 assert not errors(dict(instance_call, memberRef=dict(method_ref, callingConvention="instance")), "cir")
 for malformed in (local_call, dict(local_call, localMethodDefinitionSlot=0, memberRef=method_ref)):
-    assert any("exactly one of localMethodDefinitionSlot or memberRef" in str(e)
+    assert any("requires a compatible selected declaration link" in str(e)
                for e in errors(malformed, "cir")), malformed
 
 print("external declaration schema: typed member payloads and class literal scopes enforce exact placement and shape")

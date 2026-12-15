@@ -107,9 +107,8 @@ public static partial class IrSanity
             }
     }
 
-    // CIR operands below have optional fields because the selected link can
-    // take more than one form. Check the alternatives on the final graph,
-    // including calls or storage accesses generated after CLR binding.
+    // Check each executable link against its physical role, including
+    // mandatory references and calls introduced after CLR binding.
     static bool HasSelectedOperand(ICirNode node) => node switch
     {
         CirCallStatic n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, true),
@@ -117,10 +116,17 @@ public static partial class IrSanity
         CirConstrainedCall n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, false),
         CirDelegate n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, true) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex, MemberRefNode.Kinds.Ctor),
         CirBoundDelegate n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, false) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex, MemberRefNode.Kinds.Ctor),
-        CirMethodDefinition n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, null),
+        CirSpreadConcat n => n.CtorRef.Kind == MemberRefNode.Kinds.Ctor && MethodRef(n.AddRef, false)
+            && MethodRef(n.AddRangeRef, false) && MethodRef(n.ToArrayRef, false),
+        CirSafeCastValue n => n.CtorRef.Kind == MemberRefNode.Kinds.Ctor,
+        CirNullableWrap n => n.CtorRef.Kind == MemberRefNode.Kinds.Ctor,
+        CirNullableHasValue n => MethodRef(n.HasValueRef, false),
+        CirNullableValue n => MethodRef(n.ValueRef, false),
+        CirConstructedMethodInfo n => MethodRef(n.MemberRef, null) && MethodRef(n.FromHandleRef, true),
+        CirMethodDefinition n => MethodLink(n.MemberRef, n.LocalMethodDefinitionSlot, null) && MethodRef(n.FromHandleRef, true),
         CirNew n => OneLink(n.MemberRef, n.LocalCtorIndex, MemberRefNode.Kinds.Ctor),
-        CirConstructorDefinition n => OneLink(n.MemberRef, n.LocalCtorIndex, MemberRefNode.Kinds.Ctor),
-        CirFieldInfo n => OneLink(n.MemberRef, n.LocalFieldDefinitionSlot, MemberRefNode.Kinds.Field),
+        CirConstructorDefinition n => OneLink(n.MemberRef, n.LocalCtorIndex, MemberRefNode.Kinds.Ctor) && MethodRef(n.FromHandleRef, true),
+        CirFieldInfo n => OneLink(n.MemberRef, n.LocalFieldDefinitionSlot, MemberRefNode.Kinds.Field) && MethodRef(n.FromHandleRef, true),
         CirFieldRead n => StorageLink(n.Member, n.MemberRef, n.LocalFieldDefinitionSlot),
         CirFieldStore n => StorageLink(n.Member, n.MemberRef, n.LocalFieldDefinitionSlot),
         CirFieldStoreExpression n => StorageLink(n.Member, n.MemberRef, n.LocalFieldDefinitionSlot),
@@ -128,6 +134,9 @@ public static partial class IrSanity
         CirStaticFieldSet n => OneLink(n.FieldRef, n.LocalFieldDefinitionSlot, MemberRefNode.Kinds.Field),
         CirNewClr n => n.MemberRef.Kind == MemberRefNode.Kinds.Ctor,
         CirClrStaticField n => n.FieldRef.Kind == MemberRefNode.Kinds.Field,
+        CirNativeStatic n => MethodRef(n.MemberRef, true),
+        CirGenericStatic n => MethodRef(n.MemberRef, true),
+        CirGenericInstance n => MethodRef(n.MemberRef, false),
         CirNativeInstance n => MethodLink(n.MemberRef, default, false),
         CirPropertyGet n => StorageLink(n.Member, n.MemberRef, default, n.Static),
         CirPropertySet n => StorageLink(n.Member, n.MemberRef, default, n.Static),
@@ -136,7 +145,8 @@ public static partial class IrSanity
         CirBoundClrDelegate n => MethodLink(n.MemberRef, default, false) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex, MemberRefNode.Kinds.Ctor),
         CirClrStaticDelegate n => MethodLink(n.MemberRef, default, true) && OneLink(n.DelegateCtorRef, n.LocalDelegateCtorIndex, MemberRefNode.Kinds.Ctor),
         CirDelegateInvoke n => MethodLink(n.InvokeRef, n.LocalDelegateInvokeSlot, false),
-        CirNewArrayInitialized n => MethodLink(n.InvokeRef, n.LocalDelegateInvokeSlot, false),
+        CirNewArrayInitialized n => MethodLink(n.InvokeRef, n.LocalDelegateInvokeSlot, false)
+            && (!n.LocalDelegateInvokeSlot.HasValue || n.FuncType.HasValue),
         CirEventAccessorBody { Kind: "raise" } n => MethodLink(n.InvokeRef, n.LocalDelegateInvokeSlot, false),
         CirEventAccessorBody { Kind: "add" } n => MethodLink(n.CombineRef, default, true) && MethodLink(n.CompareExchangeRef, default, true),
         CirEventAccessorBody { Kind: "remove" } n => MethodLink(n.RemoveRef, default, true) && MethodLink(n.CompareExchangeRef, default, true),
@@ -146,11 +156,13 @@ public static partial class IrSanity
     };
 
     static bool MethodLink(OptionalField<MemberRefNode> external, OptionalField<int> local, bool? isStatic)
-        => OneLink(external, local) && (!external.HasValue || (
-            external.Value.Kind is MemberRefNode.Kinds.Method or MemberRefNode.Kinds.PropertyAccessor or MemberRefNode.Kinds.EventAccessor
+        => OneLink(external, local) && (!external.HasValue || MethodRef(external.Value, isStatic));
+
+    static bool MethodRef(MemberRefNode reference, bool? isStatic)
+        => reference.Kind is MemberRefNode.Kinds.Method or MemberRefNode.Kinds.PropertyAccessor or MemberRefNode.Kinds.EventAccessor
             && (isStatic == null || (isStatic.Value
-                ? external.Value.CallingConvention is MemberRefNode.Static or MemberRefNode.VarargStatic
-                : external.Value.CallingConvention is MemberRefNode.Instance or MemberRefNode.VarargInstance))));
+                ? reference.CallingConvention is MemberRefNode.Static or MemberRefNode.VarargStatic
+                : reference.CallingConvention is MemberRefNode.Instance or MemberRefNode.VarargInstance));
 
     static bool OneLink(OptionalField<MemberRefNode> external, OptionalField<int> local, string kind = null)
         => external.HasValue ? !local.IsPresent && (kind == null || external.Value.Kind == kind)
