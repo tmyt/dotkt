@@ -45,7 +45,7 @@ static partial class FBoundStarProjectionErasure
             KotlinSupertypesPre = facts };
         var root = new BirFileDeclaration { FileClass = "File", Types = new IBirTypeDeclaration[] { definition } };
         var bindings = new CurrentDeclarationBindings(new[] { root });
-        var indexedMethods = bindings.SourceLocalMethods.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
+        var indexedMethods = bindings.SourceLocalDeclarations.ToArray();
         var appended = AddFieldAccessorsSource("Owner", 1, definition, bindings);
         var expected = new[] { "x$field$get$2", "x$field$set$1", "write$field$get", "write$field$set", "immutable$field$get",
             "readOnly$field$get", "readOnly$field$set", "late$field$get", "late$field$set" };
@@ -61,8 +61,7 @@ static partial class FBoundStarProjectionErasure
             && ReferenceEquals(((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value, bytes)
             && bytes.AsSpan().SequenceEqual(originalBytes), "field records, source facts or opaque default metadata changed");
         Require(bindings.SourceLocalDeclarations.Count == originals.Length
-            && indexedMethods.Count == bindings.SourceLocalMethods.Count
-            && indexedMethods.All(pair => bindings.SourceLocalMethods[pair.Key].SequenceEqual(pair.Value)),
+            && indexedMethods.All(pair => ReferenceEquals(bindings.SourceLocalDeclarations[pair.Key], pair.Value)),
             "generated accessors expanded the already-captured method membership");
 
         static IBirExpression Access(BirFunctionDeclaration method) => method.Body.Value[0] switch {

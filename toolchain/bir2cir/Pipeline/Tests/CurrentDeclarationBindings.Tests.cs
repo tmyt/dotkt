@@ -24,7 +24,6 @@ static class CurrentDeclarationBindingsTests
         var methodBinding = bindings.SourceLocalDeclarations[("Owner", "run")];
         var ledger = new SourceDeclarationProjection(new[] { root }, bindings);
         Require(ReferenceEquals(methodBinding, bindings.GetSource(method))
-            && ReferenceEquals(bindings.SourceLocalMethods["Owner\0run"][0], methodBinding)
             && ReferenceEquals(bindings.SourceDefinitions["Owner"].Source, owner), "inventory recreated a declaration");
         Reject(() => ledger.RequireOccurrence(method));
         Reject(() => bindings.CompleteSourceCustody(ledger));
@@ -37,7 +36,7 @@ static class CurrentDeclarationBindingsTests
             "ID-less contexts lost their exact actual occurrence");
         method.Name = "currentName";
         Require(((BirFunctionDeclaration)methodBinding.Source).Name.Value == "currentName"
-            && ReferenceEquals(bindings.SourceLocalMethods["Owner\0run"][0], methodBinding),
+            && ReferenceEquals(bindings.RequireLocalMethod("Owner", "run"), method),
             "actual live facts or original selection membership were replaced");
         Reject(() => ledger.RequireOccurrence(method.DeepClone()));
         var wrong = new CurrentDeclarationBindings(new[] { root });

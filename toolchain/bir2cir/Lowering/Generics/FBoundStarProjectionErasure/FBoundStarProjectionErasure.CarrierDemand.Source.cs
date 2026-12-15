@@ -158,12 +158,7 @@ static partial class FBoundStarProjectionErasure
         targetOwner = null;
         if (StripSourceNullability(initializer.Elem.OrDefault()) is not TypeNode.Fqn { Args: { Length: > 0 } } target)
             return false;
-        var selection = initializer.Init.OrDefault() switch {
-            BirNewDelegate value => (value.CalleeOwner.OrDefault() as TypeNode.Fqn, value.Method.OrDefault()),
-            BirNewClosure value => (value.ClosureType.OrDefault() as TypeNode.Fqn, value.Method.OrDefault()),
-            _ => default,
-        };
-        if (SourceLocalDelegateTarget(selection.Item1, selection.Item2, preparation.Bindings)
+        if (SourceLocalDelegateTarget(initializer, preparation.Bindings)
             is not { Body.HasValue: true } method) return false;
         bool Inspect(BirGraphValue node) => node switch {
             BirValueBlock value => Inspect(value.Result.OrDefault() as BirGraphValue),

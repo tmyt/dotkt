@@ -194,10 +194,6 @@ static partial class FBoundStarProjectionErasure
     // element must project through the declaration graph to the array element's generic owner, and at least one such
     // construction must differ from the inferred join. An ordinary homogeneous generic array remains reified.
 
-    static T UniqueLocalDelegateTarget<T>(IReadOnlyList<T> candidates) where T : class
-        => candidates.Count == 1 ? candidates[0] : null;
-
-
     internal static bool IsClrAssignable(TypeNode source, TypeNode target,
         IReadOnlyDictionary<string, IBirTypeDeclaration> defs, ReferenceMetadataIndex refs, bool physicalTypes = false,
         bool allowBoxing = false)

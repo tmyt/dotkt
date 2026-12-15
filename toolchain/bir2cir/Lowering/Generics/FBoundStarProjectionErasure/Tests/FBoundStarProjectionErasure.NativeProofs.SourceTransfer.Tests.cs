@@ -36,7 +36,6 @@ static partial class FBoundStarProjectionErasure
         var plan = PrepareNativeProofs(bindings, refs, values);
         var original = bindings.GetCapturedSource(source);
         var localDeclarations = bindings.SourceLocalDeclarations;
-        var localMethods = bindings.SourceLocalMethods;
         var originalCount = localDeclarations.Count;
         Require(plan.Add(original, 0, disposable) && plan.Add(original, 1, independent)
             && plan.Add(original, 1, dependent) && plan.Add(original, 2, disposable),
@@ -103,8 +102,8 @@ static partial class FBoundStarProjectionErasure
         Require(((TypeNode.Fqn)plan.Bounds(descriptorBinding, 1).Single()).Args[0] == methodVariable,
             "source proof mutation changed its attached MethodImpl projection");
         Require(ReferenceEquals(bindings.SourceLocalDeclarations, localDeclarations)
-            && ReferenceEquals(bindings.SourceLocalMethods, localMethods) && localDeclarations.Count == originalCount
-            && !localDeclarations.ContainsKey(("Owner", "projection")) && !localMethods.ContainsKey("Owner\0projection"),
+            && localDeclarations.Count == originalCount
+            && !localDeclarations.ContainsKey(("Owner", "projection")),
             "physical projection admission rebuilt or extended the original selection catalog");
 
         // Later physical authors use the SAME actual binding and proof rows;
