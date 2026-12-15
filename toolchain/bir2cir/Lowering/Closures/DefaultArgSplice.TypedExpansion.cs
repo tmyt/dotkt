@@ -58,8 +58,10 @@ static partial class DefaultArgSplice
                 var binding = Binding(arguments[index]);
                 if (binding?.Expr.OrDefault() is not BirDefaultArgument omitted) continue;
                 var (defaults, owners) = provider(omitted);
-                if (defaults?.TryGetValue(index, out var expression) != true)
-                    throw new InvalidOperationException(UnrepresentableDefault(diagnosticContext, label, index, null));
+                // Leave an unrepresentable omission in place for the final
+                // source-context assertion. The demand view has no authored
+                // use-site location and must not diagnose it prematurely.
+                if (defaults?.TryGetValue(index, out var expression) != true) continue;
                 var fill = SpliceOne(expression, dispatch, extension, enclosing, arguments, hoist, owner, semantic, methods, owners, label, index);
                 if (fill == null) continue;
                 binding.Expr = OptionalField<IBirExpression>.Of(fill);

@@ -152,7 +152,7 @@ internal fun BirEmitter.filledArgs(
 	val callee = (call.symbol.owner as? org.jetbrains.kotlin.ir.declarations.IrFunction) ?: return emptyList()
 	val vals = callee.parameters.mapIndexedNotNull { i, selected ->
 		if (i >= parameterCount || !isValueParameter(selected)) null
-		else Triple(i, selected, if (call.arguments.getOrNull(i) != null) selected else callee.defaultParameter(i))
+		else Triple(i, selected, if (call.arguments.getOrNull(i) != null) selected else defaultParameter(call, callee, i))
 	}
 	val providers = vals.map { it.third.parent as IrFunction }.distinct()
 	val providerParameters = providers.flatMap { it.parameters }
@@ -283,20 +283,26 @@ internal fun BirEmitter.filledArgs(
 }
 
 /** Follow override edges only for this omitted parameter. A diamond contributes its declaration once. */
-private fun IrFunction.defaultParameter(index: Int): IrValueParameter {
-	val selected = parameters[index]
-	if (selected.defaultValue != null || this !is IrSimpleFunction) return selected
+private fun BirEmitter.defaultParameter(call: IrFunctionAccessExpression, callee: IrFunction, index: Int): IrValueParameter {
+	// FIR can select one declaration before Fir2Ir merges overloads whose
+	// signatures coincide after owner substitution. Follow only that declaration's
+	// override graph, not the merged fake override's unrelated defaults.
+	val selectedDeclaration = (call as? IrCall)?.let {
+		kotc.frontend.SelectedCallDeclarations.forCall(it, sourcePathOf(it))
+	} ?: callee
+	val selected = selectedDeclaration.parameters[index]
+	if (selected.defaultValue != null || selectedDeclaration !is IrSimpleFunction) return selected
 	val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
 	val sources = mutableListOf<IrValueParameter>()
 	fun visit(method: IrSimpleFunction) {
 		if (!seen.add(method)) return
-		if (method.parameters.size != parameters.size ||
-			parameters.indices.any { method.parameters[it].kind != parameters[it].kind }) return
+		if (method.parameters.size != selectedDeclaration.parameters.size ||
+			selectedDeclaration.parameters.indices.any { method.parameters[it].kind != selectedDeclaration.parameters[it].kind }) return
 		val parameter = method.parameters[index]
 		if (parameter.defaultValue != null) sources.add(parameter)
 		else method.overriddenSymbols.forEach { visit(it.owner) }
 	}
-	visit(this)
+	visit(selectedDeclaration)
 	// Kotlin diagnoses conflicting defaults before IR emission.
 	return if (sources.isEmpty()) selected else sources.single()
 }
@@ -599,7 +605,7 @@ internal fun BirEmitter.filledExternalArgs(
 	// so any omission this pass fills is a cross-module one — see [filledArgs]'s granularity note for why the test is
 	// taken whole rather than per fill kind.
 	val vals = callee.parameters.withIndex().filter { isValueParameter(it.value) }.map { (i, selected) ->
-		Triple(i, selected, if (call.arguments.getOrNull(callIndex(i)) != null) selected else callee.defaultParameter(i))
+		Triple(i, selected, if (call.arguments.getOrNull(callIndex(i)) != null) selected else defaultParameter(call, callee, i))
 	}
 	val planNeeded = vals.any { (i, _, parameter) ->
 		call.arguments.getOrNull(callIndex(i)) == null &&
