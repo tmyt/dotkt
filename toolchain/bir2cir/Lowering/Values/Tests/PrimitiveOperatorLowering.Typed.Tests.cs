@@ -46,20 +46,26 @@ static partial class PrimitiveOperatorLowering
             OwnerType = integer, Method = "plus", Recv = Local("x", integer),
             Args = new IBirExpression[] { Integer(1) }, Sig = new TypeNode[] { integer },
         };
-        var native = plus with { OwnerType = integer with { Assembly = "Other" }, NativeMethodKey = "selected" };
         var text = new TypeNode.Fqn("kotlin.String");
-        var concat = plus with { OwnerType = text, Recv = Local("s", text), DeclarationId = "string-plus" };
+        var concat = plus with { OwnerType = text, Recv = Local("s", text), DeclarationId = "string-plus",
+            Sig = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } };
         bool Selected(string id, string owner, string name, int parameters, bool isStatic) =>
             id == "string-plus" && owner == text.Name && name == "plus" && parameters == 1 && !isStatic;
         if (TypedOperator(concat, locals, Selected) is not BirConcat {
                 Parts.Value: [BirLocal { Name.Value: "s" }, BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } }] }
             || TypedOperator(concat with { DeclarationId = "other" }, locals, Selected) != null
-            || TypedOperator(concat with { OwnerType = text with { KotlinAssembly = "Other" } }, locals, Selected) != null
-            || TypedOperator(native, locals, Selected) != null)
+            || TypedOperator(concat with { OwnerType = text with { KotlinAssembly = "Other" } }, locals, Selected) != null)
             throw new InvalidOperationException("Primitive operation selection ignored the declaration or its scope");
-        if (RangeConstructionLowering.IntrinsicRange(native with { Method = "rangeTo" }) != null ||
-            MemberCallSubstitution.PrimitiveComparisonDomain(native with { Method = "compareTo" }) != null)
-            throw new InvalidOperationException("A native selection was lowered as a built-in range or comparison");
+        foreach (var selected in new[] {
+            plus with { OwnerType = integer with { Assembly = "Other" } },
+            plus with { NativeMethodKey = "selected" },
+            plus with { LocalMethodDefinitionSlot = 0 },
+            plus with { ExternalMember = new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(integer), Member = "Add" } },
+        })
+            if (TypedOperator(selected, locals, Selected) != null ||
+                RangeConstructionLowering.IntrinsicRange(selected with { Method = "rangeTo" }) != null ||
+                MemberCallSubstitution.PrimitiveComparisonDomain(selected with { Method = "compareTo" }) != null)
+                throw new InvalidOperationException("A selected method was lowered as a built-in operation");
         void Check(BirGraphValue call, Func<BirGraphValue, bool> expected, string context)
         {
             var before = call.DeepClone();
