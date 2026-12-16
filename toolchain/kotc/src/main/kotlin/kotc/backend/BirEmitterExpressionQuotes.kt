@@ -138,7 +138,7 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                 if (memberFqn?.substringBeforeLast('.') in quoteNumericTypes)
                     fail(node, "unsupported numeric operation in expr: ${target.name.asString()}")
                 val path = sourcePathOf(node)
-				val selection = SelectedCallDeclarations.forCall(node, path)?.target
+				val selection = SelectedCallDeclarations.forCall(node)?.target
 				val selectedView = selection?.declaration ?: target
 				val original = selectedView.takeIf { it.isFakeOverride }?.resolveFakeOverride()
 				val projection = selectedExternalMember(selectedView, original)

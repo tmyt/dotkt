@@ -2159,7 +2159,7 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 			args += when {
 				value is org.jetbrains.kotlin.ir.expressions.IrErrorExpression -> BirDefaultArgument()
 				value != null -> expr(value)
-				else -> omittedVararg(ann, ann.symbol.owner, parameter, null) ?: BirDefaultArgument()
+				else -> omittedVararg(ann, parameter, null) ?: BirDefaultArgument()
 			}
 			types += birType(parameter.type)
 		}

@@ -719,13 +719,17 @@ internal fun BirEmitter.selectedMemberOwnerType(owner: IrClass, receiver: IrType
 		correspondingSupertypeInstantiation(type, classifier, allowCapturedArguments = true, skipAmbiguous = true)
 			?: error("Selected member declaration has no unique owner application for its receiver")
 	if (paths.isEmpty()) return application(receiver, owner).makeNotNull()
+	val sharedReceiver = if (paths.size > 1 && receiver is IrSimpleType)
+		irBuiltIns?.let { org.jetbrains.kotlin.ir.types.IrTypeSystemContextImpl(it)
+			.captureFromArguments(receiver, org.jetbrains.kotlin.types.model.CaptureStatus.FOR_SUBTYPING) } ?: receiver
+	else receiver
 	// A diamond can reach one declaration through different intermediate frames.
 	// Only the applications closed over this receiver must agree.
 	fun close(path: kotc.frontend.SelectedCallDeclarations.SelectedOwner): IrType {
 		val frame = path.frame ?: return path.type
 		val parameters = frame.typeParameters + innerSemanticEnclosingTypeParams(frame)
 		if (parameters.isEmpty()) return path.type
-		val arguments = (application(receiver, frame) as IrSimpleType).arguments
+		val arguments = (application(sharedReceiver, frame) as IrSimpleType).arguments
 		check(arguments.size == parameters.size) { "Selected member receiver and owner frame disagree" }
 		return org.jetbrains.kotlin.ir.types.IrTypeSubstitutor(parameters.map { it.symbol }, arguments, true)
 			.substitute(path.type)

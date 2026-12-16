@@ -92,8 +92,7 @@ import java.io.File
  *  slots, misaligning param↔arg) — except for a projected companion extension's explicit semantic-only receiver slot,
  *  which is absent from the lazy call's argument coordinates. AXIS ① is modifier-blind (noinline/crossinline are
  *  AXIS ② in the emitters). */
-internal fun BirEmitter.hasLambdaArg(call: IrCall): Boolean {
-	val callee = call.symbol.owner
+private fun BirEmitter.hasLambdaArg(call: IrCall, callee: IrSimpleFunction): Boolean {
 	val companionExtension = isCompanionExtensionCallee(callee) ||
 		companionReceiverCallType(callee, call) != null
 	val phantomReceiverIndex = if (companionExtension)
@@ -162,7 +161,7 @@ private fun BirEmitter.inlineArgument(
 	call: IrCall, callee: IrFunction, arg: IrExpression?, param: IrValueParameter, label: String,
 ): BirExpression? =
 	when {
-		arg == null -> omittedVararg(call, callee, param, callPlan(call))
+		arg == null -> omittedVararg(call, param, callPlan(call))
 		arg is IrFunctionExpression && !param.isNoinline -> emitInlineLambdaCarrier(arg)
 		isForwardedInlineParam(arg) -> expr(arg)
 		else -> {
@@ -178,12 +177,13 @@ private fun BirEmitter.inlineArgument(
 		}
 	}
 
-/** Emit a local or referenced inline invocation with its known declaration owner. */
-internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
-	// The selected declaration supplies the generic frame, not the inherited fake override.
-	// Receiver and argument values still come from the original invocation.
-	val callee = selectedUse(call)?.target?.declaration
+/** The splice gate and the payload must agree even when IR merged the overloads. */
+internal fun BirEmitter.inlineDeclaration(call: IrCall): IrSimpleFunction =
+	selectedUse(call)?.target?.declaration
 		?: call.symbol.owner.let { if (it.isFakeOverride) it.resolveFakeOverride() ?: it else it }
+
+internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
+	val callee = inlineDeclaration(call)
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
 	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
@@ -558,10 +558,8 @@ internal fun BirEmitter.hasEarlyReturn(body: org.jetbrains.kotlin.ir.IrElement?,
  *  suspension intrinsics are carved out (`isSuspendCoroutineIntrinsic`) — they must stay a plain call, not a splice.
  *  `hasLambdaArg` gates the lambda arg on the param being FUNCTION-TYPED — the SAME check `isInlineWithLambda` uses to
  *  stash the payload — so this trigger and the stash predicate are CONSISTENT: a call splices ⟺ the callee is stashed. */
-internal fun BirEmitter.callNeedsSplice(call: IrCall): Boolean {
-	val callee = call.symbol.owner
-	return callee.isInline && hasLambdaArg(call) && !isSuspendCoroutineIntrinsic(callee)
-}
+internal fun BirEmitter.callNeedsSplice(call: IrCall, callee: IrSimpleFunction = inlineDeclaration(call)): Boolean =
+	callee.isInline && hasLambdaArg(call, callee) && !isSuspendCoroutineIntrinsic(callee)
 
 /** Only the stdlib suspension points must reach cold lowering as ordinary calls.
  *  User overloads follow the normal inline policy, including across DLLs. */

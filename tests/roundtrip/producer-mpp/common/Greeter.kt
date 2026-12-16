@@ -8,4 +8,11 @@ package mpp.app
 
 expect class Greeter {
     fun say(): String
+    fun selected(a: Int = Greeting().read(generic = ""), b: Int = Greeting().read(specific = "")): Int
 }
+
+open class GreetingBase<T> {
+    fun read(generic: T) = 10
+    fun read(specific: String) = 20
+}
+class Greeting : GreetingBase<String>()

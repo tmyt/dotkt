@@ -254,14 +254,13 @@ internal fun BirEmitter.filledArgs(
 	// scope would evaluate them in, and the order a later default's read of an earlier one depends on).
 	vals.forEachIndexed { idx, pair ->
 		if (provided[idx] != null) return@forEachIndexed
-		val p = pair.second
 		val defaultP = pair.third
 		// An omitted VARARG is filled first: it has no default expression to reach the branch below (Kotlin forbids one),
 		// so leaving it to the default fill dropped the slot entirely — see [omittedVararg]. What lands in
 		// `slots[idx]` is the BINDING's read, exactly like every other fill: a later default naming the vararg
 		// (`fun f(vararg xs: Int, y: IntArray = xs)`) splices what is recorded here, and splicing the raw `newArray`
 		// would allocate a second empty array for `y` — one Kotlin value, two identities.
-		omittedVararg(call, callee, p, plan)?.let {
+		omittedVararg(call, defaultP, plan)?.let {
 			slots[idx] = it
 			return@forEachIndexed
 		}
@@ -650,14 +649,14 @@ internal fun BirEmitter.filledExternalArgs(
 			else plan?.bindValue(arg, "arg", "argument '${p.name.asString()}' of '$label'") ?: expr(arg)
 	}
 	// PHASE 2 — the omitted defaults, in declaration order.
-	vals.forEachIndexed { valIdx, (i, p, defaultP) ->
+	vals.forEachIndexed { valIdx, (i, _, defaultP) ->
 		val ai = callIndex(i)
 		if (ai < call.arguments.size && call.arguments[ai] != null) return@forEachIndexed
 		// An omitted VARARG first, for the reason [omittedVararg] states: it carries no default expression, so the
 		// branch below would drop its slot and leave the emitted call one argument short of its own declaration. Under
 		// a plan it BINDS: every omission this pass fills is cross-module, and a carrier naming the vararg
 		// (`{defaultArgParam n}`) is filled by CLONING this slot — a clone of a read, never of an allocation.
-		omittedVararg(call, callee, p, plan)?.let { slots[valIdx] = it; return@forEachIndexed }
+		omittedVararg(call, defaultP, plan)?.let { slots[valIdx] = it; return@forEachIndexed }
 		val def = defaultP.defaultValue?.expression ?: return@forEachIndexed
 		// The same unconditional type-frame scope as [filledArgs], covering the binding TYPE as well as the rendering.
 		var stableFill = false
@@ -670,7 +669,7 @@ internal fun BirEmitter.filledExternalArgs(
 			// the restore leaves an external generic callee's own `!!0` open in the consumer's frame — and a binding a
 			// later default reads becomes a local, which would then be declared with it.
 			plan?.bind("default", "value", stableFill, birType(defaultP.type),
-				"default of parameter '${p.name.asString()}'", rendered) ?: rendered
+				"default of parameter '${defaultP.name.asString()}'", rendered) ?: rendered
 		}
 		if (bound != null) slots[valIdx] = bound
 	}
@@ -703,11 +702,11 @@ internal fun BirEmitter.filledExternalArgs(
  *  (`IntArray`, `Array<out String>`), read in the same scope for the reason [withDefaultTypeScope] states. */
 internal fun BirEmitter.omittedVararg(
 	call: org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression,
-	callee: org.jetbrains.kotlin.ir.declarations.IrFunction,
 	p: IrValueParameter,
 	plan: CallPlan?,
 ): BirExpression? {
 	val element = p.varargElementType ?: return null
+	val callee = p.parent as IrFunction
 	return withDefaultTypeScope(call, callee) {
 		val rendered = kotc.bir.BirNewArray(elem = birType(element), elems = listOf())
 		plan?.bind("arg", "value", false, birValueParameterType(p),
@@ -833,14 +832,15 @@ private fun selected(node: BirExpression, overrideFacts: (() -> List<BirOverride
 private fun replacement(node: BirExpression): CallRendering = CallRendering.Replacement(node)
 
 internal fun BirEmitter.selectedUse(call: IrCall) =
-	kotc.frontend.SelectedCallDeclarations.forCall(call, sourcePathOf(call))
+	kotc.frontend.SelectedCallDeclarations.forCall(call)
 
 internal fun BirEmitter.selectedCallTarget(call: IrCall, use: kotc.frontend.SelectedCallDeclarations.Use? = selectedUse(call)): IrSimpleFunction {
 	val view = call.symbol.owner
-	// An intersection or a retained abstract class obligation owns its dispatch
-	// view. Otherwise FIR's declaration, not a merged IR override, owns the call.
+	// Keep a dispatch obligation on the inherited view. For a single abstract
+	// interface edge this is valid only when it is the very declaration FIR
+	// selected; a merged overload set cannot authorize a dispatch view.
 	return use?.target?.declaration?.takeUnless {
-		use.intersection != null || ownsInheritedAbstractDeclaration(view)
+		use.intersection != null || ownsInheritedAbstractDeclaration(view) || view.inheritedAbstractTarget() === it
 	} ?: view
 }
 
@@ -1209,13 +1209,13 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// or a carved-out intrinsic — falls through to the ordinary member-call path.)
 	// An inherited inline member may be a bodyless fake override even within the
 	// same module. Use its real declaration to classify the call and its owner.
-	val inlineDecl = callee.let { if (it.isFakeOverride) it.resolveFakeOverride() ?: it else it }
-	if (inlineDecl.body != null && callNeedsSplice(call)) return replacement(inlineSpliceCallSameModule(call))
+	val inlineDecl = inlineDeclaration(call)
+	if (inlineDecl.body != null && callNeedsSplice(call, inlineDecl)) return replacement(inlineSpliceCallSameModule(call))
 	// Imported inline members must retain splice semantics before any ordinary
 	// member or operator path can materialize their lambda arguments as delegates.
 	// The KLIB has no body: emit the Kotlin call facts here, and let bir2cir
 	// resolve the carried inline payload and determine splice eligibility.
-	if (inlineDecl.body == null && callNeedsSplice(call) && dispatchReceiver(call) != null)
+	if (inlineDecl.body == null && callNeedsSplice(call, inlineDecl) && dispatchReceiver(call) != null)
 		return replacement(emitOwnerfulInlineNode(call))
 
 	// A property restored from KLIB with Flags.IS_STATIC_PROPERTY is represented by FIR/IR as a static declaration,

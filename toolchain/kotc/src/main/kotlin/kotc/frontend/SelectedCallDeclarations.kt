@@ -9,6 +9,10 @@ import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
+import org.jetbrains.kotlin.fir.backend.utils.shouldUseCalleeReferenceAsItsSourceInIr
+import org.jetbrains.kotlin.fir.backend.utils.startOffsetSkippingComments
+import org.jetbrains.kotlin.ir.symbols.IrFunctionSymbol
+import org.jetbrains.kotlin.ir.util.fileOrNull
 import org.jetbrains.kotlin.ir.symbols.IrClassifierSymbol
 import org.jetbrains.kotlin.ir.util.SymbolRemapper
 import org.jetbrains.kotlin.ir.util.SimpleTypeRemapper
@@ -41,7 +45,6 @@ import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.ir.types.IrType
-import org.jetbrains.kotlin.ir.types.classifierOrNull
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrProperty
@@ -62,7 +65,7 @@ import org.jetbrains.kotlin.ir.visitors.acceptVoid
  * selected FIR scope. Translate that exact pair through Fir2Ir, without comparing candidate signatures.
  */
 object SelectedCallDeclarations {
-	private data class Key(val file: String, val end: Int, val name: String, val reference: Boolean)
+	private data class Key(val file: String, val end: Int, val name: String, val reference: Boolean, val start: Int? = null)
 	private data class Owner(val type: ConeKotlinType, val frame: ConeClassLikeType? = null)
 	data class SelectedOwner(val type: IrType, val frame: IrClass?)
 	private data class SourceEdge(val declaration: FirNamedFunctionSymbol, val paths: List<Owner>)
@@ -71,7 +74,7 @@ object SelectedCallDeclarations {
 	data class Use(val target: Selected, val intersection: List<Selected>?)
 	private val source = linkedMapOf<Key, SourceUse>()
 	private val ir = mutableMapOf<Key, Use>()
-	private val adapterCalls = java.util.IdentityHashMap<IrCall, Key>()
+	private val calls = java.util.IdentityHashMap<IrElement, Pair<IrFunctionSymbol, Use>>()
 	private val libraryEnumSymbols = linkedSetOf<FirNamedFunctionSymbol>()
 	private val libraryEnumProperties = linkedSetOf<FirPropertySymbol>()
 	private val libraryEnumDeclarations = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
@@ -81,7 +84,7 @@ object SelectedCallDeclarations {
 	private val irExplicitReceiverCasts = mutableMapOf<Key, IrType>()
 
 	fun reset() {
-		source.clear(); ir.clear(); adapterCalls.clear(); owners.clear(); irOwners.clear()
+		source.clear(); ir.clear(); calls.clear(); owners.clear(); irOwners.clear()
 		libraryEnumSymbols.clear(); libraryEnumProperties.clear(); libraryEnumDeclarations.clear()
 		explicitReceiverCasts.clear(); irExplicitReceiverCasts.clear()
 	}
@@ -131,7 +134,11 @@ object SelectedCallDeclarations {
 					if (original.name.asString() in setOf("values", "valueOf") && isLibraryEnumMember(original))
 						libraryEnumSymbols += original
 					val location = access.source ?: return
-					val key = Key(path, location.endOffset, symbol.name.asString(), access is FirCallableReferenceAccess)
+					// Use Fir2Ir's selector span. An infix expression and its final operand
+					// can have the same end, name and even the same merged IR symbol.
+					val start = if (access.shouldUseCalleeReferenceAsItsSourceInIr()) access.calleeReference.source else location
+					val key = Key(path, location.endOffset, symbol.name.asString(), access is FirCallableReferenceAccess,
+						if (access is FirCallableReferenceAccess) null else start.startOffsetSkippingComments() ?: start?.startOffset)
 					// An intersection is one selected callable with several inherited
 					// declarations. Unwrapping it to a single representative loses
 					// defaults supplied by its other branches.
@@ -146,7 +153,7 @@ object SelectedCallDeclarations {
 					val cast = access.explicitReceiver as? FirTypeOperatorCall
 					if (!key.reference && key.name == "toString" && original.callableId.classId?.asSingleFqName()?.asString() == "kotlin.Any"
 						&& cast?.operation == FirOperation.AS)
-						explicitReceiverCasts[key] = cast.resolvedType
+						explicitReceiverCasts[key.copy(start = null)] = cast.resolvedType
 					// Global references can acquire a use-site owner without type substitution. Local functions
 					// retain their emitted symbol; their Fir2Ir registration scope has ended by conversion time.
 					if (original === symbol && (access !is FirCallableReferenceAccess || symbol.fir.status.visibility == Visibilities.Local)) return
@@ -211,9 +218,15 @@ object SelectedCallDeclarations {
 		}
 		for ((key, type) in explicitReceiverCasts)
 			irExplicitReceiverCasts[key] = convertType(type)
-		fun convert(owner: Owner) = SelectedOwner(convertType(owner.type), owner.frame?.let {
-			checkNotNull(convertType(it).classifierOrNull?.owner as? IrClass) { "Selected owner frame has no class" }
-		})
+		fun convert(owner: Owner): SelectedOwner {
+			// An intermediate class in a dependency can be lazy. Register its
+			// type parameters before translating the application that uses them.
+			val frame = owner.frame?.let {
+				val symbol = checkNotNull(components.classifierStorage.getIrClassSymbol(it.lookupTag))
+				(actual[symbol] ?: symbol).owner as IrClass
+			}
+			return SelectedOwner(convertType(owner.type), frame)
+		}
 		fun convertEdge(edge: SourceEdge): Selected {
 			val symbol = components.declarationStorage.getIrFunctionSymbol(edge.declaration)
 			return Selected((actual[symbol] ?: symbol).owner as IrSimpleFunction,
@@ -231,31 +244,56 @@ object SelectedCallDeclarations {
 		// Fir2Ir's return/argument-coercion adapters contain calls, but their source expression was a reference.
 		// Associate that reference's chosen declaration with the adapter's forwarding call by IR symbol identity,
 		// before either the adapter body or its reference is serialized. Do not reinterpret a call's return type.
+		fun attach(expression: IrCall, use: Use) {
+			val binding = expression.symbol to use
+			val previous = calls.putIfAbsent(expression.attributeOwnerId, binding)
+			check(previous == null || previous == binding) { "Conflicting FIR selections on one IR call" }
+		}
+		// Actualization copies expect defaults into another file. They retain
+		// the offsets of the expect declaration, not those of the actual.
+		val defaultSources = java.util.IdentityHashMap<IrElement, String>()
+		for ((expect, implementation) in actual) {
+			if (expect !is IrFunctionSymbol || implementation !is IrFunctionSymbol) continue
+			val path = expect.owner.fileOrNull?.fileEntry?.name ?: continue
+			expect.owner.parameters.zip(implementation.owner.parameters).forEach { (from, to) ->
+				if (from.defaultValue != null) to.defaultValue?.let { defaultSources[it] = path }
+			}
+		}
 		for (file in module.files) file.acceptVoid(object : IrVisitorVoid() {
+			var path = file.fileEntry.name
+			override fun visitExpressionBody(body: org.jetbrains.kotlin.ir.expressions.IrExpressionBody) {
+				val saved = path
+				path = defaultSources[body] ?: saved
+				body.acceptChildrenVoid(this)
+				path = saved
+			}
 			override fun visitElement(element: IrElement) { element.acceptChildrenVoid(this) }
+			override fun visitCall(expression: IrCall) {
+				expression.acceptChildrenVoid(this)
+				val sourceFile = PluginCallSites.sourceOf(path, expression) ?: return
+				val key = Key(sourceFile, expression.endOffset, expression.symbol.owner.name.asString(), false, expression.startOffset)
+				ir[key]?.let { attach(expression, it) }
+			}
 			override fun visitFunctionReference(expression: IrFunctionReference) {
 				expression.acceptChildrenVoid(this)
 				val adapter = expression.symbol.owner as? IrSimpleFunction ?: return
 				if (adapter.origin != IrDeclarationOrigin.ADAPTER_FOR_CALLABLE_REFERENCE) return
-				val sourceFile = PluginCallSites.sourceOf(file.fileEntry.name, expression) ?: return
+				val sourceFile = PluginCallSites.sourceOf(path, expression) ?: return
 				val key = Key(sourceFile, expression.endOffset, adapter.name.asString(), reference = true)
-				if (key !in ir) return
+				val use = ir[key] ?: return
 				val target = expression.reflectionTarget ?: return
 				adapter.body?.acceptVoid(object : IrVisitorVoid() {
 					override fun visitElement(element: IrElement) { element.acceptChildrenVoid(this) }
 					override fun visitCall(expression: IrCall) {
 						expression.acceptChildrenVoid(this)
-						if (expression.symbol == target) adapterCalls[expression] = key
+						if (expression.symbol == target) attach(expression, use)
 					}
 				})
 			}
 		})
 	}
 
-	private fun keyForCall(call: IrCall, file: String?): Key? =
-		adapterCalls[call] ?: file?.let { Key(it, call.endOffset, call.symbol.owner.name.asString(), reference = false) }
-
-	fun forCall(call: IrCall, file: String?): Use? = keyForCall(call, file)?.let(ir::get)
+	fun forCall(call: IrCall): Use? = calls[call.attributeOwnerId]?.takeIf { it.first === call.symbol }?.second
 
 	fun forReference(file: String?, end: Int, name: String): Use? =
 		file?.let { ir[Key(it, end, name, reference = true)] }

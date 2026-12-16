@@ -12,12 +12,13 @@ import org.jetbrains.kotlin.ir.visitors.acceptVoid
 
 /** A source span survives an IR rewrite; FIR's selection belongs to the original target, not the span alone. */
 internal object PluginCallSites {
-    private var targets: Map<Pair<String, Int>, Set<IrSymbol>> = emptyMap()
+    private class Occurrence(val original: IrElement, val symbol: IrSymbol)
+    private var targets: Map<Pair<String, Int>, List<Occurrence>> = emptyMap()
 
     fun guard(extensions: List<IrGenerationExtension>): List<IrGenerationExtension> {
         targets = emptyMap()
         if (extensions.isEmpty()) return extensions
-        val sites = (ClrStaticOwners.sites() + SelectedCallDeclarations.sites()).associateWith { mutableSetOf<IrSymbol>() }
+        val sites = (ClrStaticOwners.sites() + SelectedCallDeclarations.sites()).associateWith { mutableListOf<Occurrence>() }
         if (sites.isEmpty()) return extensions
         targets = sites
         return listOf(object : IrGenerationExtension {
@@ -25,7 +26,7 @@ internal object PluginCallSites {
                 for (file in moduleFragment.files) file.acceptVoid(object : IrVisitorVoid() {
                     override fun visitElement(element: IrElement) {
                         if (element is IrDeclarationReference)
-                            sites[file.fileEntry.name to element.endOffset]?.add(element.symbol)
+                            sites[file.fileEntry.name to element.endOffset]?.add(Occurrence(element.attributeOwnerId, element.symbol))
                         element.acceptChildrenVoid(this)
                     }
                 })
@@ -36,6 +37,8 @@ internal object PluginCallSites {
     fun sourceOf(file: String?, element: IrElement): String? {
         if (file == null || targets.isEmpty() || element !is IrDeclarationReference) return file
         val original = targets[file to element.endOffset] ?: return file
-        return file.takeIf { element.symbol in original }
+        // A merged fake override can represent several FIR selections. Only
+        // the original occurrence (or a copy retaining its origin) owns one.
+        return file.takeIf { original.any { it.original === element.attributeOwnerId && it.symbol === element.symbol } }
     }
 }
