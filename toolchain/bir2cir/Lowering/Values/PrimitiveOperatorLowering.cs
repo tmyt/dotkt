@@ -9,7 +9,7 @@ using DotKt.Bir;
 // the FAITHFUL member call (`callInstance kotlin.Int.plus`, `kotlin.Char.unaryMinus`, `kotlin.Int.inc`,
 // `kotlin.String.plus`); its recv/args are already value-shaped by
 // kotc (recvExpr/argExpr — nullable-unwrap + boxed-Any cast). The primitive-op GATE and the IL-op selection are
-// the Kotlin<->CLR relation, so they live HERE now, keyed off the pure-Kotlin owner FQN.
+// the Kotlin<->CLR relation. Check the selected stdlib declaration or bodyless Kotlin recipe before lowering.
 //
 // Runs UNCONDITIONALLY (reference AND app builds) on owning source BIR at representation entry, then again on
 // owning typed nodes synthesized by range and other lowerings, before ref body-squash/type/suspend consumers.

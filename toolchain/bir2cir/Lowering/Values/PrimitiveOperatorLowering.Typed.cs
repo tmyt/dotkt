@@ -9,11 +9,28 @@ static partial class PrimitiveOperatorLowering
 {
     // The source graph owner supplies lexical timing and the two static-type
     // views. This consumer owns only primitive operator representation.
-    internal static BirGraphValue Apply(BirGraphValue root, ReferenceMetadataIndex refs = null)
-        => SourceGraphRewrite.Rewrite(root, RewriteNode);
+    internal static BirGraphValue Apply(BirGraphValue root, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
+        => SourceGraphRewrite.Rewrite(root, (node, scope) => RewriteNode(node, scope, selectsStdlib));
 
-    internal static BirGraphValue RewriteNode(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals)
-        => (BirGraphValue)TypedOperator(node, locals) ?? node;
+    internal static BirGraphValue RewriteNode(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
+        => (BirGraphValue)TypedOperator(node, locals, selectsStdlib) ?? node;
+
+    // A primitive recipe belongs to Kotlin vocabulary, never to a selected native or bound method.
+    // For a declared stdlib operation the ID, not its display spelling, must authorize that role.
+    internal static TypeNode.Fqn OperationOwner(BirCallInstance call, string role, int arity,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
+    {
+        if (call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.ExternalMember.HasValue
+            || call.LocalMethodDefinition != null || call.LocalMethodDefinitionSlot.HasValue
+            || call.OwnerType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null,
+                ProducerRelative: not true, Args: null } owner
+            || owner.Name != "kotlin.String" && !PrimitiveOpFq.Contains(owner.Name)) return null;
+        bool selected = call.DeclarationId.OrDefault() is { } id
+            ? selectsStdlib?.Invoke(id, owner.Name, role, arity, false) == true
+            : call.Method.OrDefault() == role;
+        return selected ? owner : null;
+    }
 
     internal enum OperatorForm { Binary, Unary, Step }
 
@@ -29,15 +46,14 @@ static partial class PrimitiveOperatorLowering
         return null;
     }
 
-    static IBirExpression TypedOperator(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals)
+    static IBirExpression TypedOperator(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
     {
         if (node is BirCallStatic call) return TypedIntrinsic(call, locals);
-        if (node is not BirCallInstance memberCall
-            || memberCall.OwnerType.OrDefault() is not TypeNode.Fqn owner
-            || !memberCall.Method.HasValue) return null;
-        var ownerName = ReferenceMetadataIndex.BareOwnerFqn(owner.Name);
-        var member = memberCall.Method.Value;
+        if (node is not BirCallInstance memberCall || memberCall.Method.OrDefault() is not { } member) return null;
         var args = memberCall.Args.OrEmpty();
+        if (OperationOwner(memberCall, member, args.Length, selectsStdlib) is not { } owner) return null;
+        var ownerName = owner.Name;
         var receiver = memberCall.Recv.OrDefault();
         if (ownerName == "kotlin.String" && member == "plus" && args.Length == 1)
             return new BirConcat { Parts = new[] { CloneOperand(receiver), CloneOperand(args[0]) } };

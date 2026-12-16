@@ -42,6 +42,30 @@ static partial class PrimitiveOperatorLowering
         }
         var integer = new TypeNode.Fqn("kotlin.Int");
         var floating = new TypeNode.Fqn("kotlin.Double");
+        var plus = new BirCallInstance {
+            OwnerType = integer, Method = "plus", Recv = Local("x", integer),
+            Args = new IBirExpression[] { Integer(1) }, Sig = new TypeNode[] { integer },
+        };
+        var text = new TypeNode.Fqn("kotlin.String");
+        var concat = plus with { OwnerType = text, Recv = Local("s", text), DeclarationId = "string-plus",
+            Sig = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } };
+        bool Selected(string id, string owner, string name, int parameters, bool isStatic) =>
+            id == "string-plus" && owner == text.Name && name == "plus" && parameters == 1 && !isStatic;
+        if (TypedOperator(concat, locals, Selected) is not BirConcat {
+                Parts.Value: [BirLocal { Name.Value: "s" }, BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } }] }
+            || TypedOperator(concat with { DeclarationId = "other" }, locals, Selected) != null
+            || TypedOperator(concat with { OwnerType = text with { KotlinAssembly = "Other" } }, locals, Selected) != null)
+            throw new InvalidOperationException("Primitive operation selection ignored the declaration or its scope");
+        foreach (var selected in new[] {
+            plus with { OwnerType = integer with { Assembly = "Other" } },
+            plus with { NativeMethodKey = "selected" },
+            plus with { LocalMethodDefinitionSlot = 0 },
+            plus with { ExternalMember = new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(integer), Member = "Add" } },
+        })
+            if (TypedOperator(selected, locals, Selected) != null ||
+                RangeConstructionLowering.IntrinsicRange(selected with { Method = "rangeTo" }) != null ||
+                MemberCallSubstitution.PrimitiveComparisonDomain(selected with { Method = "compareTo" }) != null)
+                throw new InvalidOperationException("A selected method was lowered as a built-in operation");
         void Check(BirGraphValue call, Func<BirGraphValue, bool> expected, string context)
         {
             var before = call.DeepClone();
@@ -49,10 +73,6 @@ static partial class PrimitiveOperatorLowering
             if (actual == null || !expected(actual) || !call.StructurallyEquals(before))
                 throw new InvalidOperationException("Typed primitive recognition changed " + context);
         }
-        Check(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.String"), Method = "plus",
-                Recv = new BirLocal { Name = "text" }, Args = new IBirExpression[] { Integer(1) } },
-            node => node is BirConcat { Parts.Value: [BirLocal { Name.Value: "text" }, BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } }] },
-            "string concatenation");
         Check(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.Byte"), Method = "unaryMinus", Recv = new BirLocal { Name = "byte" }, DynRet = integer },
             node => node is BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirUnaryOperation { Op.Value: "-", E.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirLocal { Name.Value: "byte" } } } },
             "narrow unary return conversion");
@@ -120,7 +140,7 @@ static partial class PrimitiveOperatorLowering
             new BirVariable { Name = "number", Type = sourceType, Init = Integer(1) },
             new BirExpressionStatement { Expr = Intrinsic("EQEQ", new BirLocal { Name = "number" }, Integer(1)) },
         } };
-        var rewritten = (BirBlock)Apply(body);
+        var rewritten = (BirBlock)Apply(body, selectsStdlib: null);
         if (((BirExpressionStatement)rewritten.Body.Value[1]).Expr.Value is not BirBinaryOperation { Op.Value: "==" })
             throw new InvalidOperationException("Typed primitive traversal did not receive the preceding local's lexical type");
         Console.WriteLine("[typed primitive operators] self-test OK (shift masking, identity slots, primitive shapes, nullable IEEE/total-order, lexical surface)");
