@@ -799,6 +799,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             throw new InvalidOperationException($"Compiler-authored helper '{owner}.{name}' has {matches.Length} exact source declarations");
         return matches[0];
     }
+
+    internal bool SelectsCompilerHelper(string id, string owner, string name, BirMemberReference reference)
+    {
+        if (!TryReadSourceMethod(id, out var binding) || !binding.IsStatic || binding.Owner != owner
+            || (binding.DeclarationSourceName ?? binding.Name) != name
+            || CompileStdlibName is not { } stdlib || binding.DeclaringReference?.AssemblyName != stdlib) return false;
+        if (reference == null) return true;
+        return SelectedReferenceMethod(binding) is { } selected && ResolveSelectedMethod(reference) is { } linked
+            && (linked == selected || linked == PhysicalTwinOf(selected));
+    }
+
     public bool TryDeclarationArrayFactory(
         string id,
         out string arrayKind,

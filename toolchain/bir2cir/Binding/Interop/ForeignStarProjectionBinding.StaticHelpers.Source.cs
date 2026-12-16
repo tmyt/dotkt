@@ -4,11 +4,11 @@ using DotKt.Cir;
 
 static partial class ForeignStarProjectionBinding
 {
-    static IBirExpression RewriteSourceStaticHelper(BirGraphValue node, ReferenceMetadataIndex refs)
+    static IBirExpression RewriteSourceStaticHelper(BirGraphValue node, ReferenceMetadataIndex refs, SourceHelperBinder sourceHelpers = null)
     {
         if (node is not BirCallStatic call) return null;
-        if (ExactMutableViewDispatch.TryCount(call, refs, out var count)) return count;
-        if (ExactMutableViewDispatch.TryListMutation(call, refs, out var mutation)) return mutation;
+        if (sourceHelpers != null && ExactMutableViewDispatch.TryCount(call, refs, sourceHelpers, out var count)) return count;
+        if (sourceHelpers != null && ExactMutableViewDispatch.TryListMutation(call, refs, sourceHelpers, out var mutation)) return mutation;
         if (!call.ProjectedHelperReceiver.HasValue) return null;
         var receiverIndex = call.ProjectedHelperReceiver.Value;
         var arguments = call.Args.OrDefault();

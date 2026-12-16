@@ -4,15 +4,17 @@ using DotKt.Cir;
 
 static partial class ExactMutableViewDispatch
 {
-    internal static bool TryCount(BirCallStatic call, ReferenceMetadataIndex refs, out IBirExpression rewritten)
+    internal static bool TryCount(BirCallStatic call, ReferenceMetadataIndex refs, SourceHelperBinder sourceHelpers,
+        out IBirExpression rewritten)
     {
         rewritten = null;
         if (call.Method.OrDefault() != "projectedViewCountErased"
-            || call.Owner.OrDefault() is not TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt" }
+            || call.Owner.OrDefault() is not TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt" } owner
             || call.Args.OrDefault() is not { Length: 3 } arguments
             || arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn view }
             || arguments[2] is not BirConstant { Value.Value: BirLiteral.IntegerLiteral literal }
             || literal.Value is not (4 or 5 or 6) || !IsInvariant(view, refs)
+            || !sourceHelpers.SelectsCompilerHelper(call, owner.Name)
             || !refs.TrySelectAuthoredForeignViewMethod(view, "get_Count", Array.Empty<TypeNode>(),
                 out var declaring, out var method)) return false;
         var receiver = arguments[0];
@@ -28,10 +30,11 @@ static partial class ExactMutableViewDispatch
         return true;
     }
 
-    internal static bool TryListMutation(BirCallStatic call, ReferenceMetadataIndex refs, out IBirExpression rewritten)
+    internal static bool TryListMutation(BirCallStatic call, ReferenceMetadataIndex refs, SourceHelperBinder sourceHelpers,
+        out IBirExpression rewritten)
     {
         rewritten = null;
-        if (call.Owner.OrDefault() is not TypeNode.Fqn { Name: "kotlin.collections.ClrCollectionDefaultsKt" }
+        if (call.Owner.OrDefault() is not TypeNode.Fqn { Name: "kotlin.collections.ClrCollectionDefaultsKt" } owner
             || call.Args.OrDefault() is not { Length: >= 3 } arguments
             || arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn view }
             || !IsInvariant(view, refs)) return false;
@@ -39,6 +42,7 @@ static partial class ExactMutableViewDispatch
         var hasIndex = operation is "clrProjectedListSet" or "clrProjectedListRemoveAt" or "clrProjectedListAddAt";
         var hasElement = operation is "clrProjectedListSet" or "clrProjectedListAdd" or "clrProjectedListAddAt";
         if (!(hasIndex || hasElement) || arguments.Length != 2 + (hasIndex ? 1 : 0) + (hasElement ? 1 : 0)) return false;
+        if (!sourceHelpers.SelectsCompilerHelper(call, owner.Name)) return false;
         // A direct CLR call publishes array operands; the Kotlin collection
         // helper does not. Only specialize when that distinction cannot be observed.
         if (hasElement && TypedPhysicalValueCoercion.MayHoldArray(view.Args[0], refs)) return false;
