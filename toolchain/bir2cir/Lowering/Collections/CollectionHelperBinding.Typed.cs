@@ -36,7 +36,7 @@ static partial class CollectionHelperBinding
             var selectedAliasedSlot = !operation.DeclarationId.HasValue
                 && selectedPublicSlot?.Owner.OrDefault() is TypeNode.Fqn declaring && HasAlias(declaring)
                 ? selectedPublicSlot : null;
-            bool PreserveAuthored() => rebindOverride && erasedQuery == null
+            bool SelectsAuthoredBody() => erasedQuery == null
                 && MemberCallSubstitution.IsSelectedAuthoredDeclaration(
                 selectedDeclarationId, operation.TypeArgs.OrEmpty().Length,
                 references, localDeclarationIds);
@@ -60,7 +60,7 @@ static partial class CollectionHelperBinding
                     member = selected.Member.Value;
                     rebindOverride = true;
                 }
-                else if (SelectedSupplementalSlot(operation.Overrides.OrEmpty(), ApplyOwner) is { } supplemental)
+                else if (SelectedSupplementalSlot(operation.Overrides.OrEmpty(), ApplyOwner, SelectsAuthoredBody) is { } supplemental)
                 {
                     owner = supplemental.Owner;
                     member = supplemental.Member;
@@ -133,7 +133,7 @@ static partial class CollectionHelperBinding
             // Erased queries and incompatible platform-result adaptation own
             // independent boundaries. Protect the authored slot only after
             // those decisions, not instead of their checked value contracts.
-            if (PreserveAuthored()) return node;
+            if (rebindOverride && SelectsAuthoredBody()) return operation;
             call.Ret = result;
             call.Sty = result;
             return call;
@@ -142,7 +142,7 @@ static partial class CollectionHelperBinding
     }
 
     static (TypeNode.Fqn Owner, string Member)? SelectedSupplementalSlot(IEnumerable<BirOverride> overrides,
-        Func<BirOverride, TypeNode.Fqn> applyOwner)
+        Func<BirOverride, TypeNode.Fqn> applyOwner, Func<bool> selectsAuthoredBody)
     {
         var slots = overrides.Where(marker =>
                 !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
@@ -152,6 +152,9 @@ static partial class CollectionHelperBinding
         if (slots.Length == 0) return null;
         if (slots is [var selected] && selected is { Id: not null, Owner.Args: [not null] })
             return (selected.Owner, selected.Member);
+        // Multiple obligations do not select an adapter or displace a call to
+        // an independently selected authored body.
+        if (slots.Length > 1 && selectsAuthoredBody()) return null;
         throw new InvalidOperationException("bir2cir: collection adapter requires one selected supplemental declaration and application");
     }
 

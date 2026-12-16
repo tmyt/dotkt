@@ -122,6 +122,12 @@ sealed partial class SourceCollectionInputs
             throw new InvalidOperationException("Collection adapter accepted a conflicting or missing application");
         }
         Reject();
+        // The selected body owns a direct call even when it satisfies several
+        // different constructed obligations of the same collection slot.
+        CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs,
+            new HashSet<string> { original.DeclarationId.Value });
+        if (!ReferenceEquals(statement.Expr.Value, original) || original.DeclarationId.Value != "list-add")
+            throw new InvalidOperationException("Multiple collection obligations displaced the selected authored call");
         original.Overrides = new[] { edge with { Owner = collection with { Args = null } } };
         Reject();
         Console.WriteLine("[source collection inputs] self-test OK (fact parity, capture clock, source array projections, native closed views)");
