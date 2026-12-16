@@ -4316,10 +4316,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 // not to the projected signature of the forwarding body. The
                 // row's TypeSpec expresses the slot's frame over the provider.
                 var arguments = implementation.DeclarationOwner.Args ?? [];
-                var signature = LinkMethodSignature(_metadataBuild ? declaration : EmittedMethodOf(declaration), required: true);
+                var signatureMethod = EmittedMethodOf(declaration);
+                var signature = LinkMethodSignature(signatureMethod, required: true);
                 TypeNode Close(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, arguments);
                 var declarationTypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
-                    declaration.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(),
+                    signatureMethod.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(),
                     arguments);
                 result.Add(new ReferencedMethodImpl(
                     SelectedReferenceMethod(source),

@@ -28,10 +28,9 @@ static partial class KotlinOverrideSlotBridge
             => AddFinalSourceDefaultBridge(definition,declaration,context,bridges,ref ordinal,name,accessor,
                 callOwner,source,association,descriptors,sourceArguments,descriptorArguments,virtualCall,callReference);
 
-        // The selected default body and the slot the bridge implements are different declarations.
         MemberRefNode ImportedBody(ReferencedMethodImpl slot, TypeNode[] arguments) =>
-            ClrMemberReferences.MemberRefOf(context.References,context.LocalNames,slot.SourceDeclaration,
-                MemberRefNode.Kinds.Method,slot.SourceDeclaration.DeclaringType,arguments);
+            ImportedDefaultBodyReference(context.References, context.LocalNames, slot.SourceDeclaration,
+                arguments, context.ReferenceBuild);
 
         SelectedMethodHeader ImportedHeader(System.Reflection.MethodInfo method, MemberRefNode reference)
         {
@@ -127,7 +126,8 @@ static partial class KotlinOverrideSlotBridge
                 // at all. In particular an aliased source interface can have
                 // extra Kotlin members that its physical interface does not.
                 if (native is { DeclaringType.IsInterface: true } && refs.ScopeDenotes(owner, native.DeclaringType)
-                    && refs.EmittedMethodOf(native, requireCounterpart: false) is { IsStatic: false, IsVirtual: true, IsFinal: false })
+                    && (context.ReferenceBuild ? native : refs.EmittedMethodOf(native, requireCounterpart: false))
+                        is { IsStatic: false, IsVirtual: true, IsFinal: false })
                 {
                     var reference = ClrMemberResolution.NativeInterfaceDeclarationReference(
                         refs, context.LocalNames, native, owner, context.ReferenceBuild);
@@ -260,6 +260,19 @@ static partial class KotlinOverrideSlotBridge
                     [descriptor],[],[],false,target);
             }
         }
+    }
+
+    // The body and the MethodImpl target are different declarations. Close the
+    // body's own frame in the same image used for its forwarding signature.
+    static MemberRefNode ImportedDefaultBodyReference(ReferenceMetadataIndex refs, IReadOnlySet<string> localNames,
+        System.Reflection.MethodInfo method, TypeNode[] arguments, bool metadataBuild)
+    {
+        var declaring = ClrDeclarationMatching.SafeDef(method.DeclaringType);
+        return metadataBuild
+            ? ClrMemberReferences.MetadataDeclaration(refs, method,
+                ReferenceMetadataIndex.ClrDefinitionType(declaring) with { Args = arguments })
+            : ClrMemberReferences.MemberRefOf(refs, localNames, method,
+                MemberRefNode.Kinds.Method, declaring, arguments);
     }
 
     internal static BirMethodImpl ImportedMethodImplDescriptor(ReferencedMethodImpl slot, TypeNode.Fqn owner,

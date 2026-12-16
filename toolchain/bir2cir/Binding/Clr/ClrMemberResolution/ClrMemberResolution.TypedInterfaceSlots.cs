@@ -131,6 +131,7 @@ static partial class ClrMemberResolution
                 var selected = descriptor.SelectedReferenceMethod ?? throw new InvalidOperationException(
                     $"bir2cir: interface MethodImpl '{type.Name.OrDefault()} -> {iface.Name}.{member}' has no selected MethodDef");
                 var reference = NativeInterfaceDeclarationReference(refs, bindingLocalTypes, selected, iface, metadataBuild);
+                var signatureMethod = metadataBuild ? selected : refs.EmittedMethodOf(selected);
                 if (reference.DeclaringType is not TypeNode.Fqn declaringOwner)
                     throw new InvalidOperationException($"bir2cir: interface MethodImpl '{iface.Name}.{member}`{arity}' resolved without a declaring type");
                 var frame = declaringOwner.Args ?? [];
@@ -141,7 +142,7 @@ static partial class ClrMemberResolution
                     || descriptor.TypeParams.HasValue && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                         descriptor.TypeParams.Value, [], refs.WitnessConstraintKey)
                     != KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                        selected.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray(), frame, refs.WitnessConstraintKey))
+                        signatureMethod.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray(), frame, refs.WitnessConstraintKey))
                     throw new InvalidOperationException($"bir2cir: interface MethodImpl '{type.Name.OrDefault()} -> {iface.Name}.{member}' disagrees with its selected MethodDef signature");
                 descriptor.Member = reference.Name;
                 var assembly = reference.Assembly;
