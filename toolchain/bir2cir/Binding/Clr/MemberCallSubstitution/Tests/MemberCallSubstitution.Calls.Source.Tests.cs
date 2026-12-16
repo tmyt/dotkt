@@ -43,24 +43,7 @@ static partial class MemberCallSubstitution
             static TypeNode.Fqn Probe(string name, TypeNode[] args = null) =>
                 new(name, args) { KotlinAssembly = typeof(MemberCallSubstitution).Assembly.GetName().Name };
 
-            var fixture = refs.DefinitionOf(ReferenceMetadataIndex.ClrDefinitionType(typeof(SourceCallsStaticProperty<>)));
-            var selectedProperty = fixture.GetProperty(nameof(SourceCallsStaticProperty<int>.Selected))!;
-            var clrInteger = new TypeNode.Fqn("System.Int32");
-            var applied = refs.ScopedTypeNode(fixture, [clrInteger]);
-            var get = new BirCallStatic { OwnerType = applied, Method = nameof(SourceCallsStaticProperty<int>.Namesake),
-                Prop = "get", NativeMethodKey = refs.NativeMethodKeyOf(selectedProperty.GetMethod), Args = Array.Empty<IBirExpression>(), Ret = integer };
-            var set = get with { Prop = "set", NativeMethodKey = refs.NativeMethodKeyOf(selectedProperty.SetMethod),
-                Args = new IBirExpression[] { Effect("WriteOnce", integer) } };
-            var boundGet = TransformCall(get, refs, context);
-            var boundSet = TransformCall(set, refs, context);
-            Require(boundGet is BirPropertyGet {
-                Static.Value: true, MemberRef.Value.Name.Value: "get_Selected", MemberRef.Value.DeclaringType.Value: TypeNode.Fqn readOwner }
-                && readOwner.Args is [var readArgument] && readArgument == clrInteger
-                && boundSet is BirPropertySet {
-                    Static.Value: true, MemberRef.Value.Name.Value: "set_Selected", MemberRef.Value.DeclaringType.Value: TypeNode.Fqn writeOwner }
-                && writeOwner == readOwner, $"injected static property must keep its selected accessor and declaring application: {boundGet?.ToDom()}, {boundSet?.ToDom()}");
-            Require(TransformCall(get with { NativeMethodKey = default }, refs, context) is not BirPropertyGet,
-                "an unselected static property must not be reconstructed from the display name");
+            InjectedStaticPropertySelfTest(refs, context);
 
             _localDeclarationIds = new HashSet<string> { "local-clear", "local-contains" };
             foreach (var (member, physical, signature) in new[] {
@@ -315,10 +298,75 @@ static partial class MemberCallSubstitution
         Console.WriteLine("[typed member calls] self-test OK (exact IDs/byref, companion effects, ordered count adaptation, constrained frames, property ownership, scalar readers)");
     }
 
-    sealed class SourceCallsStaticProperty<T>
+    static void InjectedStaticPropertySelfTest(ReferenceMetadataIndex refs, CollectionHelperBinding.CollectionSourceContext context)
+    {
+        static void Require(bool condition, string message)
+        { if (!condition) throw new InvalidOperationException("Injected static property: " + message); }
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var fixture = refs.DefinitionOf(ReferenceMetadataIndex.ClrDefinitionType(typeof(SourceCallsStaticProperty<>)));
+        var selectedProperty = fixture.GetProperty(nameof(SourceCallsStaticProperty<int>.Selected))!;
+        var clrInteger = new TypeNode.Fqn("System.Int32");
+        var native = ReferenceMetadataIndex.ClrDefinitionType(fixture);
+        var logical = native with { Assembly = null, KotlinAssembly = native.Assembly };
+        var applied = logical with { Args = new TypeNode[] { clrInteger } };
+        var get = new BirCallStatic { OwnerType = applied, Method = nameof(SourceCallsStaticProperty<int>.Namesake),
+            Prop = "get", NativeMethodKey = refs.NativeMethodKeyOf(selectedProperty.GetMethod), Args = Array.Empty<IBirExpression>(), Ret = integer };
+        var set = get with { Prop = "set", NativeMethodKey = refs.NativeMethodKeyOf(selectedProperty.SetMethod),
+            Args = new IBirExpression[] { new BirLocal { Name = "selectedValue" } } };
+        BirGraphValue LowerInjected(BirCallStatic call)
+        {
+            var statement = new BirExpressionStatement { Expr = call };
+            NetInteropBinding.Apply(new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
+                Body = new IBirStatement[] { statement },
+            } } }, refs);
+            Require(ReferenceEquals(statement.Expr.Value, call), "Kotlin-owned static property must reach injected binding");
+            return TransformCall(call, refs, context);
+        }
+        var boundGet = (BirPropertyGet)LowerInjected(get);
+        var boundSet = (BirPropertySet)LowerInjected(set);
+        var projection = new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(refs));
+        ForeignDeclarationFacts.ClearDeclaredReturn(boundGet);
+        ForeignDeclarationFacts.ClearDeclaredReturn(boundSet);
+        var read = projection.ProjectCirPropertyGet(boundGet);
+        var write = projection.ProjectCirPropertySet(boundSet);
+        Require(read is {
+            Static: true, MemberRef.Value.Name: "get_Selected", MemberRef.Value.DeclaringType: TypeNode.Fqn readOwner }
+            && readOwner.Args is [var readArgument] && readArgument == clrInteger
+            && write is {
+                Static: true, MemberRef.Value.Name: "set_Selected", MemberRef.Value.DeclaringType: TypeNode.Fqn writeOwner,
+                Value: CirLocal { Name: "selectedValue" } }
+            && writeOwner == readOwner, $"injected static property must keep its selected accessor and declaring application: {boundGet?.ToDom()}, {boundSet?.ToDom()}");
+        Require(LowerInjected(get with { NativeMethodKey = default }) is not BirPropertyGet,
+            "an unselected static property must not be reconstructed from the display name");
+        var openBinding = LowerInjected(get with { OwnerType = logical });
+        var objectArgument = ClrMemberReferences.PhysicalOwnerArg(refs, null, new TypeNode.Fqn("kotlin.Any"), typeArg: true);
+        Require(openBinding is BirPropertyGet {
+            MemberRef.Value.DeclaringType.Value: TypeNode.Fqn { Args: [var closedArgument] } } && closedArgument == objectArgument,
+            $"a receiverless generic static must carry a closed CLR declaring application: {openBinding?.ToDom()}");
+        var rejected = false;
+        try { LowerInjected(set with { NativeMethodKey = get.NativeMethodKey }); }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("not the recorded property set accessor", StringComparison.Ordinal))
+        { rejected = true; }
+        Require(rejected, "a getter identity cannot stand in for the selected setter");
+
+        var (semanticOwner, staticDefinition) = refs.SourceCallsStaticCarrierFixture();
+        var staticGetter = staticDefinition.GetProperty(nameof(SourceCallsStaticCarrier.Selected))!.GetMethod;
+        Require(LowerInjected(get with { OwnerType = semanticOwner, NativeMethodKey = refs.NativeMethodKeyOf(staticGetter) })
+            is BirPropertyGet { MemberRef.Value.DeclaringType.Value: TypeNode.Fqn carrierOwner,
+                MemberRef.Value.Name.Value: "get_Selected" }
+            && carrierOwner.Name == ReferenceMetadataIndex.ClrDefinitionType(staticDefinition).Name
+            && carrierOwner.Args is null, "injected property lost its selected static carrier");
+    }
+
+    static class SourceCallsStaticProperty<T>
     {
         public static T Selected { get; set; }
         public static T Namesake { get; set; }
+    }
+
+    internal static class SourceCallsStaticCarrier
+    {
+        public static int Selected { get; set; }
     }
 }
 
@@ -330,6 +378,14 @@ sealed partial class ReferenceMetadataIndex
     {
         public void Clear() { }
         public bool Contains(int value) => false;
+    }
+
+    internal (TypeNode.Fqn Logical, Type Carrier) SourceCallsStaticCarrierFixture()
+    {
+        var logical = ClrDefinitionType(typeof(SourceCallsAuthoredReference));
+        var carrier = ClrDefinitionType(typeof(MemberCallSubstitution.SourceCallsStaticCarrier));
+        _genericStaticCarrierBySemanticOwner.Add(logical.Assembly, CarrierKey(logical.Name), carrier.Name);
+        return (logical with { KotlinAssembly = logical.Assembly, Assembly = null }, DefinitionOf(carrier));
     }
 
     internal static ReferenceMetadataIndex SourceCallsTestIndex()
