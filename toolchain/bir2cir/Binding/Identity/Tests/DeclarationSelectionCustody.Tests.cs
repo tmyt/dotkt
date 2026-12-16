@@ -27,6 +27,15 @@ static partial class DeclarationSelectionCustody
             string Input(params IBirExpression[] expressions) =>
                 Rejection(() => Validate(Body(expressions), Boundary.Input, "input", localOwners));
 
+            var invocation = new BirFunctionInvoke {
+                InvokedType = new TypeNode.Fn(false, integer, []), Recv = new BirLocal { Name = "f" },
+                Args = Array.Empty<IBirExpression>(),
+            };
+            var wrongArity = invocation with { Args = new IBirExpression[] { new BirLocal { Name = "arg" } } };
+            Require(Input(invocation) == null && Input(invocation with { InvokedType = imported }) != null
+                && Input(wrongArity) != null && Rejection(() => Validate(Body(wrongArity),
+                    Boundary.Materialized, "payload", localOwners)) != null, "function operation type and operand count");
+
             // Every node kind that names another module's declaration needs its selection.
             var keyless = new IBirExpression[] {
                 new BirCallStatic { Owner = imported, Method = "f" },

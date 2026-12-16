@@ -853,6 +853,11 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		is CallRendering.Selected -> rendering
 	}
 	var rendered = selection.node
+	if (rendered is BirCallInstance) {
+		val view = call.symbol.owner
+		val function = selectedFunctionApplication(view, selectedTarget, dispatchReceiver(call)?.type)
+		if (function != null) return kotc.bir.BirFunctionInvoke(function, rendered.recv, rendered.args)
+	}
 	// A fake-override view is not itself emitted. Carry the frontend-resolved real declaration's identity. A
 	// dll2klib-projected CLR static appears as a fake override on the semantic class, but its trusted identity
 	// annotation is the exact selected MethodDef and there need not be an overridden-symbol edge to resolve. Prefer
@@ -1189,18 +1194,6 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			typeArgs = typeArgs, suspendCall = sourceCallSuspension(callee).suspendCall))
 	}
 
-	// Inlining (lambda-param inline funs only; lambda-less inline = JIT's job — see [[clr-not-jvm-discard-jvmisms]]).
-	// An `action(x)` invoke on a lambda param is NO longer special-cased: mechanism-1 is retired (#75 S4b), so an
-	// inline fun is a REAL emitted generic method taking a delegate, and `action(x)` inside its body is just the
-	// ordinary `callInstance` invoke on that delegate (the fall-through member-call path). bir2cir owns any splice.
-	// `(::x)()` (invoking a property-reference VALUE inline) needs NO special handling here: KProperty0/
-	// KProperty1's declared `() -> V`/`(T) -> V` supertype gives them a REAL fake-overridden `invoke` abstract
-	// member declared directly ON the interface itself, independently of its function supertype. So a call's resolved `declaringClass`
-	// for `invoke` on a KProperty0/1-typed receiver is KProperty0/1 itself, never Function0/1 — the ordinary
-	// member-call path below emits a plain `callInstance ownerType:kotlin.reflect.KProperty0/1[…] method:invoke`,
-	// which `propertyRef`'s lifted class implements directly (mirrors JVM's `PropertyReferenceImpl.invoke() =
-	// get()`). bir2cir's CharCodeInvokeLowering only rewrites an `ownerType:kotlin.Function.../KFunction...`
-	// call, so it never touches this one.
 	// A SAME-MODULE `inline fun` (body present in THIS run) taking ANY lambda arg is source-inlined (AXIS ①): emit the
 	// generic `callInline` node and bir2cir splices the body of the selected declaration in-context.
 	// The lambda ARGS split per-modifier at emit time (AXIS ②, in inlineSpliceCallSameModule): a normal/crossinline
@@ -1430,12 +1423,6 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// stdlib call. Reading a ref object as a KeyValuePair struct would reinterpret memory -> garbage values (and
 	// KeyValuePair is CLR knowledge the layer rules forbid inside kotc).
 
-	// Invoking a function-typed value `f(x)` -> delegate `Invoke` (Func/Action) is NOT recognized here: kotc emits
-	// the FAITHFUL `callInstance ownerType:kotlin.FunctionN[..]/kotlin.reflect.KFunctionN[..] method:invoke` member
-	// call (the plain Kotlin fact) via the general instance-call path. bir2cir's CharCodeInvokeLowering re-emits the
-	// `{k:delegateInvoke}` node off that faithful call — deriving `funcType` from the FunctionN owner's type args
-	// (params = args[..n-1], ret = args[n]). A function-typed value IS a delegate at the CLR level; that Kotlin<->CLR
-	// relation lives in bir2cir. (Includes a callable-reference value `(c::method)(x)` whose type is `KFunctionN`.)
 	// MutableList/MutableCollection mutation members (`add`/`remove`/`clear`/`removeAt`) -> the BCL List<T>
 	// instance method. Kotlin collections lower to System.Collections.Generic.List<T>; these are instance calls,
 	// not collection extension ops (the real stdlib `map`/`filter`/`mapTo` bodies — which build an ArrayList via

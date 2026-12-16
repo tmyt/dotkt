@@ -1364,6 +1364,28 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirFunctionInvoke ReadBirFunctionInvoke(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "k": if (field.Value?.GetValue<string>() != "functionInvoke") throw new FormatException(); break;
+                case "invokedType": break;
+                case "recv": break;
+                case "args": break;
+                case "sty": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirFunctionInvoke at {source.GetPath()}");
+            }
+        return new BirFunctionInvoke
+        {
+            InvokedType = Field<TypeNode>(fields, "invokedType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
+        };
+    }
+
     internal static BirCallLocal ReadBirCallLocal(JsonNode source)
     {
         var fields = source.AsObject();
@@ -6041,6 +6063,7 @@ internal static class BirGraphDom
         "defaultArg" => ReadBirDefaultArgument(source),
         "callStatic" => ReadBirCallStatic(source),
         "callInstance" => ReadBirCallInstance(source),
+        "functionInvoke" => ReadBirFunctionInvoke(source),
         "callLocal" => ReadBirCallLocal(source),
         "field" => ReadBirFieldGet(source),
         "staticField" => ReadBirStaticFieldGet(source),

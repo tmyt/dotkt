@@ -19,6 +19,8 @@ class CallableRefOverloadTests {
         val topString: (String) -> String = ::crOvlPick
         assertEquals("top-int:7", topInt(7))
         assertEquals("top-string:x", topString("x"))
+        val invoke = topInt::invoke
+        assertEquals("top-int:42", invoke(42))
 
         val picker = CrOvlPicker()
         val boundInt: (Int) -> String = picker::pick

@@ -103,6 +103,11 @@ static partial class DeclarationSelectionCustody
                             || call.ExternalMember.HasValue || LocalCarrier(node) || call.RuntimeStaticSlot != null && !portable,
                         StaticRole(call));
                     break;
+                case BirFunctionInvoke call:
+                    if (call.InvokedType.OrDefault() is not TypeNode.Fn function || !call.Recv.HasValue
+                        || !call.Args.HasValue || call.Args.Value.Length != function.DelegateParams.Length)
+                        throw new InvalidOperationException($"bir2cir: invalid function invocation at {Describe(boundary)}");
+                    break;
                 case BirCallInstance call:
                     if (!(call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue
                         || call.ExternalMember.HasValue || LocalCarrier(node) || CanDeferLineage(call, boundary)))

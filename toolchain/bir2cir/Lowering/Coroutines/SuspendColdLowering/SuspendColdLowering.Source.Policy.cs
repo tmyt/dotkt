@@ -10,6 +10,7 @@ static partial class SuspendColdLowering
     internal static bool TrySourceSuspension(BirGraphValue node, out string callee)
     {
         var selected = node switch {
+            BirFunctionInvoke call => (call.InvokedType.OrDefault() is TypeNode.Fn { Suspend: true }, (string)null),
             BirCallStatic call => (call.SuspendCall.OrDefault(), call.Method.OrDefault()),
             BirCallInstance call => (call.SuspendCall.OrDefault(), call.Method.OrDefault()),
             BirCallLocal call => (call.SuspendCall.OrDefault(), (string)null),

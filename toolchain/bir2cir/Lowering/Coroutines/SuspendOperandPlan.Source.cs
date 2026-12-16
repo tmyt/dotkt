@@ -109,6 +109,9 @@ static partial class SuspendColdLowering
                 return SourceReceiverThen(() => value.Recv.OrDefault(),
                     x => value.Recv = SourceOperandField(x), address,
                     SourceOperand(() => value.Value.OrDefault(), x => value.Value = SourceOperandField(x)));
+            case BirFunctionInvoke value:
+                return SourceOperandList(value.Args.OrEmpty(), true,
+                    SourceOperand(() => value.Recv.OrDefault(), x => value.Recv = SourceOperandField(x), address));
             case BirDelegateInvoke value:
                 return SourceOperandList(value.Args.OrEmpty(), true,
                     SourceOperand(() => value.Recv.OrDefault(), x => value.Recv = SourceOperandField(x), address));
@@ -241,6 +244,7 @@ static partial class SuspendColdLowering
     }
 
     static bool SourceOperandSuspendCall(BirGraphValue node) => node switch {
+        BirFunctionInvoke value => value.InvokedType.OrDefault() is TypeNode.Fn { Suspend: true },
         BirCallStatic value => value.SuspendCall.OrDefault(), BirCallInstance value => value.SuspendCall.OrDefault(),
         BirNativeStatic value => value.SuspendCall.OrDefault(), BirNativeInstance value => value.SuspendCall.OrDefault(),
         BirGenericStatic value => value.SuspendCall.OrDefault(), BirGenericInstance value => value.SuspendCall.OrDefault(),

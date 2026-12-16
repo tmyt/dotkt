@@ -3,6 +3,14 @@ public sealed class GlobalProbe
     public int Value => 1;
 }
 
+namespace kotlin
+{
+    public sealed class FunctionMeter<T>
+    {
+        public int invoke() => 42;
+    }
+}
+
 // Together with Probe.StructConstraintBox, exercise owner constraints from two package workers.
 public sealed class GlobalStructOwner<T> where T : struct
 {

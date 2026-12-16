@@ -11,12 +11,8 @@ static partial class PropertyReferenceFunctionLowering
     {
         if (authoredIface.Args is not { Length: > 0 } ifaceArgs)
             throw new InvalidOperationException("bir2cir: propertyFunction interface has no value argument");
-        var arity = authoredIface.Name switch {
-            "kotlin.reflect.KProperty0" or "kotlin.reflect.KMutableProperty0" => 0,
-            "kotlin.reflect.KProperty1" or "kotlin.reflect.KMutableProperty1" => 1,
-            "kotlin.reflect.KProperty2" or "kotlin.reflect.KMutableProperty2" => 2,
-            _ => throw new InvalidOperationException($"bir2cir: propertyFunction names non-KProperty interface '{authoredIface.Name}'"),
-        };
+        var arity = PropertyArity(authoredIface.Name)
+            ?? throw new InvalidOperationException($"bir2cir: propertyFunction names non-KProperty interface '{authoredIface.Name}'");
         if (ifaceArgs.Length != arity + 1 || target.DelegateParams.Length != arity)
             throw new InvalidOperationException($"bir2cir: KProperty{arity} cannot fill function slot with {target.DelegateParams.Length} parameter(s)");
         var actuals = new List<TypeNode>();

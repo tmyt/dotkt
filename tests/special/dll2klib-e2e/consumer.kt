@@ -187,7 +187,11 @@ fun consume(): Int {
         genericConstraints + pointerResult
 }
 
+private fun invokeOrFallback(f: () -> Int): Int =
+    if (f is kotlin.reflect.KMutableProperty0<*>) f() else kotlin.FunctionMeter<Int>().invoke()
+
 fun main() {
+    check(invokeOrFallback { -1 } == 42)
     checkSelectedBaseSlots()
     checkEventPropertySlots()
     check(explicitslotprobe.DefaultOverride().InheritedDefault() == 143)

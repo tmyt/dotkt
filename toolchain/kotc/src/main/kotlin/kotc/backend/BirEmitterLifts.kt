@@ -740,7 +740,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	// SM from `newSuspendLambda`). kotc emits ONLY the pure suspend FACTS (the `sfunc:`/suspend-`fn` funcType +
 	// `suspendCall:true` on the inner call); bir2cir owns the SM transform. Covers top-level, member, and extension
 	// references, whether their declaration is local or restored from a referenced DotKt assembly.
-	if (fn.isSuspend) return suspendFunctionRef(node, fn, dispatchIdx)
+	if (fn.isSuspend) return suspendFunctionRef(node, fn, dispatchIdx, physicalIdentityDeclaration, memberDeclarationIdentity)
 	// `::topLevelFun` — no receiver: a delegate over the static file-class method. Carries `calleeOwner` (#199 Design
 	// B, the SAME two-axis contract as a top-level FUNCTION call in BirEmitterCalls): `method` + the resolved parameter
 	// `sig` select the overload, while the FIR-resolved callee file-class is the mandatory DISPATCH identity. Two
@@ -1016,7 +1016,9 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				ret = resultType, sty = resultType, args = arguments, overrides = overrideFacts,
 				anySlot = true.takeIf { isAnySlotMethod(fn) }, clrFlagsOperation = flagsOperation, externalMember = externalMember)
 		}
-		val call = memberVisibilityStamped(if (externalDeclaration) declaration else fn, rawCall)
+		val call = selectedFunctionApplication(fn, declaration, boundRecv.type)?.let {
+			BirFunctionInvoke(it, recv, arguments, sty = resultType)
+		} ?: memberVisibilityStamped(if (externalDeclaration) declaration else fn, rawCall)
 		val body = if (resolvedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
 		val synthClass = BirClosureDefinition(cname, listOf(receiverStorage), invokeParams,
 			resolvedFuncType.ret, listOf(body), typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() },
@@ -1055,7 +1057,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val overrideTarget = if (externalTarget) target else fn
 			val overrideFacts = if (projectedMethodKey != null) null
 				else inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
-			val callE = BirCallInstance(ownerType = selectedOwner, virtual = virtual, recv = BirLocal("__self"),
+			val receiver = ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
+			val callE = selectedFunctionApplication(fn, target, receiver)?.let {
+				BirFunctionInvoke(it, BirLocal("__self"), arguments, sty = resultType)
+			} ?: BirCallInstance(ownerType = selectedOwner, virtual = virtual, recv = BirLocal("__self"),
 				method = fn.name.asString(), sig = signature, typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() },
 				nativeMethodKey = nativeDeclarationKey(target, "methodKey"),
 				ret = resultType, sty = resultType, args = arguments, overrides = overrideFacts,
@@ -1127,7 +1132,10 @@ internal fun BirEmitter.functionReferenceTypeArgs(
  * SuspendLambdaLowering consumes; an UNBOUND receiver is the lambda's leading param. This is one adapter for
  * top-level/member/extension references, including members restored from a referenced DotKt assembly.
  */
-internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimpleFunction, dispatchIdx: Int): BirExpression {
+private fun BirEmitter.suspendFunctionRef(
+	node: IrFunctionReference, fn: IrSimpleFunction, dispatchIdx: Int,
+	physicalIdentityDeclaration: IrSimpleFunction, declarationIdentity: String?,
+): BirExpression {
 	val fnType = birType(node.type) as? TypeNode.Fn
 		?: return unsupported(node, "a suspend function reference",
 			"its inferred type was not a resolvable suspend function type")
@@ -1142,12 +1150,6 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 	val extIdx = if (extParam == null) -1 else fn.parameters.indexOf(extParam)
 	val boundExt = if (extIdx >= 0) node.arguments.getOrNull(extIdx) else null
 	val ownerClass = fn.parent as? IrClass
-	val identityDeclaration = (node.reflectionTarget?.owner as? IrSimpleFunction) ?: fn
-	val selectedDeclarationId = declarationIdForPhysicalAllocation(identityDeclaration)
-	val physicalIdentityDeclaration = if (identityDeclaration.isFakeOverride && selectedDeclarationId == null)
-		identityDeclaration.resolveFakeOverride() ?: identityDeclaration else identityDeclaration
-	val declarationIdentity = selectedDeclarationId
-		?: declarationIdForPhysicalAllocation(physicalIdentityDeclaration) ?: declarationIdForPhysicalAllocation(fn)
 	val companionClass =
 		(boundRecv as? IrGetObjectValue)?.symbol?.owner?.takeIf { it.isCompanion }
 			?: ownerClass?.takeIf { it.isCompanion }
@@ -1228,7 +1230,9 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 			val trustedStarOwner = receiverType.containsStarProjection() && declarationIdentity != null
 			val owner = externalCompanionOwner
 				?: semanticCompanionType ?: if (trustedStarOwner) receiverType else ownerSpec(semanticOwner, boundRecv.type)
-			bodyCall = BirCallInstance(ownerType = owner, virtual = virtual, recv = localArg("__recv"), method = member,
+			bodyCall = selectedFunctionApplication(fn, physicalIdentityDeclaration, boundRecv.type)?.let {
+				BirFunctionInvoke(it, localArg("__recv"), args)
+			} ?: BirCallInstance(ownerType = owner, virtual = virtual, recv = localArg("__recv"), method = member,
 				sig = overloadSignature(fn), typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, args = args, anySlot = anySlot,
 				suspendCall = true, companionCall = true.takeIf { externalCompanionOwner != null }, declarationId = declarationIdentity)
 		}
@@ -1239,7 +1243,10 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 					"its inferred type carries no dispatch-receiver parameter")
 			val args = paramNames.drop(1).map(::localArg)
 			captures = emptyList(); capValues = null
-			bodyCall = BirCallInstance(ownerType = ownerSpec(ownerClass, fn.parameters[dispatchIdx].type), virtual = virtual,
+			val receiver = ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
+			bodyCall = selectedFunctionApplication(fn, physicalIdentityDeclaration, receiver)?.let {
+				BirFunctionInvoke(it, localArg(paramNames.first()), args)
+			} ?: BirCallInstance(ownerType = ownerSpec(ownerClass, fn.parameters[dispatchIdx].type), virtual = virtual,
 				recv = localArg(paramNames.first()), method = member, sig = overloadSignature(fn),
 				typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, args = args, anySlot = anySlot, suspendCall = true, declarationId = declarationIdentity)
 		}

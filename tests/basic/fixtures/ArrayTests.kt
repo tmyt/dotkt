@@ -253,6 +253,8 @@ class ArrayTests {
     fun storedFunctionArrayInitializer() {
         val init: (Int) -> Int = { it * 3 }
         assertEquals("[0, 3, 6, 9]", IntArray(4, init).toList().toString())
+        val factory: () -> (Int) -> Int = { init }
+        assertEquals(6, Array(3, factory())[2])
     }
 
     @TestAttribute
