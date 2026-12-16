@@ -69,14 +69,10 @@ static partial class MemberCallSubstitution
             "kotlin.Byte" => 1, "kotlin.Short" => 2, "kotlin.Int" => 3, "kotlin.Long" => 4,
             "kotlin.Float" => 5, "kotlin.Double" => 6, _ => 0,
         };
-        if (call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.LocalMethodDefinition != null
-            || call.OwnerType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } receiver
+        if (PrimitiveOperatorLowering.OperationOwner(call, "compareTo", 1, selectsStdlib) is not { } receiver
             || call.Sig.OrDefault() is not [TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } argument])
             return null;
-        var name = ReferenceMetadataIndex.BareOwnerFqn(receiver.Name);
-        if (call.DeclarationId.OrDefault() is { } id
-            ? selectsStdlib?.Invoke(id, name, "compareTo", 1, false) != true
-            : call.Method.OrDefault() != "compareTo") return null;
+        var name = receiver.Name;
         if (name == argument.Name && name is "kotlin.Char" or "kotlin.Boolean") return name;
         var (left, right) = (Rank(name), Rank(argument.Name));
         if (left == 0 || right == 0) return null;
