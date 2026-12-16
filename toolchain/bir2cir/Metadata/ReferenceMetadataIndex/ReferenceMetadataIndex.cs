@@ -2924,16 +2924,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal sealed record ReferencedFieldProjection(TypeNode.Fqn Owner, MemberBinding Slot, TypeNode DeclarationResult);
 
-    FieldInfo SourceDeclarationOfProjectedField(FieldInfo selected, string identity)
+    bool IsSeparateShippedImage(Assembly assembly) =>
+        assembly == _universe.PhysicalStdlib && CompileStdlibName != assembly.GetName().Name;
+
+    // A shipped link can name a different TypeDef and member. Only the published
+    // definition ID identifies the corresponding row in the reference image.
+    MemberInfo ReferenceMemberOf(MemberTypes kind, string identity)
     {
-        // FieldRef may already name the emitted image. Its published ID, not
-        // the physical TypeDef's spelling, relates it to the source declaration.
-        if (selected.Module.Assembly != _universe.PhysicalStdlib
-            || CompileStdlibName == selected.Module.Assembly.GetName().Name) return selected;
         var reference = _universe.Assemblies.SingleOrDefault(assembly => assembly.GetName().Name == CompileStdlibName);
-        return reference == null ? null : (FieldInfo)ReadIdentifiedMember(
-            reference.ManifestModule, MemberTypes.Field, identity, requireCounterpart: false);
+        return reference == null ? null : ReadIdentifiedMember(reference.ManifestModule, kind, identity, requireCounterpart: false);
     }
+
+    FieldInfo SourceDeclarationOfProjectedField(FieldInfo selected, string identity) =>
+        IsSeparateShippedImage(selected.Module.Assembly) ? (FieldInfo)ReferenceMemberOf(MemberTypes.Field, identity) : selected;
 
     // The field's producer publishes the identifier of the exact carrier
     // method for this storage and role. Names belong to the selected rows.

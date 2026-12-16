@@ -71,10 +71,11 @@ static partial class ClrMemberResolution
         };
         var identity = node is BirCallInstance instance ? ReferencedInstanceIdentity(instance, refs)
             : node.DeclarationIdentityFact.OrDefault();
+        if (identity != null && localIds.Contains(identity)) return null;
         if (linked != null)
         {
             if (identity == null && witness == null) return null;
-            var method = refs.ResolveSelectedMethod(linked, identity)
+            var method = refs.CheckLinkedMethod(linked, identity, witness)
                 ?? throw new InvalidOperationException("bir2cir: existing member reference disagrees with the selected method");
             CheckNativeWitness(refs, method, witness);
             if (identity != null) ConsumeReferencedIdentity(node);
@@ -87,7 +88,7 @@ static partial class ClrMemberResolution
                 }
             return null;
         }
-        if (identity == null && witness == null || identity != null && localIds.Contains(identity)) return null;
+        if (identity == null && witness == null) return null;
         ReferencedTarget target = identity != null ? new KotlinTarget(identity, witness) : new NativeTarget(witness);
         var arity = node.ApplicationTypeArguments.OrEmpty().Length;
         return node switch {

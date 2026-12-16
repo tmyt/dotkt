@@ -84,19 +84,28 @@ sealed partial class ReferenceMetadataIndex
         && ClrMemberReferences.ConventionOf(method) == reference.CallingConvention.OrDefault()
         && IsSelectedNativeSlotSignature(reference, method);
 
+    internal MethodInfo CheckLinkedMethod(BirMemberReference reference, string identity, string nativeKey)
+    {
+        if (reference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
+            || ResolvePhysicalMemberOwner(owner, reference.Assembly.OrDefault()) is not { } definition) return null;
+        MethodInfo selected;
+        if (identity == null)
+            selected = ClrDeclarationMatching.DeclaredForNativeKey(this, definition, nativeKey);
+        else if (TryReadSourceMethod(identity, out var binding))
+            selected = SelectedReferenceMethod(binding);
+        else if (IsSeparateShippedImage(definition.Assembly))
+            selected = (MethodInfo)ReferenceMemberOf(MemberTypes.Method, identity);
+        else
+            selected = TryPublishedMethodDefinition(definition, identity, out binding) ? SelectedReferenceMethod(binding) : null;
+        return selected != null && IsSelectedMethodImplOperand(reference, selected) ? selected : null;
+    }
+
     // Decode an already linked MethodDef, including return type and modifiers.
     // A miss must not try a different owner, inherited method or overload.
-    internal MethodInfo ResolveSelectedMethod(BirMemberReference reference, string identity = null)
+    internal MethodInfo ResolveSelectedMethod(BirMemberReference reference)
     {
         if (!reference.GenericArity.HasValue || reference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
             || ResolvePhysicalMemberOwner(owner, reference.Assembly.OrDefault()) is not { } definition) return null;
-        if (identity != null)
-        {
-            if (!TryReadSourceMethod(identity, out var binding)
-                && !TryPublishedMethodDefinition(definition, identity, out binding)) return null;
-            var selected = SelectedReferenceMethod(binding);
-            return selected != null && IsSelectedMethodImplOperand(reference, selected) ? selected : null;
-        }
         return definition.GetMethods(MemberProbeFlags).SingleOrDefault(method => MatchesLinkedMethod(reference, method));
     }
 

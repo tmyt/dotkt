@@ -110,6 +110,13 @@ static partial class ClrMemberResolution
                 && !keylessInstance.MemberRef.IsPresent && !keylessBound.MemberRef.IsPresent,
                 "operand without a selected declaration linked by descriptor");
             Require(call.MemberRef.Value.Name.Value == "Concat", "canonical runtime owner did not bind Concat");
+            var prelinked = call with { NativeMethodKey = concatKey };
+            var local = call with { DeclarationId = "local-method" };
+            ResolveReferencedStaticCalls(File(prelinked, local), refs, locals, ids,
+                _ => throw new InvalidOperationException("Re-read an already linked signature"), signatures.ReleaseMarkers);
+            Require(ReferenceEquals(prelinked.MemberRef.Value, call.MemberRef.Value) && !prelinked.NativeMethodKey.IsPresent
+                && ReferenceEquals(local.MemberRef.Value, call.MemberRef.Value) && local.DeclarationId.Value == "local-method",
+                "reference binding replaced a native link or consumed a local declaration");
             Require(call.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text }),
                 "source snapshot selected unexpected MemberRef parameters: " + string.Join(", ", call.MemberRef.Value.ParameterTypes.Value.AsEnumerable()));
             Require(call.Sig.Value.SequenceEqual(new TypeNode[] { text, text }),
