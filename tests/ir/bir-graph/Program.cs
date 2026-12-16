@@ -70,7 +70,7 @@ foreach (var line in samples)
     Same(json, copy);
     core++;
 }
-if (core != 5) throw new Exception($"Expected five actual Kotlin owning-node samples, got {core}");
+if (core != 6) throw new Exception($"Expected six actual Kotlin owning-node samples, got {core}");
 
 var scalars = 0;
 foreach (var line in samples)
@@ -98,7 +98,7 @@ foreach (var line in samples)
     Same(json, BirFileCodec.Decode(BirFileCodec.Encode(graph)), "C# MessagePack rewrite");
     binarySamples++;
 }
-if (binarySamples != 32) throw new Exception($"Expected 32 actual Kotlin binary files, got {binarySamples}");
+if (binarySamples != 33) throw new Exception($"Expected 33 actual Kotlin binary files, got {binarySamples}");
 Console.WriteLine($"Kotlin -> C# BIR MessagePack: {binarySamples} files preserve literals, aliases, UTF16, source IDs, declaration scopes and generic frames");
 var nullReader = Reader("{\"k\":\"const\",\"value\":null}");
 if (BirGraphJson.ReadNode(ref nullReader) is not BirConstant { Value.HasValue: true, Value.Value: BirLiteral.NullLiteral })

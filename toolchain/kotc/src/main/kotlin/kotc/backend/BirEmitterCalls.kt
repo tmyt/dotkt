@@ -1107,8 +1107,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			val argumentTypes = regularParams(callee).take(arguments.size)
 				.map { birType(it.type) }
 			// A flags operation is a projected role, not a MethodDef; the role is its whole identity.
-			return replacement(BirCallInstance(ownerType = operationOwner, virtual = false, recv = expr(receiver), method = name,
-				argTypes = argumentTypes, ret = birType(call.type), args = arguments.map { expr(it) }, clrFlagsOperation = flagsOperation))
+			return replacement(BirFlagsOperation(flagsOperation, operationOwner, expr(receiver),
+				arguments.map { expr(it) }, argumentTypes, birType(call.type)))
 		}
 	}
 	// Kotlin 2.4 can replace the property association of a method-generic DLL -> KLIB member-extension access with

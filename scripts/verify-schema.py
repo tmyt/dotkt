@@ -184,7 +184,7 @@ STR_OK = {
     "localClassifierName",                      # BIR local class's source name (empty for an anonymous object).
     "scope",                                    # tv.scope enum
     "scopeId", "sourceScope",                    # Opaque debug-range identities, not value-type slots.
-    "op", "cmp", "clrFlagsOperation",           # operator / compiler-carried CLR [Flags] semantic role
+    "op", "cmp",                               # operator / compiler-carried CLR [Flags] semantic role
     "value", "constant",                       # expression literal / attribute-arg scalar; CIR field Constant value
     "entry",                                    # enumValue's Kotlin entry-name identity
     "underlying", "physicalValue",              # resolved external-enum underlying CLR type + invariant integral
@@ -320,7 +320,7 @@ VIS = {"public", "private", "protected", "internal", "protectedInternal"}
 BIR_KINDS = {
     # --- core expr/stmt (kotc emit) ---
     "local", "const", "this", "var", "setLocal", "field", "setField", "staticField",
-    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "delegateInvoke",
+    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "flagsOperation", "delegateInvoke",
     "binOp", "unaryOp", "conv", "cast", "samConvert", "isInst", "isInstRef", "objEq", "concat", "cond",
     "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
     "newClosure", "newDelegate", "newSam", "newSuspendLambda",
@@ -965,36 +965,36 @@ class V:
                     self.err(f, path, f"a resolved member identity must ride on a frozen memberRef carrier key, not {carrier!r}")
                     if f.endswith(".bir.json"):
                         self.err(f, path, "memberRef is a bir2cir-authored resolved member identity and must not appear in kotc BIR")
-            if "clrFlagsOperation" in o:
-                role = o.get("clrFlagsOperation")
+            if o.get("k") == "flagsOperation":
+                role = o.get("op")
                 if f.endswith(".cir.json"):
-                    self.err(f, path + "/clrFlagsOperation",
-                             "clrFlagsOperation is a BIR semantic carrier and must be consumed before CIR")
-                if o.get("k") != "callInstance" or role not in {"or", "and", "xor", "inv", "contains"}:
-                    self.err(f, path + "/clrFlagsOperation",
-                             "clrFlagsOperation must carry a known role on a callInstance")
+                    self.err(f, path + "/op",
+                             "flagsOperation is a BIR semantic carrier and must be consumed before CIR")
+                if role not in {"or", "and", "xor", "inv", "contains"}:
+                    self.err(f, path + "/op",
+                             "flagsOperation must carry a known role")
                 required = ("ownerType", "recv", "ret", "args", "argTypes")
                 for key in required:
                     if key not in o:
-                        self.err(f, path, f"clrFlagsOperation call is missing required field {key!r}")
+                        self.err(f, path, f"flagsOperation is missing required field {key!r}")
                 args = o.get("args")
                 arg_types = o.get("argTypes")
                 expected = 0 if role == "inv" else 1
                 if not isinstance(args, list) or len(args) != expected:
                     self.err(f, path + "/args",
-                             f"clrFlagsOperation {role!r} requires exactly {expected} argument nodes")
+                             f"flagsOperation {role!r} requires exactly {expected} argument nodes")
                 elif any(argument is None for argument in args):
-                    self.err(f, path + "/args", "clrFlagsOperation arguments must be expression nodes, not null")
+                    self.err(f, path + "/args", "flagsOperation arguments must be expression nodes, not null")
                 if not isinstance(arg_types, list) or len(arg_types) != expected:
                     self.err(f, path + "/argTypes",
-                             f"clrFlagsOperation {role!r} requires exactly {expected} argument Type nodes")
+                             f"flagsOperation {role!r} requires exactly {expected} argument Type nodes")
                 elif any(not isinstance(t, dict) or not isinstance(t.get("t"), str) for t in arg_types):
-                    self.err(f, path + "/argTypes", "clrFlagsOperation argTypes must be structured Type nodes")
+                    self.err(f, path + "/argTypes", "flagsOperation argTypes must be structured Type nodes")
                 for key in ("ownerType", "ret"):
                     value = o.get(key)
                     if not isinstance(value, dict) or not isinstance(value.get("t"), str):
                         self.err(f, path + "/" + key,
-                                 f"clrFlagsOperation {key} must be a structured Type node")
+                                 f"flagsOperation {key} must be a structured Type node")
             if isinstance(o.get("k"), str):
                 k = o["k"]
                 if k == "lateinitIsInitialized" and f.endswith(".cir.json"):
