@@ -19,32 +19,14 @@ static partial class ClrFlagsOperationLowering
         {
             if (node is IBirExecutablePayload) return node;
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
-            if (Carrier(node).HasValue)
-            {
-                if (node is not BirCallInstance call)
-                    throw new InvalidOperationException("bir2cir: ClrFlagsOperation must annotate an instance call");
-                return Lower(call, refs);
-            }
-            return node;
+            return node is BirFlagsOperation operation ? Lower(operation, refs) : node;
         }
         Walk(root);
-        void AssertConsumed(BirGraphValue node)
-        {
-            if (node is IBirExecutablePayload) return;
-            if (Carrier(node).IsPresent)
-                throw new InvalidOperationException("bir2cir: ClrFlagsOperation carrier survived lowering");
-            node.VisitChildren(AssertConsumed);
-        }
-        AssertConsumed(root);
     }
 
-    static OptionalField<string> Carrier(BirGraphValue node) => node switch {
-        BirCallInstance value => value.ClrFlagsOperation, BirCallStatic value => value.ClrFlagsOperation, _ => default,
-    };
-
-    static BirCallEvaluation Lower(BirCallInstance call, ReferenceMetadataIndex refs)
+    static BirCallEvaluation Lower(BirFlagsOperation call, ReferenceMetadataIndex refs)
     {
-        var role = call.ClrFlagsOperation.Value;
+        var role = call.Op.Value;
         if (role is not ("or" or "and" or "xor" or "inv" or "contains"))
             throw new InvalidOperationException($"bir2cir: unknown ClrFlagsOperation role '{role}'");
         var owner = call.OwnerType.OrDefault()

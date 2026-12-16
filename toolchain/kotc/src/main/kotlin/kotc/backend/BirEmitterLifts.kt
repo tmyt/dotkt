@@ -997,12 +997,14 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val overrideTarget = if (externalDeclaration) declaration else fn
 		val overrideFacts = if (projectedMethodKey != null) null
 			else inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
-		val rawCall = if (!isExternalNetType(ownerClass) || memberDeclarationIdentity != null)
+		val rawCall = if (flagsOperation != null)
+			BirFlagsOperation(flagsOperation, callOwner, recv, arguments, regs.map { birType(it.type) }, resultType, sty = resultType)
+		else if (!isExternalNetType(ownerClass) || memberDeclarationIdentity != null)
 			BirCallInstance(ownerType = callOwner, virtual = virtual, recv = recv, method = fn.name.asString(),
 				nativeMethodKey = nativeDeclarationKey(declaration, "methodKey"),
 				sig = signature, typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, ret = resultType, sty = resultType,
 				args = arguments, overrides = overrideFacts, anySlot = true.takeIf { isAnySlotMethod(fn) },
-				declarationId = memberDeclarationIdentity, clrFlagsOperation = flagsOperation, externalMember = externalMember)
+				declarationId = memberDeclarationIdentity, externalMember = externalMember)
 		else {
 			// A projected CLR member without a DotKt declaration identity still needs the adapter. Emit the same neutral
 			// external-call facts as an ordinary invocation; bir2cir resolves their physical member representation.
@@ -1014,7 +1016,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				nativeMethodKey = nativeDeclarationKey(declaration, "methodKey"),
 				sig = signature, typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes,
 				ret = resultType, sty = resultType, args = arguments, overrides = overrideFacts,
-				anySlot = true.takeIf { isAnySlotMethod(fn) }, clrFlagsOperation = flagsOperation, externalMember = externalMember)
+				anySlot = true.takeIf { isAnySlotMethod(fn) }, externalMember = externalMember)
 		}
 		val call = selectedFunctionApplication(fn, declaration, boundRecv.type)?.let {
 			BirFunctionInvoke(it, recv, arguments, sty = resultType)
@@ -1092,12 +1094,14 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val arguments = regs.map { BirLocal(it.name.asString()) }
 			val liftedReferenceTypeArgs = functionReferenceTypeArgs(node, fn)
 				?: error("validated .NET method reference lost its type arguments in its lifted method frame")
-			val call = BirCallInstance(ownerType = selectedOwner, method = fn.name.asString(), sig = overloadSignature(target),
+			val call = if (flagsOperation != null)
+				BirFlagsOperation(flagsOperation, selectedOwner, BirLocal("__self"), arguments, regs.map { birType(it.type) }, liftedFuncType.ret)
+			else BirCallInstance(ownerType = selectedOwner, method = fn.name.asString(), sig = overloadSignature(target),
 				nativeMethodKey = nativeDeclarationKey(target, "methodKey"),
 				overrides = if (projectedMethodKey != null) null else inMemberDeclarationFrame(target) { overrideDeclarations(target) },
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = regs.map { birType(it.type) },
 				ret = liftedFuncType.ret, recv = BirLocal("__self"), args = arguments,
-				anySlot = true.takeIf { isAnySlotMethod(fn) }, clrFlagsOperation = flagsOperation, externalMember = externalMember,
+				anySlot = true.takeIf { isAnySlotMethod(fn) }, externalMember = externalMember,
 				declarationId = memberDeclarationIdentity)
 			val body = if (fn.returnType.isUnit()) BirExpressionStatement(call) else BirReturn(call)
 			liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body))

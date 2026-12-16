@@ -52,6 +52,7 @@ internal object BirMessagePack {
             is BirOverride -> writeBirOverride(value, packer, depth)
             is BirCallStatic -> writeBirCallStatic(value, packer, depth)
             is BirCallInstance -> writeBirCallInstance(value, packer, depth)
+            is BirFlagsOperation -> writeBirFlagsOperation(value, packer, depth)
             is BirFunctionInvoke -> writeBirFunctionInvoke(value, packer, depth)
             is BirCallLocal -> writeBirCallLocal(value, packer, depth)
             is BirFieldGet -> writeBirFieldGet(value, packer, depth)
@@ -806,7 +807,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallStatic(value: BirCallStatic, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.companionCall == null) 0 else 1) + (if (value.owner == BirField.Absent) 0 else 1) + (if (value.ownerType == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.awaitResult == null) 0 else 1) + (if (value.calleeOwner == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.clrFlagsOperation == null) 0 else 1) + (if (value.anySlot == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.companionCall == null) 0 else 1) + (if (value.owner == BirField.Absent) 0 else 1) + (if (value.ownerType == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.awaitResult == null) 0 else 1) + (if (value.calleeOwner == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.anySlot == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1))
         packer.packString("k")
         packer.packString("callStatic")
         value.companionCall?.let { child ->
@@ -900,10 +901,6 @@ internal object BirMessagePack {
             packer.packString("declarationId")
             MessagePackText.write(packer, child)
         }
-        value.clrFlagsOperation?.let { child ->
-            packer.packString("clrFlagsOperation")
-            MessagePackText.write(packer, child)
-        }
         value.anySlot?.let { child ->
             packer.packString("anySlot")
             packer.packBoolean(child)
@@ -956,7 +953,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallInstance(value: BirCallInstance, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.ownerType == null) 0 else 1) + (if (value.virtual == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.dynRet == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.awaitResult == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.anySlot == null) 0 else 1) + (if (value.superCall == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.clrFlagsOperation == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.ownerType == null) 0 else 1) + (if (value.virtual == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.dynRet == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.awaitResult == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.anySlot == null) 0 else 1) + (if (value.superCall == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1))
         packer.packString("k")
         packer.packString("callInstance")
         value.companionCall?.let { child ->
@@ -1065,10 +1062,6 @@ internal object BirMessagePack {
             packer.packString("declarationId")
             MessagePackText.write(packer, child)
         }
-        value.clrFlagsOperation?.let { child ->
-            packer.packString("clrFlagsOperation")
-            MessagePackText.write(packer, child)
-        }
         value.sty?.let { child ->
             packer.packString("sty")
             writeType(child, packer, depth + 1)
@@ -1108,6 +1101,37 @@ internal object BirMessagePack {
         value.nativeMethodKey?.let { child ->
             packer.packString("nativeMethodKey")
             MessagePackText.write(packer, child)
+        }
+    }
+
+    private fun writeBirFlagsOperation(value: BirFlagsOperation, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(7 + (if (value.sty == null) 0 else 1))
+        packer.packString("k")
+        packer.packString("flagsOperation")
+        packer.packString("op")
+        MessagePackText.write(packer, value.op)
+        packer.packString("ownerType")
+        writeType(value.ownerType, packer, depth + 1)
+        packer.packString("recv")
+        write(value.recv, packer, depth + 1)
+        packer.packString("args")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.args.size)
+        for (item0 in value.args) {
+            write(item0, packer, depth + 1 + 1)
+        }
+        packer.packString("argTypes")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.argTypes.size)
+        for (item0 in value.argTypes) {
+            writeType(item0, packer, depth + 1 + 1)
+        }
+        packer.packString("ret")
+        writeType(value.ret, packer, depth + 1)
+        value.sty?.let { child ->
+            packer.packString("sty")
+            writeType(child, packer, depth + 1)
         }
     }
 

@@ -5,14 +5,12 @@
     "params": [],
     "ret": {"t":"fqn","name":"Fixture.Access"},
     "body": [{"k":"return","value":{
-      "k":"callInstance",
+      "k":"flagsOperation",
       "ownerType":{"t":"fqn","name":"Fixture.Access"},
-      "virtual":false,
       "recv":{"k":"const","type":{"t":"fqn","name":"Fixture.Access"},"value":0},
-      "method":"inv",
       "argTypes":[],
       "ret":{"t":"fqn","name":"Fixture.Access"},
-      "clrFlagsOperation":"inv"
+      "op":"inv"
     }}]
   }]
 }

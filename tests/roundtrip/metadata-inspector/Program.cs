@@ -1488,13 +1488,13 @@ static void VerifyFlagsIrBoundary(string birPath, string cirPath)
     var cir = JsonNode.Parse(File.ReadAllText(cirPath))
         ?? throw new InvalidDataException("CLR [Flags] CIR is empty");
     var roles = DescendantObjects(bir)
-        .Select(node => node["clrFlagsOperation"]?.GetValue<string>())
-        .Where(role => role is not null)
+        .Where(node => node["k"]?.GetValue<string>() == "flagsOperation")
+        .Select(node => node["op"]!.GetValue<string>())
         .ToHashSet(StringComparer.Ordinal);
     Require(roles.SetEquals(new[] { "or", "and", "xor", "inv", "contains" }),
         "BIR does not carry every exact CLR [Flags] operation role");
-    Require(!DescendantObjects(cir).Any(node => node.ContainsKey("clrFlagsOperation")),
-        "ClrFlagsOperation carrier survived into CIR");
+    Require(!DescendantObjects(cir).Any(node => node["k"]?.GetValue<string>() == "flagsOperation"),
+        "Flags operation survived into CIR");
     Require(!DescendantObjects(cir).Any(node =>
             node["k"]?.GetValue<string>() is "callInstance" or "clrInstance" &&
             node["method"]?.GetValue<string>() is "or" or "and" or "xor" or "inv" or "contains"),

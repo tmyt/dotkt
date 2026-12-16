@@ -1,0 +1,15 @@
+{
+  "fileClass": "SelftestKt",
+  "methods": [{
+    "name": "flags",
+    "params": [],
+    "ret": {"t":"fqn","name":"Fixture.Access"},
+    "body": [{"k":"return","value":{
+      "k":"flagsOperation","op":"inv","method":"inv",
+      "ownerType":{"t":"fqn","name":"Fixture.Access"},
+      "recv":{"k":"const","type":{"t":"fqn","name":"Fixture.Access"},"value":0},
+      "args":[],"argTypes":[],
+      "ret":{"t":"fqn","name":"Fixture.Access"}
+    }}]
+  }]
+}
