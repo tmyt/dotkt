@@ -6,27 +6,22 @@ static partial class SuspendColdLowering
 {
     internal sealed partial class SourceFunGen
     {
-        BirCallStatic BindAuthoredCall(BirCallStatic call, int sourceArity, TypeNode[] sourceParameters)
+        BirCallStatic CreateAuthoredStatic(SourceHelperCall request)
         {
-            var selected = SelectAuthoredCall((call.Owner.OrDefault() as TypeNode.Fqn)?.Name,
-                call.Method.OrDefault(), true, call.TypeArgs, sourceArity, sourceParameters);
-            call.Owner = selected.Owner;
-            call.DeclarationId = selected.Identity; call.TypeArgs = selected.Arguments; call.Sig = selected.Parameters;
-            return call;
+            var selected = SelectAuthoredCall(request, isStatic: true);
+            return new BirCallStatic { Owner = selected.Owner, Method = request.Method,
+                DeclarationId = selected.Identity, TypeArgs = selected.Arguments, Sig = selected.Parameters,
+                Args = request.Arguments, Ret = request.Result };
         }
 
-        BirCallInstance BindAuthoredCall(BirCallInstance call, int sourceArity, TypeNode[] sourceParameters)
+        (TypeNode.Fqn Owner, string Identity, TypeNode[] Arguments, TypeNode[] Parameters) SelectAuthoredCall(
+            SourceHelperCall request, bool isStatic)
         {
-            var selected = SelectAuthoredCall((call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name,
-                call.Method.OrDefault(), false, call.TypeArgs, sourceArity, sourceParameters);
-            call.OwnerType = selected.Owner with { Args = ((TypeNode.Fqn)call.OwnerType.Value).Args };
-            call.DeclarationId = selected.Identity; call.TypeArgs = selected.Arguments; call.Sig = selected.Parameters;
-            return call;
-        }
-
-        (TypeNode.Fqn Owner, string Identity, TypeNode[] Arguments, TypeNode[] Parameters) SelectAuthoredCall(string owner,
-            string name, bool isStatic, OptionalField<TypeNode[]> supplied, int sourceArity, TypeNode[] sourceParameters)
-        {
+            var owner = request.Owner;
+            var name = request.Method;
+            var sourceParameters = request.Signature;
+            var sourceArguments = request.TypeArguments ?? [];
+            var sourceArity = sourceArguments.Length;
             NullableRepresentationFrame frame;
             TypeNode[] parameters;
             TypeNode.Fqn declaringOwner;
@@ -55,28 +50,27 @@ static partial class SuspendColdLowering
                 declaringOwner = new TypeNode.Fqn(owner) { KotlinAssembly = helper.DeclaringReference.AssemblyName };
                 identity = helper.DeclarationId; frame = helper.NullableFrame; parameters = helper.ParamTypeNodes;
             }
-            var sourceArguments = supplied.HasValue ? supplied.Value : Enumerable.Repeat(AnyTn, sourceArity).ToArray();
             var arguments = frame == null ? sourceArguments : frame.Close(sourceArguments, type => type,
                 type => NullableGenericErasure.EraseArgument(new TypeNode.Nullable(type), _isValueFqn),
                 type => type, type => NullableGenericErasure.EraseArgument(new TypeNode.Nullable(type), _isValueFqn));
-            return (declaringOwner, identity, arguments.Select(BirGraphValue.CopyType).ToArray(),
+            return (declaringOwner, identity ?? throw new InvalidOperationException($"Helper '{owner}.{name}' has no declaration identity"),
+                arguments.Select(BirGraphValue.CopyType).ToArray(),
                 parameters.Select(BirTypeLowering.CanonicalPhysicalSlotType).Select(BirGraphValue.CopyType).ToArray());
         }
 
         IBirExpression CompanionFactoryCall(string semanticOwner, string method, TypeNode[] typeArgs,
             TypeNode[] signature, IBirExpression[] arguments, TypeNode result)
         {
-            if (_refs.TryCompilerStdlibCompanionSingleton(semanticOwner, out var type, out var singleton))
-            {
-                return BindAuthoredCall(new BirCallInstance { OwnerType = type, Method = method,
-                    TypeArgs = typeArgs, Sig = signature, Args = arguments, Ret = result, Virtual = false,
-                    Recv = new BirStaticFieldGet { OwnerType = ClrMemberResolution.ExactDeclaringOwner(singleton),
-                        Name = singleton.Name, Sty = type, FieldRef = singleton } },
-                    typeArgs.Length, signature);
-            }
-            return BindAuthoredCall(new BirCallStatic { Owner = new TypeNode.Fqn(semanticOwner),
-                Method = method, TypeArgs = typeArgs, Sig = signature, Args = arguments, Ret = result },
-                typeArgs.Length, signature);
+            var request = new SourceHelperCall(semanticOwner, method, signature, arguments, result, typeArgs);
+            if (!_refs.TryCompilerStdlibCompanionSingleton(semanticOwner, out var type, out var singleton))
+                return CreateAuthoredStatic(request);
+
+            var selected = SelectAuthoredCall(request with { Owner = type.Name }, isStatic: false);
+            return new BirCallInstance { OwnerType = selected.Owner with { Args = type.Args }, Method = method,
+                DeclarationId = selected.Identity, TypeArgs = selected.Arguments, Sig = selected.Parameters,
+                Args = arguments, Ret = result, Virtual = false,
+                Recv = new BirStaticFieldGet { OwnerType = ClrMemberResolution.ExactDeclaringOwner(singleton),
+                    Name = singleton.Name, Sty = type, FieldRef = singleton } };
         }
     }
 }
