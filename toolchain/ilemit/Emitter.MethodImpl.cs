@@ -48,6 +48,7 @@ sealed partial class Emitter
             {
                 if (descriptor != null && descriptor.LocalMethodDefinitionSlot.IsPresent)
                     throw new InvalidOperationException($"ilemit: {role} MethodImpl selects two declarations");
+                // member-lookup-residual: check the descriptor against its selected MemberRef; no candidate search.
                 if (reference.Kind != MemberRefNode.Kinds.Method || reference.DeclaringType is not TypeNode.Fqn selected
                     || descriptor != null && (reference.Name != descriptor.Member || reference.GenericArity != descriptor.Arity))
                     throw new InvalidOperationException($"ilemit: {role} MethodImpl disagrees with its selected reference: {reference.Describe()}");
