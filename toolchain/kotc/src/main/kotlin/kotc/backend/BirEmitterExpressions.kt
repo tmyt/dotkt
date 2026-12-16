@@ -573,7 +573,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		}
 		else {
 			// A lifted local class prepends its captured outer locals (evaluated here, in the outer context).
-			val capArgs = klass?.let { localClassCaptures[it] }?.map { capValueExpr(it) } ?: emptyList()
+			val capArgs = klass?.let { localClassCaptures[it] }?.map { captureArgument(it) } ?: emptyList()
 			val args = listOfNotNull(outerArg) + capArgs + ctorArgs
 			// Carry the complete selected declaration shape, including kotc-authored enclosing/capture slots. These entries
 			// correspond index-for-index with `args`; bir2cir links the exact local constructor and never chooses by arity.

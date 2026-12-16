@@ -2114,9 +2114,14 @@ internal fun BirEmitter.capValueExpr(d: IrValueDeclaration): kotc.bir.BirExpress
 	// without this a `buildString { … appendTwoDigits(x) … }` carrier passed `$this$buildString` verbatim while its
 	// param was `__recvN` -> ilemit "load unknown var $this$buildString"), then `valSubst`, then the `<this>`/local
 	// fallback. selfSubst/captureSubst are IDENTITY-keyed (the receiver by symbol, not name).
-	(captureSubst[d] ?: selfSubst[d] ?: valSubst[d]
-		?: if (d.name.asString() == "<this>") kotc.bir.BirThis() else kotc.bir.BirLocal(localSlotName(d)))
-		.withStaticType { captureFieldType(d) }
+	captureSubst[d] ?: selfSubst[d] ?: valSubst[d]
+		?: if (d.name.asString() == "<this>") kotc.bir.BirThis() else kotc.bir.BirLocal(localSlotName(d))
+
+// A lifted callable's synthetic arguments are executable operands in the caller's
+// frame. Unlike closure storage initializers, they can be spilled across a later
+// suspending argument and need their own use-site type.
+internal fun BirEmitter.captureArgument(d: IrValueDeclaration): kotc.bir.BirExpression =
+	capValueExpr(d).withStaticType { captureFieldType(d) }
 
 /**
  * The lambda's value parameters in DELEGATE (physical `FunctionN` type-argument) order — everything but the
