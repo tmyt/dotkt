@@ -1,6 +1,9 @@
 package roundtrip.valueclass
 
-value class Token internal constructor(internal val raw: Int) {
+import kotlin.clr.ClrName
+
+value class Token internal constructor(@get:ClrName("ReadTokenStorage") internal val raw: Int) {
+    val computed: Int get() = raw + 1
     fun doubled(): Int = raw * 2
 }
 

@@ -7,6 +7,7 @@ class ValueClassRoundtripTests {
     @TestAttribute
     fun nonPublicUnderlyingPropertyMetadata() {
         val token = tokenOf(21)
+        ClassicAssert.AreEqual(22, token.computed)
         ClassicAssert.AreEqual(42, token.doubled())
         ClassicAssert.AreEqual(42, tokenValue(token))
     }

@@ -44,6 +44,7 @@ static partial class MemberCallSubstitution
                 new(name, args) { KotlinAssembly = typeof(MemberCallSubstitution).Assembly.GetName().Name };
 
             InjectedStaticPropertySelfTest(refs, context);
+            SelectedValueGetterSelfTest(context);
 
             _localDeclarationIds = new HashSet<string> { "local-clear", "local-contains" };
             foreach (var (member, physical, signature) in new[] {
@@ -296,6 +297,28 @@ static partial class MemberCallSubstitution
             _localDeclarationIds = oldIds;
         }
         Console.WriteLine("[typed member calls] self-test OK (exact IDs/byref, companion effects, ordered count adaptation, constrained frames, property ownership, scalar readers)");
+    }
+
+    static void SelectedValueGetterSelfTest(CollectionHelperBinding.CollectionSourceContext context)
+    {
+        const string type = "Probe.Value";
+        const string assembly = "ValueProbe";
+        var catalog = new ReferenceDotKtMetadata().Declare(type, kotlin: true, alias: "System.UInt32");
+        catalog.InlineBacking.Add(type, ("data", "getter", "int"));
+        using var refs = ReferenceMetadataIndex.CatalogTestIndex((assembly, catalog));
+        var owner = new TypeNode.Fqn(type) { KotlinAssembly = assembly };
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        BirCallInstance Getter(string id) => new() { OwnerType = owner, Method = "data", Prop = "get",
+            DeclarationId = id, Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
+            Recv = new BirLocal { Name = "receiver", Sty = owner }, Ret = integer };
+        if (TransformCall(Getter("getter"), refs, context) is not BirConvert { To.Value: TypeNode.Fqn { Name: "int" } })
+            throw new InvalidOperationException("Value-class getter selection did not preserve its storage conversion");
+        try
+        {
+            TransformCall(Getter("other"), refs, context);
+            throw new InvalidOperationException("A mismatched ID was accepted based on the value-class getter's spelling");
+        }
+        catch (InvalidOperationException failure) when (failure.Message.Contains("requires its selected value-class getter")) { }
     }
 
     static void InjectedStaticPropertySelfTest(ReferenceMetadataIndex refs, CollectionHelperBinding.CollectionSourceContext context)

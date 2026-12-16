@@ -63,11 +63,17 @@ static partial class RoundtripMetadata
                 new BirBasicEnumCarrierEntry { Name = "A", Ordinal = 0, PhysicalValue = "7" },
             } },
         };
+        var storage = new BirFieldDeclaration { Name = "physical", SourceFieldId = "source-storage",
+            ExecutableFieldId = "selected-storage", ValueClassStorage = "data", AnnotationBackingGetter = "selected-getter" };
         var value = new BirClassDefinition { Name = "Probe.Value", Kind = "class", RoundtripTypeHeaderPending = true,
-            Mods = new BirModifiers { Value = true } };
+            Mods = new BirModifiers { Value = true },
+            Fields = new[] { new BirFieldDeclaration { Name = "data", SourceFieldId = "decoy" }, storage } };
         var late = new BirClassDefinition { Name = "Probe.Late", Kind = "class", Mods = new BirModifiers { Object = true } };
         var types = new IBirTypeDeclaration[] { owner, companion, contract, rich, enumeration, value, late };
         var file = new BirFileDeclaration { Types = types };
+        LocalFieldDefinitions.BindSource(new[] { file }, out _);
+        if (storage.ValueClassStorage.IsPresent || storage.LocalFieldDefinition?.PublishedExecutableId != "selected-storage")
+            throw new InvalidOperationException("Value-class storage lost its producer-selected field identity");
         var methods = owner.Methods.Value;
         var entries = enumeration.Entries.Value;
         StampTypeHeaders(file, runtimeMode: false);
@@ -99,7 +105,8 @@ static partial class RoundtripMetadata
         ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch,
             Representation: new TypeNode.Fqn("Probe.Source", [new TypeNode.Star()]),
             ManagedReference: new("Probe.Source", null, [1], "slot", "invoker")));
-        ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value));
+        ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value,
+            ValueStorage: new("data", "selected-storage", "selected-getter")));
         ExpectTypeMetadata(rich, new(KotlinTypeRole.Authored, RichEntries: [new("SECOND", "SlotTwo"), new("FIRST")]));
         ExpectTypeMetadata(enumeration, new(KotlinTypeRole.Authored));
         var context = owner.Attrs.Value[0];

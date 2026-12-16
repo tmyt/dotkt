@@ -89,6 +89,24 @@ static class LocalFieldDefinitions
             if (value is BirFieldDeclaration storage)
                 storage.ExecutableFieldId = default;
         }
+        foreach (var owner in roots.SelectMany(root => root.Types.OrEmpty()).OfType<BirClassDefinition>())
+        {
+            var roles = owner.Fields.OrEmpty().Where(field => field.ValueClassStorage.HasValue).ToArray();
+            if (owner.Mods.OrDefault()?.Value.OrDefault() != true)
+            {
+                if (roles.Length != 0) throw new InvalidOperationException("Only a Kotlin value class owns underlying storage");
+                continue;
+            }
+            if (roles is not [var storage] || storage.Static.OrDefault()
+                || storage.ValueClassStorage.OrDefault() is not { Length: > 0 } property
+                || storage.SourceFieldId.OrDefault() is not { } sourceId || !published.TryGetValue(sourceId, out var field))
+                throw new InvalidOperationException($"Kotlin value class '{owner.Name.OrDefault()}' has no exact source storage");
+            field.Identity.PublishedExecutableId = field.Id;
+            owner.RoundtripTypeFacts = (owner.RoundtripTypeFacts ?? new TypeMetadata()) with {
+                ValueStorage = new(property, field.Id, storage.AnnotationBackingGetter.OrDefault()),
+            };
+            storage.ValueClassStorage = default;
+        }
         publishField = node =>
         {
             if (node is BirStaticFieldGet objectRead && objectRead.ObjectValue.OrDefault())

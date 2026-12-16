@@ -2360,7 +2360,8 @@ data class BirFieldDeclaration(
     val annotationBackingGetter: String? = null,
     val annotationBackingRole: String? = null,
     val ctxFnType: Int? = null,
-    val executableFieldId: String? = null
+    val executableFieldId: String? = null,
+    val valueClassStorage: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2504,6 +2505,10 @@ data class BirFieldDeclaration(
         }
         executableFieldId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"executableFieldId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        valueClassStorage?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"valueClassStorage\":")
             TypeNodeJson.writeString(value, output)
         }
         output.append('}')

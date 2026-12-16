@@ -1202,6 +1202,8 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		// This exact association distinguishes backing storage from a field
 		// next to an unrelated property with the same name.
 		val backingGetter = p.getter?.takeIf { routed }?.let { declarationIdForPhysicalAllocation(it) }
+		val valueClassStorage = klass.valueClassRepresentation?.underlyingPropertyNamesToTypes
+			?.singleOrNull()?.first?.takeIf { it == p.name }?.asString()
 		val fieldDeclaration = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			sourceFieldId = sourceFieldId(bf),
@@ -1211,7 +1213,8 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
 			ctxFnType = fieldContextFunctionCount(p),
 			annotationBackingGetter = backingGetter,
-			annotationBackingRole = backingGetter?.let { if (p.isDelegated) "delegate" else "field" })
+			annotationBackingRole = backingGetter?.let { if (p.isDelegated) "delegate" else "field" },
+			valueClassStorage = valueClassStorage)
 	}
 	// Standalone frontend-synthesized fields (chiefly class-delegation storage) follow the same instance-initializer
 	// expansion below as property backing fields.

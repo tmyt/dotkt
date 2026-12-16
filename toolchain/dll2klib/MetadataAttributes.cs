@@ -614,6 +614,25 @@ internal sealed class MetadataAttributes
         return _identities.GetOrAdd(owner, ReadIdentity);
     }
 
+    internal FieldDefinitionHandle SelectedValueField(TypeDefinitionHandle owner, ValueStorageMetadata storage)
+    {
+        var definition = _md.GetTypeDefinition(owner);
+        var fields = definition.GetFields().Where(handle =>
+            DeclarationIdentity(handle) is { PhysicalOnly: true } id && id.Id == storage.FieldId).ToArray();
+        if (fields is not [var field] || (_md.GetFieldDefinition(field).Attributes & FieldAttributes.Static) != 0)
+            throw new InvalidDataException("The Kotlin value-class storage has no exact instance FieldDef");
+        if (storage.GetterId is { } getterId)
+        {
+            var getters = definition.GetMethods().Where(handle =>
+                DeclarationIdentity(handle) is { PhysicalOnly: false } id && id.Id == getterId).ToArray();
+            if (getters is not [var getter] || (_md.GetMethodDefinition(getter).Attributes & MethodAttributes.Static) != 0
+                || (Member(getter)?.Accessor?.Kind != "get" && !definition.GetProperties().Any(property =>
+                    _md.GetPropertyDefinition(property).GetAccessors().Getter == getter)))
+                throw new InvalidDataException("The Kotlin value-class storage has no exact instance getter MethodDef");
+        }
+        return field;
+    }
+
     internal SlotMetadata? Slot(EntityHandle owner)
     {
         if (owner.IsNil || !DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return null;

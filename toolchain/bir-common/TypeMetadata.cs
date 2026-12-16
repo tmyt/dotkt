@@ -28,11 +28,13 @@ internal sealed record TypeMetadata(
     CompanionTypeMetadata? Companion = null,
     StaticTypeMetadata? Statics = null,
     ImmutableArray<RichEnumEntryMetadata> RichEntries = default,
-    string? SingletonFieldId = null)
+    string? SingletonFieldId = null,
+    ValueStorageMetadata? ValueStorage = null)
 {
     internal bool IsEmpty => Role == KotlinTypeRole.None && Flags == KotlinTypeFlags.None &&
         Visibility is null && InnerCaptured is null && Representation is null && Hierarchy is null &&
-        ManagedReference is null && Companion is null && Statics is null && RichEntries.IsDefault && SingletonFieldId is null;
+        ManagedReference is null && Companion is null && Statics is null && RichEntries.IsDefault
+        && SingletonFieldId is null && ValueStorage is null;
     internal bool HasFlag(KotlinTypeFlags flag) => (Flags & flag) != 0;
 }
 
@@ -63,6 +65,7 @@ internal sealed record ManagedReferenceTypeMetadata(string Owner, string? Declar
     string SlotId, string InvokerId);
 internal sealed record CompanionTypeMetadata(string Owner, string Name, string Visibility);
 internal sealed record StaticTypeMetadata(string Owner, ImmutableArray<string> ProtectedNested = default);
+internal sealed record ValueStorageMetadata(string Property, string FieldId, string? GetterId);
 internal sealed record RichEnumEntryMetadata(string Name, string? Field = null)
 {
     internal string PhysicalField => Field ?? Name;
@@ -73,7 +76,7 @@ internal static class TypeMetadataCodec
     internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinTypeMetadataAttribute";
     private const int Role = 0, Flags = 1, Visibility = 2, InnerCaptured = 3, Representation = 4, Hierarchy = 5;
     private const int Companion = 6, Statics = 7, ManagedReference = 8, RichEntries = 9;
-    private const int SingletonField = 10;
+    private const int SingletonField = 10, ValueStorage = 11;
     private static readonly char[] ForbiddenCompanionNameCharacters = ['.', '/', '\\', '<', '>', ':', '[', ']', '$'];
     private const KotlinTypeFlags SupportedFlags = KotlinTypeFlags.Data | KotlinTypeFlags.Object |
         KotlinTypeFlags.Sealed | KotlinTypeFlags.Value | KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch;
@@ -91,7 +94,8 @@ internal static class TypeMetadataCodec
             (value.InnerCaptured.HasValue ? 1 : 0) + (value.Representation is null ? 0 : 1) +
             (value.Hierarchy is null ? 0 : 1) + (value.Companion is null ? 0 : 1) +
             (value.Statics is null ? 0 : 1) + (value.ManagedReference is null ? 0 : 1) +
-            (value.RichEntries.IsDefault ? 0 : 1) + (value.SingletonFieldId is null ? 0 : 1));
+            (value.RichEntries.IsDefault ? 0 : 1) + (value.SingletonFieldId is null ? 0 : 1)
+            + (value.ValueStorage is null ? 0 : 1));
         if (value.Role != KotlinTypeRole.None) { writer.Write(Role); writer.Write((int)value.Role); }
         if (value.Flags != KotlinTypeFlags.None) { writer.Write(Flags); writer.Write((int)value.Flags); }
         if (value.Visibility is { } visibility) { writer.Write(Visibility); IrMessagePack.WriteString(ref writer, visibility); }
@@ -140,6 +144,14 @@ internal static class TypeMetadataCodec
             writer.Write(SingletonField);
             DeclarationIdentityCodec.WriteId(ref writer, singleton);
         }
+        if (value.ValueStorage is { } storage)
+        {
+            writer.Write(ValueStorage);
+            writer.WriteArrayHeader(storage.GetterId is null ? 2 : 3);
+            IrMessagePack.WriteString(ref writer, storage.Property);
+            DeclarationIdentityCodec.WriteId(ref writer, storage.FieldId);
+            if (storage.GetterId is { } getter) DeclarationIdentityCodec.WriteId(ref writer, getter);
+        }
     }
 
     internal static TypeMetadata Decode(string codec, byte[] content, int physicalArity)
@@ -148,7 +160,7 @@ internal static class TypeMetadataCodec
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
             var count = reader.ReadMapHeader();
-            if (count is < 1 or > SingletonField + 1) throw new FormatException("invalid field count");
+            if (count is < 1 or > ValueStorage + 1) throw new FormatException("invalid field count");
             var role = KotlinTypeRole.None;
             var flags = KotlinTypeFlags.None;
             string? visibility = null;
@@ -160,11 +172,12 @@ internal static class TypeMetadataCodec
             StaticTypeMetadata? statics = null;
             ImmutableArray<RichEnumEntryMetadata> richEntries = default;
             string? singleton = null;
+            ValueStorageMetadata? valueStorage = null;
             var seen = 0;
             for (var i = 0; i < count; i++)
             {
                 var key = reader.ReadInt32();
-                if (key is < Role or > SingletonField || (seen & (1 << key)) != 0)
+                if (key is < Role or > ValueStorage || (seen & (1 << key)) != 0)
                     throw new FormatException("unknown or duplicate field");
                 seen |= 1 << key;
                 switch (key)
@@ -186,11 +199,17 @@ internal static class TypeMetadataCodec
                     case ManagedReference: managedReference = ReadManagedReference(ref reader); break;
                     case RichEntries: richEntries = ReadRichEntries(ref reader); break;
                     case SingletonField: singleton = DeclarationIdentityCodec.ReadId(ref reader); break;
+                    case ValueStorage:
+                        var width = reader.ReadArrayHeader();
+                        if (width is not (2 or 3)) throw new FormatException("invalid value-class storage shape");
+                        valueStorage = new(IrMessagePack.ReadString(ref reader), DeclarationIdentityCodec.ReadId(ref reader),
+                            width == 3 ? DeclarationIdentityCodec.ReadId(ref reader) : null);
+                        break;
                 }
             }
             if (!reader.End) throw new FormatException("trailing type data");
             var value = new TypeMetadata(role, flags, visibility, innerCaptured, representation, hierarchy, managedReference,
-                companion, statics, richEntries, singleton);
+                companion, statics, richEntries, singleton, valueStorage);
             Validate(value);
             if (innerCaptured > physicalArity || managedReference is not null && managedReference.Slots.Length != physicalArity)
                 throw new FormatException("type metadata does not match the physical generic frame");
@@ -409,6 +428,10 @@ internal static class TypeMetadataCodec
             throw new FormatException("invalid type facts");
         if (value.Visibility is not (null or "private" or "protected" or "internal" or "public" or "protectedInternal"))
             throw new FormatException("invalid type visibility");
+        if (value.ValueStorage is { } storage && (!value.HasFlag(KotlinTypeFlags.Value)
+            || string.IsNullOrEmpty(storage.Property) || string.IsNullOrEmpty(storage.FieldId)
+            || storage.GetterId is "" || storage.GetterId == storage.FieldId))
+            throw new FormatException("invalid value-class storage");
         if (value.Companion is { } companion)
         {
             static bool Segment(string name) => !string.IsNullOrEmpty(name) &&

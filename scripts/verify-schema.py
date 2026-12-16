@@ -1446,6 +1446,11 @@ class V:
                             not isinstance(getter, str) or not getter or site not in ("field", "delegate")):
                         self.err(f, p, "a backing annotation association needs a BIR field, getter ID, and field or delegate site")
                     continue
+                if key == "valueClassStorage":
+                    if (role != "field" or not f.endswith(".bir.json") or not isinstance(val, str) or not val
+                            or not isinstance(o.get("sourceFieldId"), str) or not o["sourceFieldId"] or o.get("static")):
+                        self.err(f, p, "value-class storage requires an instance BIR field with its source identity")
+                    continue
                 if key == "projectedDeclaringOwner":
                     if (role not in ("override", "override-target") or not f.endswith(".bir.json")
                             or not isinstance(o.get("nativeMethodKey"), str) or not o["nativeMethodKey"]):

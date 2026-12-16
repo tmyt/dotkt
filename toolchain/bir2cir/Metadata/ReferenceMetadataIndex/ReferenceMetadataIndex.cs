@@ -4219,23 +4219,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _ => t,
     };
 
-    // An @JvmInline value class's backing-field getter call (`x.get_data()`): the inline UNBOX. Returns the CLR conv
-    // token for the field's declared type so the call collapses to `conv(recv)` (the erased primitive IS the value).
-    public bool TryInlineFieldGetter(TypeNode.Fqn owner, string member, out string conv)
+    // The source ID selects the value-class unbox operation. An operand's
+    // property spelling may check consistency but never selects the getter.
+    internal string InlineFieldGetterConversion(TypeNode.Fqn owner, string selectedId, string propertyName,
+        string accessorKind, int argumentCount)
     {
-        conv = null;
-        return TypeFact(FactOwner(owner), null, InlineBackingOf) is { } info && member == info.Getter && (conv = info.Conv) != null;
-    }
-
-    public bool TryInlineFieldGetter(TypeNode.Fqn owner, string propertyName, string accessorKind, out string conv)
-    {
-        conv = null;
-        if (accessorKind != "get" || TypeFact(FactOwner(owner), null, InlineBackingOf) is not { } info
-            || !TryMembersByBirOwner(FactOwner(owner), out var members)) return false;
-        return members.Any(member => member.Name == info.Getter
-                && !member.IsPropertyBridge && member.SourcePropertyName == propertyName
-                && member.AccessorKind == accessorKind)
-            && (conv = info.Conv) != null;
+        if (TypeFact(FactOwner(owner), null, InlineBackingOf) is not { } info) return null;
+        var selectedGetter = selectedId == info.GetterId;
+        var underlyingRead = accessorKind == "get" && propertyName == info.Property;
+        if ((selectedGetter && (argumentCount != 0 || accessorKind != null && !underlyingRead))
+            || (underlyingRead && !selectedGetter))
+            throw new InvalidOperationException($"bir2cir: '{owner.Name}.{info.Property}' requires its selected value-class getter");
+        return selectedGetter ? info.Conv : null;
     }
 
     // Whether the owner is an @JvmInline value class erased to a primitive CLR form (so `new T(arg)` is the inline BOX).
@@ -5157,7 +5152,7 @@ sealed class ReferenceDotKtMetadata
     // Exact @JvmInline value-class TypeDef -> (its single backing-field getter "get_data", the field's CLR conv token).
     // The class is ERASED to its primitive CLR form, so `get_data()` is the inline unbox: it collapses to the receiver
     // value conv'd to the field's declared type (a `conv`, never a `ldfld data` — the erased primitive has no field).
-    public readonly Dictionary<string, (string Getter, string Conv)> InlineBacking = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, (string Property, string GetterId, string Conv)> InlineBacking = new(StringComparer.Ordinal);
     // Executable defaults are indexed only by the declaration that owns them.
     public readonly Dictionary<string, Dictionary<int, IBirExpression>> KotlinDefaultsByDeclarationId = new(StringComparer.Ordinal);
 

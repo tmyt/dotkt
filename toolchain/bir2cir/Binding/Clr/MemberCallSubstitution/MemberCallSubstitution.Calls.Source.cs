@@ -342,12 +342,12 @@ static partial class MemberCallSubstitution
         if (staticProperty != null) { node.PreserveIdentity(name, staticProperty); node.Prop = default; }
         var bindingExact = inheritedBinding;
         var hasExact = bindingExact != null || refs.TryDeclarationClrBinding(selectedId, out bindingExact);
+        node.HasIdentity(out var inlineProperty, out var inlineKind);
+        var inlineConversion = instance
+            ? refs.InlineFieldGetterConversion(memberOwner, selectedId, inlineProperty, inlineKind, arguments.Length) : null;
         if (instance && arguments.Length == 0 && hasExact && bindingExact.Conv && bindingExact.ConvTo != null)
             return new BirConvert { To = CopyCallType(bindingExact.ConvTo), E = CopyCallExpression(node.Receiver.OrDefault()) };
-        var inlineGetter = node.HasIdentity(out var inlineProperty, out var inlineKind)
-            ? refs.TryInlineFieldGetter(memberOwner, inlineProperty, inlineKind, out var inlineConversion)
-            : refs.TryInlineFieldGetter(memberOwner, name, out inlineConversion);
-        if (instance && inlineGetter)
+        if (inlineConversion != null)
             return new BirConvert { To = new TypeNode.Fqn(inlineConversion), E = CopyCallExpression(node.Receiver.OrDefault()) };
         if (instance && CollectionCall(node, owner, refs, context, CollectionCallKind.Static) is { } collection)
         { BindAuthoredHelper(collection, refs, context); return collection; }

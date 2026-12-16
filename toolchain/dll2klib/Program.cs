@@ -1719,7 +1719,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
         }
         if (isKotlinValue)
-            AddValueClassRepresentation(handle, def, result, names, signatures, typeContext);
+            AddValueClassRepresentation(handle, typeFacts!.ValueStorage
+                ?? throw new InvalidDataException("Kotlin value class has no selected underlying storage"), result, names, signatures, typeContext);
         var accessorPairs = KotlinAccessorPairs(handle, def, typeParameterIds);
         var customFieldAccessors = CustomFieldAccessors(def);
         var kotlinPropertyAccessorMethods = accessorPairs
@@ -3828,33 +3829,15 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private void AddValueClassRepresentation(
         TypeDefinitionHandle ownerHandle,
-        TypeDefinition owner,
+        ValueStorageMetadata storage,
         Class declaration,
         NameTable names,
         SignatureDecoder signatures,
         GenericContext context)
     {
-        // The trusted Value flag identifies the source value-class declaration. Its one
-        // declared instance field is the underlying value; static fields are unrelated
-        // implementation details. Preserve the Kotlin property name independently of
-        // constructor visibility/order so FIR need not reconstruct it from a projected
-        // primary constructor.
-        var instanceFields = owner.GetFields()
-            .Select(handle => (Handle: handle, Field: _md.GetFieldDefinition(handle)))
-            .Where(x => (x.Field.Attributes & FieldAttributes.Static) == 0)
-            .ToArray();
-        if (instanceFields.Length != 1) return;
-
-        var (fieldHandle, field) = instanceFields[0];
-        var fieldName = _md.GetString(field.Name);
-        var propertyName = owner.GetProperties()
-            .Select(handle => _md.GetString(_md.GetPropertyDefinition(handle).Name))
-            .FirstOrDefault(name =>
-                fieldName == name ||
-                fieldName == "<" + name + ">k__BackingField")
-            ?? fieldName;
-
-        declaration.InlineClassUnderlyingPropertyName = names.String(propertyName);
+        var fieldHandle = _attrs.SelectedValueField(ownerHandle, storage);
+        var field = _md.GetFieldDefinition(fieldHandle);
+        declaration.InlineClassUnderlyingPropertyName = names.String(storage.Property);
         declaration.InlineClassUnderlyingType = ProjectType(
             fieldHandle,
             field.DecodeProjectedSignature(signatures, context),

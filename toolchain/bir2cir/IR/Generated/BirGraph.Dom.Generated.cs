@@ -2334,6 +2334,7 @@ internal static class BirGraphDom
                 case "annotationBackingRole": break;
                 case "ctxFnType": break;
                 case "executableFieldId": break;
+                case "valueClassStorage": break;
                 case "suspendFnTypePre": break;
                 case "roundtripMetadataPending": break;
                 case "roundtripCallableVisibility": break;
@@ -2384,6 +2385,7 @@ internal static class BirGraphDom
             AnnotationBackingRole = Field<string>(fields, "annotationBackingRole", value => value!.GetValue<string>()),
             CtxFnType = Field<int>(fields, "ctxFnType", value => value!.GetValue<int>()),
             ExecutableFieldId = Field<string>(fields, "executableFieldId", value => value!.GetValue<string>()),
+            ValueClassStorage = Field<string>(fields, "valueClassStorage", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),
