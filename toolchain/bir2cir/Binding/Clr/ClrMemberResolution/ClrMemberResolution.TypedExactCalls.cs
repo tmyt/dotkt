@@ -99,7 +99,6 @@ static partial class ClrMemberResolution
             Sig = plan.Reference.ParameterTypes.Select(BirGraphValue.CopyType).ToArray(),
             Ret = BirGraphValue.CopyType(plan.Result), Sty = BirGraphValue.CopyType(plan.Result),
             Args = ExactArguments(plan, arguments, operands), MemberRef = BirMemberReference.FromPhysical(plan.Reference),
-            DotktDeclarationIdentityBound = true,
         };
         if (plan.Visibility != null)
         {
@@ -123,7 +122,6 @@ static partial class ClrMemberResolution
             Sig = plan.Reference.ParameterTypes.Select(BirGraphValue.CopyType).ToArray(),
             Ret = BirGraphValue.CopyType(plan.Result), Sty = BirGraphValue.CopyType(plan.Result),
             Args = ExactArguments(plan, arguments, operands), MemberRef = BirMemberReference.FromPhysical(plan.Reference),
-            DotktDeclarationIdentityBound = true,
         };
         if (plan.Visibility != null)
         {

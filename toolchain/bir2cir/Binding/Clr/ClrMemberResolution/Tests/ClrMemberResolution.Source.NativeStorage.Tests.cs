@@ -289,7 +289,7 @@ static partial class ClrMemberResolution
                 (RestrictedEventCall(new BirEventRemove { Type = eventOwner, Event = "DisplayOnly", Recv = eventReceiver, Handler = handler,
                     NativeDeclaringOwner = eventDeclaration, NativeMethodKey = Key(eventPe, protectedEvent.GetRemoveMethod(true)) }, eventRefs), "remove_Changed"),
             })
-                Need(call is BirCallInstance instance && instance.DotktDeclarationIdentityBound.OrDefault()
+                Need(call is BirCallInstance instance
                     && instance.MemberRef.OrDefault() is { } selected
                     && selected.Assembly.Value == eventScope && selected.Name.Value == name
                     && selected.DeclaringType.Value is TypeNode.Fqn {

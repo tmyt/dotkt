@@ -38,6 +38,7 @@ static partial class ClrMemberResolution
                 definitions, refs);
             if (plan == null) return node;
             call.MemberRef = BirMemberReference.FromPhysical(plan.Reference);
+            call.NativeMethodKey = default;
             var declared = ResolvedMethodTypeParameters(plan.Declaration, call.TypeArgs.OrEmpty().Length);
             call._resolvedMethodTypeParams = declared == null ? default(OptionalField<BirTypeParameter[]>)
                 : OptionalField<BirTypeParameter[]>.Of(declared.Select(parameter => ReferenceMetadataReader.GenericParamSourceDeclaration(parameter, refs)).ToArray());

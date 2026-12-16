@@ -583,7 +583,6 @@ static partial class MemberCallSubstitution
             // (including nullability). MemberRef already owns the CLR signature.
             call._resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(helper, call.TypeArgs.OrEmpty().Length, refs);
             ClrMemberResolution.StampNativeDelegateArgumentTargets(null, refs, operands, call.TypeArgs.OrEmpty(), helper, []);
-            call.DotktDeclarationIdentityBound = true;
         }
         return call;
     }

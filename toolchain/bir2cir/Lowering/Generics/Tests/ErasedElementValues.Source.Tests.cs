@@ -26,7 +26,7 @@ static partial class ErasedElementValues
         var constrained = new BirConstrainedCall { Method = "use", Iface = new TypeNode.Fqn("Contract"),
             RecvType = variable, Recv = Local("value"), Ret = ObjectType, Args = Array.Empty<IBirExpression>(),
             Sig = Array.Empty<TypeNode>(), TypeArgs = Array.Empty<TypeNode>(), DeclarationId = "selected", SuspendCall = false,
-            DotktDeclarationIdentityBound = true, NullableWitnessCount = 0,
+            NullableWitnessCount = 0,
         };
         var closure = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",
             Captures = new IBirExpression[] { Local("value") },
@@ -102,7 +102,7 @@ static partial class ErasedElementValues
             || ((BirLocal)((BirCast)closure.Captures.Value[0]).E.Value).ErasedValueVariableFact.OrDefault() != variable
             || ((BirReturn)closure.SynthClass.Value.Body.Value[0]).Value.Value is not BirLocal { Sty.Value: TypeNode.Tv }
             || ((BirExpressionStatement)method.Body.Value[^1]).Expr.Value is not BirCallInstance {
-                Virtual.Value: true, DeclarationId.Value: "selected", DotktDeclarationIdentityBound.Value: true,
+                Virtual.Value: true, DeclarationId.Value: "selected",
                 Recv.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "Contract" } } }
             || !ReferenceEquals(((BirCallInstance)((BirExpressionStatement)method.Body.Value[^1]).Expr.Value).Sig.Value, signature)
             || !ReferenceEquals(((BirCallInstance)((BirExpressionStatement)method.Body.Value[^1]).Expr.Value).Args.Value, arguments)

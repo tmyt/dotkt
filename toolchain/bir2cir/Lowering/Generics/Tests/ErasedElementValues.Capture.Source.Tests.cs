@@ -30,7 +30,7 @@ static partial class ErasedElementValues
         }, Result = new BirLocal { Name = "alias", Sty = variable } };
         var constrained = new BirConstrainedCall { Iface = new TypeNode.Fqn("Contract"), RecvType = variable,
             Recv = receiver, Method = "use", Args = Array.Empty<IBirExpression>(), Ret = unit,
-            DeclarationId = "chosen", DotktDeclarationIdentityBound = true };
+            DeclarationId = "chosen" };
         var guard = new BirCast { Type = variable, Sty = variable, ReifiedTypeOperand = false,
             E = new BirLocal { Name = "alias", Sty = variable } };
         var arrayRead = new BirArrayGet { Elem = variable, Array = new BirLocal { Name = "array", Sty = new TypeNode.Array(variable) },
@@ -56,7 +56,7 @@ static partial class ErasedElementValues
             && closure.Captures.Value[0] is BirCast captureCast && ReferenceEquals(captureCast.E.Value, operand)
             && ((BirLocal)operand.Result.Value).Sty.Value == ObjectType
             && method.Body.Value[2] is BirExpressionStatement { Expr.Value: BirCallInstance call }
-            && call.DeclarationId.Value == "chosen" && call.DotktDeclarationIdentityBound.Value
+            && call.DeclarationId.Value == "chosen"
             && call.Recv.Value is BirCast receiverCast && ReferenceEquals(receiverCast.E.Value, receiver)
             && guard.Type.Value == new TypeNode.Nullable(new TypeNode.Fqn("Bound"))
             && arrayRead.Elem.Value == variable && !read.ErasedValueVariableFact.IsPresent,

@@ -47,7 +47,7 @@ static partial class ClrMemberResolution
             var file = File(call, owner); var method = file.Methods.Value[0]; var position = method.Pos.Value;
             Resolve(file);
             var selected = call.MemberRef.Value;
-            Require(selected.Name.Value == "get_Item" && selected.ReturnType.Value == ownerVariable
+            Require(!call.NativeMethodKey.IsPresent && selected.Name.Value == "get_Item" && selected.ReturnType.Value == ownerVariable
                 && selected.DeclaringType.Value is TypeNode.Fqn { Name: "System.Collections.Generic.List`1", Args: [var element] } && element == text
                 && ReferenceEquals(call.Sig.Value, signature) && ReferenceEquals(call.Args.Value, arguments)
                 && ReferenceEquals(call.Recv.Value, receiver) && call.Ret.Value == text && call.DynRet.Value == text && call.Sty.Value == text

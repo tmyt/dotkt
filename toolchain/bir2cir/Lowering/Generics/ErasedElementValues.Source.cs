@@ -440,7 +440,7 @@ static partial class ErasedElementValues
             CalleeRet = call.CalleeRet, CalleeParams = call.CalleeParams, Sig = call.Sig, TypeArgs = call.TypeArgs,
             MemberRef = call.MemberRef, Ret = call.Ret, Args = call.Args, DeclarationId = call.DeclarationId,
             ArgTypes = call.ArgTypes, NullablePendingWitnesses = call.NullablePendingWitnesses,
-            DotktDeclarationIdentityBound = call.DotktDeclarationIdentityBound, FunctionCallSignature = call.FunctionCallSignature,
+            FunctionCallSignature = call.FunctionCallSignature,
             NullableWitnessCount = call.NullableWitnessCount, ResolvedMemberParams = call.ResolvedMemberParams,
             Sty = call.Sty, SuspendCall = call.SuspendCall, _capturedGenericArgument = call._capturedGenericArgument,
             _capturedGenericResult = call._capturedGenericResult, ResolvedMemberReturn = call.ResolvedMemberReturn,

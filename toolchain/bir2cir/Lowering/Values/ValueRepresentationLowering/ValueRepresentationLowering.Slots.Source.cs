@@ -131,7 +131,6 @@ sealed partial class ValueRepresentationLowering
                         if (reference != null)
                         {
                             call.MemberRef = BirMemberReference.FromPhysical(reference);
-                            call.DotktDeclarationIdentityBound = true;
                         }
                         else call.DeclarationId = localBody.DeclarationId.OrDefault()
                             ?? throw new InvalidOperationException("Selected local nominal-slot implementation has no declaration ID");

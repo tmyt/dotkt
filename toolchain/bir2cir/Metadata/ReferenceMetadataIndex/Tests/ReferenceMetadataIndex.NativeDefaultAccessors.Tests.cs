@@ -200,7 +200,7 @@ sealed partial class ReferenceMetadataIndex
                     var bridge = KotlinOverrideSlotBridge.BuildBridgeSource(source, selection, [argumentType],
                         selection.Method.Ret.Value, "accessor-forwarder", _ => false, index, physicalImplementation: true);
                     if (((BirReturn)bridge.Body.Value.Single()).Value.Value is not BirCallInstance call
-                        || !call.DotktDeclarationIdentityBound.OrDefault() || !call.MemberRef.HasValue
+                        || !call.MemberRef.HasValue
                         || call.MemberRef.Value.Assembly.Value != rootScope || call.MemberRef.Value.ParameterTypes.Value is not [var parameter]
                         || parameter != argumentType)
                         throw new InvalidOperationException("Native default accessor bridge lost its exact callable reference");

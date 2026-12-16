@@ -28,7 +28,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             OwnerType = contract, Method = "read", Recv = receiver, Args = args,
             Sig = new TypeNode[] { erased }, ResolvedMemberParams = signature,
             Ret = OptionalField<TypeNode>.Null, DynRet = integer, TypeArgs = OptionalField<TypeNode[]>.Null,
-            DeclarationId = "read-id", DotktDeclarationIdentityBound = true,
+            DeclarationId = "read-id",
             MemberVisibility = "protected", MemberOwnerTypeParams = descriptor,
             MemberMethodTypeParams = OptionalField<BirTypeParameter[]>.Null,
             MemberSignature = signature, MemberReturnType = new TypeNode.Tv("type", 0),
@@ -75,7 +75,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         Require(result.RecvType.Value == variable && result.Iface.Value == contract && result.Ret.Value == integer
             && result.TypeArgs.IsNull && ReferenceEquals(result.Sig.Value, signature)
             && ReferenceEquals(result.ResolvedMemberParams.Value, signature)
-            && result.DeclarationId.Value == "read-id" && result.DotktDeclarationIdentityBound.Value
+            && result.DeclarationId.Value == "read-id"
             && result.MemberVisibility.Value == "protected" && ReferenceEquals(result.MemberOwnerTypeParams.Value, descriptor)
             && result.MemberMethodTypeParams.IsNull && ReferenceEquals(result.MemberSignature.Value, signature)
             && result.MemberReturnType.Value == new TypeNode.Tv("type", 0)

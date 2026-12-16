@@ -22,10 +22,9 @@ static partial class ClrMemberResolution
                 LocalRuntimeStaticCalls.BindReferenceIfExternal(runtime, refs);
                 return;
             }
-            var input = ReadSourceReferencedCall(node, refs, readSourceSignature);
+            var input = ReadSourceReferencedCall(node, refs, readSourceSignature, localDeclarationIds);
             if (input != null)
-                WriteSourceReferencedCall(localTypes, refs, node, PlanReferencedCall(input, context, refs,
-                    localTypes, localDeclarationIds));
+                WriteSourceReferencedCall(localTypes, refs, node, PlanReferencedCall(input, context, refs, localTypes));
         }
         Walk(root, file ?? "<unknown>");
         releaseSourceSignatures(root);
@@ -56,29 +55,71 @@ static partial class ClrMemberResolution
     }
 
     static ReferencedCallInput ReadSourceReferencedCall(BirGraphValue node, ReferenceMetadataIndex refs,
-        Func<BirCallStatic, TypeNode[]> readSourceSignature) => node switch {
-        BirCallStatic call => new(call.Tag, call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(),
-            call.Method.OrDefault(), call.Sig.OrDefault(), call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(),
-            call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault()
-                || !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue), readSourceSignature(call),
-            call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), false, call.NativeMethodKey.OrDefault()),
-        BirCallInstance call => new(call.Tag, call.OwnerType.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, ReferencedInstanceIdentity(call, refs), call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault()
-                || !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue),
-            null, call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), call.Super.OrDefault(), call.NativeMethodKey.OrDefault()),
-        BirConstrainedCall call when call.DeclarationId.HasValue => new(call.Tag, call.Iface.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, call.DeclarationId.Value, call.MemberRef.HasValue && call.DotktDeclarationIdentityBound.OrDefault(),
-            null, call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), call.Super.OrDefault()),
-        BirNewDelegate call => new(call.Tag, call.CalleeOwner.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(),
-            call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault() || !call.DeclarationId.HasValue),
-            null, null, null, null, false),
-        BirNewBoundDelegate call => new(call.Tag, call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(),
-            call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault() || !call.DeclarationId.HasValue),
-            null, null, null, null, false),
-        _ => null,
-    };
+        Func<BirCallStatic, TypeNode[]> readSourceSignature, IReadOnlySet<string> localIds)
+    {
+        // Purely native constrained operations are owned by ResolveConstrainedNativeCallSource.
+        if (node is not (BirCallStatic or BirCallInstance or BirConstrainedCall { DeclarationId.HasValue: true }
+            or BirNewDelegate or BirNewBoundDelegate))
+            return null;
+        var (linked, witness) = node switch {
+            BirCallStatic c => (c.MemberRef.OrDefault(), c.NativeMethodKey.OrDefault()),
+            BirCallInstance c => (c.MemberRef.OrDefault(), c.NativeMethodKey.OrDefault()),
+            BirConstrainedCall c => (c.MemberRef.OrDefault(), c.NativeMethodKey.OrDefault()),
+            BirNewDelegate c => (c.MemberRef.OrDefault(), null),
+            BirNewBoundDelegate c => (c.MemberRef.OrDefault(), null),
+            _ => throw new InvalidOperationException(),
+        };
+        var identity = node is BirCallInstance instance ? ReferencedInstanceIdentity(instance, refs)
+            : node.DeclarationIdentityFact.OrDefault();
+        if (identity != null && localIds.Contains(identity)) return null;
+        if (linked != null)
+        {
+            if (identity == null && witness == null) return null;
+            var method = refs.CheckLinkedMethod(linked, identity, witness)
+                ?? throw new InvalidOperationException("bir2cir: existing member reference disagrees with the selected method");
+            CheckNativeWitness(refs, method, witness);
+            if (identity != null) ConsumeReferencedIdentity(node);
+            if (witness != null)
+                switch (node)
+                {
+                    case BirCallStatic c: c.NativeMethodKey = default; break;
+                    case BirCallInstance c: c.NativeMethodKey = default; break;
+                    case BirConstrainedCall c: c.NativeMethodKey = default; break;
+                }
+            return null;
+        }
+        if (identity == null && witness == null) return null;
+        ReferencedTarget target = identity != null ? new KotlinTarget(identity, witness) : new NativeTarget(witness);
+        var arity = node.ApplicationTypeArguments.OrEmpty().Length;
+        return node switch {
+            BirCallStatic c => new(c.Tag, c.Owner.OrDefault() ?? c.CalleeOwner.OrDefault() ?? c.OwnerType.OrDefault(),
+                c.Method.OrDefault(), c.Sig.OrDefault(), arity, target, readSourceSignature(c),
+                c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), false),
+            BirCallInstance c => new(c.Tag, c.OwnerType.OrDefault(), c.Method.OrDefault(), c.Sig.OrDefault(),
+                arity, target, null, c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), c.Super.OrDefault()),
+            BirConstrainedCall c => new(c.Tag, c.Iface.OrDefault(), c.Method.OrDefault(), c.Sig.OrDefault(),
+                arity, target, null, c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), c.Super.OrDefault()),
+            BirNewDelegate c => new(c.Tag, c.CalleeOwner.OrDefault(), c.Method.OrDefault(), c.Sig.OrDefault(),
+                arity, target, null, null, null, null, false),
+            BirNewBoundDelegate c => new(c.Tag, c.CalleeOwner.OrDefault() ?? c.OwnerType.OrDefault(), c.Method.OrDefault(),
+                c.Sig.OrDefault(), arity, target, null, null, null, null, false),
+            _ => throw new InvalidOperationException(),
+        };
+    }
+
+    static void ConsumeReferencedIdentity(BirGraphValue node)
+    {
+        if (node.ApplicationTypeArguments.OrEmpty().Length != 0 && node.DeclarationIdentityFact.OrDefault() is string id)
+            node.SelectedGenericCallable = id;
+        switch (node)
+        {
+            case BirCallStatic call: call.DeclarationId = default; break;
+            case BirCallInstance call: call.DeclarationId = default; break;
+            case BirConstrainedCall call: call.DeclarationId = default; break;
+            case BirNewDelegate call: call.DeclarationId = default; break;
+            case BirNewBoundDelegate call: call.DeclarationId = default; break;
+        }
+    }
 
     static void WriteSourceReferencedCall(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node, ReferencedCallPlan plan)
     {
@@ -101,18 +142,7 @@ static partial class ClrMemberResolution
                     if (plan.SetVirtual) call.Virtual = true;
                     break;
             }
-        if (plan.IdentityBound && node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) &&
-            node.ApplicationTypeArguments.OrEmpty().Length != 0 && node.DeclarationIdentityFact.OrDefault() is string id)
-            node.SelectedGenericCallable = id;
-        if (plan.IdentityBound)
-            switch (node)
-            {
-                case BirCallStatic call: call.DeclarationId = default; break;
-                case BirCallInstance call: call.DeclarationId = default; break;
-                case BirConstrainedCall call: call.DeclarationId = default; break;
-                case BirNewDelegate call: call.DeclarationId = default; break;
-                case BirNewBoundDelegate call: call.DeclarationId = default; break;
-            }
+        if (plan.IdentityBound) ConsumeReferencedIdentity(node);
         if (plan.Signature == null) return;
         var signature = plan.Signature.Select(BirGraphValue.CopyType).ToArray();
         var reference = BirMemberReference.FromPhysical(plan.Reference);
@@ -140,7 +170,6 @@ static partial class ClrMemberResolution
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 call.Ret = RetainCarrierResultScope(call.Ret);
-                if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirCallInstance call:
@@ -149,25 +178,22 @@ static partial class ClrMemberResolution
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 call.Ret = RetainCarrierResultScope(call.Ret);
-                if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirConstrainedCall call:
                 MarkFunctionParameters(call, call.Sig.OrDefault());
+                call.NativeMethodKey = default;
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
-                if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;
                 if (plan.StampReturn) call.ResolvedMemberReturn = SignatureValueTypes.Of(plan.Reference.ReturnType);
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirNewDelegate call:
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
-                if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;
                 break;
             case BirNewBoundDelegate call:
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
-                if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;
                 break;
         }
     }

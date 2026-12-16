@@ -1038,6 +1038,11 @@ Each omitted parameter can have a distinct provider; a direct default uses the c
 defaults from the provider, binds the selected call target, and adapts the argument to its
 actual delegate parameter. Neither key reaches CIR.
 
+For a referenced Kotlin call with a declaration ID, a native key on the same target is a
+witness, not another selector. It must describe the selected MethodDef or its corresponding
+physical stdlib entry. An existing member reference is already linked: check any retained
+selection against that link without replacing it.
+
 For a BIR `new`, `memberSignature` is the frontend-selected OPEN constructor declaration vector (including any
 compiler-authored enclosing/capture slots), while `argTypes` is the substituted use-site vector. Kotlin-authored
 constructors additionally carry `declarationId`; their selected construction and delegation edges carry
