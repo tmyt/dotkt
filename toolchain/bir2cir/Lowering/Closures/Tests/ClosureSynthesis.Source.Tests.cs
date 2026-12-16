@@ -107,11 +107,23 @@ static partial class ClosureSynthesis
         Reject(sam with { SamType = scope with { Assembly = "Foreign" } }, "no selected local constructor");
         Reject(sam with { LocalCtorIndex = default }, "no selected local constructor");
         Reject(sam with { LocalCtorIndex = 1 }, "disagrees with its selected constructor");
-        allocation.Expr = sam;
+        // Model the placement result: the old definition still exists, but the
+        // allocation now points at a constructed copy with a different capture slot.
+        selected.Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "capture", Type = new TypeNode.Tv("type", 0) } } } };
+        var projectedOwner = scope with { Name = "TypedFile.ProjectedSam" };
+        var projectedSam = new BirClassDefinition { Name = projectedOwner.Name, TypeParams = synthesizedSam.TypeParams,
+            Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "capture", Type = new TypeNode.Tv("type", 1) } } } } };
+        allocations.Types = new IBirTypeDeclaration[] { selected, projectedSam };
+        var captured = new BirLocal { Name = "captured" };
+        allocation.Expr = sam with { SamType = projectedOwner, Captures = new IBirExpression[] { captured } };
         LowerClosureConstructions(new[] { allocations });
-        if (allocation.Expr.Value is not BirNew { LocalCtorIndex.Value: 0, Type.Value: TypeNode.Fqn applied }
-            || applied != scope with { Args = sam.TypeArgs.Value })
-            throw new InvalidOperationException("SAM allocation lost the selected constructor or its generic application");
+        var physical = new TypedCirProjection(new HashSet<string> { scope.Name, projectedOwner.Name },
+            new BirTypeLowering.PhysicalTypeContext(refs)).ProjectCirNew((BirNew)allocation.Expr.Value);
+        if (physical.LocalCtorIndex.OrDefault() != 0 || !physical.LocalCtorIndex.HasValue || physical.MemberRef.IsPresent
+            || physical.Type != projectedOwner with { Args = sam.TypeArgs.Value }
+            || physical.ArgTypes.OrEmpty() is not [var parameter] || parameter != sam.TypeArgs.Value[1]
+            || physical.Args is not [CirLocal { Name: "captured" }])
+            throw new InvalidOperationException("Projected SAM allocation lost the selected constructor, captures or generic application");
 
         void Reject(BirNewSam invalid, string diagnostic)
         {
