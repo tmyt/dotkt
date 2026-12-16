@@ -38,11 +38,8 @@ static class RangeConstructionLowering
     {
         var member = call.Method.OrDefault();
         if (member is not ("rangeTo" or "rangeUntil")
-            || call.ExternalMember.HasValue
-            || call.OwnerType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null, Args: null } owner
-            || owner.ProducerRelative == true
-            || call.Sig.OrDefault() is not [TypeNode.Fqn { DeclarationAssembly: null, Args: null } parameter]
-            || call.DeclarationId.OrDefault() is { } id && selectsStdlib?.Invoke(id, owner.Name, member, 1, false) != true) return null;
+            || PrimitiveOperatorLowering.OperationOwner(call, member, 1, selectsStdlib) is not { } owner
+            || call.Sig.OrDefault() is not [TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } parameter]) return null;
         static bool Integral(string name) => name is "kotlin.Byte" or "kotlin.Short" or "kotlin.Int" or "kotlin.Long";
         return (owner.Name, parameter.Name) switch {
             ("kotlin.Char", "kotlin.Char") => "kotlin.ranges.CharRange",

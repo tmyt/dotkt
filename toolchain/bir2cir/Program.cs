@@ -484,7 +484,7 @@ sealed class Pipeline
             // Representation-independent failure intrinsics must also be resolved in
             // the body frozen for local splicing and DLL consumers.
             captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
-                FailureIntrinsicLowering.Rewrite(node, refs) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
+                FailureIntrinsicLowering.Rewrite(node, refs) ?? PrimitiveOperatorLowering.RewriteNode(node, scope, SelectsStdlibDeclaration));
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Create, refs,
                 selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint, selectsStdlib: SelectsStdlibDeclaration);
         }
@@ -647,7 +647,7 @@ sealed class Pipeline
         foreach (var source in captured)
         {
             // Range realization can produce further primitive operations.
-            PrimitiveOperatorLowering.Apply(source, refs);
+            PrimitiveOperatorLowering.Apply(source, SelectsStdlibDeclaration);
             // Resolve enum values before array element derivation. EnumEntries
             // already denotes a cached list and must not become an array value.
             EnumIntrinsicLowering.Apply(source, richEnums, SelectedStdlibDeclaration, refs,

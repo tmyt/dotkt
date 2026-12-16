@@ -19,6 +19,7 @@ class UnsignedPortableTests {
         check(g(ul, 16) == "ffffffffffffffff")
         check(savedLongFormatter()(Long.MIN_VALUE, 16) == "-8000000000000000")
         check(nativeUIntMax(ui, 1u) == ui)
+        check(nextValue(ui) == 0u)
         check(nativeULongMax(ul, 1uL) == ul)
     }
 
