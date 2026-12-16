@@ -2,9 +2,10 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// Only declaration facts cross this boundary. Helper selection and argument
-// canonicalization are shared by owning source producers and remaining DOM
-// consumers; executable arguments never change representation for binding.
+// A request to create a new stdlib operation, never an existing call to rebind.
+internal sealed record SourceHelperCall(string Owner, string Method, TypeNode[] Signature,
+    IBirExpression[] Arguments, TypeNode Result, TypeNode[] TypeArguments = null);
+
 sealed class SourceHelperBinder
 {
     sealed record Declaration(string Owner, string Name, bool Static, int Arity,
@@ -31,20 +32,33 @@ sealed class SourceHelperBinder
             ? new TypeNode.Fqn(sourceName)
             : references.SelectedStdlibKotlinType(sourceName, []) with { Args = null };
 
-    internal (string Identity, TypeNode Result) Select(string owner, string name, int arity, TypeNode[] parameters)
+    internal sealed record Selected(TypeNode.Fqn Owner, string Method, string Identity, TypeNode Result)
     {
+        internal BirCallStatic Call(TypeNode[] signature, IBirExpression[] arguments, TypeNode result, TypeNode[] typeArguments = null)
+            => new() {
+                Owner = Owner, Method = Method, Sig = signature, Args = arguments, DeclarationId = Identity,
+                Ret = result == null ? default : OptionalField<TypeNode>.Of(result),
+                TypeArgs = typeArguments == null ? default : OptionalField<TypeNode[]>.Of(typeArguments.Select(SourceArgument).ToArray()),
+            };
+    }
+
+    internal Selected Select(string owner, string name, int arity, TypeNode[] parameters)
+    {
+        if (references != null && !references.OwnsStdlibRuntimeDeclaration(owner))
+        {
+            var binding = references.AuthoredKotlinHelper(owner, name, arity, parameters);
+            return new(new TypeNode.Fqn(owner) { KotlinAssembly = binding.DeclaringReference.AssemblyName },
+                name, binding.DeclarationId, binding.DeclarationSemanticReturn);
+        }
         var matches = declarations.Where(method => method.Owner == owner && method.Name == name
             && method.Static && method.Arity == arity && method.Parameters is { } declared
             && declared.Length == parameters.Length
             && declared.Select((parameter, index) =>
                 ReferenceMetadataIndex.SourceDeclarationDescribesCall(parameter, parameters[index])).All(match => match)).ToArray();
-        if (matches.Length == 1)
-            return (matches[0].Identity ?? throw new InvalidOperationException("Collection helper has no declaration identity"), matches[0].Result);
-        if (matches.Length > 1)
-            throw new InvalidOperationException("Ambiguous source collection helper declaration: " + owner + "." + name);
-        var binding = references?.AuthoredKotlinHelper(owner, name, arity, parameters)
-            ?? throw new InvalidOperationException("Missing source collection helper declaration: " + owner + "." + name);
-        return (binding.DeclarationId, binding.DeclarationSemanticReturn);
+        if (matches.Length != 1)
+            throw new InvalidOperationException($"Stdlib helper '{owner}.{name}' has {matches.Length} local declarations");
+        return new(new TypeNode.Fqn(owner), name, matches[0].Identity
+            ?? throw new InvalidOperationException("Stdlib helper has no declaration identity"), matches[0].Result);
     }
 
     internal static TypeNode SourceArgument(TypeNode argument) => argument switch {
@@ -75,9 +89,12 @@ sealed class SourceHelperBinder
         return references?.SelectsCompilerHelper(id, owner, name, call.MemberRef.OrDefault()) == true;
     }
 
-    internal BirCallStatic Bind(BirCallStatic call) => call with {
-        DeclarationId = Select(((TypeNode.Fqn)call.Owner.Value).Name, call.Method.Value,
-            call.TypeArgs.HasValue ? call.TypeArgs.Value.Length : 0, call.Sig.Value).Identity,
-        TypeArgs = call.TypeArgs.HasValue ? call.TypeArgs.Value.Select(SourceArgument).ToArray() : call.TypeArgs,
-    };
+    internal BirCallStatic Create(SourceHelperCall request) => Create(request, out _);
+
+    internal BirCallStatic Create(SourceHelperCall request, out TypeNode declaredResult)
+    {
+        var selected = Select(request.Owner, request.Method, request.TypeArguments?.Length ?? 0, request.Signature);
+        declaredResult = selected.Result;
+        return selected.Call(request.Signature, request.Arguments, request.Result, request.TypeArguments);
+    }
 }

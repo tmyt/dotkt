@@ -49,10 +49,8 @@ static class ProjectedNativeIterator
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, names, lexicalType, lexicalMethod)));
             if (node is not BirCallInstance call || Selection(call) is not { } selection) return node;
             var bound = Lower(call, selection, refs, adapters, generated, lexicalType, lexicalMethod);
-            var declaration = helpers.Select(HelperOwner, bound.Method.Value, bound.TypeArgs.Value.Length, bound.Sig.Value);
-            bound.DeclarationId = declaration.Identity;
-            bound.Ret = bound.Sty = OptionalField<TypeNode>.Of(call.Sty.OrDefault() ?? call.Ret.OrDefault());
-            return bound;
+            var result = OptionalField<TypeNode>.Of(call.Sty.OrDefault() ?? call.Ret.OrDefault());
+            return helpers.Create(bound) with { Ret = result, Sty = result };
         }
     }
 
@@ -191,7 +189,7 @@ static class ProjectedNativeIterator
         } };
     }
 
-    static BirCallStatic Lower(BirCallInstance call, string selection, ReferenceMetadataIndex refs,
+    static SourceHelperCall Lower(BirCallInstance call, string selection, ReferenceMetadataIndex refs,
         Dictionary<AdapterKey, BirClassDefinition> adapters, List<BirClassDefinition> generated,
         IBirTypeDeclaration lexicalType, BirFunctionDeclaration lexicalMethod)
     {
@@ -201,11 +199,9 @@ static class ProjectedNativeIterator
         if (typedCore)
         {
             var element = SourceHelperBinder.SourceArgument(cursor.Args![0]);
-            return new BirCallStatic {
-                Owner = new TypeNode.Fqn(HelperOwner), Method = "iteratorOverEnumerator", TypeArgs = new[] { element },
-                Sig = MemberCallSubstitution.CollectionOperationTypes(new(HelperOwner, "iteratorOverEnumerator", element)),
-                Args = new[] { factory },
-            };
+            return new(HelperOwner, "iteratorOverEnumerator",
+                MemberCallSubstitution.CollectionOperationTypes(new(HelperOwner, "iteratorOverEnumerator", element)),
+                [factory], null, [element]);
         }
         if (rawCore) return WrapRaw(factory);
 
@@ -234,11 +230,8 @@ static class ProjectedNativeIterator
             ArgTypes = new TypeNode[] { cursor }, LocalCtorIndex = 0,
         });
 
-        static BirCallStatic WrapRaw(IBirExpression value) => new() {
-            Owner = new TypeNode.Fqn(HelperOwner), Method = "iteratorOverRawEnumerator",
-            TypeArgs = Array.Empty<TypeNode>(), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") },
-            Args = new[] { value },
-        };
+        static SourceHelperCall WrapRaw(IBirExpression value) => new(HelperOwner,
+            "iteratorOverRawEnumerator", [new TypeNode.Fqn("kotlin.Any")], [value], null, []);
     }
 
     // The selected getter's managed-reference return is read as a value

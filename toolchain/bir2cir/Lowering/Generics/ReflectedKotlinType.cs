@@ -80,6 +80,8 @@ static class ReflectedKotlinType
             p.Index.Value, new BirTypeParameter { Name = p.Name.Value, Variance = p.Variance.Value, Reified = p.Reified.Value },
             p.Nullable.Value, p.Bounds.Value.Select(lower).ToArray(), helpers);
 
+    const string RuntimeOwner = "DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt";
+
     static IBirExpression MakeProjection(string variance, IBirExpression shape, SourceHelperBinder helpers)
     {
         var method = variance switch {
@@ -87,9 +89,8 @@ static class ReflectedKotlinType
             _ => throw new InvalidOperationException("Invalid reflected projection " + variance),
         };
         var result = helpers.StdlibClassifier(ProjectionName);
-        return helpers.Bind(new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt"),
-            Method = method, Sig = shape == null ? [] : new TypeNode[] { helpers.StdlibClassifier(KTypeName) },
-            Args = shape == null ? [] : new[] { shape }, Ret = result, Sty = result });
+        return helpers.Create(new(RuntimeOwner, method, shape == null ? [] : [helpers.StdlibClassifier(KTypeName)],
+            shape == null ? [] : [shape], result)) with { Sty = result };
     }
 
     internal static IBirExpression Value(TypeNode source, SourceHelperBinder helpers,
@@ -128,8 +129,7 @@ static class ReflectedKotlinType
             _ => MakeProjection("invariant", Value(argument, helpers, variable, selectClassifier), helpers),
         };
         BirCallStatic Call(string method, TypeNode[] signature, IBirExpression[] values, TypeNode result) =>
-            helpers.Bind(new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt"),
-                Method = method, Sig = signature, Args = values, Ret = result, Sty = result });
+            helpers.Create(new(RuntimeOwner, method, signature, values, result)) with { Sty = result };
     }
 
     // Capture the Kotlin shape before representation passes rewrite the caller's type arguments.
@@ -164,10 +164,9 @@ static class ReflectedKotlinType
     internal static IBirExpression MarkNullable(IBirExpression reflected, bool nullable, SourceHelperBinder helpers)
     {
         var result = helpers.StdlibClassifier(KTypeName);
-        return helpers.Bind(new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt"),
-            Method = "reflectedWitnessType", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), Boolean },
-            Args = new[] { reflected, new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) } },
-            Ret = result, Sty = result });
+        return helpers.Create(new(RuntimeOwner, "reflectedWitnessType", [new TypeNode.Fqn("kotlin.Any"), Boolean],
+            [reflected, new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) }], result))
+            with { Sty = result };
     }
 
     // The owner is the declaring classifier as its operand names it: an imported inline body's owner keeps the
@@ -177,15 +176,13 @@ static class ReflectedKotlinType
     {
         BirConstant Text(string value) => new() { Type = String, Value = new BirLiteral.TextLiteral(value) };
         var kType = helpers.StdlibClassifier(KTypeName);
-        return helpers.Bind(new BirCallStatic {
-            Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt"), Method = "reflectedParameter",
-            Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), String, new TypeNode.Fqn("kotlin.Int"), String, String, Boolean, Boolean, new TypeNode.Array(kType) },
-            Args = new IBirExpression[] { new BirClassReference { Type = owner }, Text(id),
+        return helpers.Create(new(RuntimeOwner, "reflectedParameter",
+            [new TypeNode.Fqn("kotlin.Any"), String, new TypeNode.Fqn("kotlin.Int"), String, String, Boolean, Boolean, new TypeNode.Array(kType)],
+            [new BirClassReference { Type = owner }, Text(id),
                 KotlinTypeWitness.ConstantValue(index), Text(parameter.Name.Value), Text(parameter.Variance.OrDefault() ?? ""),
                 new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(parameter.Reified.OrDefault()) },
                 new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) },
-                new BirNewArray { Elem = kType, Elems = bounds } }, Ret = kType, Sty = kType,
-        });
+                new BirNewArray { Elem = kType, Elems = bounds }], kType)) with { Sty = kType };
     }
 
     static (string, TypeNode, TypeNode[]) Function(TypeNode.Fn fn, ReferenceMetadataIndex references)

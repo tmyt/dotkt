@@ -11,10 +11,10 @@ static class EnumEntriesLowering
     static int counter;
 
     public static BirGraphValue Apply(BirGraphValue node, Func<string, SourceModuleIndex.Declaration?> select,
-        Func<BirCallStatic, BirCallStatic> bind, ReferenceMetadataIndex refs = null)
+        Func<SourceHelperCall, BirCallStatic> author, ReferenceMetadataIndex refs = null)
     {
         if (node is IBirExecutablePayload) return node;
-        node.VisitChildSlots(child => child.Replace(Apply(child.Value, select, bind, refs)));
+        node.VisitChildSlots(child => child.Replace(Apply(child.Value, select, author, refs)));
         var enumType = node switch {
             BirEnumEntries access => access.Type.Value,
             BirCallStatic call when call.Args.OrDefault() is { Length: 0 }
@@ -30,16 +30,9 @@ static class EnumEntriesLowering
             : new TypeNode.Fqn(entries, [enumType]);
         var any = new TypeNode.Fqn("kotlin.Any");
         var anyN = new TypeNode.Nullable(any);
-        var read = bind(new BirCallStatic {
-            Owner = new TypeNode.Fqn(Owner), Method = "cachedEnumEntries",
-            Sig = new TypeNode[] { any }, Args = new IBirExpression[] { new BirClassReference { Type = enumType } }, Ret = anyN,
-        });
-        var create = bind(new BirCallStatic {
-            Owner = new TypeNode.Fqn(Owner), Method = "getOrCreateEnumEntries",
-            Sig = new TypeNode[] { any, new TypeNode.Array(new TypeNode.Tv("method", 0)) },
-            TypeArgs = new[] { enumType }, Ret = entriesType,
-            Args = new IBirExpression[] { new BirClassReference { Type = enumType }, new BirEnumValues { Type = enumType } },
-        });
+        var read = author(new(Owner, "cachedEnumEntries", [any], [new BirClassReference { Type = enumType }], anyN));
+        var create = author(new(Owner, "getOrCreateEnumEntries", [any, new TypeNode.Array(new TypeNode.Tv("method", 0))],
+            [new BirClassReference { Type = enumType }, new BirEnumValues { Type = enumType }], entriesType, [enumType]));
         var name = "__enumEntries$" + Interlocked.Increment(ref counter);
         return new BirValueBlock {
             Type = entriesType,
@@ -70,7 +63,13 @@ static class EnumEntriesLowering
             _ => null,
         };
         var bound = new List<BirCallStatic>();
-        BirCallStatic Bind(BirCallStatic call) { bound.Add(call); return call; }
+        BirCallStatic Bind(SourceHelperCall request)
+        {
+            var call = new SourceHelperBinder.Selected(new TypeNode.Fqn(request.Owner), request.Method, request.Method, request.Result)
+                .Call(request.Signature, request.Arguments, request.Result, request.TypeArguments);
+            bound.Add(call);
+            return call;
+        }
         var intrinsic = Apply(Call("selected"), Select, Bind);
         if (intrinsic is not BirValueBlock block || bound.Count != 2
             || bound[0].Method.OrDefault() != "cachedEnumEntries"

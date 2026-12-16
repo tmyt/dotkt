@@ -350,7 +350,7 @@ static partial class MemberCallSubstitution
         if (inlineConversion != null)
             return new BirConvert { To = new TypeNode.Fqn(inlineConversion), E = CopyCallExpression(node.Receiver.OrDefault()) };
         if (instance && CollectionCall(node, owner, refs, context, CollectionCallKind.Static) is { } collection)
-        { BindAuthoredHelper(collection, refs, context); return collection; }
+            return collection;
         var clrOwner = instance ? ClrValueOwnerType(refs, owner) : ClrOwnerType(refs, owner);
         BirGraphValue PreserveMapped(BirGraphValue result, string site) => (BirGraphValue)TypedCallEvalLowering.PreserveUnreadValueBefore(
             mappedReceiver, (IBirExpression)result, site);
@@ -377,7 +377,7 @@ static partial class MemberCallSubstitution
             return PreserveMapped(SelectedProperty(node, clrOwner, bindingExact.PropertyName, bindingExact.PropertyAccess,
                 name, arguments, staticProperty, refs, forceStatic: mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
         if (instance && ownerKind == "interface" && CollectionCall(node, owner, refs, context, CollectionCallKind.Mutation) is { } mutation)
-        { BindAuthoredHelper(mutation, refs, context); return mutation; }
+            return mutation;
         if (instance && arguments.Length == 1 && PrimitiveComparisonDomain(node.Instance, selectsStdlib) is { } domain
             && CompareToBclTarget(domain) is { } primitive)
         {
@@ -430,7 +430,7 @@ static partial class MemberCallSubstitution
         }
         else if (instance && ownerKind == "interface" && (ownerName.StartsWith("kotlin.collections.", StringComparison.Ordinal)
             || ownerName == "kotlin.sequences.Sequence") && CollectionCall(node, owner, refs, context, CollectionCallKind.Default) is { } defaults)
-        { BindAuthoredHelper(defaults, refs, context); return defaults; }
+            return defaults;
         if (semanticProperty) throw new InvalidOperationException($"bir2cir: unresolved CLR property accessor '{ownerName}.{sourceProperty}' ({sourceKind}) — "
             + "the frontend-resolved property has no exact CLR property, intrinsic, or helper binding");
         if (instance && ownerKind == "interface") AssertInterfaceMemberRouted(ownerName, owner, name, refs);
@@ -523,7 +523,7 @@ static partial class MemberCallSubstitution
             _ => SelectCollectionDefault(node.Method.OrDefault(), node.Prop.OrDefault(), node.Args.OrEmpty().Length,
                 node.Receiver.HasValue, owner, element, projected, null),
         };
-        return plan == null ? null : CollectionHelperBinding.RenderCollectionOperation(plan, node.Instance, refs, CollectionOperationPhase.Physical);
+        return plan == null ? null : CollectionHelperBinding.CreatePhysicalCollectionOperation(plan, node.Instance, refs, context);
     }
 
     static BirCallStatic MapDefaultCall(SourceCall node, string helper, TypeNode.Fqn owner, IBirExpression[] arguments,
@@ -540,11 +540,8 @@ static partial class MemberCallSubstitution
             operands.Add(source != null ? StaticMapPreferenceValue(source, refs)
                 : new BirConstant { Type = new TypeNode.Nullable(ObjType), Value = new BirLiteral.NullLiteral() });
         }
-        var call = new BirCallStatic {
-            Owner = new TypeNode.Fqn("kotlin.collections.ClrMapDefaultsKt"), Method = helper,
-            Sig = MapHelperTypes(helper), TypeArgs = new[] { key, value }, Args = operands.ToArray(),
-        };
-        BindAuthoredHelper(call, refs, context);
+        var call = CreatePhysicalHelper(new("kotlin.collections.ClrMapDefaultsKt", helper,
+            MapHelperTypes(helper), operands.ToArray(), null, [key, value]), refs, context);
         if (RetToken(node) is { } result && result is not TypeNode.Tv) call.Ret = result;
         return call;
     }

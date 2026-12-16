@@ -82,6 +82,7 @@ static partial class StarProjectionLowering
             && iterableCast.Type.Value is TypeNode.Fqn { Name: "System.Collections.IEnumerable", Args: null },
             "nullable classifiers, concrete Any applications and raw Iterable facade provenance must remain distinct");
         Check(iterator.Method.Value == "clrMutableIteratorErased" && iterator.DeclarationId.OrDefault() == "selected-mutable-iterator"
+            && iterator.Owner.Value is TypeNode.Fqn iteratorOwner && iteratorOwner.KotlinAssembly == refs.CompileStdlibName
             && iterator.Args.Value[0] is BirCast rawCast
             && rawCast.Type.Value is TypeNode.Fqn { Name: "System.Collections.IEnumerable" }
             && rawCast.E.Value is BirCallStatic { Method.Value: "iteratorEffect" }
@@ -112,17 +113,20 @@ static partial class StarProjectionLowering
         var plan = MemberCallSubstitution.SelectStaticCollectionOperation("contains", null, 1, true,
             new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { variable }), variable, null);
         var original = new BirCallInstance { Recv = receiver, Args = new IBirExpression[] { new BirLocal { Name = "argument" } } };
-        var source = CollectionHelperBinding.RenderCollectionOperation(plan, original, refs, MemberCallSubstitution.CollectionOperationPhase.Source);
-        var physical = CollectionHelperBinding.RenderCollectionOperation(plan, original, refs, MemberCallSubstitution.CollectionOperationPhase.Physical);
-        Check(ReferenceEquals(source.Args.Value[0], receiver) && ReferenceEquals(source.Args.Value[3], original.Args.Value[0])
-            && !ReferenceEquals(physical.Args.Value[0], receiver) && !ReferenceEquals(physical.Args.Value[3], original.Args.Value[0])
-            && source.TypeArgs.Value.Single() == variable && physical.TypeArgs.Value.Single() == variable,
+        var source = CollectionHelperBinding.DescribeCollectionOperation(plan, original, refs, MemberCallSubstitution.CollectionOperationPhase.Source);
+        var request = CollectionHelperBinding.DescribeCollectionOperation(plan, original, refs, MemberCallSubstitution.CollectionOperationPhase.Physical);
+        Check(ReferenceEquals(source.Arguments[0], receiver) && ReferenceEquals(source.Arguments[3], original.Args.Value[0])
+            && !ReferenceEquals(request.Arguments[0], receiver) && !ReferenceEquals(request.Arguments[3], original.Args.Value[0])
+            && source.TypeArguments.Single() == variable && request.TypeArguments.Single() == variable,
             "the shared renderer must preserve source occurrences but snapshot physical authored operands");
-        var physicalOperands = physical.Args.Value;
-        MemberCallSubstitution.BindAuthoredHelper(physical, refs, context, _ => false);
+        var physical = MemberCallSubstitution.CreatePhysicalHelper(request, refs, context, _ => false);
+        var selected = new SourceHelperBinder([], refs).Create(source);
+        Check(selected.DeclarationId.Value == physical.DeclarationId.Value && selected.Owner.Value == physical.Owner.Value
+            && selected.TypeArgs.Value.Length == 1 && ReferenceEquals(selected.Args.Value[0], receiver),
+            "source and physical requests must select the same declaration without sharing their frames");
         Check(physical.DeclarationId.Value == "selected-contains" && physical.TypeArgs.Value.Length == 2
             && physical.TypeArgs.Value[0] == variable && physical.TypeArgs.Value[1] == callerFrame.NullableVariable(new TypeNode.Tv("method", 1))
-            && ReferenceEquals(physical.Args.Value, physicalOperands) && source.TypeArgs.Value.Length == 1,
+            && ReferenceEquals(physical.Args.Value, request.Arguments) && source.TypeArguments.Length == 1,
             "physical helper closure must share the caller's authored nullable frame without mutating source binding or value operands");
         var ownerFrame = new NullableRepresentationFrame(1, new[] { 0 });
         var owner = new BirClassDefinition { Name = "Owner", Kind = "class",
@@ -130,11 +134,28 @@ static partial class StarProjectionLowering
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(ownerFrame) };
         var ownerContext = new CollectionHelperBinding.CollectionSourceContext().Extend(owner).Extend(
             new BirFunctionDeclaration { Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() });
-        physical.TypeArgs = new TypeNode[] { new TypeNode.Tv("type", 0) };
-        MemberCallSubstitution.BindAuthoredHelper(physical, refs, ownerContext, _ => false);
+        physical = MemberCallSubstitution.CreatePhysicalHelper(request with {
+            TypeArguments = [new TypeNode.Tv("type", 0)] }, refs, ownerContext, _ => false);
         Check(ReferenceEquals(ownerContext.OwnerFrame, ownerFrame) && ownerContext.MethodFrame == null
             && physical.TypeArgs.Value[1] == ownerFrame.NullableVariable(new TypeNode.Tv("type", 0)),
             "method scope must keep its enclosing declaration frame while resetting the unrelated method frame");
+
+        var facade = new BirFileDeclaration { FileClass = source.Owner, Methods = new[] { new BirFunctionDeclaration {
+            Static = true, Name = source.Method, DeclarationId = "local-helper",
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+            Params = source.Signature.Select(type => new BirParameter { Type = type }).ToArray(),
+        } } };
+        refs.RegisterLocalEmittedType(source.Owner);
+        var appCall = new SourceHelperBinder([facade], refs).Create(source);
+        Check(appCall.DeclarationId.Value == selected.DeclarationId.Value && appCall.Owner.Value == selected.Owner.Value,
+            "a same-named application facade must not replace the selected stdlib helper");
+        refs.AsFixtureCompileStdlib(refs.CompileStdlibName, compiling: true);
+        facade.Methods.Value[0].DeclarationId = selected.DeclarationId.Value;
+        var local = new SourceHelperBinder([facade], refs).Create(source);
+        var closed = MemberCallSubstitution.CreatePhysicalHelper(request, refs, context, _ => false);
+        Check(local.DeclarationId.Value == closed.DeclarationId.Value && local.Owner.Value == new TypeNode.Fqn(source.Owner)
+            && closed.Owner.Value == local.Owner.Value,
+            "stdlib helpers must keep their local owner when reading physical frames from the reference twin");
     }
 
     static void Check(bool condition, string message)

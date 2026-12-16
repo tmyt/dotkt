@@ -36,18 +36,16 @@ sealed partial class SourceCollectionInputs
         var domApplications = new InnerApplicationOrder(new JsonNode[] { dom }, null);
         var domDefinitions = SupertypeGraph.Collect(new JsonNode[] { dom });
         var sourceArgs = new TypeNode[] { new TypeNode.Star() };
-        var call = new BirCallStatic {
-            Owner = new TypeNode.Fqn("kotlin.collections._ArraysKt"), Method = "contentToString",
-            Sig = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Array(new TypeNode.Projection("out", slot))) },
-            TypeArgs = sourceArgs, Args = Array.Empty<IBirExpression>(),
-        };
+        var call = new SourceHelperCall("kotlin.collections._ArraysKt", "contentToString",
+            [new TypeNode.Nullable(new TypeNode.Array(new TypeNode.Projection("out", slot)))],
+            [new BirLocal { Name = "array" }], text, sourceArgs);
         {
-            var selected = typed.Helpers.Bind(call);
+            var selected = typed.Helpers.Create(call);
             var applied = new TypeNode.Fqn("probe.Inner", new TypeNode[] { slot, text });
             var application = typed.Applications.DeclarationArguments(applied);
             if (selected.DeclarationId.OrDefault() != "array-content"
                 || selected.TypeArgs.Value[0] != new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))
-                || !ReferenceEquals(selected.Args.Value, call.Args.Value)
+                || !ReferenceEquals(selected.Args.Value, call.Arguments)
                 || application[0] != text || application[1] != slot
                 || !application.SequenceEqual(domApplications.DeclarationArguments(applied))
                 || typed.Definitions["probe.Inner"].Arity != 2 || typed.Definitions["probe.Inner"].Arity != domDefinitions["probe.Inner"].Arity
@@ -58,7 +56,7 @@ sealed partial class SourceCollectionInputs
         helper.DeclarationId = "changed-after-capture";
         inner.Mods.Value.Inner = false;
         inner.Methods = Array.Empty<BirFunctionDeclaration>();
-        if (typed.Helpers.Bind(call).DeclarationId.OrDefault() != "array-content"
+        if (typed.Helpers.Create(call).DeclarationId.OrDefault() != "array-content"
             || typed.Applications.DeclarationArguments(new TypeNode.Fqn("probe.Inner", new TypeNode[] { slot, text }))[0] != text)
             throw new InvalidOperationException("Source collection inputs retained mutable declaration occurrences");
 
@@ -67,7 +65,7 @@ sealed partial class SourceCollectionInputs
             var operand = new BirLocal { Name = "array", Sty = new TypeNode.Array(element) };
             var intrinsic = new BirCallStatic { Owner = new TypeNode.Fqn("kotlin.internal.ir"),
                 Method = "dataClassArrayMemberToString", Args = new IBirExpression[] { operand } };
-            var lowered = (BirCallStatic)DataClassArrayMemberLowering.Apply(intrinsic, typed.Helpers.Bind);
+            var lowered = (BirCallStatic)DataClassArrayMemberLowering.Apply(intrinsic, typed.Helpers.Create);
             var expected = element is TypeNode.Star or TypeNode.Projection { Variance: "in" }
                 ? new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))
                 : element is TypeNode.Projection projection ? projection.Of : element;
