@@ -138,7 +138,8 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                 if (memberFqn?.substringBeforeLast('.') in quoteNumericTypes)
                     fail(node, "unsupported numeric operation in expr: ${target.name.asString()}")
                 val path = sourcePathOf(node)
-				val selectedView = SelectedCallDeclarations.forCall(node, path) ?: target
+				val selection = SelectedCallDeclarations.forCall(node)?.target
+				val selectedView = selection?.declaration ?: target
 				val original = selectedView.takeIf { it.isFakeOverride }?.resolveFakeOverride()
 				val projection = selectedExternalMember(selectedView, original)
 				val viewKey = nativeDeclarationKey(selectedView, "methodKey")
@@ -159,7 +160,7 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                     fail(node, "expr requires a readable non-indexed CLR property")
                 val name = property?.name?.asString() ?: selected.name.asString()
                 val declaring = if (recv != null)
-                    selectedMemberOwner(owner, recv.type, SelectedCallDeclarations.ownerForCall(node, path))
+                    selectedMemberOwner(owner, recv.type, selection?.paths.orEmpty())
                     else ClrStaticOwners.at(path, node.endOffset, name, if (property == null) "call" else "get")
                         ?.let(::birType) ?: importedTypeHead(owner)!!
                 val methodTypes = typeArguments(node).orEmpty()

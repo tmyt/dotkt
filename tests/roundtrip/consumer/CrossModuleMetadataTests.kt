@@ -877,6 +877,7 @@ class MultiplatformMetadataTests {
     @TestAttribute
     fun expectActualRoundTrip() {
         ClassicAssert.AreEqual("Hello from the CLR actual", Greeter().say())  // Hello from the CLR actual
+        ClassicAssert.AreEqual(1020, Greeter().selected())
     }
 
     // ktproj-genov-common (#25 residual): a generic factory in the MPP producer's COMMON fragment (file class

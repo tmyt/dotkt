@@ -4,4 +4,5 @@ package mpp.app
 
 actual class Greeter {
     actual fun say(): String = "Hello from the CLR actual"
+    actual fun selected(a: Int, b: Int) = a * 100 + b
 }

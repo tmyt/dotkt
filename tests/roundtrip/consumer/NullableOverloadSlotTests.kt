@@ -22,6 +22,39 @@ private open class LocalInheritedOverloadBase<T>(val owner: T) {
 }
 private class LocalInheritedOverloadDerived : LocalInheritedOverloadBase<Int>(29)
 
+private open class LocalCoincidentBase<T> {
+    fun read(specific: String) = 20
+    fun read(generic: T) = 10
+}
+private class LocalCoincidentChild : LocalCoincidentBase<String>()
+
+private open class InlineBase<T> {
+    fun read(generic: T) = 1
+    inline fun read(specific: () -> Int) = specific()
+}
+private class InlineChild : InlineBase<() -> Int>()
+private fun returnFromInline(): Int {
+    InlineChild().read(specific = { return 5 })
+    return 6
+}
+
+private open class ArrayBase<T>(val fallback: T) {
+    fun read(vararg items: Int, useVararg: Int) = items.size
+    fun read(generic: T = fallback, useDefault: Int) = (generic as IntArray).size
+}
+private class ArrayChild : ArrayBase<IntArray>(intArrayOf(1, 2))
+
+private open class JoinBase<T>(val v: T) {
+    infix fun join(other: Any?) = v
+}
+private class FirstJoin : JoinBase<String>("first")
+private class SecondJoin : JoinBase<Int>(2)
+private interface RootView<T> { fun read(): T }
+private interface LeftView<T> : RootView<T>
+private interface RightView<T> : RootView<T>
+private interface BothViews<T> : LeftView<T>, RightView<T>
+private class BothImpl : BothViews<Int> { override fun read() = 3 }
+
 private suspend fun <T> localSuspendingOverload(marker: OverloadSlotMarker?): OverloadSlotResult<T> =
     OverloadSlotResult(marker, "marker")
 private suspend fun <T> localSuspendingOverload(value: T): OverloadSlotResult<T> = OverloadSlotResult(null, "value")
@@ -34,6 +67,23 @@ private suspend fun <T> suspendedOverloadSlot(context: CoroutineContext, remote:
 }
 
 class NullableOverloadSlotTests {
+    @TestAttribute
+    fun namedArgumentsSelectDistinctInheritedDeclarationsAfterSubstitution() {
+        val local = LocalCoincidentChild()
+        val remote = RemoteCoincidentChild()
+        check(local.read(generic = "a") == 10)
+        check(local.read(specific = "b") == 20)
+        check(remote.read(generic = "a") == 10)
+        check(remote.read(specific = "b") == 20)
+        check(InlineChild().read(generic = { 4 }) == 1)
+        check(returnFromInline() == 5)
+        check(ArrayChild().read(useDefault = 0) == 2)
+        check(ArrayChild().read(useVararg = 0) == 0)
+        check((FirstJoin() join SecondJoin().join(1)) == "first")
+        val projected: BothViews<*> = BothImpl()
+        check(projected.read() == 3)
+    }
+
     @TestAttribute
     fun localOverloadsUseSelectedParameterSlots() {
         val marker = OverloadSlotElement()

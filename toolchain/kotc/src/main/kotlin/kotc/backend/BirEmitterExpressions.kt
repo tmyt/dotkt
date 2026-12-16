@@ -130,7 +130,7 @@ private fun BirEmitter.memberVisibilityStamped(
 	node: org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression,
 	s: BirExpression,
 ): BirExpression = memberVisibilityStamped(
-	node.symbol.owner as? org.jetbrains.kotlin.ir.declarations.IrDeclarationWithVisibility ?: return s,
+	if (node is IrCall) selectedCallTarget(node) else node.symbol.owner,
 	s,
 	preserveDeclaration = node is IrCall && node.superQualifierSymbol != null,
 )
@@ -141,9 +141,8 @@ internal fun BirEmitter.memberVisibilityStamped(
 	expression: BirExpression,
 	preserveDeclaration: Boolean = false,
 ): BirExpression {
-	// External-member and field emission select the inherited declaration. Ordinary
-	// Kotlin calls retain the accessed owner, whose substituted descriptor frame must
-	// stay paired with that owner. Use the same frontend origin/storage facts here.
+	// An ordinary call already supplied its selected declaration. Projected
+	// accessors may still carry their field or external identity on a parent.
 	val member = (target as? IrSimpleFunction)?.let {
 		val declaration = if (it.isFakeOverride) it.resolveFakeOverride() ?: it else it
 		val owner = declaration.parent as? IrClass

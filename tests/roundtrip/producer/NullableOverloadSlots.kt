@@ -28,6 +28,12 @@ open class RemoteInheritedOverloadBase<T>(val owner: T) {
 }
 class RemoteInheritedOverloadDerived : RemoteInheritedOverloadBase<Int>(31)
 
+open class RemoteCoincidentBase<T> {
+    fun read(generic: T) = 10
+    fun read(specific: String) = 20
+}
+class RemoteCoincidentChild : RemoteCoincidentBase<String>()
+
 suspend fun <T> remoteSuspendingOverload(value: T): OverloadSlotResult<T> = OverloadSlotResult(null, "value")
 suspend fun <T> remoteSuspendingOverload(marker: OverloadSlotMarker?): OverloadSlotResult<T> =
     OverloadSlotResult(marker, "marker")
