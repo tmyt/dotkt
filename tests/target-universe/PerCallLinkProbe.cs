@@ -183,6 +183,17 @@ static class PerCallLinkProbe
         bound["funcType"]!["args"]![0] = intType.DeepClone();
         delegateHead["args"]![0] = intType.DeepClone();
 
+        var genericFactory = delegateFactory.DeepClone();
+        genericFactory["typeParams"] = new JsonArray(new JsonObject { ["name"] = "U" });
+        var genericCreation = genericFactory["body"]![0]!["value"]!;
+        genericCreation["funcType"]!["args"]![0] = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 };
+        genericCreation["delegateCtorRef"]!["declaringType"]!["args"]![0] =
+            new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 };
+        var genericMethods = root["types"]![0]!["methods"]!.AsArray();
+        genericMethods.Add(genericFactory);
+        RequireRejection("WrongDelegateFrame", null, "does not match the selected delegate constructor");
+        genericMethods.Remove(genericFactory);
+
         var localDelegate = Fqn("SelectedDelegate");
         localDelegate["args"] = new JsonArray(intType.DeepClone());
         root["types"]!.AsArray().Add(new JsonObject {
