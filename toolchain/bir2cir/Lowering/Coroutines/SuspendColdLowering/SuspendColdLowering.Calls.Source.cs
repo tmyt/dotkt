@@ -33,7 +33,7 @@ static partial class SuspendColdLowering
         {
             var method = SourceOperandMethod(callNode);
             var resultType = TypedCallEvalLowering.StaticTypeOf(callNode)
-                ?? (_calleeRet.TryGetValue(method ?? "", out var declared) ? declared : null) ?? AnyTn;
+                ?? throw new InvalidOperationException($"bir2cir: suspend-lowering: '{method}' has no selected result type");
             // An object destination can carry the original Kotlin value. In particular a
             // forwarding return must not replace a String with its CharSequence interface adapter.
             if (IsUnitTn(resultType) || StringCharSequenceBridge.CanRestoreMaterializedValue(destination, resultType))

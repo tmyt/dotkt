@@ -109,12 +109,25 @@ class SuspendFunctionValueTests {
     fun storedSuspendReferenceInvokesDirectly() {
         val r = ::suspendFunctionValueReferenceWork
         assertEquals(42, blockOn { r(41) })
+        var seen = 0
+        suspend fun remember(value: Int) { seen = suspendFunctionValueReferenceWork(value) }
+        val write: suspend (Int) -> Unit = ::remember
+        blockOn { write(41) }
+        assertEquals(42, seen)
     }
 
     @TestAttribute
     fun capturingSuspendLambda() {
         val n = 10
         assertEquals(15, blockOn { suspendFunctionValueCapturingLambdaH() + n })   // 15
+        val target = object : SuspendFunctionValueInterfaceFetcher {
+            override suspend fun fetch(): Int {
+                fun add(value: Int) = n + value
+                class Box(val value: Int) { fun sum() = n + value }
+                return add(suspendFunctionValueCapturingLambdaH()) + Box(suspendFunctionValueCapturingLambdaH()).sum()
+            }
+        }
+        assertEquals(30, blockOn { target.fetch() })
     }
 
     @TestAttribute
