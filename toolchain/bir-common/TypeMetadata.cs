@@ -147,9 +147,12 @@ internal static class TypeMetadataCodec
         if (value.ValueStorage is { } storage)
         {
             writer.Write(ValueStorage);
-            writer.WriteArrayHeader(storage.GetterId is null ? 2 : 3);
+            writer.WriteArrayHeader(storage.GetterId is null ? 3 : 4);
             IrMessagePack.WriteString(ref writer, storage.Property);
             DeclarationIdentityCodec.WriteId(ref writer, storage.FieldId);
+            // Field storage and an accessor with a missing selection are not
+            // the same state. The producer explicitly chooses the storage role.
+            writer.Write(storage.GetterId is not null);
             if (storage.GetterId is { } getter) DeclarationIdentityCodec.WriteId(ref writer, getter);
         }
     }
@@ -201,9 +204,12 @@ internal static class TypeMetadataCodec
                     case SingletonField: singleton = DeclarationIdentityCodec.ReadId(ref reader); break;
                     case ValueStorage:
                         var width = reader.ReadArrayHeader();
-                        if (width is not (2 or 3)) throw new FormatException("invalid value-class storage shape");
-                        valueStorage = new(IrMessagePack.ReadString(ref reader), DeclarationIdentityCodec.ReadId(ref reader),
-                            width == 3 ? DeclarationIdentityCodec.ReadId(ref reader) : null);
+                        if (width is not (3 or 4)) throw new FormatException("invalid value-class storage shape");
+                        var property = IrMessagePack.ReadString(ref reader);
+                        var fieldId = DeclarationIdentityCodec.ReadId(ref reader);
+                        var hasGetter = reader.ReadBoolean();
+                        if (hasGetter != (width == 4)) throw new FormatException("value-class storage disagrees with its accessor role");
+                        valueStorage = new(property, fieldId, hasGetter ? DeclarationIdentityCodec.ReadId(ref reader) : null);
                         break;
                 }
             }

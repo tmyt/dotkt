@@ -625,10 +625,12 @@ internal sealed class MetadataAttributes
         {
             var getters = definition.GetMethods().Where(handle =>
                 DeclarationIdentity(handle) is { PhysicalOnly: false } id && id.Id == getterId).ToArray();
-            if (getters is not [var getter] || (_md.GetMethodDefinition(getter).Attributes & MethodAttributes.Static) != 0
-                || (Member(getter)?.Accessor?.Kind != "get" && !definition.GetProperties().Any(property =>
-                    _md.GetPropertyDefinition(property).GetAccessors().Getter == getter)))
+            if (getters is not [var getter] || PhysicalMemberFrame(getter) is not { Static: false, MethodArity: 0, OperandCount: 0 })
                 throw new InvalidDataException("The Kotlin value-class storage has no exact instance getter MethodDef");
+            var accessor = Member(getter)?.Accessor;
+            var association = NativePropertyAccessor(getter);
+            if ((accessor?.Kind ?? association?.Kind) != "get" || (accessor?.Name ?? association?.Name) != storage.Property)
+                throw new InvalidDataException("The selected value-class getter does not belong to the underlying Kotlin property");
         }
         return field;
     }

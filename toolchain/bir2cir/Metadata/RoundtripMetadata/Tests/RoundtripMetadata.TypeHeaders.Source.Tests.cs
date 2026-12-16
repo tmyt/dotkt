@@ -72,11 +72,14 @@ static partial class RoundtripMetadata
         var types = new IBirTypeDeclaration[] { owner, companion, contract, rich, enumeration, value, late };
         var file = new BirFileDeclaration { Types = types };
         LocalFieldDefinitions.BindSource(new[] { file }, out _);
-        if (storage.ValueClassStorage.IsPresent || storage.LocalFieldDefinition?.PublishedExecutableId != "selected-storage")
+        if (storage.ValueClassStorage.IsPresent || storage.LocalFieldDefinition?.ValueStorage?.FieldId != "selected-storage"
+            || storage.LocalFieldDefinition.PublishedExecutableId != null || value.RoundtripTypeFacts?.ValueStorage != null)
             throw new InvalidOperationException("Value-class storage lost its producer-selected field identity");
         var methods = owner.Methods.Value;
         var entries = enumeration.Entries.Value;
         StampTypeHeaders(file, runtimeMode: false);
+        if (storage.LocalFieldDefinition.PublishedExecutableId != "selected-storage")
+            throw new InvalidOperationException("Value-class metadata did not publish the selected FieldDef");
         if (!HasRepresentationTypeAssociations(file)) throw new InvalidOperationException("Typed representation inventory missed the staged header result");
         if (!ReferenceEquals(file.Types.Value, types) || !ReferenceEquals(owner.Methods.Value, methods)
             || !ReferenceEquals(methods[0], member) || !ReferenceEquals(enumeration.Entries.Value, entries)
@@ -156,6 +159,8 @@ static partial class RoundtripMetadata
         foreach (var malformed in new byte[][] {
             [0x80], [0x82, 0, 1, 0, 2], [0x81, 0, 4], [0x81, 1, 0x40],
             [0x81, 3, 0xff], [0x81, 0, 1, 0], [0x81, 4, 0], [0x81, 3],
+            // Value storage explicitly marked as accessor-routed, with no getter ID.
+            [0x82, 1, 8, 11, 0x93, 0xa1, (byte)'p', 0xa1, (byte)'f', 0xc3],
             [0x81, 9, 0x91, 0x81, 0xa5, (byte)'f', (byte)'i', (byte)'e', (byte)'l', (byte)'d', 0xa1, (byte)'x'],
         })
         {

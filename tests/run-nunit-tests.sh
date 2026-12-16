@@ -549,6 +549,10 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 		producer_dll="$ROOT/tests/roundtrip/producer/bin/$CONFIGURATION/net10.0/RoundtripProducer.dll"
 		producer_klib="$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducer.klib"
+		if ! dotnet "$METADATA_INSPECTOR_DLL" --value-storage-identity "$producer_dll" +			>"$ROOT/build/nunit-$name.value-storage-identity.log" 2>&1; then
+			echo "  VALUE STORAGE IDENTITY FAIL"
+			tail -25 "$ROOT/build/nunit-$name.value-storage-identity.log"; rc=1
+		fi
 		if ! dotnet "$METADATA_INSPECTOR_DLL" --klib-function-roles "$producer_dll" "$producer_klib" \
 			"$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducerMpp.klib" \
 			>"$ROOT/build/nunit-$name.function-roles.log" 2>&1; then

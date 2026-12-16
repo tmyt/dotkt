@@ -8,6 +8,7 @@ internal sealed class FieldDefinitionIdentity
     internal MethodDefinitionIdentity CanonicalGetter { get; set; }
     internal MethodDefinitionIdentity ProjectedGetter { get; set; }
     internal MethodDefinitionIdentity ProjectedSetter { get; set; }
+    internal ValueStorageMetadata ValueStorage { get; set; }
 }
 
 static class LocalFieldDefinitions
@@ -101,10 +102,9 @@ static class LocalFieldDefinitions
                 || storage.ValueClassStorage.OrDefault() is not { Length: > 0 } property
                 || storage.SourceFieldId.OrDefault() is not { } sourceId || !published.TryGetValue(sourceId, out var field))
                 throw new InvalidOperationException($"Kotlin value class '{owner.Name.OrDefault()}' has no exact source storage");
-            field.Identity.PublishedExecutableId = field.Id;
-            owner.RoundtripTypeFacts = (owner.RoundtripTypeFacts ?? new TypeMetadata()) with {
-                ValueStorage = new(property, field.Id, storage.AnnotationBackingGetter.OrDefault()),
-            };
+            // Keep the fact on the exact field occurrence. A new physical
+            // storage slot must not inherit the original TypeDef's publication.
+            field.Identity.ValueStorage = new(property, field.Id, storage.AnnotationBackingGetter.OrDefault());
             storage.ValueClassStorage = default;
         }
         publishField = node =>
