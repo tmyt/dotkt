@@ -1267,7 +1267,10 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 		else -> return unsupported(node, "a suspend function reference",
 			"its receiver could not be resolved to a supported (top-level or user-member) suspend target")
 	}
-	val body = if (ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(bodyCall) else BirReturn(bodyCall)
+	// This call is authored without expr(), but its result is still the
+	// selected callable reference's use-site Kotlin type, including Unit.
+	val typedCall = bodyCall.withStaticType { ret }
+	val body = if (ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(typedCall) else BirReturn(typedCall)
 	// The SM must be generic over any enclosing type params in the reference's signature (reified CLR generics); bare
 	// names (bir2cir prepends `gp:`), consistent with suspendLambda().
 	val freeTps = (localFrame?.typeParams
@@ -2111,8 +2114,9 @@ internal fun BirEmitter.capValueExpr(d: IrValueDeclaration): kotc.bir.BirExpress
 	// without this a `buildString { … appendTwoDigits(x) … }` carrier passed `$this$buildString` verbatim while its
 	// param was `__recvN` -> ilemit "load unknown var $this$buildString"), then `valSubst`, then the `<this>`/local
 	// fallback. selfSubst/captureSubst are IDENTITY-keyed (the receiver by symbol, not name).
-	captureSubst[d] ?: selfSubst[d] ?: valSubst[d]
-		?: if (d.name.asString() == "<this>") kotc.bir.BirThis() else kotc.bir.BirLocal(localSlotName(d))
+	(captureSubst[d] ?: selfSubst[d] ?: valSubst[d]
+		?: if (d.name.asString() == "<this>") kotc.bir.BirThis() else kotc.bir.BirLocal(localSlotName(d)))
+		.withStaticType { captureFieldType(d) }
 
 /**
  * The lambda's value parameters in DELEGATE (physical `FunctionN` type-argument) order — everything but the
