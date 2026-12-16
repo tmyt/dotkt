@@ -3961,17 +3961,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return selected is { IsVirtual: true, IsFinal: false } ? selected : null;
     }
 
-    internal MethodInfo SelectedNativePropertyAccessor(Type open, string role, string key, out PropertyInfo property)
+    internal MethodInfo SelectedNativePropertyAccessor(Type open, string role, string key, out PropertyInfo property, bool isStatic = false)
     {
         property = null;
         if (key == null) return null;
-        var selected = ClrDeclarationMatching.MethodForNativeKey(this, open, 0, true, key, declaredOnly: true);
+        var selected = ClrDeclarationMatching.MethodForNativeKey(this, open, 0, !isStatic, key, declaredOnly: true);
         property = RequireNativePropertyAccessor(open, role, selected);
         return selected;
     }
 
     static PropertyInfo RequireNativePropertyAccessor(Type open, string role, MethodInfo selected)
-        => open.GetProperties(DeclaredInstanceSlots).SingleOrDefault(row =>
+        => open.GetProperties(DeclaredInstanceSlots | BindingFlags.Static).SingleOrDefault(row =>
             (role == "set" ? row.GetSetMethod(true) : row.GetGetMethod(true))?.MetadataToken == selected.MetadataToken)
             ?? throw new InvalidOperationException($"bir2cir: selected CLR method '{open.FullName}.{selected.Name}' is not the recorded property {role} accessor");
 

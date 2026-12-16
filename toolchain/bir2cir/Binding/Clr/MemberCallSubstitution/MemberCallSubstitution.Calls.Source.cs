@@ -113,16 +113,23 @@ static partial class MemberCallSubstitution
             var call = node.Static;
             var member = node.Method.OrDefault();
             if (instance || string.IsNullOrEmpty(member)) return null;
-            if (node.Prop.OrDefault() is ("get" or "set") and var injectedKind
+            if (call.NativeMethodKey.HasValue && node.Prop.OrDefault() is ("get" or "set") and var injectedKind
                 && call.OwnerType.OrDefault() is TypeNode.Fqn injectedOwner
-                && ResolveInjectedPropertyOwnerValue(refs, injectedOwner) is var injected
-                && injected.Type != null && NetInteropBinding.MemberIsPropertyOrField(injected.Type, member))
+                && !call.MemberRef.IsPresent)
             {
-                var closed = NetInteropBinding.CloseStaticOwner(injected.Owner, injected.Type);
-                return (BirGraphValue)ClrMemberResolution.Authored<IBirExpression>(refs, injectedKind == "get"
-                    ? new BirPropertyGet { Type = closed, Name = member, Static = true, Ret = CopyCallType(node.Ret) }
-                    : new BirPropertySet { Type = closed, Name = member, Static = true,
-                        Value = CopyCallExpression(node.Args.OrEmpty().FirstOrDefault()) });
+                var targetOwner = refs.TryGenericStaticCarrier(injectedOwner, out var staticCarrier) ? staticCarrier : injectedOwner;
+                var definition = refs.DefinitionOf(targetOwner);
+                var accessor = refs.SelectedNativePropertyAccessor(definition, injectedKind, call.NativeMethodKey.Value,
+                    out var property, isStatic: true);
+                var application = (TypeNode.Fqn)NetInteropBinding.CloseStaticOwner(targetOwner, definition);
+                var operands = node.Args.OrEmpty();
+                if (property.GetIndexParameters().Length != 0 || operands.Length != (injectedKind == "set" ? 1 : 0))
+                    throw new InvalidOperationException("bir2cir: injected CLR property has an inconsistent accessor application");
+                var result = injectedKind == "get"
+                    ? (BirGraphValue)new BirPropertyGet { Name = property.Name, Static = true, Ret = CopyCallType(node.Ret) }
+                    : new BirPropertySet { Name = property.Name, Static = true, Value = CopyCallExpression(operands[0]) };
+                ClrMemberResolution.LinkSelectedNativeProperty(refs, result, application, accessor);
+                return result;
             }
             var propertyKind = node.Prop.OrDefault();
             var exactFactory = call.DeclarationReferencedFactory.OrDefault();
@@ -478,11 +485,6 @@ static partial class MemberCallSubstitution
         node.ArgTypes = node.ShapeTypes.Value.Select(type => SubstMethodTv(type, node.TypeArgs.OrDefault())).ToArray();
         node.ShapeTypes = default;
     }
-
-    static (TypeNode Owner, Type Type) ResolveInjectedPropertyOwnerValue(ReferenceMetadataIndex refs, TypeNode.Fqn owner) =>
-        refs.TryGenericStaticCarrier(owner, out var carrier)
-            ? (carrier, refs.DefinitionOf(carrier))
-            : (CopyCallType(owner), refs.DefinitionOf(owner));
 
     static BirGraphValue Constrainify(BirGraphValue built, SourceCall source, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, TypeNode.Fqn sourceOwner)

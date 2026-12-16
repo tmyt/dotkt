@@ -100,33 +100,4 @@ static partial class NetInteropBinding
         return null;
     }
 
-    // True iff the .NET type (or a base/interface) declares a NON-indexed property OR a field of this name — the two
-    // members kotc's clrPropGet/clrPropSet covers (a property accessor, or a static/instance field read as ldsfld/ldfld).
-    // An INDEXER (an indexed property, e.g. "Item") is excluded (it stays a plain get_Item/set_Item method call).
-    internal static bool MemberIsPropertyOrField(Type type, string name)
-    {
-        const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
-            | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        var seen = new HashSet<Type>();
-        var stack = new Stack<Type>();
-        stack.Push(type);
-        while (stack.Count > 0)
-        {
-            var cur = stack.Pop();
-            if (cur == null || !seen.Add(cur)) continue;
-            try
-            {
-                foreach (var p in cur.GetProperties(Flags))
-                    if (p.Name == name && p.GetIndexParameters().Length == 0) return true;
-                foreach (var fi in cur.GetFields(Flags))
-                    if (fi.Name == name) return true;
-            }
-            catch { /* metadata-load edge on a malformed member table — treat as no match */ }
-            Type baseType = null; try { baseType = cur.BaseType; } catch { }
-            if (baseType != null) stack.Push(baseType);
-            try { foreach (var i in cur.GetInterfaces()) stack.Push(i); } catch { }
-        }
-        return false;
-    }
-
 }
