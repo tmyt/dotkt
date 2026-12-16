@@ -69,14 +69,11 @@ static partial class DeclarationRename
                         if (nativeSlot is { } target)
                         {
                             if (method.Override.IsPresent) method.Override = true;
-                            if (!method.PendingOverrideOwner.HasValue) method.PendingOverrideOwner = target.Owner;
-                            if (!method.PendingOverrideReturn.HasValue) method.PendingOverrideReturn = target.Return;
-                            if (method.PendingOverrideMember.HasValue && method.PendingOverrideMember.Value != target.Accessor)
-                                throw new InvalidOperationException(
-                                    $"conflicting CLR base accessor slots '{method.PendingOverrideMember.Value}' and '{target.Accessor}'");
-                            method.PendingOverrideMember = target.Accessor;
-                            if (target.Method is { } selected)
-                                method.PendingOverrideNativeKey = refs.NativeMethodKeyOf(selected);
+                            var key = refs.NativeMethodKeyOf(target.Method);
+                            if (method.PendingOverrideNativeKey.OrDefault() is { } previous && !refs.MatchesNativeMethod(target.Method, previous))
+                                throw new InvalidOperationException($"conflicting selected CLR base accessor slots for '{method.Name.OrDefault()}'");
+                            method.PendingOverrideOwner = target.Owner;
+                            method.PendingOverrideNativeKey = key;
                         }
                     }
                     break;
@@ -102,7 +99,7 @@ static partial class DeclarationRename
 
     // The nearest Kotlin accessor can have a different CLR name from the native
     // virtual it implements. The MethodImpl operand belongs to one override edge.
-    static (TypeNode.Fqn Owner, string Accessor, TypeNode Return, MethodInfo Method)? ResolveNetClassSlot(
+    static (TypeNode.Fqn Owner, string Accessor, MethodInfo Method)? ResolveNetClassSlot(
         SlotOverride[] overrides, CallableSlot callable, ReferenceMetadataIndex refs)
     {
         foreach (var marker in overrides)
@@ -111,22 +108,22 @@ static partial class DeclarationRename
             if (refs.ResolveNetType(owner) is not { IsClass: true }) continue;
             if (!callable.Declaration || callable.Signature == null
                 || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner,
-                    marker.Kind, marker.DeclarationId, marker.NativeMethodKey, out var accessor, out var result, out var selected)
+                    marker.Kind, marker.DeclarationId, marker.NativeMethodKey, out var accessor, out var declaringOwner, out var selected)
                 || selected is not { IsVirtual: true, IsFinal: false }) continue;
-            return (owner, accessor, result, selected);
+            return (declaringOwner, accessor, selected);
         }
         // A Kotlin alias class reaches its actual BCL base through the same
         // exact projected property identity, not an accessor-name convention.
         foreach (var marker in overrides)
         {
             var owner = marker.Owner;
-            if (refs.IsAliasedOwner(owner) && refs.ResolveForeignProjectionType(owner) is { IsClass: true } native
+            if (refs.IsAliasedOwner(owner) && refs.ResolveForeignProjectionType(owner) is { IsClass: true }
                 && callable.Declaration && callable.Signature != null
                 && TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner,
-                    marker.Kind, marker.DeclarationId, marker.NativeMethodKey, out var accessor, out var result, out var selected)
-                && selected is { IsVirtual: true, IsFinal: false })
+                    marker.Kind, marker.DeclarationId, marker.NativeMethodKey, out var accessor, out var declaringOwner, out var selected)
+                && selected is { IsVirtual: true, IsFinal: false, DeclaringType.IsClass: true })
             {
-                return (ReferenceMetadataIndex.ClrDefinitionType(native) with { Args = owner.Args }, accessor, result, selected);
+                return (declaringOwner, accessor, selected);
             }
         }
         return null;

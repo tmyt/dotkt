@@ -18,10 +18,10 @@ static partial class DeclarationRename
 
     static bool TryExactPropertySlot(TypeNode[] signature, int methodArity, ReferenceMetadataIndex refs,
         TypeNode.Fqn owner, string overrideKind, string selectedDeclarationId, string nativeMethodKey,
-        out string physicalMethod, out TypeNode slotReturn, out MethodInfo selectedNativeMethod)
+        out string physicalMethod, out TypeNode.Fqn nativeOwner, out MethodInfo selectedNativeMethod)
     {
         physicalMethod = null;
-        slotReturn = null;
+        nativeOwner = null;
         selectedNativeMethod = null;
         if (overrideKind is not ("getter" or "setter")) return false;
         if (owner.Assembly != null)
@@ -32,7 +32,7 @@ static partial class DeclarationRename
             if (selected == null) return false;
             physicalMethod = selected.Name;
             selectedNativeMethod = selected;
-            slotReturn = SupertypeGraph.SubstOwnerTvs(refs.LinkMethodSignature(selected, required: true).Return, owner.Args ?? []);
+            nativeOwner = owner;
             return true;
         }
         if (selectedDeclarationId != null)
@@ -41,12 +41,10 @@ static partial class DeclarationRename
                     false, signature.Length, methodArity, out var selected)) return false;
             if (refs.IsAliasedOwner(owner))
             {
-                if (refs.SelectAliasedPropertyOverride(owner, owner, selected, out var nativeOwner, out _)
+                if (refs.SelectAliasedPropertyOverride(owner, owner, selected, out nativeOwner, out _)
                         is not { } nativeAccessor) return false;
                 physicalMethod = nativeAccessor.Name;
                 selectedNativeMethod = nativeAccessor;
-                slotReturn = SupertypeGraph.SubstOwnerTvs(refs.LinkMethodSignature(nativeAccessor, required: true).Return,
-                    nativeOwner.Args ?? []);
                 return true;
             }
             if (selected.AssociatedPropertyName == null
@@ -54,7 +52,6 @@ static partial class DeclarationRename
                     out var result, out _, out var refusals) || result == null || refusals?.Any(value => value) == true)
                 return false;
             physicalMethod = selected.Name;
-            slotReturn = SupertypeGraph.SubstOwnerTvs(result, owner.Args ?? []);
             return true;
         }
         // An edge without an accessor identity is an inherited view, not a declaration. The closure also carries the

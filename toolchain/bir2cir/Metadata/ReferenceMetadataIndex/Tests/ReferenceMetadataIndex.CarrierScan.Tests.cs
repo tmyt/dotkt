@@ -1040,6 +1040,36 @@ sealed partial class ReferenceMetadataIndex
                     || recipe.Identity != "selected-override" || recipe.Reference != declaring.GetMethod("Read"))
                     throw new InvalidOperationException("Selected override signature disagrees with its emitted MethodDef");
             }
+            string EmitConstrainedSlot(string assembly, GenericParameterAttributes constraint)
+            {
+                var path = Path.Combine(slotDirectory.CreateSubdirectory("constraints").FullName, assembly + ".dll");
+                File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [],
+                    marked: true, generated: true, fields: [], physicalMethod: ("Read", "selected-generic-slot"),
+                    physicalType: "selected-constrained-interface", virtualInterfaceConstraint: constraint));
+                return path;
+            }
+            var constrained = new[] { typeof(object).Assembly.Location,
+                EmitConstrainedSlot("DotKt.Private.Stdlib", GenericParameterAttributes.None),
+                EmitConstrainedSlot("DotKt.Stdlib", GenericParameterAttributes.ReferenceTypeConstraint) };
+            foreach (var metadataBuild in new[] { false, true })
+            {
+                using var slots = Build(constrained, metadataBuild: metadataBuild);
+                var declaring = slots.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
+                var chosen = declaring.GetMethod("Read");
+                var implementation = slots.EmittedMethodOf(chosen);
+                var expectedImage = metadataBuild ? "DotKt.Private.Stdlib" : "DotKt.Stdlib";
+                var expectedConstraint = metadataBuild ? GenericParameterAttributes.None : GenericParameterAttributes.ReferenceTypeConstraint;
+                if (implementation.GetGenericArguments().Single().GenericParameterAttributes != expectedConstraint)
+                    throw new InvalidOperationException("Interface constraint fixture did not select the requested image");
+                var descriptor = new BirMethodImpl { Owner = ClrDefinitionType(declaring), Member = "Read", Arity = 1,
+                    Params = Array.Empty<TypeNode>(), Ret = new TypeNode.Fqn("System.Object"), SelectedReferenceMethod = chosen,
+                    TypeParams = implementation.GetGenericArguments().Select(slots.SelectedNativeTypeParameter).ToArray() };
+                var implementer = new BirClassDefinition { Name = "Consumer", Kind = "class", Interfaces = new[] { descriptor.Owner.Value },
+                    Methods = new[] { new BirFunctionDeclaration { Name = "Forward", ClrInterfaceImpls = new[] { descriptor } } } };
+                ClrMemberResolution.ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new[] { implementer } }], slots, metadataBuild);
+                if (descriptor.MemberRef.OrDefault()?.Assembly.OrDefault() != expectedImage)
+                    throw new InvalidOperationException("Constrained interface slot did not link to the MethodDef supplying its constraint rows");
+            }
             var chosenPath = EmitSlot("InheritedProvider", "ReadSelected", false, "inherited-provider");
             var otherSlotPath = EmitSlot("InheritedNamesake", "ReadNamesake", false, "inherited-namesake");
             foreach (var order in new[] { new[] { chosenPath, otherSlotPath }, new[] { otherSlotPath, chosenPath } })
@@ -1308,7 +1338,8 @@ sealed partial class ReferenceMetadataIndex
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
         string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null,
-        string physicalParameterType = null, bool constructedSelfReturn = false, bool physicalColdEntry = false)
+        string physicalParameterType = null, bool constructedSelfReturn = false,
+        GenericParameterAttributes? virtualInterfaceConstraint = null, bool physicalColdEntry = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1367,11 +1398,12 @@ sealed partial class ReferenceMetadataIndex
         if (generated) metadata.AddCustomAttribute(carrier, generatedCtor, generatedBody);
         var contractInterface = typeMetadata?.ContractInterface == true;
         var suspendProbe = member?.SuspendProbe == true;
-        var virtualMethod = suspendProbe || authoredVirtualMethod;
+        var virtualMethod = suspendProbe || authoredVirtualMethod || virtualInterfaceConstraint.HasValue;
+        var interfaceSubject = contractInterface || virtualInterfaceConstraint.HasValue;
         var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract |
-            (contractInterface ? TypeAttributes.Interface : virtualMethod ? 0 : TypeAttributes.Sealed),
+            (interfaceSubject ? TypeAttributes.Interface : virtualMethod ? 0 : TypeAttributes.Sealed),
             subjectNamespace == null ? default : Text(subjectNamespace),
-            Text(contractInterface || suspendProbe || genericSubject ? subjectName + "`1" : subjectName), contractInterface ? default : objectType,
+            Text(contractInterface || suspendProbe || genericSubject ? subjectName + "`1" : subjectName), interfaceSubject ? default : objectType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
         if (suspendProbe || genericSubject)
         {
@@ -1431,6 +1463,7 @@ sealed partial class ReferenceMetadataIndex
                 : physicalParameterType != null ? ParameterizedRead()
                 : constructedSelfReturn ? Signature(0, 0, 0x15, 0x12,
                     checked((byte)(MetadataTokens.GetRowNumber(subject) << 2)), 1, 0x13, 0)
+                : virtualInterfaceConstraint.HasValue ? Signature(0x30, 1, 0, 0x1c)
                 : virtualMethod ? Signature(0x20, 0, 0x1c)
                 : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), virtualMethod ? -1 : Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
@@ -1440,6 +1473,8 @@ sealed partial class ReferenceMetadataIndex
                 IdentityBody(methodIdentity.Identity, physicalOnly: !authoredVirtualMethod, sourceName: sourceMethodName));
         if (member?.Generic == true)
             metadata.AddGenericParameter(read, GenericParameterAttributes.None, Text("T"), 0);
+        if (virtualInterfaceConstraint is { } constraint)
+            metadata.AddGenericParameter(read, constraint, Text("T"), 0);
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);
         if (physicalParameterType != null)
             metadata.AddParameter(ParameterAttributes.None, Text("value"), 1);

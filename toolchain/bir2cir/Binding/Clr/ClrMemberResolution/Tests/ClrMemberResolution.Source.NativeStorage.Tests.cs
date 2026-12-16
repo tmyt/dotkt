@@ -221,7 +221,7 @@ static partial class ClrMemberResolution
             // An override names the base slot its producer selected; a bare
             // owner/member/return descriptor is not searched for one.
             var implementation = new BirFunctionDeclaration { Name = "implementationName", PendingOverrideOwner = Type("System.Exception"),
-                PendingOverrideMember = "get_Message", PendingOverrideReturn = text, Params = Array.Empty<BirParameter>() };
+                Params = Array.Empty<BirParameter>() };
             Reject(() => Resolve(implementation));
             Need(!implementation.RequiresClrOverride.IsPresent && !implementation.ClrOverrideRef.IsPresent,
                 "a descriptor-only override was bound by searching its owner");
@@ -229,6 +229,19 @@ static partial class ClrMemberResolution
             var keyed = new BirFunctionDeclaration { Name = "implementationName",
                 PendingOverrideOwner = ReferenceMetadataIndex.ClrDefinitionType(typeof(Exception)),
                 PendingOverrideNativeKey = Key(pe, message), Params = Array.Empty<BirParameter>() };
+            var pending = keyed with { };
+            var decoy = typeof(ArgumentException).GetProperty(nameof(Exception.Message))!.GetMethod!;
+            Need(decoy.DeclaringType != message.DeclaringType && decoy.Name == message.Name && decoy.ReturnType == message.ReturnType,
+                "the decoy must present the same accessor name and return");
+            DischargePendingNativeOverride(pending, new BirMethodImpl { Member = message.Name, SelectedReferenceMethod = decoy }, references);
+            var neighbor = typeof(Exception).GetProperty(nameof(Exception.HelpLink))!.GetMethod!;
+            DischargePendingNativeOverride(pending, new BirMethodImpl { Member = message.Name, SelectedReferenceMethod = neighbor }, references);
+            DischargePendingNativeOverride(pending, new BirMethodImpl { Member = message.Name }, references);
+            Need(pending.PendingOverrideOwner.HasValue && pending.PendingOverrideNativeKey.HasValue,
+                "an unrelated MethodDef or an unlinked descriptor discharged a selected base slot");
+            DischargePendingNativeOverride(pending, new BirMethodImpl { Member = "display-only", SelectedReferenceMethod = message }, references);
+            Need(!pending.PendingOverrideOwner.IsPresent && !pending.PendingOverrideNativeKey.IsPresent,
+                "the actually attached MethodDef must discharge its pending slot even after a display-name rewrite");
             Resolve(keyed);
             Need(keyed.RequiresClrOverride.Value && keyed.ClrOverrideRef.Value.Name.Value == "get_Message"
                 && keyed.ClrOverrideRef.Value.ReturnType.Value == text && keyed.Name.Value == "implementationName"

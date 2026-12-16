@@ -36,7 +36,7 @@ static partial class DeclarationIdentityBinding
                         // A kotlin.Any override implements its System.Object virtual: that base slot owns the
                         // spelling, so a same-signature ordinary member is the one displaced.
                         method.ObjectOverride.OrDefault()
-                            || method.PendingOverrideMember.HasValue || method.RequiresClrOverride.OrDefault()
+                            || method.PendingOverrideNativeKey.HasValue || method.RequiresClrOverride.OrDefault()
                             || method.ClrBaseImpls.OrEmpty().Length != 0 || DeclarationSignatureIdentity.HasSelectedClassSlot(method),
                         method.ClrInterfaceImpls.OrEmpty().Length != 0 || method.Overrides.OrEmpty().Length != 0,
                         ownerKind == "interface", method.SignatureOverrideDeclarations.OrEmpty(),
