@@ -69,14 +69,30 @@ static partial class FBoundStarProjectionErasure
                 && ProjectSourceOwnerArguments(demand.Owners["Child"], [text], "Parent", demand) == null,
                 "a foreign base supplied the declaration or arguments of a local namesake");
             var plain = new BirClassDefinition { Name = "Plain", Kind = "class", Methods = new[] {
-                new BirFunctionDeclaration { Name = "read", Ret = text, Params = Array.Empty<BirParameter>() } } };
+                new BirFunctionDeclaration { Name = "read", DeclarationId = "plain-read",
+                    Ret = text, Params = Array.Empty<BirParameter>(),
+                    Body = new IBirStatement[] { new BirReturn { Value = new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("plain") } } },
+                } } };
             var foreignChild = child with { Name = "ForeignChild", Base = new TypeNode.Fqn("Plain") { KotlinAssembly = "Foreign" } };
-            var localChild = child with { Name = "LocalChild", Base = new TypeNode.Fqn("Plain") };
-            var plainDemand = SourceSynthesisTestContext(new BirFileDeclaration { FileClass = "PlainAncestors",
-                Types = new IBirTypeDeclaration[] { plain, foreignChild, localChild } }, references).Demand;
+            var localChild = child with { Name = "LocalChild", Base = new TypeNode.Fqn("Plain"),
+                Methods = Array.Empty<BirFunctionDeclaration>() };
+            var plainRoot = new BirFileDeclaration { FileClass = "PlainAncestors",
+                Types = new IBirTypeDeclaration[] { plain, foreignChild, localChild } };
+            var plainContext = SourceSynthesisTestContext(plainRoot, references);
+            var plainDemand = plainContext.Demand;
+            var localCarrier = plainDemand.Owners["LocalChild"];
             Require(!InheritedConcreteBaseMethodsSource(plainDemand.Owners["ForeignChild"], plainDemand).Any()
-                && InheritedConcreteBaseMethodsSource(plainDemand.Owners["LocalChild"], plainDemand).Single().Method == plain.Methods.Value[0],
+                && InheritedConcreteBaseMethodsSource(localCarrier, plainDemand).Single().Method == plain.Methods.Value[0],
                 "inherited synthesis selected a foreign base's nongeneric local namesake");
+            Require(FindInheritedSourceBaseMember(localCarrier, 0, 0, "plain-read", plainDemand, plainContext.Declarations) == null,
+                "an eligible source declaration is not evidence that a carrier slot was emitted");
+            SynthesizeSource(localCarrier, plainContext);
+            var published = FindInheritedSourceBaseMember(localCarrier, 0, 0, "plain-read", plainDemand, plainContext.Declarations);
+            var inheritedDefinition = plainRoot.Types.Value.Single(type => type.Name.Value == localCarrier.ErasedName);
+            Require(published is { } selectedBase && ReferenceEquals(selectedBase.Slot.Source, plain.Methods.Value[0])
+                && ReferenceEquals(selectedBase.Slot.Emitted, inheritedDefinition.Methods.Value.Single())
+                && FindInheritedSourceBaseMember(localCarrier, 0, 0, "read", plainDemand, plainContext.Declarations) == null,
+                "inherited dispatch must resolve the actual emitted row by source identity");
 
             var defaultCarrier = DefaultBirCarrier.Create(1, new BirConstant {
                 Type = text, Value = new BirLiteral.TextLiteral("opaque") });
