@@ -22,6 +22,7 @@ static partial class FBoundStarProjectionErasure
         inherited = inherited.GroupBy(PhysicalKey, StringComparer.Ordinal)
             .Select(group => BirGraphValue.CopyType(group.First())).ToList();
         var methods = new List<BirFunctionDeclaration>();
+        var inheritedMethods = new List<InheritedBaseSlot>();
         var methodProofSources = new Dictionary<BirFunctionDeclaration, BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         if (definition.Methods.HasValue)
@@ -96,6 +97,7 @@ static partial class FBoundStarProjectionErasure
                 methodProofSources.Add(slot, method);
                 var bridge = BridgeMethodSource(owner, method, slot, context, bridgeName, new TypeNode.Fqn(declaringName));
                 context.AttachMethod(definition, bridge, method);
+                inheritedMethods.Add(new(declaringName, method, slot));
             }
             foreach (var inner in context.Owners.Values.Where(candidate => candidate.Needed
                 && candidate.SemanticOwner == owner.Name && candidate.Inner))
@@ -150,6 +152,7 @@ static partial class FBoundStarProjectionErasure
         if (scope != null) erased.NestedIn = scope;
         if (visibility != null) erased.Vis = visibility;
         context.AttachType(root, erased);
+        foreach (var slot in inheritedMethods) context.Declarations.Add(owner, slot);
         AddConstructedDispatchView(owner, definition, erased, context);
         foreach (var slot in methods)
         {
