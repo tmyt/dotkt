@@ -3064,6 +3064,7 @@ internal static class BirGraphDom
                 case "captures": break;
                 case "typeArgs": break;
                 case "synthClass": break;
+                case "localCtorIndex": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirNewSam at {source.GetPath()}");
             }
         return new BirNewSam
@@ -3072,6 +3073,7 @@ internal static class BirGraphDom
             Captures = Field<IBirExpression[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             SynthClass = Field<BirClassDefinition>(fields, "synthClass", value => ReadBirClassDefinition(value!)),
+            LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
         };
     }
 

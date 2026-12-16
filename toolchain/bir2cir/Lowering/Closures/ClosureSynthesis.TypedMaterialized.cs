@@ -136,7 +136,15 @@ static partial class ClosureSynthesis
                     declaration.Fields.OrEmpty().Select(field => ((BirGraphValue)field, field)));
                 var ownerFrame = declaration.KotlinSupertypesPre.OrDefault()?.NullableFrame;
                 foreach (var method in declaration.Methods.OrEmpty()) projectMethod?.Invoke(method, ownerFrame);
-                Admit(declaration);
+                if (sam.SamType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true } owner
+                    || owner.Name != declaration.Name.OrDefault()
+                    || Admit(declaration) is not BirClassDefinition { Generated.Value: true } admittedSam
+                    || admittedSam.Ctors.OrEmpty() is not [var constructor]
+                    || constructor.Params.OrEmpty().Length != sam.Captures.OrEmpty().Length)
+                    throw new InvalidOperationException("bir2cir: SAM allocation disagrees with its synthesized declaration");
+                // The synthesized class has exactly one constructor. Preserve its ordinal
+                // on the occurrence; a projected copy retains the same constructor vector.
+                sam.LocalCtorIndex = 0;
                 sam.SynthClass = default;
                 return;
             }

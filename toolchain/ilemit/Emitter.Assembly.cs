@@ -780,7 +780,6 @@ sealed partial class Emitter
             ti.Ctors.Add(cb);
             ti.CtorDefs.Add(c);
         }
-        if (ti.Ctors.Count > 0) { ti.Ctor = ti.Ctors[0]; ti.CtorDef = ti.CtorDefs[0]; }
         // A ctor or its parameter can carry an attribute selecting this very
         // constructor, another one in this type, or one on a mutually annotated type.
         for (var i = 0; i < ti.Ctors.Count; i++)

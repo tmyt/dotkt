@@ -34,6 +34,7 @@ static partial class ClosureSynthesis
         var sourceSam = new BirClassDefinition {
             Name = "TypedFile.Sam", Kind = "class", Generated = true, Fields = Array.Empty<BirFieldDeclaration>(),
             Methods = new[] { sourceInvoke }, Interfaces = new TypeNode[] { new TypeNode.Fqn("TypedFile.KotlinSam") },
+            Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() } },
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "TNullable" } },
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(ownerFrame),
         };
@@ -95,6 +96,42 @@ static partial class ClosureSynthesis
             throw new InvalidOperationException("Typed full closure synthesis changed source identity/order, bottom-up append or name deduplication");
         if (SourceInputContext(field) != new CaptureContext("initializer", "/source/TypedFile.kt", 23))
             throw new InvalidOperationException("Typed full closure synthesis lost its field initializer source context");
+
+        var allocation = Statement(sam);
+        var scope = (TypeNode.Fqn)sam.SamType.Value;
+        // The full closure test above leaves a nested closure in this SAM's
+        // body; the allocation test only needs the admitted type and ctor.
+        var selected = new BirClassDefinition { Name = synthesizedSam.Name, Ctors = synthesizedSam.Ctors };
+        var allocations = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { selected },
+            Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] { allocation } } } };
+        Reject(sam with { SamType = scope with { Assembly = "Foreign" } }, "no selected local constructor");
+        Reject(sam with { LocalCtorIndex = default }, "no selected local constructor");
+        Reject(sam with { LocalCtorIndex = 1 }, "disagrees with its selected constructor");
+        // Model the placement result: the old definition still exists, but the
+        // allocation now points at a constructed copy with a different capture slot.
+        selected.Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "capture", Type = new TypeNode.Tv("type", 0) } } } };
+        var projectedOwner = scope with { Name = "TypedFile.ProjectedSam" };
+        var projectedSam = new BirClassDefinition { Name = projectedOwner.Name, TypeParams = synthesizedSam.TypeParams,
+            Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "capture", Type = new TypeNode.Tv("type", 1) } } } } };
+        allocations.Types = new IBirTypeDeclaration[] { selected, projectedSam };
+        var captured = new BirLocal { Name = "captured" };
+        allocation.Expr = sam with { SamType = projectedOwner, Captures = new IBirExpression[] { captured } };
+        LowerClosureConstructions(new[] { allocations });
+        var physical = new TypedCirProjection(new HashSet<string> { scope.Name, projectedOwner.Name },
+            new BirTypeLowering.PhysicalTypeContext(refs)).ProjectCirNew((BirNew)allocation.Expr.Value);
+        if (physical.LocalCtorIndex.OrDefault() != 0 || !physical.LocalCtorIndex.HasValue || physical.MemberRef.IsPresent
+            || physical.Type != projectedOwner with { Args = sam.TypeArgs.Value }
+            || physical.ArgTypes.OrEmpty() is not [var parameter] || parameter != sam.TypeArgs.Value[1]
+            || physical.Args is not [CirLocal { Name: "captured" }])
+            throw new InvalidOperationException("Projected SAM allocation lost the selected constructor, captures or generic application");
+
+        void Reject(BirNewSam invalid, string diagnostic)
+        {
+            allocation.Expr = invalid;
+            try { LowerClosureConstructions(new[] { allocations }); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains(diagnostic, StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException("SAM allocation accepted a missing or invalid constructor link");
+        }
 
         var action = new TypeNode.Fqn("System.Action");
         var nominal = new BirNewSam {

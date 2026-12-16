@@ -94,7 +94,6 @@ sealed partial class TypedCirProjection
         BirNewBoundDelegate node => ProjectCirBoundDelegate(node),
         BirClrStaticDelegate node => ProjectCirClrStaticDelegate(node),
         BirNewDelegate node => ProjectCirDelegate(node),
-        BirNewSam node => ProjectCirSam(node),
         BirObjectMethod node => ProjectCirObjectMethod(node),
         BirStackAllocation node => ProjectCirStackAllocate(node),
         BirStackAsSpan node => ProjectCirStackSpan(node),
@@ -1656,18 +1655,6 @@ sealed partial class TypedCirProjection
             Sig = ProjectOptional(value.Sig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             LocalDelegateCtorIndex = ProjectDelegateSlot(value.DelegateCtorRef, value.FuncType),
-        };
-    }
-
-    internal CirSam ProjectCirSam(BirNewSam value)
-    {
-        if (value.SynthClass.IsPresent)
-            throw new InvalidOperationException("Unconsumed lowering fact on BirNewSam");
-        return new CirSam
-        {
-            SamType = Require(value.SamType),
-            TypeArgs = ProjectOptional(value.TypeArgs, item => item.Select(item0 => item0).ToArray(), allowNull: false),
-            Captures = Require(value.Captures).Select(item0 => ProjectExpression(item0)).ToArray(),
         };
     }
 

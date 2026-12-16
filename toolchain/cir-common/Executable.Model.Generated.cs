@@ -92,7 +92,6 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirBoundDelegate), "newBoundDelegate")]
 [JsonDerivedType(typeof(CirClrStaticDelegate), "newClrStaticDelegate")]
 [JsonDerivedType(typeof(CirDelegate), "newDelegate")]
-[JsonDerivedType(typeof(CirSam), "newSam")]
 [JsonDerivedType(typeof(CirObjectMethod), "objMethod")]
 [JsonDerivedType(typeof(CirStackAllocate), "stackAlloc")]
 [JsonDerivedType(typeof(CirStackSpan), "stackAsSpan")]
@@ -2644,32 +2643,6 @@ public sealed partial record CirDelegate : CirNode, ICirExpression
     }
     public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
     {
-    };
-}
-
-public sealed partial record CirSam : CirNode, ICirExpression
-{
-    [JsonIgnore] public override string Tag => "newSam";
-    [JsonPropertyName("samType"), JsonRequired]
-    public required TypeNode SamType { get; init; }
-    [JsonPropertyName("typeArgs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<TypeNode[]> TypeArgs { get; init; }
-    [JsonPropertyName("captures"), JsonRequired]
-    public required ICirExpression[] Captures { get; init; }
-    [JsonIgnore] public override IEnumerable<ICirNode> Children
-    {
-        get
-        {
-            foreach (var item0 in Captures)
-            {
-                yield return item0;
-            }
-            yield break;
-        }
-    }
-    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
-    {
-        Captures = Captures.Select(item0 => (ICirExpression)rewrite(item0)).ToArray(),
     };
 }
 
