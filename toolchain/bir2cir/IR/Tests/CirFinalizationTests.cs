@@ -123,7 +123,7 @@ static class CirFinalizationTests
         var owner = BirTypeLowering.SelectedDelegateCarrier(shape, references);
         var selected = synthesis.Types[owner.Name];
         var invoke = ClrMemberResolution.DelegateInvokeReference(null, references, shape);
-        var construct = ClrMemberResolution.DelegateConstructorReference(null, references, shape, metadataBuild: true);
+        var construct = ClrMemberResolution.DelegateConstructorReference(null, references, shape);
         var projection = new TypedCirProjection(null, new BirTypeLowering.PhysicalTypeContext(references));
         var use = projection.ProjectCirDelegateInvoke(new BirDelegateInvoke {
             FuncType = owner, InvokeRef = invoke, Recv = new BirLocal { Name = "receiver" },

@@ -95,7 +95,7 @@ sealed partial class Emitter
     // constructed Nullable<local enum>). Reference equality therefore is not a sufficient validation. The member-ref
     // provenance identity retains assembly identity and recursively retains generic arguments, so unlike FullName it
     // still refuses same-named types supplied by different referenced assemblies.
-    static bool SameEmittedType(Type left, Type right) =>
+    bool SameEmittedType(Type left, Type right) =>
         ReferenceEquals(left, right)
         || left != null && right != null
             && string.Equals(ProvenanceTypeIdentity(left), ProvenanceTypeIdentity(right), StringComparison.Ordinal);

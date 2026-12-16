@@ -173,6 +173,27 @@ static class PerCallLinkProbe
         echo["method"] = "Echo";
         echo["ret"] = intType.DeepClone();
 
+        delegateHead["args"]![0] = stringType.DeepClone();
+        RequireRejection("WrongDelegateApplication", "BindLocal", "does not match the selected delegate constructor");
+        var vector = new JsonObject { ["t"] = "array", ["elem"] = intType.DeepClone() };
+        bound["funcType"]!["args"]![0] = vector;
+        delegateHead["args"]![0] = vector.DeepClone();
+        delegateHead["args"]![0]!["rank"] = 1;
+        RequireRejection("WrongDelegateArrayShape", "BindLocal", "does not match the selected delegate constructor");
+        bound["funcType"]!["args"]![0] = intType.DeepClone();
+        delegateHead["args"]![0] = intType.DeepClone();
+
+        var genericFactory = delegateFactory.DeepClone();
+        genericFactory["typeParams"] = new JsonArray(new JsonObject { ["name"] = "U" });
+        var genericCreation = genericFactory["body"]![0]!["value"]!;
+        genericCreation["funcType"]!["args"]![0] = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 };
+        genericCreation["delegateCtorRef"]!["declaringType"]!["args"]![0] =
+            new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 };
+        var genericMethods = root["types"]![0]!["methods"]!.AsArray();
+        genericMethods.Add(genericFactory);
+        RequireRejection("WrongDelegateFrame", null, "does not match the selected delegate constructor");
+        genericMethods.Remove(genericFactory);
+
         var localDelegate = Fqn("SelectedDelegate");
         localDelegate["args"] = new JsonArray(intType.DeepClone());
         root["types"]!.AsArray().Add(new JsonObject {
@@ -182,7 +203,7 @@ static class PerCallLinkProbe
             ["ctors"] = new JsonArray(new JsonObject {
                 ["vis"] = "public", ["body"] = new JsonArray(),
                 ["params"] = new JsonArray(new JsonObject { ["name"] = "target", ["type"] = Fqn("System.Object") },
-                    new JsonObject { ["name"] = "method", ["type"] = Fqn("System.IntPtr") }),
+                    new JsonObject { ["name"] = "method", ["type"] = Fqn("System.UIntPtr") }),
             }),
             ["methods"] = new JsonArray(new JsonObject {
                 ["name"] = "Invoke", ["vis"] = "public", ["static"] = false, ["override"] = false, ["virtual"] = true,
@@ -195,6 +216,16 @@ static class PerCallLinkProbe
         RequireRejection("MethodAsDelegateCtor", "BindLocal", "'newBoundDelegate' must carry exactly one selected declaration link");
         bound.Remove("delegateCtorRef");
         bound["localDelegateCtorIndex"] = 0;
+        var (localPass, localDiagnostic) = Emit("LocalDelegate", root);
+        if (localPass != 0) throw new Exception($"Local delegate construction failed: {localDiagnostic}");
+        var localFactory = Assembly.LoadFile(Path.GetFullPath(Path.Combine(output, "LocalDelegate", "LocalDelegate.dll")))
+            .GetType("PerCallLink")!.GetMethod("BindLocal")!;
+        if (!Equals(((Delegate)localFactory.Invoke(null, null)!).DynamicInvoke(), 34))
+            throw new Exception("The selected local delegate did not call the bound instance method");
+        var pointer = root["types"]![2]!["ctors"]![0]!["params"]![1]!;
+        pointer["type"] = intType.DeepClone();
+        RequireRejection("WrongDelegateSignature", null, "a delegate constructor must take (object, native int)");
+        pointer["type"] = Fqn("System.UIntPtr");
         // Type-argument counts equal the selected definition's generic arity, for the method and its declarer alike.
         echo.Remove("typeArgs");
         RequireRejection("GenericWithoutArguments", "SelectedEcho", "carries 0 method type argument(s)");
