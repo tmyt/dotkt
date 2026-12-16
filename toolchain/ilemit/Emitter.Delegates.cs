@@ -102,7 +102,17 @@ sealed partial class Emitter
             var declared = LinkLocalCtor(definition, localIndex);
             ctor = delegateType == definition.AsType ? declared : AnchorConstructor(delegateType, declared);
         }
-        else ctor = RequiredRef<ConstructorInfo>(reference.OrDefault(), "a delegate construction");
+        else
+        {
+            ctor = RequiredRef<ConstructorInfo>(reference.OrDefault(), "a delegate construction");
+            var declaration = (ConstructorInfo)UnwrapSignatureView(ctor);
+            if (!SameEmittedType(declaration.DeclaringType.BaseType, Bcl("System.MulticastDelegate")) || declaration.IsStatic)
+                throw new InvalidOperationException($"ilemit: '{declaration}' is not a delegate constructor");
+            CheckDelegateConstructorParameters(declaration.GetParameters().Select(p => p.ParameterType).ToArray());
+        }
+        if (!SameEmittedType(delegateType, ctor.DeclaringType))
+            throw new InvalidOperationException($"ilemit: delegate type '{ProvenanceTypeIdentity(delegateType)}' "
+                + $"does not match the selected delegate constructor on '{ProvenanceTypeIdentity(ctor.DeclaringType)}'");
         // PersistableConstructor already encodes composite open owners without changing their identity.
         // Keep ldftn/ldvirtftn and newobj in this body: passing the method pointer through an IntPtr
         // helper parameter loses the target-method information needed to verify delegate construction.
@@ -121,6 +131,12 @@ sealed partial class Emitter
     // TypeBuilder-instantiation branching here keys on this, never on IsGenericType.
     static bool IsGenericInst(Type t) => !t.IsGenericParameter && t.GetGenericArguments().Length > 0;
 
+    void CheckDelegateConstructorParameters(Type[] parameters)
+    {
+        if (parameters.Length != 2 || !SameEmittedType(parameters[0], Bcl("System.Object"))
+            || !SameEmittedType(parameters[1], Bcl("System.IntPtr")))
+            throw new InvalidOperationException("ilemit: a delegate constructor must take (object, native int)");
+    }
 
     void DefineDelegateMembers(TypeInfo ti)
     {
@@ -129,9 +145,11 @@ sealed partial class Emitter
         var parameters = method.Params.Select(p => MapSignatureSlot(p.Type)).ToArray();
         var result = MapSignatureSlot(method.Ret);
         var constructorSlots = constructor.Params.Select(p => MapSignatureSlot(p.Type)).ToArray();
+        var constructorParameters = constructorSlots.Select(p => p.Type).ToArray();
+        CheckDelegateConstructorParameters(constructorParameters);
         var ctor = ti.TB.DefineConstructor(
             AccessOf(constructor.Vis) | MethodAttributes.HideBySig | MethodAttributes.RTSpecialName | MethodAttributes.SpecialName,
-            CallingConventions.Standard, constructorSlots.Select(p => p.Type).ToArray(),
+            CallingConventions.Standard, constructorParameters,
             constructorSlots.Select(p => p.Required).ToArray(), constructorSlots.Select(p => p.Optional).ToArray());
         ctor.SetImplementationFlags(MethodImplAttributes.Runtime | MethodImplAttributes.Managed);
         RecordConstructorSignature(ctor, constructor, constructorSlots);
