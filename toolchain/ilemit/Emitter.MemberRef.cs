@@ -92,7 +92,7 @@ sealed partial class Emitter
             throw new InvalidOperationException("ilemit: a field accessor cannot also select a local FieldDef");
     }
 
-    static string ProvenanceKey(MemberInfo member)
+    string ProvenanceKey(MemberInfo member)
     {
         try
         {
@@ -106,14 +106,15 @@ sealed partial class Emitter
         catch { return null; }
     }
 
-    static string ProvenanceTypeIdentity(Type type)
+    string ProvenanceTypeIdentity(Type type)
     {
         if (type == null) return "<none>";
         if (type.IsGenericParameter)
-            return (type.DeclaringMethod == null ? "!" : "!!") + type.GenericParameterPosition;
+            return (IsMethodScoped(type) ? "!!" : "!") + type.GenericParameterPosition;
         if (type.HasElementType)
             return type.IsArray
-                ? ProvenanceTypeIdentity(type.GetElementType()) + "[" + new string(',', type.GetArrayRank() - 1) + "]"
+                ? ProvenanceTypeIdentity(type.GetElementType()) + (type.GetArrayRank() == 1 && !type.IsSZArray
+                    ? "[*]" : "[" + new string(',', type.GetArrayRank() - 1) + "]")
                 : ProvenanceTypeIdentity(type.GetElementType()) + (type.IsByRef ? "&" : "*");
         if (type.IsConstructedGenericType)
             return ProvenanceTypeIdentity(type.GetGenericTypeDefinition()) + "["
