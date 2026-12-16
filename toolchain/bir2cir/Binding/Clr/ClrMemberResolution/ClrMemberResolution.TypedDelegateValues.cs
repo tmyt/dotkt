@@ -241,10 +241,10 @@ static partial class ClrMemberResolution
             invoke[0], MemberRefNode.Kinds.Method, open, delegateFqn.Args, ownerArgumentsAreMethodSlots: IsFunctionShape(stated)));
     }
 
-    internal static BirMemberReference DelegateConstructorReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references, TypeNode stated,
-        bool metadataBuild = false)
+    internal static BirMemberReference DelegateConstructorReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references, TypeNode stated)
     {
         references = references ?? throw new ArgumentNullException(nameof(references));
+        var metadataBuild = references.EmitsReferenceStdlib;
         var context = DelegatePhysicalContext(bindingLocalTypes, references, metadataBuild);
         var physical = BirTypeLowering.LowerSlot(stated, context, BirTypeLowering.PhysicalSlotRole.Value);
         if (physical is TypeNode.Fn fnNode)

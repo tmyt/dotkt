@@ -66,12 +66,11 @@ static partial class ClrMemberResolution
                 BoxedDelegateAdapterPlan(natural, callback, refs) with { PublishReturn = true }, alwaysArguments: true);
         if (SameDelegate(naturalDelegate, target, refs))
         {
-            // Earlier natural-construction binding may have used runtime alias
-            // rules. The selected metadata parameter owns this exact final slot.
+            // The selected metadata parameter owns this exact final slot.
             if (metadataBuild)
             {
                 construction.SetType(target);
-                construction.SetConstructor(DelegateConstructorReference(bindingLocalTypes, refs, target, metadataBuild: true));
+                construction.SetConstructor(DelegateConstructorReference(bindingLocalTypes, refs, target));
             }
             return value;
         }
@@ -85,7 +84,7 @@ static partial class ClrMemberResolution
         // Only the constructor binding follows this retarget operation. Target
         // method/Invoke facts already selected for the natural callable stay intact.
         construction.SetType(target);
-        construction.SetConstructor(DelegateConstructorReference(bindingLocalTypes, refs, target, metadataBuild));
+        construction.SetConstructor(DelegateConstructorReference(bindingLocalTypes, refs, target));
         return value;
 
         BirNewClosure Adapt(IBirExpression captured, TypeNode.Fqn slot, DelegateAdapterPlan plan, bool alwaysArguments)
@@ -95,7 +94,7 @@ static partial class ClrMemberResolution
                 ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
                 LocalMethodDefinition = adapter.ClosureInvokeDefinition,
                 Captures = new[] { captured }, FuncType = slot,
-                DelegateCtorRef = DelegateConstructorReference(bindingLocalTypes, refs, slot, metadataBuild),
+                DelegateCtorRef = DelegateConstructorReference(bindingLocalTypes, refs, slot),
             };
             if (alwaysArguments || plan.Parameters != null || plan.Arguments.Length != 0)
                 closure.TypeArgs = plan.Arguments.ToArray();
