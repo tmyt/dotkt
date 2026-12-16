@@ -834,97 +834,61 @@ private fun replacement(node: BirExpression): CallRendering = CallRendering.Repl
 internal fun BirEmitter.selectedUse(call: IrCall) =
 	kotc.frontend.SelectedCallDeclarations.forCall(call)
 
-internal fun BirEmitter.selectedCallTarget(call: IrCall, use: kotc.frontend.SelectedCallDeclarations.Use? = selectedUse(call)): IrSimpleFunction {
+internal fun BirEmitter.selectedCallTarget(call: IrCall): kotc.frontend.SelectedCallDeclarations.Selected {
 	val view = call.symbol.owner
+	val use = selectedUse(call)
 	// Keep a dispatch obligation on the inherited view. For a single abstract
 	// interface edge this is valid only when it is the very declaration FIR
 	// selected; a merged overload set cannot authorize a dispatch view.
-	return use?.target?.declaration?.takeUnless {
-		use.intersection != null || ownsInheritedAbstractDeclaration(view) || view.inheritedAbstractTarget() === it
-	} ?: view
+	// An imported slot (including Kotlin published by another module) already
+	// has its declaring interface. Keep that declaration and its FIR paths
+	// together; a local dispatch view never borrows the parent's paths.
+	if (use != null && use.intersection == null && !ownsInheritedAbstractDeclaration(view)) {
+		val target = use.target.declaration
+		if (view.inheritedAbstractTarget() !== target || (target.parent as? IrClass)?.let(::isExternalNetType) == true)
+			return use.target
+	}
+	return kotc.frontend.SelectedCallDeclarations.Selected(view, emptyList())
 }
 
 internal fun BirEmitter.call(call: IrCall): BirExpression {
 	localDelegates[call.symbol.owner]?.let { return localDelegateAccess(call, it) }
-	val use = selectedUse(call)
-	val selectedTarget = selectedCallTarget(call, use)
-	val selection = when (val rendering = renderCall(call, use, selectedTarget)) {
+	val use = selectedCallTarget(call)
+	val selectedTarget = use.declaration
+	val declaration = callableDeclaration(selectedTarget)
+	val selection = when (val rendering = renderCall(call, use, declaration)) {
 		is CallRendering.Replacement -> return rendering.node
 		is CallRendering.Selected -> rendering
 	}
-	var rendered = selection.node
-	if (rendered is BirCallInstance) {
-		val view = call.symbol.owner
-		val function = selectedFunctionApplication(view, selectedTarget, dispatchReceiver(call)?.type)
-		if (function != null) return kotc.bir.BirFunctionInvoke(function, rendered.recv, rendered.args)
+	val node = selection.node
+	if (node is BirCallInstance) {
+		val function = selectedFunctionApplication(call.symbol.owner, selectedTarget, dispatchReceiver(call)?.type)
+		if (function != null) return kotc.bir.BirFunctionInvoke(function, node.recv, node.args)
 	}
-	// A fake-override view is not itself emitted. Carry the frontend-resolved real declaration's identity. A
-	// dll2klib-projected CLR static appears as a fake override on the semantic class, but its trusted identity
-	// annotation is the exact selected MethodDef and there need not be an overridden-symbol edge to resolve. Prefer
-	// that carried identity; resolve an ordinary fake override only when the view itself has no physical identity.
-	val selectedId = declarationIdForPhysicalAllocation(selectedTarget)
-	val identityTarget = if (selectedTarget.isFakeOverride && selectedId == null)
-		selectedTarget.resolveFakeOverride() else selectedTarget
-	val (externalMemberSource, externalMember) = selectedExternalMember(selectedTarget, identityTarget) ?: (null to null)
-	val keyDeclaration = use?.target?.declaration
-	val methodKey = if (keyDeclaration != null) nativeDeclarationKey(keyDeclaration, "methodKey")
-		else nativeDeclarationKey(selectedTarget, "methodKey")
-			?: identityTarget?.takeUnless { it === selectedTarget }?.let { nativeDeclarationKey(it, "methodKey") }
-	if (methodKey != null) rendered = when (val node = rendered) {
-		is BirCallStatic -> node.copy(nativeMethodKey = methodKey)
-		is BirCallInstance -> node.copy(nativeMethodKey = methodKey)
-		else -> node
+
+	val id = declarationIdForPhysicalAllocation(declaration)
+	val key = nativeDeclarationKey(declaration, "methodKey")
+	val projection = clrExternalMember(declaration)
+	if (node is BirCallStatic) return node.copy(declarationId = id, nativeMethodKey = key, externalMember = projection)
+	require(node is BirCallInstance)
+	val receiver = dispatchReceiver(call)?.type
+	val owner = when {
+		projection != null -> selectedMemberOwner(declaration.parent as IrClass,
+			requireNotNull(receiver) { "Selected external instance member has no receiver" }, use.paths)
+		node.superCall == true && node.anySlot == true && selectedTarget.isFakeOverride ->
+			(declaration.parent as? IrClass)?.let { ownerSpec(it, receiver) } ?: node.ownerType
+		else -> node.ownerType
 	}
-	// A super call invokes the selected implementation, not the inherited fake declaration
-	// visible on its qualifier. Preserve that Kotlin owner alongside the declaration identity.
-	if (externalMember == null && rendered is BirCallInstance && rendered.superCall == true &&
-		rendered.anySlot == true && selectedTarget.isFakeOverride) {
-		val provider = selectedTarget.resolveFakeOverride()?.parent as? IrClass
-		if (provider != null) rendered = rendered.copy(ownerType = ownerSpec(provider, dispatchReceiver(call)?.type))
-	}
-	if (externalMember != null && rendered is BirCallStatic)
-		rendered = rendered.copy(externalMember = externalMember)
-	if (externalMember != null && rendered is BirCallInstance) {
-		val receiver = dispatchReceiver(call) ?: error("Selected external instance member has no receiver")
-		val declaration = requireNotNull(externalMemberSource)
-		val projectedKey = nativeDeclarationKey(declaration, "methodKey")
-		val selectedOwner = use?.target?.paths.orEmpty()
-		// The projected slot owns the physical application; an ordinary IR override
-		// edge can refer to another construction of the same open interface.
-		rendered = rendered.copy(ownerType = selectedMemberOwner(declaration.parent as IrClass,
-			receiver.type, selectedOwner), externalMember = externalMember,
-			nativeMethodKey = projectedKey ?: rendered.nativeMethodKey,
-			overrides = rendered.overrides.takeUnless { projectedKey != null })
-	}
-	// Native projected operands have their selected MethodDef and owner.
-	// Only an inherited Kotlin view needs the lineage it will dispatch through.
-	if (rendered is BirCallInstance && rendered.nativeMethodKey == null && selection.overrideFacts != null)
-		rendered = rendered.copy(overrides = selection.overrideFacts.invoke())
-	val physicalIdentityTarget = identityTarget ?: run {
-		// Dispatch through the source view can have meaning of its own. Record which
-		// declaration was selected without replacing that view with a parent type.
-		if (rendered is BirCallInstance && selectedTarget.isFakeOverride && selectedTarget.modality == Modality.ABSTRACT &&
-			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE) {
-			val receiver = dispatchReceiver(call)?.type
-			if (receiver != null) {
-				val selected = selectInheritedPublicEdge(selectedTarget, rendered.overrides.orEmpty(), receiver)
-				if (selected != null) return rendered.copy(overrides = selected)
-			}
-			if (selectedTarget.typeParameters.isNotEmpty()) {
-				// The accessor or method's actual overridden symbol selects
-				// the declaration. A lineage can include less-specific rows.
-				val id = selectedTarget.inheritedAbstractTarget()?.let(::declarationIdForPhysicalAllocation)
-				if (id != null) return rendered.copy(declarationId = id)
-			}
-		}
-		return rendered
-	}
-	val id = selectedId ?: declarationIdForPhysicalAllocation(physicalIdentityTarget) ?: return rendered
-	return when (val node = rendered) {
-		is BirCallStatic -> node.copy(declarationId = id)
-		is BirCallInstance -> node.copy(declarationId = id)
-		else -> node
-	}
+	// A native MethodDef already identifies its slot. Only Kotlin dispatch
+	// needs the inherited view and the edges in its declaration frame.
+	val lineage = if (key == null) selection.overrideFacts?.invoke() ?: node.overrides else null
+	val inherited = id == null && key == null && declaration === selectedTarget && selectedTarget.isFakeOverride &&
+		selectedTarget.modality == Modality.ABSTRACT && (selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE
+	val applied = if (inherited && receiver != null) selectInheritedPublicEdge(selectedTarget, lineage.orEmpty(), receiver) else null
+	val targetId = if (inherited && applied == null && selectedTarget.typeParameters.isNotEmpty())
+		selectedTarget.inheritedAbstractTarget()?.let(::declarationIdForPhysicalAllocation) else id
+	return node.copy(ownerType = owner, declarationId = targetId, nativeMethodKey = key,
+		externalMember = projection, overrides = applied ?: lineage)
 }
 
 /** Called inside the omitted parameter's withDefaultTypeScope, just like its binding type. */
@@ -958,8 +922,9 @@ internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, argumen
 	}
 }
 
-private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallDeclarations.Use?,
-	selectedTarget: IrSimpleFunction): CallRendering {
+private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallDeclarations.Selected,
+	declaration: IrSimpleFunction): CallRendering {
+	val selectedTarget = use.declaration
 	// A `tailrec` self-tail-call -> a back-jump to the method entry (TCO, §2b) instead of a recursive call. Matched
 	// by IR identity against the frontend-validated tail-call set installed by `method()`.
 	tailrecCtx?.let { ctx -> if (call in ctx.calls) return replacement(tailrecJump(call, ctx)) }
@@ -1196,20 +1161,19 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 
 	// A SAME-MODULE `inline fun` (body present in THIS run) taking ANY lambda arg is source-inlined (AXIS ①): emit the
 	// generic `callInline` node and bir2cir splices the body of the selected declaration in-context.
-	// The lambda ARGS split per-modifier at emit time (AXIS ②, in inlineSpliceCallSameModule): a normal/crossinline
+	// The lambda ARGS split per-modifier at emit time (AXIS ②, in emitOwnerfulInlineNode): a normal/crossinline
 	// lambda -> a spliceable carrier, a noinline lambda -> a real delegate temp. No escape analysis. Gated via
 	// `callNeedsSplice` so the suspendCoroutine* intrinsic carve-out is respected here too. (A lambda-less inline call —
 	// or a carved-out intrinsic — falls through to the ordinary member-call path.)
 	// An inherited inline member may be a bodyless fake override even within the
 	// same module. Use its real declaration to classify the call and its owner.
-	val inlineDecl = inlineDeclaration(call)
-	if (inlineDecl.body != null && callNeedsSplice(call, inlineDecl)) return replacement(inlineSpliceCallSameModule(call))
+	val splice = callNeedsSplice(call, declaration)
 	// Imported inline members must retain splice semantics before any ordinary
 	// member or operator path can materialize their lambda arguments as delegates.
 	// The KLIB has no body: emit the Kotlin call facts here, and let bir2cir
 	// resolve the carried inline payload and determine splice eligibility.
-	if (inlineDecl.body == null && callNeedsSplice(call, inlineDecl) && dispatchReceiver(call) != null)
-		return replacement(emitOwnerfulInlineNode(call))
+	if (splice && (declaration.body != null || dispatchReceiver(call) != null))
+		return replacement(emitOwnerfulInlineNode(call, declaration))
 
 	// A property restored from KLIB with Flags.IS_STATIC_PROPERTY is represented by FIR/IR as a static declaration,
 	// but a qualified access arrives here through a generated fake-override accessor in Kotlin 2.4. That wrapper has
@@ -1218,8 +1182,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// predicate; call-site argument counts are not declaration semantics and would be fragile under new receiver kinds.
 	// Preserve the resulting Kotlin fact as a plain static property-accessor call; bir2cir still owns the physical CLR
 	// property-vs-field decision off the reference assembly.
-	val propertyAccessorDeclaration =
-		if (callee.isFakeOverride) callee.resolveFakeOverride() ?: callee else callee
+	val propertyAccessorDeclaration = declaration
 	// Kotlin 2.4 currently drops the static predicate while manufacturing this fake override, but preserves an exact
 	// structural invariant: the wrapper declares a synthetic leading dispatch slot which the call omits. A getter is
 	// therefore 0/1 and a setter 1/2; an instance property supplies its receiver and is 1/1 or 2/2. This is an IR/KLIB
@@ -1283,9 +1246,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		val recv = dispatchReceiver(call)
 		val arg = regularArgs(call).firstOrNull()
 		val ec = recv?.type?.classifierOrNull?.owner as? IrClass
-		val declaration = use?.target?.declaration
-			?: (if (callee.isFakeOverride) callee.resolveFakeOverride() else callee)
-		val isEnumCompare = irBuiltIns != null && (declaration?.parent as? IrClass)?.symbol == irBuiltIns.enumClass
+		val isEnumCompare = irBuiltIns != null && (declaration.parent as? IrClass)?.symbol == irBuiltIns.enumClass
 		if (recv != null && arg != null && ec?.kind == ClassKind.ENUM_CLASS && isEnumCompare) {
 			val enumType = classifierHead(ec)
 			fun ord(e: IrExpression): BirExpression = kotc.bir.BirEnumOrdinal(e = expr(e), type = enumType)
@@ -1451,15 +1412,14 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		// call. The standard Item property resolves naturally to get_Item/set_Item, while this also handles a
 		// custom-named indexer. The receiver's type carries the element type arg (`Collection<Int>`), so the
 		// constructed `clrg:...[int]` resolves the substituted accessor.
-		val ixDeclaration = use?.target?.declaration
-			?: callee.takeIf { it.isFakeOverride }?.resolveFakeOverride() ?: callee
+		val ixDeclaration = declaration
 		val ixOwner = ixDeclaration.parent as? IrClass
 		// Member extensions have both dispatch and extension receivers. Keep them
 		// on the ordinary extension-call path, which preserves both receiver roles.
 		if (recv != null && ixOwner != null && isExternalNetType(ixOwner) && extensionReceiverParam(ixDeclaration) == null) {
 			// Keep the selected declaration's constructed owner, not the receiver's subclass.
 			// The latter may be a Kotlin class with no referenced CLR indexer declaration.
-			val mt = selectedMemberOwner(ixOwner, recv.type, use?.target?.paths.orEmpty())
+			val mt = selectedMemberOwner(ixOwner, recv.type, use.paths)
 			val (ixArgs, ixArgTypes) = clrCallArgs(call, ixDeclaration)
 			val ixSignature = overloadSignature(ixDeclaration)
 			val ixTypeArgs = typeArguments(call)
@@ -1493,12 +1453,10 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// an interpretation of `@Clr*` metadata or a BCL shape. The sole dialect EXCEPTION emitted here is `clrEventGet`
 	// (a .NET event has no plain-Kotlin call form — CLR-only vocab, by design). An INHERITED .NET member (e.g.
 	// `appError.Message`) is a fake-override whose `parent` is the Kotlin subclass, so resolve through the fake
-	// override to the real .NET declaring type. A `kotlin.*` stdlib owner resolves to null here and FALLS THROUGH to
-	// the plain Kotlin member-call path below (bir2cir substitutes it from the ref.dll).
-	val selectedDeclaration = use?.target?.declaration
-	val clrHead = (selectedDeclaration?.parent as? IrClass)?.let(::importedTypeHead)
+	// override to the real .NET declaring type. Conversely an imported receiver can inherit a
+	// Kotlin member. Its imported dispatch view does not own the selected member's signature.
+	val clrHead = (declaration.parent as? IrClass)?.let(::importedTypeHead)
 		?: declaringClass?.let(::importedTypeHead)
-		?: (callee.takeIf { it.isFakeOverride }?.resolveFakeOverride()?.parent as? IrClass)?.let(::importedTypeHead)
 		// A restored external Kotlin companion may carry a CLR owner annotation; keep that exact owner identity.
 		?: declaringClass?.takeIf { it.isCompanion }?.let { it.parent as? IrClass }?.let(::importedTypeHead)
 	val selectedStaticOwner = if (dispatchReceiver(call) == null)
@@ -1507,7 +1465,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	if (clrType != null) {
 		// A fake override's parameter types are substituted into its inheriting class.
 		// The selected declaration's owner and descriptor must use the same frame.
-		val callee = selectedDeclaration ?: if (callee.isFakeOverride) callee.resolveFakeOverride() ?: callee else callee
+		val callee = declaration
 		val recv = dispatchReceiver(call)
 		// The receiver may be a companion singleton without the selected member being declared on it.
 		// Keep that operand; mark only companion declarations for bir2cir's companion-member binding.
@@ -1526,10 +1484,9 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		val recvClass = recv?.type?.classifierOrNull?.owner as? IrClass
 		// The REAL .NET declaring type (resolve the fake override; `declaringClass` would be the subclass).
 		val declClass = callee.parent as? IrClass
-		val selectedOwner = use?.target?.paths.orEmpty()
 		val memberType = when {
 			isStatic -> clrType
-			declClass != null && isExternalNetType(declClass) -> selectedMemberOwner(declClass, recv!!.type, selectedOwner)
+			declClass != null && isExternalNetType(declClass) -> selectedMemberOwner(declClass, recv!!.type, use.paths)
 			recvClass != null && isExternalNetType(recvClass) -> birType(recv.type.makeNotNull())
 			// A type-PARAM receiver (`destination: C` where `C : MutableCollection<T>`, e.g. filterTo's body) has no
 			// recvClass -> use the type param's @Clr-bound BOUND with its args (clrg:ICollection[T]), not the raw
@@ -1721,10 +1678,10 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				val companionReceiver = companionReceiverCallType(p, call)
 				val setter = callee === p.setter
 				// Operand types belong to the caller; only the selected accessor defines its signature.
-				fun accessor(operands: List<IrExpression>, result: TypeNode, companion: TypeNode? = null, identity: String? = null) =
+				fun accessor(operands: List<IrExpression>, result: TypeNode, companion: TypeNode? = null) =
 					BirCallStatic(ownerType = fileClass, method = p.name.asString(),
 						prop = if (setter) "set" else "get", sig = overloadSignature(callee), typeArgs = typeArguments(call),
-						ret = result, args = operands.map { expr(it) }, companionReceiver = companion, declarationId = identity)
+						ret = result, args = operands.map { expr(it) }, companionReceiver = companion)
 				// A projected companion extension has no runtime receiver. Keep its Kotlin source identity in BIR;
 				// bir2cir binds that identity to the trusted producer carrier's exact CLR member.
 				if (isCompanionExtensionCallee(p) || companionReceiver != null) {
@@ -1739,8 +1696,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 					} else positional
 					// A relocated companion property can retain the source @ClrField annotation while
 					// its published surface is an accessor. Only the projected field key selects storage.
-					val accessorId = carriedDeclarationId(callee)
-					val selectedAccessor = accessorId != null || nativeDeclarationKey(callee, "methodKey") != null
+					val selectedAccessor = carriedDeclarationId(declaration) != null || nativeDeclarationKey(declaration, "methodKey") != null
 					val fieldKey = if (selectedAccessor) null else nativeDeclarationKey(p, "fieldKey")
 					if (fieldKey != null) {
 						return replacement(if (setter)
@@ -1748,7 +1704,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 						else BirStaticFieldGet(ownerType = fileClass, name = p.name.asString(), nativeFieldKey = fieldKey))
 					}
 					val ret = if (setter) TypeNode.Fqn("kotlin.Unit") else birType(callee.returnType)
-					return selected(accessor(values, ret, companionReceiver.takeUnless { selectedAccessor }, accessorId))
+					return selected(accessor(values, ret, companionReceiver.takeUnless { selectedAccessor }))
 				}
 				// An accessor that takes ANY argument — an extension receiver, or a `context(...)` parameter — is a
 				// method on the file class, never a static field: route it to the accessor path
@@ -2087,7 +2043,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			// owner-less path below. An EXTENSION receiver (`Cell<T>.update { … }`, #133 case1) rides through
 			// `inlineSpliceCall` in `recvs.extension` — the SAME shape the owner-less path threads, spliced onto payload
 			// param[0] (`__self`) by bir2cir.
-			if (callNeedsSplice(call)) return replacement(inlineSpliceCall(call, fileClass))
+			if (splice) return replacement(inlineSpliceCall(call, declaration, fileClass))
 			// PLAIN static call by identity to the referenced .NET file class (bir2cir's NetInteropBinding shapes it
 			// to clrStatic / clrGenericStatic). This is the fall-through for a lambda-less inline call (the callee is a
 			// real generic method) as well as every non-inline top-level fun.
@@ -2095,7 +2051,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		}
 		// The stdlib frontend KLIB does not name physical file facades. Its selected Kotlin declaration
 		// ID identifies the referenced inline body even when the call carries no owner.
-		if (callNeedsSplice(call)) return replacement(inlineSpliceCallOwnerless(call, extRecv))
+		if (splice) return replacement(inlineSpliceCallOwnerless(call, declaration, extRecv))
 	}
 	// Fill omitted default arguments at the call site (IL methods have no default mechanism). ONCE — every branch below
 	// shares this ONE list. Filling is not a pure rendering: it lifts a lambda default into the file class, and it binds
@@ -2139,7 +2095,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	fun memberOwner(receiver: IrExpression): TypeNode {
 		val owner = selectedTarget.parent as? IrClass
 		if (owner == null || selectedTarget === callee) return ownerSpec(declaringClass, receiver.type)
-		return ownerSpec(owner, selectedMemberOwnerType(owner, receiver.type, use?.target?.paths.orEmpty()))
+		return ownerSpec(owner, selectedMemberOwnerType(owner, receiver.type, use.paths))
 	}
 	if (extRecv != null) {
 		val all = listOf(expr(extRecv)) + regArgs

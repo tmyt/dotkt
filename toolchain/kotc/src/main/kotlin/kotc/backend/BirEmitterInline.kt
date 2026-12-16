@@ -54,7 +54,6 @@ import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.ir.util.classId
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
-import org.jetbrains.kotlin.ir.util.resolveFakeOverride
 import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.symbols.IrReturnTargetSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
@@ -127,11 +126,8 @@ internal fun BirEmitter.bodyStatements(body: org.jetbrains.kotlin.ir.IrElement?)
 	else -> emptyList()
 }
 
-/** Emit the selected local inline invocation; bir2cir retrieves its body by declaration ID. */
-internal fun BirEmitter.inlineSpliceCallSameModule(call: IrCall): BirCallInline = emitOwnerfulInlineNode(call)
-
-private fun BirEmitter.selectedInlineDeclarationId(call: IrCall, declaration: IrSimpleFunction): String =
-	declarationIdForPhysicalAllocation(selectedUse(call)?.target?.declaration ?: declaration)
+private fun BirEmitter.selectedInlineDeclarationId(declaration: IrSimpleFunction): String =
+	declarationIdForPhysicalAllocation(declaration)
 		?: error("Selected inline declaration '${declaration.name}' has no declaration identity")
 
 /** Render one `callInline` argument slot — GRANULARITY trigger (d) of §2.7, shared by the three inline emitters.
@@ -178,12 +174,7 @@ private fun BirEmitter.inlineArgument(
 	}
 
 /** The splice gate and the payload must agree even when IR merged the overloads. */
-internal fun BirEmitter.inlineDeclaration(call: IrCall): IrSimpleFunction =
-	selectedUse(call)?.target?.declaration
-		?: call.symbol.owner.let { if (it.isFakeOverride) it.resolveFakeOverride() ?: it else it }
-
-internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
-	val callee = inlineDeclaration(call)
+internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall, callee: IrSimpleFunction): BirCallInline {
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
 	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
@@ -232,7 +223,7 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
 	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), owner, pc, ga,
-		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
+		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(callee),
 		semanticOwner = activeSemanticOwner ?: fileClass, companionReceiver = companionReceiver)
 }
 
@@ -333,8 +324,7 @@ internal fun BirEmitter.correspondingSupertypeApplications(recvType: IrType, own
 
 /** Emit a projected top-level inline call with its known file facade (scoped to its defining assembly) and receiver
  *  arguments. */
-internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: TypeNode.Fqn): BirCallInline {
-	val callee = call.symbol.owner
+internal fun BirEmitter.inlineSpliceCall(call: IrCall, callee: IrSimpleFunction, fileClass: TypeNode.Fqn): BirCallInline {
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
 	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
@@ -375,7 +365,7 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: TypeNode.Fqn):
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
 	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), fileClass, pc, ga,
-		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
+		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(callee),
 		semanticOwner = activeSemanticOwner ?: this.fileClass, companionReceiver = companionReceiver)
 }
 
@@ -494,8 +484,7 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 }
 
 /** The stdlib frontend KLIB carries Kotlin identities without naming physical file facades. */
-internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, extRecv: IrExpression?): BirCallInline {
-	val callee = call.symbol.owner
+internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, callee: IrSimpleFunction, extRecv: IrExpression?): BirCallInline {
 	val name = callee.name.asString()
 	// Positional arguments match the callee's declared context and regular parameters.
 	val params = callee.parameters.filter { isValueParameter(it) }
@@ -520,7 +509,7 @@ internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, extRecv: IrExpre
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
 	return BirCallInline(TypeNode.Fqn(callee.fqNameWhenAvailable?.asString() ?: name), null, pc, ga,
-		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(call, callee),
+		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(callee),
 		semanticOwner = activeSemanticOwner ?: fileClass)
 }
 
@@ -558,7 +547,7 @@ internal fun BirEmitter.hasEarlyReturn(body: org.jetbrains.kotlin.ir.IrElement?,
  *  suspension intrinsics are carved out (`isSuspendCoroutineIntrinsic`) — they must stay a plain call, not a splice.
  *  `hasLambdaArg` gates the lambda arg on the param being FUNCTION-TYPED — the SAME check `isInlineWithLambda` uses to
  *  stash the payload — so this trigger and the stash predicate are CONSISTENT: a call splices ⟺ the callee is stashed. */
-internal fun BirEmitter.callNeedsSplice(call: IrCall, callee: IrSimpleFunction = inlineDeclaration(call)): Boolean =
+internal fun BirEmitter.callNeedsSplice(call: IrCall, callee: IrSimpleFunction): Boolean =
 	callee.isInline && hasLambdaArg(call, callee) && !isSuspendCoroutineIntrinsic(callee)
 
 /** Only the stdlib suspension points must reach cold lowering as ordinary calls.
