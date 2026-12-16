@@ -63,10 +63,7 @@ sealed class KotlinIteratorValueBinding
                 Init = OptionalField<IBirExpression>.Of(receiver) } },
             Result = new BirConditional {
                 Type = ObjectType, Cond = new BirIsInstance { Type = BirGraphValue.CopyType(slot.Owner), E = Local() },
-                Then = new BirCallInstance { OwnerType = BirGraphValue.CopyType(slot.Owner), Virtual = true,
-                    Method = member, DeclarationId = slot.Identity, Recv = Local(),
-                    Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
-                    Ret = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) },
+                Then = slot.Call(Local(), [], [], new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))),
                 Else = direct,
             },
             Type = ObjectType, Sty = ObjectType,

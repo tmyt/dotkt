@@ -148,11 +148,9 @@ static class ComparableRepresentationLowering
                     },
                 }, comparison with { Ret = Result, Sty = Result }, otherwise);
         }
-        var dispatch = Choose(Is(enumFace, Read("receiver")), new BirCallInstance {
-            OwnerType = enumFace, Method = "compareEnumTo", Virtual = true, DeclarationId = enumSlot.Identity,
-            Recv = Convert(enumFace, Read("receiver")), Sig = new[] { Object },
-            Args = new IBirExpression[] { Convert(Object, Read("other")) }, Ret = Result,
-        }, Choose(Is(generic, Read("receiver")), Compare(generic, Parameter),
+        var dispatch = Choose(Is(enumFace, Read("receiver")),
+            enumSlot.Call(Convert(enumFace, Read("receiver")), [Object], [Convert(Object, Read("other"))], Result),
+            Choose(Is(generic, Read("receiver")), Compare(generic, Parameter),
             Choose(Is(nativeEnum, Read("receiver")), CompareNativeEnum(), CompareErased())));
         // Kotlin's floating total order precedes native interface dispatch. Both
         // operands must have the same floating type; all other slot selection and
@@ -180,7 +178,7 @@ static class ComparableRepresentationLowering
 
     // Authored sparse self-test inputs cross the same typed consumer boundary.
     static ReferenceMetadataIndex.RuntimeInstanceSlot FixtureComparisonSlot() =>
-        new(new TypeNode.Fqn(RichEnumComparisonSynthesis.Face), "fixture-enum-comparison");
+        new(new TypeNode.Fqn(RichEnumComparisonSynthesis.Face), "fixture-enum-comparison", "compareEnumTo", false);
     // The dispatch helper's native comparison is selected from the core library.
     static readonly Lazy<ReferenceMetadataIndex> FixtureReferences =
         new(() => ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));

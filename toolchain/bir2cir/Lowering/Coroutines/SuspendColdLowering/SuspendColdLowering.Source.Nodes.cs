@@ -27,9 +27,7 @@ static partial class SuspendColdLowering
         BirCallInstance ResumeContinuation(IBirExpression receiver, IBirExpression result)
         {
             var target = _refs.CompilerRuntimeInstanceSlot(ContinuationFqn, "resumeWith", 1, ownerArity: 1);
-            return new BirCallInstance { OwnerType = target.Owner with { Args = [AnyTn] }, DeclarationId = target.Identity,
-                Virtual = true, Recv = OptionalField<IBirExpression>.Of(receiver),
-                Method = "resumeWith", Sig = new TypeNode[] { ResumeResult() }, Ret = VoidTn, Args = new[] { result } };
+            return target.Call(receiver, [ResumeResult()], [result], VoidTn, ownerArguments: [AnyTn]);
         }
         static BirCallStatic Suspended() => LocalRuntimeStaticCalls.KotlinCall(IntrinsicsKtFqn, "get_COROUTINE_SUSPENDED",
             new TypeNode.Fn(false, AnyTn, []), new TypeNode.Fqn("System.Object"), [])
@@ -57,11 +55,11 @@ static partial class SuspendColdLowering
         {
             var target = _refs.CompilerRuntimeInstanceSlot(smPath ? ContinuationImplFqn : ContinuationFqn,
                 "context", 0, getter: true, ownerArity: smPath ? 0 : 1);
-            return new BirCallInstance { OwnerType = target.Owner, DeclarationId = target.Identity, Method = "context",
-                PropertyName = "context", PropertyAccessor = "get", Virtual = true,
-                Recv = OptionalField<IBirExpression>.Of(smPath ? new BirThis() : Local(CompletionParameter)),
-                Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
-                Ret = _refs.CompilerRuntimeDeclaration(CoroutineContextFqn) };
+            var call = target.Call(smPath ? new BirThis() : Local(CompletionParameter), [], [],
+                _refs.CompilerRuntimeDeclaration(CoroutineContextFqn));
+            KotlinPropertyAccessors.PreserveCallIdentity(call, target.Member, call.Prop.Value);
+            call.Prop = default;
+            return call;
         }
 
         // This is the no-SM owning path: it changes the selected read, not the

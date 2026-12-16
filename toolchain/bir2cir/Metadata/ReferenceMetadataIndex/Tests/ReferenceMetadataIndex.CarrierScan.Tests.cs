@@ -1034,6 +1034,10 @@ sealed partial class ReferenceMetadataIndex
                 var target = ClrMemberReferences.MemberRefOf(slots, null, declaring.GetMethod("Read"),
                     MemberRefNode.Kinds.Method, declaring, null);
                 var recipe = slots.CompilerRuntimeInstanceSlot("CarrierScanSubject", "originalRead", 0);
+                var call = recipe.Call(new BirThis(), [], []);
+                if (call.Method.Value != "originalRead" || call.DeclarationId.Value != "selected-override"
+                    || call.OwnerType.Value != recipe.Owner || call.Prop.IsPresent)
+                    throw new InvalidOperationException("Runtime call lost the selected source member across physical renaming");
                 if (!slots.TryDeclarationSignatureSlot("selected-override", out var slot, requireOverridable: true)
                     || slot.Owner != declaring.FullName || slot.Return != target.ReturnType
                     || slot.Return is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } }
