@@ -88,27 +88,23 @@ static partial class SuspendColdLowering
             switch (source)
             {
                 case BirNativeStatic call:
-                    CheckReferencedColdTarget(call.Type.OrDefault(), call.Method.OrDefault());
-                    result = new BirNativeStatic { Type = ExplicitCallType(call.Type), Method = method,
-                        Args = arguments, Ret = AnyTn, ArgTypes = AppendCompletion(call.ArgTypes.OrEmpty()) };
+                    result = new BirNativeStatic { Type = ExplicitCallType(call.Type), Args = arguments, Ret = AnyTn };
+                    LinkNative(call.Type, call.NativeMethodKey, call.MemberRef, call.ResolvedMemberParams.OrDefault() ?? call.ArgTypes.OrEmpty(), false, false);
                     break;
                 case BirNativeInstance call:
-                    CheckReferencedColdTarget(call.Type.OrDefault(), call.Method.OrDefault());
-                    result = new BirNativeInstance { Type = ExplicitCallType(call.Type), Method = method,
-                        Recv = SourceOperandField(receiver), Args = arguments, Ret = AnyTn,
-                        ArgTypes = AppendCompletion(call.ArgTypes.OrEmpty()) };
+                    result = new BirNativeInstance { Type = ExplicitCallType(call.Type),
+                        Recv = SourceOperandField(receiver), Args = arguments, Ret = AnyTn };
+                    LinkNative(call.Type, call.NativeMethodKey, call.MemberRef, call.ResolvedMemberParams.OrDefault() ?? call.ArgTypes.OrEmpty(), true, call.Super.OrDefault());
                     break;
                 case BirGenericStatic call:
-                    CheckReferencedColdTarget(call.Type.OrDefault(), call.Method.OrDefault());
-                    result = new BirGenericStatic { Type = ExplicitCallType(call.Type), Method = method,
-                        Args = arguments, Ret = AnyTn, TypeArgs = typeArguments,
-                        ResolvedMemberParams = AppendCompletion(call.ResolvedMemberParams.OrEmpty()) };
+                    result = new BirGenericStatic { Type = ExplicitCallType(call.Type),
+                        Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
+                    LinkNative(call.Type, call.NativeMethodKey, call.MemberRef, call.ResolvedMemberParams.OrEmpty(), false, false);
                     break;
                 case BirGenericInstance call:
-                    CheckReferencedColdTarget(call.Type.OrDefault(), call.Method.OrDefault());
-                    result = new BirGenericInstance { Type = ExplicitCallType(call.Type), Method = method,
-                        Recv = SourceOperandField(receiver), Args = arguments, Ret = AnyTn, TypeArgs = typeArguments,
-                        ResolvedMemberParams = AppendCompletion(call.ResolvedMemberParams.OrEmpty()) };
+                    result = new BirGenericInstance { Type = ExplicitCallType(call.Type),
+                        Recv = SourceOperandField(receiver), Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
+                    LinkNative(call.Type, call.NativeMethodKey, call.MemberRef, call.ResolvedMemberParams.OrEmpty(), true, call.Super.OrDefault());
                     break;
                 case BirCallInstance call:
                     var instance = new BirCallInstance { OwnerType = ExplicitCallType(call.OwnerType), Virtual = call.Virtual.OrDefault(),
@@ -151,10 +147,6 @@ static partial class SuspendColdLowering
                     break;
                 default: throw new InvalidOperationException("A named cold call has no supported source call descriptor");
             }
-            // A native cold entry is the hot declaration's published twin: same
-            // owner, cold name, and the hot parameter vector plus the completion.
-            if (result is BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance)
-                ClrMemberResolution.Authored(_refs, result);
             // Appending the continuation changes the operands, not the method's
             // generic arguments or the witnesses already selected for them.
             if (source.LocalMethodDefinition is { } selected)
@@ -166,13 +158,11 @@ static partial class SuspendColdLowering
                 ((BirGraphValue)result).MaterialMethodArguments = material.ToDictionary(
                     entry => entry.Key, entry => BirGraphValue.CopyType(entry.Value));
             return result;
-        }
 
-        void CheckReferencedColdTarget(TypeNode type, string method)
-        {
-            if (type is TypeNode.Fqn owner && method != null && !_refs.HasSuspendMemberInHierarchy(owner, method))
-                throw new NotSupportedException($"bir2cir: suspend-lowering: the referenced owner '{owner.Name}' exposes a suspend call target "
-                    + $"'{method}' without the cold-entry ABI (KotlinMemberMetadata.Suspend absent on the ref.dll).");
+            void LinkNative(OptionalField<TypeNode> owner, OptionalField<string> key,
+                OptionalField<BirMemberReference> linked, TypeNode[] signature, bool instance, bool superCall)
+                => ClrMemberResolution.LinkReferencedColdCall(_module.EmittedTypeNames, _refs, (BirGraphValue)result,
+                    owner.OrDefault(), key.OrDefault(), linked.OrDefault(), AppendCompletion(signature), arguments, instance, superCall);
         }
 
         static OptionalField<TypeNode> ExplicitCallType(OptionalField<TypeNode> type) => type.HasValue

@@ -181,6 +181,47 @@ static partial class ClrMemberResolution
         return new(declaration, BirMemberReference.FromPhysical(reference), dispatch, SignatureValueTypes.Of(declaredReturn));
     }
 
+    internal static void LinkReferencedColdCall(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
+        BirGraphValue call, TypeNode receiverType, string hotKey, BirMemberReference linkedHot, TypeNode[] signature,
+        IBirExpression[] arguments, bool instance, bool superCall)
+    {
+        if (receiverType is not TypeNode.Fqn receiver || ResolveOwnerType(receiver, refs) is not { } open)
+            throw new InvalidOperationException("bir2cir: referenced suspend call has no selected CLR receiver owner");
+        var arity = call.ApplicationTypeArguments.OrEmpty().Length;
+        var hot = linkedHot != null ? refs.ResolveSelectedMethod(linkedHot)
+            : hotKey != null ? ClrDeclarationMatching.MethodForNativeKey(refs, open, arity, instance, hotKey) : null;
+        if (hot == null || hot.IsStatic == instance)
+            throw new InvalidOperationException($"bir2cir: referenced suspend call on '{receiver.Name}' has no selected hot MethodDef");
+        var cold = ReferenceMetadataIndex.PublishedColdEntry(hot);
+        var dispatch = instance ? Dispatch(cold, open, superCall) : null;
+        var plan = linkedHot == null ? NativeMethodSelection(localTypes, refs, cold, open, receiver.Args, dispatch)
+            : LinkedColdSelection();
+        WriteNativeMethodSelection(call, plan, refs);
+        var name = plan.Reference.Name.Value;
+        switch (call)
+        {
+            case BirNativeStatic stat: stat.Method = name; break;
+            case BirNativeInstance member: member.Method = name; member.Dispatch = dispatch; break;
+            case BirGenericStatic stat: stat.Method = name; break;
+            case BirGenericInstance member:
+                member.Method = name; member.Dispatch = dispatch; member.ReceiverMode = open.IsValueType ? "address" : "value"; break;
+        }
+        var declaringArguments = ((TypeNode.Fqn)plan.Reference.DeclaringType.Value).Args ?? [];
+        StampNativeDelegateArgumentTargets(localTypes, refs, arguments, call.ApplicationTypeArguments.OrEmpty(), cold, declaringArguments);
+        MarkFunctionParameters(call, signature);
+
+        NativeCallSelection LinkedColdSelection()
+        {
+            // A linked hot target already supplies the declaring application
+            // in the caller's physical frame. Do not project those arguments again.
+            var application = (TypeNode.Fqn)linkedHot.DeclaringType.Value;
+            var target = dispatch == "constrained" ? ConstrainedSlot(cold, open) : cold;
+            var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localTypes,
+                target, hot.DeclaringType, application.Args ?? []);
+            return new(cold, BirMemberReference.FromPhysical(reference), dispatch, SignatureValueTypes.Of(reference.ReturnType));
+        }
+    }
+
     static void ResolvePlainNativeCallSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node, TypeNode ownerType, string name,
         TypeNode[] argumentTypes, TypeNode[] selectedSignature, bool instance, bool superCall, IBirExpression[] arguments)
     {

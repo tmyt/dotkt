@@ -223,14 +223,7 @@ static partial class SuspendColdLowering
                         {
                             // This is a different MethodDef in the same selected
                             // declaration family, not a renamed Task entry.
-                            var id = ReferenceMetadataReader.ReadMethodDefinitionId(taskSlot)
-                                ?? throw new InvalidOperationException($"bir2cir: selected suspend slot '{taskSlot.DeclaringType?.FullName}::{taskSlot}' "
-                                    + $"(0x{taskSlot.MetadataToken:x8}) has no declaration identity");
-                            var coldSlot = ReferenceMetadataIndex.SelectDeclarationTwin(
-                                taskSlot.DeclaringType.GetMethods(System.Reflection.BindingFlags.DeclaredOnly |
-                                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public |
-                                    System.Reflection.BindingFlags.NonPublic),
-                                ReferenceMetadataReader.ReadMethodDefinitionId, id + "|cold");
+                            var coldSlot = ReferenceMetadataIndex.PublishedColdEntry(taskSlot);
                             descriptor.SelectedReferenceMethod = coldSlot;
                             descriptor.Member = coldSlot.Name;
                             descriptor.MemberRef = default; // A frozen Task operand cannot select the cold entry.
