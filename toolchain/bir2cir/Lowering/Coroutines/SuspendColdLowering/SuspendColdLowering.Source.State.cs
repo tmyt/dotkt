@@ -86,7 +86,6 @@ static partial class SuspendColdLowering
         ReferenceMetadataIndex _refs => _module.References;
         ValueTypeOracle _isValueFqn => _module.IsValue;
         IReadOnlySet<string> _localTypeFqns => _module.EmittedTypeNames;
-        IReadOnlyDictionary<string, TypeNode> _calleeRet => _module.CalleeReturns;
         bool _appBuild => _module.AppBuild;
         IBirStatement[] SourceBody => _isLambda ? _lambda.Body.OrEmpty() : _m.Body.OrEmpty();
 

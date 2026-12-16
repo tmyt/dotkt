@@ -21,13 +21,7 @@ static partial class SuspendColdLowering
                 new BirFunctionDeclaration { Name = "test", Ret = integer, Body = body },
             },
         };
-        var methodReturns = new Dictionary<string, TypeNode>(StringComparer.Ordinal) {
-            ["sample.Owner#indexed"] = text, ["#fallback"] = integer,
-        };
-        var fields = new Dictionary<string, TypeNode>(StringComparer.Ordinal) {
-            ["sample.Owner#field"] = text, ["#top"] = integer,
-        };
-        var typer = new SourceExprTyper(methodReturns, fields);
+        var typer = new SourceExprTyper();
         var retired = new List<BirGraphValue>();
         void Plan(BirFileDeclaration file)
         {
@@ -160,7 +154,7 @@ static partial class SuspendColdLowering
             "a storage path whose operands already stay pinned acquired a redundant snapshot");
 
         // Declaration parameters type constructor delegation operands as well
-        // as ordinary method operands. Existing source indexes are only fallback.
+        // as ordinary method operands.
         var delegation = Call("baseArgument", integer, new BirLocal { Name = "p" }, Suspend());
         var constructor = new BirConstructor { Params = new[] { new BirParameter { Name = "p", Type = integer } },
             BaseArgs = new IBirExpression[] { delegation } };
@@ -173,11 +167,12 @@ static partial class SuspendColdLowering
             "constructor parameter scope was not available to delegation planning");
         var locals = new Dictionary<string, LocalDecl> { ["declared"] = new(integer, "source argument") };
         Require(typer.Of(new BirLocal { Name = "declared", Sty = text }, locals) == integer
-            && typer.Of(new BirCallStatic { Owner = new TypeNode.Fqn("sample.Owner"), Method = "indexed" }, locals) == text
-            && typer.Of(new BirCallStatic { Method = "fallback" }, locals) == integer
-            && typer.Of(new BirFieldGet { OwnerType = new TypeNode.Fqn("sample.Owner"), Name = "field" }, locals) == text
-            && typer.Of(new BirStaticFieldGet { Name = "top" }, locals) == integer,
-            "declared-local, qualified return or field facts lost their existing precedence");
+            && typer.Of(new BirCallStatic { Method = "sameName", Ret = text }, locals) == text
+            && typer.Of(new BirCallStatic { Method = "sameName", Ret = integer }, locals) == integer
+            && typer.Of(new BirFieldGet { Name = "field", Sty = text }, locals) == text
+            && typer.Of(new BirCallStatic { Method = "sameName" }, locals) == null
+            && typer.Of(new BirStaticFieldGet { Name = "field" }, locals) == null,
+            "operand typing must use lexical locals and the carried result, not another declaration's spelling");
 
         var roleRead = new BirLocal { Name = "saved" };
         statement = Statement(Call("role", integer, roleRead, Suspend()));

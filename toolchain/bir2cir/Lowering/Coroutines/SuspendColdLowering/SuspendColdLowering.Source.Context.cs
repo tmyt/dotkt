@@ -42,9 +42,6 @@ static partial class SuspendColdLowering
                 edges, id, slotOwner, local ? null : id);
         }
         internal IReadOnlyList<SourceHelperDeclaration> HelperDeclarations { get; private set; }
-        internal IReadOnlyDictionary<string, TypeNode> CalleeReturns { get; }
-        internal IReadOnlyDictionary<string, TypeNode> MethodReturns { get; }
-        internal IReadOnlyDictionary<string, TypeNode> FieldTypes { get; }
         TypeNode continuationStar;
         internal TypeNode ContinuationStar => continuationStar ??= ResolveContinuationStar();
         internal TypeNode.Fqn ContinuationOf(TypeNode argument) =>
@@ -74,23 +71,17 @@ static partial class SuspendColdLowering
             SelectedStdlibDeclaration = selectedStdlibDeclaration ?? references.SelectedStdlibDeclaration;
             var entries = new List<SourceNamedEntry>();
             var helpers = new List<SourceHelperDeclaration>();
-            var calleeReturns = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-            var methodReturns = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-            var fieldTypes = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
             foreach (var file in roots)
             {
                 var fileClass = file.FileClass.OrDefault();
                 RecordMethods(file.Methods.OrEmpty(), null, fileClass, file);
-                RecordFields(file.Fields.OrEmpty(), null);
                 foreach (var owner in file.Types.OrEmpty())
                 {
                     var name = owner.Name.OrDefault();
                     RecordMethods(owner.Methods.OrEmpty(), owner, name, file);
-                    RecordFields(owner.Fields.OrEmpty(), name);
                 }
             }
             NamedEntries = entries; HelperDeclarations = helpers;
-            CalleeReturns = calleeReturns; MethodReturns = methodReturns; FieldTypes = fieldTypes;
 
             void RecordMethods(BirFunctionDeclaration[] methods, IBirTypeDeclaration owner,
                 string ownerName, BirFileDeclaration file)
@@ -101,21 +92,12 @@ static partial class SuspendColdLowering
                         && sourceSignatures?.TryGetValue(method.DeclarationId.Value, out var signature) == true)
                         helpers.Add(new(ownerName, method, signature));
                     var name = method.Name.OrDefault();
-                    if (name != null)
-                        methodReturns[(owner == null ? "" : ownerName) + "#" + name] =
-                            SourceMethodDeclRet(method, owner == null ? null : ownerName, name);
                     if (name == null || owner != null && ownerName == null
                         || !IsSourceColdCandidate(method, owner == null, appBuild)) continue;
                     entries.Add(new(file, owner, method));
-                    calleeReturns[name] = method.SuspendRet.OrDefault() ?? throw new InvalidOperationException(
-                        $"bir2cir: suspend-lowering: the suspend declaration `{ownerName}.{name}` carries no `suspendRet` slot.");
+                    if (!method.SuspendRet.HasValue)
+                        throw new InvalidOperationException($"bir2cir: suspend-lowering: the suspend declaration `{ownerName}.{name}` carries no `suspendRet` slot.");
                 }
-            }
-            void RecordFields(BirFieldDeclaration[] fields, string owner)
-            {
-                foreach (var field in fields)
-                    if (field.Name.HasValue && field.Type.HasValue)
-                        fieldTypes[(owner ?? "") + "#" + field.Name.Value] = field.Type.Value;
             }
         }
 
@@ -136,7 +118,7 @@ static partial class SuspendColdLowering
         internal void PrepareStage0()
         {
             if (Stage0Complete) throw new InvalidOperationException("Suspend operand plans were prepared twice");
-            PlanSuspensionBearingOperands(Roots, new SourceExprTyper(MethodReturns, FieldTypes, References), IsValue,
+            PlanSuspensionBearingOperands(Roots, new SourceExprTyper(References), IsValue,
                 (method, topLevel) => ShouldCheckSuspendBodySource(method, topLevel, AppBuild), Transitions.RetireDiscardedSubtree);
             Stage0Complete = true;
         }
@@ -206,7 +188,4 @@ static partial class SuspendColdLowering
         IReadOnlyList<IBirTypeDeclaration> Types, bool NeedsRootContinuation,
         IReadOnlyList<SourceMethodProjection> MethodProjections);
 
-    static TypeNode SourceMethodDeclRet(BirFunctionDeclaration method, string owner, string name) =>
-        method.SuspendRet.OrDefault() ?? method.Ret.OrDefault() ?? throw new InvalidOperationException(
-            $"bir2cir: suspend-lowering: the declaration `{(owner == null ? "" : owner + ".")}{name}` carries neither a `suspendRet` nor a `ret` slot.");
 }
