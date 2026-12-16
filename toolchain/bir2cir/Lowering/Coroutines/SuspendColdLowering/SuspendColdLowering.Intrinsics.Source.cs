@@ -37,17 +37,15 @@ static partial class SuspendColdLowering
                 var safe = "__safe$" + state;
                 FieldStorage(safe, ContAny(), RoleMachinery, lives: true, across: null);
                 TypeNode[] safeParameters = [ContAny()];
-                output.Add(SetField(safe, BindAuthoredCall(new BirCallStatic {
-                    Owner = new TypeNode.Fqn(ThrowOnFailureOwner), Method = "newSafeContinuation",
-                    Args = new IBirExpression[] { CallCast(ContAny(), new BirThis()) }, Ret = ContAny(),
-                }, 0, safeParameters)));
+                output.Add(SetField(safe, CreateAuthoredStatic(new(ThrowOnFailureOwner, "newSafeContinuation",
+                    safeParameters, [CallCast(ContAny(), new BirThis())], ContAny()))));
                 IBirExpression Continuation() => SmSelfField(safe, ContAny());
                 if (body != null)
                     foreach (var statement in body)
                         EmitStmt((IBirStatement)SubstBlock((BirGraphValue)statement, captures, parameter, Continuation, closure), output);
                 else output.Add(new BirExpressionStatement { Expr = InvokeStoredBlock(argument, blockType, Continuation()) });
-                tail = BindAuthoredCall(new BirCallStatic { Owner = new TypeNode.Fqn(ThrowOnFailureOwner), Method = "safeGetOrThrow",
-                    Args = new IBirExpression[] { SmSelfField(safe, ContAny()) }, Ret = AnyTn }, 0, safeParameters);
+                tail = CreateAuthoredStatic(new(ThrowOnFailureOwner, "safeGetOrThrow",
+                    safeParameters, [SmSelfField(safe, ContAny())], AnyTn));
             }
             else
             {

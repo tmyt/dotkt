@@ -201,18 +201,16 @@ static partial class SuspendColdLowering
             var invokeArguments = values.Skip(order.ArgumentStart).ToArray();
             var completion = CallCast(ContAny(), new BirThis());
             if (invokeArguments.Length >= 2)
-                return BindAuthoredCall(new BirCallStatic {
-                    Owner = new TypeNode.Fqn(StartSuspendOwner), Method = "startSuspendUninterceptedOrReturnN",
-                    Args = new IBirExpression[] { receiver, new BirNewArray { Elem = AnyTn, Elems = invokeArguments }, completion }, Ret = AnyTn,
-                }, 1, new TypeNode[] { new TypeNode.Nullable(AnyTn), new TypeNode.Array(new TypeNode.Nullable(AnyTn)),
-                    _module.ContinuationOf(new TypeNode.Tv("method", 0)) });
+                return CreateAuthoredStatic(new(StartSuspendOwner, "startSuspendUninterceptedOrReturnN",
+                    [new TypeNode.Nullable(AnyTn), new TypeNode.Array(new TypeNode.Nullable(AnyTn)),
+                        _module.ContinuationOf(new TypeNode.Tv("method", 0))],
+                    [receiver, new BirNewArray { Elem = AnyTn, Elems = invokeArguments }, completion], AnyTn, [AnyTn]));
             var parameters = new List<TypeNode> { new TypeNode.Nullable(AnyTn) };
             if (invokeArguments.Length == 1) parameters.Add(new TypeNode.Tv("method", 0));
             parameters.Add(_module.ContinuationOf(new TypeNode.Tv("method", invokeArguments.Length)));
-            return BindAuthoredCall(new BirCallStatic {
-                Owner = new TypeNode.Fqn(StartSuspendOwner), Method = "startSuspendUninterceptedOrReturn",
-                Args = new[] { receiver }.Concat(invokeArguments).Append(completion).ToArray(), Ret = AnyTn,
-            }, invokeArguments.Length + 1, parameters.ToArray());
+            return CreateAuthoredStatic(new(StartSuspendOwner, "startSuspendUninterceptedOrReturn",
+                parameters.ToArray(), [receiver, .. invokeArguments, completion], AnyTn,
+                Enumerable.Repeat(AnyTn, invokeArguments.Length + 1).ToArray()));
         }
     }
 }
