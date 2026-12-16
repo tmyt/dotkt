@@ -59,6 +59,13 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     internal static string MethodKeyName(string key) =>
         Encoding.UTF8.GetString(Convert.FromBase64String(key[..key.IndexOf(':')]));
 
+    internal static (string Scope, string Name) MethodKeyOwner(string key)
+    {
+        var leaves = JsonSerializer.Deserialize<string[]>(key.AsSpan(key.IndexOf('|') + 1))!;
+        if (leaves.Length < 2) throw new FormatException("native method key has no declaring type");
+        return (leaves[0], leaves[1]);
+    }
+
     internal static bool MethodKeyIsInstance(string key)
     {
         var signature = key.AsSpan(key.IndexOf(':') + 1);

@@ -20,6 +20,7 @@ internal static class BirGraphDom
                 case "eventAdderId": break;
                 case "inherited": break;
                 case "sourceAssociation": break;
+                case "inheritedEventAdderKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on EventPropertySourceFacts at {source.GetPath()}");
             }
         return new EventPropertySourceFacts
@@ -30,6 +31,24 @@ internal static class BirGraphDom
             EventAdderId = Field<string>(fields, "eventAdderId", value => value!.GetValue<string>()),
             Inherited = Field<bool>(fields, "inherited", value => value!.GetValue<bool>()),
             SourceAssociation = Field<string>(fields, "sourceAssociation", value => value!.GetValue<string>()),
+            InheritedEventAdderKey = Field<string>(fields, "inheritedEventAdderKey", value => value!.GetValue<string>()),
+        };
+    }
+
+    internal static BirInheritedEventGetter ReadBirInheritedEventGetter(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "kind": break;
+                case "selection": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirInheritedEventGetter at {source.GetPath()}");
+            }
+        return new BirInheritedEventGetter
+        {
+            Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
+            Selection = Field<string>(fields, "selection", value => value!.GetValue<string>()),
         };
     }
 
@@ -2058,7 +2077,7 @@ internal static class BirGraphDom
                 case "propertyAccessor": break;
                 case "propertyAssociation": break;
                 case "entryPoint": break;
-                case "eventProperty": break;
+                case "inheritedEventGetter": break;
                 case "fakeOverride": break;
                 case "inheritedImplementation": break;
                 case "_syntheticTypeArgs": break;
@@ -2164,7 +2183,7 @@ internal static class BirGraphDom
             PropertyAccessor = Field<string>(fields, "propertyAccessor", value => value!.GetValue<string>()),
             PropertyAssociation = Field<string>(fields, "propertyAssociation", value => value!.GetValue<string>()),
             EntryPoint = Field<bool>(fields, "entryPoint", value => value!.GetValue<bool>()),
-            EventProperty = Field<bool>(fields, "eventProperty", value => value!.GetValue<bool>()),
+            InheritedEventGetter = Field<BirInheritedEventGetter>(fields, "inheritedEventGetter", value => ReadBirInheritedEventGetter(value!)),
             FakeOverride = Field<bool>(fields, "fakeOverride", value => value!.GetValue<bool>()),
             InheritedImplementation = Field<BirInheritedImplementation>(fields, "inheritedImplementation", value => ReadBirInheritedImplementation(value!)),
             _syntheticTypeArgs = Field<TypeNode[]>(fields, "_syntheticTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),

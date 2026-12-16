@@ -56,6 +56,18 @@ class EventPropertySlotTests {
         inheritedToken.close()
         assertEquals(50, total)
 
+        // The class getter is a new declaration, but its event belongs to NativePublisher<T>.
+        val native = InheritedNativePublisher()
+        val nativeContract: HasChanged<String> = native
+        var nativeTrace = ""
+        val nativeDirect = native.Changed.subscribe { nativeTrace += "direct:$it;" }
+        val nativeViaGetter = nativeContract.Changed.subscribe { nativeTrace += "getter:$it;" }
+        native.FireNative("value")
+        nativeDirect.close()
+        nativeViaGetter.close()
+        native.FireNative("ignored")
+        assertEquals("direct:value;getter:value;", nativeTrace)
+
         val raiser = InheritedRaiser()
         val raiseToken = raiser.Changed.subscribe { total += it }
         raiser.raise(1)

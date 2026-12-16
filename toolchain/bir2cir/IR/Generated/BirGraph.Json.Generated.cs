@@ -19,6 +19,7 @@ internal static partial class BirGraphJson
         OptionalField<string> field3 = default;
         OptionalField<bool> field4 = default;
         OptionalField<string> field5 = default;
+        OptionalField<string> field6 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -50,6 +51,10 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 5);
                     field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
+                case "inheritedEventAdderKey":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -62,6 +67,39 @@ internal static partial class BirGraphJson
             EventAdderId = field3,
             Inherited = field4,
             SourceAssociation = field5,
+            InheritedEventAdderKey = field6,
+        };
+    }
+
+    internal static BirInheritedEventGetter ReadBirInheritedEventGetter(ref Utf8JsonReader reader)
+    {
+        Require(reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        OptionalField<string> field0 = default;
+        OptionalField<string> field1 = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "kind":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "selection":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                default: throw new FormatException($"Unknown lowering field {key}");
+            }
+        }
+        Require(reader, JsonTokenType.EndObject);
+        return new BirInheritedEventGetter
+        {
+            Kind = field0,
+            Selection = field1,
         };
     }
 
@@ -4763,7 +4801,7 @@ internal static partial class BirGraphJson
         OptionalField<string> field27 = default;
         OptionalField<string> field28 = default;
         OptionalField<bool> field29 = default;
-        OptionalField<bool> field30 = default;
+        OptionalField<BirInheritedEventGetter> field30 = default;
         OptionalField<bool> field31 = default;
         OptionalField<BirInheritedImplementation> field32 = default;
         OptionalField<TypeNode[]> field33 = default;
@@ -4962,9 +5000,9 @@ internal static partial class BirGraphJson
                     Seen(ref seen, (UInt128)1 << 29);
                     field29 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "eventProperty":
+                case "inheritedEventGetter":
                     Seen(ref seen, (UInt128)1 << 30);
-                    field30 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field30 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirInheritedEventGetter>.Null : OptionalField<BirInheritedEventGetter>.Of(ReadBirInheritedEventGetter(ref reader));
                     break;
                 case "fakeOverride":
                     Seen(ref seen, (UInt128)1 << 31);
@@ -5286,7 +5324,7 @@ internal static partial class BirGraphJson
             PropertyAccessor = field27,
             PropertyAssociation = field28,
             EntryPoint = field29,
-            EventProperty = field30,
+            InheritedEventGetter = field30,
             FakeOverride = field31,
             InheritedImplementation = field32,
             _syntheticTypeArgs = field33,

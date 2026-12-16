@@ -44,11 +44,22 @@ static partial class ClrEventImplBinding
                 var carrier = method.KotlinPropertyAccessorCarrier;
                 if (method.PropertyAccessor.OrDefault() == "get")
                 {
-                    if (method.FakeOverride.OrDefault() && method.EventProperty.OrDefault())
+                    if (method.InheritedEventGetter.OrDefault() is { } selected)
+                    {
+                        var id = selected.Selection.OrDefault();
+                        (string nativeKey, string localId) = (selected.Kind.OrDefault(), id) switch {
+                            ("native", not null and not "") => (id, (string)null),
+                            ("local", not null and not "") => (null, EventAccessorIdentity(id, "add")),
+                            ("abstract", null) when method.Abstract.OrDefault() => (null, null),
+                            _ => throw new InvalidOperationException("inherited getter has no valid event selection"),
+                        };
                         carrier = new EventPropertySourceFacts {
                             Name = Present(method.PropertyName), Kind = "get",
                             Association = Present(method.PropertyAssociation), Inherited = true,
+                            InheritedEventAdderKey = nativeKey != null ? OptionalField<string>.Of(nativeKey) : default,
+                            EventAdderId = localId != null ? OptionalField<string>.Of(localId) : default,
                         };
+                    }
                     if (method.PropertyAssociation.HasValue)
                         foreach (var declaration in events)
                             if (method.PropertyAssociation.Value == declaration.Association.OrDefault())
@@ -63,7 +74,8 @@ static partial class ClrEventImplBinding
                     && accessor.Kind.OrDefault() is "add" or "remove"
                     && parameters.OrDefault() is { Length: 1 } slots && !slots[0].KotlinType.HasValue)
                     parameters = new[] { slots[0] with { KotlinType = slots[0].Type } };
-                return method with { EventProperty = default, KotlinPropertyAccessorCarrier = carrier, Params = parameters };
+                return method with { InheritedEventGetter = default,
+                    KotlinPropertyAccessorCarrier = carrier, Params = parameters };
             }).ToArray();
         }
         var none = Array.Empty<(OptionalField<string>, OptionalField<string>)>();
@@ -86,14 +98,15 @@ static partial class ClrEventImplBinding
         var earlier = new TypeNode.Nullable(handler);
         BirFunctionDeclaration Getter(string name, string association) => new() {
             Name = "read", PropertyName = name, PropertyAccessor = "get", PropertyAssociation = association,
-            FakeOverride = true, EventProperty = true,
+            FakeOverride = true, InheritedEventGetter = new BirInheritedEventGetter { Kind = "native", Selection = "selected-native-adder" },
         };
         BirFunctionDeclaration Accessor(string kind, OptionalField<TypeNode> previous) => new() {
             Name = kind, Body = new IBirStatement[] { new BirClrEventAccessor { Kind = kind, EventDeclarationId = "event-source" } },
             Params = new[] { new BirParameter { Name = "handler", Type = handler, KotlinType = previous } },
         };
         var methods = new[] { Getter("Changed.日本", "decl"), Getter("Forwarded", "forward"),
-            Getter("Inherited", "base"), Accessor("add", default), Accessor("remove", earlier), Accessor("raise", default) };
+            Getter("Inherited", "base"),
+            Accessor("add", default), Accessor("remove", earlier), Accessor("raise", default) };
         var owner = new BirClassDefinition { Kind = "class", Name = "probe.Owner", Methods = methods,
             ClrEvents = new[] { new BirClrEventBacking { Name = "Changed", EventDeclarationId = "declared-id", PropertyAssociation = "decl" } },
             ClrEventForwarders = new[] { new BirClrEventForwarder { Name = "Forwarded", EventDeclarationId = "forwarded-id", PropertyAssociation = "forward" } },
@@ -111,17 +124,18 @@ static partial class ClrEventImplBinding
             || declared.EventAdderId.Value != EventAccessorIdentity("declared-id", "add") || declared.Inherited.IsPresent
             || forwarded.EventAdderId.Value != EventAccessorIdentity("forwarded-id", "add") || forwarded.Association.Value != "forward"
             || !inherited.Inherited.Value || inherited.EventAdderId.IsPresent
-            || rewritten.Any(method => method.EventProperty.IsPresent)
+            || inherited.InheritedEventAdderKey.Value != "selected-native-adder"
+            || rewritten.Any(method => method.InheritedEventGetter.IsPresent)
             || rewritten[3].Params.Value[0].KotlinType.Value != handler
             || rewritten[4].Params.Value[0].KotlinType.Value != earlier
             || rewritten[5].Params.Value[0].KotlinType.IsPresent
-            || !methods[0].EventProperty.Value || methods[0].KotlinPropertyAccessorCarrier.IsPresent
+            || !methods[0].InheritedEventGetter.HasValue || methods[0].KotlinPropertyAccessorCarrier.IsPresent
             || methods[3].Params.Value[0].KotlinType.IsPresent)
             throw new InvalidOperationException("Typed event source capture lost association, source type precedence or input ownership");
         foreach (var method in new[] { result.Methods.Value[0],
             ((BirInterfaceDefinition)result.Types.Value[1]).Methods.Value[0],
             ((BirEnumDefinition)result.Types.Value[2]).Methods.Value[0] })
-            if (!method.KotlinPropertyAccessorCarrier.Value.Inherited.Value || method.EventProperty.IsPresent)
+            if (!method.KotlinPropertyAccessorCarrier.Value.Inherited.Value || method.InheritedEventGetter.IsPresent)
                 throw new InvalidOperationException("Typed event source capture missed a declaration owner");
         // An explicit selected declaration supersedes inherited bookkeeping.
         var overriding = owner with { ClrEventForwarders = new[] {

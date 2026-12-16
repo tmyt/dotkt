@@ -11,3 +11,15 @@ public interface IHandleProperty
 }
 
 public interface IMixedEvent : System.ComponentModel.INotifyPropertyChanged, IHandleProperty { }
+
+public class NativePublisher<T>
+{
+    public event System.Action<T>? Changed;
+    public void FireNative(T value) => Changed?.Invoke(value);
+}
+
+public class NativePublisherWithStaticHider : NativePublisher<string>
+{
+    public static new event System.Action<int>? Changed;
+    public static void FireHider(int value) => Changed?.Invoke(value);
+}

@@ -82,7 +82,7 @@ static partial class KotlinPropertyAccessors
 
         static FinalAccessor Accessor(BirFunctionDeclaration method, string role) => new(
             method.Name.OrDefault(), role, method.DeclarationId.OrDefault(), method.ExplicitClrName.OrDefault(),
-            (name, kind, key) => method.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
+            (name, kind, key) => method.KotlinPropertyAccessorCarrier = (method.KotlinPropertyAccessorCarrier.OrDefault() ?? new()) with {
                 Name = name, Kind = kind, Association = key,
             });
 
@@ -153,8 +153,8 @@ static partial class KotlinPropertyAccessors
                     foreach (var method in property.Accessors)
                     {
                         var role = method.Role ?? throw new InvalidOperationException($"Kotlin property association '{property.Association}' has an accessor without a role");
-                        // Match existing collision metadata replacement. The
-                        // earlier shared AllocateProperty owns carrier merging.
+                        // A physical rename does not change the source
+                        // association or the selected event behind the accessor.
                         method.StampCarrier(group.Key.Name, role, property.Association);
                     }
                 if (candidate.ExplicitName != null) property.Rename(candidate.ExplicitName);

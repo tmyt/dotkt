@@ -536,7 +536,7 @@ static partial class RoundtripMetadata
                 if (WantedIdentity(method.RoundtripDeclarationIdentity.OrDefault()) is not { } id) continue;
                 var matches = propertyByGetter[method].Take(2).ToArray();
                 var property = matches.Length == 1 ? matches[0] : null;
-                var accessor = matches.Length != 0 || method.PropertyAccessor.HasValue || method.EventProperty.HasValue ||
+                var accessor = matches.Length != 0 || method.PropertyAccessor.HasValue || method.InheritedEventGetter.HasValue ||
                     method.KotlinPropertyAccessorCarrier.HasValue;
                 Add(id, new(attributes, method.Params.OrEmpty(), method.TypeParams.OrEmpty(),
                     property, property == null ? null : AccessorFor(definitions, property, false), accessor,
