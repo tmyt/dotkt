@@ -117,7 +117,7 @@ WELL_KNOWN_ROLES = frozenset({
 # seeing one in an input BIR or output CIR means an internal resolution step leaked across a layer boundary.
 BIR2CIR_INTERNAL_MEMBER_FACTS = (
     "resolvedMemberParams", "resolvedMemberReturn",
-    "pendingOverrideOwner", "pendingOverrideMember", "pendingOverrideReturn",
+    "pendingOverrideOwner", "pendingOverrideNativeKey",
     "eventRaiseDeclarationId",
 )
 

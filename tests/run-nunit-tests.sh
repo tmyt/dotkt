@@ -1134,6 +1134,7 @@ for proj in "${PROJECTS[@]}"; do
 		dotnet "$METADATA_INSPECTOR_DLL" --klib-inherited-event "$event_klib" "$event_package.InheritedNativePublisher" Changed \
 			"$ROOT/tests/roundtrip/property-slot-producer/bin/$CONFIGURATION/net10.0/RoundtripPropertySlot.dll" 'EventPropertySlotInterop.NativePublisher`1' || rc=1
 		dotnet "$METADATA_INSPECTOR_DLL" --klib-class-properties "$event_klib" "$event_package.InterfaceOnlyPublisher" '' || rc=1
+		dotnet "$METADATA_INSPECTOR_DLL" --klib-class-properties "$event_klib" "$event_package.InheritedAbstractPublisher" '' || rc=1
 	elif [[ "$proj" == "tests/interop/consumer" ]]; then
 		python3 "$ROOT/tests/assert-protected-family-cir.py" native "$dir/obj/$CONFIGURATION/net10.0/cir" || rc=1
 	fi

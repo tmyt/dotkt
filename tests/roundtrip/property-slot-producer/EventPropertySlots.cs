@@ -28,3 +28,8 @@ public interface IDefaultChanged
 {
     event System.Action<string> Changed { add { } remove { } }
 }
+
+public abstract class AbstractNativePublisher
+{
+    public abstract event System.Action<string> Changed;
+}

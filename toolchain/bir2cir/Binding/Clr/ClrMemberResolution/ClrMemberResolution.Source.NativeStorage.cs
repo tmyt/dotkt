@@ -161,15 +161,30 @@ static partial class ClrMemberResolution
         // The requirement bit and exact base slot are one binding result:
         // ilemit consumes this reference rather than reselecting an override.
         var key = method.PendingOverrideNativeKey.OrDefault() ?? throw new InvalidOperationException(
-            $"bir2cir: override '{owner.Name}.{method.PendingOverrideMember.OrDefault() ?? method.Name.OrDefault()}' carries "
+            $"bir2cir: override '{owner.Name}.{method.Name.OrDefault()}' carries "
             + "no selected base method; its producer must record the base slot it selected");
         method.ClrOverrideRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes,
             ClrDeclarationMatching.OverrideForNativeKey(bindingReferences, open, key, declaredOnly: true),
             MemberRefNode.Kinds.Method, open, owner.Args));
         method.RequiresClrOverride = true;
+        ClearPendingNativeOverride(method);
+    }
+
+    // A published class bridge discharges the same pending obligation only
+    // when its attached descriptor holds the exact selected MethodDef.
+    internal static void DischargePendingNativeOverride(BirFunctionDeclaration method, BirMethodImpl attached,
+        ReferenceMetadataIndex references)
+    {
+        if (method?.PendingOverrideOwner.OrDefault() is TypeNode.Fqn
+            && method.PendingOverrideNativeKey.OrDefault() is { } key
+            && attached.SelectedReferenceMethod is { DeclaringType.IsInterface: false } selected
+            && references.MatchesNativeMethod(selected, key))
+            ClearPendingNativeOverride(method);
+    }
+
+    static void ClearPendingNativeOverride(BirFunctionDeclaration method)
+    {
         method.PendingOverrideOwner = default;
-        method.PendingOverrideMember = default;
-        method.PendingOverrideReturn = default;
         method.PendingOverrideNativeKey = default;
     }
 

@@ -68,8 +68,6 @@ static partial class DeclarationRename
             Overrides = property.Overrides, PropertyAssociation = "property-id" };
         var eventRead = new BirEventGet { Name = "message", Type = new TypeNode.Fqn("Owner"), Overrides = property.Overrides };
         property.Body = new IBirStatement[] { new BirExpressionStatement { Expr = eventRead } };
-        var priorOwner = refs.PlatformTypeNode("System.Exception");
-        property.PendingOverrideOwner = priorOwner;
         var frame = new NullableRepresentationFrame(1, Array.Empty<int>(), storageIndices: new[] { 0 });
         var source = new TypeNode.Tv("type", 0);
         var storage = frame.Variable(source, NullableRepresentationFrame.Role.Storage);
@@ -109,8 +107,8 @@ static partial class DeclarationRename
             "semantic property calls, rule-3 aliases, interface scope and explicit generic/flag presence must stay distinct");
         Check(property.Name.Value == "get_Message" && property.Override.Value
             && property.Vis.Value == "protected" && propertyRow.Name.Value == "message" && !property.KotlinSourceMember.IsPresent
-            && ReferenceEquals(property.PendingOverrideOwner.Value, priorOwner) && eventRead.Name.Value == "message"
-            && property.PendingOverrideReturn.Value == text && property.PendingOverrideMember.Value == "get_Message",
+            && property.PendingOverrideOwner.Value == property.Overrides.Value[0].Owner.Value && eventRead.Name.Value == "message"
+            && property.PendingOverrideNativeKey.Value == property.Overrides.Value[0].NativeMethodKey.Value,
             "the override must take the native accessor name without changing the Kotlin property identity");
         Check(unreached.Name.Value == KotlinPropertyAccessors.PhysicalName("message", "get"),
             "an edge without a declaration or a reached declaration must not select a slot by owner and member name");

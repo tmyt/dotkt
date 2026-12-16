@@ -263,6 +263,29 @@ static partial class KotlinOverrideSlotBridge
                 "owning nominal-signature repair lost selected MethodImpl or exact retirement");
         }
 
+        {
+            var owner = references.PlatformTypeNode("System.Exception");
+            var method = references.ResolveNetType(owner).GetProperty("Message")!.GetMethod!;
+            var key = references.NativeMethodKeyOf(method);
+            var implementation = Method("get_SelectedMessage", "selected-message", text);
+            implementation.PropertyName = "message";
+            implementation.PropertyAccessor = "get";
+            implementation.PropertyAssociation = "selected-message-property";
+            implementation.Override = true;
+            implementation.PendingOverrideOwner = owner;
+            implementation.PendingOverrideNativeKey = key;
+            implementation.Overrides = new[] { new BirOverride {
+                Owner = owner, Member = "Message", Kind = "getter", Arity = 0, NativeMethodKey = key,
+            } };
+            var derived = new BirClassDefinition { Name = "NativeDerived", Kind = "class",
+                Base = owner, Methods = new[] { implementation } };
+            Apply([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derived } }]);
+            var attached = derived.Methods.Value.SelectMany(body => body.ClrBaseImpls.OrEmpty()).Single();
+            Require(attached.SelectedReferenceMethod == method
+                && !implementation.PendingOverrideOwner.IsPresent && !implementation.PendingOverrideNativeKey.IsPresent,
+                "attaching the selected native MethodImpl must discharge the pending obligation at the actual owner");
+        }
+
         // Pin the final owner's capability lookup to the SAME actual source handle, not equal record values.
         // With no matching capability the object seam must publish its authored bridge before the descriptor.
         {

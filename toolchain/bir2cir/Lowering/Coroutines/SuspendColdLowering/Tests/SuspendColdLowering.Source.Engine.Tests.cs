@@ -162,7 +162,7 @@ static partial class SuspendColdLowering
                     && create.Params.Value.Length == (arity == 0 ? 1 : 2)
                     // A local continuation base is overridden as a local slot; only an
                     // imported base pends a selected CLR slot.
-                    && !create.PendingOverrideReturn.IsPresent && !create.PendingOverrideNativeKey.IsPresent
+                    && !create.PendingOverrideOwner.IsPresent && !create.PendingOverrideNativeKey.IsPresent
                     && machine.Ctors.Value[0].ThisArgs.IsPresent
                     && !machine.Ctors.Value[0].ThisArgs.HasValue,
                     "lambda body move, field order, create arity, local base slot or explicit null changed");

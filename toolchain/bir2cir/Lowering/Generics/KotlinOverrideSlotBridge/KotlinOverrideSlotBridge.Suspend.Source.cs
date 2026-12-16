@@ -145,6 +145,8 @@ static partial class KotlinOverrideSlotBridge
                                 exact.Params.Value[at] = new TypeNode.Mod(false, SupertypeGraph.SubstOwnerTvs(
                                     FunctionSignatureIdentity.DeclarationType(discriminator), ownArguments), slot.Parameters[at]);
                     exact = AddSourceImpl(implementation.Source, exact, slot.IsInterface);
+                    if (!slot.IsInterface)
+                        ClrMemberResolution.DischargePendingNativeOverride(implementation.Source, exact, refs);
                     if (slot.SelectedLocal != null)
                         DeclarationSignatureIdentity.RecordSelectedImplementationSlot(implementation.Source, slot.SelectedLocal.Source);
                     onMaterialized?.Invoke(files[declaration], declaration, null, exact);
@@ -193,18 +195,8 @@ static partial class KotlinOverrideSlotBridge
                 descriptor.SelectedReferenceMethod = selectedReference;
                 BindSelectedLocalSlot(descriptor, slot.SelectedLocal);
                 descriptor = AddSourceImpl(bridge, descriptor, slot.IsInterface);
-                if (!slot.IsInterface && implementation.Source is { } source
-                    && source.PendingOverrideOwner.OrDefault() is { } pending
-                    && (slot.SemanticReturn == null ? ReferenceMetadataIndex.SourceDeclarationDescribesCall(pending, slot.DescriptorSpec)
-                        : pending is TypeNode.Fqn pendingSpec && SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = pendingSpec }, index.Definitions, refs)
-                            .Any(edge => !edge.isInterface && ReferenceMetadataIndex.SourceDeclarationDescribesCall(edge.spec, slot.SemanticSpec)))
-                    && (source.PendingOverrideMember.OrDefault() ?? source.Name.OrDefault()) == slot.DescriptorMember
-                    && source.PendingOverrideReturn.OrDefault() is { } pendingReturn
-                    && ReferenceMetadataIndex.SourceDeclarationDescribesCall(pendingReturn, slot.SemanticReturn ?? slot.Return))
-                {
-                    source.PendingOverrideOwner = default; source.PendingOverrideMember = default; source.PendingOverrideReturn = default;
-                    source.PendingOverrideNativeKey = default;
-                }
+                if (!slot.IsInterface)
+                    ClrMemberResolution.DischargePendingNativeOverride(implementation.Source, descriptor, refs);
                 // Publish the exact attached MethodDef/MethodImpl after its original append/property/descriptor clock.
                 // A shared body can acquire additional exact descriptors, which are independently admitted.
                 onMaterialized?.Invoke(files[declaration], declaration, authored ? bridge : null, descriptor);

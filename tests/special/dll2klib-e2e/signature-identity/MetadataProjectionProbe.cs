@@ -105,6 +105,16 @@ internal static class MetadataProjectionProbe
         var forwarded = Reference(facadeName, facadeName.GetPublicKeyToken()!);
         byte[] differentKey = [.. token];
         differentKey[0] ^= 0xff;
+        var sameDefinition = catalogType.GetMethod("SameScopedDefinition", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var otherVersion = new AssemblyName(coreName.FullName) { Version = new Version(coreName.Version!.Major + 1, 0) };
+        var wrongKey = new AssemblyName(otherVersion.FullName);
+        wrongKey.SetPublicKeyToken(differentKey);
+        var wrongCulture = new AssemblyName(otherVersion.FullName) { CultureName = "ja-JP" };
+        bool SameScope(AssemblyName candidate) =>
+            sameDefinition.Invoke(catalog, ["System.Object", coreName.FullName, candidate.FullName]) is true;
+        Check(SameScope(otherVersion), "selected declaration key rejected an equivalent version");
+        Check(!SameScope(wrongKey) && !SameScope(wrongCulture),
+            "selected declaration key accepted a different signing key or culture");
         var bad = Reference(coreName, differentKey);
         var goodConstruction = Constructed(coreName, token);
         var forwardedConstruction = Constructed(facadeName, facadeName.GetPublicKeyToken()!);
