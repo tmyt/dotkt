@@ -113,7 +113,8 @@ sealed partial class Emitter
             return (type.DeclaringMethod == null ? "!" : "!!") + type.GenericParameterPosition;
         if (type.HasElementType)
             return type.IsArray
-                ? ProvenanceTypeIdentity(type.GetElementType()) + "[" + new string(',', type.GetArrayRank() - 1) + "]"
+                ? ProvenanceTypeIdentity(type.GetElementType()) + (type.GetArrayRank() == 1 && !type.IsSZArray
+                    ? "[*]" : "[" + new string(',', type.GetArrayRank() - 1) + "]")
                 : ProvenanceTypeIdentity(type.GetElementType()) + (type.IsByRef ? "&" : "*");
         if (type.IsConstructedGenericType)
             return ProvenanceTypeIdentity(type.GetGenericTypeDefinition()) + "["

@@ -175,6 +175,12 @@ static class PerCallLinkProbe
 
         delegateHead["args"]![0] = stringType.DeepClone();
         RequireRejection("WrongDelegateApplication", "BindLocal", "does not match the selected delegate constructor");
+        var vector = new JsonObject { ["t"] = "array", ["elem"] = intType.DeepClone() };
+        bound["funcType"]!["args"]![0] = vector;
+        delegateHead["args"]![0] = vector.DeepClone();
+        delegateHead["args"]![0]!["rank"] = 1;
+        RequireRejection("WrongDelegateArrayShape", "BindLocal", "does not match the selected delegate constructor");
+        bound["funcType"]!["args"]![0] = intType.DeepClone();
         delegateHead["args"]![0] = intType.DeepClone();
 
         var localDelegate = Fqn("SelectedDelegate");
@@ -186,7 +192,7 @@ static class PerCallLinkProbe
             ["ctors"] = new JsonArray(new JsonObject {
                 ["vis"] = "public", ["body"] = new JsonArray(),
                 ["params"] = new JsonArray(new JsonObject { ["name"] = "target", ["type"] = Fqn("System.Object") },
-                    new JsonObject { ["name"] = "method", ["type"] = Fqn("System.IntPtr") }),
+                    new JsonObject { ["name"] = "method", ["type"] = Fqn("System.UIntPtr") }),
             }),
             ["methods"] = new JsonArray(new JsonObject {
                 ["name"] = "Invoke", ["vis"] = "public", ["static"] = false, ["override"] = false, ["virtual"] = true,
@@ -208,7 +214,7 @@ static class PerCallLinkProbe
         var pointer = root["types"]![2]!["ctors"]![0]!["params"]![1]!;
         pointer["type"] = intType.DeepClone();
         RequireRejection("WrongDelegateSignature", null, "a delegate constructor must take (object, native int)");
-        pointer["type"] = Fqn("System.IntPtr");
+        pointer["type"] = Fqn("System.UIntPtr");
         // Type-argument counts equal the selected definition's generic arity, for the method and its declarer alike.
         echo.Remove("typeArgs");
         RequireRejection("GenericWithoutArguments", "SelectedEcho", "carries 0 method type argument(s)");

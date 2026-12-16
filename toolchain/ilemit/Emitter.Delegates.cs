@@ -134,7 +134,7 @@ sealed partial class Emitter
     void CheckDelegateConstructorParameters(Type[] parameters)
     {
         if (parameters.Length != 2 || !SameEmittedType(parameters[0], Bcl("System.Object"))
-            || !SameEmittedType(parameters[1], Bcl("System.IntPtr")))
+            || !(SameEmittedType(parameters[1], Bcl("System.IntPtr")) || SameEmittedType(parameters[1], Bcl("System.UIntPtr"))))
             throw new InvalidOperationException("ilemit: a delegate constructor must take (object, native int)");
     }
 
