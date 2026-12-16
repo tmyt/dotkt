@@ -105,11 +105,25 @@ sealed partial class SourceCollectionInputs
         CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs);
         if (!ReferenceEquals(statement.Expr.Value, original) || original.DeclarationId.Value != "list-add")
             throw new InvalidOperationException("Unmaterialized collection adapter retargeted the original call");
-        original.Overrides = new[] { edge, edge with { Owner = new TypeNode.Fqn("kotlin.collections.MutableCollection", [slot]) } };
-        bool rejected = false;
-        try { CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs); }
-        catch (InvalidOperationException error) when (error.Message.Contains("one selected supplemental declaration")) { rejected = true; }
-        if (!rejected) throw new InvalidOperationException("Collection adapter chose one of two supplemental applications");
+        var collection = (TypeNode.Fqn)edge.Owner.Value;
+        original.OwnerType = new TypeNode.Fqn("probe.List", [text, text]);
+        original.Overrides = new[] {
+            edge with { Owner = collection with { Args = [new TypeNode.Tv("type", 0)] } },
+            edge with { Owner = collection with { Args = [new TypeNode.Tv("type", 1)] } },
+        };
+        CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs);
+        if (!ReferenceEquals(statement.Expr.Value, original))
+            throw new InvalidOperationException("Equivalent applied collection edges changed the original call");
+        original.OwnerType = new TypeNode.Fqn("probe.List", [text, new TypeNode.Fqn("kotlin.Int")]);
+        void Reject()
+        {
+            try { CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs); }
+            catch (InvalidOperationException error) when (error.Message.Contains("one selected supplemental declaration")) { return; }
+            throw new InvalidOperationException("Collection adapter accepted a conflicting or missing application");
+        }
+        Reject();
+        original.Overrides = new[] { edge with { Owner = collection with { Args = null } } };
+        Reject();
         Console.WriteLine("[source collection inputs] self-test OK (fact parity, capture clock, source array projections, native closed views)");
     }
 }

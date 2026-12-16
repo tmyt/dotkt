@@ -46,16 +46,26 @@ static partial class CollectionHelperBinding
             // override edge is not permission to substitute interface dispatch.
             if (aliasedOwner && !interfaceOwner && erasedQuery == null
                 && references?.SelectsAliasHelperBody(selectedDeclarationId, owner.Name) == true) return operation;
-            if (!operation.Super.OrDefault() && !interfaceOwner
-                && (erasedQuery ?? selectedAliasedSlot
-                    ?? SelectedSupplementalSlot(operation.Overrides.OrEmpty())) is { } selected)
+            if (!operation.Super.OrDefault() && !interfaceOwner)
             {
-                owner = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(selected.Owner.Value,
-                    captured.Applications.DeclarationArguments(owner) ?? Array.Empty<TypeNode>());
+                TypeNode[] frame = null;
+                TypeNode.Fqn ApplyOwner(BirOverride edge) => (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge.Owner.Value,
+                    frame ??= captured.Applications.DeclarationArguments(owner) ?? Array.Empty<TypeNode>());
                 // This view chooses an adapter, not a new target for the
                 // original call. Only a bound helper may replace the operation.
-                member = selected.Member.Value;
-                rebindOverride = true;
+                var selected = erasedQuery ?? selectedAliasedSlot;
+                if (selected != null)
+                {
+                    owner = ApplyOwner(selected);
+                    member = selected.Member.Value;
+                    rebindOverride = true;
+                }
+                else if (SelectedSupplementalSlot(operation.Overrides.OrEmpty(), ApplyOwner) is { } supplemental)
+                {
+                    owner = supplemental.Owner;
+                    member = supplemental.Member;
+                    rebindOverride = true;
+                }
             }
             var arguments = operation.Args.Value;
             BirCallStatic call;
@@ -131,14 +141,17 @@ static partial class CollectionHelperBinding
         foreach (var root in roots) Walk(root, new CollectionSourceContext());
     }
 
-    static BirOverride SelectedSupplementalSlot(IEnumerable<BirOverride> overrides)
+    static (TypeNode.Fqn Owner, string Member)? SelectedSupplementalSlot(IEnumerable<BirOverride> overrides,
+        Func<BirOverride, TypeNode.Fqn> applyOwner)
     {
         var slots = overrides.Where(marker =>
                 !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
                 && KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker))
-            .DistinctBy(marker => (marker.Owner.Value, marker.DeclarationId.OrDefault())).Take(2).ToArray();
+            .Select(marker => (Owner: applyOwner(marker), Member: marker.Member.Value, Id: marker.DeclarationId.OrDefault()))
+            .DistinctBy(slot => (slot.Owner, slot.Id)).Take(2).ToArray();
         if (slots.Length == 0) return null;
-        if (slots is [var selected] && selected.DeclarationId.HasValue) return selected;
+        if (slots is [var selected] && selected is { Id: not null, Owner.Args: [not null] })
+            return (selected.Owner, selected.Member);
         throw new InvalidOperationException("bir2cir: collection adapter requires one selected supplemental declaration and application");
     }
 
