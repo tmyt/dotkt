@@ -169,10 +169,15 @@ static partial class SuspendColdLowering
                 return;
             }
             node.RewriteOwnTypeFieldsInPlace((_, role, type) =>
-                role == BirGenericFrameRole.ReferencedDeclaration ? type : Rebind(type));
+                IsCalleeFrame(role) ? type : Rebind(type));
             if (node.MaterialMethodArguments is { } material)
                 node.MaterialMethodArguments = material.ToDictionary(entry => entry.Key, entry => Rebind(entry.Value));
-            node.VisitOwnChildSlots((_, _, slot) => RebindMethodTypeVariablesToSm(slot.Value, ownerArity));
+            node.VisitOwnChildSlots((_, role, slot) => {
+                if (!IsCalleeFrame(role)) RebindMethodTypeVariablesToSm(slot.Value, ownerArity);
+            });
+
+            static bool IsCalleeFrame(BirGenericFrameRole role) => role is
+                BirGenericFrameRole.ReferencedDeclaration or BirGenericFrameRole.ResolvedDeclaration;
         }
     }
 }

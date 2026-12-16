@@ -183,17 +183,18 @@ static partial class ClrMemberResolution
 
     internal static void LinkReferencedColdCall(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
         BirGraphValue call, TypeNode receiverType, string hotKey, BirMemberReference linkedHot, TypeNode[] signature,
-        IBirExpression[] arguments, bool instance, bool superCall)
+        IBirExpression[] arguments, bool instance, bool superCall, string linkedDispatch = null, string linkedReceiverMode = null)
     {
-        if (receiverType is not TypeNode.Fqn receiver || ResolveOwnerType(receiver, refs) is not { } open)
-            throw new InvalidOperationException("bir2cir: referenced suspend call has no selected CLR receiver owner");
-        var arity = call.ApplicationTypeArguments.OrEmpty().Length;
-        var hot = linkedHot != null ? refs.ResolveSelectedMethod(linkedHot)
-            : hotKey != null ? ClrDeclarationMatching.MethodForNativeKey(refs, open, arity, instance, hotKey) : null;
+        var receiver = receiverType as TypeNode.Fqn;
+        var open = linkedHot == null && receiver != null ? ResolveOwnerType(receiver, refs) : null;
+        var hot = linkedHot != null ? refs.ResolveSelectedMethod(linkedHot) : hotKey != null && open != null
+            ? ClrDeclarationMatching.MethodForNativeKey(refs, open, call.ApplicationTypeArguments.OrEmpty().Length, instance, hotKey)
+            : null;
         if (hot == null || hot.IsStatic == instance)
-            throw new InvalidOperationException($"bir2cir: referenced suspend call on '{receiver.Name}' has no selected hot MethodDef");
+            throw new InvalidOperationException($"bir2cir: referenced suspend call on '{receiver?.Name}' has no selected hot MethodDef");
         var cold = ReferenceMetadataIndex.PublishedColdEntry(hot);
-        var dispatch = instance ? Dispatch(cold, open, superCall) : null;
+        var dispatch = !instance ? null : linkedHot == null ? Dispatch(cold, open, superCall) : linkedDispatch
+            ?? throw new InvalidOperationException("bir2cir: linked suspend call has no selected dispatch");
         var plan = linkedHot == null ? NativeMethodSelection(localTypes, refs, cold, open, receiver.Args, dispatch)
             : LinkedColdSelection();
         WriteNativeMethodSelection(call, plan, refs);
@@ -204,7 +205,9 @@ static partial class ClrMemberResolution
             case BirNativeInstance member: member.Method = name; member.Dispatch = dispatch; break;
             case BirGenericStatic stat: stat.Method = name; break;
             case BirGenericInstance member:
-                member.Method = name; member.Dispatch = dispatch; member.ReceiverMode = open.IsValueType ? "address" : "value"; break;
+                member.Method = name; member.Dispatch = dispatch;
+                member.ReceiverMode = linkedReceiverMode ?? ((open ?? hot.DeclaringType).IsValueType || dispatch == "constrained" ? "address" : "value");
+                break;
         }
         var declaringArguments = ((TypeNode.Fqn)plan.Reference.DeclaringType.Value).Args ?? [];
         StampNativeDelegateArgumentTargets(localTypes, refs, arguments, call.ApplicationTypeArguments.OrEmpty(), cold, declaringArguments);
@@ -215,9 +218,8 @@ static partial class ClrMemberResolution
             // A linked hot target already supplies the declaring application
             // in the caller's physical frame. Do not project those arguments again.
             var application = (TypeNode.Fqn)linkedHot.DeclaringType.Value;
-            var target = dispatch == "constrained" ? ConstrainedSlot(cold, open) : cold;
             var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localTypes,
-                target, hot.DeclaringType, application.Args ?? []);
+                cold, hot.DeclaringType, application.Args ?? []);
             return new(cold, BirMemberReference.FromPhysical(reference), dispatch, SignatureValueTypes.Of(reference.ReturnType));
         }
     }

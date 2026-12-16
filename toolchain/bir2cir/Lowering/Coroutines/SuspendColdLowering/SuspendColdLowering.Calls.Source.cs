@@ -94,7 +94,8 @@ static partial class SuspendColdLowering
                 case BirNativeInstance call:
                     result = new BirNativeInstance { Type = ExplicitCallType(call.Type),
                         Recv = SourceOperandField(receiver), Args = arguments, Ret = AnyTn };
-                    LinkNative(call.Type, call.NativeMethodKey, call.MemberRef, call.ResolvedMemberParams.OrDefault() ?? call.ArgTypes.OrEmpty(), true, call.Super.OrDefault());
+                    LinkNative(call.Type, call.NativeMethodKey, call.MemberRef, call.ResolvedMemberParams.OrDefault() ?? call.ArgTypes.OrEmpty(),
+                        true, call.Super.OrDefault(), call.Dispatch.OrDefault());
                     break;
                 case BirGenericStatic call:
                     result = new BirGenericStatic { Type = ExplicitCallType(call.Type),
@@ -104,7 +105,8 @@ static partial class SuspendColdLowering
                 case BirGenericInstance call:
                     result = new BirGenericInstance { Type = ExplicitCallType(call.Type),
                         Recv = SourceOperandField(receiver), Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
-                    LinkNative(call.Type, call.NativeMethodKey, call.MemberRef, call.ResolvedMemberParams.OrEmpty(), true, call.Super.OrDefault());
+                    LinkNative(call.Type, call.NativeMethodKey, call.MemberRef, call.ResolvedMemberParams.OrEmpty(),
+                        true, call.Super.OrDefault(), call.Dispatch.OrDefault(), call.ReceiverMode.OrDefault());
                     break;
                 case BirCallInstance call:
                     var instance = new BirCallInstance { OwnerType = ExplicitCallType(call.OwnerType), Virtual = call.Virtual.OrDefault(),
@@ -160,9 +162,11 @@ static partial class SuspendColdLowering
             return result;
 
             void LinkNative(OptionalField<TypeNode> owner, OptionalField<string> key,
-                OptionalField<BirMemberReference> linked, TypeNode[] signature, bool instance, bool superCall)
+                OptionalField<BirMemberReference> linked, TypeNode[] signature, bool instance, bool superCall,
+                string dispatch = null, string receiverMode = null)
                 => ClrMemberResolution.LinkReferencedColdCall(_module.EmittedTypeNames, _refs, (BirGraphValue)result,
-                    owner.OrDefault(), key.OrDefault(), linked.OrDefault(), AppendCompletion(signature), arguments, instance, superCall);
+                    owner.OrDefault(), key.OrDefault(), linked.OrDefault(), AppendCompletion(signature), arguments,
+                    instance, superCall, dispatch, receiverMode);
         }
 
         static OptionalField<TypeNode> ExplicitCallType(OptionalField<TypeNode> type) => type.HasValue

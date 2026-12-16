@@ -96,7 +96,8 @@ sealed partial class ReferenceMetadataIndex
                             Args = new IBirExpression[] { new BirDefaultValue { Type = continuation } } };
                         ClrMemberResolution.LinkReferencedColdCall(null, index, call, owner,
                             alreadyLinked ? null : index.NativeMethodKeyOf(hot), alreadyLinked ? bindingRef : null,
-                            [continuation], call.Args.Value, instance: true, superCall: true);
+                            [continuation], call.Args.Value, instance: true, superCall: !alreadyLinked,
+                            linkedDispatch: alreadyLinked ? "call" : null);
                         var entry = index.ResolveSelectedMethod(call.MemberRef.Value);
                         if (entry?.Name != "ContinueRead" || entry.Module != hot.Module || entry.DeclaringType != hot.DeclaringType
                             || call.Dispatch.Value != "call")

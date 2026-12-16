@@ -18,6 +18,7 @@ static partial class SuspendColdLowering
 
     internal static void CallsSourceSelfTest()
     {
+        SourceFunGen.ColdCallFrameSelfTest();
         var localCompletion = new TypeNode.Fqn(ContinuationFqn, [AnyTn]);
         var localCarrier = new TypeNode.Fqn("ContinuationCarrier");
         using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
@@ -244,5 +245,25 @@ static partial class SuspendColdLowering
         var cloned = ((DeclarationTestTransitions)module.Transitions).Cloned;
         Require(cloned.Contains(chosen) && !cloned.Contains(originalReturn), "block body was selected by display name");
         Console.WriteLine("[typed suspend calls] self-test OK (selected signature/dispatch, result stamp, retained source independent birth, configured await metadata/order, shared helper identity)");
+    }
+
+    internal sealed partial class SourceFunGen
+    {
+        internal static void ColdCallFrameSelfTest()
+        {
+            var caller = new TypeNode.Tv("method", 0);
+            var calleeBound = new TypeNode.Fqn("Contract", [caller]);
+            var receiver = new TypeNode.Fqn("Provider", [caller]);
+            var call = new BirGenericInstance { Type = receiver, TypeArgs = new TypeNode[] { caller },
+                ResolvedMemberReturn = caller,
+                MemberRef = new BirMemberReference { DeclaringType = receiver, ReturnType = caller },
+                _resolvedMethodTypeParams = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { calleeBound } } } };
+            RebindMethodTypeVariablesToSm(call, 2);
+            var stored = new TypeNode.Tv("type", 2);
+            if (call.TypeArgs.Value.Single() != stored || call.MemberRef.Value.DeclaringType.Value is not TypeNode.Fqn { Args: [var type] }
+                || type != stored || call.MemberRef.Value.ReturnType.Value != caller || call.ResolvedMemberReturn.Value != caller
+                || call._resolvedMethodTypeParams.Value.Single().Constraints.Value.Single() != calleeBound)
+                throw new InvalidOperationException("State-machine move did not distinguish caller arguments from the selected callee frame");
+        }
     }
 }

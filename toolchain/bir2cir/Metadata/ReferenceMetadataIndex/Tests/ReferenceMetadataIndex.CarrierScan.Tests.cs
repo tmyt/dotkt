@@ -974,7 +974,7 @@ sealed partial class ReferenceMetadataIndex
                 File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [],
                     marked: true, generated: true, subjectName: ownerName, fields: fields,
                     physicalMethod: (methodName, "selected-callable"), physicalType: "selected-type", additionalTypes: additionalTypes,
-                    modifiedArrayReturn: assembly == "DotKt.Stdlib"));
+                    modifiedArrayReturn: assembly == "DotKt.Stdlib", physicalColdEntry: true));
                 return path;
             }
             var reference = Emit("DotKt.Private.Stdlib", "CarrierScanSubject", "Read",
@@ -1005,6 +1005,13 @@ sealed partial class ReferenceMetadataIndex
                 || method.Name != "ReadImplementation"
                 || method.ReturnType is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
                 throw new InvalidOperationException("Method reference did not use the selected shipped MethodDef, owner and exact signature");
+            var coldCall = new BirNativeStatic { Ret = new TypeNode.Fqn("System.Object") };
+            ClrMemberResolution.LinkReferencedColdCall(null, index, coldCall, ClrDefinitionType(index.PhysicalOwnerOf(owner)),
+                null, BirMemberReference.FromPhysical(method), [], [], instance: false, superCall: false);
+            if (coldCall.MemberRef.Value.Assembly.Value != "DotKt.Stdlib"
+                || coldCall.MemberRef.Value.DeclaringType.Value is not TypeNode.Fqn { Name: "ShippedSubject" }
+                || coldCall.MemberRef.Value.Name.Value != "ContinueRead")
+                throw new InvalidOperationException("The selected static cold entry did not stay in the shipped image");
             var selectedProvider = ClrDefinitionType(owner);
             var emittedProvider = ClrDefinitionType(index.PhysicalOwnerOf(owner));
             if (index.TrySelectGeneratedStatic(selectedProvider, "ReadImplementation", 0, [], out _, out _)
@@ -1301,7 +1308,7 @@ sealed partial class ReferenceMetadataIndex
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
         (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false,
         string subjectClassConstraint = null, bool authoredVirtualMethod = false, string sourceMethodName = null,
-        string physicalParameterType = null, bool constructedSelfReturn = false)
+        string physicalParameterType = null, bool constructedSelfReturn = false, bool physicalColdEntry = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -1436,6 +1443,15 @@ sealed partial class ReferenceMetadataIndex
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);
         if (physicalParameterType != null)
             metadata.AddParameter(ParameterAttributes.None, Text("value"), 1);
+        if (physicalColdEntry)
+        {
+            var continuation = metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static, MethodImplAttributes.IL,
+                Text("ContinueRead"), Signature(0, 1, 0x1c, 0x1c), Body(encoder => {
+                    encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
+                }), MetadataTokens.ParameterHandle(4));
+            metadata.AddParameter(ParameterAttributes.None, Text("completion"), 1);
+            metadata.AddCustomAttribute(continuation, carrierCtor, IdentityBody(physicalMethod.Value.Identity + "|cold"));
+        }
         if (suspendProbe)
             metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot,
                 MethodImplAttributes.IL, Text("Plain"), Signature(0x20, 0, 0x1c), -1, MetadataTokens.ParameterHandle(4));
