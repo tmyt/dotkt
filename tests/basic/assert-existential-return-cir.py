@@ -251,16 +251,19 @@ sam_factories = [
 ]
 if len(sam_factories) != 1:
     raise SystemExit(f"found {len(sam_factories)} runtimeTypesFuseSam methods, expected 1")
-sam_news = [node for node in objects(sam_factories[0].get("body", [])) if node.get("k") == "newSam"]
+sam_news = [node for node in objects(sam_factories[0].get("body", [])) if node.get("k") == "new"]
 if len(sam_news) != 1:
     raise SystemExit(f"found {len(sam_news)} existential SAM constructions, expected 1")
-sam_name = sam_news[0].get("samType", {}).get("name")
+sam_name = sam_news[0].get("type", {}).get("name")
 sams = [candidate for candidate in root.get("types", []) if candidate.get("name") == sam_name]
 if len(sams) != 1:
     raise SystemExit(f"found {len(sams)} definitions for SAM {sam_name!r}, expected 1")
 sam = sams[0]
 if (
-    len(sam.get("fields", [])) != 1
+    sam_news[0].get("localCtorIndex") != 0
+    or sam_news[0].get("argTypes") != [carrier]
+    or "memberRef" in sam_news[0]
+    or len(sam.get("fields", [])) != 1
     or sam["fields"][0].get("type") != carrier
     or len(sam.get("ctors", [])) != 1
     or sam["ctors"][0].get("params", [{}])[0].get("type") != carrier

@@ -1039,7 +1039,7 @@
       "required": ["k", "kind", "eventDeclarationId"], "additionalProperties": false
     },
     "birNewSam": {
-      "type": "object", "x-dotkt-model": { "name": "BirNewSam", "domain": "birCore", "role": "expression" },
+      "type": "object", "x-dotkt-model": { "name": "BirNewSam", "domain": "birCore", "role": "expression", "loweringProperties": { "localCtorIndex": { "type": "integer", "minimum": 0 } } },
       "properties": {
         "k": { "const": "newSam" }, "samType": { "$ref": "#/$defs/type" }, "captures": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } }, "synthClass": { "x-dotkt-ownership-role": "SyntheticDeclaration", "x-dotkt-frame-role": "SyntheticDeclaration", "$ref": "#/$defs/birClassDefinition" }
@@ -2089,7 +2089,7 @@
         { "$ref": "#/$defs/cirEnumValueNode" }, { "$ref": "#/$defs/cirEnumValuesNode" },
         { "$ref": "#/$defs/cirBoundClrDelegateNode" }, { "$ref": "#/$defs/cirBoundDelegateNode" },
         { "$ref": "#/$defs/cirClrStaticDelegateNode" },
-        { "$ref": "#/$defs/cirDelegateNode" }, { "$ref": "#/$defs/cirSamNode" }, { "$ref": "#/$defs/cirObjectMethodNode" },
+        { "$ref": "#/$defs/cirDelegateNode" }, { "$ref": "#/$defs/cirObjectMethodNode" },
         { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
         { "$ref": "#/$defs/cirStackGetNode" }, { "$ref": "#/$defs/cirStackSetNode" }, { "$ref": "#/$defs/cirUnsupportedExpressionNode" }
       ],
@@ -2141,7 +2141,7 @@
         { "$ref": "#/$defs/cirEnumValueNode" }, { "$ref": "#/$defs/cirEnumValuesNode" },
         { "$ref": "#/$defs/cirBoundClrDelegateNode" }, { "$ref": "#/$defs/cirBoundDelegateNode" },
         { "$ref": "#/$defs/cirClrStaticDelegateNode" },
-        { "$ref": "#/$defs/cirDelegateNode" }, { "$ref": "#/$defs/cirSamNode" }, { "$ref": "#/$defs/cirObjectMethodNode" },
+        { "$ref": "#/$defs/cirDelegateNode" }, { "$ref": "#/$defs/cirObjectMethodNode" },
         { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
         { "$ref": "#/$defs/cirStackGetNode" }, { "$ref": "#/$defs/cirStackSetNode" }, { "$ref": "#/$defs/cirUnsupportedExpressionNode" }
       ]
@@ -2756,11 +2756,6 @@
       "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }],
       "allOf": [{ "oneOf": [{ "required": ["delegateCtorRef"] }, { "required": ["localDelegateCtorIndex"] }] }],
       "additionalProperties": false
-    },
-    "cirSamNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirSam", "domain": "cirExecutable", "roles": ["expression"] },
-      "properties": { "k": { "const": "newSam" }, "samType": { "$ref": "#/$defs/type" }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } }, "captures": { "type": "array", "items": { "$ref": "#/$defs/cirExpressionNode" } } },
-      "required": ["k", "samType", "captures"], "additionalProperties": false
     },
     "cirObjectMethodNode": {
       "type": "object", "x-dotkt-model": { "name": "CirObjectMethod", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["anySlot"], "sourceProperties": { "anySlot": { "type": "boolean" } } },

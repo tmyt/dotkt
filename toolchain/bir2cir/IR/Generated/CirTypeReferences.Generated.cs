@@ -501,9 +501,6 @@ sealed partial class CirTypeReferences
             case CirDelegate node:
                 Visit_cirDelegateNode(node);
                 break;
-            case CirSam node:
-                Visit_cirSamNode(node);
-                break;
             case CirObjectMethod node:
                 Visit_cirObjectMethodNode(node);
                 break;
@@ -1341,16 +1338,6 @@ sealed partial class CirTypeReferences
         if (value.CalleeParams.HasValue)
             foreach (var item0 in value.CalleeParams.Value)
                 VisitType(item0);
-    }
-
-    void Visit_cirSamNode(CirSam value)
-    {
-        VisitType(value.SamType);
-        if (value.TypeArgs.HasValue)
-            foreach (var item0 in value.TypeArgs.Value)
-                VisitType(item0);
-        foreach (var item0 in value.Captures)
-            Visit_cirExecutable((CirNode)item0);
     }
 
     void Visit_cirObjectMethodNode(CirObjectMethod value)

@@ -17172,11 +17172,12 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<IBirExpression[]> field1 = default;
         OptionalField<TypeNode[]> field2 = default;
         OptionalField<BirClassDefinition> field3 = default;
+        OptionalField<int> field4 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 4); if (IrMessagePack.ReadString(ref reader) != "newSam") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 5); if (IrMessagePack.ReadString(ref reader) != "newSam") throw new FormatException(); break;
                 case "samType":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
@@ -17193,6 +17194,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<BirClassDefinition>.Null : OptionalField<BirClassDefinition>.Of(ReadBirClassDefinition(ref reader));
                     break;
+                case "localCtorIndex":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -17203,13 +17208,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             Captures = field1,
             TypeArgs = field2,
             SynthClass = field3,
+            LocalCtorIndex = field4,
         };
     }
 
     internal static void WriteBirNewSam(ref MessagePackWriter writer, BirNewSam value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.SamType.IsPresent ? 1 : 0) + (value.Captures.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.SynthClass.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.SamType.IsPresent ? 1 : 0) + (value.Captures.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.SynthClass.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("newSam");
         if (value.SamType.IsPresent)
@@ -17256,6 +17262,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 WriteBirClassDefinition(ref writer, value.SynthClass.Value, depth + 1);
+            }
+        }
+        if (value.LocalCtorIndex.IsPresent)
+        {
+            writer.Write("localCtorIndex");
+            if (value.LocalCtorIndex.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.LocalCtorIndex.Value);
             }
         }
     }

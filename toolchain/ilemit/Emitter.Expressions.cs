@@ -648,23 +648,6 @@ sealed partial class Emitter
                 EmitDelegateInvoke(_il, ft, invoke);
                 return ReturnTypeOf(invoke);
             }
-            case CirSam e:
-            {
-                // SAM conversion `Comparator { … }` -> `new <Sam>(captures)` -- a synthetic class IMPLEMENTING the fun
-                // interface (no delegate). The instance IS the interface value (implicit upcast at the use site).
-                var ct = _types[SlotName(e.SamType)];
-                ConstructorInfo ctor = ct.Ctor;
-                Type result = ct.TB;
-                if (e.TypeArgs.IsPresent && e.TypeArgs.Value.Length > 0)
-                {
-                    var typeArgs = e.TypeArgs.Value.Select(MapType).ToArray();
-                    result = ConstructedType(ct.TB, typeArgs);
-                    ctor = AnchorConstructor(result, ct.Ctor);
-                }
-                foreach (var c in e.Captures) EmitExpr(c);
-                EmitConstructor(_il, OpCodes.Newobj, ctor);
-                return result;
-            }
             case CirConcat e: return EmitConcat(e);
             case CirConditional e: return EmitCond(e);
             case CirNewClr e: return EmitClrNew(e);

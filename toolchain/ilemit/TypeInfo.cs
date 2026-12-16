@@ -34,8 +34,6 @@ sealed class TypeInfo
     public readonly HashSet<MethodSigKey> MethodSignatures = new();
     // Used only when allocating the executable entry wrapper's name.
     public readonly Dictionary<string, int> MethodNameCounts = new();
-    public ConstructorBuilder Ctor;       // primary ctor (Ctors[0]) — convenience for the common single-ctor path
-    public CirConstructor CtorDef;
     public readonly List<ConstructorBuilder> Ctors = new();   // all ctors (primary + secondary)
     public readonly List<CirConstructor> CtorDefs = new();
     public bool CtorsDefined;              // guards EnsureCtorsDefined (may run early from BuildAttribute, then again in pass 3)
