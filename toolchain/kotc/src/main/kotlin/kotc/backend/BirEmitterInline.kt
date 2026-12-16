@@ -296,15 +296,19 @@ internal fun BirEmitter.inlineReceiverParts(
  *  a simple type, has no corresponding supertype for [ownerClass], or [irBuiltIns] is unavailable (bare-constructed
  *  emitter) — the caller then omits `dispatchTypeArgs`, preserving the pre-#88 status quo. Captured top-level owner
  *  arguments remain rejected by default because F2A would turn an existential dispatch temp into an invariant CLR
- *  instantiation; callers that consume only the semantic type frame may opt in and erase the returned captures. */
+ *  instantiation; callers that consume only the semantic type frame may opt in and erase the returned captures.
+ *  An open owner symbol does not choose among distinct applications. A caller with another source of that
+ *  selection can opt to leave an ambiguous query unresolved, but a published frame must be unique. */
 internal fun BirEmitter.correspondingSupertypeInstantiation(
 	recvType: IrType,
 	ownerClass: IrClass,
 	allowCapturedArguments: Boolean = false,
-	requireUnique: Boolean = false,
+	skipAmbiguous: Boolean = false,
 ): IrType? {
 	val candidates = correspondingSupertypeApplications(recvType, ownerClass)
-	val superType = (if (requireUnique) candidates.singleOrNull() else candidates.firstOrNull()) ?: return null
+	if (!skipAmbiguous && candidates.size > 1)
+		error("Selected owner '${ownerClass.name}' has no unique application for its receiver")
+	val superType = candidates.singleOrNull() ?: return null
 	// findCorrespondingSupertypes CAPTURES a projected/star owner arg (`Derived<*> : Base<E>` -> `Base<captured>`,
 	// or a star-projected BOUND `S : Slot<*>` -> `Slot<captured>`). Generic-argument rendering preserves the original
 	// projection, but F2A cannot use a top-level existential argument as an invariant dispatch frame. Its callers
