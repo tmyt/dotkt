@@ -48,16 +48,12 @@ static partial class SuspendColdLowering
         var kotlinCancellationType = module.References.CompilerRuntimeDeclaration("kotlin.coroutines.cancellation.CancellationException");
         var resumeBody = new IBirStatement[] {
             new BirVariable { Name = exceptionName, Type = nullableThrowable,
-                Init = new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
-                    Method = "exceptionOrNull", DeclarationId = resultException.Identity,
-                    Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = nullableThrowable } },
+                Init = resultException.Call(Local("result"), [], [], nullableThrowable, [variable], virtualDispatch: false) },
             new BirBlock { Body = new IBirStatement[] {
                 Branch(new BirBinaryOperation { Op = "===", Lhs = Local(exceptionName),
                     Rhs = new BirConstant { Type = nullableThrowable, Value = new BirLiteral.NullLiteral() } }, failure),
                 Expr(SinkCall("TrySetResult", new TypeNode[] { variable }, ProjectColdResult(
-                    new BirCallInstance { OwnerType = result, Virtual = false, Recv = Local("result"),
-                        Method = "value", Prop = "get", DeclarationId = resultValue.Identity,
-                        Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = AnyTn }, variable, module.References))),
+                    resultValue.Call(Local("result"), [], [], AnyTn, [variable], virtualDispatch: false), variable, module.References))),
                 new BirGoto { Id = done }, new BirLabel { Id = failure },
                 Branch(new BirIsInstance { Type = cancellation, E = Local(exceptionName) }, kotlinCancellation),
                 Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, ClrMemberResolution.Authored(module.References, new BirPropertyGet {

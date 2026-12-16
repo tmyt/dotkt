@@ -58,7 +58,7 @@ static partial class ForInLowering
         file.Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = IntProgressionFqn,
             Methods = new[] { decoyGetter, step, last, first } } };
         var selected = RangeForLowering.SelectLocalAccessors(new[] { file });
-        ReferenceMetadataIndex.RuntimeInstanceSlot SelectGetter(string role) => new(SelectedProgression(), "range-" + role);
+        ReferenceMetadataIndex.RuntimeInstanceSlot SelectGetter(string role) => new(SelectedProgression(), "range-" + role, role, true);
         RangeForLowering.Apply(file, SelectGetter, () => selected);
         RuntimeMethodDefinitions.BindLocalSlots(new[] { file });
         var stdlibRange = (BirForRange)method.Body.Value[0];

@@ -47,15 +47,8 @@ static class RangeForLowering
         System.Func<string, ReferenceMetadataIndex.RuntimeInstanceSlot> selectProgressionGetter)
     {
         var name = "__rng$" + System.Threading.Interlocked.Increment(ref _tmp);
-        IBirExpression Access(string property)
-        {
-            var getter = selectProgressionGetter(property);
-            return new BirCallInstance {
-                OwnerType = getter.Owner, Virtual = true, DeclarationId = getter.Identity,
-                Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = name }),
-                Method = property, Prop = "get", Sig = System.Array.Empty<TypeNode>(), Args = System.Array.Empty<IBirExpression>(),
-            };
-        }
+        IBirExpression Access(string property) =>
+            selectProgressionGetter(property).Call(new BirLocal { Name = name }, [], []);
         return new BirBlock { Body = new IBirStatement[] {
             new BirVariable {
                 Name = name, Type = loop.RangeType.IsPresent ? loop.RangeType : OptionalField<TypeNode>.Null,

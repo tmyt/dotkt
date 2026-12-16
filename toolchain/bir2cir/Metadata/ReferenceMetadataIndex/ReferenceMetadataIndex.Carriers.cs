@@ -97,8 +97,21 @@ sealed partial class ReferenceMetadataIndex
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
     ILookup<string, RuntimeSourceInstanceMethod> _compilerRuntimeSourceInstanceMethods;
     readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
-    internal sealed record RuntimeInstanceSlot(TypeNode.Fqn Owner, string Identity, MethodInfo Reference = null)
+    internal sealed record RuntimeInstanceSlot(TypeNode.Fqn Owner, string Identity, string Member, bool Getter, MethodInfo Reference = null)
     {
+        internal BirCallInstance Call(IBirExpression receiver, TypeNode[] signature, IBirExpression[] arguments,
+            TypeNode result = null, TypeNode[] ownerArguments = null, bool virtualDispatch = true)
+        {
+            var call = new BirCallInstance {
+                OwnerType = BirGraphValue.CopyType(ownerArguments == null ? Owner : Owner with { Args = ownerArguments }),
+                Method = Member, DeclarationId = Identity, Virtual = virtualDispatch,
+                Recv = OptionalField<IBirExpression>.Of(receiver), Sig = signature, Args = arguments,
+            };
+            if (Getter) call.Prop = "get";
+            if (result != null) call.Ret = result;
+            return call;
+        }
+
         internal BirMethodImpl Bind(BirMethodImpl descriptor)
         {
             descriptor.Owner = Owner;
@@ -238,7 +251,7 @@ sealed partial class ReferenceMetadataIndex
             if (_compilerRuntimeSourceInstanceMethods?[name].Where(method =>
                 method.Getter == getter && method.Parameters == parameters && method.Name == member).ToArray() is not [var source])
                 throw NoRuntimeSlot();
-            return _compilerRuntimeInstanceSlots[key] = new(owner, source.Identity);
+            return _compilerRuntimeInstanceSlots[key] = new(owner, source.Identity, member, getter);
         }
         var definition = ResolveSelectedType(ownerArity == 0 ? owner : owner with {
             Args = Enumerable.Range(0, ownerArity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray(),
@@ -255,7 +268,7 @@ sealed partial class ReferenceMetadataIndex
             .Select(row => (row.Method, Slot: ReadRuntimeInstanceRole(row.Method, row.Property)))
             .Where(row => row.Slot?.Name == member).ToArray() is not [var imported])
             throw NoRuntimeSlot();
-        return _compilerRuntimeInstanceSlots[key] = new(owner, imported.Slot.Value.Identity, imported.Method);
+        return _compilerRuntimeInstanceSlots[key] = new(owner, imported.Slot.Value.Identity, member, getter, imported.Method);
 
         InvalidOperationException NoRuntimeSlot() => new($"bir2cir: compiler runtime slot '{name}.{member}' has no unique selected MethodDef");
     }
