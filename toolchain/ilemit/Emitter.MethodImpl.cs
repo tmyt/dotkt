@@ -230,7 +230,9 @@ sealed partial class Emitter
                     foreach (var edge in edges)
                     {
                         var applied = Apply(edge);
-                        if (Matches(applied) || open is TypeBuilder && Visit(applied)) return true;
+                        // A metadata-backed Type can expose only its declared interface edges.
+                        // Carry the applied arguments through every edge, including imported ones.
+                        if (Matches(applied) || Visit(applied)) return true;
                     }
                 }
                 if (open.BaseType is not { } parent) return false;
