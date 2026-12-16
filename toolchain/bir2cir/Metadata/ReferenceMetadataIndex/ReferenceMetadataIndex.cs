@@ -1291,54 +1291,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         ReferenceEquals(a, b) || a != null && b != null && a.Length == b.Length
         && a.Select((type, index) => Same(type, b[index])).All(equal => equal);
 
-    // Cross-assembly suspend-call resolution (bundle-6 P3 wave 2a): does the referenced owner declare a suspend
-    // member of this name? The cold entry is the naming-convention linkage (`<name>$dotkt_suspend` on the same
-    // owner type), keyed off the member metadata Suspend flag scanned into MemberBinding.Suspend. Used by
-    // SuspendColdLowering to rewrite a cross-assembly `x.g()` suspend call to `x.g$dotkt_suspend(…, completion)`.
-    public bool HasSuspendMember(string owner, string name) =>
-        owner != null && TryMembersByBirOwner(owner, out var list)
-        && list.Any(m => m.Suspend && string.Equals(m.Name, name, StringComparison.Ordinal));
-
-    bool HasSuspendMember(TypeNode.Fqn owner, string name) =>
-        owner != null && TryMembersByBirOwner(owner, out var list)
-        && list.Any(m => m.Suspend && string.Equals(m.Name, name, StringComparison.Ordinal));
-
     // The token is local to its declaring module. Only the scanned MethodDef's trusted
     // logical result identifies its Task wrapper as Kotlin suspend ABI.
     internal bool HasLogicalSuspendResult(MethodInfo method) =>
         method.DeclaringType is { } owner && _logicalSuspendResults.Contains((DeclaringReference.Of(owner), method.MetadataToken));
 
-    // #78 Defect A (cross-assembly axis) — the exact-owner HasSuspendMember above misses a suspend member declared on a
-    // SUPERTYPE of the call site's referenced static-receiver (e.g. a local subclass extending a referenced coroutine
-    // base, or a referenced interface whose suspend member is declared on a super-interface). Walk the reflected owner's
-    // BaseType + interface chain across the compile-reference set (metadata-only), checking the flat member index at each
-    // super. Best-effort and non-throwing: an unresolvable owner (a purely local type, or a name absent from the refs)
-    // falls back to the flat exact-owner result. Same-assembly members no longer need a hierarchy walk (R1 declares a
-    // cold entry for every same-assembly suspend member unconditionally; virtual dispatch resolves inherited/overridden).
-    public bool HasSuspendMemberInHierarchy(TypeNode.Fqn owner, string name)
+    internal static MethodInfo PublishedColdEntry(MethodInfo hot)
     {
-        if (owner == null) return false;
-        if (HasSuspendMember(owner, name)) return true;
-        try
-        {
-            var start = DefinitionOf(owner);
-            if (start == null) return false;
-            var seen = new HashSet<Type>();
-            var work = new Queue<Type>();
-            work.Enqueue(start);
-            while (work.Count > 0)
-            {
-                var cur = work.Dequeue();
-                var def = cur.IsGenericType && !cur.IsGenericTypeDefinition ? cur.GetGenericTypeDefinition() : cur;
-                if (!seen.Add(def)) continue;
-                // Each reached base is already a selected TypeDef: read its members in its own assembly.
-                if (!ReferenceEquals(cur, start) && HasSuspendMember(ScopedTypeNode(def), name)) return true;
-                if (cur.BaseType != null) work.Enqueue(cur.BaseType);
-                try { foreach (var i in cur.GetInterfaces()) work.Enqueue(i); } catch { }
-            }
-        }
-        catch { }
-        return false;
+        var id = ReadMethodDefinitionId(hot) ?? throw new InvalidOperationException(
+            $"bir2cir: selected suspend MethodDef '{hot.DeclaringType}::{hot}' has no declaration identity");
+        return SelectDeclarationTwin(hot.DeclaringType.GetMethods(MemberProbeFlags)
+            .Where(candidate => candidate.IsStatic == hot.IsStatic), ReadMethodDefinitionId, id + "|cold");
     }
 
     internal bool HasRestrictsSuspension(TypeNode.Fqn receiver)

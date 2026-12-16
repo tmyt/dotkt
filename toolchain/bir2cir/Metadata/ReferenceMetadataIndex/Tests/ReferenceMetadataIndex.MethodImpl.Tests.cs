@@ -86,6 +86,23 @@ sealed partial class ReferenceMetadataIndex
                     if (linked.SourceDeclaration != callable.MethodDefinition || linked.Declaration != Target(scope).Method
                         || linked.DeclarationOwner != row.DeclarationOwner)
                         throw new InvalidOperationException("Imported bridge did not keep its selected Kotlin MethodDef and PE slot");
+                    var hot = callable.MethodDefinition;
+                    var bindingRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(index, null, hot,
+                        "method", hot.DeclaringType, []));
+                    foreach (var alreadyLinked in new[] { false, true })
+                    {
+                        var continuation = new TypeNode.Fqn("System.Object");
+                        var call = new BirNativeInstance { Type = owner, Recv = new BirThis(), Ret = continuation,
+                            Args = new IBirExpression[] { new BirDefaultValue { Type = continuation } } };
+                        ClrMemberResolution.LinkReferencedColdCall(null, index, call, owner,
+                            alreadyLinked ? null : index.NativeMethodKeyOf(hot), alreadyLinked ? bindingRef : null,
+                            [continuation], call.Args.Value, instance: true, superCall: !alreadyLinked,
+                            linkedDispatch: alreadyLinked ? "call" : null);
+                        var entry = index.ResolveSelectedMethod(call.MemberRef.Value);
+                        if (entry?.Name != "ContinueRead" || entry.Module != hot.Module || entry.DeclaringType != hot.DeclaringType
+                            || call.Dispatch.Value != "call")
+                            throw new InvalidOperationException("Cold call lost its exact producer declaration or nonvirtual dispatch");
+                    }
                     try
                     {
                         index.ReferencedMethodImpls(callable with { DeclarationId = (scope == first ? second : first) + "-read" });
@@ -236,8 +253,19 @@ sealed partial class ReferenceMetadataIndex
             var readIl = source.GetILGenerator();
             readIl.Emit(OpCodes.Ldc_I4_1);
             readIl.Emit(OpCodes.Ret);
-            source.SetCustomAttribute(new CustomAttributeBuilder(Carrier("KotlinDeclarationIdentityAttribute"),
+            var identity = Carrier("KotlinDeclarationIdentityAttribute");
+            source.SetCustomAttribute(new CustomAttributeBuilder(identity,
                 [BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(new(sourceId))]));
+            foreach (var (name, id) in new[] { ("ContinueRead", sourceId + "|cold"), ("Read$dotkt_suspend", sourceId + "-other") })
+            {
+                var entry = provider.DefineMethod(name, MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                    typeof(object), [typeof(object)]);
+                entry.SetCustomAttribute(new CustomAttributeBuilder(identity,
+                    [BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(new(id, PhysicalOnly: true))]));
+                var entryIl = entry.GetILGenerator();
+                entryIl.Emit(OpCodes.Ldnull);
+                entryIl.Emit(OpCodes.Ret);
+            }
             body.SetCustomAttribute(new CustomAttributeBuilder(Carrier("KotlinMemberMetadataAttribute"),
                 [BirCarrier.MessagePackV1, MemberMetadataCodec.Encode(new(Origin: new(SourceDeclaration: sourceId)), MemberMetadataTarget.Method)]));
             var shadowApplication = foreign.MakeGenericType(argument.MakeArrayType(2));
