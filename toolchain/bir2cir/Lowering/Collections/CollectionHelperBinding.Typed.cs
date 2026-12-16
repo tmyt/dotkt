@@ -25,6 +25,7 @@ static partial class CollectionHelperBinding
                 || operation.OwnerType.OrDefault() is not TypeNode.Fqn owner || !operation.Args.HasValue) return node;
             if (ProjectedNativeIterator.Selection(operation) != null) return operation;
             bool rebindOverride = false;
+            var member = operation.Method.OrDefault();
             var erasedQuery = KotlinCollectionSlotSynthesis.ErasedQueryOverride(operation);
             var selectedPublicSlot = operation.Overrides.OrEmpty().SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault());
             var selectedDeclarationId = operation.DeclarationId.OrDefault()
@@ -35,7 +36,7 @@ static partial class CollectionHelperBinding
             var selectedAliasedSlot = !operation.DeclarationId.HasValue
                 && selectedPublicSlot?.Owner.OrDefault() is TypeNode.Fqn declaring && HasAlias(declaring)
                 ? selectedPublicSlot : null;
-            bool PreserveAuthored() => rebindOverride && erasedQuery == null
+            bool SelectsAuthoredBody() => erasedQuery == null
                 && MemberCallSubstitution.IsSelectedAuthoredDeclaration(
                 selectedDeclarationId, operation.TypeArgs.OrEmpty().Length,
                 references, localDeclarationIds);
@@ -45,18 +46,26 @@ static partial class CollectionHelperBinding
             // override edge is not permission to substitute interface dispatch.
             if (aliasedOwner && !interfaceOwner && erasedQuery == null
                 && references?.SelectsAliasHelperBody(selectedDeclarationId, owner.Name) == true) return operation;
-            if (!operation.Super.OrDefault() && !interfaceOwner
-                && (erasedQuery ?? selectedAliasedSlot
-                    ?? operation.Overrides.OrEmpty().FirstOrDefault(marker =>
-                        !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
-                        && KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker))) is { } selected)
+            if (!operation.Super.OrDefault() && !interfaceOwner)
             {
-                owner = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(selected.Owner.Value,
-                    captured.Applications.DeclarationArguments(owner) ?? Array.Empty<TypeNode>());
-                // Keep the original graph untouched if an owner adjustment is
-                // selected without a helper; the returned call owns this copy.
-                operation = operation with { OwnerType = owner, Method = selected.Member, DeclarationId = selected.DeclarationId };
-                rebindOverride = true;
+                TypeNode[] frame = null;
+                TypeNode.Fqn ApplyOwner(BirOverride edge) => (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge.Owner.Value,
+                    frame ??= captured.Applications.DeclarationArguments(owner) ?? Array.Empty<TypeNode>());
+                // This view chooses an adapter, not a new target for the
+                // original call. Only a bound helper may replace the operation.
+                var selected = erasedQuery ?? selectedAliasedSlot;
+                if (selected != null)
+                {
+                    owner = ApplyOwner(selected);
+                    member = selected.Member.Value;
+                    rebindOverride = true;
+                }
+                else if (SelectedSupplementalSlot(operation.Overrides.OrEmpty(), ApplyOwner, SelectsAuthoredBody) is { } supplemental)
+                {
+                    owner = supplemental.Owner;
+                    member = supplemental.Member;
+                    rebindOverride = true;
+                }
             }
             var arguments = operation.Args.Value;
             BirCallStatic call;
@@ -65,7 +74,7 @@ static partial class CollectionHelperBinding
             if (!HasAlias(owner)) return operation;
             if (owner.Name is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
             {
-                var helper = MemberCallSubstitution.MapDefaultHelper(operation.Method.OrDefault(),
+                var helper = MemberCallSubstitution.MapDefaultHelper(member,
                     operation.PropertyAccessor.OrDefault() ?? operation.Prop.OrDefault(), arguments.Length,
                     owner.Name == "kotlin.collections.MutableMap");
                 if (helper == null || owner.Args is not { Length: 2 }) return operation;
@@ -96,9 +105,9 @@ static partial class CollectionHelperBinding
                 var projected = MemberCallSubstitution.ProjectedCollectionReceiver(owner, receiver, false, context.Constraints, references);
                 var preferred = operation.Recv.OrDefault() is BirLocal { Name.HasValue: true } local
                     && captured.ClosedViews.TryGetValue(local.Name.Value, out var exact) && exact.Name == owner.Name ? exact : null;
-                var plan = MemberCallSubstitution.SelectCollectionMutation(operation.Method.OrDefault(), arguments.Length, owner,
+                var plan = MemberCallSubstitution.SelectCollectionMutation(member, arguments.Length, owner,
                     element, projected, preferred, operation.DynRet.OrDefault() ?? operation.Ret.OrDefault())
-                    ?? MemberCallSubstitution.SelectCollectionDefault(operation.Method.OrDefault(), operation.Prop.OrDefault(), arguments.Length,
+                    ?? MemberCallSubstitution.SelectCollectionDefault(member, operation.Prop.OrDefault(), arguments.Length,
                         operation.Recv.HasValue, owner, element, projected, preferred);
                 if (plan == null) return operation;
                 call = RenderCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Source);
@@ -124,12 +133,29 @@ static partial class CollectionHelperBinding
             // Erased queries and incompatible platform-result adaptation own
             // independent boundaries. Protect the authored slot only after
             // those decisions, not instead of their checked value contracts.
-            if (PreserveAuthored()) return node;
+            if (rebindOverride && SelectsAuthoredBody()) return operation;
             call.Ret = result;
             call.Sty = result;
             return call;
         }
         foreach (var root in roots) Walk(root, new CollectionSourceContext());
+    }
+
+    static (TypeNode.Fqn Owner, string Member)? SelectedSupplementalSlot(IEnumerable<BirOverride> overrides,
+        Func<BirOverride, TypeNode.Fqn> applyOwner, Func<bool> selectsAuthoredBody)
+    {
+        var slots = overrides.Where(marker =>
+                !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
+                && KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker))
+            .Select(marker => (Owner: applyOwner(marker), Member: marker.Member.Value, Id: marker.DeclarationId.OrDefault()))
+            .DistinctBy(slot => (slot.Owner, slot.Id)).Take(2).ToArray();
+        if (slots.Length == 0) return null;
+        if (slots is [var selected] && selected is { Id: not null, Owner.Args: [not null] })
+            return (selected.Owner, selected.Member);
+        // Multiple obligations do not select an adapter or displace a call to
+        // an independently selected authored body.
+        if (slots.Length > 1 && selectsAuthoredBody()) return null;
+        throw new InvalidOperationException("bir2cir: collection adapter requires one selected supplemental declaration and application");
     }
 
     internal static BirCallStatic RenderCollectionOperation(MemberCallSubstitution.CollectionOperationPlan plan, BirCallInstance operation,
