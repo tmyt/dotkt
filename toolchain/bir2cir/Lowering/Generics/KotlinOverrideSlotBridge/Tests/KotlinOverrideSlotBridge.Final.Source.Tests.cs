@@ -453,7 +453,8 @@ static partial class KotlinOverrideSlotBridge
             var integer = new TypeNode.Fqn("System.Int32");
             var selected = open with { Args = [new TypeNode.Fqn("System.String")] };
             var sibling = open with { Args = [integer] };
-            var key = references.NativeMethodKeyOf(references.ResolveSelectedType(open).GetMethod("Read"));
+            var selectedRead = references.ResolveSelectedType(open).GetMethod("Read");
+            var key = references.NativeMethodKeyOf(selectedRead);
             var viewOwner = new TypeNode.Fqn(viewName) { Assembly = scope };
             var direct = new BirOverride { Owner = selected, Member = "Read", Kind = "method", Arity = 0, NativeMethodKey = key };
             var inherited = direct with { Owner = viewOwner, NativeMethodKey = default,
@@ -484,6 +485,17 @@ static partial class KotlinOverrideSlotBridge
                 if (slots.Length != expected.Length
                     || !slots.Select(slot => slot.Owner.Value).ToHashSet().SetEquals(expected))
                     throw new InvalidOperationException("Selected default MethodDef was attached to a sibling interface application");
+                foreach (var bridge in type.Methods.Value.Where(body => body.ClrInterfaceImpls.OrEmpty().Length != 0))
+                {
+                    var declaration = bridge.ClrInterfaceImpls.Value.Single();
+                    var calls = new List<BirCallInstance>();
+                    bridge.Visit(node => { if (node is BirCallInstance call) calls.Add(call); });
+                    var reference = calls.Single().MemberRef.Value;
+                    if (declaration.SelectedReferenceMethod != selectedRead ||
+                        references.ResolveSelectedMethod(reference) != selectedRead ||
+                        !TypeNodeDataEquality.Equal(ClrMemberResolution.ExactDeclaringOwner(reference), declaration.Owner.Value))
+                        throw new InvalidOperationException("Selected default forwarding call and MethodImpl disagree");
+                }
             }
         }
         finally { scratch.Delete(recursive: true); }
