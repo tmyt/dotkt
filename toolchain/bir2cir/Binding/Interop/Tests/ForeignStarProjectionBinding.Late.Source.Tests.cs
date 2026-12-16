@@ -33,15 +33,15 @@ static partial class ForeignStarProjectionBinding
             var input = ReadSourceCall(property);
             Need(input.Property == access && ReferenceEquals(input.Receiver, propertyReceiver)
                 && ReferenceEquals(input.Signature, signature), "constrained property lost its accessor role or original operands");
-            var selectedAccessor = SelectForeignMember(projectedList, input.Name, input.Property, 0, signature, refs);
-            Need(selectedAccessor is ForeignMethod { Method.IsSpecialName: true } accessor && accessor.Method.Name == access + "_Item",
-                "constrained property did not select the actual CLR accessor");
             var item = typeof(IList<>).GetProperty("Item")!;
             var method = (access == "get" ? item.GetMethod : item.SetMethod)!;
             using var metadata = new PEReader(File.OpenRead(method.Module.FullyQualifiedName));
             var key = RawSignatureTypeProvider<object>.MethodKey(metadata.GetMetadataReader(),
                 (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
-            Need(refs.TryForeignStarMethod(projectedList, "projectedItem", access, 0, signature,
+            var selectedAccessor = SelectForeignMember(projectedList, input.Name, input.Property, 0, signature, refs, nativeKey: key);
+            Need(selectedAccessor is ForeignMethod { Method.IsSpecialName: true } accessor && accessor.Method.Name == access + "_Item",
+                "constrained property did not select the actual CLR accessor");
+            Need(refs.TryBindSelectedForeignStarMethod(projectedList, "projectedItem", access, 0, signature,
                     out _, out _, out _, out var boundAccessor, nativeKey: key)
                 && boundAccessor.MetadataToken == method.MetadataToken,
                 "a foreign property display name displaced the selected accessor");
@@ -296,7 +296,9 @@ static partial class ForeignStarProjectionBinding
             var receiverOwner = new TypeNode.Fqn(receiverName, [new TypeNode.Star()]) { Assembly = helpers };
             const string receiverLocal = "scopedProjectedReceiver";
             _closedViewHints[receiverLocal] = receiverOwner with { Args = [String] };
-            var inherited = SelectForeignMember(receiverOwner, "Read", null, 0, [], refs);
+            var viewDefinition = refs.ResolveSelectedType(new TypeNode.Fqn(viewName) { Assembly = right });
+            var viewMethod = viewDefinition.GetMethod("Read")!;
+            var inherited = SelectForeignMember(receiverOwner, "Read", null, 0, [], refs, nativeKey: refs.NativeMethodKeyOf(viewMethod));
             var hint = ClosedViewHintType(receiverLocal, receiverOwner, inherited.DeclaringView, refs);
             need(hint is TypeNode.Fqn {
                     Assembly: right, Args: [TypeNode.Fqn { Assembly: right, Args: [var preferred] }],
@@ -305,8 +307,6 @@ static partial class ForeignStarProjectionBinding
             need(ExactMutableViewDispatch.CloseDeclaring((TypeNode.Fqn)inherited.DeclaringView, [String]) == hint,
                 "direct and reflective dispatch constructed different physical views of one selected declaration");
             var dualOwner = new TypeNode.Fqn(dualName, [new TypeNode.Star()]) { Assembly = helpers };
-            var viewDefinition = refs.ResolveSelectedType(new TypeNode.Fqn(viewName) { Assembly = right });
-            var viewMethod = viewDefinition.GetMethod("Read")!;
             foreach (var argument in new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32") })
             {
                 var applied = ClrMemberReferences.MemberRefOf(refs, null, viewMethod, MemberRefNode.Kinds.Method,

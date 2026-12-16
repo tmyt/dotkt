@@ -1846,11 +1846,31 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // only maps onto the receiver's constructed type. Runtime values never participate in overload selection.
     // DotKt-authored generics are excluded because their compiler-generated existential metadata is the
     // authoritative, reflection-free ABI.
-    public bool TryForeignStarMethod(TypeNode.Fqn sourceOwner, string sourceName, string propertyAccess,
+    internal bool TryBindSelectedForeignStarMethod(TypeNode.Fqn sourceOwner, string sourceName, string propertyAccess,
         int methodArity, IReadOnlyList<TypeNode> callSignature,
         out TypeNode declaringView, out TypeNode declarationReturn, out bool returnsVoid,
         out MethodInfo selectedDeclaration, BirMemberReference selectedReference = null,
         string declarationId = null, string nativeKey = null, MethodInfo selectedOpenDeclaration = null)
+    {
+        if (selectedReference == null && declarationId == null && nativeKey == null && selectedOpenDeclaration == null)
+            throw new InvalidOperationException($"bir2cir: foreign star member `{sourceOwner.Name}.{sourceName}` has no selected declaration");
+        return TryForeignStarMethod(sourceOwner, sourceName, propertyAccess, methodArity, callSignature,
+            out declaringView, out declarationReturn, out returnsVoid, out selectedDeclaration,
+            selectedReference, declarationId, nativeKey, selectedOpenDeclaration);
+    }
+
+    // The direct collection-view branch authors a new CLR call, rather than
+    // translating a call whose declaration Kotlin has already selected.
+    internal bool TrySelectAuthoredForeignViewMethod(TypeNode.Fqn view, string name, IReadOnlyList<TypeNode> signature,
+        out TypeNode declaringView, out MethodInfo method) =>
+        TryForeignStarMethod(view, name, null, 0, signature, out declaringView, out _, out _, out method,
+            null, null, null, null);
+
+    bool TryForeignStarMethod(TypeNode.Fqn sourceOwner, string sourceName, string propertyAccess,
+        int methodArity, IReadOnlyList<TypeNode> callSignature,
+        out TypeNode declaringView, out TypeNode declarationReturn, out bool returnsVoid,
+        out MethodInfo selectedDeclaration, BirMemberReference selectedReference,
+        string declarationId, string nativeKey, MethodInfo selectedOpenDeclaration)
     {
         declaringView = null;
         declarationReturn = null;

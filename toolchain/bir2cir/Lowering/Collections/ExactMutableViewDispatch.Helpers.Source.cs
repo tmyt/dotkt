@@ -13,8 +13,8 @@ static partial class ExactMutableViewDispatch
             || arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn view }
             || arguments[2] is not BirConstant { Value.Value: BirLiteral.IntegerLiteral literal }
             || literal.Value is not (4 or 5 or 6) || !IsInvariant(view, refs)
-            || !refs.TryForeignStarMethod(view, "get_Count", null, 0, Array.Empty<TypeNode>(),
-                out var declaring, out _, out _, out var method)) return false;
+            || !refs.TrySelectAuthoredForeignViewMethod(view, "get_Count", Array.Empty<TypeNode>(),
+                out var declaring, out var method)) return false;
         var receiver = arguments[0];
         var declaration = CloseDeclaring((TypeNode.Fqn)declaring, view.Args);
         rewritten = Wrap(refs, receiver, view, (int)literal.Value, call.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Int"),
@@ -49,16 +49,16 @@ static partial class ExactMutableViewDispatch
         };
         var signature = (hasIndex ? new[] { indexType } : Array.Empty<TypeNode>())
             .Concat(hasElement ? view.Args : Array.Empty<TypeNode>()).ToArray();
-        if (!refs.TryForeignStarMethod(view, nativeName, null, 0, signature,
-            out var declaring, out _, out _, out var mutation)) return false;
+        if (!refs.TrySelectAuthoredForeignViewMethod(view, nativeName, signature,
+            out var declaring, out var mutation)) return false;
         var mutationOwner = CloseDeclaring((TypeNode.Fqn)declaring, view.Args);
         var queryName = operation == "clrProjectedListAdd" ? "get_Count" : "get_Item";
         var needsQuery = operation != "clrProjectedListAddAt";
         System.Reflection.MethodInfo query = null;
         TypeNode queryOwner = null;
-        if (needsQuery && !refs.TryForeignStarMethod(view, queryName, null, 0,
+        if (needsQuery && !refs.TrySelectAuthoredForeignViewMethod(view, queryName,
             hasIndex ? new[] { indexType } : Array.Empty<TypeNode>(),
-            out queryOwner, out _, out _, out query)) return false;
+            out queryOwner, out query)) return false;
         // This optimization uses the established fallback's result, not another helper overload.
         // Before the operand is linked, its declaration ID still identifies the source MethodDef.
         var helperReturn = call.MemberRef.OrDefault()?.ReturnType.OrDefault();

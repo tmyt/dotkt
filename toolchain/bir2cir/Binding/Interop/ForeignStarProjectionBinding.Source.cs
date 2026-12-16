@@ -146,7 +146,7 @@ static partial class ForeignStarProjectionBinding
         // compute the reached view for that exact accessor on this receiver.
         var selectedAccessor = selectedStorage == null ? null : refs.ResolveSelectedMethod(selectedStorage)
             ?? throw new InvalidOperationException("The projected property has no selected CLR accessor");
-        if (refs.TryForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
+        if (refs.TryBindSelectedForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
             out var view, out var ret, out var isVoid, out var method, selectedReference, declarationId, nativeKey, selectedAccessor))
             return new ForeignMethod(view, ret, isVoid, method, selectedReference);
         throw new NotSupportedException($"bir2cir: cannot bind exact foreign star member `{owner.Name}.{sourceName}`/"
