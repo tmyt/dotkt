@@ -716,7 +716,7 @@ internal fun BirEmitter.selectedMemberOwner(owner: IrClass, receiver: IrType,
 internal fun BirEmitter.selectedMemberOwnerType(owner: IrClass, receiver: IrType,
 	selection: kotc.frontend.SelectedCallDeclarations.SelectedOwner? = null): IrType {
 	fun application(type: IrType, classifier: IrClass): IrType =
-		correspondingSupertypeInstantiation(type, classifier, allowCapturedArguments = true, requireUnique = true)
+		correspondingSupertypeInstantiation(type, classifier, allowCapturedArguments = true, skipAmbiguous = true)
 			?: error("Selected member declaration has no unique owner application for its receiver")
 	val frame = selection?.frame
 	val parameters = frame?.let { it.typeParameters + innerSemanticEnclosingTypeParams(it) }.orEmpty()

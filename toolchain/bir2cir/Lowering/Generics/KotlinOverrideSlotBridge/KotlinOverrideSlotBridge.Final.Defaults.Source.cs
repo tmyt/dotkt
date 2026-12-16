@@ -28,10 +28,19 @@ static partial class KotlinOverrideSlotBridge
             => AddFinalSourceDefaultBridge(definition,declaration,context,bridges,ref ordinal,name,accessor,
                 callOwner,source,association,descriptors,sourceArguments,descriptorArguments,virtualCall,callReference);
 
-        // The selected default body and the slot the bridge implements are different declarations.
         MemberRefNode ImportedBody(ReferencedMethodImpl slot, TypeNode[] arguments) =>
-            ClrMemberReferences.MemberRefOf(context.References,context.LocalNames,slot.SourceDeclaration,
-                MemberRefNode.Kinds.Method,slot.SourceDeclaration.DeclaringType,arguments);
+            ImportedDefaultBodyReference(context.References, context.LocalNames, slot.SourceDeclaration,
+                arguments, context.ReferenceBuild);
+
+        SelectedMethodHeader ImportedHeader(System.Reflection.MethodInfo method, MemberRefNode reference)
+        {
+            var arguments = ((TypeNode.Fqn)reference.DeclaringType).Args ?? [];
+            var signatureOwner = context.ReferenceBuild ? method : context.References.EmittedMethodOf(method);
+            TypeNode Close(TypeNode slot) => SupertypeGraph.SubstOwnerTvs(slot, arguments);
+            return FinalMethodHeader(reference.Name, reference.ParameterTypes.Select(Close).ToArray(),
+                Close(reference.ReturnType), reference.GenericArity, SubstituteParameters(
+                    signatureOwner.GetGenericArguments().Select(context.References.SelectedNativeTypeParameter).ToArray(), arguments));
+        }
 
         void RepairMethod(BirInheritedDefaultMethod fact)
         {
@@ -112,29 +121,31 @@ static partial class KotlinOverrideSlotBridge
                 if (!found || selected.Return == null || selected.Parameters == null || selected.Parameters.Any(type => type == null)) continue;
                 var owner = spec.DeclarationAssembly != null ? spec
                     : refs.PhysicalOwnerNode(spec);
-                var native = selected.PhysicalDeclaration;
-                // A callable DIM is not necessarily an overridable CLR slot.
-                // A source-only member or a static, nonvirtual or final
-                // shipped declaration cannot be captured by a class method.
-                if (native != null && refs.EmittedMethodOf(native, requireCounterpart:false)
-                    is not { IsStatic:false, IsVirtual:true, IsFinal:false }) continue;
-                var nativeSignature = native == null ? null : ClrMemberResolution.NativeInterfaceDeclarationReference(
-                    refs,context.LocalNames,native,owner,context.ReferenceBuild);
-                var declaringArguments = (nativeSignature?.DeclaringType as TypeNode.Fqn)?.Args ?? selectedArguments;
-                var physicalParameters = (nativeSignature?.ParameterTypes ?? selected.SignatureParameters)
-                    .Select(type => SupertypeGraph.SubstOwnerTvs(type,declaringArguments)).ToArray();
-                var physicalReturn = SupertypeGraph.SubstOwnerTvs(nativeSignature?.ReturnType ?? selected.PhysicalReturn,declaringArguments);
-                var selectedParameters = SubstituteParameters(native == null ? selected.TypeParams
-                    : native.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray(),declaringArguments);
-                var header = FinalMethodHeader(selected.PhysicalMember,physicalParameters,physicalReturn,arity,selectedParameters);
-                var exactSlot = SourceImplDescriptor(owner,selected.PhysicalMember,arity,
-                    physicalParameters,physicalReturn,selectedParameters,false);
-                exactSlot.SelectedReferenceMethod = selected.PhysicalDeclaration;
-                Add(fact.Member.Value,null,owner,header,null,[exactSlot],[],[],false,callReference:nativeSignature);
+                var native = selected.PhysicalDeclaration ?? selected.MethodDefinition;
+                // The selected Kotlin default may not be a CLR interface slot
+                // at all. In particular an aliased source interface can have
+                // extra Kotlin members that its physical interface does not.
+                if (native is { DeclaringType.IsInterface: true } && refs.ScopeDenotes(owner, native.DeclaringType)
+                    && (context.ReferenceBuild ? native : refs.EmittedMethodOf(native, requireCounterpart: false))
+                        is { IsStatic: false, IsVirtual: true, IsFinal: false })
+                {
+                    var reference = ClrMemberResolution.NativeInterfaceDeclarationReference(
+                        refs, context.LocalNames, native, owner, context.ReferenceBuild);
+                    var header = ImportedHeader(native, reference);
+                    var exactSlot = SourceImplDescriptor(owner, reference.Name, reference.GenericArity,
+                        header.Params.Value.Select(parameter => parameter.Type.Value).ToArray(),
+                        header.Ret.Value, header.TypeParams.OrEmpty(), false);
+                    exactSlot.SelectedReferenceMethod = native;
+                    Add(fact.Member.Value, null, owner, header, null, [exactSlot], [], [], false, reference);
+                }
                 foreach (var slot in refs.ReferencedMethodImpls(selected))
-                    Add(fact.Member.Value,null,owner,header,null,
+                {
+                    var reference = ImportedBody(slot, selectedArguments);
+                    Add(fact.Member.Value,null,ClrMemberResolution.ExactDeclaringOwner(reference),
+                        ImportedHeader(slot.SourceDeclaration, reference),null,
                         [ImportedMethodImplDescriptor(slot,slot.DeclarationOwner,slot.Parameters,slot.Return,slot.TypeParams)],
-                        [],selectedArguments,true,ImportedBody(slot,selectedArguments));
+                        [],selectedArguments,true,reference);
+                }
             }
         }
 
@@ -249,6 +260,19 @@ static partial class KotlinOverrideSlotBridge
                     [descriptor],[],[],false,target);
             }
         }
+    }
+
+    // The body and the MethodImpl target are different declarations. Close the
+    // body's own frame in the same image used for its forwarding signature.
+    static MemberRefNode ImportedDefaultBodyReference(ReferenceMetadataIndex refs, IReadOnlySet<string> localNames,
+        System.Reflection.MethodInfo method, TypeNode[] arguments, bool metadataBuild)
+    {
+        var declaring = ClrDeclarationMatching.SafeDef(method.DeclaringType);
+        return metadataBuild
+            ? ClrMemberReferences.MetadataDeclaration(refs, method,
+                ReferenceMetadataIndex.ClrDefinitionType(declaring) with { Args = arguments })
+            : ClrMemberReferences.MemberRefOf(refs, localNames, method,
+                MemberRefNode.Kinds.Method, declaring, arguments);
     }
 
     internal static BirMethodImpl ImportedMethodImplDescriptor(ReferencedMethodImpl slot, TypeNode.Fqn owner,

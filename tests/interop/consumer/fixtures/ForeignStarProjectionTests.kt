@@ -16,6 +16,7 @@ import ForeignStar.CallableFactory
 import ForeignStar.CallableStruct
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
+import kotlin.clr.expr
 import NUnit.Framework.Legacy.ClassicAssert.IsFalse as assertFalse
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 
@@ -133,6 +134,8 @@ class ForeignStarProjectionTests {
         val unbound: (ICombinedSelect<String>, SelectionArgument<String>) -> String = ICombinedSelect<String>::Select
         assertEquals("number:31", bound(31))
         assertEquals("text:y", unbound(combined, SelectionArgument("y")))
+        val quoted = expr { receiver: ICombinedSelect<String> -> receiver.Select(23) }.Compile()
+        assertEquals("number:23", quoted(combined))
 
         // Owner type parameters are distinct declaration slots. With Duo<*, String>, only the B overload is
         // callable with String; treating both owner parameters as wildcards makes this falsely ambiguous.
