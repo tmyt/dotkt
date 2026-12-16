@@ -873,7 +873,6 @@ data class BirCallStatic(
     val calleeOwner: TypeNode? = null,
     val companionReceiver: TypeNode? = null,
     val declarationId: String? = null,
-    val clrFlagsOperation: String? = null,
     val anySlot: Boolean? = null,
     val sty: TypeNode? = null,
     val memberVisibility: String? = null,
@@ -982,10 +981,6 @@ data class BirCallStatic(
             output.append(",\"declarationId\":")
             TypeNodeJson.writeString(value, output)
         }
-        clrFlagsOperation?.let { value ->
-            output.append(",\"clrFlagsOperation\":")
-            TypeNodeJson.writeString(value, output)
-        }
         anySlot?.let { value ->
             output.append(",\"anySlot\":")
             output.append(value)
@@ -1064,7 +1059,6 @@ data class BirCallInstance(
     val superCall: Boolean? = null,
     val companionReceiver: TypeNode? = null,
     val declarationId: String? = null,
-    val clrFlagsOperation: String? = null,
     val sty: TypeNode? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
@@ -1187,10 +1181,6 @@ data class BirCallInstance(
             output.append(",\"declarationId\":")
             TypeNodeJson.writeString(value, output)
         }
-        clrFlagsOperation?.let { value ->
-            output.append(",\"clrFlagsOperation\":")
-            TypeNodeJson.writeString(value, output)
-        }
         sty?.let { value ->
             output.append(",\"sty\":")
             value.writeJson(output)
@@ -1233,6 +1223,47 @@ data class BirCallInstance(
         nativeMethodKey?.let { value ->
             output.append(",\"nativeMethodKey\":")
             TypeNodeJson.writeString(value, output)
+        }
+        output.append('}')
+    }
+}
+
+data class BirFlagsOperation(
+    val op: String,
+    val ownerType: TypeNode,
+    val recv: BirExpression,
+    val args: List<BirExpression>,
+    val argTypes: List<TypeNode>,
+    val ret: TypeNode,
+    val sty: TypeNode? = null
+) : BirExpression() {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{\"k\":\"flagsOperation\"")
+        output.append(",\"op\":")
+        TypeNodeJson.writeString(op, output)
+        output.append(",\"ownerType\":")
+        ownerType.writeJson(output)
+        output.append(",\"recv\":")
+        recv.writeJson(output)
+        output.append(",\"args\":")
+        output.append('[')
+        args.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        output.append(",\"argTypes\":")
+        output.append('[')
+        argTypes.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        output.append(",\"ret\":")
+        ret.writeJson(output)
+        sty?.let { value ->
+            output.append(",\"sty\":")
+            value.writeJson(output)
         }
         output.append('}')
     }

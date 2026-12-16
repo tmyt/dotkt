@@ -98,7 +98,7 @@ static partial class InheritedMemberOwnerBinding
     {
         if (HasSelectedPhysicalOwner(call) || call.DeclarationId.HasValue
             || call.ExternalMember.HasValue || call.AwaitProtocol.HasValue || call.AnySlot.OrDefault()
-            || call.ClrFlagsOperation.HasValue || call.Prop.HasValue || call.PropertyAccessor.HasValue
+            || call.Prop.HasValue || call.PropertyAccessor.HasValue
             || call.OwnerType.OrDefault() is not TypeNode.Fqn receiver
             || call.Overrides.OrEmpty().Length == 0) return null;
         var selectedKey = call.NativeMethodKey.OrDefault();

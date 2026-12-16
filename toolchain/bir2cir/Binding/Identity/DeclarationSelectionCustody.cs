@@ -7,7 +7,7 @@ using DotKt.Cir;
 // such an operand enters bir2cir or is created by it. The selection is a
 // frontend DeclarationId, a native MethodDef/FieldDef key, a member reference,
 // a source override lineage that will be projected, or a role that names no declaration at all (a
-// primitive IL operation, an IR intrinsic, a [Flags] operation, an Object slot,
+// primitive IL operation, an IR intrinsic, an Object slot,
 // the await protocol). A spelled owner and member name is never a selection,
 // so no consumer downstream of these checks searches for one.
 //
@@ -225,7 +225,7 @@ static partial class DeclarationSelectionCustody
                     return;
                 case Role.ObjectSlot when ObjectSlot(member, arguments):
                     return;
-                case Role.Flags or Role.Await:
+                case Role.Await:
                     return;
             }
             Require(kind, owner, member, false, allowLocalOwner: boundary != Boundary.Binder);
@@ -264,21 +264,19 @@ static partial class DeclarationSelectionCustody
         }
     }
 
-    enum Role { None, Primitive, Intrinsic, ObjectSlot, Flags, Await }
+    enum Role { None, Primitive, Intrinsic, ObjectSlot, Await }
 
     // The owner kotc stamps on Kotlin IR intrinsic operations (comparisons,
     // EQEQ, data-class array members). They name no declaration.
     const string IntrinsicOwner = "kotlin.internal.ir";
 
     static Role StaticRole(BirCallStatic call) =>
-        call.ClrFlagsOperation.HasValue ? Role.Flags
-        : call.AwaitProtocol.HasValue ? Role.Await
+        call.AwaitProtocol.HasValue ? Role.Await
         : call.AnySlot.OrDefault() ? Role.ObjectSlot
         : Role.Intrinsic;
 
     static Role InstanceRole(BirCallInstance call) =>
-        call.ClrFlagsOperation.HasValue ? Role.Flags
-        : call.AwaitProtocol.HasValue ? Role.Await
+        call.AwaitProtocol.HasValue ? Role.Await
         : call.AnySlot.OrDefault() ? Role.ObjectSlot
         : IsPrimitiveRecipe(call) ? Role.Primitive
         : Role.None;

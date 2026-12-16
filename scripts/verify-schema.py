@@ -30,6 +30,8 @@ with (Path(__file__).resolve().parents[1] / "docs/bir-cir.schema.json").open() a
 _scalar_shapes = [_definitions[entry["$ref"].rsplit("/", 1)[1]]
                   for entry in _definitions["cirScalarValue"]["oneOf"]]
 CIR_SCALAR_SHAPES = {shape["properties"]["a"]["const"]: shape for shape in _scalar_shapes}
+BIR_EXPRESSION_KINDS = {_definitions[entry["$ref"].rsplit("/", 1)[1]]["properties"]["k"]["const"]
+                        for entry in _definitions["birExpressionNode"]["oneOf"]}
 FLOAT_LITERAL_SHAPES = {shape["properties"]["encoding"]["const"]: shape
                         for shape in _definitions.values() if isinstance(shape, dict)
                         and shape.get("x-dotkt-model", {}).get("domain") == "birFloatingLiteral"}
@@ -184,7 +186,7 @@ STR_OK = {
     "localClassifierName",                      # BIR local class's source name (empty for an anonymous object).
     "scope",                                    # tv.scope enum
     "scopeId", "sourceScope",                    # Opaque debug-range identities, not value-type slots.
-    "op", "cmp", "clrFlagsOperation",           # operator / compiler-carried CLR [Flags] semantic role
+    "op", "cmp",                               # operator / compiler-carried CLR [Flags] semantic role
     "value", "constant",                       # expression literal / attribute-arg scalar; CIR field Constant value
     "entry",                                    # enumValue's Kotlin entry-name identity
     "underlying", "physicalValue",              # resolved external-enum underlying CLR type + invariant integral
@@ -320,7 +322,7 @@ VIS = {"public", "private", "protected", "internal", "protectedInternal"}
 BIR_KINDS = {
     # --- core expr/stmt (kotc emit) ---
     "local", "const", "this", "var", "setLocal", "field", "setField", "staticField",
-    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "delegateInvoke",
+    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "flagsOperation", "delegateInvoke",
     "binOp", "unaryOp", "conv", "cast", "samConvert", "isInst", "isInstRef", "objEq", "concat", "cond",
     "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
     "newClosure", "newDelegate", "newSam", "newSuspendLambda",
@@ -965,36 +967,43 @@ class V:
                     self.err(f, path, f"a resolved member identity must ride on a frozen memberRef carrier key, not {carrier!r}")
                     if f.endswith(".bir.json"):
                         self.err(f, path, "memberRef is a bir2cir-authored resolved member identity and must not appear in kotc BIR")
-            if "clrFlagsOperation" in o:
-                role = o.get("clrFlagsOperation")
+            if o.get("k") == "flagsOperation":
+                shape = _definitions["birFlagsOperation"]
+                role = o.get("op")
                 if f.endswith(".cir.json"):
-                    self.err(f, path + "/clrFlagsOperation",
-                             "clrFlagsOperation is a BIR semantic carrier and must be consumed before CIR")
-                if o.get("k") != "callInstance" or role not in {"or", "and", "xor", "inv", "contains"}:
-                    self.err(f, path + "/clrFlagsOperation",
-                             "clrFlagsOperation must carry a known role on a callInstance")
-                required = ("ownerType", "recv", "ret", "args", "argTypes")
-                for key in required:
+                    self.err(f, path + "/op",
+                             "flagsOperation is a BIR semantic carrier and must be consumed before CIR")
+                if role not in shape["properties"]["op"]["enum"]:
+                    self.err(f, path + "/op",
+                             "flagsOperation must carry a known role")
+                for key in o.keys() - shape["properties"].keys():
+                    self.err(f, path, f"flagsOperation has unexpected field {key!r}")
+                for key in shape["required"]:
                     if key not in o:
-                        self.err(f, path, f"clrFlagsOperation call is missing required field {key!r}")
+                        self.err(f, path, f"flagsOperation is missing required field {key!r}")
+                def expression(value):
+                    return (isinstance(value, dict) and isinstance(value.get("k"), str)
+                            and value["k"] in BIR_EXPRESSION_KINDS)
+                if not expression(o.get("recv")):
+                    self.err(f, path + "/recv", "flagsOperation requires a receiver expression")
                 args = o.get("args")
                 arg_types = o.get("argTypes")
                 expected = 0 if role == "inv" else 1
                 if not isinstance(args, list) or len(args) != expected:
                     self.err(f, path + "/args",
-                             f"clrFlagsOperation {role!r} requires exactly {expected} argument nodes")
-                elif any(argument is None for argument in args):
-                    self.err(f, path + "/args", "clrFlagsOperation arguments must be expression nodes, not null")
+                             f"flagsOperation {role!r} requires exactly {expected} argument nodes")
+                elif not all(map(expression, args)):
+                    self.err(f, path + "/args", "flagsOperation arguments must be expression nodes")
                 if not isinstance(arg_types, list) or len(arg_types) != expected:
                     self.err(f, path + "/argTypes",
-                             f"clrFlagsOperation {role!r} requires exactly {expected} argument Type nodes")
+                             f"flagsOperation {role!r} requires exactly {expected} argument Type nodes")
                 elif any(not isinstance(t, dict) or not isinstance(t.get("t"), str) for t in arg_types):
-                    self.err(f, path + "/argTypes", "clrFlagsOperation argTypes must be structured Type nodes")
+                    self.err(f, path + "/argTypes", "flagsOperation argTypes must be structured Type nodes")
                 for key in ("ownerType", "ret"):
                     value = o.get(key)
                     if not isinstance(value, dict) or not isinstance(value.get("t"), str):
                         self.err(f, path + "/" + key,
-                                 f"clrFlagsOperation {key} must be a structured Type node")
+                                 f"flagsOperation {key} must be a structured Type node")
             if isinstance(o.get("k"), str):
                 k = o["k"]
                 if k == "lateinitIsInitialized" and f.endswith(".cir.json"):

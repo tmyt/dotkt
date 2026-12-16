@@ -16,6 +16,11 @@ import System.Reflection.BindingFlags
 @Suppress("FINAL_UPPER_BOUND")
 private fun <T : AccessFlags> combineFlagsUpperBound(left: T, right: T): AccessFlags = left or right
 
+private fun <T> combineNestedFlags(left: NestedFlags<T>, right: NestedFlags<T>): NestedFlags<T> {
+    val combine: (NestedFlags<T>) -> NestedFlags<T> = left::or
+    return combine(right)
+}
+
 class ClrFlagsEnumTests {
     private var evaluationCount = 0
     private var firstEvaluation = ""
@@ -110,6 +115,7 @@ class ClrFlagsEnumTests {
         val first: NestedFlags<String> = FlagsApi.NestedFirst()
         val nested: NestedFlags<String> = first or FlagsApi.NestedSecond()
         assertEquals(3, FlagsApi.NestedBits(nested))
+        assertEquals(nested, combineNestedFlags(first, FlagsApi.NestedSecond()))
         assertEquals(true, first in nested)
     }
 }

@@ -299,6 +299,7 @@ internal fun BirExpression.withStaticType(type: () -> TypeNode): BirExpression =
 	is BirCallStatic -> if (sty == null) copy(sty = type()) else this
 	is BirCallInstance -> if (sty == null) copy(sty = type()) else this
 	is BirFunctionInvoke -> if (sty == null) copy(sty = type()) else this
+	is BirFlagsOperation -> if (sty == null) copy(sty = type()) else this
 	is BirFieldGet -> if (sty == null) copy(sty = type()) else this
 	is BirLateinitGet -> if (sty == null) copy(sty = type()) else this
 	is BirStaticFieldGet -> if (sty == null) copy(sty = type()) else this

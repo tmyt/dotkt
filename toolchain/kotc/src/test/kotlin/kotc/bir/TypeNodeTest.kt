@@ -121,7 +121,9 @@ class TypeNodeTest {
         assertEquals("""{"k":"return"}""", BirReturn().toJson())
         assertEquals("""{"k":"return","value":{"k":"const","type":{"t":"fqn","name":"kotlin.Any"},"value":null}}""",
             BirReturn(BirConstant(TypeNode.Fqn("kotlin.Any"), BirLiteral.NullLiteral)).toJson())
+        val mode = TypeNode.Fqn("Fixture.Mode", assembly = "Fixture")
         for (sample in listOf(call, carrier,
+            BirFlagsOperation("or", mode, BirLocal("left"), listOf(BirLocal("right")), listOf(mode), mode),
             BirTry(TypeNode.Fqn("kotlin.Unit"), carrier.body,
                 listOf(BirCatch(TypeNode.Fqn("kotlin.Throwable"), "e", listOf(BirReturn(value)))), finallyBody = emptyList()),
             BirForArray(null, "item", value, carrier.body),

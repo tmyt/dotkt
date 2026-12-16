@@ -872,8 +872,9 @@ node-format stability is achieved DECLARATIVELY, in three parts:
 after resolving a typed Kotlin enum operation against the selected CLR reference universe. Its `e` is already an
 explicitly converted value of `underlying`; ilemit emits that expression and treats the resulting stack value as
 `type` without inspecting `FlagsAttribute`, enum fields, or operation names. The BIR-only
-`clrFlagsOperation` call field carries one of `or`/`and`/`xor`/`inv`/`contains` from the exact frontend-selected
-metadata declaration and must be consumed before CIR.
+`flagsOperation` expression carries an `op` of `or`/`and`/`xor`/`inv`/`contains` from the exact frontend-selected
+metadata declaration. It carries `ownerType`, `recv`, `args`, `argTypes` and `ret`, not a method selector.
+Both direct calls and callable references use this operation; bir2cir must consume it before CIR.
 
 ### 2.2 `sig` — resolved declaration signature is a `Type[]`
 A call node carries `sig` so its consumer links the already-resolved overload by name and declaration signature.
