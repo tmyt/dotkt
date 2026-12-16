@@ -23,3 +23,8 @@ public class NativePublisherWithStaticHider : NativePublisher<string>
     public static new event System.Action<int>? Changed;
     public static void FireHider(int value) => Changed?.Invoke(value);
 }
+
+public interface IDefaultChanged
+{
+    event System.Action<string> Changed { add { } remove { } }
+}

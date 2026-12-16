@@ -319,6 +319,24 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         return ResolveExactForwardingPath(entry, reader, ForwardedAssembly(reader, RootName(name)), [path]);
     }
 
+    internal ResolvedTypeDefinition? ResolveScopedIdentity(string scope, string name)
+    {
+        if (scope.StartsWith("module:", StringComparison.Ordinal)) return null;
+        var requested = new AssemblyName(scope);
+        if (requested.Name is not { } assembly || !_assemblyPaths.TryGetValue(assembly, out var path)) return null;
+        var selected = LoadAssembly(path).Reader.GetAssemblyDefinition().GetAssemblyName();
+        // Like an exact TypeRef, a key can use the compile set's version, but
+        // cannot use a namesake with a different signing identity or culture.
+        requested.Version = selected.Version;
+        return StringComparer.OrdinalIgnoreCase.Equals(requested.FullName, selected.FullName)
+            ? ResolveScopedDefinition(assembly, name) : null;
+    }
+
+    internal bool SameScopedDefinition(string name, string left, string right) =>
+        ResolveScopedIdentity(left, name) is { } a && ResolveScopedIdentity(right, name) is { } b
+        && a.Handle == b.Handle && a.Reader.GetGuid(a.Reader.GetModuleDefinition().Mvid) ==
+            b.Reader.GetGuid(b.Reader.GetModuleDefinition().Mvid);
+
     private ResolvedTypeDefinition? CoreDefinition(MetadataReader reader, string name) => ResolveScopedDefinition(
         _coreLibraries.GetOrAdd(reader, static (key, catalog) => catalog.CoreLibraryScope(key), this), name);
 

@@ -3446,7 +3446,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         var identity = KlibCallableIdentity(getter)
             ?? throw new InvalidDataException($"inherited event getter '{owner}.{name}' has no declaration identity");
         var selection = KotlinPropertyAccessorCarrier(getter)!;
-        if (selection.InheritedEventAdderKey is null && selection.EventAdderId is null) return null;
+        if (selection.InheritedEventAdderKey is null && selection.EventAdderId is null)
+        {
+            if ((_md.GetMethodDefinition(getter).Attributes & MethodAttributes.Abstract) != 0) return null;
+            throw new InvalidDataException($"concrete inherited event getter '{owner}.{name}' has no selected event");
+        }
+        bool MatchesNativeAdder(MetadataReader reader, MethodDefinitionHandle handle, string key) =>
+            RawSignatureTypeProvider.SameDeclaration(RawSignatureTypeProvider.MethodKey(reader, handle), key,
+                _publicTypeCatalog.SameScopedDefinition);
         foreach (var (baseDefinition, decoder, baseContext, arguments, nativeOwner) in BaseClassApplications(definition, names, signatures, context))
         {
             var reader = baseDefinition.Reader;
@@ -3455,7 +3462,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 .Where(declaration => {
                     var adder = declaration.GetAccessors().Adder;
                     return !adder.IsNil && (selection.InheritedEventAdderKey is { } key
-                        ? RawSignatureTypeProvider.MethodKey(reader, adder) == key
+                        ? MatchesNativeAdder(reader, adder, key)
                         : IsCurrentAssembly(reader) && PublishedEventAdderId(adder) == selection.EventAdderId);
                 }).ToArray();
             if (matching.Length == 0) continue;
@@ -3475,11 +3482,11 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (selection.InheritedEventAdderKey is { } nativeKey)
         {
             var (scope, nameInScope) = RawSignatureTypeProvider.MethodKeyOwner(nativeKey);
-            if (_publicTypeCatalog.ResolveScopedDefinition(new AssemblyName(scope).Name!, nameInScope) is { } provider &&
+            if (_publicTypeCatalog.ResolveScopedIdentity(scope, nameInScope) is { } provider &&
                 (provider.Reader.GetTypeDefinition(provider.Handle).Attributes & TypeAttributes.Interface) != 0 &&
                 provider.Reader.GetTypeDefinition(provider.Handle).GetEvents().Any(handle =>
                     provider.Reader.GetEventDefinition(handle).GetAccessors().Adder is { IsNil: false } adder &&
-                    RawSignatureTypeProvider.MethodKey(provider.Reader, adder) == nativeKey))
+                    MatchesNativeAdder(provider.Reader, adder, nativeKey)))
                 return null;
         }
         throw new InvalidDataException($"inherited event getter '{owner}.{name}' cannot reach its selected event");
