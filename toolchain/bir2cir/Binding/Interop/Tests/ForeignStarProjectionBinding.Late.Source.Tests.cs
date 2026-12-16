@@ -21,27 +21,24 @@ static partial class ForeignStarProjectionBinding
         BeginBinding(null, new(), resetUsage: true);
         ContinueWithProjection((type, _) => type, type => type);
         var projectedList = new TypeNode.Fqn("System.Collections.Generic.IList`1", new TypeNode[] { new TypeNode.Star() });
+        var projectedAccessors = new List<(BirExpressionStatement Statement, MemberRefNode Reference)>();
         foreach (var access in new[] { "get", "set" })
         {
             // The selected CLR setter descriptor retains its declaring T slot;
             // a star-projected value is not permission to write arbitrary Any?.
             var signature = access == "get" ? new[] { Int } : new TypeNode[] { Int, new TypeNode.Tv("type", 0) };
-            var propertyReceiver = new BirLocal { Name = "list", Sty = projectedList };
-            var property = new BirConstrainedCall { Iface = projectedList, Method = "Item", Prop = access,
-                Recv = propertyReceiver, Sig = signature, Args = signature.Select((type, index) =>
-                    (IBirExpression)new BirLocal { Name = "argument" + index, Sty = type }).ToArray() };
-            var input = ReadSourceCall(property);
-            Need(input.Property == access && ReferenceEquals(input.Receiver, propertyReceiver)
-                && ReferenceEquals(input.Signature, signature), "constrained property lost its accessor role or original operands");
-            var selectedAccessor = SelectForeignMember(projectedList, input.Name, input.Property, 0, signature, refs);
-            Need(selectedAccessor is ForeignMethod { Method.IsSpecialName: true } accessor && accessor.Method.Name == access + "_Item",
-                "constrained property did not select the actual CLR accessor");
             var item = typeof(IList<>).GetProperty("Item")!;
             var method = (access == "get" ? item.GetMethod : item.SetMethod)!;
             using var metadata = new PEReader(File.OpenRead(method.Module.FullyQualifiedName));
             var key = RawSignatureTypeProvider<object>.MethodKey(metadata.GetMetadataReader(),
                 (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
-            Need(refs.TryForeignStarMethod(projectedList, "projectedItem", access, 0, signature,
+            var propertyReceiver = new BirLocal { Name = "list", Sty = projectedList };
+            var property = new BirConstrainedCall { Iface = projectedList, Method = "Item", Prop = access,
+                NativeMethodKey = key, Ret = access == "get" ? AnyN : new TypeNode.Fqn("kotlin.Unit"),
+                Recv = propertyReceiver, Sig = signature, Args = signature.Select((type, index) =>
+                    (IBirExpression)new BirLocal { Name = "argument" + index, Sty = type }).ToArray() };
+            projectedAccessors.Add((SourceStatement(property), RuntimeMethodDefinitions.SelectExternal(method, refs).MemberRef.Value));
+            Need(refs.TryBindSelectedForeignStarMethod(projectedList, "projectedItem", access, 0, signature,
                     out _, out _, out _, out var boundAccessor, nativeKey: key)
                 && boundAccessor.MetadataToken == method.MetadataToken,
                 "a foreign property display name displaced the selected accessor");
@@ -117,12 +114,22 @@ static partial class ForeignStarProjectionBinding
         var count = new BirCallStatic { Owner = new TypeNode.Fqn(RuntimeOwner), Method = "projectedViewCountErased",
             Args = new IBirExpression[] { receiver, SourceClassRef(preferred), SourceInteger(5) },
             Sig = new[] { AnyN, new TypeNode.Nullable(refs.PlatformTypeNode("System.Type")), Int }, Ret = Int };
+        const string countId = "selected-count";
+        var helpers = new SourceHelperBinder(new[] { new BirFileDeclaration { FileClass = RuntimeOwner,
+            Methods = new[] { new BirFunctionDeclaration { Name = count.Method.Value, Static = true, DeclarationId = countId,
+                Params = count.Sig.Value.Select(type => new BirParameter { Type = type }).ToArray(), Ret = Int } },
+        } }, references: null);
+        Need(RewriteSourceStaticHelper(count, refs, helpers) == null
+            && RewriteSourceStaticHelper(count with { DeclarationId = "another-declaration" }, refs, helpers) == null,
+            "a name and invariant view manufactured a new Count selection without the actual compiler helper");
+        count.DeclarationId = countId;
         var statement = SourceStatement(count);
         var file = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
-            Name = "count", Body = new IBirStatement[] { statement } } }, Types = Array.Empty<IBirTypeDeclaration>() };
+            Name = "calls", Body = projectedAccessors.Select(entry => (IBirStatement)entry.Statement).Prepend(statement).ToArray(),
+        } }, Types = Array.Empty<IBirTypeDeclaration>() };
         var callbacks = new List<string>();
         var before = _nextDelegateAdapter;
-        var reports = ApplyLate(new[] { file }, new Dictionary<string, string>(), refs,
+        var reports = ApplyLate(new[] { file }, new Dictionary<string, string>(), refs, helpers,
             (actual, types) => { Need(ReferenceEquals(actual, file) && types.Count == 0, "ordinary count unexpectedly created a declaration"); callbacks.Add("admit"); },
             types => { Need(types.Count == 0, "ordinary count projected an unrelated class"); callbacks.Add("project"); });
         Need(callbacks.SequenceEqual(new[] { "admit", "project" }) && reports.Count == 1
@@ -134,6 +141,15 @@ static partial class ForeignStarProjectionBinding
             && block.Result.Value is BirConditional { Else.Value: BirCallStatic fallback }
             && ReferenceEquals(fallback, count) && fallback.Args.Value[0] is BirLocal,
             "late count did not move its actual receiver once or retain the original helper as its fallback");
+        foreach (var (projected, expected) in projectedAccessors)
+        {
+            var tokens = new List<MemberRefNode>();
+            ((BirGraphValue)projected.Expr.Value).Visit(node => {
+                if (node is BirMethodDefinition definition) tokens.Add(definition.MemberRef.Value);
+            });
+            Need(tokens.Count == 1 && tokens[0].Equals(expected),
+                "late constrained property lost the selected CLR MethodDef or its declaring view");
+        }
 
         // Projected alias invocation consumes the already selected helper, not its source call signature.
         MemberRefNode StaticHelper(string owner, string name) => RuntimeMethodDefinitions.SelectExternal(
@@ -296,7 +312,9 @@ static partial class ForeignStarProjectionBinding
             var receiverOwner = new TypeNode.Fqn(receiverName, [new TypeNode.Star()]) { Assembly = helpers };
             const string receiverLocal = "scopedProjectedReceiver";
             _closedViewHints[receiverLocal] = receiverOwner with { Args = [String] };
-            var inherited = SelectForeignMember(receiverOwner, "Read", null, 0, [], refs);
+            var viewDefinition = refs.ResolveSelectedType(new TypeNode.Fqn(viewName) { Assembly = right });
+            var viewMethod = viewDefinition.GetMethod("Read")!;
+            var inherited = SelectForeignMember(receiverOwner, "Read", null, 0, [], refs, nativeKey: refs.NativeMethodKeyOf(viewMethod));
             var hint = ClosedViewHintType(receiverLocal, receiverOwner, inherited.DeclaringView, refs);
             need(hint is TypeNode.Fqn {
                     Assembly: right, Args: [TypeNode.Fqn { Assembly: right, Args: [var preferred] }],
@@ -305,8 +323,6 @@ static partial class ForeignStarProjectionBinding
             need(ExactMutableViewDispatch.CloseDeclaring((TypeNode.Fqn)inherited.DeclaringView, [String]) == hint,
                 "direct and reflective dispatch constructed different physical views of one selected declaration");
             var dualOwner = new TypeNode.Fqn(dualName, [new TypeNode.Star()]) { Assembly = helpers };
-            var viewDefinition = refs.ResolveSelectedType(new TypeNode.Fqn(viewName) { Assembly = right });
-            var viewMethod = viewDefinition.GetMethod("Read")!;
             foreach (var argument in new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32") })
             {
                 var applied = ClrMemberReferences.MemberRefOf(refs, null, viewMethod, MemberRefNode.Kinds.Method,

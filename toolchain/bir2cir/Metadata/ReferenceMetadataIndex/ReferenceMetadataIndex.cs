@@ -799,6 +799,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             throw new InvalidOperationException($"Compiler-authored helper '{owner}.{name}' has {matches.Length} exact source declarations");
         return matches[0];
     }
+
+    internal bool SelectsCompilerHelper(string id, string owner, string name, BirMemberReference reference)
+    {
+        if (!TryReadSourceMethod(id, out var binding) || !binding.IsStatic || binding.Owner != owner
+            || (binding.DeclarationSourceName ?? binding.Name) != name
+            || CompileStdlibName is not { } stdlib || binding.DeclaringReference?.AssemblyName != stdlib) return false;
+        if (reference == null) return true;
+        return SelectedReferenceMethod(binding) is { } selected && ResolveSelectedMethod(reference) is { } linked
+            && (linked == selected || linked == PhysicalTwinOf(selected));
+    }
+
     public bool TryDeclarationArrayFactory(
         string id,
         out string arrayKind,
@@ -1846,11 +1857,31 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // only maps onto the receiver's constructed type. Runtime values never participate in overload selection.
     // DotKt-authored generics are excluded because their compiler-generated existential metadata is the
     // authoritative, reflection-free ABI.
-    public bool TryForeignStarMethod(TypeNode.Fqn sourceOwner, string sourceName, string propertyAccess,
+    internal bool TryBindSelectedForeignStarMethod(TypeNode.Fqn sourceOwner, string sourceName, string propertyAccess,
         int methodArity, IReadOnlyList<TypeNode> callSignature,
         out TypeNode declaringView, out TypeNode declarationReturn, out bool returnsVoid,
         out MethodInfo selectedDeclaration, BirMemberReference selectedReference = null,
         string declarationId = null, string nativeKey = null, MethodInfo selectedOpenDeclaration = null)
+    {
+        if (selectedReference == null && declarationId == null && nativeKey == null && selectedOpenDeclaration == null)
+            throw new InvalidOperationException($"bir2cir: foreign star member `{sourceOwner.Name}.{sourceName}` has no selected declaration");
+        return TryForeignStarMethod(sourceOwner, sourceName, propertyAccess, methodArity, callSignature,
+            out declaringView, out declarationReturn, out returnsVoid, out selectedDeclaration,
+            selectedReference, declarationId, nativeKey, selectedOpenDeclaration);
+    }
+
+    // The direct collection-view branch authors a new CLR call, rather than
+    // translating a call whose declaration Kotlin has already selected.
+    internal bool TrySelectAuthoredForeignViewMethod(TypeNode.Fqn view, string name, IReadOnlyList<TypeNode> signature,
+        out TypeNode declaringView, out MethodInfo method) =>
+        TryForeignStarMethod(view, name, null, 0, signature, out declaringView, out _, out _, out method,
+            null, null, null, null);
+
+    bool TryForeignStarMethod(TypeNode.Fqn sourceOwner, string sourceName, string propertyAccess,
+        int methodArity, IReadOnlyList<TypeNode> callSignature,
+        out TypeNode declaringView, out TypeNode declarationReturn, out bool returnsVoid,
+        out MethodInfo selectedDeclaration, BirMemberReference selectedReference,
+        string declarationId, string nativeKey, MethodInfo selectedOpenDeclaration)
     {
         declaringView = null;
         declarationReturn = null;

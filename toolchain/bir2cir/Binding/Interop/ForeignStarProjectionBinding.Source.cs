@@ -36,16 +36,19 @@ static partial class ForeignStarProjectionBinding
 
     internal static IReadOnlyList<SourceMaterialization> ApplyLate(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> localExistentialOwners, ReferenceMetadataIndex refs,
+        SourceHelperBinder sourceHelpers,
         Action<BirFileDeclaration, IReadOnlyList<BirClassDefinition>> admitMaterialized,
         Action<IReadOnlyList<BirClassDefinition>> projectMaterialized,
         Func<string, bool> localNativeOwner = null)
         => BindSourceRoots(roots, localExistentialOwners, refs, resetUsage: false,
-            admitMaterialized ?? throw new ArgumentNullException(nameof(admitMaterialized)), projectMaterialized, localNativeOwner);
+            admitMaterialized ?? throw new ArgumentNullException(nameof(admitMaterialized)), projectMaterialized, localNativeOwner,
+            sourceHelpers);
 
     static IReadOnlyList<SourceMaterialization> BindSourceRoots(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> localExistentialOwners, ReferenceMetadataIndex refs, bool resetUsage,
         Action<BirFileDeclaration, IReadOnlyList<BirClassDefinition>> admitMaterialized,
-        Action<IReadOnlyList<BirClassDefinition>> projectMaterialized, Func<string, bool> localNativeOwner)
+        Action<IReadOnlyList<BirClassDefinition>> projectMaterialized, Func<string, bool> localNativeOwner,
+        SourceHelperBinder sourceHelpers = null)
     {
         BeginBinding(localExistentialOwners, CollectClosedViewHints(roots, refs), resetUsage);
         void Names(BirGraphValue node)
@@ -81,7 +84,7 @@ static partial class ForeignStarProjectionBinding
                     && TryLocalNativeStarOwner(access.Owner, localNativeOwner, out _, out _))
                     throw new NotSupportedException(
                         $"bir2cir: a member on projected local CLR owner '{TypeNode.ToJson(access.Owner)}' requires a concrete construction");
-                var replacement = (_bindProjectedHelpers ? RewriteSourceStaticHelper(node, refs) : null)
+                var replacement = (_bindProjectedHelpers ? RewriteSourceStaticHelper(node, refs, sourceHelpers) : null)
                     ?? RewriteSourceClassifier(node, refs, localNativeOwner)
                     ?? RewriteSourceCall(node, refs, synthesized);
                 if (replacement == null) return;
@@ -146,7 +149,7 @@ static partial class ForeignStarProjectionBinding
         // compute the reached view for that exact accessor on this receiver.
         var selectedAccessor = selectedStorage == null ? null : refs.ResolveSelectedMethod(selectedStorage)
             ?? throw new InvalidOperationException("The projected property has no selected CLR accessor");
-        if (refs.TryForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
+        if (refs.TryBindSelectedForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
             out var view, out var ret, out var isVoid, out var method, selectedReference, declarationId, nativeKey, selectedAccessor))
             return new ForeignMethod(view, ret, isVoid, method, selectedReference);
         throw new NotSupportedException($"bir2cir: cannot bind exact foreign star member `{owner.Name}.{sourceName}`/"

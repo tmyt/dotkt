@@ -63,6 +63,18 @@ sealed class SourceHelperBinder
             || references?.DeclarationIdentityReturn(id, owner, 0, isStatic: true) != null;
     }
 
+    // A late optimization can classify a selected compiler helper, but it
+    // cannot turn an owner and method spelling into a new helper selection.
+    internal bool SelectsCompilerHelper(BirCallStatic call, string owner)
+    {
+        if (call.DeclarationId.OrDefault() is not { } id) return false;
+        var name = call.Method.OrDefault();
+        if (!call.MemberRef.HasValue
+            && declarations.Any(method => method.Identity == id && method.Static
+                && method.Owner == owner && method.Name == name)) return true;
+        return references?.SelectsCompilerHelper(id, owner, name, call.MemberRef.OrDefault()) == true;
+    }
+
     internal BirCallStatic Bind(BirCallStatic call) => call with {
         DeclarationId = Select(((TypeNode.Fqn)call.Owner.Value).Name, call.Method.Value,
             call.TypeArgs.HasValue ? call.TypeArgs.Value.Length : 0, call.Sig.Value).Identity,

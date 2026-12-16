@@ -14,14 +14,15 @@ static partial class ForeignStarProjectionBinding
         var actualReceiver = new BirCallStatic { Owner = new TypeNode.Fqn("probe.Calls"), Method = "receiver",
             Sig = Array.Empty<TypeNode>(), Ret = AnyN, Args = Array.Empty<IBirExpression>() };
         var classifier = new BirIsInstance { Type = new TypeNode.Nullable(list), E = Expr(actualReceiver) };
+        var countKey = refs.NativeMethodKeyOf(refs.PlatformDefinition("System.Collections.Generic.List`1").GetProperty("Count")!.GetMethod!);
         var count = new BirNativeInstance { Type = list, Method = "get_Count", Sig = Array.Empty<TypeNode>(), Ret = Int,
-            Recv = Expr(new BirLocal { Name = "preferred" }) };
+            NativeMethodKey = countKey, Recv = Expr(new BirLocal { Name = "preferred" }) };
         var property = new BirPropertyGet { Type = list, Name = "Count", Ret = Int,
             Recv = Expr(new BirLocal { Name = "preferred" }),
             _foreignDeclarationSignature = SourceTypeVector.Create(Array.Empty<TypeNode>()) };
         ClrMemberResolution.SelectProjectedStorage(refs, property);
         var methodProperty = new BirNativeInstance { Type = list, Method = "Count", Prop = "get", Ret = Int,
-            Sig = Array.Empty<TypeNode>(), Recv = Expr(new BirLocal { Name = "preferred" }) };
+            NativeMethodKey = countKey, Sig = Array.Empty<TypeNode>(), Recv = Expr(new BirLocal { Name = "preferred" }) };
         var statements = new IBirStatement[] {
             new BirVariable { Name = "preferred", Type = list, Init = Expr(new BirCast { Type = exactList, E = Expr(new BirLocal { Name = "input" }) }) },
             SourceStatement(classifier), SourceStatement(count), SourceStatement(property), SourceStatement(methodProperty),
@@ -40,34 +41,35 @@ static partial class ForeignStarProjectionBinding
         Require(loweredClassifier.Stmts.Value is [BirVariable capture] && ReferenceEquals(capture.Init.Value, actualReceiver)
             && loweredClassifier.Result.Value is BirConditional { Then.Value: BirConstant { Value.Value: BirLiteral.BooleanLiteral { Value: true } } },
             "nullable classifier did not capture its original operand once before the null branch");
-        Require(refs.TryForeignStarMethod(list, "get_Count", null, 0, Array.Empty<TypeNode>(),
-            out _, out _, out _, out _), "actual framework Count was not selectable");
+        var refused = false;
+        try { RewriteSourceCall(count with { NativeMethodKey = default }, refs, new()); }
+        catch (InvalidOperationException error) when (error.Message.Contains("has no selected declaration")) { refused = true; }
+        Require(refused, "a source call reselected the framework Count by spelling");
+        Require(refs.TrySelectAuthoredForeignViewMethod(list, "get_Count", Array.Empty<TypeNode>(),
+            out _, out _), "actual framework Count was not selectable for a new CLR call");
         foreach (var element in new TypeNode[] { new TypeNode.Nullable(String), new TypeNode.Nullable(Int) })
         {
             var collection = new TypeNode.Fqn("System.Collections.Generic.ICollection", new[] { element });
             foreach (var member in new[] { "Remove", "Contains" })
             {
-                Require(refs.TryForeignStarMethod(collection, member, null, 0, new[] { element },
-                    out _, out _, out _, out var selected)
+                Require(refs.TrySelectAuthoredForeignViewMethod(collection, member, new[] { element },
+                    out _, out var selected)
                     && selected.Name == member, "closed nullable owner slot was peeled before substitution");
-                Require(!refs.TryForeignStarMethod(collection, member, null, 0,
-                    new TypeNode[] { new TypeNode.Fqn("System.Guid") },
-                    out _, out _, out _, out _),
+                Require(!refs.TrySelectAuthoredForeignViewMethod(collection, member,
+                    new TypeNode[] { new TypeNode.Fqn("System.Guid") }, out _, out _),
                     "nullable owner substitution admitted an unrelated parameter type");
             }
         }
         var annotatedOwnerSlot = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
         foreach (var argument in new TypeNode[] { new TypeNode.Star(), new TypeNode.Projection("in", String) })
-            Require(refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer", new[] { argument }),
-                "Equals", null, 0, new TypeNode[] { annotatedOwnerSlot, annotatedOwnerSlot },
-                out _, out _, out _, out _),
-                "nullable annotation hid an already-selected owner slot's declaration identity");
-        Require(!refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.IDictionary", new TypeNode[] { String, Int }),
-            "ContainsKey", null, 0, new TypeNode[] { new TypeNode.Nullable(new TypeNode.Tv("type", 1)) },
-            out _, out _, out _, out _),
+            Require(refs.TrySelectAuthoredForeignViewMethod(new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer", new[] { argument }),
+                "Equals", new TypeNode[] { annotatedOwnerSlot, annotatedOwnerSlot }, out _, out _),
+                "nullable annotation hid the authored owner's matching slot");
+        Require(!refs.TrySelectAuthoredForeignViewMethod(new TypeNode.Fqn("System.Collections.Generic.IDictionary", new TypeNode[] { String, Int }),
+            "ContainsKey", new TypeNode[] { new TypeNode.Nullable(new TypeNode.Tv("type", 1)) }, out _, out _),
             "annotated distinct owner slots were conflated");
-        Require(!refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.ICollection", new TypeNode[] { new TypeNode.Nullable(Int) }),
-            "Remove", null, 0, new[] { Int }, out _, out _, out _, out _),
+        Require(!refs.TrySelectAuthoredForeignViewMethod(new TypeNode.Fqn("System.Collections.Generic.ICollection", new TypeNode[] { new TypeNode.Nullable(Int) }),
+            "Remove", new[] { Int }, out _, out _),
             "nullable value construction was conflated with its nonnullable argument");
         foreach (var statement in statements.Skip(2))
         {

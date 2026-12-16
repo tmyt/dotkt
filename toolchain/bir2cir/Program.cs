@@ -1095,7 +1095,7 @@ sealed class Pipeline
                 carrierRealization, finalCarrierTypes, aliasTransitions);
             ForeignStarProjectionBinding.ContinueWithProjection((type, shape) =>
                 lateProjection.Rewrite(type, preserveArrayShape: shape), lateProjection.MaterialNativeMethodArgument);
-            ForeignStarProjectionBinding.ApplyLate(captured, localExistentialOwners, refs,
+            ForeignStarProjectionBinding.ApplyLate(captured, localExistentialOwners, refs, collectionInputs.Helpers,
                 (file, appended) => suspendTransitions.PublishTypes(file, appended),
                 appended => {
                     if (appended.Count == 0) return;
