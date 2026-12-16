@@ -292,15 +292,17 @@ internal fun BirEmitter.memberFieldStamped(field: org.jetbrains.kotlin.ir.declar
 }
 
 /** #122's `sty` stamp on the value-node kinds bir2cir's StaticType reads a type from (see the note above). */
-private fun BirEmitter.styStamped(type: IrType, s: BirExpression): BirExpression = when (s) {
-	is BirLocal -> if (s.sty == null) s.copy(sty = birType(type)) else s
-	is BirCallLocal -> if (s.sty == null) s.copy(sty = birType(type)) else s
-	is BirCallStatic -> if (s.sty == null) s.copy(sty = birType(type)) else s
-	is BirCallInstance -> if (s.sty == null) s.copy(sty = birType(type)) else s
-	is BirFieldGet -> if (s.sty == null) s.copy(sty = birType(type)) else s
-	is BirLateinitGet -> if (s.sty == null) s.copy(sty = birType(type)) else s
-	is BirStaticFieldGet -> if (s.sty == null) s.copy(sty = birType(type)) else s
-	else -> s
+private fun BirEmitter.styStamped(type: IrType, s: BirExpression): BirExpression = s.withStaticType { birType(type) }
+
+internal fun BirExpression.withStaticType(type: () -> TypeNode): BirExpression = when (this) {
+	is BirLocal -> if (sty == null) copy(sty = type()) else this
+	is BirCallLocal -> if (sty == null) copy(sty = type()) else this
+	is BirCallStatic -> if (sty == null) copy(sty = type()) else this
+	is BirCallInstance -> if (sty == null) copy(sty = type()) else this
+	is BirFieldGet -> if (sty == null) copy(sty = type()) else this
+	is BirLateinitGet -> if (sty == null) copy(sty = type()) else this
+	is BirStaticFieldGet -> if (sty == null) copy(sty = type()) else this
+	else -> this
 }
 
 /** The plan's STABILITY test: a const or a read of an immutable non-ref-cell local/parameter re-reads for free and
@@ -571,7 +573,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		}
 		else {
 			// A lifted local class prepends its captured outer locals (evaluated here, in the outer context).
-			val capArgs = klass?.let { localClassCaptures[it] }?.map { capValueExpr(it) } ?: emptyList()
+			val capArgs = klass?.let { localClassCaptures[it] }?.map { captureArgument(it) } ?: emptyList()
 			val args = listOfNotNull(outerArg) + capArgs + ctorArgs
 			// Carry the complete selected declaration shape, including kotc-authored enclosing/capture slots. These entries
 			// correspond index-for-index with `args`; bir2cir links the exact local constructor and never chooses by arity.
