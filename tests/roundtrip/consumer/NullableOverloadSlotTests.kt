@@ -22,6 +22,12 @@ private open class LocalInheritedOverloadBase<T>(val owner: T) {
 }
 private class LocalInheritedOverloadDerived : LocalInheritedOverloadBase<Int>(29)
 
+private open class LocalCoincidentBase<T> {
+    fun read(specific: String) = 20
+    fun read(generic: T) = 10
+}
+private class LocalCoincidentChild : LocalCoincidentBase<String>()
+
 private suspend fun <T> localSuspendingOverload(marker: OverloadSlotMarker?): OverloadSlotResult<T> =
     OverloadSlotResult(marker, "marker")
 private suspend fun <T> localSuspendingOverload(value: T): OverloadSlotResult<T> = OverloadSlotResult(null, "value")
@@ -34,6 +40,16 @@ private suspend fun <T> suspendedOverloadSlot(context: CoroutineContext, remote:
 }
 
 class NullableOverloadSlotTests {
+    @TestAttribute
+    fun namedArgumentsSelectDistinctInheritedDeclarationsAfterSubstitution() {
+        val local = LocalCoincidentChild()
+        val remote = RemoteCoincidentChild()
+        check(local.read(generic = "a") == 10)
+        check(local.read(specific = "b") == 20)
+        check(remote.read(generic = "a") == 10)
+        check(remote.read(specific = "b") == 20)
+    }
+
     @TestAttribute
     fun localOverloadsUseSelectedParameterSlots() {
         val marker = OverloadSlotElement()

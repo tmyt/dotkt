@@ -709,26 +709,29 @@ internal fun BirEmitter.externalMemberDeclarationOwner(declaration: IrSimpleFunc
 
 /** A member belongs to a constructed classifier, not to the nullable type of the receiver expression. */
 internal fun BirEmitter.selectedMemberOwner(owner: IrClass, receiver: IrType,
-	selection: kotc.frontend.SelectedCallDeclarations.SelectedOwner? = null): TypeNode =
-	birType(selectedMemberOwnerType(owner, receiver, selection))
+	paths: List<kotc.frontend.SelectedCallDeclarations.SelectedOwner> = emptyList()): TypeNode =
+	birType(selectedMemberOwnerType(owner, receiver, paths))
 
 /** The selected Kotlin owner application, before projecting it into BIR. */
 internal fun BirEmitter.selectedMemberOwnerType(owner: IrClass, receiver: IrType,
-	selection: kotc.frontend.SelectedCallDeclarations.SelectedOwner? = null): IrType {
+	paths: List<kotc.frontend.SelectedCallDeclarations.SelectedOwner> = emptyList()): IrType {
 	fun application(type: IrType, classifier: IrClass): IrType =
 		correspondingSupertypeInstantiation(type, classifier, allowCapturedArguments = true, skipAmbiguous = true)
 			?: error("Selected member declaration has no unique owner application for its receiver")
-	val frame = selection?.frame
-	val parameters = frame?.let { it.typeParameters + innerSemanticEnclosingTypeParams(it) }.orEmpty()
-	// FIR selects the inheritance edge in the fake owner's generic frame.
-	// Apply the actual receiver to that frame, never search the target's edges again.
-	val selected = if (frame != null && parameters.isNotEmpty()) {
+	if (paths.isEmpty()) return application(receiver, owner).makeNotNull()
+	// A diamond can reach one declaration through different intermediate frames.
+	// Only the applications closed over this receiver must agree.
+	fun close(path: kotc.frontend.SelectedCallDeclarations.SelectedOwner): IrType {
+		val frame = path.frame ?: return path.type
+		val parameters = frame.typeParameters + innerSemanticEnclosingTypeParams(frame)
+		if (parameters.isEmpty()) return path.type
 		val arguments = (application(receiver, frame) as IrSimpleType).arguments
 		check(arguments.size == parameters.size) { "Selected member receiver and owner frame disagree" }
-		org.jetbrains.kotlin.ir.types.IrTypeSubstitutor(parameters.map { it.symbol }, arguments, true)
-			.substitute(selection.type)
-	} else selection?.type ?: receiver
-	return application(selected, owner).makeNotNull()
+		return org.jetbrains.kotlin.ir.types.IrTypeSubstitutor(parameters.map { it.symbol }, arguments, true)
+			.substitute(path.type)
+	}
+	return paths.map { application(close(it), owner).makeNotNull() }.distinct().singleOrNull()
+		?: error("Selected declaration on '${owner.name}' has different applications for its receiver")
 }
 
 /** The Kotlin-facing declaration owner written by dll2klib. This fact is kept distinct from the exact TypeDef name;

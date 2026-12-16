@@ -132,7 +132,7 @@ internal fun BirEmitter.bodyStatements(body: org.jetbrains.kotlin.ir.IrElement?)
 internal fun BirEmitter.inlineSpliceCallSameModule(call: IrCall): BirCallInline = emitOwnerfulInlineNode(call)
 
 private fun BirEmitter.selectedInlineDeclarationId(call: IrCall, declaration: IrSimpleFunction): String =
-	declarationIdForPhysicalAllocation(call.symbol.owner) ?: declarationIdForPhysicalAllocation(declaration)
+	declarationIdForPhysicalAllocation(selectedUse(call)?.target?.declaration ?: declaration)
 		?: error("Selected inline declaration '${declaration.name}' has no declaration identity")
 
 /** Render one `callInline` argument slot — GRANULARITY trigger (d) of §2.7, shared by the three inline emitters.
@@ -182,7 +182,8 @@ private fun BirEmitter.inlineArgument(
 internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 	// The selected declaration supplies the generic frame, not the inherited fake override.
 	// Receiver and argument values still come from the original invocation.
-	val callee = call.symbol.owner.let { if (it.isFakeOverride) it.resolveFakeOverride() ?: it else it }
+	val callee = selectedUse(call)?.target?.declaration
+		?: call.symbol.owner.let { if (it.isFakeOverride) it.resolveFakeOverride() ?: it else it }
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
 	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null

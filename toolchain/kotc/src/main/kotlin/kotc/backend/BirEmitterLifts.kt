@@ -693,12 +693,11 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	}
 	val fn = node.symbol.owner as? IrSimpleFunction
 		?: return unsupported(node, "this function reference", "only references to plain (simple) functions are supported")
-	val selectedDeclaration = kotc.frontend.SelectedCallDeclarations.at(
-		sourcePathOf(node), node.endOffset, fn.name.asString(), reference = true,
-	)
-	val selectedApplication = kotc.frontend.SelectedCallDeclarations.referenceSelectionAt(
+	val selected = kotc.frontend.SelectedCallDeclarations.forReference(
 		sourcePathOf(node), node.endOffset, fn.name.asString(),
-	)
+	)?.target
+	val selectedDeclaration = selected?.declaration
+	val selectedApplication = selected?.paths.orEmpty()
 	// An ADAPTER reference (`obj::member` / `::member` whose signature needs coercing to the expected function type —
 	// e.g. `MutableCollection<E>.add` (returns Boolean) referenced where a `(E) -> Unit` is expected): the frontend
 	// synthesizes an adapter fn with origin ADAPTER_FOR_CALLABLE_REFERENCE, a REAL body that calls the reflection target

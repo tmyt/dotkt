@@ -8,7 +8,10 @@ package kotc.frontend
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Visibilities
-import org.jetbrains.kotlin.fir.backend.Fir2IrComponents
+import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
+import org.jetbrains.kotlin.ir.symbols.IrClassifierSymbol
+import org.jetbrains.kotlin.ir.util.SymbolRemapper
+import org.jetbrains.kotlin.ir.util.SimpleTypeRemapper
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
@@ -43,7 +46,6 @@ import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
-import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
@@ -63,10 +65,12 @@ object SelectedCallDeclarations {
 	private data class Key(val file: String, val end: Int, val name: String, val reference: Boolean)
 	private data class Owner(val type: ConeKotlinType, val frame: ConeClassLikeType? = null)
 	data class SelectedOwner(val type: IrType, val frame: IrClass?)
-	private val source = linkedMapOf<Key, FirNamedFunctionSymbol>()
-	private val ir = mutableMapOf<Key, IrSimpleFunction>()
-	private val intersections = mutableMapOf<Key, List<FirNamedFunctionSymbol>>()
-	private val irIntersections = mutableMapOf<Key, List<IrSimpleFunction>>()
+	private data class SourceEdge(val declaration: FirNamedFunctionSymbol, val paths: List<Owner>)
+	private data class SourceUse(val target: SourceEdge, val intersection: List<SourceEdge>?)
+	data class Selected(val declaration: IrSimpleFunction, val paths: List<SelectedOwner>)
+	data class Use(val target: Selected, val intersection: List<Selected>?)
+	private val source = linkedMapOf<Key, SourceUse>()
+	private val ir = mutableMapOf<Key, Use>()
 	private val adapterCalls = java.util.IdentityHashMap<IrCall, Key>()
 	private val libraryEnumSymbols = linkedSetOf<FirNamedFunctionSymbol>()
 	private val libraryEnumProperties = linkedSetOf<FirPropertySymbol>()
@@ -77,7 +81,7 @@ object SelectedCallDeclarations {
 	private val irExplicitReceiverCasts = mutableMapOf<Key, IrType>()
 
 	fun reset() {
-		source.clear(); ir.clear(); intersections.clear(); irIntersections.clear(); adapterCalls.clear(); owners.clear(); irOwners.clear()
+		source.clear(); ir.clear(); adapterCalls.clear(); owners.clear(); irOwners.clear()
 		libraryEnumSymbols.clear(); libraryEnumProperties.clear(); libraryEnumDeclarations.clear()
 		explicitReceiverCasts.clear(); irExplicitReceiverCasts.clear()
 	}
@@ -94,10 +98,7 @@ object SelectedCallDeclarations {
 	}
 
 	fun referenceOwnerAt(file: String?, end: Int, name: String): IrType? =
-		referenceSelectionAt(file, end, name)?.type
-
-	fun referenceSelectionAt(file: String?, end: Int, name: String): SelectedOwner? =
-		file?.let { irOwners[Key(it, end, name, reference = true)] }
+		file?.let { irOwners[Key(it, end, name, reference = true)]?.type }
 
 	fun explicitReceiverCastAt(file: String?, end: Int, name: String): IrType? =
 		file?.let { irExplicitReceiverCasts[Key(it, end, name, reference = false)] }
@@ -115,7 +116,7 @@ object SelectedCallDeclarations {
 	}
 
 	fun capture(files: List<FirFile>, scopes: ScopeSession) {
-		val applications = mutableMapOf<Pair<FirSession, FirNamedFunctionSymbol>, Owner?>()
+		val applications = mutableMapOf<Pair<FirNamedFunctionSymbol, FirNamedFunctionSymbol>, List<Owner>>()
 		for (file in files) {
 			val path = file.sourceFile?.path ?: continue
 			file.accept(object : FirDefaultVisitorVoid() {
@@ -140,8 +141,6 @@ object SelectedCallDeclarations {
 							unwrapped.intersections.filterIsInstance<FirNamedFunctionSymbol>().flatMap(::branches)
 						else listOf(function.unwrapFakeOverrides())
 					}
-					if (symbol.unwrapSubstitutionOverrides() is FirIntersectionOverrideFunctionSymbol)
-						intersections[key] = branches(symbol).distinct()
 					// FIR2IR can omit an explicit cast on a fake override of Any.toString.
 					// Keep its selected Kotlin view, not the fake owner's open parameters.
 					val cast = access.explicitReceiver as? FirTypeOperatorCall
@@ -151,25 +150,28 @@ object SelectedCallDeclarations {
 					// Global references can acquire a use-site owner without type substitution. Local functions
 					// retain their emitted symbol; their Fir2Ir registration scope has ended by conversion time.
 					if (original === symbol && (access !is FirCallableReferenceAccess || symbol.fir.status.visibility == Visibilities.Local)) return
-					val previous = source.putIfAbsent(key, original)
-					check(previous == null || previous === original) { "Conflicting selected declarations at $key" }
-					if (original !== symbol && key !in owners) {
-						val session = file.moduleData.session
-						val lookup = session to symbol
-						if (lookup !in applications) applications[lookup] = inheritedApplication(symbol, original, session, scopes)
-						applications[lookup]?.let { recordOwner(key, it) }
+					fun edge(target: FirNamedFunctionSymbol): SourceEdge {
+						if (target === symbol || key in owners) return SourceEdge(target, listOfNotNull(owners[key]))
+						return SourceEdge(target, applications.getOrPut(symbol to target) {
+							inheritedApplications(symbol, target, file.moduleData.session, scopes)
+						})
 					}
+					val intersection = if (symbol.unwrapSubstitutionOverrides() is FirIntersectionOverrideFunctionSymbol)
+						branches(symbol).distinct().map(::edge) else null
+					val use = SourceUse(edge(original), intersection)
+					val previous = source.putIfAbsent(key, use)
+					check(previous == null || previous == use) { "Conflicting selected declarations at $key" }
 				}
 			})
 		}
 	}
 
-	private fun inheritedApplication(symbol: FirNamedFunctionSymbol, original: FirNamedFunctionSymbol,
-		session: FirSession, scopes: ScopeSession): Owner? {
-		val declaration = original.fir.dispatchReceiverType?.lowerBoundIfFlexible() as? ConeClassLikeType ?: return null
-		val use = symbol.fir.dispatchReceiverType?.lowerBoundIfFlexible() as? ConeClassLikeType ?: return null
-		if (declaration.typeArguments.isEmpty() || declaration.lookupTag == use.lookupTag) return null
-		val scope = use.scope(session, scopes, CallableCopyTypeCalculator.DoNothing, FirResolvePhase.BODY_RESOLVE) ?: return null
+	private fun inheritedApplications(symbol: FirNamedFunctionSymbol, original: FirNamedFunctionSymbol,
+		session: FirSession, scopes: ScopeSession): List<Owner> {
+		val declaration = original.fir.dispatchReceiverType?.lowerBoundIfFlexible() as? ConeClassLikeType ?: return emptyList()
+		val use = symbol.fir.dispatchReceiverType?.lowerBoundIfFlexible() as? ConeClassLikeType ?: return emptyList()
+		if (declaration.typeArguments.isEmpty() || declaration.lookupTag == use.lookupTag) return emptyList()
+		val scope = use.scope(session, scopes, CallableCopyTypeCalculator.DoNothing, FirResolvePhase.BODY_RESOLVE) ?: return emptyList()
 		scope.processFunctionsByName(symbol.name) { }
 		val seen = mutableSetOf<Pair<FirNamedFunctionSymbol, FirTypeScope>>()
 		val applications = linkedSetOf<Owner>()
@@ -190,22 +192,36 @@ object SelectedCallDeclarations {
 			}
 		}
 		visit(symbol, scope)
-		return applications.singleOrNull()
+		return applications.toList()
 	}
 
-	fun convertDeclarations(components: Fir2IrComponents, module: IrModuleFragment) {
+	fun convertDeclarations(result: Fir2IrActualizedResult) {
+		val components = result.components
+		val module = result.irModuleFragment
+		// The captured target and its owner paths predate expect/actual linking.
+		// Use the compiler's symbol map, just as for the actualized call in the IR.
+		val actual = result.irActualizedResult?.expectActualMap?.symbolMap.orEmpty()
+		val types = SimpleTypeRemapper(object : SymbolRemapper.Empty() {
+			override fun getReferencedClassifier(symbol: IrClassifierSymbol): IrClassifierSymbol =
+				(actual[symbol] ?: symbol) as IrClassifierSymbol
+		})
+		fun convertType(type: ConeKotlinType): IrType {
+			val irType = with(components.typeConverter) { type.toIrType() }
+			return types.remapType(irType)
+		}
 		for ((key, type) in explicitReceiverCasts)
-			irExplicitReceiverCasts[key] = with(components.typeConverter) { type.toIrType() }
-		for ((key, owner) in owners)
-			irOwners[key] = with(components.typeConverter) {
-				SelectedOwner(owner.type.toIrType(), owner.frame?.let {
-					checkNotNull(it.toIrType().classifierOrNull?.owner as? IrClass) { "Selected owner frame has no class" }
-				})
-			}
-		for ((key, symbol) in source)
-			ir[key] = components.declarationStorage.getIrFunctionSymbol(symbol).owner as IrSimpleFunction
-		for ((key, symbols) in intersections)
-			irIntersections[key] = symbols.map { components.declarationStorage.getIrFunctionSymbol(it).owner as IrSimpleFunction }
+			irExplicitReceiverCasts[key] = convertType(type)
+		fun convert(owner: Owner) = SelectedOwner(convertType(owner.type), owner.frame?.let {
+			checkNotNull(convertType(it).classifierOrNull?.owner as? IrClass) { "Selected owner frame has no class" }
+		})
+		fun convertEdge(edge: SourceEdge): Selected {
+			val symbol = components.declarationStorage.getIrFunctionSymbol(edge.declaration)
+			return Selected((actual[symbol] ?: symbol).owner as IrSimpleFunction,
+				edge.paths.map(::convert))
+		}
+		for ((key, owner) in owners) irOwners[key] = convert(owner)
+		for ((key, use) in source)
+			ir[key] = Use(convertEdge(use.target), use.intersection?.map(::convertEdge))
 		for (symbol in libraryEnumSymbols)
 			libraryEnumDeclarations += components.declarationStorage.getIrFunctionSymbol(symbol).owner as IrSimpleFunction
 		for (symbol in libraryEnumProperties) {
@@ -239,12 +255,10 @@ object SelectedCallDeclarations {
 	private fun keyForCall(call: IrCall, file: String?): Key? =
 		adapterCalls[call] ?: file?.let { Key(it, call.endOffset, call.symbol.owner.name.asString(), reference = false) }
 
-	fun forCall(call: IrCall, file: String?): IrSimpleFunction? = keyForCall(call, file)?.let(ir::get)
-	fun defaultBranchesForCall(call: IrCall, file: String?): List<IrSimpleFunction>? = keyForCall(call, file)?.let(irIntersections::get)
-	fun ownerForCall(call: IrCall, file: String?): SelectedOwner? = keyForCall(call, file)?.let(irOwners::get)
+	fun forCall(call: IrCall, file: String?): Use? = keyForCall(call, file)?.let(ir::get)
 
-	fun at(file: String?, end: Int, name: String, reference: Boolean = false): IrSimpleFunction? =
-		file?.let { ir[Key(it, end, name, reference)] }
+	fun forReference(file: String?, end: Int, name: String): Use? =
+		file?.let { ir[Key(it, end, name, reference = true)] }
 
 	fun isLibraryEnumOperation(declaration: IrSimpleFunction): Boolean = declaration in libraryEnumDeclarations
 }
