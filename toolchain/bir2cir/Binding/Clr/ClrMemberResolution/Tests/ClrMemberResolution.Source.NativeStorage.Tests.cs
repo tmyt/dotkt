@@ -234,6 +234,8 @@ static partial class ClrMemberResolution
             Need(decoy.DeclaringType != message.DeclaringType && decoy.Name == message.Name && decoy.ReturnType == message.ReturnType,
                 "the decoy must present the same accessor name and return");
             DischargePendingNativeOverride(pending, new BirMethodImpl { Member = message.Name, SelectedReferenceMethod = decoy }, references);
+            var neighbor = typeof(Exception).GetProperty(nameof(Exception.HelpLink))!.GetMethod!;
+            DischargePendingNativeOverride(pending, new BirMethodImpl { Member = message.Name, SelectedReferenceMethod = neighbor }, references);
             DischargePendingNativeOverride(pending, new BirMethodImpl { Member = message.Name }, references);
             Need(pending.PendingOverrideOwner.HasValue && pending.PendingOverrideNativeKey.HasValue,
                 "an unrelated MethodDef or an unlinked descriptor discharged a selected base slot");
