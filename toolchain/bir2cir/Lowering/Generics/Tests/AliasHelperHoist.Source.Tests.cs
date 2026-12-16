@@ -193,7 +193,7 @@ static partial class AliasHelperHoist
             throw new InvalidOperationException("Ordinary alias helper did not retain the selected MethodDef rather than its same-shape namesake");
         var call = MemberCallSubstitution.RenderRule3HelperCall(plan,
             [new BirLocal { Name = "receiver" }, new BirLocal { Name = "argument" }], refs);
-        if (call.DeclarationId.HasValue || !call.DotktDeclarationIdentityBound.OrDefault()
+        if (call.DeclarationId.HasValue
             || call.Method.OrDefault() != "SelectedRead"
             || call.Owner.OrDefault() is not TypeNode.Fqn { Assembly: assemblyName })
             throw new InvalidOperationException("External alias helper was left as an unbound frontend declaration");

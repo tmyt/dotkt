@@ -15,8 +15,6 @@ using DotKt.Toolchain;
 // queries use the index's name view without a physical-local override.
 static partial class ClrMemberResolution
 {
-    const string DeclarationIdentityBoundKey = "dotktDeclarationIdentityBound";
-
     // Proof demand reads the same selected MethodDef as native linkage.
     static MethodInfo SelectedGenericProofDeclaration(TypeNode owner, string name, int arity,
         bool instance, ReferenceMetadataIndex refs, string nativeMethodKey)

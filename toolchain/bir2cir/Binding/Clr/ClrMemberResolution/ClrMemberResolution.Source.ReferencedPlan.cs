@@ -4,9 +4,13 @@ using DotKt.Bir.Lowering;
 
 static partial class ClrMemberResolution
 {
+    abstract record ReferencedTarget;
+    sealed record KotlinTarget(string Identity, string NativeWitness) : ReferencedTarget;
+    sealed record NativeTarget(string Key) : ReferencedTarget;
+
     sealed record ReferencedCallInput(string Kind, TypeNode Owner, string Name, TypeNode[] Signature,
-        int MethodArity, string Identity, bool AlreadyBound, TypeNode[] SourceSignature,
-        string PropertyName, string PropertyKind, string Prop, bool Super, string NativeMethodKey = null);
+        int MethodArity, ReferencedTarget Target, TypeNode[] SourceSignature,
+        string PropertyName, string PropertyKind, string Prop, bool Super);
 
     sealed record ReferencedCallPlan(bool PropertySelected = false,
         string PropertyName = null, string PropertyKind = null, string PhysicalName = null, bool SetVirtual = false,
@@ -29,45 +33,34 @@ static partial class ClrMemberResolution
         return BirMemberReference.FromPhysical(MemberRefOf(null, refs, method, MemberRefNode.Kinds.Method, declaring, owner.Args));
     }
 
-    // This is the same final selector for the owning stage and the genuine
-    // later physical DOM consumers. Readers/writers own transport, not matching.
     static ReferencedCallPlan PlanReferencedCall(ReferencedCallInput call, string context,
-        ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes,
-        IReadOnlySet<string> localDeclarationIds)
+        ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes)
     {
-        // An exact producer may keep the selected referenced identity beside its MemberRef so that a receiver
-        // later erased to an existential carrier is re-targeted by that identity. Once that binding has run,
-        // the MemberRef already realizes the identity, so it is consumed here rather than re-selected.
-        if (call.AlreadyBound)
-            return new(IdentityBound: call.Identity != null && !localDeclarationIds.Contains(call.Identity));
         if (call.Owner is not TypeNode.Fqn owner || call.Name == null || call.Signature == null)
             return new();
-        if (call.Identity != null && localDeclarationIds.Contains(call.Identity)) return new();
         var isStatic = call.Kind is "callStatic" or "newDelegate";
-        // The producer owns the target for both static and receiver calls.
-        // A surviving descriptor may describe a later non-reference lowering,
-        // but it cannot admit a referenced MethodDef or accessor by name.
-        if (call.Identity == null && call.NativeMethodKey == null) return new();
         var signature = call.SourceSignature ?? call.Signature;
         if (signature.Any(type => type == null)) return new();
         KotlinPropertyAccessors.TryCallIdentity(call.PropertyName, call.PropertyKind, call.Name, call.Prop,
             out var propertyName, out var propertyKind);
         var name = call.Name;
         var property = propertyKind is "get" or "set";
-        if (call.NativeMethodKey != null)
+        if (call.Target is NativeTarget native)
         {
             var open = ResolveOwnerType(owner, refs);
-            var selected = ClrDeclarationMatching.MethodForNativeKey(refs, open, call.MethodArity, !isStatic, call.NativeMethodKey);
+            var selected = ClrDeclarationMatching.MethodForNativeKey(refs, open, call.MethodArity, !isStatic, native.Key);
             var reference = ClrMemberReferences.MemberRefOf(refs, localTypes, selected, MemberRefNode.Kinds.Method, open, owner.Args);
             return new(Signature: reference.ParameterTypes, Reference: reference, Declaration: selected,
                 DelegateOwnerArguments: (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
         }
-        var callOwner = refs.SelectedCallOwner(call.Identity, owner) ?? ResolveOwnerType(owner, refs)
+        var kotlin = (KotlinTarget)call.Target;
+        var callOwner = refs.SelectedCallOwner(kotlin.Identity, owner) ?? ResolveOwnerType(owner, refs)
             ?? throw new InvalidOperationException($"bir2cir: selected call owner '{owner.Name}' does not resolve");
-        if (!refs.TryDeclarationIdentityMethod(localTypes, call.Identity, call.MethodArity, isStatic, signature,
+        if (!refs.TryDeclarationIdentityMethod(localTypes, kotlin.Identity, call.MethodArity, isStatic, signature,
             callOwner, owner.Args, out _, out var declaration, out _, out var failure))
             throw new InvalidOperationException($"bir2cir: {context} [{call.Kind} {owner.Name}.{name}]: " +
-                $"frontend declaration identity '{call.Identity}' {failure}");
+                $"frontend declaration identity '{kotlin.Identity}' {failure}");
+        CheckNativeWitness(refs, declaration, kotlin.NativeWitness);
         // Identity selected the MethodDef, not the receiver's instantiation
         // of its declaring type. Project through that actual call owner.
         var linked = ClrMemberReferences.MemberRefOf(refs, localTypes, declaration, MemberRefNode.Kinds.Method, callOwner, owner.Args);
@@ -76,5 +69,13 @@ static partial class ClrMemberResolution
             Signature: linked.ParameterTypes, Reference: linked, Declaration: declaration,
             DelegateOwnerArguments: (linked.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>(),
             IdentityBound: true, StampReturn: call.Kind == "constrainedCall");
+    }
+
+    static void CheckNativeWitness(ReferenceMetadataIndex refs, MethodInfo declaration, string witness)
+    {
+        if (witness == null || refs.MatchesNativeMethod(declaration, witness)) return;
+        var physical = refs.EmittedMethodOf(declaration, requireCounterpart: false);
+        if (physical != null && physical != declaration && refs.MatchesNativeMethod(physical, witness)) return;
+        throw new InvalidOperationException($"bir2cir: native key disagrees with selected method '{declaration.Name}'");
     }
 }

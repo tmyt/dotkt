@@ -36,7 +36,7 @@ static partial class ClrMemberResolution
             var reference = call.MemberRef.Value;
             Require(call.Owner.Value == (((TypeNode.Fqn)text) with { Assembly = definingAssembly })
                 && !call.OwnerType.IsPresent && call.Method.Value == "Concat"
-                && call.Virtual.HasValue && !call.Virtual.Value && call.DotktDeclarationIdentityBound.Value
+                && call.Virtual.HasValue && !call.Virtual.Value
                 && call.Ret.Value == text && call.Sty.Value == text
                 && call.Sig.Value.SequenceEqual(new TypeNode[] { obj, obj })
                 && reference.Kind.Value == MemberRefNode.Kinds.Method && reference.Name.Value == "Concat"
@@ -66,7 +66,7 @@ static partial class ClrMemberResolution
             var itemReference = instance.MemberRef.Value;
             var scopedOwner = owner with { Assembly = definingAssembly };
             Require(instance.OwnerType.Value == scopedOwner && instance.Method.Value == "get_Item" && instance.Virtual.Value
-                && instance.DotktDeclarationIdentityBound.Value && instance.Ret.Value == text && instance.Sty.Value == text
+                && instance.Ret.Value == text && instance.Sty.Value == text
                 && instance.ResultTypeStamp == text && itemReference.ReturnType.Value == new TypeNode.Tv("type", 0)
                 && itemReference.DeclaringType.Value == owner && itemReference.Kind.Value == MemberRefNode.Kinds.Method
                 && itemReference.Name.Value == "get_Item" && itemReference.Assembly.Value == definingAssembly
@@ -101,7 +101,7 @@ static partial class ClrMemberResolution
                     && protectedCall.MemberReturnType.Value == obj && protectedCall.Ret.Value == obj && protectedCall.Sty.Value == obj
                     && protectedCall.Sig.HasValue && protectedCall.Sig.Value.Length == 0
                     && protectedCall.Args.HasValue && protectedCall.Args.Value.Length == 0
-                    && protectedCall.DotktDeclarationIdentityBound.Value && protectedCall.Virtual.Value
+                    && protectedCall.Virtual.Value
                     && protectedCall.OwnerType.Value == scopedObject && protectedCall.Method.Value == "MemberwiseClone"
                     && protectedCall.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.Method
                     && protectedCall.MemberRef.Value.Assembly.Value == definingAssembly

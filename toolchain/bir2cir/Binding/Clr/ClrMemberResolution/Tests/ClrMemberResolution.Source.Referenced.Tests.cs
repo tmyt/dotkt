@@ -69,7 +69,7 @@ static partial class ClrMemberResolution
             var direct = new BirNewDelegate { CalleeOwner = text, Method = "Concat", Sig = new TypeNode[] { declarationText, declarationText },
                 MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, locals, concatMethod,
                     MemberRefNode.Kinds.Method, typeof(string), null)),
-                FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text, text }), DotktDeclarationIdentityBound = false };
+                FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text, text }) };
             var keyless = Concat() with { NativeMethodKey = default };
             var keylessDelegate = direct with { MemberRef = default };
             var boundReceiver = new BirLocal { Name = "text", Sty = text };
@@ -137,8 +137,8 @@ static partial class ClrMemberResolution
                 && generic.MemberRef.Value.ReturnType.Value == new TypeNode.Array(new TypeNode.Tv("method", 0))
                 && generic.TypeArgs.Value.Single() == text,
                 "selected physical generic flags/frame were replaced by source parameter facts");
-            Require(direct.MemberRef.Value.Name.Value == "Concat" && direct.DotktDeclarationIdentityBound.HasValue
-                && !direct.DotktDeclarationIdentityBound.Value && !direct._resolvedMethodTypeParams.IsPresent,
+            Require(direct.MemberRef.Value.Name.Value == "Concat"
+                && !direct._resolvedMethodTypeParams.IsPresent,
                 "static delegate declaration or optional false presence changed");
             Require(ReferenceEquals(bound.MemberRef.OrDefault(), selectedBound) && !bound.ArgTypes.IsPresent
                 && ReferenceEquals(bound.Recv.Value, boundReceiver), "bound delegate declaration or receiver ownership changed");
@@ -189,12 +189,40 @@ static partial class ClrMemberResolution
             var ordinaryProperty = Property(false) with { Method = "unused-display-label" };
             var superProperty = Property(true);
             var keylessProperty = Property(false) with { DeclarationId = default };
+            var conflicting = Property(false) with { NativeMethodKey = Key(typeof(IList<>).GetMethod("RemoveAt")!) };
+            var rejected = false;
+            try
+            {
+                ResolveReferencedStaticCalls(File(conflicting), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            }
+            catch (InvalidOperationException) when (!conflicting.MemberRef.IsPresent) { rejected = true; }
+            Require(rejected, "the native key replaced the selected getter with " + conflicting.MemberRef.OrDefault()?.Name.OrDefault());
+            var witnessed = Property(false) with { NativeMethodKey = Key(typeof(IList<>).GetProperty("Item")!.GetMethod!) };
+            ResolveReferencedStaticCalls(File(witnessed), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            Require(witnessed.MemberRef.Value.Name.Value == "get_Item" && !witnessed.NativeMethodKey.IsPresent
+                && !witnessed.DeclarationId.IsPresent && witnessed.Virtual.Value,
+                "an agreeing native witness bypassed the Kotlin property contract");
+            var retained = witnessed with { DeclarationId = selectedPropertyId,
+                NativeMethodKey = Key(typeof(IList<>).GetProperty("Item")!.GetMethod!) };
+            ResolveReferencedStaticCalls(File(retained), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            Require(ReferenceEquals(retained.MemberRef.Value, witnessed.MemberRef.Value)
+                && !retained.DeclarationId.IsPresent && !retained.NativeMethodKey.IsPresent,
+                "an exact link was rebuilt or kept a second selector");
+            var mixed = retained with { NativeMethodKey = Key(typeof(IList<>).GetMethod("RemoveAt")!) };
+            rejected = false;
+            try
+            {
+                ResolveReferencedStaticCalls(File(mixed), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            }
+            catch (InvalidOperationException) when (ReferenceEquals(mixed.MemberRef.Value, retained.MemberRef.Value))
+            { rejected = true; }
+            Require(rejected, "a contradictory native key survived an exact link");
             var delegateReceiver = new BirLocal { Name = "list", Sty = listType };
             var selectedDelegate = new BirNewBoundDelegate { OwnerType = listType, Method = "element",
                 DeclarationId = selectedPropertyId, Recv = delegateReceiver, Sig = new TypeNode[] { integer },
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { integer }) };
             ResolveReferencedStaticCalls(File(selectedDelegate), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
-            Require(selectedDelegate.DotktDeclarationIdentityBound.Value && !selectedDelegate.DeclarationId.IsPresent
+            Require(!selectedDelegate.DeclarationId.IsPresent
                 && selectedDelegate.MemberRef.Value.Name.Value == "get_Item"
                 && selectedDelegate.MemberRef.Value.DeclaringType.Value == interfaceType
                 && selectedDelegate.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
@@ -213,20 +241,20 @@ static partial class ClrMemberResolution
                 && selectedConstrained.MemberRef.Value.DeclaringType.Value == interfaceType
                 && selectedConstrained.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
                 && selectedConstrained.ResolvedMemberReturn.Value == new TypeNode.Tv("type", 0)
-                && selectedConstrained.DotktDeclarationIdentityBound.Value && !selectedConstrained.DeclarationId.IsPresent
+                && !selectedConstrained.DeclarationId.IsPresent
                 && !selectedConstrained.ArgTypes.IsPresent && !selectedConstrained.PropertyName.IsPresent
                 && ReferenceEquals(selectedConstrained.Recv.Value, constrainedReceiver)
                 && ReferenceEquals(selectedConstrained.Args.Value[0], constrainedIndex),
                 "constrained identity selection reinterpreted a physical getter name, changed its frame or copied an operand");
             Require(inheritedSelection.MemberRef.Value.DeclaringType.Value == interfaceType
                 && inheritedSelection.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
-                && inheritedSelection.DotktDeclarationIdentityBound.Value && !inheritedSelection.DeclarationId.IsPresent
+                && !inheritedSelection.DeclarationId.IsPresent
                 && ReferenceEquals(inheritedSelection.Recv.Value, selectedReceiver)
                 && ReferenceEquals(inheritedSelection.Args.Value[0], selectedIndex),
                 "selected interface MethodDef was not projected through the constructed implementing receiver");
             foreach (var property in new[] { ordinaryProperty, superProperty })
-                Require(property.DotktDeclarationIdentityBound.OrDefault()
-                    && property.MemberRef.OrDefault()?.Name.OrDefault() == "get_Item" && property.Method.Value == "get_Item"
+                Require(property.MemberRef.HasValue
+                    && property.MemberRef.Value.Name.Value == "get_Item" && property.Method.Value == "get_Item"
                     && property.PropertyName.OrDefault() == "element" && property.PropertyAccessor.OrDefault() == "get"
                     && !property.Prop.IsPresent && property.Virtual.Value == !property.Super.Value
                     && property.MemberRef.Value.DeclaringType.Value == interfaceType,

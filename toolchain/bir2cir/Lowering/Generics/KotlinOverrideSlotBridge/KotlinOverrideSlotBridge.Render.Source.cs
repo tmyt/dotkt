@@ -95,7 +95,6 @@ static partial class KotlinOverrideSlotBridge
             call.OwnerType = ClrMemberResolution.ExactDeclaringOwner(nativeReference);
             call.Method = nativeReference.Name;
             call.MemberRef = BirMemberReference.FromPhysical(nativeReference);
-            call.DotktDeclarationIdentityBound = true;
         }
         // The owner application can still change in carrier lowering.
         // Carry the selected declaration to the final physical binder.

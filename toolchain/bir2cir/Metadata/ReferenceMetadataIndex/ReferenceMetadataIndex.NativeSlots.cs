@@ -86,10 +86,17 @@ sealed partial class ReferenceMetadataIndex
 
     // Decode an already linked MethodDef, including return type and modifiers.
     // A miss must not try a different owner, inherited method or overload.
-    internal MethodInfo ResolveSelectedMethod(BirMemberReference reference)
+    internal MethodInfo ResolveSelectedMethod(BirMemberReference reference, string identity = null)
     {
         if (!reference.GenericArity.HasValue || reference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
             || ResolvePhysicalMemberOwner(owner, reference.Assembly.OrDefault()) is not { } definition) return null;
+        if (identity != null)
+        {
+            if (!TryReadSourceMethod(identity, out var binding)
+                && !TryPublishedMethodDefinition(definition, identity, out binding)) return null;
+            var selected = SelectedReferenceMethod(binding);
+            return selected != null && IsSelectedMethodImplOperand(reference, selected) ? selected : null;
+        }
         return definition.GetMethods(MemberProbeFlags).SingleOrDefault(method => MatchesLinkedMethod(reference, method));
     }
 

@@ -60,7 +60,6 @@ static partial class ReverseEnumeratorBridgeSynthesis
                         iteratorCall.Ret = SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(reference.ReturnType),
                             ((TypeNode.Fqn)reference.DeclaringType).Args ?? []);
                         iteratorCall.Method = reference.Name;
-                        iteratorCall.DotktDeclarationIdentityBound = true;
                     }
                     IBirExpression result;
                     if (NodeType.IsNothing(iterator.SemanticReturn))
