@@ -7,7 +7,7 @@ using DotKt.Cir;
 // such an operand enters bir2cir or is created by it. The selection is a
 // frontend DeclarationId, a native MethodDef/FieldDef key, a member reference,
 // a source override lineage that will be projected, or a role that names no declaration at all (a
-// primitive IL operation, an IR intrinsic, a [Flags] operation, an Object slot,
+// primitive IL operation, an IR intrinsic, an Object slot,
 // the await protocol). A spelled owner and member name is never a selection,
 // so no consumer downstream of these checks searches for one.
 //

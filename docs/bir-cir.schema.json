@@ -3269,7 +3269,7 @@
     "nodeKind": {
       "enum": [
         "local", "const", "this", "var", "setLocal",
-        "callInstance", "callStatic", "callInline", "callLocal", "localFunRef", "objMethod", "delegateInvoke",
+        "callInstance", "callStatic", "callInline", "callLocal", "localFunRef", "objMethod", "flagsOperation", "delegateInvoke",
         "binOp", "unaryOp", "conv", "cast", "isInst", "isInstRef", "objEq", "concat", "cond",
         "field", "setField", "staticField", "lateinitIsInitialized",
         "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
@@ -3292,6 +3292,7 @@
       },
       "oneOf": [
         { "properties": { "k": { "const": "lateinitIsInitialized" }, "lateinitDeclarationId": { "type": "string" }, "ownerType": { "$ref": "#/$defs/type" }, "recv": { "$ref": "#/$defs/node" } }, "required": ["lateinitDeclarationId"], "$comment": "BIR-only lexical initialization query. Receiver expression and constructed Kotlin declaration owner are retained when present; bir2cir independently binds the selected declaration's physical state, without invoking its checked getter." },
+        { "$ref": "#/$defs/birFlagsOperation" },
         { "properties": { "k": { "const": "local" }, "name": { "type": "string" } }, "required": ["name"] },
         { "properties": { "k": { "const": "const" }, "type": { "$ref": "#/$defs/type" }, "value": { "$ref": "#/$defs/literalValue" } }, "required": ["type"] },
         { "properties": { "k": { "const": "this" } } },

@@ -30,6 +30,8 @@ with (Path(__file__).resolve().parents[1] / "docs/bir-cir.schema.json").open() a
 _scalar_shapes = [_definitions[entry["$ref"].rsplit("/", 1)[1]]
                   for entry in _definitions["cirScalarValue"]["oneOf"]]
 CIR_SCALAR_SHAPES = {shape["properties"]["a"]["const"]: shape for shape in _scalar_shapes}
+BIR_EXPRESSION_KINDS = {_definitions[entry["$ref"].rsplit("/", 1)[1]]["properties"]["k"]["const"]
+                        for entry in _definitions["birExpressionNode"]["oneOf"]}
 FLOAT_LITERAL_SHAPES = {shape["properties"]["encoding"]["const"]: shape
                         for shape in _definitions.values() if isinstance(shape, dict)
                         and shape.get("x-dotkt-model", {}).get("domain") == "birFloatingLiteral"}
@@ -966,25 +968,32 @@ class V:
                     if f.endswith(".bir.json"):
                         self.err(f, path, "memberRef is a bir2cir-authored resolved member identity and must not appear in kotc BIR")
             if o.get("k") == "flagsOperation":
+                shape = _definitions["birFlagsOperation"]
                 role = o.get("op")
                 if f.endswith(".cir.json"):
                     self.err(f, path + "/op",
                              "flagsOperation is a BIR semantic carrier and must be consumed before CIR")
-                if role not in {"or", "and", "xor", "inv", "contains"}:
+                if role not in shape["properties"]["op"]["enum"]:
                     self.err(f, path + "/op",
                              "flagsOperation must carry a known role")
-                required = ("ownerType", "recv", "ret", "args", "argTypes")
-                for key in required:
+                for key in o.keys() - shape["properties"].keys():
+                    self.err(f, path, f"flagsOperation has unexpected field {key!r}")
+                for key in shape["required"]:
                     if key not in o:
                         self.err(f, path, f"flagsOperation is missing required field {key!r}")
+                def expression(value):
+                    return (isinstance(value, dict) and isinstance(value.get("k"), str)
+                            and value["k"] in BIR_EXPRESSION_KINDS)
+                if not expression(o.get("recv")):
+                    self.err(f, path + "/recv", "flagsOperation requires a receiver expression")
                 args = o.get("args")
                 arg_types = o.get("argTypes")
                 expected = 0 if role == "inv" else 1
                 if not isinstance(args, list) or len(args) != expected:
                     self.err(f, path + "/args",
                              f"flagsOperation {role!r} requires exactly {expected} argument nodes")
-                elif any(argument is None for argument in args):
-                    self.err(f, path + "/args", "flagsOperation arguments must be expression nodes, not null")
+                elif not all(map(expression, args)):
+                    self.err(f, path + "/args", "flagsOperation arguments must be expression nodes")
                 if not isinstance(arg_types, list) or len(arg_types) != expected:
                     self.err(f, path + "/argTypes",
                              f"flagsOperation {role!r} requires exactly {expected} argument Type nodes")
