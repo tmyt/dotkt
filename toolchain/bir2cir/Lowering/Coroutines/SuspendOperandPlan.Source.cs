@@ -141,55 +141,16 @@ static partial class SuspendColdLowering
             SourceOperand(receiver, write, address), value);
     }
 
-    // Extend node-local type facts with the current declared-local/field index;
-    // do not select methods or infer declaration facts from physical names.
-    internal sealed class SourceExprTyper
+    // Use the operand's selected type and the current lexical-local scope.
+    internal sealed class SourceExprTyper(ReferenceMetadataIndex references = null)
     {
-        readonly IReadOnlyDictionary<string, TypeNode> methodReturns;
-        readonly IReadOnlyDictionary<string, TypeNode> fieldTypes;
-        readonly ReferenceMetadataIndex references;
-        internal SourceExprTyper(IReadOnlyDictionary<string, TypeNode> methodReturns,
-            IReadOnlyDictionary<string, TypeNode> fieldTypes, ReferenceMetadataIndex references = null)
-        {
-            this.methodReturns = methodReturns;
-            this.fieldTypes = fieldTypes;
-            this.references = references;
-        }
-
         internal TypeNode Of(IBirExpression expression, IReadOnlyDictionary<string, LocalDecl> locals)
         {
             if (expression is not BirGraphNode node) return null;
             if (node is BirLocal local && local.Name.HasValue && locals.TryGetValue(local.Name.Value, out var declaration))
                 return declaration.Type;
-            var type = BirNodeType.Of(node, child => Of((IBirExpression)child, locals),
+            return BirNodeType.Of(node, child => Of((IBirExpression)child, locals),
                 name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null, references);
-            if (type != null) return type;
-            switch (node)
-            {
-                case BirCallStatic call:
-                    var owner = SourceOperandOwner(call.Owner.OrDefault());
-                    var name = call.Method.OrDefault();
-                    if (methodReturns.TryGetValue((owner == null ? "#" : owner + "#") + name, out var result)) return result;
-                    if (methodReturns.TryGetValue("#" + name, out result)) return result;
-                    break;
-                case BirCallInstance call:
-                    if (SourceOperandOwner(call.OwnerType.OrDefault()) is { } instanceOwner
-                        && methodReturns.TryGetValue(instanceOwner + "#" + call.Method.OrDefault(), out var instanceResult)) return instanceResult;
-                    break;
-                case BirFieldGet field:
-                    return Field(field.OwnerType.OrDefault(), field.Name.OrDefault());
-                case BirStaticFieldGet field:
-                    return Field(field.OwnerType.OrDefault(), field.Name.OrDefault());
-                case BirLateinitGet field:
-                    return Field(field.OwnerType.OrDefault(), field.Name.OrDefault());
-            }
-            return null;
-
-            TypeNode Field(TypeNode owner, string name)
-            {
-                if (SourceOperandOwner(owner) is { } fieldOwner && fieldTypes.TryGetValue(fieldOwner + "#" + name, out var result)) return result;
-                return fieldTypes.TryGetValue("#" + name, out result) ? result : null;
-            }
         }
     }
 

@@ -1152,7 +1152,7 @@ private fun BirEmitter.renderCall(call: IrCall): CallRendering {
 	// lexical scope and only then authors the physical static call and owner.
 	localFns[callee]?.let { local ->
 		val caps = local.captures
-		val capArgs = caps.map { capValueExpr(it) }
+		val capArgs = caps.map { captureArgument(it) }
 		// The lift emits the callee's OWN value params in declaration order (receivers before regulars, see liftLocalFn),
 		// so a receiver-bearing local (a local extension fun called as `x.f()`) must pass its dispatch/extension receiver
 		// value in that SAME slot, between the captures and the regular args. A plain local function has no receiver
