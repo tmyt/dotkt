@@ -163,7 +163,7 @@ sealed partial class ReferenceMetadataIndex
     internal ReferenceTypeShape PhysicalShapeOf(ReferenceTypeKey key) =>
         Catalog(RequireAvailableType(key)).PhysicalTypeShapes.GetValueOrDefault(key.MetadataName);
 
-    internal (string Getter, string Conv)? InlineBackingOf(ReferenceTypeKey key) =>
+    internal (string Property, string GetterId, string Conv)? InlineBackingOf(ReferenceTypeKey key) =>
         Catalog(key).InlineBacking.TryGetValue(key.MetadataName, out var backing) ? backing : null;
 
     // A referenced Kotlin inner TypeDef: its captured outer width and the exact TypeDef that declares it.

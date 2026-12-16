@@ -102,6 +102,34 @@ if (args.Length == 2 && args[0] == "--data-consumer-accessors")
     return;
 }
 
+if (args is ["--value-storage-identity", var storageDll])
+{
+    using var pe = new PEReader(File.OpenRead(storageDll));
+    var md = pe.GetMetadataReader();
+    var attributes = new MetadataAttributes(md);
+    var owner = md.TypeDefinitions.Single(handle =>
+        md.StringComparer.Equals(md.GetTypeDefinition(handle).Namespace, "roundtrip.valueclass")
+        && md.StringComparer.Equals(md.GetTypeDefinition(handle).Name, "Token"));
+    var storage = attributes.TypeFacts(owner)?.ValueStorage
+        ?? throw new InvalidOperationException("Value-class TypeDef did not publish its underlying storage");
+    Require(storage.Property == "raw" && storage.GetterId != null, "unexpected source property or storage role");
+    _ = attributes.SelectedValueField(owner, storage);
+    var decoy = md.GetTypeDefinition(owner).GetProperties().Single(handle =>
+        md.StringComparer.Equals(md.GetPropertyDefinition(handle).Name, "computed"));
+    var decoyGetter = attributes.DeclarationIdentity(md.GetPropertyDefinition(decoy).GetAccessors().Getter)
+        ?? throw new InvalidOperationException("Decoy getter has no declaration identity");
+    try
+    {
+        _ = attributes.SelectedValueField(owner, storage with { GetterId = decoyGetter.Id });
+        throw new InvalidOperationException("The reader accepted an unrelated getter from the same value class");
+    }
+    catch (InvalidDataException error) when (error.Message.Contains("does not belong to the underlying Kotlin property"))
+    {
+        Console.WriteLine("value-class storage rejected an unrelated getter on the same TypeDef");
+    }
+    return;
+}
+
 if (args.Length == 2 && args[0] == "--data-markers-only")
 {
     DataIdentityMetadataInspector.VerifyMarkers(args[1], runtimeMode: true);

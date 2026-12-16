@@ -870,7 +870,8 @@
         "annotationBackingGetter": { "type": "string", "$comment": "BIR-only source declaration ID of the property getter owning this backing field." },
         "annotationBackingRole": { "enum": ["field", "delegate"], "$comment": "BIR-only source annotation site of a property's ordinary or delegated storage." },
         "ctxFnType": { "type": "integer", "minimum": 1, "$comment": "Source context count for the function-valued field itself; consumed into slot metadata before CIR." },
-        "executableFieldId": { "type": "string", "$comment": "Stable source identity of implementation storage, published only when referenced by a persisted executable body." }
+        "executableFieldId": { "type": "string", "$comment": "Stable source identity of implementation storage, published only when referenced by a persisted executable body." },
+        "valueClassStorage": { "type": "string", "$comment": "BIR-only source name of the underlying value-class property whose selected storage is this field." }
       },
       "required": ["name", "type"], "additionalProperties": false
     },

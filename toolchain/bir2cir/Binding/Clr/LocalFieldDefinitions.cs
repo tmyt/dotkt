@@ -8,6 +8,7 @@ internal sealed class FieldDefinitionIdentity
     internal MethodDefinitionIdentity CanonicalGetter { get; set; }
     internal MethodDefinitionIdentity ProjectedGetter { get; set; }
     internal MethodDefinitionIdentity ProjectedSetter { get; set; }
+    internal ValueStorageMetadata ValueStorage { get; set; }
 }
 
 static class LocalFieldDefinitions
@@ -88,6 +89,23 @@ static class LocalFieldDefinitions
             if (id != null) published.Add(key, (IdentityOf(value), id));
             if (value is BirFieldDeclaration storage)
                 storage.ExecutableFieldId = default;
+        }
+        foreach (var owner in roots.SelectMany(root => root.Types.OrEmpty()).OfType<BirClassDefinition>())
+        {
+            var roles = owner.Fields.OrEmpty().Where(field => field.ValueClassStorage.HasValue).ToArray();
+            if (owner.Mods.OrDefault()?.Value.OrDefault() != true)
+            {
+                if (roles.Length != 0) throw new InvalidOperationException("Only a Kotlin value class owns underlying storage");
+                continue;
+            }
+            if (roles is not [var storage] || storage.Static.OrDefault()
+                || storage.ValueClassStorage.OrDefault() is not { Length: > 0 } property
+                || storage.SourceFieldId.OrDefault() is not { } sourceId || !published.TryGetValue(sourceId, out var field))
+                throw new InvalidOperationException($"Kotlin value class '{owner.Name.OrDefault()}' has no exact source storage");
+            // Keep the fact on the exact field occurrence. A new physical
+            // storage slot must not inherit the original TypeDef's publication.
+            field.Identity.ValueStorage = new(property, field.Id, storage.AnnotationBackingGetter.OrDefault());
+            storage.ValueClassStorage = default;
         }
         publishField = node =>
         {

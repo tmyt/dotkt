@@ -14465,6 +14465,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<string> AnnotationBackingRole { get; set; }
     public OptionalField<int> CtxFnType { get; set; }
     public OptionalField<string> ExecutableFieldId { get; set; }
+    public OptionalField<string> ValueClassStorage { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
     public OptionalField<string> RoundtripCallableVisibility { get; set; }
@@ -14541,6 +14542,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (AnnotationBackingGetter.HasValue) { visit((string)AnnotationBackingGetter.Value); }
         if (AnnotationBackingRole.HasValue) { visit((string)AnnotationBackingRole.Value); }
         if (ExecutableFieldId.HasValue) { visit((string)ExecutableFieldId.Value); }
+        if (ValueClassStorage.HasValue) { visit((string)ValueClassStorage.Value); }
         if (RoundtripCallableVisibility.HasValue) { visit((string)RoundtripCallableVisibility.Value); }
         if (Constant.HasValue && Constant.Value is BirLiteral.TextLiteral text) visit(text.Value);
         if (SuspendFnType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)SuspendFnType.Value, visit); }
@@ -14750,6 +14752,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             && EqualField(AnnotationBackingRole, value.AnnotationBackingRole, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CtxFnType, value.CtxFnType, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(ExecutableFieldId, value.ExecutableFieldId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(ValueClassStorage, value.ValueClassStorage, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(RoundtripCallableVisibility, value.RoundtripCallableVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -14799,6 +14802,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         WriteOptional(writer, "annotationBackingRole", AnnotationBackingRole, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "ctxFnType", CtxFnType, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "executableFieldId", ExecutableFieldId, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "valueClassStorage", ValueClassStorage, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "roundtripCallableVisibility", RoundtripCallableVisibility, (writer, value) => { writer.WriteStringValue(value); });
@@ -14850,6 +14854,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (AnnotationBackingRole.IsPresent) result["annotationBackingRole"] = AnnotationBackingRole.IsNull ? null : JsonValue.Create(AnnotationBackingRole.Value);
         if (CtxFnType.IsPresent) result["ctxFnType"] = CtxFnType.IsNull ? null : JsonValue.Create(CtxFnType.Value);
         if (ExecutableFieldId.IsPresent) result["executableFieldId"] = ExecutableFieldId.IsNull ? null : JsonValue.Create(ExecutableFieldId.Value);
+        if (ValueClassStorage.IsPresent) result["valueClassStorage"] = ValueClassStorage.IsNull ? null : JsonValue.Create(ValueClassStorage.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
         if (RoundtripCallableVisibility.IsPresent) result["roundtripCallableVisibility"] = RoundtripCallableVisibility.IsNull ? null : JsonValue.Create(RoundtripCallableVisibility.Value);

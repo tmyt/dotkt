@@ -19,7 +19,7 @@ static class ReferenceMetadataReader
     sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members,
         IReadOnlyDictionary<int, TypeMetadata> Types, IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions,
         IReadOnlyDictionary<int, MetadataAttributes.RichEnumAssociation> RichEnums,
-        IReadOnlyDictionary<int, BasicEnumMetadata> BasicEnums,
+        IReadOnlyDictionary<int, BasicEnumMetadata> BasicEnums, IReadOnlyDictionary<int, int> ValueFields,
         IReadOnlyDictionary<int, DeclarationIdentityMetadata> Identities,
         IReadOnlyDictionary<(int Token, string Name), MetadataAttributes.Attr> ExecutableCarriers)
     {
@@ -28,6 +28,7 @@ static class ReferenceMetadataReader
             ImmutableDictionary<int, MetadataAttributes.CompanionAssociation>.Empty,
             ImmutableDictionary<int, MetadataAttributes.RichEnumAssociation>.Empty,
             ImmutableDictionary<int, BasicEnumMetadata>.Empty,
+            ImmutableDictionary<int, int>.Empty,
             ImmutableDictionary<int, DeclarationIdentityMetadata>.Empty,
             ImmutableDictionary<(int, string), MetadataAttributes.Attr>.Empty);
     }
@@ -470,27 +471,13 @@ static class ReferenceMetadataReader
                         ValidateCompanionExtensionMembers(type, isFileClass);
                     ValidateCSharp14StaticExtensionMembers(type, dotKtAuthored);
 
-                    // A source value class's single instance backing field is the erased value.
-                    // Record that property's getter and the field's CLR conversion
-                    // token so the semantic property getter collapses to `conv(<recv>)`. NARROWED to EXACTLY ONE instance field
-                    // — a value class has precisely one property/backing field, so requiring a single field picks the
-                    // correct underlying type (and refuses to erase off an arbitrary FirstOrDefault if the shape is
-                    // unexpected). The GETTER is the accessor of the PROPERTY that OWNS that field: an accessor-routed
-                    // property's storage carries the compiler-generated `<data>k__BackingField` name. The owning
-                    // PropertyInfo and its exact GetMethod association are therefore required; no field-name fallback
-                    // can identify the Kotlin accessor.
-                    if (typeFacts?.HasFlag(KotlinTypeFlags.Value) == true)
+                    if (typeFacts?.ValueStorage is { } storage)
                     {
-                        var instanceFields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
-                        var backing = instanceFields.Length == 1 ? instanceFields[0] : null;
-                        if (backing != null && InlineFieldConv(backing.FieldType) is string conv)
-                        {
-                            var owningProp = type
-                                .GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                                .FirstOrDefault(p => BackingFieldRename.Mangle(p.Name) == backing.Name);
-                            if (owningProp?.GetGetMethod(true) is MethodInfo getter)
-                                metadata.InlineBacking.Add(exactPhysicalOwner, (getter.Name, conv));
-                        }
+                        var token = ModuleFacts.GetValue(type.Module, ReadModuleFacts).ValueFields[type.MetadataToken];
+                        var backing = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                            .Single(field => field.MetadataToken == token);
+                        if (storage.GetterId != null && InlineFieldConv(backing.FieldType) is { } conv)
+                            metadata.InlineBacking.Add(exactPhysicalOwner, (storage.Property, storage.GetterId, conv));
                     }
 
                     // MethodSemantics is an association table. Index it once per Type instead of rescanning every
@@ -1075,6 +1062,9 @@ static class ReferenceMetadataReader
             Hierarchy = pair.Value.Hierarchy?.RewriteTypes(BindProducer),
             Representation = BindProducer(pair.Value.Representation),
         });
+        var valueFields = types.Where(pair => pair.Value.HasFlag(KotlinTypeFlags.Value)).ToDictionary(pair => pair.Key, pair =>
+            MetadataTokens.GetToken(attributes.SelectedValueField((TypeDefinitionHandle)MetadataTokens.Handle(pair.Key),
+                pair.Value.ValueStorage ?? throw new InvalidDataException("Kotlin value class has no selected underlying storage"))));
         var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
             Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
             SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
@@ -1087,7 +1077,7 @@ static class ReferenceMetadataReader
         return new(slots, members, types,
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
-            enums, identities, attributes.ReadExecutableCarrierTable());
+            enums, valueFields, identities, attributes.ReadExecutableCarrierTable());
     }
 
     // Most modules were seeded by reference admission. A later exact

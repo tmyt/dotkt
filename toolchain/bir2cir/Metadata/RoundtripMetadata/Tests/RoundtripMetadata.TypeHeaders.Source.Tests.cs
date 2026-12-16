@@ -63,14 +63,23 @@ static partial class RoundtripMetadata
                 new BirBasicEnumCarrierEntry { Name = "A", Ordinal = 0, PhysicalValue = "7" },
             } },
         };
+        var storage = new BirFieldDeclaration { Name = "physical", SourceFieldId = "source-storage",
+            ExecutableFieldId = "selected-storage", ValueClassStorage = "data", AnnotationBackingGetter = "selected-getter" };
         var value = new BirClassDefinition { Name = "Probe.Value", Kind = "class", RoundtripTypeHeaderPending = true,
-            Mods = new BirModifiers { Value = true } };
+            Mods = new BirModifiers { Value = true },
+            Fields = new[] { new BirFieldDeclaration { Name = "data", SourceFieldId = "decoy" }, storage } };
         var late = new BirClassDefinition { Name = "Probe.Late", Kind = "class", Mods = new BirModifiers { Object = true } };
         var types = new IBirTypeDeclaration[] { owner, companion, contract, rich, enumeration, value, late };
         var file = new BirFileDeclaration { Types = types };
+        LocalFieldDefinitions.BindSource(new[] { file }, out _);
+        if (storage.ValueClassStorage.IsPresent || storage.LocalFieldDefinition?.ValueStorage?.FieldId != "selected-storage"
+            || storage.LocalFieldDefinition.PublishedExecutableId != null || value.RoundtripTypeFacts?.ValueStorage != null)
+            throw new InvalidOperationException("Value-class storage lost its producer-selected field identity");
         var methods = owner.Methods.Value;
         var entries = enumeration.Entries.Value;
         StampTypeHeaders(file, runtimeMode: false);
+        if (storage.LocalFieldDefinition.PublishedExecutableId != "selected-storage")
+            throw new InvalidOperationException("Value-class metadata did not publish the selected FieldDef");
         if (!HasRepresentationTypeAssociations(file)) throw new InvalidOperationException("Typed representation inventory missed the staged header result");
         if (!ReferenceEquals(file.Types.Value, types) || !ReferenceEquals(owner.Methods.Value, methods)
             || !ReferenceEquals(methods[0], member) || !ReferenceEquals(enumeration.Entries.Value, entries)
@@ -99,7 +108,8 @@ static partial class RoundtripMetadata
         ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch,
             Representation: new TypeNode.Fqn("Probe.Source", [new TypeNode.Star()]),
             ManagedReference: new("Probe.Source", null, [1], "slot", "invoker")));
-        ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value));
+        ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value,
+            ValueStorage: new("data", "selected-storage", "selected-getter")));
         ExpectTypeMetadata(rich, new(KotlinTypeRole.Authored, RichEntries: [new("SECOND", "SlotTwo"), new("FIRST")]));
         ExpectTypeMetadata(enumeration, new(KotlinTypeRole.Authored));
         var context = owner.Attrs.Value[0];
@@ -149,6 +159,8 @@ static partial class RoundtripMetadata
         foreach (var malformed in new byte[][] {
             [0x80], [0x82, 0, 1, 0, 2], [0x81, 0, 4], [0x81, 1, 0x40],
             [0x81, 3, 0xff], [0x81, 0, 1, 0], [0x81, 4, 0], [0x81, 3],
+            // Value storage explicitly marked as accessor-routed, with no getter ID.
+            [0x82, 1, 8, 11, 0x93, 0xa1, (byte)'p', 0xa1, (byte)'f', 0xc3],
             [0x81, 9, 0x91, 0x81, 0xa5, (byte)'f', (byte)'i', (byte)'e', (byte)'l', (byte)'d', 0xa1, (byte)'x'],
         })
         {
