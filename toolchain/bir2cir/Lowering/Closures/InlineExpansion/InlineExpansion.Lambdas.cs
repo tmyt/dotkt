@@ -10,7 +10,7 @@ sealed partial class InlineExpansion
         if (node == null || node is BirNewSuspendLambda) return node;
         if (node is BirInlineLambda current) host = current;
         node.VisitChildSlots(slot => slot.Replace(SpliceLambdaInvokes(slot.Value, lambdas, host)));
-        if (node is BirCallInstance call && call.Method.OrDefault() == "invoke"
+        if (node is BirFunctionInvoke call
             && call.Recv.OrDefault() is BirLocal { Name.HasValue: true } local
             && lambdas.TryGetValue(local.Name.Value, out var lambda))
         {

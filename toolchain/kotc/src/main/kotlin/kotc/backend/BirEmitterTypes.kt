@@ -93,6 +93,27 @@ private val standardFunctionClasses = FunctionTypeKindExtractor(listOf(
     FunctionTypeKind.Function, FunctionTypeKind.KFunction, FunctionTypeKind.SuspendFunction, FunctionTypeKind.KSuspendFunction,
 ))
 
+internal fun BirEmitter.selectedFunctionApplication(view: IrSimpleFunction, selected: IrSimpleFunction, call: IrCall): TypeNode.Fn? {
+    if (!view.isOperator || view.name != org.jetbrains.kotlin.util.OperatorNameConventions.INVOKE) return null
+    val builtins = irBuiltIns ?: return null
+    val owner = view.parent as? IrClass ?: return null
+    val fqName = owner.fqNameWhenAvailable ?: return null
+    val (kind, arity) = standardFunctionClasses.getFunctionalClassKindWithArity(fqName.parent(), fqName.shortName().asString()) ?: return null
+    val canonical = when (kind) {
+        FunctionTypeKind.Function -> builtins.functionN(arity)
+        FunctionTypeKind.KFunction -> builtins.kFunctionN(arity)
+        FunctionTypeKind.SuspendFunction -> builtins.suspendFunctionN(arity)
+        FunctionTypeKind.KSuspendFunction -> builtins.kSuspendFunctionN(arity)
+        else -> return null
+    }
+    if (owner.symbol != canonical.symbol) return null
+    val operator = canonical.declarations.filterIsInstance<IrSimpleFunction>().single { it.name == view.name && it.isOperator }
+    if (operator.symbol != view.symbol || selected.symbol != operator.symbol && operator.overriddenSymbols.none { it == selected.symbol })
+        return null
+    val receiver = checkNotNull(dispatchReceiver(call))
+    return birType(selectedMemberOwnerType(canonical, receiver.type)) as TypeNode.Fn
+}
+
 internal fun BirEmitter.functionClassifierOperand(type: IrType): TypeNode.Fn? {
     val fqName = type.classFqName ?: return null
     val (kind, arity) = standardFunctionClasses.getFunctionalClassKindWithArity(fqName.parent(), fqName.shortName().asString()) ?: return null

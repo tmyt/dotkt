@@ -6728,6 +6728,97 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
+    internal static BirFunctionInvoke ReadBirFunctionInvoke(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<TypeNode> field0 = default;
+        OptionalField<IBirExpression> field1 = default;
+        OptionalField<IBirExpression[]> field2 = default;
+        OptionalField<TypeNode> field3 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "k": Seen(ref seen, 1UL << 4); if (IrMessagePack.ReadString(ref reader) != "functionInvoke") throw new FormatException(); break;
+                case "funcType":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "recv":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
+                    break;
+                case "args":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
+                    break;
+                case "sty":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirFunctionInvoke
+        {
+            FuncType = field0,
+            Recv = field1,
+            Args = field2,
+            Sty = field3,
+        };
+    }
+
+    internal static void WriteBirFunctionInvoke(ref MessagePackWriter writer, BirFunctionInvoke value, int depth)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(1 + (value.FuncType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
+        writer.Write("k");
+        writer.Write("functionInvoke");
+        if (value.FuncType.IsPresent)
+        {
+            writer.Write("funcType");
+            if (value.FuncType.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.FuncType.Value, depth + 1);
+            }
+        }
+        if (value.Recv.IsPresent)
+        {
+            writer.Write("recv");
+            if (value.Recv.IsNull) writer.WriteNil();
+            else
+            {
+                WriteBirExpression(ref writer, value.Recv.Value, depth + 1);
+            }
+        }
+        if (value.Args.IsPresent)
+        {
+            writer.Write("args");
+            if (value.Args.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.Args.Value.Length);
+                foreach (var item0 in value.Args.Value)
+                {
+                    WriteBirExpression(ref writer, item0, depth + 1 + 1);
+                }
+            }
+        }
+        if (value.Sty.IsPresent)
+        {
+            writer.Write("sty");
+            if (value.Sty.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Sty.Value, depth + 1);
+            }
+        }
+    }
+
     internal static BirCallLocal ReadBirCallLocal(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
@@ -32094,6 +32185,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         "defaultArg" => ReadBirDefaultArgument(ref reader),
         "callStatic" => ReadBirCallStatic(ref reader),
         "callInstance" => ReadBirCallInstance(ref reader),
+        "functionInvoke" => ReadBirFunctionInvoke(ref reader),
         "callLocal" => ReadBirCallLocal(ref reader),
         "field" => ReadBirFieldGet(ref reader),
         "staticField" => ReadBirStaticFieldGet(ref reader),
@@ -32219,6 +32311,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             case BirDefaultArgument node: WriteBirDefaultArgument(ref writer, node, depth); break;
             case BirCallStatic node: WriteBirCallStatic(ref writer, node, depth); break;
             case BirCallInstance node: WriteBirCallInstance(ref writer, node, depth); break;
+            case BirFunctionInvoke node: WriteBirFunctionInvoke(ref writer, node, depth); break;
             case BirCallLocal node: WriteBirCallLocal(ref writer, node, depth); break;
             case BirFieldGet node: WriteBirFieldGet(ref writer, node, depth); break;
             case BirStaticFieldGet node: WriteBirStaticFieldGet(ref writer, node, depth); break;

@@ -188,6 +188,7 @@ fun consume(): Int {
 }
 
 fun main() {
+    check(kotlin.FunctionMeter<Int>().invoke() == 42)
     checkSelectedBaseSlots()
     checkEventPropertySlots()
     check(explicitslotprobe.DefaultOverride().InheritedDefault() == 143)

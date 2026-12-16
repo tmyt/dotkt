@@ -76,7 +76,8 @@ static partial class SuspendColdLowering
 
         IBirExpression ColdCall(BirGraphValue source, List<IBirStatement> output)
         {
-            if (IsSuspendValueCallInScope(source)) return SuspendValueColdCall((BirCallInstance)source, output);
+            if (source is BirFunctionInvoke { FuncType.Value: TypeNode.Fn { Suspend: true } } invoke)
+                return SuspendValueColdCall(invoke, output);
             var method = SourceOperandMethod(source) + "$dotkt_suspend";
             var identity = source.DeclarationIdentityFact.OrDefault() is { } sourceIdentity ? sourceIdentity + "|cold" : null;
             var order = EvalOrderOf((IBirExpression)source, _isValueFqn).Value;
@@ -189,13 +190,11 @@ static partial class SuspendColdLowering
         static OptionalField<TypeNode[]> SourceCallTypeArguments(BirGraphValue source) => source.ApplicationTypeArguments.HasValue
             ? OptionalField<TypeNode[]>.Of(CopyCallTypes(source.ApplicationTypeArguments.Value)) : default;
 
-        bool IsSuspendValueCallInScope(BirGraphValue source) => source is BirCallInstance {
-            SuspendCall.Value: true, Method.Value: "invoke", Recv.HasValue: true } call
-            && (IsSuspendFunctionType(TypedCallEvalLowering.StaticTypeOf((BirGraphValue)call.Recv.Value))
-                || call.Recv.Value is BirLocal { Name.HasValue: true } local && IsSuspendFunctionType(FieldType(local.Name.Value)));
-
-        IBirExpression SuspendValueColdCall(BirCallInstance call, List<IBirStatement> output)
+        IBirExpression SuspendValueColdCall(BirFunctionInvoke call, List<IBirStatement> output)
         {
+            if (!IsSuspendFunctionType(TypedCallEvalLowering.StaticTypeOf((BirGraphValue)call.Recv.Value))
+                && !(call.Recv.Value is BirLocal { Name.HasValue: true } local && IsSuspendFunctionType(FieldType(local.Name.Value))))
+                throw new InvalidOperationException("bir2cir: suspend invocation has no suspend function storage");
             var order = EvalOrderOf(call, _isValueFqn).Value;
             var values = order.Operands.Select(operand => operand == null ? null : Rewrite(operand, output)).ToArray();
             var receiver = values[0];

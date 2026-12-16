@@ -23,10 +23,14 @@ static partial class PropertyReferenceFunctionLowering
         var assigned = new BirSetLocal { Name = "callback", Value = Property() };
         var invokeSource = new BirCallInstance {
             OwnerType = propertyInterface, Method = "invoke", Sty = text,
+            Overrides = new[] { new BirOverride { DeclarationId = "function-one-invoke" } },
             Recv = new BirCast { Type = propertyInterface, E = new BirLocal { Name = "callback", Sty = propertyInterface } },
             Args = new IBirExpression[] { new BirLocal { Name = "argument", Sty = integer } },
         };
         var invocation = new BirExpressionStatement { Expr = invokeSource };
+        var otherSlot = (BirCallInstance)invokeSource.DeepClone();
+        otherSlot.Overrides = new[] { new BirOverride { DeclarationId = "other-slot" } };
+        var otherInvocation = new BirExpressionStatement { Expr = otherSlot };
         var crossFile = LocalFieldDefinitions.Select(new BirStaticFieldSet {
             OwnerType = new TypeNode.Fqn("Sibling"), Name = "callback", Value = property,
         }, siblingSlot);
@@ -46,7 +50,7 @@ static partial class PropertyReferenceFunctionLowering
             ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Sig = Array.Empty<TypeNode>(),
             Args = new IBirExpression[] { Property() } };
         var ownerStatement = new BirExpressionStatement { Expr = ownerCall };
-        var body = new IBirStatement[] { initial, assigned, invocation, new BirExpressionStatement { Expr = crossFile },
+        var body = new IBirStatement[] { initial, assigned, invocation, otherInvocation, new BirExpressionStatement { Expr = crossFile },
             returned, arrayVariable, castVariable, nativeStatement, ownerStatement };
         var method = new BirFunctionDeclaration { Name = "make", Ret = function, Body = body,
             Params = new[] { new BirParameter { Name = "argument", Type = integer } } };
@@ -66,7 +70,10 @@ static partial class PropertyReferenceFunctionLowering
         var objectSlots = AnySlotRebind.CollectLocalTypes(new[] { file });
         var downcasts = GenericDowncastRealignment.Collect(new[] { file });
         var iterable = SupertypeGraph.CollectSource(new[] { file });
-        Require(ReferenceEquals(Apply(file, snapshot), file) && ReferenceEquals(file.Methods.Value, methods)
+        var slots = new Dictionary<string, BirFunctionDeclaration> {
+            [propertyInterface.Name] = new() { Overrides = new[] { new BirOverride { DeclarationId = "function-one-invoke" } } }
+        };
+        Require(ReferenceEquals(Apply(file, snapshot, localInvokeSlots: slots), file) && ReferenceEquals(file.Methods.Value, methods)
             && ReferenceEquals(method.Body.Value, body) && ReferenceEquals(file.Types.Value[0], declarations[0])
             && ReferenceEquals(file.Types.Value[1], owner), "original declaration, statement vector and source record identities");
         Require(initial.Init.Value is BirNewClosure && assigned.Value.Value is BirNewClosure
@@ -77,6 +84,8 @@ static partial class PropertyReferenceFunctionLowering
         Require(invocation.Expr.Value is BirDelegateInvoke lowered && lowered.Recv.Value is BirLocal { Name.HasValue: true } local
             && local.Name.Value == "callback" && lowered.Sty.OrDefault() == text,
             "mutable function invocation uses declared function storage and retains result stamp");
+        Require(ReferenceEquals(otherInvocation.Expr.Value, otherSlot),
+            "identical invoke spelling and storage cannot replace a different selected slot");
 
         var selected = new BirFieldDeclaration { Name = "callback", Type = new TypeNode.Fqn("kotlin.Any") };
         var namesake = new BirFieldDeclaration { Name = "callback", Type = function, Static = true };

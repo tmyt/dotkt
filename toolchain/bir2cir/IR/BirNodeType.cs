@@ -70,6 +70,7 @@ static class BirNodeType
             BirNewBoundDelegate value => value.FuncType.OrDefault(),
             BirBoundClrDelegate value => value.FuncType.OrDefault(),
             BirClrStaticDelegate value => value.FuncType.OrDefault(),
+            BirFunctionInvoke value => (value.FuncType.OrDefault() as TypeNode.Fn)?.Ret,
             BirDelegateInvoke value => (value.FuncType.OrDefault() as TypeNode.Fn)?.Ret,
             BirObjectMethod value => value.Method.OrDefault() switch {
                 "toString" or "ToString" => Text, "hashCode" or "GetHashCode" => Integer,

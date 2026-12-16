@@ -278,7 +278,7 @@ static partial class SuspendColdLowering
                 return (BirGraphValue)SourceScopeBinding.FinishLifted(block, result);
             }
             if (IsAwaitMarkerSource(node)) return (BirGraphValue)EmitAwaitPoint(node, output);
-            if (node is BirCallStatic or BirCallInstance or BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance
+            if (node is BirCallStatic or BirCallInstance or BirFunctionInvoke or BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance
                 && TrySourceSuspension(node, out _)) return (BirGraphValue)EmitSuspensionPoint(node, output, expectedType);
             if (node is BirConditional conditional && (HasOwnSuspensionSource(conditional) || EscapesExpression(conditional)))
                 return (BirGraphValue)EmitCondValue(conditional, output, expectedType);

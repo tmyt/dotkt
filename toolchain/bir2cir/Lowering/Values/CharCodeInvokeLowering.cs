@@ -21,7 +21,11 @@ static partial class CharCodeInvokeLowering
         node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, selectedStdlib)));
         return node switch {
             BirCallStatic call => LowerCharCode(call, selectedStdlib),
-            BirCallInstance call => LowerInvoke(call),
+            BirFunctionInvoke { FuncType.Value: TypeNode.Fn { Suspend: false } function } call =>
+                new BirDelegateInvoke {
+                    FuncType = new TypeNode.Fn(false, function.Ret, function.DelegateParams),
+                    Recv = call.Recv, Args = call.Args, Sty = call.Sty,
+                },
             _ => node,
         };
     }
@@ -43,20 +47,4 @@ static partial class CharCodeInvokeLowering
         return new BirConvert { To = target, E = OptionalField<IBirExpression>.Of(args[0]) };
     }
 
-    static BirGraphValue LowerInvoke(BirCallInstance call)
-    {
-        if (call.Method.OrDefault() != "invoke" || !call.Recv.HasValue
-            || call.OwnerType.OrDefault() is not TypeNode.Fqn owner) return call;
-        var bare = ReferenceMetadataIndex.BareOwnerFqn(owner.Name);
-        if (!(bare.StartsWith("kotlin.Function", StringComparison.Ordinal)
-            || bare.StartsWith("kotlin.reflect.KFunction", StringComparison.Ordinal))
-            || owner.Args is not { Length: > 0 } arguments) return call;
-        // Use the selected owner's exact instantiated argument vector. No
-        // arity is reconstructed from the classifier spelling or call operands.
-        var arity = arguments.Length - 1;
-        return new BirDelegateInvoke {
-            FuncType = new TypeNode.Fn(false, arguments[arity], arguments.Take(arity).ToArray()),
-            Recv = call.Recv, Args = call.Args.OrEmpty(),
-        };
-    }
 }

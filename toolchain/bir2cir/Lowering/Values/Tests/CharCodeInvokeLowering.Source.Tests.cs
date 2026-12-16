@@ -44,30 +44,29 @@ static partial class CharCodeInvokeLowering
 
         var variable = new TypeNode.Tv("method", 0);
         var genericArray = new TypeNode.Array(new TypeNode.Nullable(variable));
-        var ownerArguments = new TypeNode[] { integer, variable, genericArray };
         var receiver = new BirLocal { Name = "function" };
         var arguments = new IBirExpression[] { Code(), new BirLocal { Name = "value", Sty = variable } };
-        var invoke = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Function2", ownerArguments), Method = "invoke",
-            Recv = receiver, Args = arguments, Sig = new TypeNode[] { integer, variable }, Ret = genericArray,
+        var invoke = new BirFunctionInvoke {
+            FuncType = new TypeNode.Fn(false, genericArray, [variable], integer),
+            Recv = receiver, Args = arguments,
         };
         var invocation = new BirExpressionStatement { Expr = invoke };
         var text = new TypeNode.Fqn("kotlin.String");
-        var reflective = new BirExpressionStatement { Expr = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.reflect.KFunction0", new TypeNode[] { text }), Method = "invoke",
-            Recv = new BirLocal { Name = "reflective" }, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = text,
+        var reflective = new BirExpressionStatement { Expr = new BirFunctionInvoke {
+            FuncType = new TypeNode.Fn(false, text, []) { Reflective = true },
+            Recv = new BirLocal { Name = "reflective" }, Args = Array.Empty<IBirExpression>(),
         } };
-        var ordinary = new BirCallInstance { OwnerType = new TypeNode.Fqn("UserInvoker"), Method = "invoke",
+        var ordinary = new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.FunctionMeter", [text]) { Assembly = "Audit" }, Method = "invoke",
             Recv = new BirLocal { Name = "ordinary" }, Args = Array.Empty<IBirExpression>() };
         var ordinaryStatement = new BirExpressionStatement { Expr = ordinary };
         var invokeFile = File(invocation, reflective, ordinaryStatement);
         var invokeMethod = invokeFile.Methods.Value[0];
         invokeMethod.TypeParams = new[] { new BirTypeParameter { Name = "T" } };
         invokeMethod.Params = invokeMethod.Params.Value.Concat(new[] {
-            new BirParameter { Name = "function", Type = invoke.OwnerType.Value },
+            new BirParameter { Name = "function", Type = invoke.FuncType.Value },
             new BirParameter { Name = "value", Type = variable },
             new BirParameter { Name = "reflective", Type = new TypeNode.Fqn("kotlin.reflect.KFunction0", new TypeNode[] { text }) },
-            new BirParameter { Name = "ordinary", Type = new TypeNode.Fqn("UserInvoker") },
+            new BirParameter { Name = "ordinary", Type = ordinary.OwnerType.Value },
         }).ToArray();
         Apply(invokeFile, Stdlib);
         if (invocation.Expr.Value is not BirDelegateInvoke delegated || !ReferenceEquals(delegated.Recv.Value, receiver)
@@ -76,8 +75,6 @@ static partial class CharCodeInvokeLowering
             || !TypeNodeDataEquality.Equal(function.Params[0], integer)
             || !TypeNodeDataEquality.Equal(function.Params[1], variable)
             || !TypeNodeDataEquality.Equal(function.Ret, genericArray)
-            || !ownerArguments.SequenceEqual(new TypeNode[] { integer, variable, genericArray })
-            || ReferenceEquals(function.Params, ownerArguments)
             || reflective.Expr.Value is not BirDelegateInvoke { Args.Value.Length: 0,
                 FuncType.Value: TypeNode.Fn { Suspend: false, Params.Length: 0, Ret: TypeNode.Fqn { Name: "kotlin.String" } } }
             || !ReferenceEquals(ordinaryStatement.Expr.Value, ordinary))

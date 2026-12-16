@@ -262,11 +262,11 @@ static partial class PropertyReferenceFunctionLowering
             return (IBirExpression)ProcessNode((BirGraphValue)expression, context);
         }
 
-        static BirDelegateInvoke FunctionSlotInvoke(BirCallInstance call, Context context)
+        BirDelegateInvoke FunctionSlotInvoke(BirCallInstance call, Context context)
         {
             // Flow narrowing may expose KProperty here; the declared function
             // storage remains authoritative for the actual invocation ABI.
-            if (call.Method.OrDefault() != "invoke") return null;
+            if (call.NativeMethodKey.IsPresent || call.MemberRef.IsPresent || call.ExternalMember.IsPresent) return null;
             var local = call.Recv.OrDefault() switch {
                 BirLocal value => value,
                 BirCast { E.HasValue: true } cast => cast.E.Value as BirLocal,
@@ -274,13 +274,27 @@ static partial class PropertyReferenceFunctionLowering
             };
             if (local == null || !local.Name.HasValue || !context.Locals.TryGetValue(local.Name.Value, out var declared)
                 || FunctionTarget(declared) is not TypeNode.Fn function
-                || call.OwnerType.OrDefault() is not TypeNode.Fqn owner || !IsPropertyInterface(owner)
-                || !call.Args.HasValue || call.Args.Value.Length != function.DelegateParams.Length) return null;
+                || call.OwnerType.OrDefault() is not TypeNode.Fqn owner || PropertyArity(owner) != function.DelegateParams.Length
+                || !call.Args.HasValue || call.Args.Value.Length != function.DelegateParams.Length
+                || !SelectedPropertyInvoke(call, owner)) return null;
             return new BirDelegateInvoke {
                 FuncType = BirGraphValue.CopyType(function), Recv = Of((IBirExpression)local.DeepClone()),
                 Args = call.Args.Value.Select(x => (IBirExpression)((BirGraphValue)x).DeepClone()).ToArray(),
                 Sty = call.Sty,
             };
+        }
+
+        bool SelectedPropertyInvoke(BirCallInstance call, TypeNode.Fqn owner)
+        {
+            if (owner.KotlinAssembly != null)
+                return owner.KotlinAssembly == refs?.CompileStdlibName
+                    && ClrMemberResolution.ReferencedInstanceIdentity(call, refs) is { } selection
+                    && refs.SelectedStdlibProtocolMethod(owner, "invoke", call.Args.Value.Length) == selection;
+            if (owner.DeclarationAssembly != null || localInvokeSlots?.GetValueOrDefault(owner.Name) is not { } slot)
+                return false;
+            if (call.DeclarationId.HasValue) return call.DeclarationId.Value == slot.DeclarationId.OrDefault();
+            var selected = RoundtripMetadata.SelectedOverrideIds(call.Overrides.OrEmpty());
+            return selected.Length != 0 && selected.SequenceEqual(RoundtripMetadata.SelectedOverrideIds(slot));
         }
 
         static TypeNode.Fqn PropertyInterface(IBirExpression value, Context context)
@@ -290,7 +304,7 @@ static partial class PropertyReferenceFunctionLowering
             var type = BirGraphStaticType.Surface(value, context.Locals);
             while (type is TypeNode.Nullable nullable) type = nullable.Of;
             while (type is TypeNode.Oblivious oblivious) type = oblivious.Of;
-            return type is TypeNode.Fqn iface && IsPropertyInterface(iface) ? iface : null;
+            return type is TypeNode.Fqn iface && PropertyArity(iface) != null ? iface : null;
         }
 
         static void StripMarkers(BirGraphValue node)
@@ -302,9 +316,12 @@ static partial class PropertyReferenceFunctionLowering
     }
 
     static OptionalField<IBirExpression> Of(IBirExpression expression) => OptionalField<IBirExpression>.Of(expression);
-    static bool IsPropertyInterface(TypeNode.Fqn type)
-        => type.Name.StartsWith("kotlin.reflect.KProperty", StringComparison.Ordinal)
-            || type.Name.StartsWith("kotlin.reflect.KMutableProperty", StringComparison.Ordinal);
+    static int? PropertyArity(TypeNode.Fqn type) => type.Name switch {
+        "kotlin.reflect.KProperty0" or "kotlin.reflect.KMutableProperty0" => 0,
+        "kotlin.reflect.KProperty1" or "kotlin.reflect.KMutableProperty1" => 1,
+        "kotlin.reflect.KProperty2" or "kotlin.reflect.KMutableProperty2" => 2,
+        _ => null,
+    };
 
     static TypeNode[] SelectParameters(TypeNode[] resolved, TypeNode[] shape, TypeNode[] arguments, TypeNode[] signature)
         => resolved ?? shape ?? arguments ?? signature;

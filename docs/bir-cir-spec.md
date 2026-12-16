@@ -360,6 +360,11 @@ Notes:
   bir2cir copies the exact CLR constraint flags of a referenced classifier onto a C# 14 static-extension grouping
   and its implementation wrapper. These are physical CLR facts; kotc does not author them, and ilemit stamps them
   one-to-one alongside the descriptor's structured `constraints`.
+  The BIR expression `functionInvoke` selects the Kotlin built-in function
+  operator. Its `funcType` is the applied Kotlin `fn` (including its suspend
+  kind), `recv` is the function value, and `args` supplies one argument per
+  input, including the extension receiver. It has no method selector.
+  A nominal member named `invoke` retains its own selected declaration.
   A CIR delegate construction names the applied delegate type in `funcType` and
   selects exactly one constructor: `delegateCtorRef` for an external member or
   `localDelegateCtorIndex` for a definition on that local type. Invoke likewise
