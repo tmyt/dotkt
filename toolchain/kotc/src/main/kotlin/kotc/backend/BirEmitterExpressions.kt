@@ -146,7 +146,7 @@ internal fun BirEmitter.memberVisibilityStamped(
 		val declaration = callableDeclaration(it)
 		val owner = declaration.parent as? IrClass
 		val field = declaration.correspondingPropertySymbol?.owner?.let(::isClrField) == true
-		if (field || owner?.let(::isExternalNetType) == true) declaration else it
+		if (preserveDeclaration || field || owner?.let(::isExternalNetType) == true) declaration else it
 	} ?: target
 	val property = (member as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
 	val s = expression.withNativeFieldKey(property?.let { nativeDeclarationKey(it, "fieldKey") })

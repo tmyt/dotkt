@@ -710,7 +710,12 @@ internal fun BirEmitter.clrExternalMember(
  * already carries agrees. A view that owns a Kotlin obligation is itself the target. */
 internal fun BirEmitter.callableDeclaration(view: IrSimpleFunction): IrSimpleFunction {
 	if (!view.isFakeOverride) return view
-	val original = view.resolveFakeOverride() ?: return view
+	// resolveFakeOverride finds implementations. An abstract interface slot
+	// has no implementation, but its unique native declaration still owns
+	// the signature and the constructed interface on a lifted reference.
+	val original = view.resolveFakeOverride()
+		?: view.inheritedAbstractTarget()?.takeIf { nativeDeclarationKey(it, "methodKey") != null }
+		?: return view
 	val identity = declarationIdForPhysicalAllocation(view)
 	if (identity != null && identity != declarationIdForPhysicalAllocation(original)) return view
 	val key = nativeDeclarationKey(view, "methodKey")

@@ -780,7 +780,10 @@ internal fun BirEmitter.propRefDispatchReceiver(node: IrPropertyReference): IrEx
  *  RESOLVED super-class slot, so a `callvirt` would re-dispatch by the receiver's runtime type back to the OVERRIDE
  *  and infinite-loop (issue #14). Otherwise virtual iff the callee is open/overriding. */
 internal fun isVirtualInstanceCall(call: IrCall, callee: IrSimpleFunction): Boolean =
-	call.superQualifierSymbol == null && (callee.modality != Modality.FINAL || callee.overriddenSymbols.isNotEmpty())
+	call.superQualifierSymbol == null && callee.isVirtualInstanceMember()
+
+internal fun IrSimpleFunction.isVirtualInstanceMember(): Boolean =
+	modality != Modality.FINAL || overriddenSymbols.isNotEmpty()
 
 internal fun TypeNode.containsStarProjection(): Boolean = when (this) {
 	TypeNode.Star -> true
@@ -879,9 +882,13 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 			(declaration.parent as? IrClass)?.let { ownerSpec(it, receiver) } ?: node.ownerType
 		else -> node.ownerType
 	}
-	// A native MethodDef already identifies its slot. Only Kotlin dispatch
-	// needs the inherited view and the edges in its declaration frame.
-	val lineage = if (key == null) selection.overrideFacts?.invoke() ?: node.overrides else null
+	// A key identifies the open slot, not its application. Keep the view's
+	// edges unless a projection supplied the declaring application itself.
+	val lineage = when {
+		key == null -> selection.overrideFacts?.invoke() ?: node.overrides
+		projection != null -> null
+		else -> node.overrides
+	}
 	val inherited = id == null && key == null && declaration === selectedTarget && selectedTarget.isFakeOverride &&
 		selectedTarget.modality == Modality.ABSTRACT && (selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE
 	val applied = if (inherited && receiver != null) selectInheritedPublicEdge(selectedTarget, lineage.orEmpty(), receiver) else null

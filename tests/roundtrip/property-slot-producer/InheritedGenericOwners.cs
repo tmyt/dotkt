@@ -3,6 +3,7 @@ namespace InheritedGenericOwners;
 
 public class Base<T>
 {
+    public T Value { get; set; }
     public T Echo(T value) => value;
     public V Convert<V>(T first, V second) => second;
 }

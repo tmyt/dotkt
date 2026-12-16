@@ -19,7 +19,36 @@ private fun nestedOffset(view: INestedOffsetView) = view.get_Offset()
 
 private fun <T : Any> importedEcho(value: ImportedGenericOwner<T>, item: T): T = value.Echo(item)
 
+internal open class ValueBase<T>(open var value: T)
+internal open class Middle<A, B>(v: B) : ValueBase<B>(v)
+internal class Leaf<X>(v: X) : Middle<Int, X>(v) {
+    internal inline fun change(f: (X) -> X) { super.value = f(super.value) }
+}
+private class PropertyChild<A, B> : InheritedGenericOwners.Base<B>()
+
 class InheritedGenericOwnerTests {
+    @TestAttribute fun inheritedAccessorsUseTheDeclaringFrame() {
+        val leaf = Leaf("a")
+        leaf.change { it + "b" }
+        check(leaf.value == "ab")
+
+        val child = PropertyChild<Int, String>()
+        val bound = child::Value
+        val unbound = PropertyChild<Int, String>::Value
+        bound.set("first")
+        check(unbound.get(child) == "first")
+        unbound.set(child, "second")
+        check(bound.get() == "second")
+    }
+
+    @TestAttribute fun inheritedAbstractSlotDispatchesThroughCallsAndReferences() {
+        val handle = ImportedHandle()
+        disposeInProducer(handle)
+        val dispose = ImportedDisposable::Dispose
+        dispose(handle)
+        check(handle.count == 2)
+    }
+
     @TestAttribute fun sameFlattenedArityDoesNotMergeDistinctNestedInterfaceSlots() {
         val mixed = MixedOffsets()
         check(OffsetCalls.Own(mixed) == 19)

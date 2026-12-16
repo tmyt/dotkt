@@ -80,7 +80,7 @@ esac
 declare -A EXPECTED_DISCOVERED=(
 	["tests/basic"]=1087
 	["tests/coroutines"]=277
-	["tests/roundtrip/consumer"]=848
+	["tests/roundtrip/consumer"]=850
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
 	["tests/roundtrip/bidirectional/consumer"]=70
 	["tests/interop/consumer"]=569
@@ -420,6 +420,15 @@ for proj in "${PROJECTS[@]}"; do
 	# standard KLIB companion_object_name + nested class graph. Inspect both artifacts so a mutually-compatible
 	# producer/consumer bug cannot make the behavioral test pass while either interchange boundary is malformed.
 	if [[ "$proj" == "tests/roundtrip/consumer" ]]; then
+		# Exact MethodDef binding can mask a setter signature written in the child's frame.
+		jq -e '
+			[.. | objects | select(.k? == "callInstance" and .method == "Value" and .prop == "set")]
+			| length == 2 and all(.[];
+				.nativeMethodKey != null and .ownerType.name == "InheritedGenericOwners.Base`1"
+				and .sig[0].of == {"t":"tv","scope":"type","i":0})
+		' "$dir/obj/$CONFIGURATION/net10.0/bir/InheritedGenericOwnerTests.bir.json" >/dev/null || {
+			echo "  Lifted property setter lost its declaring frame"; rc=1
+		}
 		if jq -e --slurpfile producer "$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/Ctxparams.bir.json" '
 			($producer[0].fields | map(select(.companionSourceName == "relocatedContextField")
 				| .companionGetterDeclarationId)) as $ids
