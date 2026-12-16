@@ -1919,7 +1919,7 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 	return items.takeIf { it.isNotEmpty() }
 }
 
-private fun BirEmitter.accessorBodyStmts(acc: IrSimpleFunction): List<BirStatement> {
+private fun BirEmitter.accessorEventRead(acc: IrSimpleFunction): BirEventGet? {
 	val property = acc.correspondingPropertySymbol?.owner
 	if (property != null && acc === property.getter && isClrEventProperty(property)) {
 		val selected = selectedInheritedImplementation(acc)?.correspondingPropertySymbol?.owner ?: property
@@ -1930,11 +1930,15 @@ private fun BirEmitter.accessorBodyStmts(acc: IrSimpleFunction): List<BirStateme
 		val receiver = acc.parameters.first { it.kind == IrParameterKind.DispatchReceiver }
 		val ownerType = correspondingSupertypeInstantiation(receiver.type, owner)?.let(::birType)
 			?: ownerSpec(owner, receiver.type)
-		val read = BirEventGet(type = ownerType, name = declaration.name.asString(), isStatic = false,
+		return BirEventGet(type = ownerType, name = declaration.name.asString(), isStatic = false,
 			recv = BirField.Value(BirThis()), sty = birType(acc.returnType), memberVisibility = visOf(declaration),
 			nativeEvent = event?.second, eventDeclarationId = local?.let(::eventDeclarationId))
-		return listOf(BirReturn(read))
 	}
+	return null
+}
+
+private fun BirEmitter.accessorBodyStmts(acc: IrSimpleFunction, eventRead: BirEventGet? = accessorEventRead(acc)): List<BirStatement> {
+	if (eventRead != null) return listOf(BirReturn(eventRead))
 	val render = {
 		withReturnPostcondition(acc) { sourceBodyStatements(acc.body) }
 	}
@@ -2002,7 +2006,8 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	// #6 non-null parameter PRECONDITIONS (a setter's `value` param) at entry + a getter's non-null return POSTCONDITION
 	// (a setter returns Unit -> naturally out of scope). An abstract accessor declares only a slot: it has no entry at
 	// which a precondition can run, and its BIR body must remain empty all the way to ilemit.
-	val bodyStmts = if (isAbstract) emptyList() else accessorBodyStmts(acc)
+	val eventRead = if (isAbstract) null else accessorEventRead(acc)
+	val bodyStmts = if (isAbstract) emptyList() else accessorBodyStmts(acc, eventRead)
 	val body = if (isAbstract) emptyList() else preconditionChecks(acc) + bodyStmts
 	activeSemanticOwner = savedSemanticOwner
 	activeSemanticOwnerDeclaration = savedSemanticDeclaration
@@ -2036,15 +2041,22 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	val property = acc.correspondingPropertySymbol?.owner
 		?: error("accessor '$propName' has no corresponding property")
 	val accAttrs = sourceAttributes(acc.annotations + propertyBindingAnnotations(property))
-	val eventProperty = true.takeIf { isClrEventProperty(property) }
-	val inheritedEvent = true.takeIf { eventProperty == true && isInheritedSynthetic(acc) }
+	val inheritedEvent = true.takeIf { isClrEventProperty(property) && isInheritedSynthetic(acc) }
+	// The synthetic getter's body and its declaration view use one selection.
+	val inheritedGetter = if (inheritedEvent != true || !isGetter) null else when {
+		eventRead?.nativeEvent != null -> kotc.bir.BirInheritedEventGetter("native", eventRead.nativeEvent.addKey)
+		eventRead?.eventDeclarationId != null -> kotc.bir.BirInheritedEventGetter("local", eventRead.eventDeclarationId)
+		isAbstract -> kotc.bir.BirInheritedEventGetter("abstract")
+		else -> error("Inherited event getter '${property.name}' has no selected event")
+	}
 	return BirFunctionDeclaration(name = propName, declarationId = declarationIdForPhysicalAllocation(acc), explicitClrName = explicitClrNameValue(acc),
 		propertyName = property.name.asString(), propertyAccessor = kind, propertyAssociation = propertyAssociation(property),
 		isStatic = isStatic, kotlinStatic = kotlinStatic, isOverride = isOverrideClass, isVirtual = virtual, isAbstract = isAbstract,
 		objectOverride = false, vis = vis,
 		typeParams = typeParameterDeclarations(acc.typeParameters, includeAnnotations = true).takeIf { it.isNotEmpty() },
 		params = ps, ret = ret, retCtxFnType = returnContextFunctionCount(acc), mods = functionModifiers(acc), body = body,
-		eventProperty = eventProperty, fakeOverride = inheritedEvent, attrs = accAttrs, overrides = overrideDeclarations(acc, ordinaryPropertySlots = true))
+		inheritedEventGetter = inheritedGetter, fakeOverride = inheritedEvent,
+		attrs = accAttrs, overrides = overrideDeclarations(acc, ordinaryPropertySlots = true))
 }
 
 /** A user `annotation class Ann(val v: Int, …)` retains its Kotlin constructor, property/accessor identities and

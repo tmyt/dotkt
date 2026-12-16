@@ -2690,7 +2690,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 result.EnumEntry.Add(new EnumEntry { Name = names.String(entry.Name) });
 
         var propertyEventAdders = accessorPairs.Where(pair => !pair.Getter.IsNil)
-            .Select(pair => KotlinPropertyAccessorCarrier(pair.Getter)?.EventAdderId)
+            .Select(pair => KotlinPropertyAccessorCarrier(pair.Getter))
+            .Where(carrier => carrier is { Inherited: false })
+            .Select(carrier => carrier?.EventAdderId)
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
         foreach (var (ev, accessorHandle) in declaredEvents)
@@ -3279,19 +3281,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         return true;
     }
 
-    private Property? InheritedVisibleClassMember(
-        TypeDefinition definition,
-        string name,
-        NameTable names,
-        SignatureDecoder signatures,
-        GenericContext context,
-        KType? eventHandler = null,
-        bool sourceEvent = false)
+    private sealed record BaseClassApplication(ResolvedTypeDefinition Definition, SignatureDecoder Decoder,
+        GenericContext Context, ImmutableArray<KType> Arguments, TypeNode.Fqn NativeOwner);
+
+    private IEnumerable<BaseClassApplication> BaseClassApplications(
+        TypeDefinition definition, NameTable names, SignatureDecoder signatures, GenericContext context)
     {
-        var surfaceOwner = context.Type;
         var reader = _md;
         var decoder = signatures;
-        var projectionOwner = context.Type;
         TypeNode[]? nativeArguments = null;
         string? definitionPath = _definitionPath;
         ImmutableArray<KType> arguments = [];
@@ -3300,13 +3297,13 @@ internal sealed partial class AssemblyScanner : IDisposable
         {
             var baseEntity = definition.BaseType;
             if (!_publicTypeCatalog.TryResolveDefinition(reader, baseEntity, out var resolved, definitionPath))
-                return null;
+                yield break;
             var constructed = SubstituteTypeParameters(
                 decoder.DecodeEntity(baseEntity, context, platform: false), arguments);
             var nativeOwner = SelectedMetadataTypeApplication(reader, baseEntity, resolved, nativeArguments);
             nativeArguments = nativeOwner.Args;
             var key = AssemblySimpleName(resolved.Reader) + ":" + MetadataTokens.GetRowNumber(resolved.Handle);
-            if (!visited.Add(key)) return null;
+            if (!visited.Add(key)) yield break;
             reader = resolved.Reader;
             definitionPath = resolved.DefinitionPath;
             decoder = DecoderFor(reader, names, signatures, definitionPath).ForDeclaration(resolved.Handle);
@@ -3315,6 +3312,19 @@ internal sealed partial class AssemblyScanner : IDisposable
             context = new GenericContext(resolved.Handle, default,
                 definition.GetGenericParameters().ToDictionary(handle => handle,
                     handle => reader.GetGenericParameter(handle).Index));
+            yield return new(resolved, decoder, context, arguments, nativeOwner);
+        }
+    }
+
+    private Property? InheritedVisibleClassMember(
+        TypeDefinition definition, string name, NameTable names, SignatureDecoder signatures, GenericContext context,
+        KType? eventHandler = null)
+    {
+        var surfaceOwner = context.Type;
+        foreach (var (resolved, decoder, baseContext, arguments, nativeOwner) in BaseClassApplications(definition, names, signatures, context))
+        {
+            var reader = resolved.Reader;
+            definition = reader.GetTypeDefinition(resolved.Handle);
             foreach (var propertyHandle in definition.GetProperties())
             {
                 var property = reader.GetPropertyDefinition(propertyHandle);
@@ -3325,7 +3335,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var representative = reader.GetMethodDefinition(representativeHandle);
                 if (!IsPublicOrProtected(representative.Attributes) ||
                     (representative.Attributes & MethodAttributes.Static) != 0) continue;
-                var signature = property.DecodeProjectedSignature(decoder, context with { Method = representativeHandle });
+                var signature = property.DecodeProjectedSignature(decoder, baseContext with { Method = representativeHandle });
                 if (signature.ParameterTypes.Length != 0) continue;
                 var propertyType = !accessors.Getter.IsNil
                     ? ProjectInheritedReturn(reader, representativeHandle, representative, signature.ReturnType, decoder)
@@ -3357,9 +3367,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 // declaration. Its accessor is the MethodDef already selected above,
                 // whether the base assembly was built by DotKt or another compiler.
                 if (!accessors.Getter.IsNil)
-                    AttachAccessorKey(projected, names, projectionOwner, reader, accessors.Getter, setter: false, nativeOwner);
+                    AttachAccessorKey(projected, names, surfaceOwner, reader, accessors.Getter, setter: false, nativeOwner);
                 if (canWrite)
-                    AttachAccessorKey(projected, names, projectionOwner, reader, accessors.Setter, setter: true, nativeOwner);
+                    AttachAccessorKey(projected, names, surfaceOwner, reader, accessors.Setter, setter: true, nativeOwner);
                 return projected;
             }
             // Fields occupy the same source member namespace as properties, but do not fulfill interface slots.
@@ -3371,7 +3381,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (reader.GetString(field.Name) != name || !IsPublicOrProtected(field.Attributes)) continue;
                 if ((field.Attributes & FieldAttributes.Static) != 0) return null;
                 var fieldType = ProjectInheritedType(reader, fieldHandle,
-                    field.DecodeProjectedSignature(decoder, context), resolved.Handle, decoder);
+                    field.DecodeProjectedSignature(decoder, baseContext), resolved.Handle, decoder);
                 fieldType = SubstituteTypeParameters(fieldType, arguments);
                 var canWrite = (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0 &&
                     !MemberHasFlag(decoder.Attributes, fieldHandle, MemberFlags.ReadOnly);
@@ -3389,9 +3399,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 AttachFieldKey(projected, names, surfaceOwner, reader, fieldHandle);
                 return projected;
             }
-            // A Kotlin property is named by its source name alone (properties do not overload), so an inherited
-            // Kotlin event view selects the nearest same-named event without comparing handler spellings.
-            if (eventHandler is null && !sourceEvent) continue;
+            if (eventHandler is null) continue;
             foreach (var eventHandle in definition.GetEvents())
             {
                 var declaration = reader.GetEventDefinition(eventHandle);
@@ -3401,27 +3409,35 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (accessor.IsNil) continue;
                 var method = reader.GetMethodDefinition(accessor);
                 if (!IsPublicOrProtected(method.Attributes) || (method.Attributes & MethodAttributes.Static) != 0) continue;
-                var handler = decoder.DecodeEntity(declaration.Type, context, platform: false);
-                if (eventHandler is not null && TypeKey(SubstituteTypeParameters(handler, arguments)) != TypeKey(eventHandler)) continue;
-                if (decoder.Attributes.IsDotKtAssembly)
-                    handler = ProjectInheritedType(reader, method.GetParameters().FirstOrDefault(handle =>
-                        reader.GetParameter(handle).SequenceNumber == 1), handler, accessor, decoder);
-                var eventType = decoder.NamedType("kotlin.clr.ClrEvent");
-                eventType.Argument.Add(new KType.Types.Argument {
-                    Projection = KType.Types.Argument.Types.Projection.Inv,
-                    Type = SubstituteTypeParameters(handler, arguments),
-                });
-                var projected = new Property {
-                    Name = names.String(name), ReturnType = eventType,
-                    Flags = CallableVisibility(decoder.Attributes, accessor,
-                        Flags.Property(method.Attributes, canWrite: false, isStatic: false)),
-                };
-                projected.PropertyAnnotation.Add(EventDeclarationAnnotation(names, reader, accessors, nativeOwner,
-                    allowRaise: decoder.Attributes.IsDotKtAssembly));
-                return projected;
+                var handler = decoder.DecodeEntity(declaration.Type, baseContext, platform: false);
+                if (TypeKey(SubstituteTypeParameters(handler, arguments)) != TypeKey(eventHandler)) continue;
+                return InheritedEventProperty(name, names, reader, decoder, declaration, accessor, handler, nativeOwner, arguments);
             }
         }
         return null;
+    }
+
+    private Property InheritedEventProperty(string name, NameTable names, MetadataReader reader, SignatureDecoder decoder,
+        EventDefinition declaration, MethodDefinitionHandle accessor, KType handler, TypeNode.Fqn nativeOwner,
+        ImmutableArray<KType> arguments)
+    {
+        var method = reader.GetMethodDefinition(accessor);
+        if (decoder.Attributes.IsDotKtAssembly)
+            handler = ProjectInheritedType(reader, method.GetParameters().FirstOrDefault(handle =>
+                reader.GetParameter(handle).SequenceNumber == 1), handler, accessor, decoder);
+        var eventType = decoder.NamedType("kotlin.clr.ClrEvent");
+        eventType.Argument.Add(new KType.Types.Argument {
+            Projection = KType.Types.Argument.Types.Projection.Inv,
+            Type = SubstituteTypeParameters(handler, arguments),
+        });
+        var property = new Property {
+            Name = names.String(name), ReturnType = eventType,
+            Flags = CallableVisibility(decoder.Attributes, accessor,
+                Flags.Property(method.Attributes, canWrite: false, isStatic: false)),
+        };
+        property.PropertyAnnotation.Add(EventDeclarationAnnotation(names, reader, declaration.GetAccessors(), nativeOwner,
+            allowRaise: decoder.Attributes.IsDotKtAssembly));
+        return property;
     }
 
     private Property? InheritedEventGetterView(TypeDefinition definition, string name, MethodDefinitionHandle getter,
@@ -3430,13 +3446,51 @@ internal sealed partial class AssemblyScanner : IDisposable
         var owner = _md.GetString(definition.Name);
         var identity = KlibCallableIdentity(getter)
             ?? throw new InvalidDataException($"inherited event getter '{owner}.{name}' has no declaration identity");
-        var view = InheritedVisibleClassMember(definition, name, names, signatures, context, sourceEvent: true);
-        if (view is null) return null;
-        if (!view.PropertyAnnotation.Any(annotation => annotation.Id == names.Class("kotlin.clr.ClrEventDeclaration")))
-            throw new InvalidDataException($"inherited event getter '{owner}.{name}' reaches a base property, not an event");
-        view.Flags = Flags.AsOpen(view.Flags);
-        view.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, identity, ""));
-        return view;
+        var selection = KotlinPropertyAccessorCarrier(getter)!;
+        if (selection.InheritedEventAdderKey is null && selection.EventAdderId is null)
+        {
+            if ((_md.GetMethodDefinition(getter).Attributes & MethodAttributes.Abstract) != 0) return null;
+            throw new InvalidDataException($"concrete inherited event getter '{owner}.{name}' has no selected event");
+        }
+        bool MatchesNativeAdder(MetadataReader reader, MethodDefinitionHandle handle, string key) =>
+            RawSignatureTypeProvider.SameDeclaration(RawSignatureTypeProvider.MethodKey(reader, handle), key,
+                _publicTypeCatalog.SameScopedDefinition);
+        foreach (var (baseDefinition, decoder, baseContext, arguments, nativeOwner) in BaseClassApplications(definition, names, signatures, context))
+        {
+            var reader = baseDefinition.Reader;
+            var matching = reader.GetTypeDefinition(baseDefinition.Handle).GetEvents()
+                .Select(reader.GetEventDefinition)
+                .Where(declaration => {
+                    var adder = declaration.GetAccessors().Adder;
+                    return !adder.IsNil && (selection.InheritedEventAdderKey is { } key
+                        ? MatchesNativeAdder(reader, adder, key)
+                        : IsCurrentAssembly(reader) && PublishedEventAdderId(adder) == selection.EventAdderId);
+                }).ToArray();
+            if (matching.Length == 0) continue;
+            var selected = matching.Single();
+            var selectedAdder = selected.GetAccessors().Adder;
+            var attributes = reader.GetMethodDefinition(selectedAdder).Attributes;
+            if (!IsPublicOrProtected(attributes) || (attributes & MethodAttributes.Static) != 0)
+                throw new InvalidDataException($"inherited event getter '{owner}.{name}' selects a non-inheritable event");
+            var view = InheritedEventProperty(name, names, reader, decoder, selected, selectedAdder,
+                decoder.DecodeEntity(selected.Type, baseContext, platform: false), nativeOwner, arguments);
+            view.Flags = Flags.AsOpen(view.Flags);
+            view.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, identity, ""));
+            return view;
+        }
+        // An exact interface event stays on its interface declaration. A missing
+        // base-class event must not silently turn into an interface-only view.
+        if (selection.InheritedEventAdderKey is { } nativeKey)
+        {
+            var (scope, nameInScope) = RawSignatureTypeProvider.MethodKeyOwner(nativeKey);
+            if (_publicTypeCatalog.ResolveScopedIdentity(scope, nameInScope) is { } provider &&
+                (provider.Reader.GetTypeDefinition(provider.Handle).Attributes & TypeAttributes.Interface) != 0 &&
+                provider.Reader.GetTypeDefinition(provider.Handle).GetEvents().Any(handle =>
+                    provider.Reader.GetEventDefinition(handle).GetAccessors().Adder is { IsNil: false } adder &&
+                    MatchesNativeAdder(provider.Reader, adder, nativeKey)))
+                return null;
+        }
+        throw new InvalidDataException($"inherited event getter '{owner}.{name}' cannot reach its selected event");
     }
 
     private SignatureDecoder DecoderFor(
@@ -5735,7 +5789,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private (string Name, int Kind)? PropertyAccessorAssociation(MethodDefinitionHandle methodHandle)
     {
         if (KotlinPropertyAccessorCarrier(methodHandle) is { } carrier)
-            return (carrier.Name, carrier.Kind);
+            return (carrier.Name!, carrier.Kind == "get" ? 1 : 2);
         return _attrs.NativePropertyAccessor(methodHandle) is { } native
             ? (native.Name, native.Kind == "get" ? 1 : 2) : null;
     }
@@ -5862,7 +5916,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         foreach (var (methodHandle, carrierValue) in carrierMethods)
         {
             if (associatedMethods.Contains(methodHandle)) continue;
-            var carrier = carrierValue!.Value;
+            var carrier = carrierValue!;
             // This delta belongs only to the native Property row. It cannot
             // pair another accessor as a property-less Kotlin declaration.
             if (carrier.Association is not { } association) continue;
@@ -5875,7 +5929,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (pair.Name is not null && pair.Name != carrier.Name)
                 throw new InvalidDataException("Kotlin property accessor association has inconsistent source names");
             pair.Name = carrier.Name;
-            if (carrier.Kind == 1)
+            if (carrier.Kind == "get")
             {
                 if (!pair.Getter.IsNil)
                     throw new InvalidDataException("Kotlin property accessor association has duplicate getters");
@@ -5942,15 +5996,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         return result;
     }
 
-    private (string Name, int Kind, string? Association, string? SourceAssociation, string? EventAdderId, bool Inherited)? KotlinPropertyAccessorCarrier(
-        MethodDefinitionHandle methodHandle) => KotlinPropertyAccessorCarrier(_attrs, methodHandle);
-
-    private static (string Name, int Kind, string? Association, string? SourceAssociation, string? EventAdderId, bool Inherited)? KotlinPropertyAccessorCarrier(
-        MetadataAttributes attributes, MethodDefinitionHandle methodHandle) =>
-        attributes.Member(methodHandle)?.Accessor is { } accessor
-            ? (accessor.Name!, accessor.Kind == "get" ? 1 : 2, accessor.Association,
-                accessor.SourceAssociation, accessor.EventAdderId, accessor.Inherited)
-            : null;
+    private MemberPropertyAccessor? KotlinPropertyAccessorCarrier(MethodDefinitionHandle methodHandle) =>
+        _attrs.Member(methodHandle)?.Accessor;
 
     private string? PublishedEventAdderId(MethodDefinitionHandle adder) =>
         !adder.IsNil && _attrs.DeclarationIdentity(adder) is { PhysicalOnly: true } identity ? identity.Id : null;
@@ -5963,9 +6010,8 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         var carriedNames = new[] { accessors.Getter, accessors.Setter }
             .Where(handle => !handle.IsNil)
-            .Select(handle => KotlinPropertyAccessorCarrier(attributes, handle))
-            .Where(carrier => carrier is not null)
-            .Select(carrier => carrier!.Value.Name)
+            .Select(handle => attributes.Member(handle)?.Accessor?.Name)
+            .OfType<string>()
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         if (carriedNames.Length > 1)
@@ -6068,7 +6114,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         ApplyAccessorFlags(property, getterHandle, setterHandle);
         void AddEventAssociation(Property projected)
         {
-            if (getterHandle.IsNil || KotlinPropertyAccessorCarrier(getterHandle)?.EventAdderId is not { } adderId) return;
+            if (getterHandle.IsNil || KotlinPropertyAccessorCarrier(getterHandle) is not { Inherited: false, EventAdderId: { } adderId }) return;
             var eventAccessors = _md.GetTypeDefinition(owner).GetEvents()
                 .Select(handle => _md.GetEventDefinition(handle).GetAccessors())
                 .Single(accessors => PublishedEventAdderId(accessors.Adder) == adderId);

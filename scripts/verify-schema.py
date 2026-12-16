@@ -1457,6 +1457,20 @@ class V:
                         self.err(f, p, "a projected declaring owner belongs to a BIR override with a selected native method key")
                     self.frozen_declaring_type(f, p, val)
                     continue
+                if key == "inheritedEventGetter":
+                    shape = _definitions["birInheritedEventGetter"]
+                    if role != "declaration" or not f.endswith(".bir.json") or o.get("propertyAccessor") != "get":
+                        self.err(f, p, "inheritedEventGetter belongs to a BIR getter declaration")
+                    if (not isinstance(val, dict)
+                            or not set(shape["required"]) <= val.keys() <= set(shape["properties"])):
+                        self.err(f, p, "invalid inherited event getter fact")
+                    elif val["kind"] == "abstract":
+                        if "selection" in val or o.get("abstract") is not True:
+                            self.err(f, p, "an abstract inherited event getter has no selected event")
+                    elif (val["kind"] not in ("native", "local") or not isinstance(val.get("selection"), str)
+                          or not val["selection"]):
+                        self.err(f, p, "an inherited event getter requires a nonempty selected event key")
+                    continue
                 child_role = "signature" if role == "signature" and "t" in o else None
                 if (o.get("k") == "expressionQuote" and key == "tree") or (
                         role == "quote" and key in ("call", "binary", "upcast", "left", "right", "receiver", "arguments")):

@@ -42,7 +42,8 @@ internal abstract record MemberSuspendResult
 
 // Missing name/role can only be filled by the owning PE's exact native property edge.
 internal sealed record MemberPropertyAccessor(string? Name = null, string? Kind = null,
-    string? Association = null, string? SourceAssociation = null, string? EventAdderId = null, bool Inherited = false)
+    string? Association = null, string? SourceAssociation = null, string? EventAdderId = null, bool Inherited = false,
+    string? InheritedEventAdderKey = null)
 {
     // The caller supplies the exact, unique MethodSemantics association from
     // the same owner. An absent association is not replaced by a synthetic ID.
@@ -53,7 +54,7 @@ internal sealed record MemberPropertyAccessor(string? Name = null, string? Kind 
         if (nativeKind is not null && Kind is not null && Kind != nativeKind)
             throw new FormatException("property accessor role disagrees with its native edge");
         var kind = Kind ?? nativeKind;
-        if (EventAdderId is not null && kind != "get")
+        if ((EventAdderId is not null || Inherited) && kind != "get")
             throw new FormatException("property event association requires a getter");
         return this with { Name = Name ?? nativeName, Kind = kind };
     }
@@ -184,7 +185,9 @@ internal static class MemberMetadataCodec
         if (value.Accessor is { } accessor &&
             (accessor == new MemberPropertyAccessor() || accessor.Kind is not (null or "get" or "set") ||
                 accessor.Name is { Length: 0 } || accessor.Association is { Length: 0 } || accessor.SourceAssociation is { Length: 0 } ||
-                accessor.EventAdderId is { Length: 0 } || (accessor.EventAdderId is not null && accessor.Kind == "set")))
+                accessor.EventAdderId is { Length: 0 } || ((accessor.EventAdderId is not null || accessor.Inherited) && accessor.Kind == "set") ||
+                (accessor.InheritedEventAdderKey is not null &&
+                    (!accessor.Inherited || accessor.InheritedEventAdderKey.Length == 0 || accessor.EventAdderId is not null))))
             throw new FormatException("invalid property accessor facts");
         if (value.Storage is { } storage && (string.IsNullOrEmpty(storage.Owner) || string.IsNullOrEmpty(storage.Field)))
             throw new FormatException("invalid property storage edge");
@@ -241,13 +244,15 @@ internal static class MemberMetadataCodec
         {
             writer.Write(Accessor);
             writer.WriteMapHeader((accessor.Name is null ? 0 : 1) + (accessor.Kind is null ? 0 : 1) + (accessor.Association is null ? 0 : 1)
-                + (accessor.SourceAssociation is null ? 0 : 1) + (accessor.EventAdderId is null ? 0 : 1) + (accessor.Inherited ? 1 : 0));
+                + (accessor.SourceAssociation is null ? 0 : 1) + (accessor.EventAdderId is null ? 0 : 1)
+                + (accessor.Inherited ? 1 : 0) + (accessor.InheritedEventAdderKey is null ? 0 : 1));
             WriteText(ref writer, "name", accessor.Name);
             WriteText(ref writer, "kind", accessor.Kind);
             WriteText(ref writer, "association", accessor.Association);
             WriteText(ref writer, "sourceAssociation", accessor.SourceAssociation);
             WriteText(ref writer, "eventAdderId", accessor.EventAdderId);
             if (accessor.Inherited) { writer.Write("inherited"); writer.Write(true); }
+            WriteText(ref writer, "inheritedEventAdderKey", accessor.InheritedEventAdderKey);
         }
         if (value.Storage is { } storage)
         {
@@ -286,8 +291,8 @@ internal static class MemberMetadataCodec
     private static MemberPropertyAccessor ReadAccessor(ref MessagePackReader reader)
     {
         var count = reader.ReadMapHeader();
-        if (count is < 1 or > 6) throw new FormatException("invalid accessor field count");
-        string? name = null, kind = null, association = null, source = null, eventAdderId = null;
+        if (count is < 1 or > 7) throw new FormatException("invalid accessor field count");
+        string? name = null, kind = null, association = null, source = null, eventAdderId = null, inheritedAdderKey = null;
         var inherited = false;
         for (var i = 0; i < count; i++)
             switch (IrMessagePack.ReadString(ref reader))
@@ -298,9 +303,10 @@ internal static class MemberMetadataCodec
                 case "sourceAssociation" when source is null: source = IrMessagePack.ReadString(ref reader); break;
                 case "eventAdderId" when eventAdderId is null: eventAdderId = IrMessagePack.ReadString(ref reader); break;
                 case "inherited" when !inherited && reader.ReadBoolean(): inherited = true; break;
+                case "inheritedEventAdderKey" when inheritedAdderKey is null: inheritedAdderKey = IrMessagePack.ReadString(ref reader); break;
                 default: throw new FormatException("unknown or duplicate accessor field");
             }
-        return new(name, kind, association, source, eventAdderId, inherited);
+        return new(name, kind, association, source, eventAdderId, inherited, inheritedAdderKey);
     }
 
     private static MemberPropertyStorage ReadStorage(ref MessagePackReader reader)

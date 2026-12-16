@@ -58,6 +58,11 @@ static class MemberMetadataCodecTests
             Storage: new("Holder", "storage"), LateinitState: new("Holder", "state-declaration-id"),
             CompanionExtension: new(receiver, "current", "get"), ExtensionCore: "get_source");
         Require(Roundtrip(property, method) == property, "property delta and explicit instance state query");
+        var inheritedEvent = new MemberMetadata(Accessor: new(Kind: "get", Inherited: true,
+            InheritedEventAdderKey: "selected-native-adder"));
+        Require(Roundtrip(inheritedEvent, method) == inheritedEvent, "exact inherited event adder");
+        RequireReject(() => MemberMetadataCodec.Encode(inheritedEvent with { Accessor = inheritedEvent.Accessor! with { EventAdderId = "local" } },
+            method), "inherited event cannot select both native and source adders");
         var partial = new MemberMetadata(Accessor: new(Association: "p0"));
         Require(Roundtrip(partial, method) == partial, "unresolved native property association");
         Require(partial.Accessor.Resolve("clr", "get") == new MemberPropertyAccessor("clr", "get", "p0"),

@@ -77,8 +77,21 @@
       "properties": {
         "name": { "type": ["string", "null"] }, "kind": { "enum": ["get"] },
         "association": { "type": ["string", "null"] }, "eventAdderId": { "type": "string" },
-        "inherited": { "type": "boolean" }, "sourceAssociation": { "type": "string" }
+        "inherited": { "type": "boolean" }, "sourceAssociation": { "type": "string" },
+        "inheritedEventAdderKey": { "type": "string" }
       }, "required": ["name", "kind", "association"], "additionalProperties": false
+    },
+    "birInheritedEventGetter": {
+      "type": "object", "x-dotkt-model": { "name": "BirInheritedEventGetter", "domain": "birCoreValues" },
+      "properties": {
+        "kind": { "enum": ["native", "local", "abstract"] },
+        "selection": { "type": "string", "description": "The selected native adder MethodDef key or the local Kotlin event ID." }
+      },
+      "required": ["kind"], "additionalProperties": false,
+      "oneOf": [
+        { "properties": { "kind": { "enum": ["native", "local"] } }, "required": ["selection"] },
+        { "properties": { "kind": { "const": "abstract" } }, "not": { "required": ["selection"] } }
+      ]
     },
     "sourceDeclarationSignature": {
       "type": "object", "x-dotkt-csharp-type": "SourceDeclarationSignature", "x-dotkt-csharp-codec": "SourceDeclarationSignature",
@@ -812,7 +825,7 @@
         "retCtxFnType": { "type": "integer" }, "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }, "pos": { "$ref": "#/$defs/birDeclarationPosition" },
         "propertyName": { "type": "string" }, "propertyAccessor": { "type": "string" }, "propertyAssociation": { "type": "string" },
         "entryPoint": { "type": "boolean", "description": "The selected Kotlin entry declaration in this source file." },
-        "eventProperty": { "type": "boolean" }, "fakeOverride": { "type": "boolean" },
+        "inheritedEventGetter": { "$ref": "#/$defs/birInheritedEventGetter" }, "fakeOverride": { "type": "boolean" },
         "inheritedImplementation": { "x-dotkt-representation-role": "InheritedImplementation", "$ref": "#/$defs/birInheritedImplementation" },
         "_syntheticTypeArgs": { "x-dotkt-frame-role": "SyntheticApplication", "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-kotlin-name": "syntheticTypeArgs" },
         "payloadLift": { "type": "boolean", "$comment": "A callable lifted from an executable Kotlin body, eligible to be carried with that body's inline/default payload." }

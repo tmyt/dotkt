@@ -27,7 +27,8 @@ static partial class KotlinPropertyAccessors
         var unrelatedSetter = Accessor("set", "right-set", "local", "right-set-id", "right-set");
         getter1.PhysicalSlotBridge = false;
         getter1.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
-            Name = "value", Kind = "get", Association = "local", SourceAssociation = "source", EventAdderId = "adder-id", Inherited = true,
+            Name = "value", Kind = "get", Association = "local", SourceAssociation = "source",
+            InheritedEventAdderKey = "selected-native-adder", Inherited = true,
         };
         var receiver = new BirLocal { Name = "receiver" };
         var call = new BirCallInstance { Method = "selected", Recv = receiver, Args = Array.Empty<IBirExpression>(),
@@ -56,8 +57,9 @@ static partial class KotlinPropertyAccessors
             "final phase facts were not consumed on actual declarations and calls");
         var carrier = getter1.KotlinPropertyAccessorCarrier.Value;
         Need(carrier.Name.Value == "value" && carrier.Kind.Value == "get" && carrier.Association.Value == "local"
-            && !carrier.SourceAssociation.IsPresent && !carrier.EventAdderId.IsPresent && !carrier.Inherited.IsPresent,
-            "collision carrier no longer matches the existing replacement policy");
+            && carrier.SourceAssociation.Value == "source" && carrier.Inherited.Value
+            && carrier.InheritedEventAdderKey.Value == "selected-native-adder",
+            "physical property name collision lost the selected source event");
         Need(ReferenceEquals(roots[0].Methods.Value, methods1) && ReferenceEquals(roots[1].Methods.Value, methods2)
             && ReferenceEquals(roots[0].Properties.Value, propertyVector1) && ReferenceEquals(getter1.Params.Value, parameters)
             && ReferenceEquals(call.Recv.Value, receiver) && call.Method.Value == "selected" && call.DeclarationId.Value == "selected-id",

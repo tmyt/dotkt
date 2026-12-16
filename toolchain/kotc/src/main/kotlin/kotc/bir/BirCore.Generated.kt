@@ -1,6 +1,23 @@
 // Generated from docs/bir-cir.schema.json; run scripts/generate-ir-model.py.
 package kotc.bir
 
+data class BirInheritedEventGetter(
+    val kind: String,
+    val selection: String? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
+        TypeNodeJson.writeString(kind, output)
+        selection?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"selection\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        output.append('}')
+    }
+}
+
 data class BirFileDeclaration(
     val fileClass: String,
     val fields: List<BirFieldDeclaration>,
@@ -2033,7 +2050,7 @@ data class BirFunctionDeclaration(
     val propertyAccessor: String? = null,
     val propertyAssociation: String? = null,
     val entryPoint: Boolean? = null,
-    val eventProperty: Boolean? = null,
+    val inheritedEventGetter: BirInheritedEventGetter? = null,
     val fakeOverride: Boolean? = null,
     val inheritedImplementation: BirInheritedImplementation? = null,
     val syntheticTypeArgs: List<TypeNode>? = null,
@@ -2181,9 +2198,9 @@ data class BirFunctionDeclaration(
             if (hasField) output.append(','); hasField = true; output.append("\"entryPoint\":")
             output.append(value)
         }
-        eventProperty?.let { value ->
-            if (hasField) output.append(','); hasField = true; output.append("\"eventProperty\":")
-            output.append(value)
+        inheritedEventGetter?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"inheritedEventGetter\":")
+            value.writeJson(output)
         }
         fakeOverride?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"fakeOverride\":")

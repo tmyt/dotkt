@@ -1132,6 +1132,14 @@ for proj in "${PROJECTS[@]}"; do
 	if [[ "$proj" == "tests/roundtrip/consumer" ]]; then
 		python3 "$ROOT/tests/assert-protected-family-cir.py" producer "$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir" || rc=1
 		python3 "$ROOT/tests/assert-protected-family-cir.py" consumer "$dir/obj/$CONFIGURATION/net10.0/cir" || rc=1
+		event_klib="$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducer.klib"
+		event_package=roundtrip.eventpropertyslot
+		dotnet "$METADATA_INSPECTOR_DLL" --klib-inherited-event "$event_klib" "$event_package.InheritedPublisher" Changed \
+			"$ROOT/tests/roundtrip/producer/bin/$CONFIGURATION/net10.0/RoundtripProducer.dll" "$event_package.NativeBase"'`1' || rc=1
+		dotnet "$METADATA_INSPECTOR_DLL" --klib-inherited-event "$event_klib" "$event_package.InheritedNativePublisher" Changed \
+			"$ROOT/tests/roundtrip/property-slot-producer/bin/$CONFIGURATION/net10.0/RoundtripPropertySlot.dll" 'EventPropertySlotInterop.NativePublisher`1' || rc=1
+		dotnet "$METADATA_INSPECTOR_DLL" --klib-class-properties "$event_klib" "$event_package.InterfaceOnlyPublisher" '' || rc=1
+		dotnet "$METADATA_INSPECTOR_DLL" --klib-class-properties "$event_klib" "$event_package.InheritedAbstractPublisher" '' || rc=1
 	elif [[ "$proj" == "tests/interop/consumer" ]]; then
 		python3 "$ROOT/tests/assert-protected-family-cir.py" native "$dir/obj/$CONFIGURATION/net10.0/cir" || rc=1
 	fi

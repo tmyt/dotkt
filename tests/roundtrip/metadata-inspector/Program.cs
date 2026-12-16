@@ -616,6 +616,13 @@ if (args is ["--klib-event-properties", var eventDll, var eventKlib, var eventOw
     return;
 }
 
+if (args.Length == 6 && args[0] == "--klib-inherited-event")
+{
+    VerifyKlibInheritedEvent(args[1], args[2], args[3], args[4], args[5]);
+    Console.WriteLine("KLIB inherited event retains the selected declaring Event row: OK");
+    return;
+}
+
 if (args.Length == 4 && args[0] == "--klib-class-functions")
 {
     VerifyKlibClassFunctions(args[1], args[2], args[3].Split(',', StringSplitOptions.RemoveEmptyEntries));
@@ -744,6 +751,7 @@ if (args.Length != 7)
         "  CompanionMetadataInspector --klib-inner-source-parameters <file.klib>\n" +
         "  CompanionMetadataInspector --klib-class-properties <file.klib> <class> <property[,property...]>\n" +
         "  CompanionMetadataInspector --klib-event-properties <file.dll> <file.klib> <class> <property[,property...]>\n" +
+        "  CompanionMetadataInspector --klib-inherited-event <file.klib> <class> <property> <declaring.dll> <declaring-class>\n" +
         "  CompanionMetadataInspector --klib-completed-native-accessors <file.klib>\n" +
         "  CompanionMetadataInspector --continuation-source-supertypes <producer.dll> <producer.klib>\n" +
         "  CompanionMetadataInspector --suspend-inline-declarations <producer.dll> <producer.klib>\n" +
@@ -1335,6 +1343,30 @@ static void VerifyKlibEventProperties(string assembly, string klib, string class
             Require(argument.Value.HasStringValue && String(fragment, argument.Value.StringValue) == expected,
                 $"{className}.{name} did not retain its selected {role} accessor");
         }
+    }
+}
+
+static void VerifyKlibInheritedEvent(string klib, string className, string name, string assembly, string owner)
+{
+    using var pe = new PEReader(File.OpenRead(assembly));
+    var md = pe.GetMetadataReader();
+    var accessors = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(candidate =>
+            md.GetString(candidate.Namespace) + "." + md.GetString(candidate.Name) == owner)
+        .GetEvents().Select(md.GetEventDefinition).Single(row => md.GetString(row.Name) == name).GetAccessors();
+    using var archive = ZipFile.OpenRead(klib);
+    var (fragment, declaration) = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .SelectMany(f => f.Class.Select(c => (Fragment: f, Declaration: c)))
+        .Single(row => QualifiedName(row.Fragment, row.Declaration.FqName) == className);
+    var property = declaration.Property.Single(candidate => String(fragment, candidate.Name) == name);
+    Require(property.PropertyAnnotation.Any(item => QualifiedName(fragment, item.Id) == "kotlin.clr.KotlinDeclarationIdentity"),
+        $"{className}.{name} did not publish its distinct ordinary getter declaration");
+    var binding = property.PropertyAnnotation.Single(item => QualifiedName(fragment, item.Id) == "kotlin.clr.ClrEventDeclaration");
+    foreach (var (role, row) in new[] { ("addKey", accessors.Adder), ("removeKey", accessors.Remover) })
+    {
+        var key = binding.Argument.Single(argument => String(fragment, argument.NameId) == role).Value;
+        Require(key.HasStringValue && String(fragment, key.StringValue) == DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(md, row),
+            $"{className}.{name} did not publish {owner}'s selected {role}");
     }
 }
 

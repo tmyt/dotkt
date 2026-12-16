@@ -3,7 +3,10 @@ package roundtrip.eventpropertyslot
 import kotlin.clr.ClrEvent
 import kotlin.clr.ClrEventPolicy
 import kotlin.clr.clrEvent
+import EventPropertySlotInterop.AbstractNativePublisher
 import EventPropertySlotInterop.IMixedEvent
+import EventPropertySlotInterop.IDefaultChanged
+import EventPropertySlotInterop.NativePublisherWithStaticHider
 import System.ComponentModel.PropertyChangedEventHandler
 import System.ComponentModel.PropertyChangedEventArgs
 import System.ComponentModel.INotifyPropertyChanged
@@ -35,6 +38,9 @@ open class NativeBase<T> {
 }
 open class InheritedPublisher : NativeBase<Int>(), HasChanged<Int>
 class InheritedLeaf : InheritedPublisher()
+class InheritedNativePublisher : NativePublisherWithStaticHider(), HasChanged<String>
+class InterfaceOnlyPublisher : IDefaultChanged, HasChanged<String>
+abstract class InheritedAbstractPublisher : AbstractNativePublisher(), HasChanged<String>
 open class LockedPublisher : HasChanged<Int> {
     final override val Changed: ClrEvent<System.Action1<Int>> by clrEvent()
 }
