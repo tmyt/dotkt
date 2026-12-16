@@ -5,6 +5,9 @@ import kotlin.clr.ClrField
 data class CopyValue(val value: Int)
 data class FieldCopyValue(@ClrField val value: Int)
 
+interface RemoteResource : System.IDisposable
+fun releaseInProducer(resource: RemoteResource) = resource.Dispose()
+
 internal class Twin {
     fun value(): Int = 11
 }

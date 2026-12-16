@@ -38,7 +38,7 @@ static partial class DeclarationRename
         foreach (var marker in overrides)
         {
             if (marker.Kind == "method" && marker.NativeMethodKey is { } classKey
-                && refs.ResolveNetType(marker.Owner) is { IsClass: true } classOwner
+                && refs.OverrideMethodOwner(marker.Owner, marker.DeclarationId, classKey) is { IsClass: true } classOwner
                 && ClrDeclarationMatching.OverrideForNativeKey(refs, classOwner, classKey, declaredOnly: true)
                     is { IsVirtual: true, IsFinal: false } classSlot)
                 return classSlot.Name;
@@ -55,8 +55,9 @@ static partial class DeclarationRename
                         out var accessor, out _, out _)) return accessor;
                 continue;
             }
-            if (marker.Kind == "method" && marker.NativeMethodKey is { } key)
-                return ClrDeclarationMatching.OverrideForNativeKey(refs, refs.ResolveNetType(owner), key, declaredOnly: true).Name;
+            if (marker.Kind == "method" && marker.NativeMethodKey is { } key
+                && refs.OverrideMethodOwner(owner, marker.DeclarationId, key) is { } definition)
+                return ClrDeclarationMatching.OverrideForNativeKey(refs, definition, key, declaredOnly: true).Name;
             if (marker.DeclarationId is { } declarationId)
             {
                 if (refs.TryDeclarationClrBinding(declarationId, owner, out var selectedBinding)

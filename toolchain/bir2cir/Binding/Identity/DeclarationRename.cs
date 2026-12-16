@@ -24,9 +24,8 @@ static partial class DeclarationRename
         nativeOwner = null;
         selectedNativeMethod = null;
         if (overrideKind is not ("getter" or "setter")) return false;
-        if (owner.Assembly != null)
+        if (nativeMethodKey != null && refs.OverrideMethodOwner(owner, selectedDeclarationId, nativeMethodKey) is { } native)
         {
-            var native = refs.ResolveNetType(owner);
             var selected = refs.SelectedNativePropertyOverride(native,
                 overrideKind == "setter" ? "set" : "get", nativeMethodKey, out _);
             if (selected == null) return false;

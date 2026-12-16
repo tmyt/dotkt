@@ -27,6 +27,13 @@ import kotlin.coroutines.ordinaryOverload
 import kotlin.coroutines.standardBlock
 import kotlin.coroutines.suspendCoroutine
 
+private interface LocalResource : System.IDisposable
+private interface CombinedResource : callableScope.RemoteResource, LocalResource
+private class Resource : CombinedResource {
+    var calls = 0
+    override fun Dispose() { calls++ }
+}
+
 private fun runSuspended(invoke: suspend () -> Int): Int {
     var completed: Int? = null
     invoke.startCoroutine(object : Continuation<Int> {
@@ -45,6 +52,14 @@ private suspend fun otherImportedInline(): Int {
 }
 
 fun main() {
+    val resource = Resource()
+    callableScope.releaseInProducer(resource)
+    val local: LocalResource = resource
+    local.Dispose()
+    val native: System.IDisposable = resource
+    native.Dispose()
+    check(resource.calls == 3)
+
     check(runSuspended { inlineOverload() } == 81)
     check(runSuspended { importedInline() } == 91)
     check(runSuspended { otherInlineOverload() } == 101)
