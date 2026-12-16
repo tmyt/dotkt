@@ -20,7 +20,7 @@ call = {"k": "callInstance", "ownerType": {"t": "fqn", "name": "Foreign.Order"},
 
 def errors(node, phase="bir"):
     validator = schema.V()
-    validator.walk(f"current.{phase}.json", node, "$")
+    validator.walk(f"current.{phase}.json", node, "")
     return validator.viol
 
 assert not errors(call), errors(call)
@@ -65,6 +65,21 @@ assert errors({"overrides": [override]}, "cir"), "the projected frame must be co
 assert errors(override), "the projected frame only belongs to a BIR override edge"
 assert errors({"overrides": [dict(override, nativeMethodKey="")]}), "the projected frame accompanies an exact key"
 assert errors({"overrides": [dict(override, projectedDeclaringOwner="not JSON")]}), "the projected frame must contain a type"
+
+def event_getter(fact, **modifiers):
+    return {"methods": [dict({"name": "Changed", "propertyAccessor": "get", "inheritedEventGetter": fact}, **modifiers)]}
+
+for kind in ("native", "local"):
+    fact = {"kind": kind, "selection": "selected-event"}
+    assert not errors(event_getter(fact)), errors(event_getter(fact))
+    assert errors(event_getter(fact), "cir")
+    assert errors(event_getter({"kind": kind}))
+    assert errors(event_getter(dict(fact, selection="")))
+assert not errors(event_getter({"kind": "abstract"}, abstract=True))
+assert errors(event_getter({"kind": "abstract"}))
+assert errors(event_getter({"kind": "abstract", "selection": "selected-event"}, abstract=True))
+assert errors(event_getter({"kind": "native", "selection": "selected-event"}, propertyAccessor="set"))
+assert errors({"selection": "not an event key"}), "do not allow bare strings elsewhere"
 
 scoped = dict(owner, assembly="Foreign")
 class_ref = {"k": "classRef", "type": scoped}
