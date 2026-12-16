@@ -5149,9 +5149,9 @@ sealed class ReferenceDotKtMetadata
     // Writer-owned decoded templates, read-only after scan. Splice readers
     // receive independent graphs through ReferenceExecutablePayloads queries.
     public readonly Dictionary<string, BirInlinePayload> InlinePayloadsByDeclarationId = new(StringComparer.Ordinal);
-    // Exact @JvmInline value-class TypeDef -> (its single backing-field getter "get_data", the field's CLR conv token).
-    // The class is ERASED to its primitive CLR form, so `get_data()` is the inline unbox: it collapses to the receiver
-    // value conv'd to the field's declared type (a `conv`, never a `ldfld data` — the erased primitive has no field).
+    // Scoped value-class TypeDef -> source property, selected getter ID, and
+    // conversion for the recorded backing field. An erased primitive has no CLR
+    // field to load, so unboxing the selected getter is a conversion.
     public readonly Dictionary<string, (string Property, string GetterId, string Conv)> InlineBacking = new(StringComparer.Ordinal);
     // Executable defaults are indexed only by the declaration that owns them.
     public readonly Dictionary<string, Dictionary<int, IBirExpression>> KotlinDefaultsByDeclarationId = new(StringComparer.Ordinal);
