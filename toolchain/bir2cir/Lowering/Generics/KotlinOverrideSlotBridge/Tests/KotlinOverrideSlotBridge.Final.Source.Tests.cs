@@ -457,12 +457,16 @@ static partial class KotlinOverrideSlotBridge
             var module = assembly.DefineDynamicModule(scope);
             var face = module.DefineType(owner,
                 TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
-            face.DefineGenericParameters("T");
+            var ownerParameter = face.DefineGenericParameters("T").Single();
             var method = face.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
                 typeof(int), Type.EmptyTypes);
             var il = method.GetILGenerator();
             il.Emit(OpCodes.Ldc_I4_1);
             il.Emit(OpCodes.Ret);
+            var bounded = face.DefineMethod("Bounded", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                typeof(void), Type.EmptyTypes);
+            bounded.DefineGenericParameters("U").Single().SetBaseTypeConstraint(ownerParameter);
+            bounded.GetILGenerator().Emit(OpCodes.Ret);
             var definition = face.CreateType();
             const string viewName = "DefaultApplication.View";
             var view = module.DefineType(viewName, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
@@ -476,7 +480,19 @@ static partial class KotlinOverrideSlotBridge
             var integer = new TypeNode.Fqn("System.Int32");
             var selected = open with { Args = [new TypeNode.Fqn("System.String")] };
             var sibling = open with { Args = [integer] };
-            var key = references.NativeMethodKeyOf(references.ResolveSelectedType(open).GetMethod("Read"));
+            var selectedRead = references.ResolveSelectedType(open).GetMethod("Read");
+            var sourceAlias = new TypeNode.Fqn("kotlin.String");
+            using (var metadata = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, path], metadataBuild: true))
+            {
+                var provider = metadata.ResolveSelectedType(open).GetMethod("Bounded");
+                var body = ImportedDefaultBodyReference(metadata, null, provider, [sourceAlias], metadataBuild: true);
+                var frame = ((TypeNode.Fqn)body.DeclaringType).Args;
+                var closedBound = SubstituteParameters(provider.GetGenericArguments()
+                    .Select(metadata.SelectedNativeTypeParameter).ToArray(), frame).Single().Constraints.Value.Single();
+                if (body.Assembly != scope || frame is not [var argument] || argument != sourceAlias || closedBound != sourceAlias)
+                    throw new InvalidOperationException("Reference default body projected a generic bound through a runtime alias");
+            }
+            var key = references.NativeMethodKeyOf(selectedRead);
             var viewOwner = new TypeNode.Fqn(viewName) { Assembly = scope };
             var direct = new BirOverride { Owner = selected, Member = "Read", Kind = "method", Arity = 0, NativeMethodKey = key };
             var inherited = direct with { Owner = viewOwner, NativeMethodKey = default,
@@ -507,6 +523,17 @@ static partial class KotlinOverrideSlotBridge
                 if (slots.Length != expected.Length
                     || !slots.Select(slot => slot.Owner.Value).ToHashSet().SetEquals(expected))
                     throw new InvalidOperationException("Selected default MethodDef was attached to a sibling interface application");
+                foreach (var bridge in type.Methods.Value.Where(body => body.ClrInterfaceImpls.OrEmpty().Length != 0))
+                {
+                    var declaration = bridge.ClrInterfaceImpls.Value.Single();
+                    var calls = new List<BirCallInstance>();
+                    bridge.Visit(node => { if (node is BirCallInstance call) calls.Add(call); });
+                    var reference = calls.Single().MemberRef.Value;
+                    if (declaration.SelectedReferenceMethod != selectedRead ||
+                        references.ResolveSelectedMethod(reference) != selectedRead ||
+                        !TypeNodeDataEquality.Equal(ClrMemberResolution.ExactDeclaringOwner(reference), declaration.Owner.Value))
+                        throw new InvalidOperationException("Selected default forwarding call and MethodImpl disagree");
+                }
             }
         }
         finally { scratch.Delete(recursive: true); }
