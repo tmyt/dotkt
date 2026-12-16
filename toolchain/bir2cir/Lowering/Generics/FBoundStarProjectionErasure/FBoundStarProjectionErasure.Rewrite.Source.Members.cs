@@ -197,18 +197,21 @@ static partial class FBoundStarProjectionErasure
                     + $"{inheritedClosure.Length} declarations and its view publishes no projection of them");
             return node;
         }
-        if (start is { Needed: true } && FindInheritedSourceBaseMember(start, count, arity, selectedId, context) is { } inherited)
+        if (start is { Needed: true } && FindInheritedSourceBaseMember(start, count, arity, selectedId, context, state.Declarations) is { } inherited)
         {
-            var (bridgeOwner, declaring, declaration) = inherited;
-            CloseResult(declaration.Ret.OrDefault());
+            var (bridgeOwner, row) = inherited;
+            CloseResult(row.Source.Ret.OrDefault());
             call.BindOwner(bridgeOwner.ErasedName);
-            call.Name = BaseStarMethodNameSource(declaring, (IBirTypeDeclaration)context.Preparation.Bindings.SourceDefinitions[declaring].Source, declaration);
-            call.Parameters(declaration.Params.OrEmpty().Select(parameter => EraseOwnerTv(parameter.Type.OrDefault(), state.Owners, refs)),
-                writeCallee: false);
-            if (arity != 0) state.SelectedMethodArgumentSlots[node] = (selectedId, ExistentialSlotIdentity(selectedId, bridgeOwner.Name));
-            MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor, ExistentialSlotIdentity(selectedId, bridgeOwner.Name));
-            var declarationResult = declaration.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Unit");
-            return Align(EraseOwnerTv(declarationResult, state.Owners, refs), declarationResult, OwnerArguments(declaring));
+            call.Name = row.Emitted.Name.Value;
+            call.Parameters(row.Emitted.Params.OrEmpty().Select(parameter => parameter.Type.Value),
+                row.Emitted.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType));
+            node.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(row.Emitted);
+            var slotId = row.Emitted.DeclarationId.OrDefault()
+                ?? row.Emitted.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
+            if (arity != 0 && slotId != null) state.SelectedMethodArgumentSlots[node] = (selectedId, slotId);
+            MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor, slotId);
+            var declarationResult = row.Source.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Unit");
+            return Align(row.Emitted.Ret.Value, declarationResult, OwnerArguments(row.DeclaringOwner));
         }
         if (authored?.Any(type => SignatureValueTypes.Of(type) is TypeNode.ByRef) == true)
             foreach (var (application, _) in SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = owner }, context.Preparation.SourceSupertypes, refs))
@@ -350,21 +353,18 @@ static partial class FBoundStarProjectionErasure
             .Select(edge => edge.Owner.OrDefault()).OfType<TypeNode.Fqn>().Distinct().Take(2).Count() == 1;
     }
 
-    static (Owner BridgeOwner, string Declaring, BirFunctionDeclaration Declaration)? FindInheritedSourceBaseMember(
-        Owner start, int count, int arity, string identity, CarrierDemandPlan context)
+    static (Owner BridgeOwner, InheritedBaseSlot Slot)? FindInheritedSourceBaseMember(
+        Owner start, int count, int arity, string identity, CarrierDemandPlan context, SourceCarrierDeclarations declarations)
     {
         var frontier = new List<Owner> { start };
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (frontier.Count != 0)
         {
-            var matches = new List<(Owner, string, BirFunctionDeclaration)>();
+            var matches = new List<(Owner, InheritedBaseSlot)>();
             foreach (var owner in frontier)
-                if (seen.Add(owner.Name))
-                    foreach (var (declaring, method) in InheritedConcreteBaseMethodsSource(owner, context))
-                        if (method.DeclarationId.OrDefault() == identity
-                            && !method.Static.OrDefault() && method.Vis.OrDefault() != "private"
-                            && method.Params.OrEmpty().Length == count && method.TypeParams.OrEmpty().Length == arity)
-                            matches.Add((owner, declaring, method));
+                if (seen.Add(owner.Name) && declarations.InheritedSlot(owner, identity) is { } slot
+                    && slot.Source.Params.OrEmpty().Length == count && slot.Source.TypeParams.OrEmpty().Length == arity)
+                    matches.Add((owner, slot));
             if (matches.Count == 1) return matches[0];
             if (matches.Count > 1)
                 throw new InvalidOperationException($"bir2cir: existential member on '{start.Name}' reaches its inherited base "

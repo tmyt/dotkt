@@ -64,6 +64,8 @@ static partial class FBoundStarProjectionErasure
         internal DeclarationBinding BridgeBinding { get; set; }
     }
 
+    internal sealed record InheritedBaseSlot(string DeclaringOwner, BirFunctionDeclaration Source, BirFunctionDeclaration Emitted);
+
     internal sealed class SourceCarrierDeclarations
     {
         internal Dictionary<string, (string Owner, string Member, TypeNode[] Parameters)> ConstructedDispatch { get; } = new(StringComparer.Ordinal);
@@ -71,6 +73,7 @@ static partial class FBoundStarProjectionErasure
         internal Dictionary<string, ProjectedInnerEntry> ProjectedInnerFactories { get; } = new(StringComparer.Ordinal);
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceSlot>> slots = new();
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceInnerFactory>> factories = new();
+        readonly Dictionary<(Owner Carrier, string Declaration), InheritedBaseSlot> inherited = new();
         internal Dictionary<string, string> PhysicalDeclarationSources { get; } = new(StringComparer.Ordinal);
         internal Dictionary<MethodDefinitionIdentity, ReferenceMetadataIndex.MetadataMethodSlot[]> NativeAccessorSlots { get; } = new();
 
@@ -105,7 +108,13 @@ static partial class FBoundStarProjectionErasure
             }
         }
         internal void Add(Owner owner, SourceInnerFactory row) => MutableFactories(owner).Add(row.Constructor, row);
-        internal void ReleaseSourceRows() { slots.Clear(); factories.Clear(); }
+        internal void Add(Owner carrier, InheritedBaseSlot row)
+        {
+            if (row.Source.DeclarationId.OrDefault() is { } id)
+                inherited.Add((carrier, id), row);
+        }
+        internal InheritedBaseSlot InheritedSlot(Owner carrier, string id) => inherited.GetValueOrDefault((carrier, id));
+        internal void ReleaseSourceRows() { slots.Clear(); factories.Clear(); inherited.Clear(); }
     }
 
     internal sealed class CarrierRealizationContext
