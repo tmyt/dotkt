@@ -91,6 +91,25 @@ sealed partial class SourceCollectionInputs
         if (typedHints.Count != 2 || domHints.Count != 2 || typedHints["alias"] != exactList
             || typedHints.Any(pair => !domHints.TryGetValue(pair.Key, out var value) || value != pair.Value))
             throw new InvalidOperationException("Owning closed-view capture lost an exact native view or alias fixed point");
+
+        var edge = new BirOverride { Owner = new TypeNode.Fqn("kotlin.collections.MutableCollection", [text]),
+            Member = "add", Kind = "method", Arity = 1, DeclarationId = "collection-add" };
+        var original = new BirCallInstance { OwnerType = new TypeNode.Fqn("probe.List"), Method = "add",
+            DeclarationId = "list-add", Overrides = new[] { edge, edge with { } }, Recv = new BirLocal { Name = "list" },
+            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = text } } };
+        var statement = new BirExpressionStatement { Expr = original };
+        var adapterTest = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "use",
+            Body = new IBirStatement[] { statement } } } };
+        var noAliases = new Dictionary<string, string>();
+        var inputs = new SourceCollectionInputs([adapterTest], null);
+        CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs);
+        if (!ReferenceEquals(statement.Expr.Value, original) || original.DeclarationId.Value != "list-add")
+            throw new InvalidOperationException("Unmaterialized collection adapter retargeted the original call");
+        original.Overrides = new[] { edge, edge with { Owner = new TypeNode.Fqn("kotlin.collections.MutableCollection", [slot]) } };
+        bool rejected = false;
+        try { CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs); }
+        catch (InvalidOperationException error) when (error.Message.Contains("one selected supplemental declaration")) { rejected = true; }
+        if (!rejected) throw new InvalidOperationException("Collection adapter chose one of two supplemental applications");
         Console.WriteLine("[source collection inputs] self-test OK (fact parity, capture clock, source array projections, native closed views)");
     }
 }

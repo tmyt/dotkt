@@ -25,6 +25,7 @@ static partial class CollectionHelperBinding
                 || operation.OwnerType.OrDefault() is not TypeNode.Fqn owner || !operation.Args.HasValue) return node;
             if (ProjectedNativeIterator.Selection(operation) != null) return operation;
             bool rebindOverride = false;
+            var member = operation.Method.OrDefault();
             var erasedQuery = KotlinCollectionSlotSynthesis.ErasedQueryOverride(operation);
             var selectedPublicSlot = operation.Overrides.OrEmpty().SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault());
             var selectedDeclarationId = operation.DeclarationId.OrDefault()
@@ -47,15 +48,13 @@ static partial class CollectionHelperBinding
                 && references?.SelectsAliasHelperBody(selectedDeclarationId, owner.Name) == true) return operation;
             if (!operation.Super.OrDefault() && !interfaceOwner
                 && (erasedQuery ?? selectedAliasedSlot
-                    ?? operation.Overrides.OrEmpty().FirstOrDefault(marker =>
-                        !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
-                        && KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker))) is { } selected)
+                    ?? SelectedSupplementalSlot(operation.Overrides.OrEmpty())) is { } selected)
             {
                 owner = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(selected.Owner.Value,
                     captured.Applications.DeclarationArguments(owner) ?? Array.Empty<TypeNode>());
-                // Keep the original graph untouched if an owner adjustment is
-                // selected without a helper; the returned call owns this copy.
-                operation = operation with { OwnerType = owner, Method = selected.Member, DeclarationId = selected.DeclarationId };
+                // This view chooses an adapter, not a new target for the
+                // original call. Only a bound helper may replace the operation.
+                member = selected.Member.Value;
                 rebindOverride = true;
             }
             var arguments = operation.Args.Value;
@@ -65,7 +64,7 @@ static partial class CollectionHelperBinding
             if (!HasAlias(owner)) return operation;
             if (owner.Name is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
             {
-                var helper = MemberCallSubstitution.MapDefaultHelper(operation.Method.OrDefault(),
+                var helper = MemberCallSubstitution.MapDefaultHelper(member,
                     operation.PropertyAccessor.OrDefault() ?? operation.Prop.OrDefault(), arguments.Length,
                     owner.Name == "kotlin.collections.MutableMap");
                 if (helper == null || owner.Args is not { Length: 2 }) return operation;
@@ -96,9 +95,9 @@ static partial class CollectionHelperBinding
                 var projected = MemberCallSubstitution.ProjectedCollectionReceiver(owner, receiver, false, context.Constraints, references);
                 var preferred = operation.Recv.OrDefault() is BirLocal { Name.HasValue: true } local
                     && captured.ClosedViews.TryGetValue(local.Name.Value, out var exact) && exact.Name == owner.Name ? exact : null;
-                var plan = MemberCallSubstitution.SelectCollectionMutation(operation.Method.OrDefault(), arguments.Length, owner,
+                var plan = MemberCallSubstitution.SelectCollectionMutation(member, arguments.Length, owner,
                     element, projected, preferred, operation.DynRet.OrDefault() ?? operation.Ret.OrDefault())
-                    ?? MemberCallSubstitution.SelectCollectionDefault(operation.Method.OrDefault(), operation.Prop.OrDefault(), arguments.Length,
+                    ?? MemberCallSubstitution.SelectCollectionDefault(member, operation.Prop.OrDefault(), arguments.Length,
                         operation.Recv.HasValue, owner, element, projected, preferred);
                 if (plan == null) return operation;
                 call = RenderCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Source);
@@ -130,6 +129,17 @@ static partial class CollectionHelperBinding
             return call;
         }
         foreach (var root in roots) Walk(root, new CollectionSourceContext());
+    }
+
+    static BirOverride SelectedSupplementalSlot(IEnumerable<BirOverride> overrides)
+    {
+        var slots = overrides.Where(marker =>
+                !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
+                && KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker))
+            .DistinctBy(marker => (marker.Owner.Value, marker.DeclarationId.OrDefault())).Take(2).ToArray();
+        if (slots.Length == 0) return null;
+        if (slots is [var selected] && selected.DeclarationId.HasValue) return selected;
+        throw new InvalidOperationException("bir2cir: collection adapter requires one selected supplemental declaration and application");
     }
 
     internal static BirCallStatic RenderCollectionOperation(MemberCallSubstitution.CollectionOperationPlan plan, BirCallInstance operation,
