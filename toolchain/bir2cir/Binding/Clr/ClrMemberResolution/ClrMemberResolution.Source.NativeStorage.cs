@@ -117,7 +117,11 @@ static partial class ClrMemberResolution
         if (edge.Selected is not { Owner: "kotlin.Any", Static: false } selected
             || selected.ParameterCount != edge.Arity || DecodeObjectSlotRole(selected.Name) != claimed)
             throw new InvalidOperationException($"bir2cir: Object override {context} does not match its selected kotlin.Any declaration");
-        BindCoreObjectOverride(bindingReferences, method, claimed, context);
+        // The metadata twin keeps kotlin.Any's nominal signature (including
+        // kotlin.String, Int and Boolean). Only its runtime projection implements
+        // the System.Object slot. Keep the Kotlin override and its spelling in both.
+        if (!bindingReferences.EmitsReferenceStdlib)
+            BindCoreObjectOverride(bindingReferences, method, claimed, context);
     }
 
     // A compiler-authored CLR method selects its fixed slot at creation. It

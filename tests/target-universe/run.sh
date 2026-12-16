@@ -149,6 +149,13 @@ dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureEmission --compile-refs "$FRAMEW
     "$OUT/signatures.cir.json"
 dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
+jq '(.types[].methods[]? | select(.name=="NestedOverride") | .params[0].type.elem) |= .of' \
+    "$OUT/signatures.cir.json" > "$OUT/wrong-methodimpl.cir.json"
+if result="$(dotnet "$ILEMIT_DLL" "$OUT/wrong-methodimpl" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+        "$OUT/wrong-methodimpl.cir.json" 2>&1)"; then
+    die "ilemit accepted a MethodImpl body without the selected array element modifier"
+fi
+grep -qF "NestedOverride' does not match" <<<"$result" || die "unexpected MethodImpl failure: $result"
 # A selected ordinary call cannot consult the still-present overload name
 # when its current CIR operand omits the declaration or states a different owner.
 for fault in missing wrong-owner; do

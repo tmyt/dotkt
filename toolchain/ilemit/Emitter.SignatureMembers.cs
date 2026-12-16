@@ -268,21 +268,6 @@ sealed partial class Emitter
         return new SignatureMethod(owner, method, methodArguments);
     }
 
-    void WireMethodOverride(TypeBuilder owner, MethodInfo body, MethodInfo declaration, DotKt.Bir.TypeNode.Fqn application = null)
-    {
-        var bodyArity = SelectedMethodArity(body, "a MethodImpl body");
-        var declarationArity = SelectedMethodArity(declaration, "a MethodImpl target");
-        if (bodyArity != declarationArity)
-            throw new InvalidOperationException(
-                $"ilemit: MethodImpl body {owner.FullName}.{body.Name} declares generic arity {bodyArity}, "
-                + $"but selected declaration {declaration.Name} declares {declarationArity}");
-        AuditExternal(declaration, "a MethodImpl target");
-        var target = PersistableMethod(declaration);
-        var definition = target is SignatureMethod signature ? signature.Declaration
-            : _anchoredMethodDefinitions.GetValueOrDefault(declaration, declaration);
-        _methodImpls.Add(new(owner, body, target, definition, application == null ? null : application.Args ?? []));
-    }
-
     void EmitMethod(ILGenerator il, OpCode opcode, MethodInfo method)
     {
         AuditExternal(method, "a call operand");
