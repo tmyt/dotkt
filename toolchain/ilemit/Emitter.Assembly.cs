@@ -778,10 +778,12 @@ sealed partial class Emitter
             }
             if (parameterAttributes != GenericParameterAttributes.None)
                 gp.SetGenericParameterAttributes(parameterAttributes);
+            _parameterFlags[gp] = parameterAttributes;
             StampMemberAttrs(gp.SetCustomAttribute, x.Attrs);
             if (x.Constraints.HasValue)
             {
                 var types = x.Constraints.Value.Select(MapType).ToList();
+                _parameterBounds[gp] = types.ToArray();
                 var baseT = types.FirstOrDefault(t => !t.IsGenericParameter && !IsInterfaceType(t));
                 // Reflection.Emit stores additional constraint rows through this API, including type parameters.
                 // A parameter constraint is not an interface, but must not disappear behind a nominal base bound.

@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text.Json.Nodes;
 
 // Two different open MethodDefs have the same closed argument type.
@@ -168,8 +170,15 @@ static class PerCallLinkProbe
         objectBody["clrOverrideRef"] = objectSlot.DeepClone();
         var repeated = Emit("RepeatedSlot", root);
         if (repeated.Status != 0) throw new Exception("Same body and slot rejected: " + repeated.Diagnostic);
-        var repeatedType = Assembly.LoadFile(Path.GetFullPath(Path.Combine(output, "RepeatedSlot", "RepeatedSlot.dll")))
-            .GetType(nameof(PerCallProbeOwner))!;
+        var repeatedPath = Path.GetFullPath(Path.Combine(output, "RepeatedSlot", "RepeatedSlot.dll"));
+        using (var pe = new PEReader(File.OpenRead(repeatedPath)))
+        {
+            var metadata = pe.GetMetadataReader();
+            var type = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+                .Single(t => metadata.GetString(t.Name) == nameof(PerCallProbeOwner));
+            if (type.GetMethodImplementations().Count != 1) throw new Exception("Repeated slot produced duplicate rows");
+        }
+        var repeatedType = Assembly.LoadFile(repeatedPath).GetType(nameof(PerCallProbeOwner))!;
         if (Activator.CreateInstance(repeatedType)!.ToString() != "selected slot")
             throw new Exception("The repeated override did not retain its selected body");
         var otherBody = objectBody.DeepClone().AsObject();

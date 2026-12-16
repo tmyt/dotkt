@@ -92,6 +92,11 @@ static class ScopedMethodImplProbe
         var rejected = Emit(invalid, "MissingMethodImplTarget");
         if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("has no selected reference", StringComparison.Ordinal))
             throw new Exception("An unresolved external MethodImpl did not fail closed: " + rejected.Diagnostic);
+        var constrained = root.DeepClone().AsObject();
+        constrained["types"]![0]!["methods"]![0]!["typeParams"]![0]!["specialConstraints"] = new JsonArray("class");
+        rejected = Emit(constrained, "StrongerMethodImplConstraint");
+        if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("stronger constraints", StringComparison.Ordinal))
+            throw new Exception("An implementation restricted a generic slot to classes: " + rejected.Diagnostic);
         var wrongBody = root.DeepClone().AsObject();
         wrongBody["types"]![0]!["methods"]![0]!["params"]![0]!["type"]!["of"]!["assembly"] = scopes[1];
         rejected = Emit(wrongBody, "WrongMethodImplBody");
