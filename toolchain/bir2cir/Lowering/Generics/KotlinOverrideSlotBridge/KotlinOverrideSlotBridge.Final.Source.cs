@@ -113,12 +113,13 @@ static partial class KotlinOverrideSlotBridge
             owner.Methods = owner.Methods.OrEmpty().Append(method).ToArray();
             materialized?.Invoke(files[owner], owner, method, null);
         }
-        internal void Attach(IBirTypeDeclaration owner, BirFunctionDeclaration method, BirMethodImpl descriptor, bool isInterface)
+        internal BirMethodImpl Attach(IBirTypeDeclaration owner, BirFunctionDeclaration method, BirMethodImpl descriptor, bool isInterface)
         {
             var previous = isInterface ? method.ClrInterfaceImpls : method.ClrBaseImpls;
             var attached = AddSourceImpl(method, descriptor, isInterface);
             if (!previous.OrEmpty().Any(value => ReferenceEquals(value, attached)))
                 materialized?.Invoke(files[owner], owner, null, attached);
+            return attached;
         }
     }
 
@@ -402,8 +403,9 @@ static partial class KotlinOverrideSlotBridge
                         if (implementation.Parameters[i].Signature is { } discriminator)
                             descriptor.Params.Value[i] = new TypeNode.Mod(false,SupertypeGraph.SubstOwnerTvs(
                                 FunctionSignatureIdentity.DeclarationType(discriminator),ownArguments),slot.Parameters[i]);
-                context.Attach(declaration,implementation.Source,descriptor,slot.IsInterface);
-                RetirePendingBase();
+                var attached = context.Attach(declaration,implementation.Source,descriptor,slot.IsInterface);
+                if (!slot.IsInterface)
+                    ClrMemberResolution.DischargePendingNativeOverride(implementation.Source,attached,refs);
                 if (slot.SelectedLocal?.Source != null)
                     DeclarationSignatureIdentity.RecordSelectedImplementationSlot(implementation.Source,slot.SelectedLocal.Source);
                 return;
@@ -464,7 +466,7 @@ static partial class KotlinOverrideSlotBridge
                 }
             }
             var exact = Descriptor(slot.SelectedLocal?.DeclarationId);
-            context.Attach(declaration,bridge,exact,slot.IsInterface);
+            var linked = context.Attach(declaration,bridge,exact,slot.IsInterface);
             if (definition.Kind == "class" && !context.ReferenceBuild && IsSourceInsertCandidate(slot))
             {
                 var erased = new TypeNode[] { InsertIndex, InsertElement };
@@ -479,34 +481,8 @@ static partial class KotlinOverrideSlotBridge
                     TypeNodeDataEquality.Equal(old.Slot.Owner.Value, exact.Owner.Value)))
                     inserts.Add(new(bridge, exact, source));
             }
-            RetirePendingBase();
-            void RetirePendingBase()
-            {
-                if (slot.IsInterface || implementation.Source is not {} actual
-                    || actual.PendingOverrideOwner.OrDefault() is not TypeNode.Fqn pendingOwner
-                    || (actual.PendingOverrideMember.OrDefault() ?? actual.Name.OrDefault()) != slot.DescriptorMember)
-                    return;
-                // A native property override already selected its exact accessor before
-                // projection. Its earlier pending record describes the same class slot
-                // even when its type arguments and return now use different witnesses.
-                bool selectedAccessor = slot.PropertyAccessor != null && slot.NativeBaseMethod is {} accessor
-                    && SupertypeGraph.Reachable(new Def { Base=pendingOwner },defs,refs).Any(edge => !edge.isInterface
-                        && refs.ResolveNetType(edge.spec) == accessor.DeclaringType);
-                bool retire = actual.PendingOverrideNativeKey.OrDefault() is { } key
-                    ? selectedAccessor && refs.MatchesNativeMethod(slot.NativeBaseMethod, key)
-                    : selectedAccessor || PendingOwner(pendingOwner)
-                        && actual.PendingOverrideReturn.OrDefault() is {} pendingReturn
-                        && ReferenceMetadataIndex.SourceDeclarationDescribesCall(pendingReturn,slot.SemanticReturn ?? slot.Return);
-                bool PendingOwner(TypeNode pending) => slot.SemanticReturn == null
-                    ? ReferenceMetadataIndex.SourceDeclarationDescribesCall(pending,slot.DescriptorSpec)
-                    : pending is TypeNode.Fqn pendingSpec && SupertypeGraph.Reachable(new Def { Base=pendingSpec },defs,refs)
-                        .Any(edge => !edge.isInterface && ReferenceMetadataIndex.SourceDeclarationDescribesCall(edge.spec,slot.SemanticSpec));
-                if (retire)
-                {
-                    actual.PendingOverrideOwner=default; actual.PendingOverrideMember=default; actual.PendingOverrideReturn=default;
-                    actual.PendingOverrideNativeKey=default;
-                }
-            }
+            if (!slot.IsInterface)
+                ClrMemberResolution.DischargePendingNativeOverride(implementation.Source,linked,refs);
         }
     }
 
