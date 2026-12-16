@@ -68,7 +68,7 @@ static partial class CollectionHelperBinding
                 }
             }
             var arguments = operation.Args.Value;
-            BirCallStatic call;
+            SourceHelperCall request;
             // An imported CLR iterator has a selected protocol. Without an alias or
             // that protocol, the chosen Kotlin call is not a request for an adapter.
             if (!HasAlias(owner)) return operation;
@@ -91,10 +91,8 @@ static partial class CollectionHelperBinding
                     operands.Add(source == null ? UnknownPreference()
                         : MemberCallSubstitution.StaticMapPreferenceValue(source, references, MemberCallSubstitution.CollectionOperationPhase.Source));
                 }
-                call = new BirCallStatic {
-                    Owner = new TypeNode.Fqn(HelperOwner), Method = helper, Sig = MemberCallSubstitution.MapHelperTypes(helper),
-                    TypeArgs = new[] { key, value }, Args = operands.ToArray(),
-                };
+                request = new(HelperOwner, helper, MemberCallSubstitution.MapHelperTypes(helper),
+                    operands.ToArray(), null, [key, value]);
             }
             else
             {
@@ -110,16 +108,13 @@ static partial class CollectionHelperBinding
                     ?? MemberCallSubstitution.SelectCollectionDefault(member, operation.Prop.OrDefault(), arguments.Length,
                         operation.Recv.HasValue, owner, element, projected, preferred);
                 if (plan == null) return operation;
-                call = RenderCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Source);
+                request = DescribeCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Source);
             }
-            call.TypeArgs = call.TypeArgs.Value.Select(SourceHelperBinder.SourceArgument).ToArray();
-            var declaration = captured.Helpers.Select(((TypeNode.Fqn)call.Owner.Value).Name,
-                call.Method.Value, call.TypeArgs.Value.Length, call.Sig.Value);
-            call.DeclarationId = declaration.Identity;
+            var call = captured.Helpers.Create(request, out var declared);
             // This binding preserves the source result; representation demand
             // and physical frame materialization have not run yet.
             var result = OptionalField<TypeNode>.Of(operation.Sty.OrDefault() ?? operation.Ret.OrDefault());
-            if (rebindOverride && result.OrDefault() is { } expected && declaration.Result is { } declared) {
+            if (rebindOverride && result.OrDefault() is { } expected && declared != null) {
                 var returned = TypedExecutableFrames.SubstituteType(declared, call.TypeArgs.Value,
                     call.TypeArgs.Value.Length, null, false);
                 if (returned != expected) {
@@ -158,7 +153,7 @@ static partial class CollectionHelperBinding
         throw new InvalidOperationException("bir2cir: collection adapter requires one selected supplemental declaration and application");
     }
 
-    internal static BirCallStatic RenderCollectionOperation(MemberCallSubstitution.CollectionOperationPlan plan, BirCallInstance operation,
+    internal static SourceHelperCall DescribeCollectionOperation(MemberCallSubstitution.CollectionOperationPlan plan, BirCallInstance operation,
         ReferenceMetadataIndex references, MemberCallSubstitution.CollectionOperationPhase phase)
     {
         IBirExpression Operand(IBirExpression expression) => phase == MemberCallSubstitution.CollectionOperationPhase.Source
@@ -174,7 +169,15 @@ static partial class CollectionHelperBinding
         operands.AddRange(operation.Args.OrEmpty().Select(Operand));
         if (plan.DefaultIndex)
             operands.Add(new BirConstant { Type = new TypeNode.Fqn("int"), Value = new BirLiteral.IntegerLiteral(0) });
-        if (phase == MemberCallSubstitution.CollectionOperationPhase.Physical && plan.Owner == "kotlin.collections.ClrIteratorBridgeKt")
+        return new(plan.Owner, plan.Method, MemberCallSubstitution.CollectionOperationTypes(plan),
+            operands.ToArray(), plan.Result, plan.Element == null ? [] : [plan.Element]);
+    }
+
+    internal static BirCallStatic CreatePhysicalCollectionOperation(MemberCallSubstitution.CollectionOperationPlan plan,
+        BirCallInstance operation, ReferenceMetadataIndex references, CollectionSourceContext context, ValueTypeOracle isValue = null)
+    {
+        var request = DescribeCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Physical);
+        if (plan.Owner == "kotlin.collections.ClrIteratorBridgeKt")
         {
             // The producer's iterator bridge retains T at the call site, but
             // the selected physical declaration uses object and the stdlib
@@ -183,13 +186,9 @@ static partial class CollectionHelperBinding
             var semanticTwin = new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("kotlin.Any")]);
             var physical = new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("System.Object")]);
             return LocalRuntimeStaticCalls.KotlinGenericCall(plan.Owner, plan.Method, semanticTwin, physical,
-                [plan.Element], carrier with { ProducerRelative = null }, operands.ToArray());
+                [plan.Element], carrier with { ProducerRelative = null }, request.Arguments);
         }
-        return new BirCallStatic {
-            Owner = new TypeNode.Fqn(plan.Owner), Method = plan.Method, Sig = MemberCallSubstitution.CollectionOperationTypes(plan),
-            TypeArgs = plan.Element == null ? Array.Empty<TypeNode>() : new[] { plan.Element }, Args = operands.ToArray(),
-            Ret = plan.Result == null ? default : OptionalField<TypeNode>.Of(plan.Result),
-        };
+        return MemberCallSubstitution.CreatePhysicalHelper(request, references, context, isValue);
     }
 
     static BirConstant UnknownPreference() => new() {

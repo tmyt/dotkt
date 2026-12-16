@@ -90,8 +90,7 @@ static partial class StarProjectionLowering
                         call.Args.OrEmpty().Length, call.Recv.HasValue, owner, element, null);
                     if (plan != null)
                     {
-                        var operation = CollectionHelperBinding.RenderCollectionOperation(plan, call, refs, MemberCallSubstitution.CollectionOperationPhase.Physical);
-                        MemberCallSubstitution.BindAuthoredHelper(operation, refs, context, refs.IsValueType);
+                        var operation = CollectionHelperBinding.CreatePhysicalCollectionOperation(plan, call, refs, context, refs.IsValueType);
                         slot.Replace(operation); Children(operation, context); return;
                     }
                 }
@@ -222,22 +221,17 @@ static partial class StarProjectionLowering
     {
         // Kotlin hasNext is idempotent; CLR MoveNext is not. The immutable raw
         // enumerator therefore needs the bridge implementing Kotlin Iterator.
-        var call = new BirCallStatic {
-            Owner = new TypeNode.Fqn(mutable ? "kotlin.collections.ClrCollectionDefaultsKt" : "kotlin.collections.ClrIteratorBridgeKt"),
-            Method = mutable ? "clrMutableIteratorErased" : "iteratorOverRawEnumerable",
-            Sig = new[] { Any }, Args = new[] { receiver }, TypeArgs = Array.Empty<TypeNode>(),
-            Ret = new TypeNode.Fqn(mutable ? "kotlin.collections.MutableIterator" : "kotlin.collections.Iterator", new[] { AnyN }),
-        };
-        MemberCallSubstitution.BindAuthoredHelper(call, refs, context, refs.IsValueType);
-        return call;
+        return MemberCallSubstitution.CreatePhysicalHelper(new(
+            mutable ? "kotlin.collections.ClrCollectionDefaultsKt" : "kotlin.collections.ClrIteratorBridgeKt",
+            mutable ? "clrMutableIteratorErased" : "iteratorOverRawEnumerable", [Any], [receiver],
+            new TypeNode.Fqn(mutable ? "kotlin.collections.MutableIterator" : "kotlin.collections.Iterator", [AnyN])),
+            refs, context, refs.IsValueType);
     }
     static BirCallStatic CollectionHelper(string method, TypeNode result, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, params IBirExpression[] arguments)
     {
-        var call = new BirCallStatic { Owner = new TypeNode.Fqn("kotlin.collections.ClrCollectionDefaultsKt"), Method = method,
-            Sig = new[] { Any }, TypeArgs = new[] { AnyN }, Ret = result, Args = arguments };
-        MemberCallSubstitution.BindAuthoredHelper(call, refs, context, refs.IsValueType);
-        return call;
+        return MemberCallSubstitution.CreatePhysicalHelper(new("kotlin.collections.ClrCollectionDefaultsKt",
+            method, [Any], arguments, result, [AnyN]), refs, context, refs.IsValueType);
     }
     static BirCallStatic Call(string method, IReadOnlyList<TypeNode> signature, TypeNode result, params IBirExpression[] arguments)
         => ForeignStarProjectionBinding.SourceCall(method, signature, result, arguments);

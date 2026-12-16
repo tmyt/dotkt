@@ -4,7 +4,7 @@ using DotKt.Bir.Lowering;
 sealed class NumericTextOperands(SourceHelperBinder helpers)
 {
     const string Owner = "DotKt.Runtime.CompilerServices.NumberRuntimeKt", Method = "invariantTextOperand";
-    string identity;
+    SourceHelperBinder.Selected selected;
 
     internal IBirExpression Select(IBirExpression value, IReadOnlyDictionary<string, TypeNode> locals)
     {
@@ -14,8 +14,7 @@ sealed class NumericTextOperands(SourceHelperBinder helpers)
             return value;
         var slot = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
         var signature = new TypeNode[] { slot };
-        identity ??= helpers.Select(Owner, Method, 0, signature).Identity;
-        return new BirCallStatic { Owner = new TypeNode.Fqn(Owner), Method = Method,
-            DeclarationId = identity, Sig = signature, Args = new[] { value }, Ret = slot, Sty = slot };
+        selected ??= helpers.Select(Owner, Method, 0, signature);
+        return selected.Call(signature, [value], slot) with { Sty = slot };
     }
 }

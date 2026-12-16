@@ -91,13 +91,11 @@ static partial class CollectionHelperBinding
         BirExpressionStatement Statement(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
         var typedArguments = new IBirExpression[] { new BirLocal { Name = "value" } };
         var captured = new SourceCollectionInputs(new[] { source, description }, null);
-        var bind = captured.Helpers.Bind;
+        Func<SourceHelperCall, BirCallStatic> create = captured.Helpers.Create;
         BirCallStatic Render() => FaithfulHints.ValueDescription(new BirLocal { Name = "value" },
-            FaithfulHints.CollKind.Coll, collection, bind, framework);
-        BirCallStatic Generic() => bind(new BirCallStatic {
-            Owner = new TypeNode.Fqn("kotlin.collections.ClrCollectionDefaultsKt"), Method = "clrCollIsEmpty",
-            Sig = new TypeNode[] { collection }, TypeArgs = new TypeNode[] { variable }, Args = typedArguments,
-        });
+            FaithfulHints.CollKind.Coll, collection, create, framework);
+        BirCallStatic Generic() => create(new SourceHelperCall("kotlin.collections.ClrCollectionDefaultsKt",
+            "clrCollIsEmpty", [collection], typedArguments, null, [variable]));
         var typedRender = Generic();
         caller.Body = new IBirStatement[] {
             Statement(Render()),
@@ -106,7 +104,7 @@ static partial class CollectionHelperBinding
             Statement(Generic()), Statement(Generic()), Statement(Generic()),
         };
         source = (BirFileDeclaration)ObjectSlotRename.Apply(source);
-        source = (BirFileDeclaration)FaithfulHintRecognition.Apply(source, bind, framework);
+        source = (BirFileDeclaration)FaithfulHintRecognition.Apply(source, create, framework);
         Apply(new[] { source }, framework, aliases, captured);
         var body = caller.Body.Value;
         if (typedRender.DeclarationId.Value != "is-empty-collection"
@@ -275,10 +273,11 @@ static partial class CollectionHelperBinding
             throw new InvalidOperationException("Physical call substitution replaced a selected Kotlin iterator");
         var sequence = new TypeNode.Fqn("kotlin.sequences.Sequence", [variable]);
         var sequencePlan = MemberCallSubstitution.SelectCollectionDefault("iterator", null, 0, true, sequence, variable, false, null);
-        var sequenceCall = RenderCollectionOperation(sequencePlan, new BirCallInstance {
+        var sequenceCall = CreatePhysicalCollectionOperation(sequencePlan, new BirCallInstance {
             Recv = new BirLocal { Name = "sequence" },
-        }, framework, MemberCallSubstitution.CollectionOperationPhase.Physical);
+        }, framework, new CollectionSourceContext());
         if (sequenceCall.Method.Value != "iteratorOverEnumerable"
+            || sequenceCall.DeclarationId.IsPresent || sequenceCall.MemberRef.IsPresent
             || sequenceCall.RuntimeStaticSlot is not { GenericArity: 1, Return: TypeNode.Fqn {
                 Name: "kotlin.collections.Iterator$star", ProducerRelative: true
             } })

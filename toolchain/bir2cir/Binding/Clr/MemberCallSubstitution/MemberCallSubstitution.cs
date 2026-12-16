@@ -168,16 +168,19 @@ static partial class MemberCallSubstitution
         ["subList"] = "clrListSubList",
     };
 
-    internal static void BindAuthoredHelper(BirCallStatic call, ReferenceMetadataIndex refs,
+    internal static BirCallStatic CreatePhysicalHelper(SourceHelperCall request, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, ValueTypeOracle isValue = null)
     {
-        var owner = ((TypeNode.Fqn)call.Owner.Value).Name;
-        var arguments = call.TypeArgs.Value;
-        var helper = refs.AuthoredKotlinHelper(owner, call.Method.Value, arguments.Length, call.Sig.Value);
-        call.TypeArgs = CloseAuthoredHelperArguments(arguments, helper.NullableFrame, context.OwnerFrame,
-            context.MethodFrame, isValue ?? _isValue, owner, call.Method.Value);
-        call.Sig = helper.ParamTypeNodes.Select(BirTypeLowering.CanonicalPhysicalSlotType).ToArray();
-        call.DeclarationId = helper.DeclarationId;
+        var arguments = request.TypeArguments ?? [];
+        var helper = refs.AuthoredKotlinHelper(request.Owner, request.Method, arguments.Length, request.Signature);
+        return new BirCallStatic {
+            Owner = new TypeNode.Fqn(request.Owner) { KotlinAssembly = helper.DeclaringReference.AssemblyName },
+            Method = request.Method, DeclarationId = helper.DeclarationId, Args = request.Arguments,
+            TypeArgs = CloseAuthoredHelperArguments(arguments, helper.NullableFrame, context.OwnerFrame,
+                context.MethodFrame, isValue ?? _isValue, request.Owner, request.Method),
+            Sig = helper.ParamTypeNodes.Select(BirTypeLowering.CanonicalPhysicalSlotType).ToArray(),
+            Ret = request.Result == null ? default : OptionalField<TypeNode>.Of(request.Result),
+        };
     }
 
     static TypeNode[] CloseAuthoredHelperArguments(TypeNode[] arguments, NullableRepresentationFrame helperFrame,
@@ -286,8 +289,8 @@ static partial class MemberCallSubstitution
         TypeNode Preference(TypeNode element) => CollectionPreferenceType(
             new TypeNode.Fqn("kotlin.collections.Set", new[] { element }), refs,
             "System.Collections.Generic.IReadOnlySet`1", CollectionOperationPhase.Physical);
-        BirCallStatic Render(CollectionOperationPlan plan, string member, int count = 0) =>
-            CollectionHelperBinding.RenderCollectionOperation(plan, new BirCallInstance {
+        SourceHelperCall Render(CollectionOperationPlan plan, string member, int count = 0) =>
+            CollectionHelperBinding.DescribeCollectionOperation(plan, new BirCallInstance {
                 Method = member, Recv = new BirLocal { Name = "source" },
                 Args = Enumerable.Range(0, count).Select(index => (IBirExpression)new BirConstant {
                     Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(index),
@@ -298,8 +301,8 @@ static partial class MemberCallSubstitution
         var count = Render(SelectStaticCollectionOperation("size", "get", 0, true, set, variable, null), "size");
         var bare = new TypeNode.Fqn("kotlin.collections.Set");
         var bareCount = Render(SelectStaticCollectionOperation("size", "get", 0, true, bare, ObjType, null), "size");
-        if (count.TypeArgs.Value.Length != 0 || count.Sig.Value.Length != 3
-            || bareCount.Args.Value[1] is not BirConstant { Value.Value: BirLiteral.NullLiteral })
+        if (count.TypeArguments.Length != 0 || count.Signature.Length != 3
+            || bareCount.Arguments[1] is not BirConstant { Value.Value: BirLiteral.NullLiteral })
             throw new InvalidOperationException("Static collection helper lost its explicit non-generic vector or bare-view role");
         if (Preference(new TypeNode.Star()) != null
             || Preference(variable) is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "method", I: 1 }] }
@@ -328,8 +331,8 @@ static partial class MemberCallSubstitution
         var projectedList = new TypeNode.Fqn("kotlin.collections.MutableList", new TypeNode[] { new TypeNode.Projection("in", ObjType) });
         var append = Render(SelectCollectionMutation("add", 1, projectedList, OwnerElemArg(projectedList), true,
             new TypeNode.Fqn(projectedList.Name, new[] { variable }), null), "add", 1);
-        if (append.Method.Value != "clrProjectedListAdd" || append.Args.Value.Length != 3
-            || append.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
+        if (append.Method != "clrProjectedListAdd" || append.Arguments.Length != 3
+            || append.Arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
                 Name: "System.Collections.Generic.IList`1", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } })
             throw new InvalidOperationException("Projected append lost the selected List witness");
         foreach (var (source, native, family) in new[] {
@@ -339,11 +342,11 @@ static partial class MemberCallSubstitution
             var mutableOwner = new TypeNode.Fqn("kotlin.collections." + source, [new TypeNode.Star()]);
             var mutableCount = Render(SelectStaticCollectionOperation("size", "get", 0, true, mutableOwner,
                 OwnerElemArg(mutableOwner), mutableOwner with { Args = [variable] }), "size");
-            if (mutableCount.Method.Value != "projectedViewCountErased"
-                || mutableCount.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
+            if (mutableCount.Method != "projectedViewCountErased"
+                || mutableCount.Arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
                     Args: [TypeNode.Tv { Scope: "method", I: 1 }] } view }
                 || view.Name != "System.Collections.Generic." + native + "`1"
-                || Integer(mutableCount.Args.Value[2]) != family)
+                || Integer(mutableCount.Arguments[2]) != family)
                 throw new InvalidOperationException(source + " Count lost its selected source view before classifier erasure");
         }
         foreach (var (member, arity, helper) in new[] {
@@ -356,11 +359,11 @@ static partial class MemberCallSubstitution
         {
             var owner = new TypeNode.Fqn("kotlin.collections.List", new[] { variable });
             var operation = Render(SelectStaticCollectionOperation(member, null, arity, true, owner, variable, null), member, arity);
-            if (operation.Method.Value != helper || Integer(operation.Args.Value[2]) != 3
-                || operation.Args.Value.Length != arity + 3
-                || operation.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
+            if (operation.Method != helper || Integer(operation.Arguments[2]) != 3
+                || operation.Arguments.Length != arity + 3
+                || operation.Arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
                     Name: "System.Collections.Generic.IReadOnlyList`1", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } }
-                || CollectionHelperTypes("kotlin.collections.ClrCollectionDefaultsKt", helper).Length != operation.Args.Value.Length)
+                || CollectionHelperTypes("kotlin.collections.ClrCollectionDefaultsKt", helper).Length != operation.Arguments.Length)
                 throw new InvalidOperationException("Static List operation lost its shared family, caller view or exact helper shape: " + member);
         }
         foreach (var (owner, family, native) in new[] {
@@ -372,8 +375,8 @@ static partial class MemberCallSubstitution
             var declaration = new TypeNode.Fqn(owner, new TypeNode[] { new TypeNode.Star() });
             var operation = Render(SelectStaticCollectionOperation("isEmpty", null, 0, true, declaration,
                 OwnerElemArg(declaration), new TypeNode.Fqn(owner, new[] { variable })), "isEmpty");
-            if (operation.Method.Value != "clrProjectedViewIsEmpty" || Integer(operation.Args.Value[2]) != family
-                || operation.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn selected }
+            if (operation.Method != "clrProjectedViewIsEmpty" || Integer(operation.Arguments[2]) != family
+                || operation.Arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn selected }
                 || selected.Name != native || selected.Args is not [TypeNode.Tv { Scope: "method", I: 1 }])
                 throw new InvalidOperationException("Mutable emptiness lost its exact source witness or family");
         }
@@ -382,7 +385,7 @@ static partial class MemberCallSubstitution
             var declaration = new TypeNode.Fqn(owner, new TypeNode[] { new TypeNode.Fqn("kotlin.Any") });
             var operation = Render(SelectStaticCollectionOperation("isEmpty", null, 0, true, declaration,
                 OwnerElemArg(declaration), new TypeNode.Fqn(owner, new[] { variable })), "isEmpty");
-            if (operation.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.Any" }] } })
+            if (operation.Arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.Any" }] } })
                 throw new InvalidOperationException("Variant collection operation borrowed an initializer's exact view");
         }
         var mapOwner = new TypeNode.Fqn("kotlin.collections.Map", new TypeNode[] { variable, ObjType });

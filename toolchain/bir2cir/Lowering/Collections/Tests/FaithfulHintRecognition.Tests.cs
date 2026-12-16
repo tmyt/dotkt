@@ -48,7 +48,9 @@ static partial class FaithfulHintRecognition
         var collectionPrint = (BirCallStatic)((BirExpressionStatement)source.Body.Value[5]).Expr.Value;
         var printCollectionInput = collectionPrint.Args.Value[0];
         var compareInput = (BirCallInstance)((BirExpressionStatement)source.Body.Value[4]).Expr.Value;
-        BirCallStatic Bind(BirCallStatic call) => call with { DeclarationId = "helper:" + call.Method.Value };
+        BirCallStatic Bind(SourceHelperCall call) => new SourceHelperBinder.Selected(
+            new TypeNode.Fqn(call.Owner), call.Method, "helper:" + call.Method, call.Result)
+            .Call(call.Signature, call.Arguments, call.Result, call.TypeArguments);
         var actual = (BirFunctionDeclaration)Apply(source, Bind, refs,
             selectsConsolePrint: call => call.DeclarationId.OrDefault() == "console-print");
         if (!ReferenceEquals(actual, source) || !ReferenceEquals(actual.Body.Value[0], originalVariable))

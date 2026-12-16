@@ -9,10 +9,10 @@ static class DataClassArrayMemberLowering
 {
     const string ArrayContentOwner = "kotlin.collections._ArraysKt";
 
-    public static BirGraphValue Apply(BirGraphValue node, Func<BirCallStatic, BirCallStatic> bind)
+    public static BirGraphValue Apply(BirGraphValue node, Func<SourceHelperCall, BirCallStatic> create)
     {
         if (node is IBirExecutablePayload) return node;
-        node.VisitChildSlots(child => child.Replace(Apply(child.Value, bind)));
+        node.VisitChildSlots(child => child.Replace(Apply(child.Value, create)));
         if (node is not BirCallStatic call
             || call.Owner.OrDefault() is not TypeNode.Fqn { Name: "kotlin.internal.ir" }) return node;
         var operation = call.Method.OrDefault() switch {
@@ -46,11 +46,7 @@ static class DataClassArrayMemberLowering
         else throw new InvalidOperationException("Array content intrinsic has no source array type");
 
         var result = new TypeNode.Fqn(operation == "contentToString" ? "kotlin.String" : "kotlin.Int");
-        return bind(call with {
-            Owner = new TypeNode.Fqn(ArrayContentOwner), Method = operation,
-            Sig = new TypeNode[] { new TypeNode.Nullable(signature) },
-            TypeArgs = typeArguments != null ? typeArguments : call.TypeArgs,
-            Ret = result, Sty = result,
-        });
+        return create(new(ArrayContentOwner, operation, [new TypeNode.Nullable(signature)],
+            call.Args.Value, result, typeArguments)) with { Sty = result };
     }
 }

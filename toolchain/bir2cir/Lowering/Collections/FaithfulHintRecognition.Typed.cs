@@ -6,7 +6,7 @@ static partial class FaithfulHints
 {
     // Select the same source declaration at every rendering clock.
     internal static BirCallStatic ValueDescription(IBirExpression operand, CollKind? family, TypeNode.Fqn view,
-        Func<BirCallStatic, BirCallStatic> bindRuntimeHelper, ReferenceMetadataIndex refs)
+        Func<SourceHelperCall, BirCallStatic> createHelper, ReferenceMetadataIndex refs)
     {
         IBirExpression preference = new BirConstant { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), Value = new BirLiteral.NullLiteral() };
         if (view != null)
@@ -20,14 +20,11 @@ static partial class FaithfulHints
         }
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
         var familyType = new TypeNode.Fqn("kotlin.Int");
-        return bindRuntimeHelper(new BirCallStatic {
-            Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ValueDescriptionRuntimeKt"), Method = "kotlinValueDescription",
-            Sig = new TypeNode[] { any, any, familyType }, Ret = new TypeNode.Fqn("kotlin.String"),
-            Args = new IBirExpression[] { operand, preference, new BirConstant {
+        return createHelper(new("DotKt.Runtime.CompilerServices.ValueDescriptionRuntimeKt", "kotlinValueDescription",
+            [any, any, familyType], [operand, preference, new BirConstant {
                 Type = familyType,
                 Value = new BirLiteral.IntegerLiteral(family switch { CollKind.Coll => 0, CollKind.Set => 1, CollKind.Map => 2, _ => -1 }),
-            } },
-        });
+            }], new TypeNode.Fqn("kotlin.String")));
     }
 }
 
@@ -51,9 +48,9 @@ static partial class FaithfulHintRecognition
         return new(Renderer.Description);
     }
 
-    static IBirExpression Render(IBirExpression operand, Rendering rendering, Func<BirCallStatic, BirCallStatic> bindRuntimeHelper,
+    static IBirExpression Render(IBirExpression operand, Rendering rendering, Func<SourceHelperCall, BirCallStatic> createHelper,
         ReferenceMetadataIndex refs) => rendering.Kind switch {
-        Renderer.Description => FaithfulHints.ValueDescription(operand, rendering.Collection, rendering.View, bindRuntimeHelper, refs),
+        Renderer.Description => FaithfulHints.ValueDescription(operand, rendering.Collection, rendering.View, createHelper, refs),
         _ => operand,
     };
 
@@ -69,32 +66,32 @@ static partial class FaithfulHintRecognition
             MemberCallSubstitution.ComparisonOperand(argument, call.Sig.Value[0], domain));
     }
 
-    internal static BirGraphValue Apply(BirGraphValue root, Func<BirCallStatic, BirCallStatic> bindRuntimeHelper,
+    internal static BirGraphValue Apply(BirGraphValue root, Func<SourceHelperCall, BirCallStatic> createHelper,
         ReferenceMetadataIndex refs, NumericTextOperands numericText = null, Func<BirCallStatic, bool> selectsConsolePrint = null,
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
         => SourceGraphRewrite.Rewrite(root, (node, scope) => node switch {
-            BirObjectMethod value => Transform(value, scope, numericText, bindRuntimeHelper, refs),
+            BirObjectMethod value => Transform(value, scope, numericText, createHelper, refs),
             BirCallInstance value when AnySlotRebind.IsVirtualToString(value)
                 && value.Recv.HasValue && value.Args.OrEmpty().Length == 0 =>
-                Transform(new BirObjectMethod { Method = "ToString", Recv = value.Recv, Sty = value.Sty }, scope, numericText, bindRuntimeHelper, refs),
-            BirCallStatic value => Transform(value, scope, selectsConsolePrint, bindRuntimeHelper, refs),
-            BirConcat value => Transform(value, scope, bindRuntimeHelper, refs),
+                Transform(new BirObjectMethod { Method = "ToString", Recv = value.Recv, Sty = value.Sty }, scope, numericText, createHelper, refs),
+            BirCallStatic value => Transform(value, scope, selectsConsolePrint, createHelper, refs),
+            BirConcat value => Transform(value, scope, createHelper, refs),
             BirCallInstance value when FloatComparison(value, selectsStdlib) is { } comparison => comparison,
             _ => node,
         });
 
     static BirGraphValue Transform(BirObjectMethod call, IReadOnlyDictionary<string, TypeNode> scope, NumericTextOperands numericText,
-        Func<BirCallStatic, BirCallStatic> bindRuntimeHelper, ReferenceMetadataIndex refs)
+        Func<SourceHelperCall, BirCallStatic> createHelper, ReferenceMetadataIndex refs)
     {
         if (call.Method.OrDefault() != "ToString" || !call.Recv.HasValue) return call;
         var rendering = SelectRendering(RenderSite.Object, BirGraphStaticType.Surface(call.Recv.Value, scope), null);
-        if (rendering.Kind != Renderer.None) return (BirGraphValue)Render(call.Recv.Value, rendering, bindRuntimeHelper, refs);
+        if (rendering.Kind != Renderer.None) return (BirGraphValue)Render(call.Recv.Value, rendering, createHelper, refs);
         if (numericText != null) call.Recv = OptionalField<IBirExpression>.Of(numericText.Select(call.Recv.Value, scope));
         return call;
     }
 
     static BirGraphValue Transform(BirCallStatic call, IReadOnlyDictionary<string, TypeNode> scope,
-        Func<BirCallStatic, bool> selectsConsolePrint, Func<BirCallStatic, BirCallStatic> bindRuntimeHelper,
+        Func<BirCallStatic, bool> selectsConsolePrint, Func<SourceHelperCall, BirCallStatic> createHelper,
         ReferenceMetadataIndex refs)
     {
         if (selectsConsolePrint?.Invoke(call) != true || !call.Args.HasValue) return call;
@@ -102,20 +99,20 @@ static partial class FaithfulHintRecognition
         {
             var argument = call.Args.Value[index];
             call.Args.Value[index] = Render(argument,
-                SelectRendering(RenderSite.Print, BirGraphStaticType.Surface(argument, scope), BirGraphStaticType.Value(argument, scope)), bindRuntimeHelper, refs);
+                SelectRendering(RenderSite.Print, BirGraphStaticType.Surface(argument, scope), BirGraphStaticType.Value(argument, scope)), createHelper, refs);
         }
         return call;
     }
 
     static BirGraphValue Transform(BirConcat concat, IReadOnlyDictionary<string, TypeNode> scope,
-        Func<BirCallStatic, BirCallStatic> bindRuntimeHelper, ReferenceMetadataIndex refs)
+        Func<SourceHelperCall, BirCallStatic> createHelper, ReferenceMetadataIndex refs)
     {
         if (concat.Parts.HasValue)
             for (var index = 0; index < concat.Parts.Value.Length; index++)
             {
                 var part = concat.Parts.Value[index];
                 concat.Parts.Value[index] = Render(part, SelectRendering(RenderSite.Concat,
-                    BirGraphStaticType.Surface(part, scope), BirGraphStaticType.Value(part, scope)), bindRuntimeHelper, refs);
+                    BirGraphStaticType.Surface(part, scope), BirGraphStaticType.Value(part, scope)), createHelper, refs);
             }
         return concat;
     }

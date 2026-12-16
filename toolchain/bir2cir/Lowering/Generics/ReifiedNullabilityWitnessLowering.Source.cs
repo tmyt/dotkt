@@ -179,12 +179,10 @@ static partial class ReifiedNullabilityWitnessLowering
             {
                 literal.ReifiedLiteral = default;
                 var native = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
-                return helpers.Bind(new BirCallStatic {
-                    Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt"),
-                    Method = "reifiedKClass", Sig = new TypeNode[] { native, new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) }, Ret = native,
-                    Args = new IBirExpression[] { literal, KotlinRuntimeTypeWitness.ReflectedValue(
-                        SourceWitnessFor(literalVariable, witnesses, values, refs), refs) },
-                });
+                return helpers.Create(new("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt", "reifiedKClass",
+                    [native, new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))],
+                    [literal, KotlinRuntimeTypeWitness.ReflectedValue(
+                        SourceWitnessFor(literalVariable, witnesses, values, refs), refs)], native));
             }
             var tested = node switch {
                 BirCast cast when KotlinTypeWitness.NeedsWitness(cast.Tag, cast.ReifiedTypeOperand.OrDefault()) => cast.Type.OrDefault(),
