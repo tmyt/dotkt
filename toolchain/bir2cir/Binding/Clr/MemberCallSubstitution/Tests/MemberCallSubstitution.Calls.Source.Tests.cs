@@ -43,6 +43,25 @@ static partial class MemberCallSubstitution
             static TypeNode.Fqn Probe(string name, TypeNode[] args = null) =>
                 new(name, args) { KotlinAssembly = typeof(MemberCallSubstitution).Assembly.GetName().Name };
 
+            var fixture = refs.DefinitionOf(ReferenceMetadataIndex.ClrDefinitionType(typeof(SourceCallsStaticProperty<>)));
+            var selectedProperty = fixture.GetProperty(nameof(SourceCallsStaticProperty<int>.Selected))!;
+            var clrInteger = new TypeNode.Fqn("System.Int32");
+            var applied = refs.ScopedTypeNode(fixture, [clrInteger]);
+            var get = new BirCallStatic { OwnerType = applied, Method = nameof(SourceCallsStaticProperty<int>.Namesake),
+                Prop = "get", NativeMethodKey = refs.NativeMethodKeyOf(selectedProperty.GetMethod), Args = Array.Empty<IBirExpression>(), Ret = integer };
+            var set = get with { Prop = "set", NativeMethodKey = refs.NativeMethodKeyOf(selectedProperty.SetMethod),
+                Args = new IBirExpression[] { Effect("WriteOnce", integer) } };
+            var boundGet = TransformCall(get, refs, context);
+            var boundSet = TransformCall(set, refs, context);
+            Require(boundGet is BirPropertyGet {
+                Static.Value: true, MemberRef.Value.Name.Value: "get_Selected", MemberRef.Value.DeclaringType.Value: TypeNode.Fqn readOwner }
+                && readOwner.Args is [var readArgument] && readArgument == clrInteger
+                && boundSet is BirPropertySet {
+                    Static.Value: true, MemberRef.Value.Name.Value: "set_Selected", MemberRef.Value.DeclaringType.Value: TypeNode.Fqn writeOwner }
+                && writeOwner == readOwner, $"injected static property must keep its selected accessor and declaring application: {boundGet?.ToDom()}, {boundSet?.ToDom()}");
+            Require(TransformCall(get with { NativeMethodKey = default }, refs, context) is not BirPropertyGet,
+                "an unselected static property must not be reconstructed from the display name");
+
             _localDeclarationIds = new HashSet<string> { "local-clear", "local-contains" };
             foreach (var (member, physical, signature) in new[] {
                 ("clear", "Clear", Array.Empty<TypeNode>()),
@@ -295,6 +314,12 @@ static partial class MemberCallSubstitution
         }
         Console.WriteLine("[typed member calls] self-test OK (exact IDs/byref, companion effects, ordered count adaptation, constrained frames, property ownership, scalar readers)");
     }
+
+    sealed class SourceCallsStaticProperty<T>
+    {
+        public static T Selected { get; set; }
+        public static T Namesake { get; set; }
+    }
 }
 
 sealed partial class ReferenceMetadataIndex
@@ -310,7 +335,8 @@ sealed partial class ReferenceMetadataIndex
     internal static ReferenceMetadataIndex SourceCallsTestIndex()
     {
         var authored = typeof(SourceCallsAuthoredReference);
-        var index = Build(new[] { typeof(object).Assembly.Location, authored.Assembly.Location });
+        var core = typeof(object).Assembly.Location;
+        var index = Build(new[] { core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll"), authored.Assembly.Location });
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
         var real = new TypeNode.Fqn("kotlin.Double");
