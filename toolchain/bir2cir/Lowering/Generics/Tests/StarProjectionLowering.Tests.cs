@@ -139,6 +139,23 @@ static partial class StarProjectionLowering
         Check(ReferenceEquals(ownerContext.OwnerFrame, ownerFrame) && ownerContext.MethodFrame == null
             && physical.TypeArgs.Value[1] == ownerFrame.NullableVariable(new TypeNode.Tv("type", 0)),
             "method scope must keep its enclosing declaration frame while resetting the unrelated method frame");
+
+        var facade = new BirFileDeclaration { FileClass = source.Owner, Methods = new[] { new BirFunctionDeclaration {
+            Static = true, Name = source.Method, DeclarationId = "local-helper",
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+            Params = source.Signature.Select(type => new BirParameter { Type = type }).ToArray(),
+        } } };
+        refs.RegisterLocalEmittedType(source.Owner);
+        var appCall = new SourceHelperBinder([facade], refs).Create(source);
+        Check(appCall.DeclarationId.Value == selected.DeclarationId.Value && appCall.Owner.Value == selected.Owner.Value,
+            "a same-named application facade must not replace the selected stdlib helper");
+        refs.AsFixtureCompileStdlib(refs.CompileStdlibName, compiling: true);
+        facade.Methods.Value[0].DeclarationId = selected.DeclarationId.Value;
+        var local = new SourceHelperBinder([facade], refs).Create(source);
+        var closed = MemberCallSubstitution.CreatePhysicalHelper(request, refs, context, _ => false);
+        Check(local.DeclarationId.Value == closed.DeclarationId.Value && local.Owner.Value == new TypeNode.Fqn(source.Owner)
+            && closed.Owner.Value == local.Owner.Value,
+            "stdlib helpers must keep their local owner when reading physical frames from the reference twin");
     }
 
     static void Check(bool condition, string message)

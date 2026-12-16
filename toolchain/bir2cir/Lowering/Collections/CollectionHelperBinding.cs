@@ -271,17 +271,6 @@ static partial class CollectionHelperBinding
         MemberCallSubstitution.Apply(late, framework, null, null, null, null, null, null);
         if (iteratorUse.Expr.Value is not BirCallInstance { DeclarationId.Value: "selected-iterator" })
             throw new InvalidOperationException("Physical call substitution replaced a selected Kotlin iterator");
-        var sequence = new TypeNode.Fqn("kotlin.sequences.Sequence", [variable]);
-        var sequencePlan = MemberCallSubstitution.SelectCollectionDefault("iterator", null, 0, true, sequence, variable, false, null);
-        var sequenceCall = CreatePhysicalCollectionOperation(sequencePlan, new BirCallInstance {
-            Recv = new BirLocal { Name = "sequence" },
-        }, framework, new CollectionSourceContext());
-        if (sequenceCall.Method.Value != "iteratorOverEnumerable"
-            || sequenceCall.DeclarationId.IsPresent || sequenceCall.MemberRef.IsPresent
-            || sequenceCall.RuntimeStaticSlot is not { GenericArity: 1, Return: TypeNode.Fqn {
-                Name: "kotlin.collections.Iterator$star", ProducerRelative: true
-            } })
-            throw new InvalidOperationException("The Sequence alias lost its selected physical iterator helper");
         Console.WriteLine("[collection helper binding] self-test OK (static family/preference, source selection, mutation, default index, exact owner, canonical argument)");
     }
 

@@ -174,7 +174,8 @@ static partial class MemberCallSubstitution
         var arguments = request.TypeArguments ?? [];
         var helper = refs.AuthoredKotlinHelper(request.Owner, request.Method, arguments.Length, request.Signature);
         return new BirCallStatic {
-            Owner = new TypeNode.Fqn(request.Owner) { KotlinAssembly = helper.DeclaringReference.AssemblyName },
+            Owner = new TypeNode.Fqn(request.Owner) {
+                KotlinAssembly = refs.OwnsStdlibRuntimeDeclaration(request.Owner) ? null : helper.DeclaringReference.AssemblyName },
             Method = request.Method, DeclarationId = helper.DeclarationId, Args = request.Arguments,
             TypeArgs = CloseAuthoredHelperArguments(arguments, helper.NullableFrame, context.OwnerFrame,
                 context.MethodFrame, isValue ?? _isValue, request.Owner, request.Method),
@@ -279,6 +280,17 @@ static partial class MemberCallSubstitution
     {
         using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var variable = new TypeNode.Tv("method", 1);
+        var sequence = new TypeNode.Fqn("kotlin.sequences.Sequence", [variable]);
+        var sequenceCall = CollectionCall(new SourceCall(new BirCallInstance {
+            OwnerType = sequence, Method = "iterator", Recv = new BirLocal { Name = "sequence", Sty = sequence },
+            Args = Array.Empty<IBirExpression>(),
+        }), sequence, refs, new CollectionHelperBinding.CollectionSourceContext(), CollectionCallKind.Default);
+        if (sequenceCall?.Method.OrDefault() != "iteratorOverEnumerable"
+            || sequenceCall.DeclarationId.IsPresent || sequenceCall.MemberRef.IsPresent
+            || sequenceCall.RuntimeStaticSlot is not { GenericArity: 1, Return: TypeNode.Fqn {
+                Name: "kotlin.collections.Iterator$star", ProducerRelative: true
+            } })
+            throw new InvalidOperationException("The Sequence alias lost its selected physical iterator helper");
         var companionFrame = new NullableRepresentationFrame(1, Array.Empty<int>(), new[] { 1, 0 }, new[] { 0 });
         var sourceArgument = new TypeNode.Tv("method", 3);
         if (CollectionPreferenceArguments(new TypeNode[] { sourceArgument }, companionFrame, CollectionOperationPhase.Source)
