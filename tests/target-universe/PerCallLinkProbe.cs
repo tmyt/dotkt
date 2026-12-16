@@ -111,6 +111,7 @@ static class PerCallLinkProbe
         });
         objectBody["ret"] = stringType.DeepClone();
         objectBody["static"] = false;
+        objectBody["virtual"] = true;
         objectBody["requiresClrOverride"] = true;
         objectBody["clrOverrideRef"] = known["Object.ToString"]!.DeepClone();
         var root = new JsonObject {
@@ -158,9 +159,33 @@ static class PerCallLinkProbe
             ["params"] = new JsonArray(), ["ret"] = stringType.DeepClone(), ["memberRef"] = objectSlot.DeepClone(),
         });
         RequireRejection("WrongBaseImplArity", null, "base MethodImpl descriptor arity does not match its body");
-        objectBody.Remove("clrBaseImpls");
+        var descriptor = objectBody["clrBaseImpls"]![0]!;
+        descriptor["arity"] = 0;
+        descriptor["member"] = "Other";
+        RequireRejection("WrongBaseSlot", null, "disagrees with its selected reference");
+        descriptor["member"] = "ToString";
         objectBody["requiresClrOverride"] = true;
+        objectBody["clrOverrideRef"] = objectSlot.DeepClone();
+        var repeated = Emit("RepeatedSlot", root);
+        if (repeated.Status != 0) throw new Exception("Same body and slot rejected: " + repeated.Diagnostic);
+        var repeatedType = Assembly.LoadFile(Path.GetFullPath(Path.Combine(output, "RepeatedSlot", "RepeatedSlot.dll")))
+            .GetType(nameof(PerCallProbeOwner))!;
+        if (Activator.CreateInstance(repeatedType)!.ToString() != "selected slot")
+            throw new Exception("The repeated override did not retain its selected body");
+        var otherBody = objectBody.DeepClone().AsObject();
+        otherBody.Remove("clrBaseImpls");
+        otherBody["name"] = "OtherBody";
+        var methods = root["types"]![1]!["methods"]!.AsArray();
+        methods.Add(otherBody);
+        RequireRejection("ConflictingSlot", null, "distinct bodies implement the same");
+        methods.RemoveAt(methods.Count - 1);
+        objectBody.Remove("clrBaseImpls");
+        objectBody["clrOverrideRef"]!["declaringType"] = Fqn("System.Exception");
+        RequireRejection("UnrelatedOverride", null, "not on the selected inheritance path");
         objectBody["clrOverrideRef"] = objectSlot;
+        objectBody["ret"] = intType.DeepClone();
+        RequireRejection("WrongOverrideBody", null, "does not match");
+        objectBody["ret"] = stringType.DeepClone();
 
         var selectedEcho = echo["memberRef"]!;
         echo["k"] = "clrGenericStatic";

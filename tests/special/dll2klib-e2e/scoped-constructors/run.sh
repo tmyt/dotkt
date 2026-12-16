@@ -105,6 +105,22 @@ verify_scoped_constructors() (
     cp "$STDLIB_RT_DLL" "$out/"
     dotnet "$out/ScopedConstructorConsumer.dll"
 
+    # Both references are valid and have the same closed signature. Only the
+    # agreement between the selected reference and its slot distinguishes them.
+    mkdir -p "$out/wrong-event"
+    cp "$out/consumer-cir/"*.cir.json "$out/wrong-event/"
+    jq -e '(.types[] | select(.name == "EventImplementation") | .methods[].clrBaseImpls[]?
+        | select(.member == "add_Changed").memberRef) = (.types[] | select(.name == "EventImplementation")
+        | .methods[].clrBaseImpls[]?.memberRef | select(.name == "remove_Changed"))' \
+        "$out/consumer-cir/Consumer.cir.json" > "$out/wrong-event/Consumer.cir.json"
+    if dotnet "$ILEMIT_DLL" "$out" WrongEvent --compile-refs "$both" --runtime-refs "$runtime" \
+        --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/wrong-event/"*.cir.json \
+        > "$out/mismatched-event.log" 2>&1; then
+        die "a valid remove accessor was accepted as an add slot"
+    fi
+    grep -Fq "base MethodImpl disagrees with its selected reference" "$out/mismatched-event.log" \
+        || die "mismatched event did not reach the selected MethodImpl boundary"
+
     emit_module ScopedInheritedFrameConsumer "$consumer_classpath" "$both" "$runtime" "$fixture/InheritedFrame.kt"
     jq -e '[.types[] | select(.name == "scoped.consumer.ConsumerOwner.Derived") | .methods[]
             | select(any(.clrBaseImpls[]?; .memberRef.name == "identifyProjected"

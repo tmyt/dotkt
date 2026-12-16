@@ -986,6 +986,12 @@ A MethodImpl also carries exactly one selected declaration: the external
 `memberRef` or the emitted method's `localMethodDefinitionSlot`. The owner
 application closes that declaration only after it is selected. Equal closed
 signatures do not make distinct open MethodDefs interchangeable.
+Before writing MethodImpl rows, ilemit checks each base, interface and scalar
+override against its selected virtual declaration, the implementing type's
+inheritance path, and the body signature. A class override may narrow its
+reference result. Within one TypeDef, the same open definition on the same
+constructed owner can have only one body, even across the three input forms.
+Repeated edges to that body produce one row; different applications stay distinct.
 An external `clrGenericInstance` additionally carries `receiverMode:"address"|"value"` and
 `dispatch:"call"|"callvirt"|"constrained"`, selected by bir2cir from that exact declaration and receiver type.
 ilemit consumes these physical edges without deciding value-type address-taking or virtual/base dispatch.

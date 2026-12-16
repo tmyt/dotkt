@@ -230,7 +230,11 @@ sealed partial class Emitter
                 foreach (var i in implementingDeclaration.Interfaces.OrEmpty())
                 {
                     if (i is not DotKt.Bir.TypeNode.Fqn iFqn) continue;
-                    ti.TB.AddInterfaceImplementation(InterfaceOwnerType(iFqn, out var localInterface));
+                    var application = InterfaceOwnerType(iFqn, out var localInterface);
+                    ti.TB.AddInterfaceImplementation(application);
+                    if (!_interfaceApplications.TryGetValue(ti.TB, out var applications))
+                        _interfaceApplications.Add(ti.TB, applications = []);
+                    applications.Add(application);
                     if (localInterface != null) (ti.LocalInterfaces ??= new()).Add(localInterface);
                 }
             }
@@ -263,49 +267,9 @@ sealed partial class Emitter
             }
         }
 
-        // Class and interface MethodImpl instructions use the same explicit per-body linkage.
+        // Resolve all MethodImpl rows after both local declarations and their body frames exist.
         foreach (var ti in _types.Values)
-            if (!ti.IsFileClass) WireInterfaceMethodImpls(ti);
-
-        // A bir2cir-resolved MethodImpl against a BASE-CLASS slot (`clrBaseImpls`, #86 D3). The interface twin of this
-        // instruction (`clrInterfaceImpls`) is consumed in the interface wiring above; a base-CLASS slot has no such
-        // loop because a class override normally binds by name+signature alone. An erasure bridge does NOT: it carries
-        // a synthesized name so it cannot shadow the declaration it forwards to, so the slot it fills must be named.
-        // Mechanical consumption only — the decision and the exact slot signature are already CIR facts.
-        foreach (var (_, ti) in _types)
-        {
-            if (ti.IsInterface) continue;
-            _curTypeParams = EffectiveTps(ti);
-            foreach (var m in ti.Def.DeclaredMethods)
-            {
-                if (!m.ClrBaseImpls.HasValue) continue;
-                var bridge = ti.DeclaredMethods[m];
-                // A GENERIC slot's descriptor states its parameter vector in the BRIDGE's own vocabulary, so a
-                // method-scope `tv` in it names one of the bridge's own type parameters. Install that exact method
-                // frame while consuming the descriptor; resolving it against the enclosing type would cross ownership.
-                _curMethodParams = _methodTypeParams.TryGetValue(bridge, out var bridgeTps) ? bridgeTps : null;
-                foreach (var impl in m.ClrBaseImpls.Value)
-                {
-                    if (DeclaredMethodArity(m) != impl.Arity)
-                        throw new InvalidOperationException($"ilemit: base MethodImpl descriptor arity does not match its body '{bridge.Name}'");
-                    var ownerFqn = impl.Owner as DotKt.Bir.TypeNode.Fqn
-                        ?? throw new InvalidOperationException("Base MethodImpl owner must be an FQN");
-                    if (impl.MemberRef.HasValue)
-                    {
-                        if (impl.LocalMethodDefinitionSlot.IsPresent)
-                            throw new InvalidOperationException("ilemit: base MethodImpl selects two declarations");
-                        var externalSlot = RequiredRef<MethodInfo>(impl.MemberRef.Value, MemberRefNode.Kinds.Method);
-                        WireMethodOverride(ti.TB, bridge, externalSlot, (TypeNode.Fqn)impl.MemberRef.Value.DeclaringType);
-                        continue;
-                    }
-                    var slot = SelectedLocalMethodImpl(impl, ownerFqn, isInterface: false);
-                    var (_, constructed) = ParseOwnerT(ownerFqn);
-                    WireMethodOverride(ti.TB, bridge,
-                        constructed != null ? AnchorMethod(constructed, slot) : (MethodInfo)slot, ownerFqn);
-                }
-                _curMethodParams = null;
-            }
-        }
+            if (!ti.IsFileClass) WireMethodImpls(ti);
         _curTypeParams = null;
 
         // Pass 4: emit all bodies (every ctor/method signature already exists). Each body emit is GUARDED (#84 Phase 1):
@@ -577,9 +541,6 @@ sealed partial class Emitter
             var sm = p.SetSlot.HasValue ? RequiredMetadataAccessor(ti, p.SetSlot.Value, "property set").Builder : null;
             var accessor = gm ?? sm ?? throw new InvalidOperationException($"ilemit: property '{ti.TB.Name}.{p.Name}' has no selected accessor");
             var propertyType = MapSignatureSlot(p.Type);
-            DeclaredMethodSignature Signature(MethodBuilder method) =>
-                _declaredMethodSignatures.TryGetValue(method, out var signature) ? signature :
-                    new(new(method.ReturnType, [], []), _mparams[method].Select(type => new DeclaredSignatureSlot(type, [], [])).ToArray());
             var getter = gm == null ? null : Signature(gm);
             var setter = sm == null ? null : Signature(sm);
             // Context and extension receivers are index parameters. The final
@@ -733,14 +694,6 @@ sealed partial class Emitter
         _mparams[mb] = ps;   // MethodBuilder.GetParameters() throws pre-bake; record param types for call-site boxing
         DefineParamNames(mb, m);
         if (m.Pinvoke.HasValue) ApplyPInvokeDescriptor(mb, m.Pinvoke.Value);
-        if (hasClrOverride)
-        {
-            // Link the override to the EXACT .NET base virtual so virtual dispatch through the base type reaches
-            // it (`callvirt System.Exception::get_Message` -> our override). The slot is the one scalar reference
-            // bir2cir resolved; the independent boolean above is only the emission instruction, not another identity.
-            WireMethodOverride(ti.TB, mb, RequiredRef<MethodInfo>(m.ClrOverrideRef.OrDefault(), $"the override {name}"),
-                m.ClrOverrideRef.OrDefault()?.DeclaringType as TypeNode.Fqn);
-        }
         // Kotlin's `@kotlin.internal.InlineOnly` says "this fn is meant to be inlined, not called as a method". The direct
         // CLR translation is a [MethodImpl(AggressiveInlining)] hint on the emitted method. kotc reads the annotation and
         // emits `mods.inlineOnly`; ilemit stamps the flag. Pure metadata, no behavior change; the JIT ignores the hint for
