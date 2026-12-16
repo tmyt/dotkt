@@ -1371,7 +1371,7 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "functionInvoke") throw new FormatException(); break;
-                case "funcType": break;
+                case "invokedType": break;
                 case "recv": break;
                 case "args": break;
                 case "sty": break;
@@ -1379,7 +1379,7 @@ internal static class BirGraphDom
             }
         return new BirFunctionInvoke
         {
-            FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            InvokedType = Field<TypeNode>(fields, "invokedType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),

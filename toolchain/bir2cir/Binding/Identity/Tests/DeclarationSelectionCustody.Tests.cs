@@ -28,11 +28,11 @@ static partial class DeclarationSelectionCustody
                 Rejection(() => Validate(Body(expressions), Boundary.Input, "input", localOwners));
 
             var invocation = new BirFunctionInvoke {
-                FuncType = new TypeNode.Fn(false, integer, []), Recv = new BirLocal { Name = "f" },
+                InvokedType = new TypeNode.Fn(false, integer, []), Recv = new BirLocal { Name = "f" },
                 Args = Array.Empty<IBirExpression>(),
             };
             var wrongArity = invocation with { Args = new IBirExpression[] { new BirLocal { Name = "arg" } } };
-            Require(Input(invocation) == null && Input(invocation with { FuncType = imported }) != null
+            Require(Input(invocation) == null && Input(invocation with { InvokedType = imported }) != null
                 && Input(wrongArity) != null && Rejection(() => Validate(Body(wrongArity),
                     Boundary.Materialized, "payload", localOwners)) != null, "function operation type and operand count");
 

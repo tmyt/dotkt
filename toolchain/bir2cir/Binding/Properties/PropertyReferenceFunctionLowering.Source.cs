@@ -36,13 +36,11 @@ static partial class PropertyReferenceFunctionLowering
         IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
     {
         if (!refs.CompilesStdlib) return null;
-        var owners = roots.SelectMany(root => root.Types.OrEmpty()).OfType<BirInterfaceDefinition>()
-            .ToDictionary(owner => owner.Name.Value, StringComparer.Ordinal);
         var result = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
-        for (int arity = 0; arity <= 2; arity++)
+        foreach (var owner in roots.SelectMany(root => root.Types.OrEmpty()).OfType<BirInterfaceDefinition>())
         {
-            var name = $"kotlin.reflect.KProperty{arity}";
-            if (!owners.TryGetValue(name, out var owner)) continue;
+            var name = owner.Name.Value;
+            if (PropertyArity(name) is not int arity) continue;
             result.Add(name, owner.Methods.OrEmpty().Single(method => method.Name.OrDefault() == "invoke"
                 && !method.Static.OrDefault() && method.TypeParams.OrEmpty().Length == 0 && method.Params.OrEmpty().Length == arity));
         }
@@ -274,7 +272,7 @@ static partial class PropertyReferenceFunctionLowering
             };
             if (local == null || !local.Name.HasValue || !context.Locals.TryGetValue(local.Name.Value, out var declared)
                 || FunctionTarget(declared) is not TypeNode.Fn function
-                || call.OwnerType.OrDefault() is not TypeNode.Fqn owner || PropertyArity(owner) != function.DelegateParams.Length
+                || call.OwnerType.OrDefault() is not TypeNode.Fqn owner || PropertyArity(owner.Name) != function.DelegateParams.Length
                 || !call.Args.HasValue || call.Args.Value.Length != function.DelegateParams.Length
                 || !SelectedPropertyInvoke(call, owner)) return null;
             return new BirDelegateInvoke {
@@ -287,9 +285,9 @@ static partial class PropertyReferenceFunctionLowering
         bool SelectedPropertyInvoke(BirCallInstance call, TypeNode.Fqn owner)
         {
             if (owner.KotlinAssembly != null)
-                return owner.KotlinAssembly == refs?.CompileStdlibName
+                return refs?.TrySelectStdlibType(owner) is { } protocol
                     && ClrMemberResolution.ReferencedInstanceIdentity(call, refs) is { } selection
-                    && refs.SelectedStdlibProtocolMethod(owner, "invoke", call.Args.Value.Length) == selection;
+                    && refs.SelectedStdlibProtocolMethod(protocol, "invoke", call.Args.Value.Length) == selection;
             if (owner.DeclarationAssembly != null || localInvokeSlots?.GetValueOrDefault(owner.Name) is not { } slot)
                 return false;
             if (call.DeclarationId.HasValue) return call.DeclarationId.Value == slot.DeclarationId.OrDefault();
@@ -304,7 +302,7 @@ static partial class PropertyReferenceFunctionLowering
             var type = BirGraphStaticType.Surface(value, context.Locals);
             while (type is TypeNode.Nullable nullable) type = nullable.Of;
             while (type is TypeNode.Oblivious oblivious) type = oblivious.Of;
-            return type is TypeNode.Fqn iface && PropertyArity(iface) != null ? iface : null;
+            return type is TypeNode.Fqn iface && PropertyArity(iface.Name) != null ? iface : null;
         }
 
         static void StripMarkers(BirGraphValue node)
@@ -316,7 +314,7 @@ static partial class PropertyReferenceFunctionLowering
     }
 
     static OptionalField<IBirExpression> Of(IBirExpression expression) => OptionalField<IBirExpression>.Of(expression);
-    static int? PropertyArity(TypeNode.Fqn type) => type.Name switch {
+    static int? PropertyArity(string name) => name switch {
         "kotlin.reflect.KProperty0" or "kotlin.reflect.KMutableProperty0" => 0,
         "kotlin.reflect.KProperty1" or "kotlin.reflect.KMutableProperty1" => 1,
         "kotlin.reflect.KProperty2" or "kotlin.reflect.KMutableProperty2" => 2,

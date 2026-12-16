@@ -8981,30 +8981,30 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
 internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAttributeValue
 {
     public override string Tag => "functionInvoke";
-    public OptionalField<TypeNode> FuncType { get; set; }
+    public OptionalField<TypeNode> InvokedType { get; set; }
     public OptionalField<IBirExpression> Recv { get; set; }
     public OptionalField<IBirExpression[]> Args { get; set; }
     public OptionalField<TypeNode> Sty { get; set; }
     public override TypeNode? ResultTypeStamp => Sty.OrDefault();
-    public override TypeNode? FunctionTypeStamp => FuncType.OrDefault() ?? Sty.OrDefault();
+    public override TypeNode? FunctionTypeStamp => Sty.OrDefault();
     public override TypeNode? CallBindingTypeHint => Sty.OrDefault();
     public override TypeNode? ExplicitSourceType => Sty.OrDefault();
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
-        if (FuncType.HasValue) { visit("funcType", (TypeNode)FuncType.Value); }
+        if (InvokedType.HasValue) { visit("invokedType", (TypeNode)InvokedType.Value); }
         if (Sty.HasValue) { visit("sty", (TypeNode)Sty.Value); }
     }
     public override void RewriteOwnTypeFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
     {
-        if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(rewrite("funcType", BirGenericFrameRole.Lexical, FuncType.Value));
+        if (InvokedType.HasValue) InvokedType = OptionalField<TypeNode>.Of(rewrite("invokedType", BirGenericFrameRole.Lexical, InvokedType.Value));
         if (Sty.HasValue) Sty = OptionalField<TypeNode>.Of(rewrite("sty", BirGenericFrameRole.Lexical, Sty.Value));
     }
     public override void RewriteOwnFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
     {
-        if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(rewrite("funcType", BirGenericFrameRole.Lexical, FuncType.Value));
+        if (InvokedType.HasValue) InvokedType = OptionalField<TypeNode>.Of(rewrite("invokedType", BirGenericFrameRole.Lexical, InvokedType.Value));
         if (Recv.HasValue) { visit("recv", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Recv.Value!, replacement => Recv = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (Args.HasValue) { for (var index0 = 0; index0 < Args.Value.Length; index0++) { var at0 = index0; var child0 = Args.Value[at0]; visit("args", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Args.Value[at0]!, replacement => Args.Value[at0] = (IBirExpression)replacement)); } }
         if (Sty.HasValue) Sty = OptionalField<TypeNode>.Of(rewrite("sty", BirGenericFrameRole.Lexical, Sty.Value));
@@ -9014,7 +9014,7 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
         Func<string, BirPhysicalTypeRole, TypeNode[], TypeNode[]> vector,
         Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
     {
-        if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(type("funcType", BirPhysicalTypeRole.Delegate, FuncType.Value));
+        if (InvokedType.HasValue) InvokedType = OptionalField<TypeNode>.Of(type("invokedType", BirPhysicalTypeRole.Structural, InvokedType.Value));
         if (Recv.HasValue) { child("recv", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Recv.Value!, replacement => Recv = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (Args.HasValue) { for (var index0 = 0; index0 < Args.Value.Length; index0++) { var at0 = index0; var child0 = Args.Value[at0]; child("args", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Args.Value[at0]!, replacement => Args.Value[at0] = (IBirExpression)replacement)); } }
     }
@@ -9025,12 +9025,12 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
     public override void ClearResultTypeStamp() => Sty = default;
     public override void VisitStringFields(Action<string> visit)
     {
-        if (FuncType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)FuncType.Value, visit); }
+        if (InvokedType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)InvokedType.Value, visit); }
         if (Sty.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Sty.Value, visit); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
-        if (FuncType.HasValue) { BirGraphNameFields.VisitType((TypeNode)FuncType.Value, visit); }
+        if (InvokedType.HasValue) { BirGraphNameFields.VisitType((TypeNode)InvokedType.Value, visit); }
         if (Sty.HasValue) { BirGraphNameFields.VisitType((TypeNode)Sty.Value, visit); }
     }
     public override void VisitChildren(Action<BirGraphValue> visit)
@@ -9056,7 +9056,7 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
     };
     public override BirGraphValue DeepClone() => this with
     {
-        FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FuncType.Value)) : FuncType,
+        InvokedType = InvokedType.HasValue ? OptionalField<TypeNode>.Of(CopyType(InvokedType.Value)) : InvokedType,
         Recv = Recv.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)Recv.Value).DeepClone()) : Recv,
         Args = Args.HasValue ? OptionalField<IBirExpression[]>.Of(Args.Value.Select(item0 => (IBirExpression)((BirGraphValue)item0).DeepClone()).ToArray()) : Args,
         Sty = Sty.HasValue ? OptionalField<TypeNode>.Of(CopyType(Sty.Value)) : Sty,
@@ -9065,7 +9065,7 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
     {
         var result = this with
         {
-            FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FuncType.Value)) : FuncType,
+            InvokedType = InvokedType.HasValue ? OptionalField<TypeNode>.Of(CopyType(InvokedType.Value)) : InvokedType,
             Recv = Recv.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)Recv.Value).DeepClone(born)) : Recv,
             Args = Args.HasValue ? OptionalField<IBirExpression[]>.Of(Args.Value.Select(item0 => (IBirExpression)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Args,
             Sty = Sty.HasValue ? OptionalField<TypeNode>.Of(CopyType(Sty.Value)) : Sty,
@@ -9075,28 +9075,28 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
     }
     public override BirGraphValue RewriteTypeFields(Func<TypeNode, TypeNode> rewrite) => this with
     {
-        FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(rewrite(FuncType.Value)) : FuncType,
+        InvokedType = InvokedType.HasValue ? OptionalField<TypeNode>.Of(rewrite(InvokedType.Value)) : InvokedType,
         Sty = Sty.HasValue ? OptionalField<TypeNode>.Of(rewrite(Sty.Value)) : Sty,
     };
     public override BirGraphValue RewriteGenericFrame(
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
         Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
     {
-        FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FuncType.Value)) : FuncType,
+        InvokedType = InvokedType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, InvokedType.Value)) : InvokedType,
         Recv = Recv.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)child(BirGenericFrameRole.Lexical, (BirGraphValue)Recv.Value)) : Recv,
         Args = Args.HasValue ? OptionalField<IBirExpression[]>.Of(Args.Value.Select(item0 => (IBirExpression)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Args,
         Sty = Sty.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Sty.Value)) : Sty,
     };
     public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
     {
-        if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(rewrite(FuncType.Value));
+        if (InvokedType.HasValue) InvokedType = OptionalField<TypeNode>.Of(rewrite(InvokedType.Value));
         if (Sty.HasValue) Sty = OptionalField<TypeNode>.Of(rewrite(Sty.Value));
     }
     public override void VisitGenericFrame(
         Action<BirGenericFrameRole, TypeNode> type,
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
-        if (FuncType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)FuncType.Value); }
+        if (InvokedType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)InvokedType.Value); }
         if (Recv.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Recv.Value); }
         if (Args.HasValue) { foreach (var item0 in Args.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Sty.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)Sty.Value); }
@@ -9105,7 +9105,7 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
-        if (FuncType.HasValue) { FuncType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FuncType.Value)); }
+        if (InvokedType.HasValue) { InvokedType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, InvokedType.Value)); }
         if (Recv.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Recv.Value); }
         if (Args.HasValue) { foreach (var item0 in Args.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Sty.HasValue) { Sty = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Sty.Value)); }
@@ -9114,7 +9114,7 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
         Func<BirGenericFrameRole, BirRepresentationRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
     {
-        if (FuncType.HasValue) { FuncType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, FuncType.Value)); }
+        if (InvokedType.HasValue) { InvokedType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, InvokedType.Value)); }
         if (Recv.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)Recv.Value); }
         if (Args.HasValue) { foreach (var item0 in Args.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (Sty.HasValue) { Sty = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.ResultStamp, Sty.Value)); }
@@ -9123,14 +9123,14 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
         Func<BirOwnershipRole, TypeNode, TypeNode> type,
         Action<BirOwnershipRole, BirGraphValue> child)
     {
-        if (FuncType.HasValue) { FuncType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, FuncType.Value)); }
+        if (InvokedType.HasValue) { InvokedType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, InvokedType.Value)); }
         if (Recv.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)Recv.Value); }
         if (Args.HasValue) { foreach (var item0 in Args.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (Sty.HasValue) { Sty = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Sty.Value)); }
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirFunctionInvoke value
-            && EqualField(FuncType, value.FuncType, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(InvokedType, value.InvokedType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Recv, value.Recv, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Args, value.Args, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Sty, value.Sty, (left, right) => TypeNodeDataEquality.Equal(left, right));
@@ -9138,7 +9138,7 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
     {
         writer.WriteStartObject();
         writer.WriteString("k", "functionInvoke");
-        WriteOptional(writer, "funcType", FuncType, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "invokedType", InvokedType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "recv", Recv, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "args", Args, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "sty", Sty, (writer, value) => { TypeNode.WriteJson(writer, value); });
@@ -9148,7 +9148,7 @@ internal sealed record BirFunctionInvoke : BirGraphNode, IBirExpression, IBirAtt
     {
         var result = new JsonObject();
         result["k"] = "functionInvoke";
-        if (FuncType.IsPresent) result["funcType"] = FuncType.IsNull ? null : TypeNode.Write(FuncType.Value);
+        if (InvokedType.IsPresent) result["invokedType"] = InvokedType.IsNull ? null : TypeNode.Write(InvokedType.Value);
         if (Recv.IsPresent) result["recv"] = Recv.IsNull ? null : ((BirGraphValue)Recv.Value).ToDom(projected);
         if (Args.IsPresent) result["args"] = Args.IsNull ? null : new JsonArray(Args.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Sty.IsPresent) result["sty"] = Sty.IsNull ? null : TypeNode.Write(Sty.Value);

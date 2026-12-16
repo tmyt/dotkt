@@ -361,7 +361,7 @@ Notes:
   and its implementation wrapper. These are physical CLR facts; kotc does not author them, and ilemit stamps them
   one-to-one alongside the descriptor's structured `constraints`.
   The BIR expression `functionInvoke` selects the Kotlin built-in function
-  operator. Its `funcType` is the applied Kotlin `fn` (including its suspend
+  operator. Its `invokedType` is the applied Kotlin `fn` (including its suspend
   kind), `recv` is the function value, and `args` supplies one argument per
   input, including the extension receiver. It has no method selector.
   A nominal member named `invoke` retains its own selected declaration.

@@ -21,7 +21,7 @@ static partial class CharCodeInvokeLowering
         node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, selectedStdlib)));
         return node switch {
             BirCallStatic call => LowerCharCode(call, selectedStdlib),
-            BirFunctionInvoke { FuncType.Value: TypeNode.Fn { Suspend: false } function } call =>
+            BirFunctionInvoke { InvokedType.Value: TypeNode.Fn { Suspend: false } function } call =>
                 new BirDelegateInvoke {
                     FuncType = new TypeNode.Fn(false, function.Ret, function.DelegateParams),
                     Recv = call.Recv, Args = call.Args, Sty = call.Sty,

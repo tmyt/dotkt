@@ -597,6 +597,11 @@ jq -e '
     "$OUT/cir/consumer.cir.json" >/dev/null || die "base overrides lost the selected MethodDef or used a different owner application"
 jq -e 'all(.. | objects; (.method? // .name?) != "firstStructuralValue")' "$OUT/cir/consumer.cir.json" >/dev/null \
 	|| die "the consumer retained a call to the producer instead of splicing its structural iterator"
+jq -e 'any(.. | objects | select(.name? == "invokeOrFallback" and has("body"));
+    ([.body | .. | objects | select(.k? == "delegateInvoke")] | length) == 1 and
+    any(.body | .. | objects; .k? == "clrInstance" and .memberRef.assembly? == "Probe"
+        and .memberRef.declaringType.name? == "kotlin.FunctionMeter`1" and .memberRef.name? == "invoke"))' \
+    "$OUT/cir/consumer.cir.json" >/dev/null || die "property narrowing or native invoke lost the selected target"
 jq -e 'any(.. | objects | select(.name? == "checkProgressionIdentity" and has("body"));
     ([.. | objects | select(.k? == "for" and .step? == -1)] | length) == 1 and
     ([.. | objects | select(.method? == "downTo" and .memberRef.assembly? == "ExplicitSlotProbe")] | length) == 1)' \

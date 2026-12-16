@@ -47,13 +47,13 @@ static partial class CharCodeInvokeLowering
         var receiver = new BirLocal { Name = "function" };
         var arguments = new IBirExpression[] { Code(), new BirLocal { Name = "value", Sty = variable } };
         var invoke = new BirFunctionInvoke {
-            FuncType = new TypeNode.Fn(false, genericArray, [variable], integer),
+            InvokedType = new TypeNode.Fn(false, genericArray, [variable], integer),
             Recv = receiver, Args = arguments,
         };
         var invocation = new BirExpressionStatement { Expr = invoke };
         var text = new TypeNode.Fqn("kotlin.String");
         var reflective = new BirExpressionStatement { Expr = new BirFunctionInvoke {
-            FuncType = new TypeNode.Fn(false, text, []) { Reflective = true },
+            InvokedType = new TypeNode.Fn(false, text, []) { Reflective = true },
             Recv = new BirLocal { Name = "reflective" }, Args = Array.Empty<IBirExpression>(),
         } };
         var ordinary = new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.FunctionMeter", [text]) { Assembly = "Audit" }, Method = "invoke",
@@ -63,7 +63,7 @@ static partial class CharCodeInvokeLowering
         var invokeMethod = invokeFile.Methods.Value[0];
         invokeMethod.TypeParams = new[] { new BirTypeParameter { Name = "T" } };
         invokeMethod.Params = invokeMethod.Params.Value.Concat(new[] {
-            new BirParameter { Name = "function", Type = invoke.FuncType.Value },
+            new BirParameter { Name = "function", Type = invoke.InvokedType.Value },
             new BirParameter { Name = "value", Type = variable },
             new BirParameter { Name = "reflective", Type = new TypeNode.Fqn("kotlin.reflect.KFunction0", new TypeNode[] { text }) },
             new BirParameter { Name = "ordinary", Type = ordinary.OwnerType.Value },

@@ -19,7 +19,6 @@ import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlock
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
-import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrDelegatingConstructorCall
@@ -93,7 +92,7 @@ private val standardFunctionClasses = FunctionTypeKindExtractor(listOf(
     FunctionTypeKind.Function, FunctionTypeKind.KFunction, FunctionTypeKind.SuspendFunction, FunctionTypeKind.KSuspendFunction,
 ))
 
-internal fun BirEmitter.selectedFunctionApplication(view: IrSimpleFunction, selected: IrSimpleFunction, call: IrCall): TypeNode.Fn? {
+internal fun BirEmitter.selectedFunctionApplication(view: IrSimpleFunction, selected: IrSimpleFunction, receiverType: IrType?): TypeNode.Fn? {
     if (!view.isOperator || view.name != org.jetbrains.kotlin.util.OperatorNameConventions.INVOKE) return null
     val builtins = irBuiltIns ?: return null
     val owner = view.parent as? IrClass ?: return null
@@ -110,8 +109,7 @@ internal fun BirEmitter.selectedFunctionApplication(view: IrSimpleFunction, sele
     val operator = canonical.declarations.filterIsInstance<IrSimpleFunction>().single { it.name == view.name && it.isOperator }
     if (operator.symbol != view.symbol || selected.symbol != operator.symbol && operator.overriddenSymbols.none { it == selected.symbol })
         return null
-    val receiver = checkNotNull(dispatchReceiver(call))
-    return birType(selectedMemberOwnerType(canonical, receiver.type)) as TypeNode.Fn
+    return birType(selectedMemberOwnerType(canonical, checkNotNull(receiverType))) as TypeNode.Fn
 }
 
 internal fun BirEmitter.functionClassifierOperand(type: IrType): TypeNode.Fn? {

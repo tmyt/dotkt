@@ -244,7 +244,7 @@ static partial class SuspendColdLowering
     }
 
     static bool SourceOperandSuspendCall(BirGraphValue node) => node switch {
-        BirFunctionInvoke value => value.FuncType.OrDefault() is TypeNode.Fn { Suspend: true },
+        BirFunctionInvoke value => value.InvokedType.OrDefault() is TypeNode.Fn { Suspend: true },
         BirCallStatic value => value.SuspendCall.OrDefault(), BirCallInstance value => value.SuspendCall.OrDefault(),
         BirNativeStatic value => value.SuspendCall.OrDefault(), BirNativeInstance value => value.SuspendCall.OrDefault(),
         BirGenericStatic value => value.SuspendCall.OrDefault(), BirGenericInstance value => value.SuspendCall.OrDefault(),

@@ -76,7 +76,7 @@ static partial class SuspendColdLowering
 
         IBirExpression ColdCall(BirGraphValue source, List<IBirStatement> output)
         {
-            if (source is BirFunctionInvoke { FuncType.Value: TypeNode.Fn { Suspend: true } } invoke)
+            if (source is BirFunctionInvoke { InvokedType.Value: TypeNode.Fn { Suspend: true } } invoke)
                 return SuspendValueColdCall(invoke, output);
             var method = SourceOperandMethod(source) + "$dotkt_suspend";
             var identity = source.DeclarationIdentityFact.OrDefault() is { } sourceIdentity ? sourceIdentity + "|cold" : null;

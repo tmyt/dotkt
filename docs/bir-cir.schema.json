@@ -582,11 +582,11 @@
     "birFunctionInvoke": {
       "type": "object", "x-dotkt-model": { "name": "BirFunctionInvoke", "domain": "birCore", "role": "expression" },
       "properties": {
-        "k": { "const": "functionInvoke" }, "funcType": { "$ref": "#/$defs/type" },
+        "k": { "const": "functionInvoke" }, "invokedType": { "$ref": "#/$defs/type" },
         "recv": { "$ref": "#/$defs/birExpressionNode" }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }
       },
-      "required": ["k", "funcType", "recv", "args"], "additionalProperties": false
+      "required": ["k", "invokedType", "recv", "args"], "additionalProperties": false
     },
     "birCallLocal": {
       "type": "object", "x-dotkt-model": { "name": "BirCallLocal", "domain": "birCore", "role": "expression", "loweringProperties": { "retSuspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true } } },

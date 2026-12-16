@@ -11,7 +11,7 @@ static partial class PropertyReferenceFunctionLowering
     {
         if (authoredIface.Args is not { Length: > 0 } ifaceArgs)
             throw new InvalidOperationException("bir2cir: propertyFunction interface has no value argument");
-        var arity = PropertyArity(authoredIface)
+        var arity = PropertyArity(authoredIface.Name)
             ?? throw new InvalidOperationException($"bir2cir: propertyFunction names non-KProperty interface '{authoredIface.Name}'");
         if (ifaceArgs.Length != arity + 1 || target.DelegateParams.Length != arity)
             throw new InvalidOperationException($"bir2cir: KProperty{arity} cannot fill function slot with {target.DelegateParams.Length} parameter(s)");

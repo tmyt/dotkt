@@ -1239,15 +1239,15 @@ data class BirCallInstance(
 }
 
 data class BirFunctionInvoke(
-    val funcType: TypeNode,
+    val invokedType: TypeNode,
     val recv: BirExpression,
     val args: List<BirExpression>,
     val sty: TypeNode? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"functionInvoke\"")
-        output.append(",\"funcType\":")
-        funcType.writeJson(output)
+        output.append(",\"invokedType\":")
+        invokedType.writeJson(output)
         output.append(",\"recv\":")
         recv.writeJson(output)
         output.append(",\"args\":")

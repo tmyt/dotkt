@@ -3112,7 +3112,7 @@ internal static partial class BirGraphJson
             switch (key)
             {
                 case "k": Seen(ref seen, 1UL << 4); if (ReadString(ref reader) != "functionInvoke") throw new FormatException(); break;
-                case "funcType":
+                case "invokedType":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
@@ -3134,7 +3134,7 @@ internal static partial class BirGraphJson
         Require(reader, JsonTokenType.EndObject);
         return new BirFunctionInvoke
         {
-            FuncType = field0,
+            InvokedType = field0,
             Recv = field1,
             Args = field2,
             Sty = field3,

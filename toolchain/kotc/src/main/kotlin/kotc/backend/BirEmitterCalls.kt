@@ -855,7 +855,7 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	var rendered = selection.node
 	if (rendered is BirCallInstance) {
 		val view = call.symbol.owner
-		val function = selectedFunctionApplication(view, selectedTarget, call)
+		val function = selectedFunctionApplication(view, selectedTarget, dispatchReceiver(call)?.type)
 		if (function != null) return kotc.bir.BirFunctionInvoke(function, rendered.recv, rendered.args)
 	}
 	// A fake-override view is not itself emitted. Carry the frontend-resolved real declaration's identity. A

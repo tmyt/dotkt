@@ -6741,7 +6741,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             switch (IrMessagePack.ReadString(ref reader))
             {
                 case "k": Seen(ref seen, 1UL << 4); if (IrMessagePack.ReadString(ref reader) != "functionInvoke") throw new FormatException(); break;
-                case "funcType":
+                case "invokedType":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
@@ -6763,7 +6763,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         reader.Depth--;
         return new BirFunctionInvoke
         {
-            FuncType = field0,
+            InvokedType = field0,
             Recv = field1,
             Args = field2,
             Sty = field3,
@@ -6773,16 +6773,16 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
     internal static void WriteBirFunctionInvoke(ref MessagePackWriter writer, BirFunctionInvoke value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.FuncType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.InvokedType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("functionInvoke");
-        if (value.FuncType.IsPresent)
+        if (value.InvokedType.IsPresent)
         {
-            writer.Write("funcType");
-            if (value.FuncType.IsNull) writer.WriteNil();
+            writer.Write("invokedType");
+            if (value.InvokedType.IsNull) writer.WriteNil();
             else
             {
-                CirMessagePack.WriteType(ref writer, value.FuncType.Value, depth + 1);
+                CirMessagePack.WriteType(ref writer, value.InvokedType.Value, depth + 1);
             }
         }
         if (value.Recv.IsPresent)

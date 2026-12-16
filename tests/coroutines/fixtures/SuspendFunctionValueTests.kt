@@ -88,6 +88,8 @@ class SuspendFunctionValueTests {
 
     @TestAttribute
     fun callableReferenceToSuspendFn() {
+        val function: suspend (Int) -> Int = ::suspendFunctionValueReferenceWork
+        assertEquals(42, suspendFunctionValueReferenceRunRef(function::invoke, 41))
         assertEquals(6, suspendFunctionValueReferenceRunRef(::suspendFunctionValueReferenceWork, 5))   // 6   (top-level suspend fn ref)
         val d = SuspendFunctionValueReferenceDoubler(10)
         assertEquals(40, suspendFunctionValueReferenceRunRef(d::apply, 4))        // 40  (bound member suspend fn ref, receiver captured)

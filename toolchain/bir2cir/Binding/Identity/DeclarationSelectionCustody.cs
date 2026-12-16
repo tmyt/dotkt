@@ -104,7 +104,7 @@ static partial class DeclarationSelectionCustody
                         StaticRole(call));
                     break;
                 case BirFunctionInvoke call:
-                    if (call.FuncType.OrDefault() is not TypeNode.Fn function || !call.Recv.HasValue
+                    if (call.InvokedType.OrDefault() is not TypeNode.Fn function || !call.Recv.HasValue
                         || !call.Args.HasValue || call.Args.Value.Length != function.DelegateParams.Length)
                         throw new InvalidOperationException($"bir2cir: invalid function invocation at {Describe(boundary)}");
                     break;
