@@ -158,7 +158,8 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                     || isClrEventProperty(property) || args.isNotEmpty()))
                     fail(node, "expr requires a readable non-indexed CLR property")
                 val name = property?.name?.asString() ?: selected.name.asString()
-                val declaring = if (recv != null) selectedMemberOwner(owner, recv.type)
+                val declaring = if (recv != null)
+                    selectedMemberOwner(owner, recv.type, SelectedCallDeclarations.ownerForCall(node, path))
                     else ClrStaticOwners.at(path, node.endOffset, name, if (property == null) "call" else "get")
                         ?.let(::birType) ?: importedTypeHead(owner)!!
                 val methodTypes = typeArguments(node).orEmpty()

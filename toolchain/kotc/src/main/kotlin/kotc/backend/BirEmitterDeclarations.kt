@@ -548,7 +548,7 @@ internal fun BirEmitter.selectInheritedPublicEdge(fn: IrSimpleFunction, edges: L
 	val owner = target.parent as? IrClass ?: return null
 	val view = (fn.parent as IrClass).defaultType
 	fun ownerIn(type: IrType) =
-		correspondingSupertypeInstantiation(type, owner, allowCapturedArguments = true, requireUnique = true)?.let(::birType)
+		correspondingSupertypeInstantiation(type, owner, allowCapturedArguments = true, skipAmbiguous = true)?.let(::birType)
 	// Edges are declared in the interface's frame. A use of Child<String> has a
 	// different frame: select in the former, publish the construction in the latter.
 	val declaredOwner = ownerIn(view) ?: return null
@@ -1735,7 +1735,7 @@ private fun BirEmitter.inheritedOverrideTargets(declaration: IrSimpleFunction, o
 			val parent = edge.owner
 			val ownerClass = parent.parent as? IrClass ?: continue
 			val unique = correspondingSupertypeInstantiation(application, ownerClass,
-				allowCapturedArguments = true, requireUnique = true)
+				allowCapturedArguments = true, skipAmbiguous = true)
 			if (unique != null) {
 				walk(parent, unique, indirect || declared)
 				continue
