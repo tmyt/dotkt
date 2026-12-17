@@ -3,6 +3,18 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
+// Generated calls to selected Kotlin declarations still go through ordinary
+// representation and binding. The spelling is not a substitute for the ID.
+sealed record SelectedKotlinInstance(TypeNode Owner, string Identity, string Member)
+{
+    internal BirCallInstance Call(OptionalField<IBirExpression> receiver, TypeNode[] signature,
+        IBirExpression[] arguments, OptionalField<TypeNode> result = default, bool virtualDispatch = true) => new() {
+            OwnerType = BirGraphValue.CopyType(Owner), Method = Member,
+            DeclarationId = Identity ?? throw new InvalidOperationException($"Missing selected Kotlin declaration for '{Member}'"),
+            Virtual = virtualDispatch, Recv = receiver, Sig = signature, Args = arguments, Ret = result,
+        };
+}
+
 static partial class ClrMemberResolution
 {
     internal enum OperandBinding { ExactNative, FinalSlot }

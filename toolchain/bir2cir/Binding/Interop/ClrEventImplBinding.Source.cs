@@ -307,10 +307,9 @@ static partial class ClrEventImplBinding
         BirCallInstance Call(string name, TypeNode parameter, IBirExpression argument)
         {
             var declaration = refs.AuthoredKotlinHelper("kotlin.clr.ClrEventPolicy", name, 0, new[] { parameter }, isStatic: false);
-            return new BirCallInstance { OwnerType = Copy(policyType), Recv = OptionalField<IBirExpression>.Of(Receiver()),
-                Method = name, Virtual = true, DeclarationId = declaration.DeclarationId,
-                Sig = new[] { Copy(parameter) }, Args = new[] { argument },
-                Ret = new TypeNode.Fqn("kotlin.Unit"), Sty = new TypeNode.Fqn("kotlin.Unit") };
+            var target = new SelectedKotlinInstance(policyType, declaration.DeclarationId, name);
+            return target.Call(OptionalField<IBirExpression>.Of(Receiver()), [Copy(parameter)], [argument],
+                new TypeNode.Fqn("kotlin.Unit")) with { Sty = new TypeNode.Fqn("kotlin.Unit") };
         }
         void Accessor(BirFunctionDeclaration method, string name)
         {

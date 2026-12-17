@@ -102,13 +102,11 @@ sealed partial class ReferenceMetadataIndex
         internal BirCallInstance Call(IBirExpression receiver, TypeNode[] signature, IBirExpression[] arguments,
             TypeNode result = null, TypeNode[] ownerArguments = null, bool virtualDispatch = true)
         {
-            var call = new BirCallInstance {
-                OwnerType = BirGraphValue.CopyType(ownerArguments == null ? Owner : Owner with { Args = ownerArguments }),
-                Method = Member, DeclarationId = Identity, Virtual = virtualDispatch,
-                Recv = OptionalField<IBirExpression>.Of(receiver), Sig = signature, Args = arguments,
-            };
+            var target = new SelectedKotlinInstance(ownerArguments == null ? Owner : Owner with { Args = ownerArguments },
+                Identity, Member);
+            var call = target.Call(OptionalField<IBirExpression>.Of(receiver), signature, arguments,
+                result == null ? default : OptionalField<TypeNode>.Of(result), virtualDispatch);
             if (Getter) call.Prop = "get";
-            if (result != null) call.Ret = result;
             return call;
         }
 
