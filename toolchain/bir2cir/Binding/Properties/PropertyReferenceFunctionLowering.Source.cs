@@ -286,8 +286,16 @@ static partial class PropertyReferenceFunctionLowering
         {
             if (SelectPropertyInterface(owner) is not { } protocol) return false;
             if (protocol.KotlinAssembly != null)
-                return ClrMemberResolution.ReferencedInstanceIdentity(call, refs) is { } selection
-                    && refs.SelectedStdlibProtocolMethod(protocol, "invoke", call.Args.Value.Length) == selection;
+            {
+                if (call.LocalMethodDefinition != null) return false;
+                // The selected TypeDef already proves publication. Compare its ID
+                // to the source lineage without resolving the bare owner again.
+                var published = refs.SelectedStdlibProtocolMethod(protocol, "invoke", call.Args.Value.Length);
+                if (call.DeclarationId.HasValue) return call.DeclarationId.Value == published;
+                var lineage = RoundtripMetadata.SelectedOverrideIds(call.Overrides.OrEmpty());
+                return lineage.Length != 0 && published == DeclarationIdentityBinding.InheritedProjectionId(
+                    ReflectedKotlinType.SourceName(owner), lineage);
+            }
             var slot = localInvokeSlots[protocol.Name];
             if (call.LocalMethodDefinition != null) return call.LocalMethodDefinition == RuntimeMethodDefinitions.IdentityOf(slot);
             if (call.DeclarationId.HasValue) return call.DeclarationId.Value == slot.DeclarationId.OrDefault();

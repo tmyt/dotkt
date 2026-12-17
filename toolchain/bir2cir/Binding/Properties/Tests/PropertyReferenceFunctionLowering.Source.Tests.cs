@@ -50,9 +50,7 @@ static partial class PropertyReferenceFunctionLowering
             ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Sig = Array.Empty<TypeNode>(),
             Args = new IBirExpression[] { Property() } };
         var ownerStatement = new BirExpressionStatement { Expr = ownerCall };
-        var foreign = new BirLocal { Name = "foreign", Sty = propertyInterface with { KotlinAssembly = "Other" } };
-        var unadapted = new BirVariable { Name = "unadapted", Type = function, Init = foreign };
-        var body = new IBirStatement[] { unadapted, initial, assigned, invocation, otherInvocation, new BirExpressionStatement { Expr = crossFile },
+        var body = new IBirStatement[] { initial, assigned, invocation, otherInvocation, new BirExpressionStatement { Expr = crossFile },
             returned, arrayVariable, castVariable, nativeStatement, ownerStatement };
         var method = new BirFunctionDeclaration { Name = "make", Ret = function, Body = body,
             Params = new[] { new BirParameter { Name = "argument", Type = integer } } };
@@ -89,7 +87,36 @@ static partial class PropertyReferenceFunctionLowering
             "mutable function invocation uses declared function storage and retains result stamp");
         Require(ReferenceEquals(otherInvocation.Expr.Value, otherSlot),
             "identical invoke spelling and storage cannot replace a different selected slot");
-        Require(ReferenceEquals(unadapted.Init.Value, foreign), "a foreign namesake is not a property protocol");
+
+        const string mutable = "kotlin.reflect.KMutableProperty1";
+        var published = DeclarationIdentityBinding.InheritedProjectionId(propertyInterface.Name, ["function-one-invoke"]);
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        foreach (var scope in new[] { "Library", "Other" })
+        {
+            refs.WithFixtureReference(scope, new ReferenceDotKtMetadata()
+                .Declare(mutable, kind: "interface", arity: 2, kotlin: true)
+                .Declare(propertyInterface.Name, kind: "interface", arity: 2, kotlin: true));
+            refs.SetFixtureMembers(scope, propertyInterface.Name, [
+                new MemberBinding(propertyInterface.Name, "invoke", 1, null, true, false) { PublishedPhysicalId = published },
+            ]);
+        }
+        refs.AsFixtureCompileStdlib("Library");
+        BirVariable From(string scope) => new() { Name = scope, Type = function,
+            Init = new BirLocal { Name = "p", Sty = new TypeNode.Fqn(mutable, propertyInterface.Args) { KotlinAssembly = scope } } };
+        var trusted = From("Library");
+        var foreign = From("Other");
+        var narrowed = new BirExpressionStatement { Expr = (BirCallInstance)invokeSource.DeepClone() };
+        var consumer = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] {
+            new BirFunctionDeclaration { Name = "convert", Params = new[] { new BirParameter { Name = "callback", Type = function } },
+                Body = new IBirStatement[] { trusted, foreign, narrowed } },
+        } };
+        Apply(consumer, snapshot, refs);
+        Require(trusted.Init.Value is BirNewClosure && foreign.Init.Value is BirLocal
+            && consumer.Types.Value.Single().Methods.Value.Single().Body.Value.Single() is BirReturn { Value.Value: BirCallInstance invokeCall }
+            && invokeCall.OwnerType.Value is TypeNode.Fqn { KotlinAssembly: "Library" } protocol
+            && protocol.Name == propertyInterface.Name && invokeCall.DeclarationId.Value == published,
+            "only the configured mutable property adapts, using the readonly interface's published invoke");
+        Require(narrowed.Expr.Value is BirDelegateInvoke, "an inherited property invoke uses the selected protocol on function storage");
 
         var selected = new BirFieldDeclaration { Name = "callback", Type = new TypeNode.Fqn("kotlin.Any") };
         var namesake = new BirFieldDeclaration { Name = "callback", Type = function, Static = true };

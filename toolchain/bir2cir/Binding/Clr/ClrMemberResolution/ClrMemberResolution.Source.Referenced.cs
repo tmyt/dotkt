@@ -43,7 +43,7 @@ static partial class ClrMemberResolution
         return $"{fallback}: {name}";
     }
 
-    internal static string ReferencedInstanceIdentity(BirCallInstance call, ReferenceMetadataIndex refs)
+    static string ReferencedInstanceIdentity(BirCallInstance call, ReferenceMetadataIndex refs)
     {
         if (call.DeclarationId.HasValue) return call.DeclarationId.Value;
         if (call.MemberRef.IsPresent || call.NativeMethodKey.HasValue || !call.Overrides.HasValue
