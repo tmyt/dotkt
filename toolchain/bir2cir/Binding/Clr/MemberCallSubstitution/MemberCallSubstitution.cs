@@ -57,46 +57,6 @@ static partial class MemberCallSubstitution
     // Explicit property access bits are shared with the owning call renderer.
     const int ClrPropRead = 1, ClrPropWrite = 2;
 
-    // The comparison domain of a selected Kotlin primitive `compareTo` overload. Primitive members are bodyless in
-    // application BIR, so the selection is the exact builtin owner plus the selected parameter type. Kotlin compares
-    // in the wider numeric type of the two (`Int.compareTo(Double)` compares as Double, `Long.compareTo(Float)` as
-    // Float, and Byte/Short widen to Int); Char and Boolean compare only with themselves. Null when the pair is not a
-    // primitive overload, so the receiver alone never picks the domain.
-    internal static string PrimitiveComparisonDomain(BirGraphValue node,
-        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
-    {
-        static int Rank(string name) => name switch {
-            "kotlin.Byte" => 1, "kotlin.Short" => 2, "kotlin.Int" => 3, "kotlin.Long" => 4,
-            "kotlin.Float" => 5, "kotlin.Double" => 6, _ => 0,
-        };
-        if (PrimitiveOperatorLowering.SelectedOperation(node, selectsStdlib, "compareTo") is not { } call
-            || call.OwnerType.Value is not TypeNode.Fqn receiver
-            || call.Sig.OrDefault() is not [TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } argument])
-            return null;
-        var name = receiver.Name;
-        if (name == argument.Name && name is "kotlin.Char" or "kotlin.Boolean") return name;
-        var (left, right) = (Rank(name), Rank(argument.Name));
-        if (left == 0 || right == 0) return null;
-        return Math.Max(3, Math.Max(left, right)) switch {
-            3 => "kotlin.Int", 4 => "kotlin.Long", 5 => "kotlin.Float", _ => "kotlin.Double",
-        };
-    }
-
-    // An operand of a primitive comparison widens to the selected overload's domain.
-    internal static IBirExpression ComparisonOperand(IBirExpression value, TypeNode declared, string domain)
-        => declared is TypeNode.Fqn { Name: var name } && ReferenceMetadataIndex.BareOwnerFqn(name) == domain ? value
-            : new BirConvert { To = new TypeNode.Fqn(domain), E = OptionalField<IBirExpression>.Of(value) };
-
-    // The physical target for the already selected Kotlin comparison domain.
-    static string CompareToBclTarget(string name) => name switch
-    {
-        "kotlin.Int" => "System.Int32",
-        "kotlin.Long" => "System.Int64",
-        "kotlin.Char" => "System.Char",
-        "kotlin.Boolean" => "System.Boolean",
-        _ => null,
-    };
-
     static readonly TypeNode ObjType = new TypeNode.Fqn("object");
     // See through a nullability wrapper (#37/#48): the `in`/`out` variance over-approximation `kotlin.Any` is emitted as
     // the nullable-wrapped `Any?` (`{t:nullable,of:kotlin.Any}`), so the object-ish test on a map/collection owner arg

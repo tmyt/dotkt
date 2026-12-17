@@ -64,7 +64,7 @@ static partial class PrimitiveOperatorLowering
         })
             if (TypedOperator(selected, locals, Selected) != null ||
                 RangeConstructionLowering.IntrinsicRange(selected with { Method = "rangeTo" }) != null ||
-                MemberCallSubstitution.PrimitiveComparisonDomain(selected with { Method = "compareTo" }) != null)
+                PrimitiveOperatorLowering.PrimitiveComparisonDomain(selected with { Method = "compareTo" }) != null)
                 throw new InvalidOperationException("A selected method was lowered as a built-in operation");
         void Check(BirGraphValue call, Func<BirGraphValue, bool> expected, string context)
         {
@@ -140,7 +140,7 @@ static partial class PrimitiveOperatorLowering
             new BirVariable { Name = "number", Type = sourceType, Init = Integer(1) },
             new BirExpressionStatement { Expr = Intrinsic("EQEQ", new BirLocal { Name = "number" }, Integer(1)) },
         } };
-        var rewritten = (BirBlock)Apply(body, selectsStdlib: null);
+        var rewritten = (BirBlock)Apply(body, selectsStdlib: null, refs: null);
         if (((BirExpressionStatement)rewritten.Body.Value[1]).Expr.Value is not BirBinaryOperation { Op.Value: "==" })
             throw new InvalidOperationException("Typed primitive traversal did not receive the preceding local's lexical type");
         Console.WriteLine("[typed primitive operators] self-test OK (shift masking, identity slots, primitive shapes, nullable IEEE/total-order, lexical surface)");

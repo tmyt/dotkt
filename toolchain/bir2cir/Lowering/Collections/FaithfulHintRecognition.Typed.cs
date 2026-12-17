@@ -60,11 +60,11 @@ static partial class FaithfulHintRecognition
     {
         if (PrimitiveOperatorLowering.SelectedOperation(node, selectsStdlib, "compareTo") is not { } call
             || !call.Recv.HasValue || call.Args.OrDefault() is not [{ } argument]) return null;
-        var domain = MemberCallSubstitution.PrimitiveComparisonDomain(call);
+        var domain = PrimitiveOperatorLowering.PrimitiveComparisonDomain(call);
         if (domain is not ("kotlin.Double" or "kotlin.Float")) return null;
         return FaithfulHints.FloatCall(domain == "kotlin.Double" ? "clrDoubleCompare" : "clrFloatCompare",
-            MemberCallSubstitution.ComparisonOperand(call.Recv.Value, call.OwnerType.Value, domain),
-            MemberCallSubstitution.ComparisonOperand(argument, call.Sig.Value[0], domain));
+            PrimitiveOperatorLowering.ComparisonOperand(call.Recv.Value, call.OwnerType.Value, domain),
+            PrimitiveOperatorLowering.ComparisonOperand(argument, call.Sig.Value[0], domain));
     }
 
     internal static BirGraphValue Apply(BirGraphValue root, Func<SourceHelperCall, BirCallStatic> createHelper,

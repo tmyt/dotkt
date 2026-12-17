@@ -30,10 +30,8 @@ static class RangeConstructionLowering
 
     internal delegate bool SelectsStdlibDeclaration(string id, string owner, string name, int parameters, bool isStatic);
 
-    // The range a primitive `rangeTo`/`rangeUntil` builds is the one its SELECTED overload returns. Kotlin primitive
-    // members are bodyless in application BIR, so the selection is the exact builtin reference owner + member + the
-    // selected parameter type; in the stdlib itself the same member also carries its source declaration ID, which must
-    // name that member. The result follows the overload, never the receiver alone: `Int.rangeTo(Long)` is a LongRange.
+    // Only an explicit primitive operation or a verified stdlib declaration can
+    // supply a range. The selected parameter matters: Int.rangeTo(Long) is a LongRange.
     internal static string IntrinsicRange(BirGraphValue node, SelectsStdlibDeclaration selectsStdlib = null)
     {
         if (PrimitiveOperatorLowering.SelectedOperation(node, selectsStdlib) is not { } call

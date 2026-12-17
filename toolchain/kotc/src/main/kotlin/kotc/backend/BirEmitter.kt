@@ -287,20 +287,19 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		if (fn.isFakeOverride && (fn.modality != Modality.ABSTRACT || owner.kind == ClassKind.INTERFACE)) return null
 		// Kotlin supplies body-less primitive operations as built-in vocabulary, not emitted declarations.
 		// Keep real primitive declarations (e.g. source-authored conversion bodies) on the ordinary identity path.
-		if (isBodylessPrimitiveMember(fn, owner)) return null
+		if (owner.defaultType.isPrimitiveType() && fn.body == null && !fn.isExternal
+			&& fn.modality != Modality.ABSTRACT) return null
 		return declarationId(fn)
 	}
-
-	private fun isBodylessPrimitiveMember(fn: IrSimpleFunction, owner: IrClass): Boolean =
-		owner.defaultType.isPrimitiveType() && fn.body == null && !fn.isExternal && fn.modality != Modality.ABSTRACT
 
 	internal fun primitiveOperation(fn: IrSimpleFunction, recv: BirExpression,
 		args: List<BirExpression>): BirPrimitiveOperation? {
 		val owner = fn.parent as? IrClass ?: return null
-		// Only operators are recipes. Other bodyless members can select an
-		// inherited contract without owning a declaration of their own.
-		if (!isBodylessPrimitiveMember(fn, owner) || fn.isFakeOverride ||
-			fn.name.asString() !in primitiveOperations || !isStdlibCallable(fn)) return null
+		// A metadata-only KLIB has no bodies. Use the same built-in operation
+		// contract for its selected primitive members and for the stdlib source.
+		if (!owner.defaultType.isPrimitiveType() || fn.isFakeOverride || fn.isExternal ||
+			fn.modality == Modality.ABSTRACT || fn.name.asString() !in primitiveOperations ||
+			!isStdlibCallable(fn)) return null
 		return BirPrimitiveOperation(fn.name.asString(), birType(owner.defaultType), recv, args,
 			overloadSignature(fn), birType(fn.returnType))
 	}

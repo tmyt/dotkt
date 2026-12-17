@@ -102,11 +102,12 @@ static partial class DeclarationSelectionCustody
             var primitive = new BirPrimitiveOperation { OwnerType = integer, Op = "plus",
                 Recv = new BirLocal { Name = "n" }, Ret = integer,
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "x" } } };
-            Require(Input(primitive, primitive with { Op = "compareTo" }, primitive with { Op = "rangeTo" },
+            Require(Input(primitive, primitive with { Op = "compareTo" }, primitive with { Op = "rangeTo", Ret = new TypeNode.Fqn("kotlin.ranges.IntRange") },
                 new BirCallStatic { Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "EQEQ" },
                 new BirCallInstance { OwnerType = imported, Method = "toString", AnySlot = true }) == null,
                 "primitive, intrinsic or Object-slot roles were rejected");
-            Require(Input(primitive with { Op = "unknown" }) != null
+            Require(Input(primitive with { Op = "rangeTo" }) != null
+                && Input(primitive with { Op = "unknown" }) != null
                 && Input(primitive with { Args = Array.Empty<IBirExpression>() }) != null,
                 "unknown or wrong-arity members passed as primitive operations");
             Require(Input(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.String"), Method = "plus" }) != null,

@@ -283,15 +283,17 @@ static partial class DeclarationSelectionCustody
         : call.AnySlot.OrDefault() ? Role.ObjectSlot
         : Role.None;
 
-    // Admit the recipes the physical lowering can consume, not every
-    // unselected member whose receiver happens to be a primitive.
-    static bool IsPrimitiveRecipe(BirPrimitiveOperation call) =>
-        call.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true, Args: null } owner
-        && (PrimitiveOperatorLowering.PrimitiveMemberOperator(
-                owner.Name, call.Op.OrDefault(), call.Args.OrEmpty().Length).HasValue
-            || call.Args.OrEmpty().Length == 1
-                && (MemberCallSubstitution.PrimitiveComparisonDomain(call) != null
-                    || RangeConstructionLowering.IntrinsicRange(call) != null));
+    static bool IsPrimitiveRecipe(BirPrimitiveOperation call)
+    {
+        if (call.OwnerType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null,
+            ProducerRelative: not true, Args: null } owner) return false;
+        if (PrimitiveOperatorLowering.PrimitiveMemberOperator(owner.Name, call.Op.OrDefault(), call.Args.Value.Length).HasValue)
+            return true;
+        if (call.Args.Value.Length != 1 || call.Ret.Value is not TypeNode.Fqn { Args: null } result) return false;
+        if (PrimitiveOperatorLowering.PrimitiveComparisonDomain(call) != null)
+            return result is { Name: "kotlin.Int", DeclarationAssembly: null, ProducerRelative: not true };
+        return RangeConstructionLowering.IntrinsicRange(call) is { } range && result.Name == range;
+    }
 
     // An Object slot is the role itself: its Kotlin or CLR spelling and arity.
     static bool ObjectSlot(string member, int arguments) => member switch

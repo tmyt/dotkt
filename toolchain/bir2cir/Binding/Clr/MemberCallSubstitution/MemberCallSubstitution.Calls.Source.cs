@@ -44,8 +44,8 @@ static partial class MemberCallSubstitution
         CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
         => TransformCall(new SourceCall(node), refs, false, context, localIntrinsics);
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
-        => TransformCall(new SourceCall(node), refs, true, context, selectsStdlib: selectsStdlib);
+        CollectionHelperBinding.CollectionSourceContext context)
+        => TransformCall(new SourceCall(node), refs, true, context);
 
     static BirOverride[] SelectedInheritedAliasEdges(BirOverride[] edges)
     {
@@ -103,8 +103,7 @@ static partial class MemberCallSubstitution
     }
 
     static BirGraphValue TransformCall(SourceCall node, ReferenceMetadataIndex refs, bool instance,
-        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null,
-        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
     {
         var owner = node.Owner.OrDefault() as TypeNode.Fqn;
         var ownerToken = owner?.Name;
@@ -378,8 +377,6 @@ static partial class MemberCallSubstitution
                 name, arguments, staticProperty, refs, forceStatic: mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
         if (instance && ownerKind == "interface" && CollectionCall(node, owner, refs, context, CollectionCallKind.Mutation) is { } mutation)
             return mutation;
-        if (instance && PrimitiveOperatorLowering.SelectedOperation(node.Instance, selectsStdlib, "compareTo") is { } comparison
-            && IntegralComparison(comparison, refs) is { } targetComparison) return targetComparison;
         if (mappedReceiver != null && companionBinding.Intrinsic != null)
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");

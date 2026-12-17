@@ -647,7 +647,7 @@ sealed class Pipeline
         foreach (var source in captured)
         {
             // Range realization can produce further primitive operations.
-            PrimitiveOperatorLowering.Apply(source, SelectsStdlibDeclaration);
+            PrimitiveOperatorLowering.Apply(source, SelectsStdlibDeclaration, refs);
             // Resolve enum values before array element derivation. EnumEntries
             // already denotes a cached list and must not become an array value.
             EnumIntrinsicLowering.Apply(source, richEnums, SelectedStdlibDeclaration, refs,
@@ -810,8 +810,7 @@ sealed class Pipeline
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
-                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics,
-                    SelectsStdlibDeclaration);
+                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics);
             charSeqReturnViews[index] = charSeqReturns;
         }
 
