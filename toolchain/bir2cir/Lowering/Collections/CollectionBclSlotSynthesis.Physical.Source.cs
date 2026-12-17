@@ -106,18 +106,10 @@ static partial class CollectionBclSlotSynthesis
         {
             var reference = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method,
                 method.DeclaringType, []);
-            return new BirCallInstance {
-                OwnerType = ClrMemberResolution.ExactDeclaringOwner(reference), Method = reference.Name, Virtual = true,
-                Recv = OptionalField<IBirExpression>.Of(receiver), Ret = result, Sig = signature, Args = arguments,
-                MemberRef = BirMemberReference.FromPhysical(reference),
-            };
+            return ClrMemberResolution.SelectedPhysicalInstanceCall(reference, receiver, arguments, result);
         }
         var local = bindings.RequireLocalMethod(slot.Owner.Name, slot.Identity);
-        return new BirCallInstance {
-            OwnerType = BirGraphValue.CopyType(slot.Owner), Method = local.Name, Virtual = true,
-            Recv = OptionalField<IBirExpression>.Of(receiver), Ret = result, Sig = signature, Args = arguments,
-            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local),
-        };
+        return ClrMemberResolution.SelectedPhysicalInstanceCall(slot.Owner, local, receiver, arguments, signature, result);
     }
 
     static BirFunctionDeclaration ConstBoolGetterSource(string name)

@@ -75,14 +75,11 @@ static partial class ComparableBridgeSynthesis
                 throw new InvalidOperationException($"bir2cir: '{name}' has no unique selected Comparable.compareTo implementation");
             var target = targets[0];
             var targetParameter = target.Params.Value[0].Type.Value;
-            var call = new BirCallInstance {
-                OwnerType = new TypeNode.Fqn(name), Virtual = true, ClrOwnerResolved = true,
-                Recv = new BirThis(), Method = target.Name,
-                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target),
-                Sig = new[] { BirGraphValue.CopyType(targetParameter) },
-                Args = new IBirExpression[] { new BirCast {
-                    Type = BirGraphValue.CopyType(targetParameter), E = OptionalField<IBirExpression>.Of(new BirLocal { Name="obj" }),
-                } },
+            var call = ClrMemberResolution.SelectedPhysicalInstanceCall(new TypeNode.Fqn(name), target, new BirThis(),
+                [new BirCast { Type = BirGraphValue.CopyType(targetParameter),
+                    E = OptionalField<IBirExpression>.Of(new BirLocal { Name = "obj" }) }],
+                [BirGraphValue.CopyType(targetParameter)], default) with {
+                ClrOwnerResolved = true,
                 // Nothing's semantic result is essential here: later termination must not return its
                 // object erasure from this physical Int32 bridge. Only an actual return value supplies a stamp.
                 Sty = target.Ret.HasValue ? OptionalField<TypeNode>.Of(BirGraphValue.CopyType(target.Ret.Value)) : default,

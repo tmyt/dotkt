@@ -25,12 +25,24 @@ static partial class ClrMemberResolution
         MethodInfo method, IBirExpression receiver, IBirExpression[] arguments, IReadOnlySet<string> localTypes = null)
     {
         var plan = PlanExactDispatch(localTypes, refs, method, owner, isStatic: false);
-        return new BirCallInstance {
-            OwnerType = ExactDeclaringOwner(plan.Reference), Method = plan.Name, Recv = OptionalField<IBirExpression>.Of(receiver),
-            Virtual = true, Ret = plan.Result, Sig = plan.Reference.ParameterTypes, Args = arguments,
-            MemberRef = BirMemberReference.FromPhysical(plan.Reference),
-        };
+        return SelectedPhysicalInstanceCall(plan.Reference, receiver, arguments, plan.Result);
     }
+
+    // Generated virtual calls already have physical operands. Take the name and
+    // link from the same declaration; only the result lives in the caller frame.
+    internal static BirCallInstance SelectedPhysicalInstanceCall(MemberRefNode reference, IBirExpression receiver,
+        IBirExpression[] arguments, TypeNode result) => new() {
+            OwnerType = ExactDeclaringOwner(reference), Method = reference.Name, Virtual = true,
+            Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments,
+            Sig = reference.ParameterTypes, Ret = result, MemberRef = BirMemberReference.FromPhysical(reference),
+        };
+
+    internal static BirCallInstance SelectedPhysicalInstanceCall(TypeNode owner, BirFunctionDeclaration local,
+        IBirExpression receiver, IBirExpression[] arguments, TypeNode[] signature, OptionalField<TypeNode> result) => new() {
+            OwnerType = BirGraphValue.CopyType(owner), Method = local.Name, Virtual = true,
+            Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments,
+            Sig = signature, Ret = result, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local),
+        };
 
     // A generated framework slot is an initial binding on its core TypeDef,
     // not a descriptor for a consumer to search across compile references.
