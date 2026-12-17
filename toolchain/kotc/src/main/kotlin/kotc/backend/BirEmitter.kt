@@ -1,6 +1,8 @@
 package kotc.backend
 
 import kotc.bir.TypeNode
+import kotc.bir.BirExpression
+import kotc.bir.BirPrimitiveOperation
 import kotc.bir.BirNew
 import kotc.bir.BirField
 import kotc.bir.BirFieldDeclaration
@@ -126,6 +128,11 @@ internal val CLR_COMPILE_TIME_INTRINSIC_CLASSES = setOf(
 	"kotlin.clr.Span",
 ) + setOf("Managed", "Cdecl", "Stdcall", "Thiscall", "Fastcall", "Unmanaged", "Required", "Optional", "Value")
 	.map { "kotlin.clr.signature.$it" } + (1..32).map { "kotlin.clr.signature.Array$it" }
+
+private val primitiveOperations = setOf(
+	"plus", "minus", "times", "div", "rem", "and", "or", "xor", "shl", "shr", "ushr",
+	"unaryMinus", "unaryPlus", "not", "inv", "inc", "dec", "rangeTo", "rangeUntil", "compareTo",
+)
 
 class BirEmitter(internal val messageCollector: MessageCollector? = null, internal val irBuiltIns: IrBuiltIns? = null,
 	private val sourceFragments: Set<IrPackageFragment> = emptySet(),
@@ -283,6 +290,18 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		if (owner.defaultType.isPrimitiveType() && fn.body == null && !fn.isExternal
 			&& fn.modality != Modality.ABSTRACT) return null
 		return declarationId(fn)
+	}
+
+	internal fun primitiveOperation(fn: IrSimpleFunction, recv: BirExpression,
+		args: List<BirExpression>): BirPrimitiveOperation? {
+		val owner = fn.parent as? IrClass ?: return null
+		// A metadata-only KLIB has no bodies. Use the same built-in operation
+		// contract for its selected primitive members and for the stdlib source.
+		if (!owner.defaultType.isPrimitiveType() || fn.isFakeOverride || fn.isExternal ||
+			fn.modality == Modality.ABSTRACT || fn.name.asString() !in primitiveOperations ||
+			!isStdlibCallable(fn)) return null
+		return BirPrimitiveOperation(fn.name.asString(), birType(owner.defaultType), recv, args,
+			overloadSignature(fn), birType(fn.returnType))
 	}
 
 	private fun computeDeclarationId(

@@ -246,7 +246,8 @@
         { "$ref": "#/$defs/birEnumName" }, { "$ref": "#/$defs/birEnumOrdinal" },
         { "$ref": "#/$defs/birEnumParse" }, { "$ref": "#/$defs/birObjectMethod" },
         { "$ref": "#/$defs/birCallEvaluation" }, { "$ref": "#/$defs/birDefaultArgument" },
-        { "$ref": "#/$defs/birCallStatic" }, { "$ref": "#/$defs/birCallInstance" }, { "$ref": "#/$defs/birFunctionInvoke" }, { "$ref": "#/$defs/birFlagsOperation" },
+        { "$ref": "#/$defs/birCallStatic" }, { "$ref": "#/$defs/birCallInstance" }, { "$ref": "#/$defs/birPrimitiveOperation" },
+        { "$ref": "#/$defs/birFunctionInvoke" }, { "$ref": "#/$defs/birFlagsOperation" },
         { "$ref": "#/$defs/birCallLocal" }, { "$ref": "#/$defs/birFieldGet" },
         { "$ref": "#/$defs/birStaticFieldGet" }, { "$ref": "#/$defs/birFieldSetExpression" },
         { "$ref": "#/$defs/birStaticFieldSet" }, { "$ref": "#/$defs/birLateinitGet" },
@@ -576,6 +577,18 @@
         "nativeMethodKey": { "type": "string" }
       },
       "required": ["k", "recv", "method", "args"], "additionalProperties": false
+    },
+    "birPrimitiveOperation": {
+      "type": "object", "x-dotkt-model": { "name": "BirPrimitiveOperation", "domain": "birCore", "role": "expression" },
+      "properties": {
+        "k": { "const": "primitiveOperation" }, "op": { "type": "string", "enum": ["plus", "minus", "times", "div", "rem", "and", "or", "xor", "shl", "shr", "ushr", "unaryMinus", "unaryPlus", "not", "inv", "inc", "dec", "rangeTo", "rangeUntil", "compareTo"] },
+        "ownerType": { "$ref": "#/$defs/type" }, "recv": { "$ref": "#/$defs/birExpressionNode" },
+        "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
+        "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } },
+        "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
+        "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }
+      },
+      "required": ["k", "op", "ownerType", "recv", "args", "sig", "ret"], "additionalProperties": false
     },
     "birFlagsOperation": {
       "type": "object", "x-dotkt-model": { "name": "BirFlagsOperation", "domain": "birCore", "role": "expression" },
@@ -3269,7 +3282,7 @@
     "nodeKind": {
       "enum": [
         "local", "const", "this", "var", "setLocal",
-        "callInstance", "callStatic", "callInline", "callLocal", "localFunRef", "objMethod", "flagsOperation", "delegateInvoke",
+        "callInstance", "callStatic", "callInline", "callLocal", "localFunRef", "objMethod", "primitiveOperation", "flagsOperation", "delegateInvoke",
         "binOp", "unaryOp", "conv", "cast", "isInst", "isInstRef", "objEq", "concat", "cond",
         "field", "setField", "staticField", "lateinitIsInitialized",
         "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",

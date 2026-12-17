@@ -3072,6 +3072,69 @@ internal static partial class BirGraphJson
         };
     }
 
+    internal static BirPrimitiveOperation ReadBirPrimitiveOperation(ref Utf8JsonReader reader)
+    {
+        Require(reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        OptionalField<string> field0 = default;
+        OptionalField<TypeNode> field1 = default;
+        OptionalField<IBirExpression> field2 = default;
+        OptionalField<IBirExpression[]> field3 = default;
+        OptionalField<TypeNode[]> field4 = default;
+        OptionalField<TypeNode> field5 = default;
+        OptionalField<TypeNode> field6 = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "k": Seen(ref seen, 1UL << 7); if (ReadString(ref reader) != "primitiveOperation") throw new FormatException(); break;
+                case "op":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "ownerType":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    break;
+                case "recv":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
+                    break;
+                case "args":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirExpression(ref reader)));
+                    break;
+                case "sig":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => TypeNode.ReadJson(ref reader)));
+                    break;
+                case "ret":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    break;
+                case "sty":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    break;
+                default: throw new FormatException($"Unknown lowering field {key}");
+            }
+        }
+        Require(reader, JsonTokenType.EndObject);
+        return new BirPrimitiveOperation
+        {
+            Op = field0,
+            OwnerType = field1,
+            Recv = field2,
+            Args = field3,
+            Sig = field4,
+            Ret = field5,
+            Sty = field6,
+        };
+    }
+
     internal static BirFlagsOperation ReadBirFlagsOperation(ref Utf8JsonReader reader)
     {
         Require(reader, JsonTokenType.StartObject);
@@ -14274,6 +14337,7 @@ internal static partial class BirGraphJson
         "defaultArg" => ReadBirDefaultArgument(ref reader),
         "callStatic" => ReadBirCallStatic(ref reader),
         "callInstance" => ReadBirCallInstance(ref reader),
+        "primitiveOperation" => ReadBirPrimitiveOperation(ref reader),
         "flagsOperation" => ReadBirFlagsOperation(ref reader),
         "functionInvoke" => ReadBirFunctionInvoke(ref reader),
         "callLocal" => ReadBirCallLocal(ref reader),

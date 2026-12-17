@@ -44,8 +44,8 @@ static partial class MemberCallSubstitution
         CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
         => TransformCall(new SourceCall(node), refs, false, context, localIntrinsics);
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
-        => TransformCall(new SourceCall(node), refs, true, context, selectsStdlib: selectsStdlib);
+        CollectionHelperBinding.CollectionSourceContext context)
+        => TransformCall(new SourceCall(node), refs, true, context);
 
     static BirOverride[] SelectedInheritedAliasEdges(BirOverride[] edges)
     {
@@ -103,8 +103,7 @@ static partial class MemberCallSubstitution
     }
 
     static BirGraphValue TransformCall(SourceCall node, ReferenceMetadataIndex refs, bool instance,
-        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null,
-        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
     {
         var owner = node.Owner.OrDefault() as TypeNode.Fqn;
         var ownerToken = owner?.Name;
@@ -378,18 +377,6 @@ static partial class MemberCallSubstitution
                 name, arguments, staticProperty, refs, forceStatic: mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
         if (instance && ownerKind == "interface" && CollectionCall(node, owner, refs, context, CollectionCallKind.Mutation) is { } mutation)
             return mutation;
-        if (instance && arguments.Length == 1 && PrimitiveComparisonDomain(node.Instance, selectsStdlib) is { } domain
-            && CompareToBclTarget(domain) is { } primitive)
-        {
-            var comparisonOwner = ClrMemberResolution.CoreOwner(refs, primitive);
-            var receiverValue = ComparisonOperand(CloneCallExpression(node.Receiver.OrDefault()),
-                node.Instance.OwnerType.Value, domain);
-            var argumentValue = ComparisonOperand(CloneCallExpressions(arguments)[0], node.Sig.Value[0], domain);
-            return ClrMemberResolution.Authored(refs, new BirNativeInstance {
-                Type = comparisonOwner, Method = "CompareTo", ArgTypes = new TypeNode[] { comparisonOwner },
-                Ret = new TypeNode.Fqn("System.Int32"), Recv = OptionalField<IBirExpression>.Of(receiverValue), Args = new[] { argumentValue },
-            });
-        }
         if (mappedReceiver != null && companionBinding.Intrinsic != null)
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");

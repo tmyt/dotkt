@@ -30,15 +30,13 @@ static class RangeConstructionLowering
 
     internal delegate bool SelectsStdlibDeclaration(string id, string owner, string name, int parameters, bool isStatic);
 
-    // The range a primitive `rangeTo`/`rangeUntil` builds is the one its SELECTED overload returns. Kotlin primitive
-    // members are bodyless in application BIR, so the selection is the exact builtin reference owner + member + the
-    // selected parameter type; in the stdlib itself the same member also carries its source declaration ID, which must
-    // name that member. The result follows the overload, never the receiver alone: `Int.rangeTo(Long)` is a LongRange.
-    internal static string IntrinsicRange(BirCallInstance call, SelectsStdlibDeclaration selectsStdlib = null)
+    // Only an explicit primitive operation or a verified stdlib declaration can
+    // supply a range. The selected parameter matters: Int.rangeTo(Long) is a LongRange.
+    internal static string IntrinsicRange(BirGraphValue node, SelectsStdlibDeclaration selectsStdlib = null)
     {
-        var member = call.Method.OrDefault();
-        if (member is not ("rangeTo" or "rangeUntil")
-            || PrimitiveOperatorLowering.OperationOwner(call, member, 1, selectsStdlib) is not { } owner
+        if (PrimitiveOperatorLowering.SelectedOperation(node, selectsStdlib) is not { } call
+            || call.Op.OrDefault() is not ("rangeTo" or "rangeUntil")
+            || call.OwnerType.Value is not TypeNode.Fqn owner
             || call.Sig.OrDefault() is not [TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } parameter]) return null;
         static bool Integral(string name) => name is "kotlin.Byte" or "kotlin.Short" or "kotlin.Int" or "kotlin.Long";
         return (owner.Name, parameter.Name) switch {
@@ -63,13 +61,13 @@ static class RangeConstructionLowering
     static BirGraphValue Rewrite(BirGraphValue node, Func<string, (TypeNode.Fqn Owner, string ConstructorId)> select,
         SelectsStdlibDeclaration selectsStdlib)
     {
-        if (node is not BirCallInstance call || IntrinsicRange(call, selectsStdlib) is not { } range || !call.Recv.HasValue
+        if (PrimitiveOperatorLowering.SelectedOperation(node, selectsStdlib) is not { } call || IntrinsicRange(call) is not { } range || !call.Recv.HasValue
             || call.Args.OrDefault() is not { Length: 1 } args) return node;
         var endpoint = RangeEndpoint(range);
         var start = Endpoint(call.Recv.Value, call.OwnerType.Value, endpoint);
         var end = Endpoint(args[0], call.Sig.Value[0], endpoint);
         var target = select(range);
-        if (call.Method.Value == "rangeUntil")
+        if (call.Op.Value == "rangeUntil")
         {
             // Use the stdlib's same-domain half-open range operation. Its exact
             // slot owns the minimum-endpoint check and the canonical empty value.

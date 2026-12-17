@@ -867,6 +867,7 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	if (node is BirCallInstance) {
 		val function = selectedFunctionApplication(call.symbol.owner, selectedTarget, dispatchReceiver(call)?.type)
 		if (function != null) return kotc.bir.BirFunctionInvoke(function, node.recv, node.args)
+		primitiveOperation(declaration, node.recv, node.args)?.let { return it }
 	}
 
 	val id = declarationIdForPhysicalAllocation(declaration)

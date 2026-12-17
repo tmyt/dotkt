@@ -322,7 +322,7 @@ VIS = {"public", "private", "protected", "internal", "protectedInternal"}
 BIR_KINDS = {
     # --- core expr/stmt (kotc emit) ---
     "local", "const", "this", "var", "setLocal", "field", "setField", "staticField",
-    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "flagsOperation", "delegateInvoke",
+    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "primitiveOperation", "flagsOperation", "delegateInvoke",
     "binOp", "unaryOp", "conv", "cast", "samConvert", "isInst", "isInstRef", "objEq", "concat", "cond",
     "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
     "newClosure", "newDelegate", "newSam", "newSuspendLambda",
@@ -967,43 +967,45 @@ class V:
                     self.err(f, path, f"a resolved member identity must ride on a frozen memberRef carrier key, not {carrier!r}")
                     if f.endswith(".bir.json"):
                         self.err(f, path, "memberRef is a bir2cir-authored resolved member identity and must not appear in kotc BIR")
-            if o.get("k") == "flagsOperation":
-                shape = _definitions["birFlagsOperation"]
+            if o.get("k") in ("flagsOperation", "primitiveOperation"):
+                kind = o["k"]
+                shape = _definitions["bir" + kind[0].upper() + kind[1:]]
+                signature = "sig" if kind == "primitiveOperation" else "argTypes"
                 role = o.get("op")
                 if f.endswith(".cir.json"):
                     self.err(f, path + "/op",
-                             "flagsOperation is a BIR semantic carrier and must be consumed before CIR")
+                             f"{kind} is a BIR semantic carrier and must be consumed before CIR")
                 if role not in shape["properties"]["op"]["enum"]:
                     self.err(f, path + "/op",
-                             "flagsOperation must carry a known role")
+                             f"{kind} must carry a known role")
                 for key in o.keys() - shape["properties"].keys():
-                    self.err(f, path, f"flagsOperation has unexpected field {key!r}")
+                    self.err(f, path, f"{kind} has unexpected field {key!r}")
                 for key in shape["required"]:
                     if key not in o:
-                        self.err(f, path, f"flagsOperation is missing required field {key!r}")
+                        self.err(f, path, f"{kind} is missing required field {key!r}")
                 def expression(value):
                     return (isinstance(value, dict) and isinstance(value.get("k"), str)
                             and value["k"] in BIR_EXPRESSION_KINDS)
                 if not expression(o.get("recv")):
-                    self.err(f, path + "/recv", "flagsOperation requires a receiver expression")
+                    self.err(f, path + "/recv", f"{kind} requires a receiver expression")
                 args = o.get("args")
-                arg_types = o.get("argTypes")
-                expected = 0 if role == "inv" else 1
+                arg_types = o.get(signature)
+                expected = 0 if role in ("inv", "inc", "dec", "unaryPlus", "unaryMinus", "not") else 1
                 if not isinstance(args, list) or len(args) != expected:
                     self.err(f, path + "/args",
-                             f"flagsOperation {role!r} requires exactly {expected} argument nodes")
+                             f"{kind} {role!r} requires exactly {expected} argument nodes")
                 elif not all(map(expression, args)):
-                    self.err(f, path + "/args", "flagsOperation arguments must be expression nodes")
+                    self.err(f, path + "/args", f"{kind} arguments must be expression nodes")
                 if not isinstance(arg_types, list) or len(arg_types) != expected:
-                    self.err(f, path + "/argTypes",
-                             f"flagsOperation {role!r} requires exactly {expected} argument Type nodes")
+                    self.err(f, path + "/" + signature,
+                             f"{kind} {role!r} requires exactly {expected} argument Type nodes")
                 elif any(not isinstance(t, dict) or not isinstance(t.get("t"), str) for t in arg_types):
-                    self.err(f, path + "/argTypes", "flagsOperation argTypes must be structured Type nodes")
+                    self.err(f, path + "/" + signature, f"{kind} {signature} must be structured Type nodes")
                 for key in ("ownerType", "ret"):
                     value = o.get(key)
                     if not isinstance(value, dict) or not isinstance(value.get("t"), str):
                         self.err(f, path + "/" + key,
-                                 f"flagsOperation {key} must be a structured Type node")
+                                 f"{kind} {key} must be a structured Type node")
             if isinstance(o.get("k"), str):
                 k = o["k"]
                 if k == "lateinitIsInitialized" and f.endswith(".cir.json"):
@@ -1511,7 +1513,7 @@ class V:
                     child_role = "signature"
                 elif "k" in o and key in ("calleeParams", "calleeRet"):
                     child_role = "signature"
-                elif o.get("k") in ("callStatic", "callInstance", "constrainedCall", "newDelegate", "newBoundDelegate") and key == "sig":
+                elif o.get("k") in ("callStatic", "callInstance", "primitiveOperation", "constrainedCall", "newDelegate", "newBoundDelegate") and key == "sig":
                     child_role = "signature"
                 elif o.get("k") == "new" and key == "argTypes":
                     child_role = "signature"

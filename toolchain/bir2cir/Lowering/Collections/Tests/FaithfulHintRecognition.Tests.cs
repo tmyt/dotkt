@@ -31,7 +31,7 @@ static partial class FaithfulHintRecognition
                 Statement(new BirCallStatic { Method = "println", DeclarationId = "console-print", Args = new IBirExpression[] {
                     new BirCast { Type = star, E = Local("opaque") },
                 } }),
-                Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.Double"), Method = "compareTo",
+                Statement(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Double"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"),
                     Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
                     Recv = new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(-0.0) },
                     Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(0.0) } } }),
@@ -47,7 +47,7 @@ static partial class FaithfulHintRecognition
         var starInput = printInput.Args.Value[0];
         var collectionPrint = (BirCallStatic)((BirExpressionStatement)source.Body.Value[5]).Expr.Value;
         var printCollectionInput = collectionPrint.Args.Value[0];
-        var compareInput = (BirCallInstance)((BirExpressionStatement)source.Body.Value[4]).Expr.Value;
+        var compareInput = (BirPrimitiveOperation)((BirExpressionStatement)source.Body.Value[4]).Expr.Value;
         BirCallStatic Bind(SourceHelperCall call) => new SourceHelperBinder.Selected(
             new TypeNode.Fqn(call.Owner), call.Method, "helper:" + call.Method, call.Result)
             .Call(call.Signature, call.Arguments, call.Result, call.TypeArguments);
@@ -133,22 +133,22 @@ static partial class FaithfulHintRecognition
         if (!ReferenceEquals(Apply(payload, Bind, refs, selectsConsolePrint: call => call.DeclarationId.OrDefault() == "console-print"), payload)
             || !ReferenceEquals(payloadPrint.Args.Value[0], payloadOperand))
             throw new InvalidOperationException("Source recognition entered an opaque executable carrier");
-        var late = (BirCallStatic)Apply(new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Float"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
+        var late = (BirCallStatic)Apply(new BirPrimitiveOperation {
+            OwnerType = new TypeNode.Fqn("kotlin.Float"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         }, Bind, refs);
         // The selected overload, not the receiver, picks the domain: Float.compareTo(Double) compares as Double
         // with the receiver widened, and Int.compareTo(Float) compares as Float.
-        var widened = (BirCallStatic)Apply(new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Float"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
+        var widened = (BirCallStatic)Apply(new BirPrimitiveOperation {
+            OwnerType = new TypeNode.Fqn("kotlin.Float"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         }, Bind, refs);
-        var integral = (BirCallStatic)Apply(new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Int"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
+        var integral = (BirCallStatic)Apply(new BirPrimitiveOperation {
+            OwnerType = new TypeNode.Fqn("kotlin.Int"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         }, Bind, refs);
-        var exactInteger = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Int"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Long") },
+        var exactInteger = new BirPrimitiveOperation {
+            OwnerType = new TypeNode.Fqn("kotlin.Int"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Long") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         };
         var sameSpelling = new BirCallInstance {
@@ -167,13 +167,18 @@ static partial class FaithfulHintRecognition
             throw new InvalidOperationException("A primitive comparison took its domain from the receiver instead of the selected overload");
         if (late.DeclarationId.IsPresent || late.Method.OrDefault() != "clrFloatCompare" || late.TypeArgs.IsPresent)
             throw new InvalidOperationException("Late recognition eagerly bound a helper outside the source binding scope");
+        var ctor = new BirConstructor { BaseArgs = new IBirExpression[] { exactInteger } };
+        PrimitiveOperatorLowering.Apply(new BirClassDefinition { Name = "Derived", Ctors = new[] { ctor } }, null, refs);
+        if (ctor.BaseArgs.Value[0] is not BirNativeInstance { Method.Value: "CompareTo",
+                Type.Value: TypeNode.Fqn { Name: "System.Int64" }, NativeMethodKey.HasValue: true })
+            throw new InvalidOperationException("Integral comparison survived in retained base arguments");
         var character = new TypeNode.Fqn("kotlin.Char");
         var selectedChar = new BirCallInstance { OwnerType = character, Sig = new TypeNode[] { character },
             Method = "allocatedName", DeclarationId = "selected-char-compare" };
         bool SelectsChar(string id, string owner, string name, int parameters, bool isStatic) =>
             id == "selected-char-compare" && owner == "kotlin.Char" && name == "compareTo" && parameters == 1 && !isStatic;
-        if (MemberCallSubstitution.PrimitiveComparisonDomain(selectedChar, SelectsChar) != character.Name
-            || MemberCallSubstitution.PrimitiveComparisonDomain(selectedChar with {
+        if (PrimitiveOperatorLowering.PrimitiveComparisonDomain(selectedChar, SelectsChar) != character.Name
+            || PrimitiveOperatorLowering.PrimitiveComparisonDomain(selectedChar with {
                 DeclarationId = "different-declaration", Method = "compareTo" }, SelectsChar) != null)
             throw new InvalidOperationException("An identity-bearing primitive comparison was classified by its display name");
         Console.WriteLine("[typed faithful recognition] self-test OK (lexical rendering, exact helper facts, Map views, opaque payloads, late unbound helper)");

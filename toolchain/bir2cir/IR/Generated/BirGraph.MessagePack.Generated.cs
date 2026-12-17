@@ -6668,6 +6668,147 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
+    internal static BirPrimitiveOperation ReadBirPrimitiveOperation(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<string> field0 = default;
+        OptionalField<TypeNode> field1 = default;
+        OptionalField<IBirExpression> field2 = default;
+        OptionalField<IBirExpression[]> field3 = default;
+        OptionalField<TypeNode[]> field4 = default;
+        OptionalField<TypeNode> field5 = default;
+        OptionalField<TypeNode> field6 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "k": Seen(ref seen, 1UL << 7); if (IrMessagePack.ReadString(ref reader) != "primitiveOperation") throw new FormatException(); break;
+                case "op":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "ownerType":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "recv":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
+                    break;
+                case "args":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
+                    break;
+                case "sig":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "ret":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "sty":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirPrimitiveOperation
+        {
+            Op = field0,
+            OwnerType = field1,
+            Recv = field2,
+            Args = field3,
+            Sig = field4,
+            Ret = field5,
+            Sty = field6,
+        };
+    }
+
+    internal static void WriteBirPrimitiveOperation(ref MessagePackWriter writer, BirPrimitiveOperation value, int depth)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(1 + (value.Op.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
+        writer.Write("k");
+        writer.Write("primitiveOperation");
+        if (value.Op.IsPresent)
+        {
+            writer.Write("op");
+            if (value.Op.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.Op.Value);
+            }
+        }
+        if (value.OwnerType.IsPresent)
+        {
+            writer.Write("ownerType");
+            if (value.OwnerType.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.OwnerType.Value, depth + 1);
+            }
+        }
+        if (value.Recv.IsPresent)
+        {
+            writer.Write("recv");
+            if (value.Recv.IsNull) writer.WriteNil();
+            else
+            {
+                WriteBirExpression(ref writer, value.Recv.Value, depth + 1);
+            }
+        }
+        if (value.Args.IsPresent)
+        {
+            writer.Write("args");
+            if (value.Args.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.Args.Value.Length);
+                foreach (var item0 in value.Args.Value)
+                {
+                    WriteBirExpression(ref writer, item0, depth + 1 + 1);
+                }
+            }
+        }
+        if (value.Sig.IsPresent)
+        {
+            writer.Write("sig");
+            if (value.Sig.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.Sig.Value.Length);
+                foreach (var item0 in value.Sig.Value)
+                {
+                    CirMessagePack.WriteType(ref writer, item0, depth + 1 + 1);
+                }
+            }
+        }
+        if (value.Ret.IsPresent)
+        {
+            writer.Write("ret");
+            if (value.Ret.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Ret.Value, depth + 1);
+            }
+        }
+        if (value.Sty.IsPresent)
+        {
+            writer.Write("sty");
+            if (value.Sty.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Sty.Value, depth + 1);
+            }
+        }
+    }
+
     internal static BirFlagsOperation ReadBirFlagsOperation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
@@ -32221,6 +32362,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         "defaultArg" => ReadBirDefaultArgument(ref reader),
         "callStatic" => ReadBirCallStatic(ref reader),
         "callInstance" => ReadBirCallInstance(ref reader),
+        "primitiveOperation" => ReadBirPrimitiveOperation(ref reader),
         "flagsOperation" => ReadBirFlagsOperation(ref reader),
         "functionInvoke" => ReadBirFunctionInvoke(ref reader),
         "callLocal" => ReadBirCallLocal(ref reader),
@@ -32348,6 +32490,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             case BirDefaultArgument node: WriteBirDefaultArgument(ref writer, node, depth); break;
             case BirCallStatic node: WriteBirCallStatic(ref writer, node, depth); break;
             case BirCallInstance node: WriteBirCallInstance(ref writer, node, depth); break;
+            case BirPrimitiveOperation node: WriteBirPrimitiveOperation(ref writer, node, depth); break;
             case BirFlagsOperation node: WriteBirFlagsOperation(ref writer, node, depth); break;
             case BirFunctionInvoke node: WriteBirFunctionInvoke(ref writer, node, depth); break;
             case BirCallLocal node: WriteBirCallLocal(ref writer, node, depth); break;

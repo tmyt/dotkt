@@ -18,8 +18,8 @@ static partial class PrimitiveOperatorLowering
                      ? new[] { "shl", "shr" } : new[] { "shl", "shr", "ushr" })
         {
             var distance = new BirCallStatic { Method = "distance", Args = Array.Empty<IBirExpression>() };
-            var call = new BirCallInstance {
-                OwnerType = new TypeNode.Fqn(owner), Method = member, Recv = new BirLocal { Name = "value" },
+            var call = new BirPrimitiveOperation {
+                OwnerType = new TypeNode.Fqn(owner), Op = member, Recv = new BirLocal { Name = "value" },
                 Args = new IBirExpression[] { distance },
             };
             var before = call.DeepClone();
@@ -64,7 +64,7 @@ static partial class PrimitiveOperatorLowering
         })
             if (TypedOperator(selected, locals, Selected) != null ||
                 RangeConstructionLowering.IntrinsicRange(selected with { Method = "rangeTo" }) != null ||
-                MemberCallSubstitution.PrimitiveComparisonDomain(selected with { Method = "compareTo" }) != null)
+                PrimitiveOperatorLowering.PrimitiveComparisonDomain(selected with { Method = "compareTo" }) != null)
                 throw new InvalidOperationException("A selected method was lowered as a built-in operation");
         void Check(BirGraphValue call, Func<BirGraphValue, bool> expected, string context)
         {
@@ -73,10 +73,10 @@ static partial class PrimitiveOperatorLowering
             if (actual == null || !expected(actual) || !call.StructurallyEquals(before))
                 throw new InvalidOperationException("Typed primitive recognition changed " + context);
         }
-        Check(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.Byte"), Method = "unaryMinus", Recv = new BirLocal { Name = "byte" }, DynRet = integer },
+        Check(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Byte"), Op = "unaryMinus", Recv = new BirLocal { Name = "byte" }, Ret = integer },
             node => node is BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirUnaryOperation { Op.Value: "-", E.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirLocal { Name.Value: "byte" } } } },
             "narrow unary return conversion");
-        Check(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.Byte"), Method = "inc", Recv = new BirLocal { Name = "byte" }, DynRet = new TypeNode.Fqn("kotlin.Byte") },
+        Check(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Byte"), Op = "inc", Recv = new BirLocal { Name = "byte" }, Ret = new TypeNode.Fqn("kotlin.Byte") },
             node => node is BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirBinaryOperation { Op.Value: "+", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirLocal { Name.Value: "byte" } },
                 Rhs.Value: BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } } } }, "narrow increment conversion");
         Check(Intrinsic("less", Local("nullable", new TypeNode.Nullable(integer)), Integer(1)),
@@ -140,7 +140,7 @@ static partial class PrimitiveOperatorLowering
             new BirVariable { Name = "number", Type = sourceType, Init = Integer(1) },
             new BirExpressionStatement { Expr = Intrinsic("EQEQ", new BirLocal { Name = "number" }, Integer(1)) },
         } };
-        var rewritten = (BirBlock)Apply(body, selectsStdlib: null);
+        var rewritten = (BirBlock)Apply(body, selectsStdlib: null, refs: null);
         if (((BirExpressionStatement)rewritten.Body.Value[1]).Expr.Value is not BirBinaryOperation { Op.Value: "==" })
             throw new InvalidOperationException("Typed primitive traversal did not receive the preceding local's lexical type");
         Console.WriteLine("[typed primitive operators] self-test OK (shift masking, identity slots, primitive shapes, nullable IEEE/total-order, lexical surface)");

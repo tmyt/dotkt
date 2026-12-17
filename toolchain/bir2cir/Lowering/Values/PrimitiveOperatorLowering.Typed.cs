@@ -7,10 +7,64 @@ using DotKt.Cir;
 
 static partial class PrimitiveOperatorLowering
 {
-    // The source graph owner supplies lexical timing and the two static-type
-    // views. This consumer owns only primitive operator representation.
-    internal static BirGraphValue Apply(BirGraphValue root, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
-        => SourceGraphRewrite.Rewrite(root, (node, scope) => RewriteNode(node, scope, selectsStdlib));
+    // Realize integral comparison after portable payload capture, but before
+    // reference and implementation builds diverge: base arguments survive stripping.
+    internal static BirGraphValue Apply(BirGraphValue root, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib,
+        ReferenceMetadataIndex refs)
+        => SourceGraphRewrite.Rewrite(root, (node, scope) =>
+            SelectedOperation(node, selectsStdlib, "compareTo") is { } comparison
+                && IntegralComparison(comparison, refs) is { } result ? result : RewriteNode(node, scope, selectsStdlib));
+
+    // Kotlin compares in the wider numeric type of the two (Int.compareTo(Double) as Double, Long.compareTo(Float) as
+    // Float, and Byte/Short widen to Int); Char and Boolean compare only with themselves. Null when the pair is not a
+    // primitive overload, so the receiver alone never picks the domain.
+    internal static string PrimitiveComparisonDomain(BirGraphValue node,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
+    {
+        static int Rank(string name) => name switch {
+            "kotlin.Byte" => 1, "kotlin.Short" => 2, "kotlin.Int" => 3, "kotlin.Long" => 4,
+            "kotlin.Float" => 5, "kotlin.Double" => 6, _ => 0,
+        };
+        if (SelectedOperation(node, selectsStdlib, "compareTo") is not { } call
+            || call.OwnerType.Value is not TypeNode.Fqn receiver
+            || call.Sig.OrDefault() is not [TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } argument])
+            return null;
+        var name = receiver.Name;
+        if (name == argument.Name && name is "kotlin.Char" or "kotlin.Boolean") return name;
+        var (left, right) = (Rank(name), Rank(argument.Name));
+        if (left == 0 || right == 0) return null;
+        return Math.Max(3, Math.Max(left, right)) switch {
+            3 => "kotlin.Int", 4 => "kotlin.Long", 5 => "kotlin.Float", _ => "kotlin.Double",
+        };
+    }
+
+    // An operand of a primitive comparison widens to the selected overload's domain.
+    internal static IBirExpression ComparisonOperand(IBirExpression value, TypeNode declared, string domain)
+        => declared is TypeNode.Fqn { Name: var name } && ReferenceMetadataIndex.BareOwnerFqn(name) == domain ? value
+            : new BirConvert { To = new TypeNode.Fqn(domain), E = OptionalField<IBirExpression>.Of(value) };
+
+    // The physical target for the already selected Kotlin comparison domain.
+    static string CompareToBclTarget(string name) => name switch
+    {
+        "kotlin.Int" => "System.Int32",
+        "kotlin.Long" => "System.Int64",
+        "kotlin.Char" => "System.Char",
+        "kotlin.Boolean" => "System.Boolean",
+        _ => null,
+    };
+
+    static BirGraphValue IntegralComparison(BirPrimitiveOperation call, ReferenceMetadataIndex refs)
+    {
+        if (call.Args.OrDefault() is not [{ } argument] || PrimitiveComparisonDomain(call) is not { } domain
+            || CompareToBclTarget(domain) is not { } primitive) return null;
+        var owner = ClrMemberResolution.CoreOwner(refs, primitive);
+        var receiver = ComparisonOperand(call.Recv.Value, call.OwnerType.Value, domain);
+        return ClrMemberResolution.Authored(refs, new BirNativeInstance {
+            Type = owner, Method = "CompareTo", ArgTypes = new TypeNode[] { owner },
+            Ret = new TypeNode.Fqn("System.Int32"), Recv = OptionalField<IBirExpression>.Of(receiver),
+            Args = new[] { ComparisonOperand(argument, call.Sig.Value[0], domain) },
+        });
+    }
 
     internal static BirGraphValue RewriteNode(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
@@ -18,18 +72,26 @@ static partial class PrimitiveOperatorLowering
 
     // A primitive recipe belongs to Kotlin vocabulary, never to a selected native or bound method.
     // For a declared stdlib operation the ID, not its display spelling, must authorize that role.
-    internal static TypeNode.Fqn OperationOwner(BirCallInstance call, string role, int arity,
-        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
+    internal static BirPrimitiveOperation SelectedOperation(BirGraphValue node,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib, string role = null)
     {
-        if (call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.ExternalMember.HasValue
+        if (node is BirPrimitiveOperation op)
+            return op.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true,
+                Args: null } primitive && PrimitiveOpFq.Contains(primitive.Name)
+                && (role == null || op.Op.OrDefault() == role) ? op : null;
+        if (node is not BirCallInstance call || call.DeclarationId.OrDefault() is not { } id
+            || call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.ExternalMember.HasValue
             || call.LocalMethodDefinition != null || call.LocalMethodDefinitionSlot.HasValue
             || call.OwnerType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null,
                 ProducerRelative: not true, Args: null } owner
             || owner.Name != "kotlin.String" && !PrimitiveOpFq.Contains(owner.Name)) return null;
-        bool selected = call.DeclarationId.OrDefault() is { } id
-            ? selectsStdlib?.Invoke(id, owner.Name, role, arity, false) == true
-            : call.Method.OrDefault() == role;
-        return selected ? owner : null;
+        role ??= call.Method.OrDefault();
+        if (role == null || selectsStdlib?.Invoke(id, owner.Name, role, call.Sig.OrEmpty().Length, false) != true)
+            return null;
+        return new BirPrimitiveOperation {
+            Op = role, OwnerType = owner, Recv = call.Recv, Args = call.Args, Sig = call.Sig,
+            Ret = call.DynRet.HasValue ? call.DynRet : call.Ret, Sty = call.Sty,
+        };
     }
 
     internal enum OperatorForm { Binary, Unary, Step }
@@ -50,9 +112,10 @@ static partial class PrimitiveOperatorLowering
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
     {
         if (node is BirCallStatic call) return TypedIntrinsic(call, locals);
-        if (node is not BirCallInstance memberCall || memberCall.Method.OrDefault() is not { } member) return null;
+        if (SelectedOperation(node, selectsStdlib) is not { } memberCall
+            || memberCall.Op.OrDefault() is not { } member) return null;
         var args = memberCall.Args.OrEmpty();
-        if (OperationOwner(memberCall, member, args.Length, selectsStdlib) is not { } owner) return null;
+        var owner = (TypeNode.Fqn)memberCall.OwnerType.Value;
         var ownerName = owner.Name;
         var receiver = memberCall.Recv.OrDefault();
         if (ownerName == "kotlin.String" && member == "plus" && args.Length == 1)
@@ -169,8 +232,8 @@ static partial class PrimitiveOperatorLowering
         };
     }
 
-    static IBirExpression TypedDeclaredReturn(BirCallInstance call, string owner, IBirExpression bare)
-        => NarrowResultFq.Contains(owner) && call.DynRet.OrDefault() is TypeNode.Fqn declared
+    static IBirExpression TypedDeclaredReturn(BirPrimitiveOperation call, string owner, IBirExpression bare)
+        => NarrowResultFq.Contains(owner) && call.Ret.OrDefault() is TypeNode.Fqn declared
             ? new BirConvert { To = new TypeNode.Fqn(declared.Name), E = OptionalField<IBirExpression>.Of(bare) } : bare;
 
     static IBirExpression CloneOperand(IBirExpression expression)

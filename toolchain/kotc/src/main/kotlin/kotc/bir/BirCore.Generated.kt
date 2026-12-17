@@ -1228,6 +1228,47 @@ data class BirCallInstance(
     }
 }
 
+data class BirPrimitiveOperation(
+    val op: String,
+    val ownerType: TypeNode,
+    val recv: BirExpression,
+    val args: List<BirExpression>,
+    val sig: List<TypeNode>,
+    val ret: TypeNode,
+    val sty: TypeNode? = null
+) : BirExpression() {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{\"k\":\"primitiveOperation\"")
+        output.append(",\"op\":")
+        TypeNodeJson.writeString(op, output)
+        output.append(",\"ownerType\":")
+        ownerType.writeJson(output)
+        output.append(",\"recv\":")
+        recv.writeJson(output)
+        output.append(",\"args\":")
+        output.append('[')
+        args.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        output.append(",\"sig\":")
+        output.append('[')
+        sig.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        output.append(",\"ret\":")
+        ret.writeJson(output)
+        sty?.let { value ->
+            output.append(",\"sty\":")
+            value.writeJson(output)
+        }
+        output.append('}')
+    }
+}
+
 data class BirFlagsOperation(
     val op: String,
     val ownerType: TypeNode,

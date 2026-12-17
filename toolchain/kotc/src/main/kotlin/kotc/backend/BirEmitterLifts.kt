@@ -1014,7 +1014,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		}
 		val call = selectedFunctionApplication(fn, declaration, boundRecv.type)?.let {
 			BirFunctionInvoke(it, recv, arguments, sty = resultType)
-		} ?: memberVisibilityStamped(if (externalDeclaration) declaration else fn, rawCall)
+		} ?: primitiveOperation(declaration, recv, arguments)?.copy(sty = resultType)
+			?: memberVisibilityStamped(if (externalDeclaration) declaration else fn, rawCall)
 		val body = if (resolvedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
 		val synthClass = BirClosureDefinition(cname, listOf(receiverStorage), invokeParams,
 			resolvedFuncType.ret, listOf(body), typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() },
@@ -1054,7 +1055,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val receiver = ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
 			val callE = selectedFunctionApplication(fn, target, receiver)?.let {
 				BirFunctionInvoke(it, BirLocal("__self"), arguments, sty = resultType)
-			} ?: BirCallInstance(ownerType = selectedOwner, virtual = virtual, recv = BirLocal("__self"),
+			} ?: primitiveOperation(target, BirLocal("__self"), arguments)?.copy(sty = resultType)
+				?: BirCallInstance(ownerType = selectedOwner, virtual = virtual, recv = BirLocal("__self"),
 				method = fn.name.asString(), sig = signature, typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() },
 				nativeMethodKey = projectedMethodKey,
 				ret = resultType, sty = resultType, args = arguments, overrides = overrideFacts,

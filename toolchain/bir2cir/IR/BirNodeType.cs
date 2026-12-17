@@ -70,6 +70,7 @@ static class BirNodeType
             BirNewBoundDelegate value => value.FuncType.OrDefault(),
             BirBoundClrDelegate value => value.FuncType.OrDefault(),
             BirClrStaticDelegate value => value.FuncType.OrDefault(),
+            BirPrimitiveOperation value => value.Ret.OrDefault(),
             BirFunctionInvoke value => (value.InvokedType.OrDefault() as TypeNode.Fn)?.Ret,
             BirFlagsOperation value => value.Ret.OrDefault(),
             BirDelegateInvoke value => (value.FuncType.OrDefault() as TypeNode.Fn)?.Ret,

@@ -42,7 +42,10 @@ static partial class BirFileCodec
             } }, Params = Array.Empty<BirParameter>(), Ret = frame,
             Body = literals.Select(value => (IBirStatement)new BirExpressionStatement {
                 Expr = new BirConstant { Type = new TypeNode.Fqn("kotlin.Any"), Value = value },
-            }).Append(new BirExpressionStatement { Expr = call }).ToArray(),
+            }).Append(new BirExpressionStatement { Expr = new BirPrimitiveOperation {
+                Op = "inc", OwnerType = new TypeNode.Fqn("kotlin.Int"), Ret = new TypeNode.Fqn("kotlin.Int"),
+                Recv = new BirLocal { Name = "n" }, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
+            } }).Append(new BirExpressionStatement { Expr = call }).ToArray(),
             Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("Opaque"), Args = new IBirAttributeValue[] { new BirOpaqueBytes { Bytes = opaque } } } },
         } } };
         // This current phase declaration crosses the first presence-mask word.
