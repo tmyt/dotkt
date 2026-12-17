@@ -164,7 +164,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
         var receiver = new BirCallStatic { Owner = new TypeNode.Fqn("Producer"), Method = "NextReceiver",
             Ret = carrier, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() };
-        var projected = (BirCast)protocol.Value.CallSource(receiver, "next", text);
+        var projected = (BirCast)protocol.Value.Next(receiver, text);
         Need(ReferenceEquals(((BirCallInstance)projected.E.Value).Recv.Value, receiver)
             && projected.Type.Value == text && !((BirCallInstance)projected.E.Value).MemberRef.IsPresent,
             "result adaptation cloned its actual receiver or guessed an early member reference");

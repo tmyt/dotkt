@@ -6,8 +6,7 @@ using DotKt.Cir;
 sealed class KotlinIteratorPhysicalProtocol
 {
     const string Iterator = "kotlin.collections.Iterator";
-    sealed record Slot(string Name, TypeNode[] Signature, TypeNode Return, string ReferencedId = null,
-        MethodDefinitionIdentity LocalDefinition = null);
+    delegate BirCallInstance Slot(IBirExpression receiver);
 
     readonly Slot _hasNext, _next;
     internal TypeNode.Fqn Carrier { get; }
@@ -30,16 +29,18 @@ sealed class KotlinIteratorPhysicalProtocol
 
     static KotlinIteratorPhysicalProtocol FromLocal(IBirTypeDeclaration declaration, IBirTypeDeclaration carrier)
     {
+        var owner = new TypeNode.Fqn(carrier.Name.Value);
         Slot Select(string member)
         {
             var source = declaration.Methods.OrEmpty().Single(method => method.DeclarationSourceName.OrDefault() == member
                 && !method.Static.OrDefault() && method.Params.OrEmpty().Length == 0 && method.TypeParams.OrEmpty().Length == 0);
             var identity = FBoundStarProjectionErasure.ExistentialSlotIdentity(source.DeclarationId.Value, declaration.Name.Value);
             var slot = carrier.Methods.OrEmpty().Single(method => method.DeclarationId.OrDefault() == identity);
-            return new(slot.Name.Value, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), slot.Ret.Value,
-                LocalDefinition: RuntimeMethodDefinitions.IdentityOf(slot));
+            return receiver => ClrMemberResolution.SelectedPhysicalInstanceCall(owner, slot, receiver, [],
+                slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
+                BirGraphValue.CopyType(slot.Ret.Value));
         }
-        return new(new TypeNode.Fqn(carrier.Name.Value), Select("hasNext"), Select("next"));
+        return new(owner, Select("hasNext"), Select("next"));
     }
 
     static KotlinIteratorPhysicalProtocol FromReference(ReferenceMetadataIndex refs)
@@ -54,22 +55,19 @@ sealed class KotlinIteratorPhysicalProtocol
                     out var owner, out var name, out var signature, out _, out var ret, out var selection)
                 || owner.Name != carrier.Name || refs.LinkAssemblyName(owner.DeclarationAssembly) != carrier.Assembly)
                 throw new InvalidOperationException($"Iterator member {member} has no selected existential physical slot");
-            return new(name, signature, ret, selection.Slot);
+            var target = new SelectedKotlinInstance(carrier, selection.Slot, name);
+            return receiver => target.Call(OptionalField<IBirExpression>.Of(receiver),
+                signature.Select(BirGraphValue.CopyType).ToArray(), [], BirGraphValue.CopyType(ret));
         }
         return new(carrier, Select("hasNext"), Select("next"));
     }
 
-    internal IBirExpression CallSource(IBirExpression receiver, string member, TypeNode result)
+    internal IBirExpression HasNext(IBirExpression receiver, TypeNode result) => Adapt(_hasNext(receiver), result);
+    internal IBirExpression Next(IBirExpression receiver, TypeNode result) => Adapt(_next(receiver), result);
+
+    static IBirExpression Adapt(BirCallInstance call, TypeNode result)
     {
-        var slot = member switch { "hasNext" => _hasNext, "next" => _next, _ => throw new ArgumentOutOfRangeException(nameof(member)) };
-        var call = new BirCallInstance {
-            OwnerType = BirGraphValue.CopyType(Carrier), Virtual = true,
-            Recv = OptionalField<IBirExpression>.Of(receiver), Method = slot.Name,
-            Sig = slot.Signature.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(slot.Return),
-            Args = Array.Empty<IBirExpression>(), LocalMethodDefinition = slot.LocalDefinition,
-        };
-        if (slot.ReferencedId != null) call.DeclarationId = slot.ReferencedId;
-        return slot.Return.Equals(result) ? call : new BirCast {
+        return call.Ret.Value.Equals(result) ? call : new BirCast {
             Type = BirGraphValue.CopyType(result), E = OptionalField<IBirExpression>.Of(call),
         };
     }

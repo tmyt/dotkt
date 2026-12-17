@@ -119,11 +119,10 @@ static partial class ReverseEnumeratorBridgeSynthesis
             new BirFieldGet { OwnerType = Self(), Recv = E(new BirThis()), Name = field.Name }, field);
         BirSetField Write(BirFieldDeclaration field, IBirExpression value) => LocalFieldDefinitions.Select(
             new BirSetField { OwnerType = Self(), Recv = E(new BirThis()), Name = field.Name, Value = E(value) }, field);
-        IBirExpression Wrapped(string member, TypeNode result) => protocol.CallSource(Read(iteratorField), member, result);
         var moveNext = SourceMethod("MoveNext", "public", boolean, new IBirStatement[] {
             new BirIf { Branches = new[] { new BirBranch {
-                Cond = E(Wrapped("hasNext", boolean)), Body = new IBirStatement[] {
-                    Write(currentField, FunctionValueRepresentation.RuntimeViewCall(Wrapped("next", rawElement), arity: null,
+                Cond = E(protocol.HasNext(Read(iteratorField), boolean)), Body = new IBirStatement[] {
+                    Write(currentField, FunctionValueRepresentation.RuntimeViewCall(protocol.Next(Read(iteratorField), rawElement), arity: null,
                         bindExternal: externalFunctionRuntime)),
                     SourceReturn(new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(true) }),
                 },

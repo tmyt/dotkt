@@ -67,9 +67,9 @@ static partial class ClrEventImplBinding
             DeclarationId = identity, Sig = signature, Args = arguments, Virtual = false, Ret = result, Sty = Copy(result) };
         // Keep ordinary dispatch until the receiver's physical constraints are
         // available; its selected declaration can move to an existential slot.
-        return new BirCallInstance { OwnerType = Copy(owner), Method = accessor, DeclarationId = identity,
-            Sig = signature, Recv = receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
-            Args = arguments, Virtual = true, Ret = result, Sty = Copy(result) };
+        return new SelectedKotlinInstance(owner, identity, accessor).Call(
+            receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null, signature, arguments, result)
+            with { Sty = Copy(result) };
     }
 
     // Resolve cross-file raises after all synthesized raise methods exist. Copy the
@@ -156,9 +156,9 @@ static partial class ClrEventImplBinding
             call = local.IsStatic
                 ? new BirCallStatic { Owner = Copy(owner), Method = local.Name, Sig = local.Signature.Select(Copy).ToArray(),
                     DeclarationId = local.DeclarationId, Virtual = false, Args = arguments }
-                : new BirCallInstance { OwnerType = Copy(owner), Method = local.Name, Sig = local.Signature.Select(Copy).ToArray(),
-                    DeclarationId = local.DeclarationId, Virtual = true, Recv = receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
-                    Args = arguments };
+                : new SelectedKotlinInstance(owner, local.DeclarationId, local.Name).Call(
+                    receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
+                    local.Signature.Select(Copy).ToArray(), arguments);
         }
         else
         {

@@ -66,11 +66,11 @@ static partial class SuspendColdLowering
                 return CreateAuthoredStatic(request);
 
             var selected = SelectAuthoredCall(request with { Owner = type.Name }, isStatic: false);
-            return new BirCallInstance { OwnerType = selected.Owner with { Args = type.Args }, Method = method,
-                DeclarationId = selected.Identity, TypeArgs = selected.Arguments, Sig = selected.Parameters,
-                Args = arguments, Ret = result, Virtual = false,
-                Recv = new BirStaticFieldGet { OwnerType = ClrMemberResolution.ExactDeclaringOwner(singleton),
-                    Name = singleton.Name, Sty = type, FieldRef = singleton } };
+            var target = new SelectedKotlinInstance(selected.Owner with { Args = type.Args }, selected.Identity, method);
+            var receiver = new BirStaticFieldGet { OwnerType = ClrMemberResolution.ExactDeclaringOwner(singleton),
+                Name = singleton.Name, Sty = type, FieldRef = singleton };
+            return target.Call(receiver, selected.Parameters, arguments, result, virtualDispatch: false)
+                with { TypeArgs = selected.Arguments };
         }
     }
 }
