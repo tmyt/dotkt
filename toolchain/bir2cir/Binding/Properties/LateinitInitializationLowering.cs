@@ -61,19 +61,18 @@ static class LateinitInitializationLowering
                         Declaration: (string)null, Name: local.QueryMethod.Name.Value, Static: local.Static)
                     : refs.LateinitStateForDeclaration(id, ownerArguments);
                 var boolean = new TypeNode.Fqn("kotlin.Boolean");
-                var definition = local == null ? null : RuntimeMethodDefinitions.IdentityOf(local.QueryMethod);
-                var selectedId = target.Declaration == null ? default : OptionalField<string>.Of(target.Declaration);
-                return target.Static ? new BirCallStatic {
+                if (target.Static) return new BirCallStatic {
                     OwnerType = target.Owner, Method = target.Name, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = boolean, MemberVisibility = "private",
                     MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean,
-                    LocalMethodDefinition = definition, DeclarationId = selectedId,
-                } : new BirCallInstance {
-                    OwnerType = target.Owner, Method = target.Name, Args = Array.Empty<IBirExpression>(),
-                    Sig = Array.Empty<TypeNode>(), Ret = boolean, MemberVisibility = "private",
-                    MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean, Recv = query.Recv, Virtual = false,
-                    LocalMethodDefinition = definition, DeclarationId = selectedId,
+                    LocalMethodDefinition = local == null ? null : RuntimeMethodDefinitions.IdentityOf(local.QueryMethod),
+                    DeclarationId = target.Declaration == null ? default : OptionalField<string>.Of(target.Declaration),
                 };
+                var call = local != null
+                    ? ClrMemberResolution.SelectedPhysicalInstanceCall(target.Owner, local.QueryMethod, query.Recv.Value, [], [], boolean)
+                    : new SelectedKotlinInstance(target.Owner, target.Declaration, target.Name).Call(query.Recv, [], [], boolean);
+                return call with { Virtual = false, MemberVisibility = "private", MemberSignature = Array.Empty<TypeNode>(),
+                    MemberReturnType = boolean };
             }
             if (node.LocalFieldDefinition is not { } selected || !fields.TryGetValue(selected, out var storage)) return node;
             static OptionalField<IBirExpression> Box(OptionalField<IBirExpression> value) => OptionalField<IBirExpression>.Of(
