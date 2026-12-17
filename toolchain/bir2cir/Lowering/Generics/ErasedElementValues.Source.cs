@@ -432,23 +432,9 @@ static partial class ErasedElementValues
     {
         var selected = call.Iface.OrDefault()
             ?? throw new InvalidOperationException("Erased array receiver lost its selected constraint owner");
-        return new BirCallInstance {
-            OwnerType = BirGraphValue.CopyType(selected), Virtual = true, Method = call.Method,
-            Recv = OptionalField<IBirExpression>.Of(new BirCast { Type = BirGraphValue.CopyType(selected),
-                E = OptionalField<IBirExpression>.Of(preserveOwnership ? call.Recv.Value
-                    : (IBirExpression)((BirGraphValue)call.Recv.Value).DeepClone()) }),
-            CalleeRet = call.CalleeRet, CalleeParams = call.CalleeParams, Sig = call.Sig, TypeArgs = call.TypeArgs,
-            MemberRef = call.MemberRef, Ret = call.Ret, Args = call.Args, DeclarationId = call.DeclarationId,
-            ArgTypes = call.ArgTypes, NullablePendingWitnesses = call.NullablePendingWitnesses,
-            FunctionCallSignature = call.FunctionCallSignature,
-            NullableWitnessCount = call.NullableWitnessCount, ResolvedMemberParams = call.ResolvedMemberParams,
-            Sty = call.Sty, SuspendCall = call.SuspendCall, _capturedGenericArgument = call._capturedGenericArgument,
-            _capturedGenericResult = call._capturedGenericResult, ResolvedMemberReturn = call.ResolvedMemberReturn,
-            // The selected target moves with the call; only its receiver view changes.
-            LocalMethodDefinition = call.LocalMethodDefinition, NativeMethodKey = call.NativeMethodKey,
-            SelectedGenericCallable = call.SelectedGenericCallable, ProjectedMethodWitnesses = call.ProjectedMethodWitnesses,
-            ReflectedArguments = call.ReflectedArguments, ProjectedAddressOperands = call.ProjectedAddressOperands,
-            _resolvedMethodTypeParams = call._resolvedMethodTypeParams,
-        };
+        var receiver = new BirCast { Type = BirGraphValue.CopyType(selected),
+            E = OptionalField<IBirExpression>.Of(preserveOwnership ? call.Recv.Value
+                : (IBirExpression)((BirGraphValue)call.Recv.Value).DeepClone()) };
+        return ConstrainedTypeParameterReceiverBinding.RestoreInstance(call, selected, receiver);
     }
 }
