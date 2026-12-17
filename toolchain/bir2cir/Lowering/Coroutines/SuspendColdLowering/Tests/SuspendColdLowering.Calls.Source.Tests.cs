@@ -63,7 +63,9 @@ static partial class SuspendColdLowering
             id => id == "stdlib-intrinsic" ? new(IntrinsicsKtFqn, "suspendCoroutineUninterceptedOrReturn", 1, true) : null);
 
         var methodParameter = new BirTypeParameter { Name = "M" };
+        var hotTarget = new MethodDefinitionIdentity();
         var selected = new BirCallInstance { OwnerType = new TypeNode.Fqn("Base"), Method = "work", SuspendCall = true,
+            LocalMethodDefinition = hotTarget,
             Recv = new BirThis(), Virtual = false, Super = true, DeclarationId = "selected-work", Sty = text, Ret = any,
             Args = new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("value") },
                 new BirDefaultValue { Type = KotlinRuntimeTypeWitness.StorageType(references) } }, NullableWitnessCount = 1,
@@ -81,6 +83,9 @@ static partial class SuspendColdLowering
         var calls = new List<BirCallInstance>();
         ((BirGraphValue)output.Types.Single()).Visit(node => { if (node is BirCallInstance call) calls.Add(call); });
         var cold = calls.Single(call => call.Method.OrDefault() == "work$dotkt_suspend");
+        Require(!ReferenceEquals(cold.LocalMethodDefinition, hotTarget)
+            && ReferenceEquals(cold.LocalMethodDefinition, module.ColdDefinitionOf(hotTarget)),
+            "suspend call did not select the corresponding cold definition");
         Require(cold.DeclarationId.Value == "selected-work|cold" && cold.Super.Value && !cold.Virtual.Value
             && cold.ClrOwnerResolved.Value && cold._exactExistentialBridgeOwnerCall.Value,
             "selected declaration/nonvirtual exact bridge dispatch was not carried to its cold call");
