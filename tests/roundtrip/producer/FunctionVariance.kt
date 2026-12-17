@@ -12,6 +12,9 @@ fun stringFactory(): () -> String = { "cross-module" }
 fun consumeSequenceFactory(factory: () -> CharSequence): Int = factory().length
 fun <T, R> keep(callback: (T) -> R): (T) -> R = callback
 class FunctionHolder(val callback: (Int) -> Int)
+class CallbackOwner<T> {
+    inner class Entry(val callback: (Int) -> Int)
+}
 fun invokeDefault(value: Int, callback: (Int) -> Int = increment()): Int = callback(value)
 
 fun optional(present: Boolean): ((String?) -> String?)? = if (present) ({ it }) else null

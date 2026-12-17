@@ -495,14 +495,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || !TryMembersByBirOwner(carrier, out var slots)) return false;
         var binding = slots.SingleOrDefault(m => m.DeclarationId == id && !m.IsStatic);
         if (binding?.ParamTypeNodes == null || binding.ReturnTypeNode == null) return false;
-        factory = ImportedInnerFactory(binding, carrier);
+        factory = new FBoundStarProjectionErasure.ProjectedInnerEntry.Imported(carrier, binding);
         return true;
-    }
-
-    FBoundStarProjectionErasure.ProjectedInnerEntry.Imported ImportedInnerFactory(MemberBinding binding, TypeNode.Fqn owner)
-    {
-        var selected = SelectedReferenceMethod(binding);
-        return new(ClrMemberReferences.MethodOnPhysicalOwner(this, null, selected, selected.DeclaringType, owner.Args ?? []));
     }
 
     internal bool IsGenericScalarReturn(string id) =>
@@ -3243,7 +3237,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 ImportManagedReferenceContract(referenceOwner, match, selectedMethods));
             referenceCapturedArity = arguments.Length - match.InnerConstructorTypeArguments.Length;
         }
-        else target = ImportedInnerFactory(match, selectedOwner);
+        else target = new FBoundStarProjectionErasure.ProjectedInnerEntry.Imported(selectedOwner, match);
         return true;
     }
 

@@ -49,6 +49,21 @@ static partial class ClrMemberResolution
             Sig = reference.ParameterTypes, Ret = result, MemberRef = BirMemberReference.FromPhysical(reference),
         };
 
+    // Linking the selected MethodDef early must not discard the Kotlin call
+    // shape or the generic constraints normally attached by reference binding.
+    internal static BirCallInstance SelectedPhysicalInstanceCall(ReferenceMetadataIndex refs, MemberBinding binding,
+        TypeNode[] ownerArguments, IBirExpression receiver, IBirExpression[] arguments, TypeNode[] methodArguments)
+    {
+        var method = refs.SelectedReferenceMethod(binding);
+        var link = ClrMemberReferences.MethodOnPhysicalOwner(refs, null, method, method.DeclaringType, ownerArguments);
+        var call = SelectedPhysicalInstanceCall(link, receiver, arguments, BirGraphValue.CopyType(link.ReturnType));
+        MarkFunctionParameters(call, binding.ParamTypeNodes);
+        call._resolvedMethodTypeParams = NativeResolvedMethodTypeParameters(method, methodArguments.Length, refs);
+        StampNativeDelegateArgumentTargets(null, refs, arguments, methodArguments, method,
+            ((TypeNode.Fqn)link.DeclaringType).Args ?? []);
+        return call;
+    }
+
     internal static BirCallInstance SelectedPhysicalInstanceCall(TypeNode owner, BirFunctionDeclaration local,
         IBirExpression receiver, IBirExpression[] arguments, TypeNode[] signature, OptionalField<TypeNode> result) => new() {
             OwnerType = BirGraphValue.CopyType(owner), Method = local.Name, Virtual = true,

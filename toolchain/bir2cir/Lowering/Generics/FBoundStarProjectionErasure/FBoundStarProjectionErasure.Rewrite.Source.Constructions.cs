@@ -79,8 +79,8 @@ static partial class FBoundStarProjectionErasure
                 call = invocation;
                 break;
             case ProjectedInnerEntry.Imported imported:
-                call = ClrMemberResolution.SelectedPhysicalInstanceCall(imported.Slot, arguments[0],
-                    arguments[1..], BirGraphValue.CopyType(imported.Slot.ReturnType));
+                call = ClrMemberResolution.SelectedPhysicalInstanceCall(state.References, imported.Slot,
+                    imported.Owner.Args ?? [], arguments[0], arguments[1..], typeArguments);
                 break;
             default: throw new InvalidOperationException("Unknown inner factory target");
         }

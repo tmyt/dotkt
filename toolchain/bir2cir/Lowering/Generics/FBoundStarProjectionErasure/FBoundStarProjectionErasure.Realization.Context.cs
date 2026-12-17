@@ -55,7 +55,7 @@ static partial class FBoundStarProjectionErasure
     internal abstract record ProjectedInnerEntry(TypeNode.Fqn Owner)
     {
         internal sealed record Local(TypeNode.Fqn Declaring, BirFunctionDeclaration Slot) : ProjectedInnerEntry(Declaring);
-        internal sealed record Imported(MemberRefNode Slot) : ProjectedInnerEntry(ClrMemberResolution.ExactDeclaringOwner(Slot));
+        internal sealed record Imported(TypeNode.Fqn Declaring, MemberBinding Slot) : ProjectedInnerEntry(Declaring);
         internal sealed record Managed(SourceReferenceContract Contract) : ProjectedInnerEntry(Contract.Owner);
     }
 
