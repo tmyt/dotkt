@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using ForwardingTarget = KotlinOverrideSlotBridge.ForwardingTarget;
 
 sealed partial class ValueRepresentationLowering
 {
@@ -114,26 +115,22 @@ sealed partial class ValueRepresentationLowering
                 {
                     if (target != null || inheritedOwner != null)
                     {
-                        var localBody = target ?? inheritedLocal;
-                        var reference = inheritedReference is { } body && localBody == null
-                            ? ClrMemberReferences.MemberRefOf(refs, localTypes, body.Method, MemberRefNode.Kinds.Method,
-                                body.Owner.Definition, body.Owner.Owner.Args) : null;
-                        var call = new BirCallInstance {
-                            OwnerType = target != null ? new TypeNode.Fqn(cls.Name, cls.Arity == 0 ? null
-                                : Enumerable.Range(0, cls.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray())
-                                : reference != null ? ClrMemberResolution.ExactDeclaringOwner(reference) : BirGraphValue.CopyType(inheritedOwner),
-                            Method = localBody != null ? localBody.ExplicitClrName.HasValue ? localBody.ExplicitClrName : localBody.Name
-                                : OptionalField<string>.Of(reference.Name),
-                            Recv = new BirThis(), Args = arguments, Sig = parameters.Select(BirGraphValue.CopyType).ToArray(),
-                            Ret = TypeFact(declaration.Return), Virtual = target != null, ClrOwnerResolved = true,
-                        };
-                        if (target == null) call.Super = true;
-                        if (reference != null)
+                        ForwardingTarget selectedBody;
+                        if ((target ?? inheritedLocal) is { } local)
                         {
-                            call.MemberRef = BirMemberReference.FromPhysical(reference);
+                            var application = target == null ? inheritedOwner : new TypeNode.Fqn(cls.Name, cls.Arity == 0 ? null
+                                : Enumerable.Range(0, cls.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
+                            selectedBody = ForwardingTarget.Local(application, local, local.ExplicitClrName.OrDefault() ?? local.Name.Value);
                         }
-                        else call.DeclarationId = localBody.DeclarationId.OrDefault()
-                            ?? throw new InvalidOperationException("Selected local nominal-slot implementation has no declaration ID");
+                        else
+                        {
+                            var body = inheritedReference.Value;
+                            selectedBody = new ForwardingTarget.Exact(ClrMemberReferences.MemberRefOf(refs, localTypes,
+                                body.Method, MemberRefNode.Kinds.Method, body.Owner.Definition, body.Owner.Owner.Args));
+                        }
+                        var call = selectedBody.Call(parameters.Select(BirGraphValue.CopyType).ToArray(), arguments,
+                            BirGraphValue.CopyType(declaration.Return), target != null);
+                        if (target == null) call.Super = true;
                         forwarded = call;
                     }
                     else forwarded = DefaultCallValue(source.Owner, declaration, new BirThis(), arguments);
