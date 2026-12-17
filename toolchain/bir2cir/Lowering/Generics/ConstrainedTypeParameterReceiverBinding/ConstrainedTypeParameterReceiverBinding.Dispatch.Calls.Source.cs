@@ -131,14 +131,14 @@ static partial class ConstrainedTypeParameterReceiverBinding
                 + "declaration onto a native receiver operand");
     }
 
-    static BirGraphValue RestoreSourceDispatch(BirConstrainedCall call, TypeNode.Fqn owner, bool local)
-    {
-        if (local) return new BirCallInstance {
+    // Receiver normalization changes the view, not the selected method or its declaration frame.
+    internal static BirCallInstance RestoreInstance(BirConstrainedCall call, TypeNode owner,
+        OptionalField<IBirExpression> receiver) => new() {
             LocalMethodDefinition = call.LocalMethodDefinition, NativeMethodKey = call.NativeMethodKey,
             SelectedGenericCallable = call.SelectedGenericCallable, ProjectedMethodWitnesses = call.ProjectedMethodWitnesses,
             ReflectedArguments = call.ReflectedArguments, ProjectedAddressOperands = call.ProjectedAddressOperands,
             OwnerType = BirGraphValue.CopyType(owner), Virtual = true, Method = call.Method,
-            Recv = call.Recv, Args = call.Args, Sig = call.Sig, TypeArgs = call.TypeArgs,
+            Recv = receiver, Args = call.Args, Sig = call.Sig, TypeArgs = call.TypeArgs,
             MemberRef = call.MemberRef, Ret = call.Ret, Sty = call.Sty, DeclarationId = call.DeclarationId,
             Super = call.Super, Prop = call.Prop, ShapeTypes = call.ShapeTypes,
             PropertyName = call.PropertyName, PropertyAccessor = call.PropertyAccessor,
@@ -154,6 +154,10 @@ static partial class ConstrainedTypeParameterReceiverBinding
             _resolvedMethodTypeParams = call._resolvedMethodTypeParams,
             _foreignDeclarationSignature = call._foreignDeclarationSignature,
         };
+
+    static BirGraphValue RestoreSourceDispatch(BirConstrainedCall call, TypeNode.Fqn owner, bool local)
+    {
+        if (local) return RestoreInstance(call, owner, call.Recv);
         RequireNativeIdentity(call.DeclarationId.OrDefault(), call.LocalMethodDefinition, call.NativeMethodKey.HasValue,
             call.MemberRef.HasValue, call.Method.OrDefault());
         return new BirNativeInstance {

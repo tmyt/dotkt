@@ -23,10 +23,11 @@ static partial class ErasedElementValues
             new BirVariable { Name = "inner", Type = variable, Init = Local("alias") },
         }, Result = Local("inner") };
         var cast = new BirCast { Type = variable, ReifiedTypeOperand = false, E = Local("alias"), Sty = variable };
+        var declaration = SourceTypeVector.Create(Array.Empty<TypeNode>());
         var constrained = new BirConstrainedCall { Method = "use", Iface = new TypeNode.Fqn("Contract"),
             RecvType = variable, Recv = Local("value"), Ret = ObjectType, Args = Array.Empty<IBirExpression>(),
             Sig = Array.Empty<TypeNode>(), TypeArgs = Array.Empty<TypeNode>(), DeclarationId = "selected", SuspendCall = false,
-            NullableWitnessCount = 0,
+            NullableWitnessCount = 0, MemberVisibility = "protected", _foreignDeclarationSignature = declaration,
         };
         var closure = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",
             Captures = new IBirExpression[] { Local("value") },
@@ -103,13 +104,16 @@ static partial class ErasedElementValues
             || ((BirReturn)closure.SynthClass.Value.Body.Value[0]).Value.Value is not BirLocal { Sty.Value: TypeNode.Tv }
             || ((BirExpressionStatement)method.Body.Value[^1]).Expr.Value is not BirCallInstance {
                 Virtual.Value: true, DeclarationId.Value: "selected",
-                Recv.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "Contract" } } }
-            || !ReferenceEquals(((BirCallInstance)((BirExpressionStatement)method.Body.Value[^1]).Expr.Value).Sig.Value, signature)
-            || !ReferenceEquals(((BirCallInstance)((BirExpressionStatement)method.Body.Value[^1]).Expr.Value).Args.Value, arguments)
-            || !((BirCallInstance)((BirExpressionStatement)method.Body.Value[^1]).Expr.Value).SuspendCall.HasValue
-            || ((BirCallInstance)((BirExpressionStatement)method.Body.Value[^1]).Expr.Value).SuspendCall.Value
-            || ((BirCallInstance)((BirExpressionStatement)method.Body.Value[^1]).Expr.Value).NullableWitnessCount.Value != 0)
+                Recv.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "Contract" } } } restoredCall
+            || !ReferenceEquals(restoredCall.Sig.Value, signature)
+            || !ReferenceEquals(restoredCall.Args.Value, arguments)
+            || !restoredCall.SuspendCall.HasValue
+            || restoredCall.SuspendCall.Value
+            || restoredCall.NullableWitnessCount.Value != 0)
             throw new InvalidOperationException("Owning scalar values lost origins, storage, lexical bindings, capture bounds or constrained facts");
+        if (restoredCall.MemberVisibility.OrDefault() != "protected"
+            || !ReferenceEquals(restoredCall._foreignDeclarationSignature.OrDefault(), declaration))
+            throw new InvalidOperationException("Erased receiver dispatch lost the selected declaration facts");
 
         var ownerVariable = new TypeNode.Tv("type", 0);
         var field = new BirFieldDeclaration { Name = "field", Type = ObjectType, KotlinType = ownerVariable };
