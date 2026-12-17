@@ -545,7 +545,20 @@
       "required": ["k", "method", "args"], "additionalProperties": false
     },
     "birCallInstance": {
-      "type": "object", "x-dotkt-model": { "name": "BirCallInstance", "domain": "birCore", "role": "expression", "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } }, "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "retSuspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
+      "type": "object", "x-dotkt-model": { "name": "BirCallInstance", "domain": "birCore", "role": "expression",
+        "kotlinTarget": {
+          "name": "BirInstanceTarget",
+          "fields": ["ownerType", "declarationId", "nativeMethodKey", "overrides", "externalMember", "awaitProtocol", "awaitResult", "anySlot"],
+          "cases": {
+            "Kotlin": ["ownerType", "declarationId", "nativeMethodKey?", "overrides?", "externalMember?", "anySlot?"],
+            "Native": ["ownerType", "nativeMethodKey", "overrides?", "externalMember?", "anySlot?"],
+            "Inherited": ["ownerType", "overrides", "anySlot?"],
+            "Await": ["ownerType", "awaitProtocol", "awaitResult", "overrides?", "externalMember?"],
+            "Iterator": ["ownerType", "externalMember", "overrides?"],
+            "ObjectSlot": ["ownerType", "anySlot", "overrides?"]
+          }
+        },
+        "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } }, "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "retSuspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "_innerFactoryArguments": { "type": "boolean" },
         "declarationReferencedIntrinsic": { "type": "boolean" },
         "_resolvedMethodTypeParams": { "x-dotkt-frame-role": "ResolvedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },

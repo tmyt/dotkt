@@ -819,20 +819,47 @@ private fun BirEmitter.projectedMemberExtensionPropertyAccess(call: IrCall):
  * dedicated lowering that consumed the selection authors its own identity (or denotes no declaration at all).
  */
 private sealed interface CallRendering {
-	val node: BirExpression
-
-	/** The node is the call of the selected declaration. [call] attaches the selected identity to it. */
-	class Selected(override val node: BirExpression, val overrideFacts: (() -> List<BirOverride>?)?) : CallRendering {
-		init { require(node is BirCallStatic || node is BirCallInstance) { "a selected declaration renders as a call node" } }
-	}
-
-	/** A dedicated lowering consumed the selected declaration. The node already carries the identity it denotes. */
-	class Replacement(override val node: BirExpression) : CallRendering
+	class Static(val node: BirCallStatic) : CallRendering
+	// Rendering supplies operands, not a partially selected BIR expression.
+	class Instance(
+		val ownerType: TypeNode, val recv: BirExpression, val method: String, val args: List<BirExpression>,
+		val virtual: Boolean?, val prop: String? = null, val sig: List<TypeNode>? = null,
+		val typeArgs: List<TypeNode>? = null, val shapeTypes: List<TypeNode>? = null,
+		val argTypes: List<TypeNode>? = null, val dynRet: TypeNode? = null, val ret: TypeNode? = null,
+		val suspension: SourceCallSuspension = SourceCallSuspension.None, val anySlot: Boolean? = null,
+		val superCall: Boolean? = null, val companionCall: Boolean? = null,
+		val overrides: List<BirOverride>? = null, val overrideFacts: (() -> List<BirOverride>?)? = null,
+	) : CallRendering
+	class Replacement(val node: BirExpression) : CallRendering
 }
 
-private fun selected(node: BirExpression, overrideFacts: (() -> List<BirOverride>?)? = null): CallRendering =
-	CallRendering.Selected(node, overrideFacts)
+private fun selected(node: BirCallStatic): CallRendering = CallRendering.Static(node)
 private fun replacement(node: BirExpression): CallRendering = CallRendering.Replacement(node)
+
+/** Construct a target from the selected declaration, never from a rendered call's spelling or signature. */
+internal fun instanceTarget(owner: TypeNode, id: String?, key: String?, edges: List<BirOverride>?,
+	projection: BirExternalMemberBinding?, anySlot: Boolean? = null,
+	suspension: SourceCallSuspension = SourceCallSuspension.None): BirInstanceTarget {
+	val protocol = suspension.awaitProtocol
+	val iterator = projection?.iteratorProtocol
+	if (protocol != null) {
+		require(id == null && key == null && iterator == null && anySlot != true)
+		return BirInstanceTarget.Await(owner, protocol, requireNotNull(suspension.awaitResult), edges, projection)
+	}
+	if (iterator != null) {
+		require(id == null && key == null && anySlot != true)
+		return BirInstanceTarget.Iterator(owner, projection, edges)
+	}
+	if (id != null) return BirInstanceTarget.Kotlin(owner, id, key, edges, projection, anySlot)
+	if (key != null) return BirInstanceTarget.Native(owner, key, edges, projection, anySlot)
+	require(projection == null) { "External member projection on $owner has no selected declaration" }
+	if (anySlot == true) return BirInstanceTarget.ObjectSlot(owner, true, edges)
+	require(edges != null && edges.any { edge ->
+		edge.declarationId != null || edge.nativeMethodKey != null ||
+			edge.inheritedTargets.orEmpty().any { it.declarationId != null || it.nativeMethodKey != null }
+	}) { "Instance call on $owner has no selected declaration or applied inherited edge" }
+	return BirInstanceTarget.Inherited(owner, edges)
+}
 
 internal fun BirEmitter.selectedUse(call: IrCall) =
 	kotc.frontend.SelectedCallDeclarations.forCall(call)
@@ -859,22 +886,20 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	val use = selectedCallTarget(call)
 	val selectedTarget = use.declaration
 	val declaration = callableDeclaration(selectedTarget)
-	val selection = when (val rendering = renderCall(call, use, declaration)) {
+	val node = when (val rendering = renderCall(call, use, declaration)) {
 		is CallRendering.Replacement -> return rendering.node
-		is CallRendering.Selected -> rendering
+		is CallRendering.Static -> return rendering.node.copy(
+			declarationId = declarationIdForPhysicalAllocation(declaration),
+			nativeMethodKey = nativeDeclarationKey(declaration, "methodKey"), externalMember = clrExternalMember(declaration))
+		is CallRendering.Instance -> rendering
 	}
-	val node = selection.node
-	if (node is BirCallInstance) {
-		val function = selectedFunctionApplication(call.symbol.owner, selectedTarget, dispatchReceiver(call)?.type)
-		if (function != null) return kotc.bir.BirFunctionInvoke(function, node.recv, node.args)
-		primitiveOperation(declaration, node.recv, node.args)?.let { return it }
-	}
+	val function = selectedFunctionApplication(call.symbol.owner, selectedTarget, dispatchReceiver(call)?.type)
+	if (function != null) return BirFunctionInvoke(function, node.recv, node.args)
+	primitiveOperation(declaration, node.recv, node.args)?.let { return it }
 
 	val id = declarationIdForPhysicalAllocation(declaration)
 	val key = nativeDeclarationKey(declaration, "methodKey")
 	val projection = clrExternalMember(declaration)
-	if (node is BirCallStatic) return node.copy(declarationId = id, nativeMethodKey = key, externalMember = projection)
-	require(node is BirCallInstance)
 	val receiver = dispatchReceiver(call)?.type
 	val owner = when {
 		projection != null -> selectedMemberOwner(declaration.parent as IrClass,
@@ -886,7 +911,7 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	// A key identifies the open slot, not its application. Keep the view's
 	// edges unless a projection supplied the declaring application itself.
 	val lineage = when {
-		key == null -> selection.overrideFacts?.invoke() ?: node.overrides
+		key == null -> node.overrideFacts?.invoke() ?: node.overrides
 		projection != null -> null
 		else -> node.overrides
 	}
@@ -895,8 +920,11 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	val applied = if (inherited && receiver != null) selectInheritedPublicEdge(selectedTarget, lineage.orEmpty(), receiver) else null
 	val targetId = if (inherited && applied == null && selectedTarget.typeParameters.isNotEmpty())
 		selectedTarget.inheritedAbstractTarget()?.let(::declarationIdForPhysicalAllocation) else id
-	return node.copy(ownerType = owner, declarationId = targetId, nativeMethodKey = key,
-		externalMember = projection, overrides = applied ?: lineage)
+	val target = instanceTarget(owner, targetId, key, applied ?: lineage, projection, node.anySlot, node.suspension)
+	return BirCallInstance(target, node.recv, node.method, node.args, virtual = node.virtual, prop = node.prop,
+		sig = node.sig, typeArgs = node.typeArgs, shapeTypes = node.shapeTypes, argTypes = node.argTypes,
+		dynRet = node.dynRet, ret = node.ret, suspendCall = node.suspension.suspendCall,
+		superCall = node.superCall, companionCall = node.companionCall)
 }
 
 /** Called inside the omitted parameter's withDefaultTypeScope, just like its binding type. */
@@ -1114,10 +1142,10 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			birType(call.type).takeIf { ta != null || (owner as? TypeNode.Fqn)?.args != null } else null
 		// The frontend capture is authoritative for this exact source use: carry its accessor identity rather than
 		// the raw accessor view's.
-		return replacement(BirCallInstance(ownerType = owner, virtual = virtual, recv = expr(recvExpr), method = access.sourceName,
+		return replacement(BirCallInstance(BirInstanceTarget.Kotlin(owner, access.declarationId,
+			overrides = overrideDeclarations(callee)), virtual = virtual, recv = expr(recvExpr), method = access.sourceName,
 			prop = access.accessorKind, sig = overloadSignature(callee), typeArgs = ta, ret = ret, args = args,
-			overrides = overrideDeclarations(callee), superCall = true.takeIf { call.superQualifierSymbol != null },
-			declarationId = access.declarationId))
+			superCall = true.takeIf { call.superQualifierSymbol != null }))
 	}
 	// A top-level fn has no declaringClass; fall back to the callee's OWN package so an external/user top-level
 	// operator (e.g. a restored `operator fun Vec.plus`) isn't mistaken for a kotlin builtin and lowered to a `bin`.
@@ -1437,9 +1465,9 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			// Retain the frontend dispatch fact until bir2cir binds the selected indexer or Kotlin operator.
 			val ixVirtual = isVirtualInstanceCall(call, callee)
 			// The selected operator supplies all indices, followed by the assigned value for set.
-			return selected(BirCallInstance(virtual = ixVirtual, ownerType = mt, method = name, prop = "index-$name",
+			return CallRendering.Instance(virtual = ixVirtual, ownerType = mt, method = name, prop = "index-$name",
 				sig = ixSignature, typeArgs = ixTypeArgs, argTypes = ixArgTypes, ret = ixRet, recv = expr(recv), args = ixArgs,
-				superCall = true.takeIf { call.superQualifierSymbol != null })) {
+				superCall = true.takeIf { call.superQualifierSymbol != null }) {
 				inMemberDeclarationFrame(ixDeclaration) { overrideDeclarations(ixDeclaration) }
 			}
 		}
@@ -1539,15 +1567,13 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				// bir2cir's NetInteropBinding resolves the owner off the .NET refs and shapes it to clrGenericStatic/
 				// clrGenericInstance (the `typeArgs` presence is the generic signal).
 				val suspension = sourceCallSuspension(callee)
-				return selected(if (isStatic)
-					BirCallStatic(ownerType = clrType, method = member, typeArgs = instantiatedArgs, shapeTypes = shapeTypes,
+				return if (isStatic)
+					selected(BirCallStatic(ownerType = clrType, method = member, typeArgs = instantiatedArgs, shapeTypes = shapeTypes,
 						args = args, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
-						awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall)
-				else
-					BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member, typeArgs = instantiatedArgs,
-						shapeTypes = shapeTypes, recv = expr(recv!!), args = args, suspendCall = suspension.suspendCall,
-						awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult, anySlot = anySlot,
-						superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall))
+						awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall))
+				else CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = member, typeArgs = instantiatedArgs,
+						shapeTypes = shapeTypes, recv = expr(recv!!), args = args, suspension = suspension, anySlot = anySlot,
+						superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 			}
 		}
 		val prop = callee.correspondingPropertySymbol?.owner
@@ -1591,13 +1617,13 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				val accArgIrs = listOf(pExt) + regularArgs(call)
 				val signature = overloadSignature(callee)
 				val accArgs = accArgIrs.map { expr(it) }
-				return selected(if (callee === prop.setter)
-					BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = "set",
+				return if (callee === prop.setter)
+					CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = "set",
 						sig = signature, argTypes = signature, ret = TypeNode.Fqn("kotlin.Unit"),
 						recv = receiver!!, args = accArgs, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
-				else BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = "get",
+				else CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = "get",
 					sig = signature, argTypes = signature, ret = birType(callee.returnType),
-					recv = receiver!!, args = accArgs, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall))
+					recv = receiver!!, args = accArgs, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 			}
 			// Reading a projected event uses its native identity even when it also fills an ordinary getter slot. bir2cir
 			// materializes a retained handle. Ordinary ClrEvent-valued properties remain ordinary accessor calls.
@@ -1617,12 +1643,12 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			val propKind = if (callee === prop.setter) "set" else "get"
 			val signature = overloadSignature(callee)
 			val resultType = if (callee === prop.setter) null else birType(callee.returnType)
-			return selected(if (isStatic)
-				BirCallStatic(ownerType = memberType, method = pn, prop = propKind, sig = signature,
-					argTypes = signature, ret = resultType, args = plainAccArgs, companionCall = companionCall)
-			else BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = propKind,
+			return if (isStatic)
+				selected(BirCallStatic(ownerType = memberType, method = pn, prop = propKind, sig = signature,
+					argTypes = signature, ret = resultType, args = plainAccArgs, companionCall = companionCall))
+			else CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = propKind,
 				sig = signature, argTypes = signature, ret = resultType, recv = receiver!!, args = plainAccArgs,
-				superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)) {
+				superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall) {
 				// The projected receiver can inherit a Kotlin accessor. Its fake override, not the
 				// resolved accessor above, owns the path to the selected declaration.
 				call.symbol.owner.takeIf { it.isFakeOverride }?.let { overrideDeclarations(it) }
@@ -1649,23 +1675,22 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		// (C) whose first .NET param `__self` is the extension receiver -> dispatch on `recv`, prepend the receiver.
 		if (!isStatic && extRecv != null && recv != null) {
 			val (allArgs, allArgTypes) = clrCallArgsWithRecv(call, callee, extRecv)
-			return selected(BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member,
+			return CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = member,
 				sig = overloadSignature(callee), argTypes = allArgTypes, ret = ret, recv = expr(recv), args = allArgs,
-				suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult,
-				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall))
+				suspension = suspension,
+				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 		}
 		// A2 (#61): a PLAIN static/instance call by the .NET owner's FQN identity; bir2cir's NetInteropBinding
 		// resolves the owner off the .NET refs and shapes it (clrStatic/clrInstance). No .NET-shape decision here.
 		val (cArgs, cArgTypes) = clrCallArgs(call, callee)
-		return selected(if (isStatic)
-			BirCallStatic(ownerType = clrType, method = member, sig = overloadSignature(callee), argTypes = cArgTypes,
+		return if (isStatic)
+			selected(BirCallStatic(ownerType = clrType, method = member, sig = overloadSignature(callee), argTypes = cArgTypes,
 				ret = ret, args = cArgs, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
-				awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall)
-		else
-			BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member,
+				awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall))
+		else CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = member,
 				sig = overloadSignature(callee), argTypes = cArgTypes, ret = ret, recv = expr(recv!!), args = cArgs,
-				suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult,
-				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)) {
+				suspension = suspension,
+				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall) {
 				// The selected declaration's override edges are open in declClass.
 				// Only publish them when memberType was constructed in that same frame.
 				if (declClass != null && isExternalNetType(declClass))
@@ -1857,14 +1882,14 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			// parameters, and for a setter the `value` parameter that follows them.
 			val accArgs = listOfNotNull(pExt) + regularArgs(call).map { expr(it) }
 			val ta = typeArguments(call)
-			return selected(if (callee === property.setter)
-				BirCallInstance(ownerType = ownerStr, virtual = virtual, recv = recv, method = property.name.asString(), prop = "set",
+			return if (callee === property.setter)
+				CallRendering.Instance(ownerType = ownerStr, virtual = virtual, recv = recv, method = property.name.asString(), prop = "set",
 					sig = overloadSignature(callee), args = accArgs, typeArgs = ta, overrides = overrideDeclarations(callee),
 					superCall = true.takeIf { call.superQualifierSymbol != null })
-			else BirCallInstance(ownerType = ownerStr, virtual = virtual, recv = recv, method = property.name.asString(), prop = "get",
+			else CallRendering.Instance(ownerType = ownerStr, virtual = virtual, recv = recv, method = property.name.asString(), prop = "get",
 				sig = overloadSignature(callee), args = accArgs, typeArgs = ta,
 				ret = if (ta != null || (ownerStr as? TypeNode.Fqn)?.args != null) birType(call.type) else null,
-				overrides = overrideDeclarations(callee), superCall = true.takeIf { call.superQualifierSymbol != null }))
+				overrides = overrideDeclarations(callee), superCall = true.takeIf { call.superQualifierSymbol != null })
 		}
 		// A fake override selects inherited storage, not a field declared by the receiver class. Preserve the
 		// selected Kotlin declaration and its substituted supertype frame; synthetic capture names are unrelated.
@@ -2113,10 +2138,9 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			val receiver = expr(recv)
 			val signature = overloadSignature(selectedTarget)
 			val suspension = sourceCallSuspension(selectedTarget)
-			return selected(BirCallInstance(ownerType = ownerStr, virtual = virtual, recv = receiver, method = name,
+			return CallRendering.Instance(ownerType = ownerStr, virtual = virtual, recv = receiver, method = name,
 				sig = signature, typeArgs = ta, ret = effRet.takeIf { !ta.isNullOrEmpty() || (ownerStr as? TypeNode.Fqn)?.args != null },
-				args = all, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
-				awaitResult = suspension.awaitResult, superCall = true.takeIf { call.superQualifierSymbol != null }))
+				args = all, suspension = suspension, superCall = true.takeIf { call.superQualifierSymbol != null })
 		}
 		val signature = overloadSignature(callee)
 		val suspension = sourceCallSuspension(callee)
@@ -2125,7 +2149,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult, calleeOwner = calleeOwnerType(callee)))
 	}
 	// Instance method on a user class, or a sibling top-level call.
-	return selected(if (recv != null) {
+	return if (recv != null) {
 		// Render the receiver before deriving its owner TypeSpec. An object-literal receiver materializes its lifted
 		// class at this point and records any enclosing generic parameters captured by that class. Deriving ownerSpec
 		// first sees neither fact and emits an open `dotkt$obj::member` call beside `new dotkt$obj<T>`.
@@ -2149,20 +2173,19 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		val signature = overloadSignature(selectedTarget)
 		val suspension = sourceCallSuspension(selectedTarget)
 		val overrides = overrideDeclarations(selectedTarget)
-		BirCallInstance(ownerType = ownerStr, virtual = virtual, recv = receiver, method = mname,
+		CallRendering.Instance(ownerType = ownerStr, virtual = virtual, recv = receiver, method = mname,
 			sig = signature, typeArgs = ta, dynRet = dynRet,
 			ret = effRet.takeIf { !ta.isNullOrEmpty() || (ownerStr as? TypeNode.Fqn)?.args != null }, args = regArgs,
-			suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
-			awaitResult = suspension.awaitResult, overrides = overrides, anySlot = anySlot,
+			suspension = suspension, overrides = overrides, anySlot = anySlot,
 			superCall = true.takeIf { call.superQualifierSymbol != null })
 	} else {
 		val signature = overloadSignature(callee)
 		val suspension = sourceCallSuspension(callee)
-		BirCallStatic(owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
+		selected(BirCallStatic(owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
 			ret = effRet.takeIf { !ta.isNullOrEmpty() }, args = regArgs, suspendCall = suspension.suspendCall,
 			awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult,
-			calleeOwner = calleeOwnerType(callee), companionReceiver = companionReceiver)
-	})
+			calleeOwner = calleeOwnerType(callee), companionReceiver = companionReceiver))
+	}
 }
 
 /**
