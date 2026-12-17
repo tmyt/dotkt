@@ -60,7 +60,13 @@ class InheritedSuspendCallTests {
         val producer = ProducerCallStream<Int>(42) { pause.pause() }
         val consumer = ConsumerCallStream(pause)
         val local = LocalCallStream(pause)
+        val reordered: ReorderedCallMarker<String, Int> = producer
+        val bound: suspend (CallSink<Int>) -> Unit = reordered::collect
+        val unbound: suspend (ReorderedCallMarker<String, Int>, CallSink<Int>) -> Unit =
+            ReorderedCallMarker<String, Int>::collect
         val calls: List<suspend () -> Unit> = listOf(
+            { bound(ordinary) },
+            { unbound(reordered, ordinary) },
             { producer.collect(ordinary) },
             { (producer as CallStream<Int>).collect(ordinary) },
             { (producer as CallMarker<Int>).collect(ordinary) },
