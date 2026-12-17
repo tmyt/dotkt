@@ -11,9 +11,8 @@ static partial class PropertyReferenceFunctionLowering
     {
         if (authoredIface.Args is not { Length: > 0 } ifaceArgs)
             throw new InvalidOperationException("bir2cir: propertyFunction interface has no value argument");
-        var arity = PropertyArity(authoredIface.Name)
-            ?? throw new InvalidOperationException($"bir2cir: propertyFunction names non-KProperty interface '{authoredIface.Name}'");
-        if (ifaceArgs.Length != arity + 1 || target.DelegateParams.Length != arity)
+        var arity = ifaceArgs.Length - 1;
+        if (target.DelegateParams.Length != arity)
             throw new InvalidOperationException($"bir2cir: KProperty{arity} cannot fill function slot with {target.DelegateParams.Length} parameter(s)");
         var actuals = new List<TypeNode>();
         var allowsRefStruct = new List<bool>();
@@ -38,12 +37,27 @@ static partial class PropertyReferenceFunctionLowering
 
     sealed partial class SourcePass
     {
+        BirCallInstance PropertyInvoke(AdapterShape plan, BirFieldGet receiver, IBirExpression[] arguments)
+        {
+            var owner = plan.Interface;
+            var call = owner.KotlinAssembly != null
+                ? new BirCallInstance { DeclarationId = refs.SelectedStdlibProtocolMethod(owner, "invoke", plan.Arity) }
+                : new BirCallInstance { LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(localInvokeSlots[owner.Name]) };
+            call.OwnerType = BirGraphValue.CopyType(owner);
+            call.Virtual = true;
+            call.Recv = Of(receiver);
+            call.Method = "invoke";
+            call.Sig = Enumerable.Range(0, plan.Arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
+            call.Args = arguments;
+            return call;
+        }
+
         BirNewClosure Adapt(IBirExpression construction, TypeNode.Fqn authoredIface, TypeNode.Fn target)
         {
             var plan = PlanAdapter(authoredIface, target);
             // Select the readonly capture interface once. Fields, constructors
             // and the invoke slot must all refer to that same declaration.
-            if (refs?.CompileStdlibName != null && !refs.OwnsStdlibRuntimeDeclaration(plan.Interface.Name))
+            if (authoredIface.KotlinAssembly != null)
                 plan = plan with { Interface = refs.SelectedStdlibKotlinType(plan.Interface.Name, plan.Interface.Args) };
             string name;
             do name = $"dotkt${scope}$PropertyFunctionAdapter{nextAdapter++}";
@@ -57,20 +71,9 @@ static partial class PropertyReferenceFunctionLowering
                     argument = new BirCast { Type = BirGraphValue.CopyType(plan.Interface.Args[i]), E = Of(argument) };
                 return argument;
             }).ToArray();
-            var call = new BirCallInstance {
-                OwnerType = BirGraphValue.CopyType(plan.Interface), Virtual = true,
-                Recv = Of(LocalFieldDefinitions.Select(new BirFieldGet {
-                    OwnerType = self, Recv = Of(new BirThis()), Name = field.Name,
-                }, field)),
-                Method = "invoke", Sig = Enumerable.Range(0, plan.Arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray(),
-                Args = arguments,
-            };
-            // The adapter calls the property interface's function slot. It selects that declaration of the configured
-            // stdlib here; downstream binding only consumes the selection.
-            if (plan.Interface.KotlinAssembly != null)
-                call.DeclarationId = refs.SelectedStdlibProtocolMethod(plan.Interface, "invoke", plan.Arity);
-            else if (localInvokeSlots?.GetValueOrDefault(plan.Interface.Name) is { } invokeSlot)
-                call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invokeSlot);
+            var call = PropertyInvoke(plan, LocalFieldDefinitions.Select(new BirFieldGet {
+                OwnerType = self, Recv = Of(new BirThis()), Name = field.Name,
+            }, field), arguments);
             IBirExpression result = call;
             if (!plan.Interface.Args[^1].Equals(plan.Return) && plan.Return is TypeNode.Tv)
                 result = new BirCast { Type = BirGraphValue.CopyType(plan.Return), E = Of(call) };

@@ -50,7 +50,9 @@ static partial class PropertyReferenceFunctionLowering
             ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Sig = Array.Empty<TypeNode>(),
             Args = new IBirExpression[] { Property() } };
         var ownerStatement = new BirExpressionStatement { Expr = ownerCall };
-        var body = new IBirStatement[] { initial, assigned, invocation, otherInvocation, new BirExpressionStatement { Expr = crossFile },
+        var foreign = new BirLocal { Name = "foreign", Sty = propertyInterface with { KotlinAssembly = "Other" } };
+        var unadapted = new BirVariable { Name = "unadapted", Type = function, Init = foreign };
+        var body = new IBirStatement[] { unadapted, initial, assigned, invocation, otherInvocation, new BirExpressionStatement { Expr = crossFile },
             returned, arrayVariable, castVariable, nativeStatement, ownerStatement };
         var method = new BirFunctionDeclaration { Name = "make", Ret = function, Body = body,
             Params = new[] { new BirParameter { Name = "argument", Type = integer } } };
@@ -71,6 +73,7 @@ static partial class PropertyReferenceFunctionLowering
         var downcasts = GenericDowncastRealignment.Collect(new[] { file });
         var iterable = SupertypeGraph.CollectSource(new[] { file });
         var slots = new Dictionary<string, BirFunctionDeclaration> {
+            ["kotlin.reflect.KProperty0"] = new() { Name = "invoke" },
             [propertyInterface.Name] = new() { Overrides = new[] { new BirOverride { DeclarationId = "function-one-invoke" } } }
         };
         Require(ReferenceEquals(Apply(file, snapshot, localInvokeSlots: slots), file) && ReferenceEquals(file.Methods.Value, methods)
@@ -86,6 +89,7 @@ static partial class PropertyReferenceFunctionLowering
             "mutable function invocation uses declared function storage and retains result stamp");
         Require(ReferenceEquals(otherInvocation.Expr.Value, otherSlot),
             "identical invoke spelling and storage cannot replace a different selected slot");
+        Require(ReferenceEquals(unadapted.Init.Value, foreign), "a foreign namesake is not a property protocol");
 
         var selected = new BirFieldDeclaration { Name = "callback", Type = new TypeNode.Fqn("kotlin.Any") };
         var namesake = new BirFieldDeclaration { Name = "callback", Type = function, Static = true };
@@ -113,7 +117,13 @@ static partial class PropertyReferenceFunctionLowering
             var storage = adapter.Fields.Value.Single();
             var store = (BirSetField)adapter.Ctors.Value.Single().Body.Value.Single();
             var reads = new List<BirFieldGet>();
-            adapter.Visit(node => { if (node is BirFieldGet read) reads.Add(read); });
+            var calls = new List<BirCallInstance>();
+            adapter.Visit(node => {
+                if (node is BirFieldGet read) reads.Add(read);
+                if (node is BirCallInstance call) calls.Add(call);
+            });
+            Require(calls is [var invoke] && invoke.LocalMethodDefinition == RuntimeMethodDefinitions.IdentityOf(slots[propertyInterface.Name]),
+                "each generated call selects the local property invoke declaration");
             Require(storage.LocalFieldDefinitionSlot.HasValue && storageSlots.Add(storage.LocalFieldDefinitionSlot.Value)
                 && store.LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot
                 && reads is [var read] && read.LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot,
@@ -147,7 +157,7 @@ static partial class PropertyReferenceFunctionLowering
             Name = "factory", Ret = genericTarget, TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" } },
             Body = new IBirStatement[] { genericReturn },
         } } };
-        Apply(genericFile, snapshot);
+        Apply(genericFile, snapshot, localInvokeSlots: slots);
         var genericClosure = (BirNewClosure)genericReturn.Value.Value;
         var genericAdapter = genericFile.Types.Value.Single();
         Require(genericClosure.TypeArgs.Value.SequenceEqual(new TypeNode[] { tv0, tv1 })
@@ -165,7 +175,7 @@ static partial class PropertyReferenceFunctionLowering
         var inferred = new BirFileDeclaration { FileClass = "Inferred", Methods = new[] {
             new BirFunctionDeclaration { Name = "nested", Ret = text, Body = new IBirStatement[] { temporary } },
         } };
-        Apply(inferred, snapshot);
+        Apply(inferred, snapshot, localInvokeSlots: slots);
         Require(!temporary.Type.IsPresent && nested.Args.Value[0] is BirNewClosure,
             "untyped enclosing storage stays transparent to a declared inner argument slot");
 
@@ -184,7 +194,7 @@ static partial class PropertyReferenceFunctionLowering
             new BirClassDefinition { Name = "Caller", Kind = "class", Methods = new[] { factory },
                 TypeParams = new[] { new BirTypeParameter { Name = "X" } } },
         } };
-        Apply(constructorFile, snapshot);
+        Apply(constructorFile, snapshot, localInvokeSlots: slots);
         Require(construction.Args.Value[0] is BirNewClosure argument && TypeNodeDataEquality.Equal(argument.FuncType.Value, required),
             "property reference adapted to an already closed constructor slot");
         Console.WriteLine("[typed property function slots] self-test OK (module fields, declared slots, generic adapters, ordered ownership, invocation and transparent containers)");
