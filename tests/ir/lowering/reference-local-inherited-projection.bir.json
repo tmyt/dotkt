@@ -6,14 +6,21 @@
       "params": [{ "name": "view", "type": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] } }],
       "ret": { "t": "fqn", "name": "kotlin.String" },
       "body": [{ "k": "return", "value": {
-        "k": "callInstance", "method": "read", "virtual": true, "sig": [], "args": [],
-        "ownerType": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] },
+        "k": "callInstance",
+        "target": {
+          "kind": "inherited",
+          "ownerType": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] },
+          "overrides": [
+            { "owner": { "t": "fqn", "name": "Left" }, "member": "read", "kind": "method", "arity": 0, "declarationId": "left-read" },
+            { "owner": { "t": "fqn", "name": "Right" }, "member": "read", "kind": "method", "arity": 0, "declarationId": "right-read" }
+          ]
+        },
+        "method": "read",
+        "virtual": true,
+        "sig": [],
+        "args": [],
         "recv": { "k": "local", "name": "view", "sty": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] } },
-        "ret": { "t": "fqn", "name": "kotlin.String" },
-        "overrides": [
-          { "owner": { "t": "fqn", "name": "Left" }, "member": "read", "kind": "method", "arity": 0, "declarationId": "left-read" },
-          { "owner": { "t": "fqn", "name": "Right" }, "member": "read", "kind": "method", "arity": 0, "declarationId": "right-read" }
-        ]
+        "ret": { "t": "fqn", "name": "kotlin.String" }
       }}]
     }
   ],

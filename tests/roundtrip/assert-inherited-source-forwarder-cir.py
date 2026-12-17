@@ -66,7 +66,7 @@ source_method = test_method(source)
 lowered_method = test_method(consumer)
 for owner, count in (("genq.SlotBase", 5), ("genq.SlotConsumer", 2)):
     selected = [node for node in nodes(source_method) if node.get("k") == "callInstance"
-                and node.get("declarationId") == identities[owner]]
+                and node["target"].get("declarationId") == identities[owner]]
     assert len(selected) == count
     calls = [node for node in nodes(lowered_method) if node.get("k") == "callInstance"
              and node.get("ownerType", {}).get("name") == owner + "$star"

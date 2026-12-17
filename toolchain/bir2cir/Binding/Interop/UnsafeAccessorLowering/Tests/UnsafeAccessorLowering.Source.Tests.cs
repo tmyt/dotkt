@@ -297,6 +297,20 @@ static partial class UnsafeAccessorLowering
             && ReferenceEquals(replacement.LocalMethodDefinition, forwarder.LocalMethodDefinition)
             && baseCall.LocalMethodDefinition != null && !ReferenceEquals(baseCall.LocalMethodDefinition, replacement.LocalMethodDefinition)
             && transitions.Methods.Single() == forwarder, "super forwarder confused physical and selected declaration identity");
+        // A published inline occurrence must survive without the module-local link.
+        var inline = new BirFunctionDeclaration { Name = "readBase", DeclarationId = "inline-read",
+            Mods = new BirModifiers { Inline = true }, Params = Array.Empty<BirParameter>(), Ret = integer,
+            Body = new IBirStatement[] { new BirReturn { Value = call with { Recv = new BirThis() } } } };
+        child.Methods = new[] { inline };
+        PrepareInlineSuper([root], SourceTestReferences.Value);
+        var published = (BirCallInstance)((BirReturn)inline.Body.Value[0]).Value.Value;
+        var entry = child.Methods.Value.Single(m => !ReferenceEquals(m, inline));
+        DeclarationSelectionCustody.Publish(published, "inline super");
+        var codec = ExecutableBirCodec.Codec;
+        var decoded = (BirCallInstance)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, published));
+        RequireSourceAccess(ReferenceEquals(published.LocalMethodDefinition, entry.LocalMethodDefinition)
+            && decoded.LocalMethodDefinition == null && decoded.DeclarationId.Value == entry.DeclarationId.Value
+            && decoded.OwnerType.Value is TypeNode.Fqn { Name: "Child" }, "inline super lost its portable target");
         ScopedOpenSuperSignaturesSelfTest();
         Console.WriteLine("[super forwarder] self-test OK (owning receiver, selected base identity and distinct open CLR signatures)");
     }

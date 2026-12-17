@@ -60,10 +60,15 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "ownerType": { "t": "fqn", "name": "SemanticPropertyBox" },
+            "target": {
+              "kind": "kotlin",
+              "ownerType": { "t": "fqn", "name": "SemanticPropertyBox" },
+              "declarationId": "fixture-existential-item-string"
+            },
             "virtual": true,
             "recv": { "k": "local", "name": "box" },
-            "method": "item", "prop": "get", "declarationId": "fixture-existential-item-string",
+            "method": "item",
+            "prop": "get",
             "sig": [{ "t": "fqn", "name": "kotlin.String" }],
             "ret": { "t": "fqn", "name": "kotlin.String" },
             "args": [{ "k": "const", "type": { "t": "fqn", "name": "kotlin.String" }, "value": "ctx" }]

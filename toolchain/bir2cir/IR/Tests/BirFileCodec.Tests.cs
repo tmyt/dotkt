@@ -81,6 +81,9 @@ static partial class BirFileCodec
             """{"kind":"kotlin","ownerType":{"t":"fqn","name":"Owner"}}""",
             """{"kind":"native","ownerType":{"t":"fqn","name":"Owner"},"nativeMethodKey":"key","declarationId":"other"}""",
             """{"kind":"inherited","ownerType":{"t":"fqn","name":"Owner"},"overrides":[]}""",
+            """{"kind":"await","ownerType":{"t":"fqn","name":"Owner"},"awaitProtocol":"task"}""",
+            """{"kind":"objectSlot","ownerType":{"t":"fqn","name":"Owner"},"anySlot":false}""",
+            """{"kind":"iterator","ownerType":{"t":"fqn","name":"Owner"},"externalMember":{"iteratorProtocol":"iterator"}}""",
         })
         {
             var json = $$$"""{"k":"callInstance","target":{{{target}}},"method":"read","args":[],"recv":{"k":"this"}}""";

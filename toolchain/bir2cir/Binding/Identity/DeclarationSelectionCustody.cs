@@ -114,6 +114,7 @@ static partial class DeclarationSelectionCustody
                         throw new InvalidOperationException($"bir2cir: invalid function invocation at {Describe(boundary)}");
                     break;
                 case BirCallInstance call:
+                    if (portable) call.Target.Checked();
                     if (!(call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue
                         || call.ExternalMember.HasValue || LocalCarrier(node) || CanDeferLineage(call, boundary)))
                         RequireCall("call", call.OwnerType.OrDefault(), call.Method.OrDefault(), call.Args.OrEmpty().Length,

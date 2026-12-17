@@ -1025,9 +1025,9 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
     foreach (var call in DescendantObjects(bir))
     {
         if (call["k"]?.GetValue<string>() != "callInstance"
-            || call["ownerType"] is not JsonObject owner || owner["t"]?.GetValue<string>() != "fqn"
+            || call["target"]!["ownerType"] is not JsonObject owner || owner["t"]?.GetValue<string>() != "fqn"
             || owner["name"]?.GetValue<string>() is not string name || !sourceIds.TryGetValue(name, out var identities)) continue;
-        var identity = call["declarationId"]?.GetValue<string>();
+        var identity = call["target"]!["declarationId"]?.GetValue<string>();
         Require(identity != null && identities.Contains(identity), $"{name} call lost or changed its selected source declaration");
         if (call["method"]?.GetValue<string>() == "iterator") selectedOwners.Add(name);
     }
@@ -1037,10 +1037,10 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
     foreach (var call in DescendantObjects(JsonNode.Parse(File.ReadAllText(queryBirPath))!))
     {
         if (call["k"]?.GetValue<string>() != "callInstance"
-            || call["ownerType"]?["name"]?.GetValue<string>() is not string owner
+            || call["target"]!["ownerType"]?["name"]?.GetValue<string>() is not string owner
             || call["method"]?.GetValue<string>() is not string method
             || !sourceQueryIds.TryGetValue((owner, method), out var expectedId)) continue;
-        Require(call["declarationId"]?.GetValue<string>() == expectedId,
+        Require(call["target"]!["declarationId"]?.GetValue<string>() == expectedId,
             $"{owner}.{method} call lost or changed its exact selected query declaration");
         selectedQueries.Add((owner, method));
     }

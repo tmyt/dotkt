@@ -250,8 +250,8 @@ static partial class UnsafeAccessorLowering
         }
         var callResult = edge.Stamp ?? edge.DynamicReturn ?? edge.Return ?? result;
         var replacement = ClrMemberResolution.SelectedPhysicalInstanceCall(receiverType, forwarder, edge.Receiver,
-            edge.Arguments, CopySourceTypes(signature), CopySourceType(callResult)) with {
-            Virtual = false, Sty = CopySourceType(callResult), Target = BirInstanceTarget.Lowered(receiverType, forwarder.DeclarationId),
+            edge.Arguments, CopySourceTypes(signature), CopySourceType(callResult), retainDeclaration: true) with {
+            Virtual = false, Sty = CopySourceType(callResult),
         };
         if (edge.TypeArgs.HasValue) replacement.TypeArgs = CopySourceTypes(edge.TypeArgs.Value);
         if (localEntry != null)

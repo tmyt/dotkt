@@ -51,8 +51,11 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "declarationId": "lowering:unsafe-accessor:hiddenGeneric",
-            "ownerType": { "t": "fqn", "name": "UnsafeAccessorCompleteCallSignatureTarget" },
+            "target": {
+              "kind": "kotlin",
+              "declarationId": "lowering:unsafe-accessor:hiddenGeneric",
+              "ownerType": { "t": "fqn", "name": "UnsafeAccessorCompleteCallSignatureTarget" }
+            },
             "recv": { "k": "local", "name": "target" },
             "method": "hiddenGeneric",
             "sig": [

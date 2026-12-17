@@ -27,9 +27,9 @@ def payloads(method, name):
 producer, source, consumer = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:4]]
 owner = "roundtrip.capturedgeneric.CapturedContextReader"
 selected = [node for node in nodes(source) if node.get("k") == "callInstance"
-            and node.get("ownerType", {}).get("name") == owner + "`2"]
+            and node["target"]["ownerType"].get("name") == owner + "`2"]
 assert len(selected) == 1 and len(selected[0]["typeArgs"]) == 1
-identity = selected[0]["declarationId"]
+identity = selected[0]["target"]["declarationId"]
 declaration = next(item for item in producer["types"] if item["name"] == owner)
 method = next(item for item in declaration["methods"]
               if any(fact.get("id") == identity for fact in payloads(item, "KotlinDeclarationIdentity")))

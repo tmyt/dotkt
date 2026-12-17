@@ -7,8 +7,7 @@ namespace DotKt.Bir.Lowering;
 // operand. Its owner may still need substitution; it is not a wire target.
 internal sealed partial record BirInstanceTarget
 {
-    internal static BirInstanceTarget Lowered(OptionalField<TypeNode> owner = default,
-        OptionalField<string> origin = default) => new() { OwnerType = owner, DeclarationId = origin };
+    internal static BirInstanceTarget Lowered(OptionalField<TypeNode> owner = default) => new() { OwnerType = owner };
 
     internal static BirInstanceTarget Kotlin(OptionalField<TypeNode> owner, OptionalField<string> id,
         OptionalField<string> nativeMethodKey = default, OptionalField<BirOverride[]> overrides = default,
@@ -55,7 +54,8 @@ internal sealed partial record BirInstanceTarget
     internal BirInstanceTarget Checked()
     {
         var iterator = ExternalMember.OrDefault()?.IteratorProtocol.OrDefault();
-        if (!ValidShape || DeclarationId.OrDefault() == "" || NativeMethodKey.OrDefault() == ""
+        if (!ValidShape || ExternalMember.OrDefault() is { } binding && (!binding.Owner.HasValue || !binding.Member.HasValue)
+            || DeclarationId.OrDefault() == "" || NativeMethodKey.OrDefault() == ""
             || AwaitProtocol.OrDefault() == "" || AnySlot.HasValue && !AnySlot.Value
             || (Kind.Value == "iterator" ? string.IsNullOrEmpty(iterator) : iterator != null)
             || Kind.Value == "inherited" && !Overrides.OrEmpty().Any(edge =>

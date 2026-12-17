@@ -561,9 +561,15 @@
       "oneOf": [
         {"properties": {"kind": {"const": "kotlin"}, "awaitProtocol": false, "awaitResult": false}, "required": ["ownerType", "declarationId"]},
         {"properties": {"kind": {"const": "native"}, "declarationId": false, "awaitProtocol": false, "awaitResult": false}, "required": ["ownerType", "nativeMethodKey"]},
-        {"properties": {"kind": {"const": "inherited"}, "declarationId": false, "nativeMethodKey": false, "externalMember": false, "awaitProtocol": false, "awaitResult": false}, "required": ["ownerType", "overrides"]},
+        {"properties": {"kind": {"const": "inherited"}, "declarationId": false, "nativeMethodKey": false,
+          "externalMember": false, "awaitProtocol": false, "awaitResult": false,
+          "overrides": {"contains": {"anyOf": [
+            {"required": ["declarationId"]}, {"required": ["nativeMethodKey"]},
+            {"required": ["inheritedTargets"], "properties": {"inheritedTargets": {"contains": {
+              "anyOf": [{"required": ["declarationId"]}, {"required": ["nativeMethodKey"]}]}}}}
+          ]}}}, "required": ["ownerType", "overrides"]},
         {"properties": {"kind": {"const": "await"}, "declarationId": false, "nativeMethodKey": false, "anySlot": false}, "required": ["ownerType", "awaitProtocol", "awaitResult"]},
-        {"properties": {"kind": {"const": "iterator"}, "declarationId": false, "nativeMethodKey": false, "awaitProtocol": false, "awaitResult": false, "anySlot": false}, "required": ["ownerType", "externalMember"]},
+        {"properties": {"kind": {"const": "iterator"}, "externalMember": {"required": ["iteratorProtocol"], "properties": {"iteratorProtocol": {"minLength": 1}}}, "declarationId": false, "nativeMethodKey": false, "awaitProtocol": false, "awaitResult": false, "anySlot": false}, "required": ["ownerType", "externalMember"]},
         {"properties": {"kind": {"const": "objectSlot"}, "declarationId": false, "nativeMethodKey": false, "externalMember": false, "awaitProtocol": false, "awaitResult": false}, "required": ["ownerType", "anySlot"]}
       ]
     },

@@ -978,8 +978,24 @@ class V:
                     if (not case or set(target) - shape["properties"].keys()
                             or any(target.get(k) is None for k in case["required"])
                             or any(case["properties"].get(k) is False for k in target)
-                            or any(k in o for k in shape["properties"])):
+                            or any(k in o for k in shape["properties"])
+                            or any(not isinstance(target[k], str) or not target[k]
+                                   for k in ("declarationId", "nativeMethodKey", "awaitProtocol") if k in target)
+                            or target.get("anySlot", True) is not True):
                         self.err(f, path, "invalid instance target")
+                    external = target.get("externalMember")
+                    iterator = external.get("iteratorProtocol") if isinstance(external, dict) else None
+                    if (target.get("kind") == "iterator" and not (isinstance(iterator, str) and iterator)
+                            or target.get("kind") != "iterator" and iterator is not None):
+                        self.err(f, path, "iterator protocol requires an iterator target")
+                    if target.get("kind") == "inherited":
+                        edges = target.get("overrides")
+                        def selected(edge):
+                            return isinstance(edge, dict) and (edge.get("declarationId") or edge.get("nativeMethodKey"))
+                        if not isinstance(edges, list) or not any(
+                                selected(edge) or isinstance(edge, dict) and isinstance(edge.get("inheritedTargets"), list)
+                                and any(map(selected, edge["inheritedTargets"])) for edge in edges):
+                            self.err(f, path, "inherited target requires a selected edge")
             if o.get("k") in ("flagsOperation", "primitiveOperation"):
                 kind = o["k"]
                 shape = _definitions["bir" + kind[0].upper() + kind[1:]]

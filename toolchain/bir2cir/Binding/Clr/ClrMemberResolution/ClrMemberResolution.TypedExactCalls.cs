@@ -68,8 +68,11 @@ static partial class ClrMemberResolution
     }
 
     internal static BirCallInstance SelectedPhysicalInstanceCall(TypeNode owner, BirFunctionDeclaration local,
-        IBirExpression receiver, IBirExpression[] arguments, TypeNode[] signature, OptionalField<TypeNode> result) => new() {
-            Target = BirInstanceTarget.Lowered(BirGraphValue.CopyType(owner)), Method = local.Name, Virtual = true,
+        IBirExpression receiver, IBirExpression[] arguments, TypeNode[] signature, OptionalField<TypeNode> result,
+        bool retainDeclaration = false) => new() {
+            Target = retainDeclaration && local.DeclarationId.HasValue ? BirInstanceTarget.Kotlin(BirGraphValue.CopyType(owner), local.DeclarationId)
+                : BirInstanceTarget.Lowered(BirGraphValue.CopyType(owner)),
+            Method = local.Name, Virtual = true,
             Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments,
             Sig = signature, Ret = result, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local),
         };
@@ -78,8 +81,8 @@ static partial class ClrMemberResolution
     // link and its Kotlin origin together across representation and suspend lowering.
     internal static BirCallInstance LocalForwardingCall(TypeNode owner, BirFunctionDeclaration implementation,
         bool virtualDispatch, IBirExpression[] arguments, TypeNode[] signature, TypeNode result) =>
-        SelectedPhysicalInstanceCall(owner, implementation, new BirThis(), arguments, signature, result) with {
-            Virtual = virtualDispatch, ClrOwnerResolved = true, Target = BirInstanceTarget.Lowered(owner, implementation.DeclarationId),
+        SelectedPhysicalInstanceCall(owner, implementation, new BirThis(), arguments, signature, result, retainDeclaration: true) with {
+            Virtual = virtualDispatch, ClrOwnerResolved = true,
         };
 
     // A generated framework slot is an initial binding on its core TypeDef,

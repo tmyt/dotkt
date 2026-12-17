@@ -24,6 +24,11 @@ def errors(node, phase="bir"):
     return validator.viol
 
 assert not errors(call), errors(call)
+for invalid in ({"kind": "inherited", "overrides": []},
+                {"kind": "native", "nativeMethodKey": ""},
+                {"kind": "objectSlot", "anySlot": False},
+                {"kind": "iterator", "externalMember": call["target"]["externalMember"]}):
+    assert errors(dict(call, target=dict(invalid, ownerType=owner))), invalid
 physical = copy.deepcopy(call)
 native_array = {"t": "array", "elem": {"t": "fqn", "name": "System.Int32"}, "rank": 2}
 physical["target"]["externalMember"]["owner"] = json.dumps(dict(owner, args=[native_array]))

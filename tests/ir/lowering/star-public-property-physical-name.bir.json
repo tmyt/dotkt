@@ -41,8 +41,12 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "ownerType": {
-              "t": "fqn", "name": "PublicStarPropertyBox", "args": [{ "t": "star" }]
+            "target": {
+              "kind": "kotlin",
+              "ownerType": {
+                "t": "fqn", "name": "PublicStarPropertyBox", "args": [{ "t": "star" }]
+              },
+              "declarationId": "public-star-label-get"
             },
             "virtual": true,
             "recv": {
@@ -52,9 +56,11 @@
               },
               "value": null
             },
-            "method": "label", "prop": "get", "sig": [],
-            "declarationId": "public-star-label-get",
-            "ret": { "t": "fqn", "name": "kotlin.String" }, "args": []
+            "method": "label",
+            "prop": "get",
+            "sig": [],
+            "ret": { "t": "fqn", "name": "kotlin.String" },
+            "args": []
           }
         }
       ],
