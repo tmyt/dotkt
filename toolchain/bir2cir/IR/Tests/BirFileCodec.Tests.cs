@@ -66,6 +66,7 @@ static partial class BirFileCodec
         foreach (var type in typeof(BirGraphNode).Assembly.GetTypes().Where(type => !type.IsAbstract && type.IsSubclassOf(typeof(BirGraphNode))))
         {
             var node = (BirGraphNode)Activator.CreateInstance(type, nonPublic: true);
+            if (node is BirCallInstance instance) instance.Target = BirInstanceTarget.Kotlin(frame, "selected");
             var buffer = new ArrayBufferWriter<byte>();
             var writer = new MessagePackWriter(buffer);
             FileBirMessagePack.WriteNode(ref writer, node, 0);
@@ -74,6 +75,22 @@ static partial class BirFileCodec
             var restored = FileBirMessagePack.ReadNode(ref reader);
             if (!reader.End || restored.GetType() != type)
                 throw new InvalidOperationException("Missing BIR binary kind: " + node.Tag);
+        }
+
+        foreach (var target in new[] {
+            """{"kind":"kotlin","ownerType":{"t":"fqn","name":"Owner"}}""",
+            """{"kind":"native","ownerType":{"t":"fqn","name":"Owner"},"nativeMethodKey":"key","declarationId":"other"}""",
+            """{"kind":"inherited","ownerType":{"t":"fqn","name":"Owner"},"overrides":[]}""",
+        })
+        {
+            var json = $$$"""{"k":"callInstance","target":{{{target}}},"method":"read","args":[],"recv":{"k":"this"}}""";
+            foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+            {
+                var bytes = codec == BirCarrier.JsonV1 ? Encoding.UTF8.GetBytes(json) : MessagePackSerializer.ConvertFromJson(json);
+                try { ExecutableBirCodec.ReadExpression(codec, bytes); }
+                catch (FormatException) { continue; }
+                throw new InvalidOperationException($"Invalid {codec} instance target accepted: {target}");
+            }
         }
 
         var valid = Encode(input);

@@ -54,6 +54,11 @@ static class ExecutableBirCodec
         if (fields["name"]?.GetValue<string>() != spelling || fields["kotlinType"] is not JsonObject typeMap
             || typeMap["t"]?.GetValue<string>() != "tv")
             throw new InvalidOperationException("Embedded BIR conflated a string with a type record");
+        var selection = new BirCallInstance {
+            Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Parent", [frame]), "read-id", "native-witness",
+                new[] { new BirOverride { Owner = new TypeNode.Fqn("Base", [frame]), DeclarationId = "base-id" } }),
+            Method = "read", Recv = new BirLocal { Name = "receiver" }, Args = Array.Empty<IBirExpression>(),
+        };
         var sourceDefault = new BirValueBlock {
             Type = text,
             Stmts = new IBirStatement[] { new BirSourcePoint { Span = new BirSourceSpan { F = "producer.kt", L = 3 } } },
@@ -82,6 +87,14 @@ static class ExecutableBirCodec
         foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1, BirCarrier.MessagePackDeflateV1 })
         {
             var restored = ReadInline(codec, EncodeInline(codec, source));
+            var selected = (BirCallInstance)ReadExpression(codec, EncodeExpression(codec, selection));
+            var clone = (BirCallInstance)selected.DeepClone();
+            clone.RewriteTypeFieldsInPlace(t => t is TypeNode.Fqn fqn ? fqn with { Args = [text] } : t);
+            clone.Overrides.Value[0].DeclarationId = "changed";
+            if (!selected.StructurallyEquals(selection) || selected.Target.Kind.Value != "kotlin"
+                || clone.OwnerType.Value is not TypeNode.Fqn { Args: [var arg] } || arg != text
+                || clone.DeclarationId.Value != "read-id" || clone.NativeMethodKey.Value != "native-witness")
+                throw new InvalidOperationException("Instance selection lost its applied owner, witness or occurrence");
             if (!JsonNode.DeepEquals(restored.ToDom(), source.ToDom()) || !SameInline(restored, source)
                 || restored.Ret.Value != frame || !restored.FileClass.IsNull)
                 throw new InvalidOperationException("Executable carrier lost frames, values or presence");

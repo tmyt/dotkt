@@ -34,8 +34,8 @@ static partial class ContinuationErasure
         // select native storage without an invented foreign MemberRef.
         var address = new BirFunctionDeclaration { Name = "address", DeclarationId = "continuation-address", Static = false,
             Params = new[] { byrefParameter }, Ret = unit, Body = Array.Empty<IBirStatement>() };
-        var addressCall = new BirCallInstance { OwnerType = ownerType, Method = address.Name,
-            DeclarationId = address.DeclarationId, Sig = new TypeNode[] { byrefParameter.Type.Value }, Ret = unit,
+        var addressCall = new BirCallInstance { Target = BirInstanceTarget.Kotlin(ownerType, address.DeclarationId), Method = address.Name,
+            Sig = new TypeNode[] { byrefParameter.Type.Value }, Ret = unit,
             Recv = E(new BirThis { Sty = ownerType }),
             Args = new IBirExpression[] { new BirByRefOf { Inner = E(fieldRead) } } };
         var use = new BirFunctionDeclaration { Name = "touch", DeclarationId = "continuation-touch", Static = false,

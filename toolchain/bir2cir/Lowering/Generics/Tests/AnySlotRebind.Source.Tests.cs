@@ -21,12 +21,12 @@ static partial class AnySlotRebind
         } };
         var types = CollectLocalTypes(new[] { source });
         BirCallInstance Call(string owner, string method = "ToString") => new() {
-            OwnerType = new TypeNode.Fqn(owner), Method = method,
-            Recv = new BirCallStatic { Method = "receiverEffect", Args = Array.Empty<IBirExpression>() }, AnySlot = true,
+            Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn(owner), "selected-source-slot", anySlot: true), Method = method,
+            Recv = new BirCallStatic { Method = "receiverEffect", Args = Array.Empty<IBirExpression>() },
             Args = method == "Equals" ? new IBirExpression[] {
                 new BirCallStatic { Method = "argumentEffect", Args = Array.Empty<IBirExpression>() },
             } : Array.Empty<IBirExpression>(),
-            DeclarationId = "selected-source-slot", Sty = new TypeNode.Fqn(method == "ToString" ? "kotlin.String" : "kotlin.Int"),
+            Sty = new TypeNode.Fqn(method == "ToString" ? "kotlin.String" : "kotlin.Int"),
         };
         var toString = Call("Unresolved");
         var equals = Call("Unresolved", "Equals");
@@ -39,7 +39,7 @@ static partial class AnySlotRebind
         var ordinaryArray = Call("kotlin.Array");
         var primitiveArray = Call("kotlin.IntArray");
         var super = Call("Unresolved", "Equals"); super.Super = true;
-        var ordinarySuper = Call("Unresolved", "Equals"); ordinarySuper.Super = true; ordinarySuper.AnySlot = default;
+        var ordinarySuper = Call("Unresolved", "Equals"); ordinarySuper.Super = true; ordinarySuper.Target = ordinarySuper.Target.ConsumeObjectSlot();
         var calls = new[] { toString, equals, hash, declared, inherited, nativeBase, external, imported,
             ordinaryArray, primitiveArray, super, ordinarySuper };
         var statements = calls.Select(call => new BirExpressionStatement { Expr = call }).ToArray();
@@ -78,7 +78,7 @@ static partial class AnySlotRebind
         // same-spelled ordinary declaration does not satisfy a selected Any slot.
         Require(!types["Homonym"].DeclaredSlots.Contains("ToString") && !types["Homonym"].DeclaredSlots.Contains("GetHashCode"),
             "an ordinary member spelled like an Object slot is not that slot");
-        var unmarked = new[] { "GetHashCode", "Equals", "ToString" }.Select(name => { var call = Call("Unresolved", name); call.AnySlot = default; return call; }).ToArray();
+        var unmarked = new[] { "GetHashCode", "Equals", "ToString" }.Select(name => { var call = Call("Unresolved", name); call.Target = call.Target.ConsumeObjectSlot(); return call; }).ToArray();
         var homonymSlot = Call("Homonym");
         var homonymStatements = unmarked.Append(homonymSlot).Select(call => new BirExpressionStatement { Expr = call }).ToArray();
         Apply(new BirFileDeclaration { FileClass = "Homonyms", Methods = new[] { new BirFunctionDeclaration { Name = "use",

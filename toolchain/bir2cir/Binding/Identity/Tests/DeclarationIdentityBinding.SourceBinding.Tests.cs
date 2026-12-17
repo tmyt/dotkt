@@ -27,9 +27,9 @@ static partial class DeclarationIdentityBinding
         var outer = new BirCallStatic { Method = "read", DeclarationId = "ordinary", Prop = "get",
             Args = new IBirExpression[] { direct } };
         var factory = new BirCallStatic { Method = "factory", DeclarationId = "factory", DeclarationReferencedFactory = false };
-        var intrinsic = new BirCallInstance { Method = "intrinsic", DeclarationId = "intrinsic" };
+        var intrinsic = new BirCallInstance { Method = "intrinsic", Target = BirInstanceTarget.Kotlin(default, "intrinsic") };
         var bound = new BirNewBoundDelegate { Method = "intrinsic", DeclarationId = "intrinsic" };
-        var alias = new BirCallInstance { Method = "member", DeclarationId = "alias", Prop = "get" };
+        var alias = new BirCallInstance { Method = "member", Target = BirInstanceTarget.Kotlin(default, "alias"), Prop = "get" };
         var local = new BirNewDelegate { Method = "local", DeclarationId = "ordinary" };
         var context = new BirCallStatic { Method = "coroutineContext", Prop = "get", DeclarationId = "context-unbound" };
         var unknown = new BirCallStatic { Method = "unknown", DeclarationId = "unknown" };
@@ -39,8 +39,8 @@ static partial class DeclarationIdentityBinding
         var root = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { method } };
         var importedOwner = new TypeNode.Fqn("Producer") { KotlinAssembly = "ProducerLibrary" };
         var selectedOwner = importedOwner with { Name = "BaseContract" };
-        var imported = new BirCallInstance { Method = "unrelatedLabel", OwnerType = importedOwner,
-            Overrides = new[] { new BirOverride { Owner = selectedOwner, DeclarationId = "ordinary" } } };
+        var imported = new BirCallInstance { Method = "unrelatedLabel", Target = BirInstanceTarget.Inherited(importedOwner, new[] { new BirOverride { Owner = selectedOwner, DeclarationId = "ordinary" } }),
+ };
         DeclarationSelectionCustody.ValidateInput(imported, "test");
         imported.Overrides.Value[0].DeclarationId = default;
         bool MissingSelectionRejected(BirGraphValue input)
@@ -52,11 +52,11 @@ static partial class DeclarationIdentityBinding
         Require(MissingSelectionRejected(imported), "an unkeyed override cannot replace the selected Kotlin declaration");
         var getter = imported with { Prop = "get" };
         Require(MissingSelectionRejected(getter), "a scoped Kotlin property getter cannot replace its selected accessor with a label");
-        getter.Overrides = new[] { new BirOverride { Kind = "getter", Owner = selectedOwner, DeclarationId = "ordinary" } };
+        getter.Target = getter.Target.WithOverrides(new[] { new BirOverride { Kind = "getter", Owner = selectedOwner, DeclarationId = "ordinary" } });
         DeclarationSelectionCustody.ValidateInput(getter, "test");
-        Require(MissingSelectionRejected(getter with { Overrides = new[] {
+        Require(MissingSelectionRejected(getter with { Target = getter.Target.WithOverrides(new[] {
             new BirOverride { Kind = "getter", DeclarationId = "ordinary" },
-        } }), "an ownerless accessor edge cannot choose a declaring application");
+        }) }), "an ownerless accessor edge cannot choose a declaring application");
         var importedStatic = new BirCallStatic { Method = "unrelatedLabel",
             OwnerType = new TypeNode.Fqn("System.Math") { Assembly = "System.Runtime" }, NativeMethodKey = "selected" };
         DeclarationSelectionCustody.ValidateInput(importedStatic, "test");

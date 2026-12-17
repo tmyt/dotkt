@@ -19,7 +19,7 @@ static partial class ExactExternalDeclarationIdentity
             Ret = new TypeNode.Fqn("System.Object") };
         var baseDescriptor = new BirMethodImpl { Owner = current, Member = "ToString", Params = Array.Empty<TypeNode>(),
             Ret = new TypeNode.Fqn("System.String") };
-        var unrelated = new BirCallInstance { OwnerType = sourceEdge, Method = "Use", Sig = Array.Empty<TypeNode>(),
+        var unrelated = new BirCallInstance { Target = BirInstanceTarget.Lowered(sourceEdge), Method = "Use", Sig = Array.Empty<TypeNode>(),
             Args = Array.Empty<IBirExpression>(), Recv = OptionalField<IBirExpression>.Of(new BirThis()) };
         var method = new BirFunctionDeclaration { Name = "Bridge", Ret = sourceEdge, Params = Array.Empty<BirParameter>(),
             ClrInterfaceImpls = new[] { descriptor }, ClrBaseImpls = new[] { baseDescriptor },

@@ -22,7 +22,7 @@ static partial class ConstructedMemberReturnSubstitution
     {
         var kind = Str(obj["k"]);
         var owner = kind switch {
-            "callInstance" => obj["ownerType"],
+            "callInstance" => obj["target"]?["ownerType"],
             "clrInstance" or "clrGenericInstance" or "clrPropGet" => obj["type"],
             _ => null,
         };

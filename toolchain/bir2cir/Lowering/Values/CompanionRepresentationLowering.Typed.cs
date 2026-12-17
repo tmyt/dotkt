@@ -186,7 +186,7 @@ static partial class CompanionRepresentationLowering
                 {
                     var physical = new TypeNode.Fqn(association.PhysicalName);
                     switch (node) {
-                        case BirCallInstance value: value.OwnerType = physical; break;
+                        case BirCallInstance value: value.Target = value.Target.WithOwnerType(physical); break;
                         case BirFieldGet value: value.OwnerType = physical; break;
                         case BirSetField value: value.OwnerType = physical; break;
                         case BirFieldSetExpression value: value.OwnerType = physical; break;

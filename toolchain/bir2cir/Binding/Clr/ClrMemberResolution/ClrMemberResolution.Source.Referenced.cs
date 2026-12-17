@@ -119,7 +119,7 @@ static partial class ClrMemberResolution
         switch (node)
         {
             case BirCallStatic c: c.MemberRef = reference; c.DeclarationId = default; c.NativeMethodKey = default; break;
-            case BirCallInstance c: c.MemberRef = reference; c.DeclarationId = default; c.NativeMethodKey = default; break;
+            case BirCallInstance c: c.MemberRef = reference; c.Target = BirInstanceTarget.Lowered(c.OwnerType); break;
             case BirConstrainedCall c: c.MemberRef = reference; c.DeclarationId = default; c.NativeMethodKey = default; break;
             case BirNewDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;
             case BirNewBoundDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;

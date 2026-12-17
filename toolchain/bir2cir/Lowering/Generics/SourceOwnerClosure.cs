@@ -91,7 +91,7 @@ static class SourceOwnerClosure
                 };
             node = node switch {
                 BirCallInstance call when Select(call.OwnerType.OrDefault(), call.Recv.OrDefault()) is { } selected
-                    => call with { OwnerType = selected.Owner, _erasedConstraintDispatch = selected.Erased },
+                    => call with { Target = call.Target.WithOwnerType(selected.Owner), _erasedConstraintDispatch = selected.Erased },
                 BirNativeInstance call when Select(call.Type.OrDefault(), call.Recv.OrDefault()) is { } selected
                     => call with { Type = selected.Owner, _erasedConstraintDispatch = selected.Erased },
                 BirGenericInstance call when Select(call.Type.OrDefault(), call.Recv.OrDefault()) is { } selected

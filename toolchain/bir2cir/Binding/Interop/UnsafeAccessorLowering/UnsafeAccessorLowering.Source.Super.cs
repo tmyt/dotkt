@@ -221,7 +221,7 @@ static partial class UnsafeAccessorLowering
                     MemberRef = targetRef,
                 },
                 BirCallInstance original => original with {
-                    Recv = self, OwnerType = CopySourceType(resolvedOwner), Args = args, TypeArgs = typeArgs,
+                    Recv = self, Target = original.Target.WithOwnerType(CopySourceType(resolvedOwner)), Args = args, TypeArgs = typeArgs,
                     Sig = CopySourceTypes(declarationSignature), Ret = CopySourceType(result),
                     DynRet = CopySourceType(result), Sty = CopySourceType(result), MemberRef = targetRef,
                 },
@@ -251,7 +251,7 @@ static partial class UnsafeAccessorLowering
         var callResult = edge.Stamp ?? edge.DynamicReturn ?? edge.Return ?? result;
         var replacement = ClrMemberResolution.SelectedPhysicalInstanceCall(receiverType, forwarder, edge.Receiver,
             edge.Arguments, CopySourceTypes(signature), CopySourceType(callResult)) with {
-            Virtual = false, Sty = CopySourceType(callResult), DeclarationId = forwarder.DeclarationId,
+            Virtual = false, Sty = CopySourceType(callResult), Target = BirInstanceTarget.Lowered(receiverType, forwarder.DeclarationId),
         };
         if (edge.TypeArgs.HasValue) replacement.TypeArgs = CopySourceTypes(edge.TypeArgs.Value);
         if (localEntry != null)

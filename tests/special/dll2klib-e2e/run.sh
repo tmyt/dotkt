@@ -559,7 +559,7 @@ explicit_impl="$OUT/explicit-slot-il/ExplicitSlotProbe.dll"
 jq -e 'any(.. | objects; .k? == "callInline" and .callee.name? == "explicitslotprobe.firstStructuralValue")' \
 	"$OUT/bir/consumer.bir.json" >/dev/null || die "structural iterator was not imported through the inline path"
 jq -e 'any(.. | objects; .k? == "callEval" and .expr.method? == "InheritedDefault"
-    and .expr.declarationId? != null and ((.expr.args | map(.id)) as $args
+    and .expr.target.declarationId? != null and ((.expr.args | map(.id)) as $args
     | any(.bindings[]; (.id as $id | $args | index($id)) != null and .expr.k == "defaultArg"
         and .expr.nativeMethodKey != null and .expr.ownerType.name == "Probe.OptionalDefaultBase"
         and .expr.ownerType.assembly == "Probe")))' \

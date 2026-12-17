@@ -54,12 +54,11 @@ static partial class MemberCallSubstitution
             {
                 var authoredReceiver = new BirLocal { Name = "authored", Sty = new TypeNode.Fqn("Own") };
                 BirCallInstance Authored(string identity) => new() {
-                    OwnerType = new TypeNode.Fqn("Own"), Recv = authoredReceiver, Method = physical,
-                    DeclarationId = identity == null ? default : OptionalField<string>.Of(identity), Sig = signature,
+                    Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Own"), identity == null ? default : OptionalField<string>.Of(identity), overrides: new[] { new BirOverride { Owner = Probe("Probe.Collection", new TypeNode[] { integer }),
+                        Member = member, Kind = "method", Arity = signature.Length, DeclarationId = "native-" + member } }), Recv = authoredReceiver, Method = physical,
+                    Sig = signature,
                     Args = signature.Select(_ => (IBirExpression)new BirConstant {
                         Type = integer, Value = new BirLiteral.IntegerLiteral(7) }).ToArray(),
-                    Overrides = new[] { new BirOverride { Owner = Probe("Probe.Collection", new TypeNode[] { integer }),
-                        Member = member, Kind = "method", Arity = signature.Length, DeclarationId = "native-" + member } },
                 };
                 foreach (var identity in new[] { "local-" + member, "referenced-" + member })
                 {
@@ -70,7 +69,7 @@ static partial class MemberCallSubstitution
                         "an exact authored declaration must retain its own slot and receiver, not the mapped ancestor");
                 }
                 var inheritedReference = Authored("referenced-" + member);
-                inheritedReference.OwnerType = new TypeNode.Fqn("Child");
+                inheritedReference.Target = inheritedReference.Target.WithOwnerType(new TypeNode.Fqn("Child"));
                 Require(TransformCall(inheritedReference, refs, context) == null
                     && inheritedReference.OwnerType.Value is TypeNode.Fqn { Name: "Child" },
                     "a selected referenced base declaration must survive until its actual owner is closed");
@@ -100,10 +99,10 @@ static partial class MemberCallSubstitution
                 Require(TransformCall(mismatched, refs, context) == null,
                     "a scoped edge must not close a declaration from a different TypeDef");
 
-                var scopedReceiver = scoped with { OwnerType = edge.Owner };
+                var scopedReceiver = scoped with { Target = scoped.Target.WithOwnerType(edge.Owner) };
                 Require(SelectedInheritedAliasIntrinsic(scopedReceiver, refs)?.Binding.Intrinsic == physical,
                     "a scoped alias receiver must accept the binding from the selected TypeDef");
-                var mismatchedReceiver = mismatched with { OwnerType = edge.Owner };
+                var mismatchedReceiver = mismatched with { Target = mismatched.Target.WithOwnerType(edge.Owner) };
                 Require(SelectedInheritedAliasIntrinsic(mismatchedReceiver, refs) == null,
                     "a scoped alias receiver must not borrow a binding from a different TypeDef");
 
@@ -112,8 +111,8 @@ static partial class MemberCallSubstitution
                 var sibling = (BirOverride)edge.DeepClone();
                 sibling.Owner = ((TypeNode.Fqn)sibling.Owner.Value) with { Args = [text] };
                 var ordinaryCall = Authored(null);
-                var scopedCall = Authored(null) with { OwnerType = edge.Owner };
-                ordinaryCall.Overrides = scopedCall.Overrides = new[] { edge, duplicate };
+                var scopedCall = Authored(null) with { Target = Authored(null).Target.WithOwnerType(edge.Owner) };
+                ordinaryCall.Target = ordinaryCall.Target.WithOverrides(new[] { edge, duplicate }); scopedCall.Target = scopedCall.Target.WithOverrides(new[] { edge, duplicate });
                 Require(TransformCall(ordinaryCall, refs, context) is BirNativeInstance
                     && SelectedInheritedAliasIntrinsic(scopedCall, refs) != null,
                     "duplicate records of one selected application must not be treated as competing declarations");
@@ -126,27 +125,27 @@ static partial class MemberCallSubstitution
                 foreach (var edges in new[] { new[] { edge, sibling }, new[] { sibling, edge } })
                 {
                     ordinaryCall = Authored(null);
-                    scopedCall = Authored(null) with { OwnerType = edge.Owner };
-                    ordinaryCall.Overrides = scopedCall.Overrides = edges;
+                    scopedCall = Authored(null) with { Target = Authored(null).Target.WithOwnerType(edge.Owner) };
+                    ordinaryCall.Target = ordinaryCall.Target.WithOverrides(edges); scopedCall.Target = scopedCall.Target.WithOverrides(edges);
                     RejectSibling(() => TransformCall(ordinaryCall, refs, context));
                     RejectSibling(() => SelectedInheritedAliasIntrinsic(scopedCall, refs));
                 }
                 var explicitEdge = (BirOverride)edge.DeepClone();
                 explicitEdge.SelectedPublicDeclaration = true;
                 ordinaryCall = Authored(null);
-                scopedCall = Authored(null) with { OwnerType = edge.Owner };
-                ordinaryCall.Overrides = scopedCall.Overrides = new[] { sibling, explicitEdge };
+                scopedCall = Authored(null) with { Target = Authored(null).Target.WithOwnerType(edge.Owner) };
+                ordinaryCall.Target = ordinaryCall.Target.WithOverrides(new[] { sibling, explicitEdge }); scopedCall.Target = scopedCall.Target.WithOverrides(new[] { sibling, explicitEdge });
                 Require(TransformCall(ordinaryCall, refs, context) is BirNativeInstance
                     && SelectedInheritedAliasIntrinsic(scopedCall, refs) != null,
                     "the frontend's explicit selection must precede another constructed edge");
             }
 
             _localDeclarationIds = new HashSet<string> { "array-object" };
-            var arrayObject = new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.Array"), Method = "toString",
-                DeclarationId = "array-object", AnySlot = true, Recv = new BirLocal { Name = "array" },
+            var arrayObject = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("kotlin.Array"), "array-object", overrides: new[] { new BirOverride { Owner = new TypeNode.Fqn("kotlin.Any"),
+                    Member = "toString", Kind = "method", Arity = 0 } }, anySlot: true), Method = "toString",
+                Recv = new BirLocal { Name = "array" },
                 Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
-                Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("kotlin.Any"),
-                    Member = "toString", Kind = "method", Arity = 0 } } };
+ };
             Require(TransformCall(arrayObject, refs, context) is BirObjectMethod,
                 "an unmatched native-ancestor search must not suppress independent array object lowering");
 
@@ -208,8 +207,8 @@ static partial class MemberCallSubstitution
                 "explicit owners must keep their construction frame and promote generic shape without re-evaluating arguments");
 
             var receiver = Effect("CompanionOnce", Probe("Probe.Companion"));
-            var property = new BirCallInstance { OwnerType = Probe("Probe.Companion"), Recv = receiver,
-                Method = "pi", DeclarationId = "selected-pi", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = real };
+            var property = new BirCallInstance { Target = BirInstanceTarget.Kotlin(Probe("Probe.Companion"), "selected-pi"), Recv = receiver,
+                Method = "pi", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = real };
             var propertyResult = TransformCall(property, refs, context);
             Require(propertyResult is BirValueBlock block
                 && block.Stmts.Value.Single() is BirVariable {
@@ -218,8 +217,8 @@ static partial class MemberCallSubstitution
                 && block.Result.Value is BirPropertyGet { Name.Value: "PI", Static.Value: true, Ret.Value: TypeNode.Fqn { Name: "kotlin.Double" } },
                 "mapping a companion must preserve its unread receiver before the native property read");
 
-            var slice = new BirCallInstance { OwnerType = Probe("Probe.String"), Recv = Effect("ReceiverOnce", text),
-                Method = "slice", DeclarationId = "selected-slice", Sig = new TypeNode[] { integer, integer }, Ret = text,
+            var slice = new BirCallInstance { Target = BirInstanceTarget.Kotlin(Probe("Probe.String"), "selected-slice"), Recv = Effect("ReceiverOnce", text),
+                Method = "slice", Sig = new TypeNode[] { integer, integer }, Ret = text,
                 Args = new IBirExpression[] { Effect("StartOnce", integer), Effect("EndOnce", integer) } };
             var adapted = TransformCall(slice, refs, context);
             var effects = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -268,12 +267,12 @@ static partial class MemberCallSubstitution
             Require(InferArgType(facts) == integer && RetToken(facts) == real
                 && InferArgType(new BirLocal { Sty = text }) is TypeNode.Fqn { Name: "object" },
                 "argument/result readers must retain their distinct exact priorities and ignore Sty inference");
-            var localProperty = new BirCallInstance { OwnerType = new TypeNode.Fqn("Own"), Method = "size", Prop = "get",
-                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), DeclarationId = "own-size" };
-            var inheritedProperty = new BirCallInstance { OwnerType = new TypeNode.Fqn("Derived"), Method = "size", Prop = "get",
-                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Overrides = new[] { new BirOverride {
+            var localProperty = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Own"), "own-size"), Method = "size", Prop = "get",
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() };
+            var inheritedProperty = new BirCallInstance { Target = BirInstanceTarget.Inherited(new TypeNode.Fqn("Derived"), new[] { new BirOverride {
                     Owner = new TypeNode.Fqn("Derived"), Member = "size", Kind = "getter", InheritedTargets = new[] {
-                        new BirInheritedOverrideTarget { Owner = new TypeNode.Fqn("Own"), DeclarationId = "own-size" } } } } };
+                        new BirInheritedOverrideTarget { Owner = new TypeNode.Fqn("Own"), DeclarationId = "own-size" } } } }), Method = "size", Prop = "get",
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() };
             _localPropertyAccessors = new Dictionary<string, string> { ["own-size"] = "allocated" };
             Require(TransformCall(localProperty, refs, context) == null && localProperty.Method.Value == "size" && localProperty.Prop.Value == "get"
                 && TransformCall(inheritedProperty, refs, context) == null && inheritedProperty.Method.Value == "size",
@@ -308,8 +307,8 @@ static partial class MemberCallSubstitution
         using var refs = ReferenceMetadataIndex.CatalogTestIndex((assembly, catalog));
         var owner = new TypeNode.Fqn(type) { KotlinAssembly = assembly };
         var integer = new TypeNode.Fqn("kotlin.Int");
-        BirCallInstance Getter(string id) => new() { OwnerType = owner, Method = "data", Prop = "get",
-            DeclarationId = id, Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
+        BirCallInstance Getter(string id) => new() { Target = BirInstanceTarget.Kotlin(owner, id), Method = "data", Prop = "get",
+            Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
             Recv = new BirLocal { Name = "receiver", Sty = owner }, Ret = integer };
         if (TransformCall(Getter("getter"), refs, context) is not BirConvert { To.Value: TypeNode.Fqn { Name: "int" } })
             throw new InvalidOperationException("Value-class getter selection did not preserve its storage conversion");

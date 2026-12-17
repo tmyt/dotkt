@@ -14,9 +14,9 @@ spec.loader.exec_module(schema)
 
 owner = {"t": "fqn", "name": "System.IComparable`1", "args": [
     {"t": "fqn", "name": "Foreign.Box`1", "args": [{"t": "tv", "scope": "type", "i": 1}]}]}
-call = {"k": "callInstance", "ownerType": {"t": "fqn", "name": "Foreign.Order"},
-        "recv": {"k": "local", "name": "left"}, "method": "compareTo", "args": [],
-        "externalMember": {"owner": json.dumps(owner), "member": "CompareTo"}}
+call = {"k": "callInstance", "recv": {"k": "local", "name": "left"}, "method": "compareTo", "args": [],
+        "target": {"kind": "native", "ownerType": {"t": "fqn", "name": "Foreign.Order"},
+                   "nativeMethodKey": "key", "externalMember": {"owner": json.dumps(owner), "member": "CompareTo"}}}
 
 def errors(node, phase="bir"):
     validator = schema.V()
@@ -26,22 +26,22 @@ def errors(node, phase="bir"):
 assert not errors(call), errors(call)
 physical = copy.deepcopy(call)
 native_array = {"t": "array", "elem": {"t": "fqn", "name": "System.Int32"}, "rank": 2}
-physical["externalMember"]["owner"] = json.dumps(dict(owner, args=[native_array]))
+physical["target"]["externalMember"]["owner"] = json.dumps(dict(owner, args=[native_array]))
 assert not errors(physical), errors(physical)
 
 for malformed_owner in (None, owner, "not JSON", "null", "{}",
                         json.dumps(dict(owner, args=["Foreign.Box"])),
                         json.dumps(dict(owner, args=[{"t": "unknown"}]))):
     malformed = copy.deepcopy(call)
-    malformed["externalMember"]["owner"] = malformed_owner
+    malformed["target"]["externalMember"]["owner"] = malformed_owner
     assert errors(malformed), malformed
 for field in ("owner", "member"):
     malformed = copy.deepcopy(call)
-    del malformed["externalMember"][field]
+    del malformed["target"]["externalMember"][field]
     assert errors(malformed), malformed
-for value in (None, [], "binding", dict(call["externalMember"], extra=True),
-              dict(call["externalMember"], member=42)):
-    malformed = dict(call, externalMember=value)
+for value in (None, [], "binding", dict(call["target"]["externalMember"], extra=True),
+              dict(call["target"]["externalMember"], member=42)):
+    malformed = dict(call, target=dict(call["target"], externalMember=value))
     assert errors(malformed), malformed
 assert errors(call, "cir"), "foreign declaration binding must be consumed before CIR"
 static_owner = {"t": "fqn", "name": "System.ArraySegment`1", "args": [{"t": "tv", "scope": "method", "i": 0}]}
@@ -49,12 +49,12 @@ static_call = {"k": "callStatic", "method": "op_Equality", "args": [],
                "externalMember": {"owner": json.dumps(static_owner), "member": "op_Equality"}}
 assert not errors(static_call), errors(static_call)
 assert errors(static_call, "cir"), "static binding must also be consumed before CIR"
-assert errors({"k": "local", "name": "x", "externalMember": call["externalMember"]}), "binding requires a member call"
+assert errors({"k": "local", "name": "x", "externalMember": call["target"]["externalMember"]}), "binding requires a member call"
 ordinary = copy.deepcopy(call)
-del ordinary["externalMember"]
-ordinary["ownerType"] = json.dumps(owner)
+del ordinary["target"]["externalMember"]
+ordinary["target"]["ownerType"] = json.dumps(owner)
 assert errors(ordinary), "ordinary owner strings must still fail"
-ordinary["ownerType"] = native_array
+ordinary["target"]["ownerType"] = native_array
 assert errors(ordinary), "physical foreign types must not become ordinary BIR types"
 
 override = {"owner": {"t": "fqn", "name": "Foreign.Order"}, "member": "compareTo",
@@ -104,7 +104,7 @@ assert errors(relative, "bir"), "relative scope must remain inside executable ca
 assert errors(relative, "cir"), "physical links must state an absolute owner"
 
 quoted_call = {"owner": owner, "name": "Selected", "arguments": [],
-               "methodKey": "selected-method", "externalMember": call["externalMember"]}
+               "methodKey": "selected-method", "externalMember": call["target"]["externalMember"]}
 def upcast_quote(call):
     return {"k": "expressionQuote", "parameterName": "x",
             "tree": {"type": owner, "upcast": {"type": owner, "call": call}}}

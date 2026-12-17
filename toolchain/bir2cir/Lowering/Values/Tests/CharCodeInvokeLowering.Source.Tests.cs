@@ -56,7 +56,7 @@ static partial class CharCodeInvokeLowering
             InvokedType = new TypeNode.Fn(false, text, []) { Reflective = true },
             Recv = new BirLocal { Name = "reflective" }, Args = Array.Empty<IBirExpression>(),
         } };
-        var ordinary = new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.FunctionMeter", [text]) { Assembly = "Audit" }, Method = "invoke",
+        var ordinary = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("kotlin.FunctionMeter", [text]) { Assembly = "Audit" }), Method = "invoke",
             Recv = new BirLocal { Name = "ordinary" }, Args = Array.Empty<IBirExpression>() };
         var ordinaryStatement = new BirExpressionStatement { Expr = ordinary };
         var invokeFile = File(invocation, reflective, ordinaryStatement);

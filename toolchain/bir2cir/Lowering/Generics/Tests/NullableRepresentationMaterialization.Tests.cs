@@ -202,8 +202,7 @@ static partial class NullableRepresentationMaterialization
             derived.Base = TestType("DescriptorBase", TestTv(1, "type"));
             var forward = TestMethod("forward", TestType("kotlin.Unit"), TestValue("value", TestType("DescriptorBox", TestNullable(TestTv(1, "type")))));
             var call = new BirCallInstance {
-                Method = "accept", DeclarationId = "descriptor-base-accept",
-                OwnerType = TestType("DescriptorDerived", TestTv(0, "type"), TestTv(1, "type")),
+                Method = "accept", Target = BirInstanceTarget.Kotlin(TestType("DescriptorDerived", TestTv(0, "type"), TestTv(1, "type")), "descriptor-base-accept"),
                 Recv = new BirThis(), Args = new IBirExpression[] { new BirLocal { Name = "value" } }, Ret = TestType("kotlin.Unit"),
             };
             var signature = new TypeNode[] { TestType("DescriptorBox", TestNullable(TestTv(1, "type"))) };
@@ -243,8 +242,8 @@ static partial class NullableRepresentationMaterialization
         var property = new BirPropertyDeclaration { Name = "extensionValue", PropertyAssociation = "p", Type = TestType("Box", TestNullable(TestTv(0))) };
         var getter = TestMethod("extensionValue", property.Type.Value); getter.PropertyAssociation = "p"; getter.PropertyAccessor = "get";
         getter.TypeParams = new[] { TestParameter("T") };
-        var awaiting = new BirCallInstance { Method = "await", OwnerType = TestType("ForeignTask", TestType("kotlin.Int")),
-            AwaitProtocol = "selected-await-protocol", AwaitResult = TestTv(0, "type"), Args = Array.Empty<IBirExpression>() };
+        var awaiting = new BirCallInstance { Method = "await", Target = BirInstanceTarget.Await(TestType("ForeignTask", TestType("kotlin.Int")), "selected-await-protocol", TestTv(0, "type")),
+            Args = Array.Empty<IBirExpression>() };
         var dispatch = new BirCallInline { Owner = TestType("Base"), TypeArgs = Array.Empty<TypeNode>(), Ga = 0,
             Recvs = new BirInlineReceivers { DispatchTypeArgs = new TypeNode[] { TestType("kotlin.String") },
                 Dispatch = new BirLocal { Name = "receiver", Sty = TestType("Base", TestType("kotlin.String")) } } };

@@ -556,7 +556,7 @@ static partial class BirTypeLowering
         var signature = new TypeNode[] { nestedType };
         var selected = new BirMemberReference { DeclaringType = owner, Assembly = "Selected", Name = "selected",
             ParameterTypes = signature, ReturnType = nestedType };
-        var call = new BirCallInstance { OwnerType = owner with { Assembly = "Selected" }, MemberRef = selected };
+        var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(owner with { Assembly = "Selected" }), MemberRef = selected };
         Apply(new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } },
         } } }, new PhysicalTypeContext(null, physicalNames: new Dictionary<string, string> {

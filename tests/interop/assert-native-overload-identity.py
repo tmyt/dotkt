@@ -32,7 +32,7 @@ with open(cir_path, encoding="utf-8") as stream:
     cir = json.load(stream)
 
 bir_calls = [node for node in nodes(bir) if node.get("k") == "callInstance"
-             and node.get("ownerType", {}).get("name") in owners
+             and node["target"]["ownerType"].get("name") in owners
              and node.get("method") in ("Echo", "Plain", "Optional")]
 assert bir_calls, "native calls disappeared from BIR"
 seen = set()
@@ -40,7 +40,7 @@ open_controls = 0
 for call in bir_calls:
     signature = [bare(item) for item in call.get("shapeTypes", call.get("sig", []))]
     assert signature, call
-    owner = call["ownerType"]
+    owner = call["target"]["ownerType"]
     if owner.get("args") == [fqn("kotlin.Int")]:
         assert signature[0] == fqn("kotlin.Int"), ("lost selected declaration", call)
         result = call.get("sty", call.get("ret"))

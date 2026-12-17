@@ -63,7 +63,7 @@ for method, (owner, _) in expected.items():
     matches = [call for call in bir_calls if call.get("method") == method]
     if len(matches) != 1:
         raise SystemExit(f"found {len(matches)} BIR super calls for {method}, expected 1: {bir_calls!r}")
-    actual_owner = matches[0].get("ownerType", {}).get("name")
+    actual_owner = matches[0]["target"]["ownerType"].get("name")
     if actual_owner != owner or matches[0].get("virtual") is not False:
         raise SystemExit(
             f"BIR {method} must preserve the immediate Kotlin owner {owner}, got {matches[0]!r}"
@@ -96,9 +96,9 @@ for method, owner in cir_expected.items():
 # Bound and unbound property references must carry the same selected accessor and
 # instantiated override edges as the direct calls, even when all three dispatch correctly.
 def slot_calls(method):
-    return [(node["prop"], node["declarationId"], node.get("overrides"))
+    return [(node["prop"], node["target"]["declarationId"], node["target"].get("overrides"))
             for node in objects(method) if node.get("k") == "callInstance"
-            and node.get("method") == "slotValue" and node["ownerType"].get("name") == "RuntimeTypesSlotImpl"]
+            and node.get("method") == "slotValue" and node["target"]["ownerType"].get("name") == "RuntimeTypesSlotImpl"]
 
 caller = next(m for m in type_decl(bir, "RuntimeTypesSlotImpl")["methods"] if m["name"] == "exercise")
 direct = {call[0]: call for call in slot_calls(caller)}

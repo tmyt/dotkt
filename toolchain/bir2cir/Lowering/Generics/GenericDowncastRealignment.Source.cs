@@ -38,7 +38,7 @@ static partial class GenericDowncastRealignment
             if (node is BirCallInstance { Recv.HasValue: true, Recv.Value: BirLocal { Name.HasValue: true } local,
                     OwnerType.HasValue: true, OwnerType.Value: TypeNode.Fqn owner } call
                 && locals.TryGetValue(local.Name.Value, out var actual) && SameDefinition(actual, owner, refs))
-                call.OwnerType = owner with { Args = actual.Args.Select(BirGraphValue.CopyType).ToArray() };
+                call.Target = call.Target.WithOwnerType(owner with { Args = actual.Args.Select(BirGraphValue.CopyType).ToArray() });
 
             var childScope = locals;
             node.VisitSourceParameters((name, _) => childScope = childScope.Remove(name));

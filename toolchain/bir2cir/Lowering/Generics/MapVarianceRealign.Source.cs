@@ -83,7 +83,7 @@ static partial class MapVarianceRealign
                             && InvariantGenericArgs(bound, refs) is { } boundArguments && boundArguments.Length == arguments.Length)
                         {
                             var aligned = RealignArgs((TypeNode.Fqn)owner, arguments, boundArguments);
-                            if (aligned != owner) call.OwnerType = aligned;
+                            if (aligned != owner) call.Target = call.Target.WithOwnerType(aligned);
                         }
                         break;
                 }

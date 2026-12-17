@@ -32,7 +32,7 @@ static partial class KotlinPropertyAccessors
         };
         var receiver = new BirLocal { Name = "receiver" };
         var call = new BirCallInstance { Method = "selected", Recv = receiver, Args = Array.Empty<IBirExpression>(),
-            PropertyName = "value", PropertyAccessor = "get", DeclarationId = "selected-id" };
+            PropertyName = "value", PropertyAccessor = "get", Target = BirInstanceTarget.Kotlin(default, "selected-id") };
         getter1.Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } };
         var property1 = Property("local"); var property2 = Property("local");
         property2.KotlinAccessors = new[] { "get" };

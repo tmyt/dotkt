@@ -24,7 +24,7 @@ static partial class InheritedMemberOwnerBinding
         var expectedOwner = new TypeNode.Fqn(sourceOwner.Name, new TypeNode[] { text });
         BirLocal Receiver() => new() { Name = "receiver", Sty = receiverOwner };
         var signature = new TypeNode[] { variable };
-        var direct = new BirCallInstance { OwnerType = sourceOwner, Method = "read", Recv = Receiver(),
+        var direct = new BirCallInstance { Target = BirInstanceTarget.Lowered(sourceOwner), Method = "read", Recv = Receiver(),
             Sig = signature, Ret = variable, Virtual = true, Args = Array.Empty<IBirExpression>() };
         var bound = new BirNewBoundDelegate { OwnerType = sourceOwner, CalleeOwner = receiverOwner, Method = "read", Recv = Receiver(),
             Sig = signature, Virtual = true };
@@ -37,7 +37,7 @@ static partial class InheritedMemberOwnerBinding
         var fixedCall = direct with { ClrOwnerResolved = true };
         var unstamped = direct with { Recv = new BirCallStatic { Ret = receiverOwner } };
         var expressions = new IBirExpression[] { direct, bound, native, property, setter, add, remove, clrDelegate, fixedCall, unstamped };
-        var bareThis = new BirCallInstance { OwnerType = new TypeNode.Fqn(sourceOwner.Name), Method = "read",
+        var bareThis = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn(sourceOwner.Name)), Method = "read",
             Recv = new BirThis(), Super = true, Virtual = true, Sig = signature, Ret = variable, Args = Array.Empty<IBirExpression>() };
         var derived = new BirClassDefinition { Name = receiverOwner.Name, Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = sourceOwner, Methods = new[] { new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(),
@@ -77,22 +77,22 @@ static partial class InheritedMemberOwnerBinding
         var nativeReceiver = new TypeNode.Fqn("probe.Receiver`2", [variable, text]) { Assembly = "Native" };
         var openAncestor = new TypeNode.Fqn("probe.Contract`1", [new TypeNode.Tv("type", 1)]) { Assembly = "Contract" };
         var ancestor = new BirOverride { Owner = openAncestor, Member = "unusedEdgeLabel", Kind = "method", NativeMethodKey = "exact" };
-        var nativeUse = new BirCallInstance { OwnerType = nativeReceiver, Method = "unusedCallLabel", Recv = Receiver(),
-            Overrides = new[] { ancestor, ancestor }, Sig = signature };
+        var nativeUse = new BirCallInstance { Target = BirInstanceTarget.Inherited(nativeReceiver, new[] { ancestor, ancestor }), Method = "unusedCallLabel", Recv = Receiver(),
+            Sig = signature };
         if (NativeAncestorWitnesses(nativeUse).Distinct().Single() != ("exact", (TypeNode)(openAncestor with { Args = [text] })))
             throw new InvalidOperationException("Inherited CLR method selection did not preserve its selected declaring frame");
         using (var core = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]))
         {
             var list = ReferenceMetadataIndex.ClrDefinitionType(typeof(List<>)) with { Args = [text] };
             var collection = ReferenceMetadataIndex.ClrDefinitionType(typeof(ICollection<>)) with { Args = [variable] };
-            var valid = nativeUse with { OwnerType = list, Overrides = new[] { ancestor with { Owner = collection } } };
+            var valid = nativeUse with { Target = BirInstanceTarget.Inherited(list, new[] { ancestor with { Owner = collection } }) };
             if (!ApplySelectedNativeAncestor(valid, shape, core) || valid.NativeMethodKey.OrDefault() != "exact"
                 || valid.OwnerType.OrDefault() != collection with { Args = [text] }
                 || !ReferenceEquals(valid.Recv.Value, nativeUse.Recv.Value) || !ReferenceEquals(valid.Sig.Value, signature))
                 throw new InvalidOperationException("An exact CLR ancestor did not preserve its constructed receiver operands");
 
             var unrelated = ReferenceMetadataIndex.ClrDefinitionType(typeof(IComparer<>)) with { Args = [variable] };
-            var invalid = nativeUse with { OwnerType = list, Overrides = new[] { ancestor with { Owner = unrelated } } };
+            var invalid = nativeUse with { Target = BirInstanceTarget.Inherited(list, new[] { ancestor with { Owner = unrelated } }) };
             var rejected = false;
             try { ApplySelectedNativeAncestor(invalid, shape, core); }
             catch (InvalidOperationException error) when (error.Message.Contains("outside its receiver hierarchy")) { rejected = true; }
@@ -192,17 +192,17 @@ static partial class InheritedMemberOwnerBinding
             var baseType = new TypeNode.Fqn(baseName) { Assembly = right };
             var derived = new TypeNode.Fqn("Scoped.Derived");
             var readKey = refs.NativeMethodKeyOf(refs.ResolveSelectedType(baseType).GetMethod("Read"));
-            var call = new BirCallInstance { OwnerType = baseType, Method = "Read", Recv = new BirLocal { Name = "value", Sty = derived },
-                NativeMethodKey = readKey, Virtual = true, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
+            var call = new BirCallInstance { Target = BirInstanceTarget.Native(baseType, readKey), Method = "Read", Recv = new BirLocal { Name = "value", Sty = derived },
+                Virtual = true, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
                 Ret = new TypeNode.Fqn("System.Int32") };
-            var direct = call with { OwnerType = baseType };
-            var unselected = call with { OwnerType = new TypeNode.Fqn(baseName), Method = "ReadUnique", NativeMethodKey = default };
+            var direct = call with { Target = call.Target.WithOwnerType(baseType) };
+            var unselected = call with { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn(baseName)), Method = "ReadUnique" };
             var genericOwner = new TypeNode.Fqn(genericBaseName, [argument]) { Assembly = right };
             var genericArgument = new TypeNode.Tv("method", 0);
-            var generic = new BirCallInstance { OwnerType = genericOwner, Method = "Pick",
+            var generic = new BirCallInstance { Target = BirInstanceTarget.Native(genericOwner, refs.NativeMethodKeyOf(refs.ResolveSelectedType(genericOwner).GetMethod("Pick"))), Method = "Pick",
                 Recv = new BirLocal { Name = "generic", Sty = genericOwner },
                 Args = new IBirExpression[] { new BirLocal { Name = "x" }, new BirLocal { Name = "y" } },
-                NativeMethodKey = refs.NativeMethodKeyOf(refs.ResolveSelectedType(genericOwner).GetMethod("Pick")), Virtual = true,
+                Virtual = true,
                 TypeArgs = new TypeNode[] { argument }, Sig = new TypeNode[] { argument, genericArgument }, Ret = genericArgument };
             var objectType = new TypeNode.Fqn("System.Object");
             var exactOwner = new TypeNode.Fqn(name, [objectType]) { Assembly = right };

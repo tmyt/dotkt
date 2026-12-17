@@ -5697,379 +5697,118 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCallInstance ReadBirCallInstance(ref MessagePackReader reader)
+    internal static BirInstanceTarget ReadBirInstanceTarget(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        OptionalField<bool> field0 = default;
-        OptionalField<BirExternalMemberBinding> field1 = default;
-        OptionalField<TypeNode> field2 = default;
-        OptionalField<bool> field3 = default;
-        OptionalField<IBirExpression> field4 = default;
-        OptionalField<string> field5 = default;
+        OptionalField<string> field0 = default;
+        OptionalField<TypeNode> field1 = default;
+        OptionalField<string> field2 = default;
+        OptionalField<string> field3 = default;
+        OptionalField<BirOverride[]> field4 = default;
+        OptionalField<BirExternalMemberBinding> field5 = default;
         OptionalField<string> field6 = default;
-        OptionalField<TypeNode[]> field7 = default;
-        OptionalField<TypeNode[]> field8 = default;
-        OptionalField<TypeNode[]> field9 = default;
-        OptionalField<TypeNode[]> field10 = default;
-        OptionalField<TypeNode> field11 = default;
-        OptionalField<TypeNode> field12 = default;
-        OptionalField<IBirExpression[]> field13 = default;
-        OptionalField<bool> field14 = default;
-        OptionalField<string> field15 = default;
-        OptionalField<TypeNode> field16 = default;
-        OptionalField<BirOverride[]> field17 = default;
-        OptionalField<bool> field18 = default;
-        OptionalField<bool> field19 = default;
-        OptionalField<TypeNode> field20 = default;
-        OptionalField<string> field21 = default;
-        OptionalField<TypeNode> field22 = default;
-        OptionalField<string> field23 = default;
-        OptionalField<BirTypeParameter[]> field24 = default;
-        OptionalField<BirTypeParameter[]> field25 = default;
-        OptionalField<TypeNode[]> field26 = default;
-        OptionalField<TypeNode> field27 = default;
-        OptionalField<string> field28 = default;
-        OptionalField<BirMethodWitness[]> field29 = default;
-        OptionalField<TypeNode> field30 = default;
-        OptionalField<TypeNode> field31 = default;
-        OptionalField<bool> field32 = default;
-        OptionalField<bool> field33 = default;
-        OptionalField<BirTypeParameter[]> field34 = default;
-        OptionalField<int> field35 = default;
-        OptionalField<IBirExpression[]> field36 = default;
-        OptionalField<string> field37 = default;
-        OptionalField<string> field38 = default;
-        OptionalField<TypeNode[]> field39 = default;
-        OptionalField<bool> field40 = default;
-        OptionalField<bool> field41 = default;
-        OptionalField<SourceTypeVector> field42 = default;
-        OptionalField<CapturedGenericArgument[]> field43 = default;
-        OptionalField<TypeNode> field44 = default;
-        OptionalField<string> field45 = default;
-        OptionalField<IBirExpression[]> field46 = default;
-        OptionalField<int[]> field47 = default;
-        OptionalField<int> field48 = default;
-        OptionalField<TypeNode> field49 = default;
-        OptionalField<TypeNode[]> field50 = default;
-        OptionalField<BirMemberReference> field51 = default;
-        OptionalField<bool> field52 = default;
-        OptionalField<bool> field53 = default;
-        OptionalField<bool> field54 = default;
-        OptionalField<TypeNode[]> field55 = default;
-        OptionalField<TypeNode> field56 = default;
+        OptionalField<TypeNode> field7 = default;
+        OptionalField<bool> field8 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 57); if (IrMessagePack.ReadString(ref reader) != "callInstance") throw new FormatException(); break;
-                case "companionCall":
+                case "kind":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "externalMember":
-                    Seen(ref seen, 1UL << 1);
-                    field1 = reader.TryReadNil() ? OptionalField<BirExternalMemberBinding>.Null : OptionalField<BirExternalMemberBinding>.Of(ReadBirExternalMemberBinding(ref reader));
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "ownerType":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "declarationId":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "virtual":
+                case "nativeMethodKey":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "recv":
+                case "overrides":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<BirOverride[]>.Null : OptionalField<BirOverride[]>.Of(ReadArray<BirOverride>(ref reader, (ref MessagePackReader reader) => ReadBirOverride(ref reader)));
                     break;
-                case "method":
+                case "externalMember":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field5 = reader.TryReadNil() ? OptionalField<BirExternalMemberBinding>.Null : OptionalField<BirExternalMemberBinding>.Of(ReadBirExternalMemberBinding(ref reader));
                     break;
-                case "prop":
+                case "awaitProtocol":
                     Seen(ref seen, 1UL << 6);
                     field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "sig":
-                    Seen(ref seen, 1UL << 7);
-                    field7 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
-                    break;
-                case "typeArgs":
-                    Seen(ref seen, 1UL << 8);
-                    field8 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
-                    break;
-                case "shapeTypes":
-                    Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
-                    break;
-                case "argTypes":
-                    Seen(ref seen, 1UL << 10);
-                    field10 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
-                    break;
-                case "dynRet":
-                    Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
-                case "ret":
-                    Seen(ref seen, 1UL << 12);
-                    field12 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
-                case "args":
-                    Seen(ref seen, 1UL << 13);
-                    field13 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
-                    break;
-                case "suspendCall":
-                    Seen(ref seen, 1UL << 14);
-                    field14 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "awaitProtocol":
-                    Seen(ref seen, 1UL << 15);
-                    field15 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
                 case "awaitResult":
-                    Seen(ref seen, 1UL << 16);
-                    field16 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
-                case "overrides":
-                    Seen(ref seen, 1UL << 17);
-                    field17 = reader.TryReadNil() ? OptionalField<BirOverride[]>.Null : OptionalField<BirOverride[]>.Of(ReadArray<BirOverride>(ref reader, (ref MessagePackReader reader) => ReadBirOverride(ref reader)));
+                    Seen(ref seen, 1UL << 7);
+                    field7 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "anySlot":
-                    Seen(ref seen, 1UL << 18);
-                    field18 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "super":
-                    Seen(ref seen, 1UL << 19);
-                    field19 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "companionReceiver":
-                    Seen(ref seen, 1UL << 20);
-                    field20 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
-                    break;
-                case "declarationId":
-                    Seen(ref seen, 1UL << 21);
-                    field21 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "sty":
-                    Seen(ref seen, 1UL << 22);
-                    field22 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
-                case "memberVisibility":
-                    Seen(ref seen, 1UL << 23);
-                    field23 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "memberOwnerTypeParams":
-                    Seen(ref seen, 1UL << 24);
-                    field24 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader)));
-                    break;
-                case "memberMethodTypeParams":
-                    Seen(ref seen, 1UL << 25);
-                    field25 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader)));
-                    break;
-                case "memberSignature":
-                    Seen(ref seen, 1UL << 26);
-                    field26 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
-                    break;
-                case "memberReturnType":
-                    Seen(ref seen, 1UL << 27);
-                    field27 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
-                case "nativeMethodKey":
-                    Seen(ref seen, 1UL << 28);
-                    field28 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "projectedMethodWitnesses":
-                    Seen(ref seen, 1UL << 29);
-                    field29 = reader.TryReadNil() ? OptionalField<BirMethodWitness[]>.Null : OptionalField<BirMethodWitness[]>.Of(ReadArray<BirMethodWitness>(ref reader, (ref MessagePackReader reader) => ReadBirMethodWitness(ref reader)));
-                    break;
-                case "_erasedValueVariable":
-                    Seen(ref seen, 1UL << 30);
-                    field30 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
-                case "retSuspendFnTypePre":
-                    Seen(ref seen, 1UL << 31);
-                    field31 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
-                    break;
-                case "_innerFactoryArguments":
-                    Seen(ref seen, 1UL << 32);
-                    field32 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "declarationReferencedIntrinsic":
-                    Seen(ref seen, 1UL << 33);
-                    field33 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "_resolvedMethodTypeParams":
-                    Seen(ref seen, 1UL << 34);
-                    field34 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader)));
-                    break;
-                case "nullableWitnessCount":
-                    Seen(ref seen, 1UL << 35);
-                    field35 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
-                    break;
-                case "nullablePendingWitnesses":
-                    Seen(ref seen, 1UL << 36);
-                    field36 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
-                    break;
-                case "propertyName":
-                    Seen(ref seen, 1UL << 37);
-                    field37 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "propertyAccessor":
-                    Seen(ref seen, 1UL << 38);
-                    field38 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "functionCallSignature":
-                    Seen(ref seen, 1UL << 39);
-                    field39 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
-                    break;
-                case "_erasedConstraintDispatch":
-                    Seen(ref seen, 1UL << 40);
-                    field40 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "_exactExistentialBridgeOwnerCall":
-                    Seen(ref seen, 1UL << 41);
-                    field41 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "_foreignDeclarationSignature":
-                    Seen(ref seen, 1UL << 42);
-                    field42 = reader.TryReadNil() ? OptionalField<SourceTypeVector>.Null : OptionalField<SourceTypeVector>.Of(SourceTypeVector.ReadFrozenText(TLayout.ReadRecord(ref reader)));
-                    break;
-                case "_capturedGenericArgument":
-                    Seen(ref seen, 1UL << 43);
-                    field43 = reader.TryReadNil() ? OptionalField<CapturedGenericArgument[]>.Null : OptionalField<CapturedGenericArgument[]>.Of(ReadArray<CapturedGenericArgument>(ref reader, (ref MessagePackReader reader) => ReadCapturedGenericArgument(ref reader)));
-                    break;
-                case "_capturedGenericResult":
-                    Seen(ref seen, 1UL << 44);
-                    field44 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
-                case "_capturedGenericTarget":
-                    Seen(ref seen, 1UL << 45);
-                    field45 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "reflectedArguments":
-                    Seen(ref seen, 1UL << 46);
-                    field46 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
-                    break;
-                case "projectedAddressOperands":
-                    Seen(ref seen, 1UL << 47);
-                    field47 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
-                    break;
-                case "localMethodDefinitionSlot":
-                    Seen(ref seen, 1UL << 48);
-                    field48 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
-                    break;
-                case "calleeRet":
-                    Seen(ref seen, 1UL << 49);
-                    field49 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
-                case "calleeParams":
-                    Seen(ref seen, 1UL << 50);
-                    field50 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
-                    break;
-                case "memberRef":
-                    Seen(ref seen, 1UL << 51);
-                    field51 = reader.TryReadNil() ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
-                    break;
-                case "clrOwnerResolved":
-                    Seen(ref seen, 1UL << 52);
-                    field52 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "static":
-                    Seen(ref seen, 1UL << 53);
-                    field53 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "_physicalDeclarationSignature":
-                    Seen(ref seen, 1UL << 54);
-                    field54 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "resolvedMemberParams":
-                    Seen(ref seen, 1UL << 55);
-                    field55 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
-                    break;
-                case "resolvedMemberReturn":
-                    Seen(ref seen, 1UL << 56);
-                    field56 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 default: throw new FormatException();
             }
         }
         reader.Depth--;
-        return new BirCallInstance
-        {
-            CompanionCall = field0,
-            ExternalMember = field1,
-            OwnerType = field2,
-            Virtual = field3,
-            Recv = field4,
-            Method = field5,
-            Prop = field6,
-            Sig = field7,
-            TypeArgs = field8,
-            ShapeTypes = field9,
-            ArgTypes = field10,
-            DynRet = field11,
-            Ret = field12,
-            Args = field13,
-            SuspendCall = field14,
-            AwaitProtocol = field15,
-            AwaitResult = field16,
-            Overrides = field17,
-            AnySlot = field18,
-            Super = field19,
-            CompanionReceiver = field20,
-            DeclarationId = field21,
-            Sty = field22,
-            MemberVisibility = field23,
-            MemberOwnerTypeParams = field24,
-            MemberMethodTypeParams = field25,
-            MemberSignature = field26,
-            MemberReturnType = field27,
-            NativeMethodKey = field28,
-            ProjectedMethodWitnesses = field29,
-            _erasedValueVariable = field30,
-            RetSuspendFnTypePre = field31,
-            _innerFactoryArguments = field32,
-            DeclarationReferencedIntrinsic = field33,
-            _resolvedMethodTypeParams = field34,
-            NullableWitnessCount = field35,
-            NullablePendingWitnesses = field36,
-            PropertyName = field37,
-            PropertyAccessor = field38,
-            FunctionCallSignature = field39,
-            _erasedConstraintDispatch = field40,
-            _exactExistentialBridgeOwnerCall = field41,
-            _foreignDeclarationSignature = field42,
-            _capturedGenericArgument = field43,
-            _capturedGenericResult = field44,
-            _capturedGenericTarget = field45,
-            ReflectedArguments = field46,
-            ProjectedAddressOperands = field47,
-            LocalMethodDefinitionSlot = field48,
-            CalleeRet = field49,
-            CalleeParams = field50,
-            MemberRef = field51,
-            ClrOwnerResolved = field52,
-            Static = field53,
-            _physicalDeclarationSignature = field54,
-            ResolvedMemberParams = field55,
-            ResolvedMemberReturn = field56,
-        };
+        return BirInstanceTarget.Decode(field0, field1, field2, field3, field4, field5, field6, field7, field8);
     }
 
-    internal static void WriteBirCallInstance(ref MessagePackWriter writer, BirCallInstance value, int depth)
+    internal static void WriteBirInstanceTarget(ref MessagePackWriter writer, BirInstanceTarget value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.ExternalMember.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Prop.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.ShapeTypes.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.DynRet.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value.AwaitProtocol.IsPresent ? 1 : 0) + (value.AwaitResult.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.AnySlot.IsPresent ? 1 : 0) + (value.Super.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberMethodTypeParams.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._innerFactoryArguments.IsPresent ? 1 : 0) + (value.DeclarationReferencedIntrinsic.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.NullableWitnessCount.IsPresent ? 1 : 0) + (value.NullablePendingWitnesses.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.FunctionCallSignature.IsPresent ? 1 : 0) + (value._erasedConstraintDispatch.IsPresent ? 1 : 0) + (value._exactExistentialBridgeOwnerCall.IsPresent ? 1 : 0) + (value._foreignDeclarationSignature.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._capturedGenericTarget.IsPresent ? 1 : 0) + (value.ReflectedArguments.IsPresent ? 1 : 0) + (value.ProjectedAddressOperands.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (value.CalleeRet.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
-        writer.Write("k");
-        writer.Write("callInstance");
-        if (value.CompanionCall.IsPresent)
+        writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.ExternalMember.IsPresent ? 1 : 0) + (value.AwaitProtocol.IsPresent ? 1 : 0) + (value.AwaitResult.IsPresent ? 1 : 0) + (value.AnySlot.IsPresent ? 1 : 0));
+        if (value.Kind.IsPresent)
         {
-            writer.Write("companionCall");
-            if (value.CompanionCall.IsNull) writer.WriteNil();
+            writer.Write("kind");
+            if (value.Kind.IsNull) writer.WriteNil();
             else
             {
-                writer.Write(value.CompanionCall.Value);
+                IrMessagePack.WriteString(ref writer, value.Kind.Value);
+            }
+        }
+        if (value.OwnerType.IsPresent)
+        {
+            writer.Write("ownerType");
+            if (value.OwnerType.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.OwnerType.Value, depth + 1);
+            }
+        }
+        if (value.DeclarationId.IsPresent)
+        {
+            writer.Write("declarationId");
+            if (value.DeclarationId.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+            }
+        }
+        if (value.NativeMethodKey.IsPresent)
+        {
+            writer.Write("nativeMethodKey");
+            if (value.NativeMethodKey.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
+            }
+        }
+        if (value.Overrides.IsPresent)
+        {
+            writer.Write("overrides");
+            if (value.Overrides.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.Overrides.Value.Length);
+                foreach (var item0 in value.Overrides.Value)
+                {
+                    WriteBirOverride(ref writer, item0, depth + 1 + 1);
+                }
             }
         }
         if (value.ExternalMember.IsPresent)
@@ -6081,13 +5820,357 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 WriteBirExternalMemberBinding(ref writer, value.ExternalMember.Value, depth + 1);
             }
         }
-        if (value.OwnerType.IsPresent)
+        if (value.AwaitProtocol.IsPresent)
         {
-            writer.Write("ownerType");
-            if (value.OwnerType.IsNull) writer.WriteNil();
+            writer.Write("awaitProtocol");
+            if (value.AwaitProtocol.IsNull) writer.WriteNil();
             else
             {
-                CirMessagePack.WriteType(ref writer, value.OwnerType.Value, depth + 1);
+                IrMessagePack.WriteString(ref writer, value.AwaitProtocol.Value);
+            }
+        }
+        if (value.AwaitResult.IsPresent)
+        {
+            writer.Write("awaitResult");
+            if (value.AwaitResult.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.AwaitResult.Value, depth + 1);
+            }
+        }
+        if (value.AnySlot.IsPresent)
+        {
+            writer.Write("anySlot");
+            if (value.AnySlot.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.AnySlot.Value);
+            }
+        }
+    }
+
+    internal static BirCallInstance ReadBirCallInstance(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<BirInstanceTarget> field0 = default;
+        OptionalField<bool> field1 = default;
+        OptionalField<bool> field2 = default;
+        OptionalField<IBirExpression> field3 = default;
+        OptionalField<string> field4 = default;
+        OptionalField<string> field5 = default;
+        OptionalField<TypeNode[]> field6 = default;
+        OptionalField<TypeNode[]> field7 = default;
+        OptionalField<TypeNode[]> field8 = default;
+        OptionalField<TypeNode[]> field9 = default;
+        OptionalField<TypeNode> field10 = default;
+        OptionalField<TypeNode> field11 = default;
+        OptionalField<IBirExpression[]> field12 = default;
+        OptionalField<bool> field13 = default;
+        OptionalField<bool> field14 = default;
+        OptionalField<TypeNode> field15 = default;
+        OptionalField<TypeNode> field16 = default;
+        OptionalField<string> field17 = default;
+        OptionalField<BirTypeParameter[]> field18 = default;
+        OptionalField<BirTypeParameter[]> field19 = default;
+        OptionalField<TypeNode[]> field20 = default;
+        OptionalField<TypeNode> field21 = default;
+        OptionalField<BirMethodWitness[]> field22 = default;
+        OptionalField<TypeNode> field23 = default;
+        OptionalField<TypeNode> field24 = default;
+        OptionalField<bool> field25 = default;
+        OptionalField<bool> field26 = default;
+        OptionalField<BirTypeParameter[]> field27 = default;
+        OptionalField<int> field28 = default;
+        OptionalField<IBirExpression[]> field29 = default;
+        OptionalField<string> field30 = default;
+        OptionalField<string> field31 = default;
+        OptionalField<TypeNode[]> field32 = default;
+        OptionalField<bool> field33 = default;
+        OptionalField<bool> field34 = default;
+        OptionalField<SourceTypeVector> field35 = default;
+        OptionalField<CapturedGenericArgument[]> field36 = default;
+        OptionalField<TypeNode> field37 = default;
+        OptionalField<string> field38 = default;
+        OptionalField<IBirExpression[]> field39 = default;
+        OptionalField<int[]> field40 = default;
+        OptionalField<TypeNode> field41 = default;
+        OptionalField<TypeNode[]> field42 = default;
+        OptionalField<bool> field43 = default;
+        OptionalField<bool> field44 = default;
+        OptionalField<bool> field45 = default;
+        OptionalField<TypeNode[]> field46 = default;
+        OptionalField<TypeNode> field47 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "k": Seen(ref seen, 1UL << 48); if (IrMessagePack.ReadString(ref reader) != "callInstance") throw new FormatException(); break;
+                case "target":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<BirInstanceTarget>.Null : OptionalField<BirInstanceTarget>.Of(ReadBirInstanceTarget(ref reader));
+                    break;
+                case "companionCall":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "virtual":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "recv":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
+                    break;
+                case "method":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "prop":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "sig":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "typeArgs":
+                    Seen(ref seen, 1UL << 7);
+                    field7 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "shapeTypes":
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "argTypes":
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "dynRet":
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "ret":
+                    Seen(ref seen, 1UL << 11);
+                    field11 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "args":
+                    Seen(ref seen, 1UL << 12);
+                    field12 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
+                    break;
+                case "suspendCall":
+                    Seen(ref seen, 1UL << 13);
+                    field13 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "super":
+                    Seen(ref seen, 1UL << 14);
+                    field14 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "companionReceiver":
+                    Seen(ref seen, 1UL << 15);
+                    field15 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    break;
+                case "sty":
+                    Seen(ref seen, 1UL << 16);
+                    field16 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "memberVisibility":
+                    Seen(ref seen, 1UL << 17);
+                    field17 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "memberOwnerTypeParams":
+                    Seen(ref seen, 1UL << 18);
+                    field18 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader)));
+                    break;
+                case "memberMethodTypeParams":
+                    Seen(ref seen, 1UL << 19);
+                    field19 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader)));
+                    break;
+                case "memberSignature":
+                    Seen(ref seen, 1UL << 20);
+                    field20 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "memberReturnType":
+                    Seen(ref seen, 1UL << 21);
+                    field21 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "projectedMethodWitnesses":
+                    Seen(ref seen, 1UL << 22);
+                    field22 = reader.TryReadNil() ? OptionalField<BirMethodWitness[]>.Null : OptionalField<BirMethodWitness[]>.Of(ReadArray<BirMethodWitness>(ref reader, (ref MessagePackReader reader) => ReadBirMethodWitness(ref reader)));
+                    break;
+                case "_erasedValueVariable":
+                    Seen(ref seen, 1UL << 23);
+                    field23 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "retSuspendFnTypePre":
+                    Seen(ref seen, 1UL << 24);
+                    field24 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    break;
+                case "_innerFactoryArguments":
+                    Seen(ref seen, 1UL << 25);
+                    field25 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "declarationReferencedIntrinsic":
+                    Seen(ref seen, 1UL << 26);
+                    field26 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "_resolvedMethodTypeParams":
+                    Seen(ref seen, 1UL << 27);
+                    field27 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader)));
+                    break;
+                case "nullableWitnessCount":
+                    Seen(ref seen, 1UL << 28);
+                    field28 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                case "nullablePendingWitnesses":
+                    Seen(ref seen, 1UL << 29);
+                    field29 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
+                    break;
+                case "propertyName":
+                    Seen(ref seen, 1UL << 30);
+                    field30 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "propertyAccessor":
+                    Seen(ref seen, 1UL << 31);
+                    field31 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "functionCallSignature":
+                    Seen(ref seen, 1UL << 32);
+                    field32 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "_erasedConstraintDispatch":
+                    Seen(ref seen, 1UL << 33);
+                    field33 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "_exactExistentialBridgeOwnerCall":
+                    Seen(ref seen, 1UL << 34);
+                    field34 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "_foreignDeclarationSignature":
+                    Seen(ref seen, 1UL << 35);
+                    field35 = reader.TryReadNil() ? OptionalField<SourceTypeVector>.Null : OptionalField<SourceTypeVector>.Of(SourceTypeVector.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    break;
+                case "_capturedGenericArgument":
+                    Seen(ref seen, 1UL << 36);
+                    field36 = reader.TryReadNil() ? OptionalField<CapturedGenericArgument[]>.Null : OptionalField<CapturedGenericArgument[]>.Of(ReadArray<CapturedGenericArgument>(ref reader, (ref MessagePackReader reader) => ReadCapturedGenericArgument(ref reader)));
+                    break;
+                case "_capturedGenericResult":
+                    Seen(ref seen, 1UL << 37);
+                    field37 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "_capturedGenericTarget":
+                    Seen(ref seen, 1UL << 38);
+                    field38 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "reflectedArguments":
+                    Seen(ref seen, 1UL << 39);
+                    field39 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
+                    break;
+                case "projectedAddressOperands":
+                    Seen(ref seen, 1UL << 40);
+                    field40 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
+                    break;
+                case "calleeRet":
+                    Seen(ref seen, 1UL << 41);
+                    field41 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "calleeParams":
+                    Seen(ref seen, 1UL << 42);
+                    field42 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "clrOwnerResolved":
+                    Seen(ref seen, 1UL << 43);
+                    field43 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "static":
+                    Seen(ref seen, 1UL << 44);
+                    field44 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "_physicalDeclarationSignature":
+                    Seen(ref seen, 1UL << 45);
+                    field45 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "resolvedMemberParams":
+                    Seen(ref seen, 1UL << 46);
+                    field46 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "resolvedMemberReturn":
+                    Seen(ref seen, 1UL << 47);
+                    field47 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        if (!field0.HasValue) throw new FormatException();
+        return new BirCallInstance
+        {
+            Target = field0.Value,
+            CompanionCall = field1,
+            Virtual = field2,
+            Recv = field3,
+            Method = field4,
+            Prop = field5,
+            Sig = field6,
+            TypeArgs = field7,
+            ShapeTypes = field8,
+            ArgTypes = field9,
+            DynRet = field10,
+            Ret = field11,
+            Args = field12,
+            SuspendCall = field13,
+            Super = field14,
+            CompanionReceiver = field15,
+            Sty = field16,
+            MemberVisibility = field17,
+            MemberOwnerTypeParams = field18,
+            MemberMethodTypeParams = field19,
+            MemberSignature = field20,
+            MemberReturnType = field21,
+            ProjectedMethodWitnesses = field22,
+            _erasedValueVariable = field23,
+            RetSuspendFnTypePre = field24,
+            _innerFactoryArguments = field25,
+            DeclarationReferencedIntrinsic = field26,
+            _resolvedMethodTypeParams = field27,
+            NullableWitnessCount = field28,
+            NullablePendingWitnesses = field29,
+            PropertyName = field30,
+            PropertyAccessor = field31,
+            FunctionCallSignature = field32,
+            _erasedConstraintDispatch = field33,
+            _exactExistentialBridgeOwnerCall = field34,
+            _foreignDeclarationSignature = field35,
+            _capturedGenericArgument = field36,
+            _capturedGenericResult = field37,
+            _capturedGenericTarget = field38,
+            ReflectedArguments = field39,
+            ProjectedAddressOperands = field40,
+            CalleeRet = field41,
+            CalleeParams = field42,
+            ClrOwnerResolved = field43,
+            Static = field44,
+            _physicalDeclarationSignature = field45,
+            ResolvedMemberParams = field46,
+            ResolvedMemberReturn = field47,
+        };
+    }
+
+    internal static void WriteBirCallInstance(ref MessagePackWriter writer, BirCallInstance value, int depth)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(2 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Prop.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.ShapeTypes.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.DynRet.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value.Super.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberMethodTypeParams.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._innerFactoryArguments.IsPresent ? 1 : 0) + (value.DeclarationReferencedIntrinsic.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.NullableWitnessCount.IsPresent ? 1 : 0) + (value.NullablePendingWitnesses.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.FunctionCallSignature.IsPresent ? 1 : 0) + (value._erasedConstraintDispatch.IsPresent ? 1 : 0) + (value._exactExistentialBridgeOwnerCall.IsPresent ? 1 : 0) + (value._foreignDeclarationSignature.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._capturedGenericTarget.IsPresent ? 1 : 0) + (value.ReflectedArguments.IsPresent ? 1 : 0) + (value.ProjectedAddressOperands.IsPresent ? 1 : 0) + (value.CalleeRet.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
+        writer.Write("k");
+        writer.Write("callInstance");
+        writer.Write("target");
+        WriteBirInstanceTarget(ref writer, value.Target.Checked(), depth + 1);
+        if (value.CompanionCall.IsPresent)
+        {
+            writer.Write("companionCall");
+            if (value.CompanionCall.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.CompanionCall.Value);
             }
         }
         if (value.Virtual.IsPresent)
@@ -6223,47 +6306,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 writer.Write(value.SuspendCall.Value);
             }
         }
-        if (value.AwaitProtocol.IsPresent)
-        {
-            writer.Write("awaitProtocol");
-            if (value.AwaitProtocol.IsNull) writer.WriteNil();
-            else
-            {
-                IrMessagePack.WriteString(ref writer, value.AwaitProtocol.Value);
-            }
-        }
-        if (value.AwaitResult.IsPresent)
-        {
-            writer.Write("awaitResult");
-            if (value.AwaitResult.IsNull) writer.WriteNil();
-            else
-            {
-                CirMessagePack.WriteType(ref writer, value.AwaitResult.Value, depth + 1);
-            }
-        }
-        if (value.Overrides.IsPresent)
-        {
-            writer.Write("overrides");
-            if (value.Overrides.IsNull) writer.WriteNil();
-            else
-            {
-                CheckDepth(depth + 1);
-                writer.WriteArrayHeader(value.Overrides.Value.Length);
-                foreach (var item0 in value.Overrides.Value)
-                {
-                    WriteBirOverride(ref writer, item0, depth + 1 + 1);
-                }
-            }
-        }
-        if (value.AnySlot.IsPresent)
-        {
-            writer.Write("anySlot");
-            if (value.AnySlot.IsNull) writer.WriteNil();
-            else
-            {
-                writer.Write(value.AnySlot.Value);
-            }
-        }
         if (value.Super.IsPresent)
         {
             writer.Write("super");
@@ -6280,15 +6322,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 TLayout.WriteType(ref writer, value.CompanionReceiver.Value, depth + 1);
-            }
-        }
-        if (value.DeclarationId.IsPresent)
-        {
-            writer.Write("declarationId");
-            if (value.DeclarationId.IsNull) writer.WriteNil();
-            else
-            {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.Sty.IsPresent)
@@ -6358,15 +6391,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 CirMessagePack.WriteType(ref writer, value.MemberReturnType.Value, depth + 1);
-            }
-        }
-        if (value.NativeMethodKey.IsPresent)
-        {
-            writer.Write("nativeMethodKey");
-            if (value.NativeMethodKey.IsNull) writer.WriteNil();
-            else
-            {
-                IrMessagePack.WriteString(ref writer, value.NativeMethodKey.Value);
             }
         }
         if (value.ProjectedMethodWitnesses.IsPresent)
@@ -6575,15 +6599,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 }
             }
         }
-        if (value.LocalMethodDefinitionSlot.IsPresent)
-        {
-            writer.Write("localMethodDefinitionSlot");
-            if (value.LocalMethodDefinitionSlot.IsNull) writer.WriteNil();
-            else
-            {
-                writer.Write(value.LocalMethodDefinitionSlot.Value);
-            }
-        }
         if (value.CalleeRet.IsPresent)
         {
             writer.Write("calleeRet");
@@ -6605,15 +6620,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 {
                     CirMessagePack.WriteType(ref writer, item0, depth + 1 + 1);
                 }
-            }
-        }
-        if (value.MemberRef.IsPresent)
-        {
-            writer.Write("memberRef");
-            if (value.MemberRef.IsNull) writer.WriteNil();
-            else
-            {
-                WriteBirMemberReference(ref writer, value.MemberRef.Value, depth + 1);
             }
         }
         if (value.ClrOwnerResolved.IsPresent)

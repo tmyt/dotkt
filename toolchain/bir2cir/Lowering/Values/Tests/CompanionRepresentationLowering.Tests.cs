@@ -21,8 +21,8 @@ static class CompanionRepresentationLoweringTests
             KotlinCompanion = new BirKotlinCompanion { Owner = "Probe.Generic", Name = "Named", Visibility = "internal" } };
         var child = new BirClassDefinition { Kind = "class", Name = "Probe.Child", SemanticOwner = Semantic, Vis = "private" };
         BirCompanionValue Companion() => new() { CompanionType = new TypeNode.Fqn(Semantic) };
-        var call = new BirCallInstance { OwnerType = new TypeNode.Fqn(Semantic), Recv = Companion(),
-            Method = "selected", DeclarationId = "selected-id", Sig = new TypeNode[] { new TypeNode.Fqn("Probe.Parameter") } };
+        var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn(Semantic), "selected-id"), Recv = Companion(),
+            Method = "selected", Sig = new TypeNode[] { new TypeNode.Fqn("Probe.Parameter") } };
         var bound = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn(Semantic), CalleeOwner = new TypeNode.Fqn("Probe.Sentinel"), Recv = Companion() };
         var inherited = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn("Probe.SelectedOwner"), CalleeOwner = new TypeNode.Fqn("Probe.SelectedOwner"), Recv = Companion() };
         var ordinary = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn(Semantic), CalleeOwner = new TypeNode.Fqn(Semantic), Recv = new BirLocal { Name = "ordinary" } };
@@ -123,8 +123,8 @@ static class CompanionRepresentationLoweringTests
     {
         var field = new BirFieldDeclaration { Name = "slot", Type = new TypeNode.Nullable(new TypeNode.Fqn(Semantic)) };
         var child = new BirClassDefinition { Name = "Probe.Child", SemanticOwner = Semantic };
-        var call = new BirCallInstance { OwnerType = new TypeNode.Fqn(Semantic), Recv = Value(), Method = "selectedMethod",
-            DeclarationId = "selected-declaration", Sig = new TypeNode[] { new TypeNode.Fqn("Probe.Parameter") },
+        var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn(Semantic), "selected-declaration"), Recv = Value(), Method = "selectedMethod",
+            Sig = new TypeNode[] { new TypeNode.Fqn("Probe.Parameter") },
             TypeArgs = new TypeNode[] { new TypeNode.Fqn("Probe.Argument") } };
         var get = new BirFieldGet { OwnerType = new TypeNode.Fqn(Semantic), Recv = Value(), Name = "selectedField" };
         var stored = new BirLocal { Name = "stored", Sty = new TypeNode.Fqn("Probe.Unrelated") };
@@ -208,8 +208,8 @@ static class CompanionRepresentationLoweringTests
             Name = "Named", NativeFieldKey = "selected-static-field",
         };
         var accessor = new BirExpressionStatement { Expr = selectedField };
-        var call = new BirCallInstance { OwnerType = Ref(semantic), Method = "selected",
-            DeclarationId = "ref-selected", Recv = new BirLocal { Name = "sharedReceiver" } };
+        var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(Ref(semantic), "ref-selected"), Method = "selected",
+            Recv = new BirLocal { Name = "sharedReceiver" } };
         var bound = new BirNewBoundDelegate { OwnerType = Ref(semantic), CalleeOwner = Ref("Ref.Sentinel"),
             Recv = new BirLocal { Name = "sharedReceiver" } };
         var direct = new BirLateinitIsInitialized { OwnerType = Ref("Ref.Owner.$Named"),

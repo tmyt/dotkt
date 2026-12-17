@@ -25,7 +25,7 @@ static partial class FunctionValueRepresentation
             throw new InvalidOperationException("Function carriers changed nullability, unboxable slots or native/suspend boundaries");
 
         var parameter = new BirParameter { Name = "callback", Type = ordinary };
-        var call = new BirCallInstance { Method = "accept", OwnerType = new TypeNode.Fqn("Owner"),
+        var call = new BirCallInstance { Method = "accept", Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Owner")),
             Sig = new TypeNode[] { ordinary, native }, MemberSignature = new TypeNode[] { ordinary },
             MemberReturnType = ordinary, Ret = ordinary,
             Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "owner" }),

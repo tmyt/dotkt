@@ -115,9 +115,9 @@ static partial class InheritedClassInterfaceBridge
                 {
                     // An await projection selects a protocol, not a Kotlin method.
                     call = new BirCallInstance {
-                        OwnerType = owners[0], Virtual = true, ClrOwnerResolved = true,
+                        Target = BirInstanceTarget.Await(owners[0], selected.AwaitProtocol, selected.AwaitResult), Virtual = true, ClrOwnerResolved = true,
                         Recv = new BirThis(), Method = member, Sig = selectedSignature.ToArray(),
-                        Args = arguments, Ret = fact.Ret, AwaitProtocol = selected.AwaitProtocol, AwaitResult = selected.AwaitResult,
+                        Args = arguments, Ret = fact.Ret,
                     };
                 }
                 else

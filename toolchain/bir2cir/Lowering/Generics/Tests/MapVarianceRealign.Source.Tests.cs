@@ -51,7 +51,7 @@ static partial class MapVarianceRealign
         var bound = new TypeNode.Fqn("kotlin.collections.MutableMap", new TypeNode[] { text, text });
         var temporary = new BirVariable { Name = "temporary", Type = new TypeNode.Fqn("kotlin.collections.MutableMap", new TypeNode[] { any, any }),
             Init = new BirLocal { Name = "source" } };
-        var instance = new BirCallInstance { OwnerType = temporary.Type, Recv = new BirLocal { Name = "temporary" }, Method = "get" };
+        var instance = new BirCallInstance { Target = BirInstanceTarget.Lowered(temporary.Type), Recv = new BirLocal { Name = "temporary" }, Method = "get" };
         var beforeDeclaration = new BirCallStatic { DeclarationId = "method", TypeArgs = new TypeNode[] { any },
             Args = new IBirExpression[] { new BirLocal { Name = "later", Sty = new TypeNode.Fqn("Ignored") } } };
         var later = new BirVariable { Name = "later", Type = bound };

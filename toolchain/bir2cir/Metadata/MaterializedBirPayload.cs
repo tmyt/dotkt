@@ -23,7 +23,7 @@ static partial class MaterializedBirPayload
     {
         BirReturn AnyCall(string name, bool superCall = false) => new() {
             Value = new BirCallInstance {
-                Method = name, AnySlot = true, Super = superCall,
+                Method = name, Target = BirInstanceTarget.ObjectSlot(default), Super = superCall,
                 Recv = new BirLocal { Name = "value" },
                 Args = name == "equals" ? new IBirExpression[] { new BirLocal { Name = "other" } }
                     : Array.Empty<IBirExpression>(),

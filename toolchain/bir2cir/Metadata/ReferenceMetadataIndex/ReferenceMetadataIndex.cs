@@ -4872,8 +4872,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             {
                 ["k"] = "callInstance", ["method"] = "read",
                 ["sig"] = new JsonArray(TypeJson.Write(source), TypeJson.Write(function)),
-                ["overrides"] = new JsonArray(ids.Select(id => (JsonNode)new JsonObject
-                    { [DeclarationIdentityBinding.Key] = id }).ToArray()),
+                ["target"] = new JsonObject { ["kind"] = "inherited", ["overrides"] = new JsonArray(ids.Select(id => (JsonNode)new JsonObject
+                    { [DeclarationIdentityBinding.Key] = id }).ToArray()) },
             };
             var opaque = Call("scalar");
             var mixed = Call("scalar", "native");

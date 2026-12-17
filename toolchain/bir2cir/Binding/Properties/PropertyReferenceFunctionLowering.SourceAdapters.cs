@@ -40,10 +40,11 @@ static partial class PropertyReferenceFunctionLowering
         BirCallInstance PropertyInvoke(AdapterShape plan, BirFieldGet receiver, IBirExpression[] arguments)
         {
             var owner = plan.Interface;
+            var applied = BirGraphValue.CopyType(owner);
             var call = owner.KotlinAssembly != null
-                ? new BirCallInstance { DeclarationId = refs.SelectedStdlibProtocolMethod(owner, "invoke", plan.Arity) }
-                : new BirCallInstance { LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(localInvokeSlots[owner.Name]) };
-            call.OwnerType = BirGraphValue.CopyType(owner);
+                ? new BirCallInstance { Target = BirInstanceTarget.Kotlin(applied, refs.SelectedStdlibProtocolMethod(owner, "invoke", plan.Arity)) }
+                : new BirCallInstance { Target = BirInstanceTarget.Lowered(applied),
+                    LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(localInvokeSlots[owner.Name]) };
             call.Virtual = true;
             call.Recv = Of(receiver);
             call.Method = "invoke";

@@ -13,15 +13,15 @@ static partial class GenericSelfInstantiation
         TypeNode Bare() => new TypeNode.Fqn("Outer.Inner");
         BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
         var receiver = new BirThis();
-        var call = new BirCallInstance { OwnerType = Bare(), Recv = receiver, Args = Array.Empty<IBirExpression>() };
+        var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(Bare()), Recv = receiver, Args = Array.Empty<IBirExpression>() };
         var field = new BirFieldGet { OwnerType = Bare(), Recv = new BirThis(), Name = "value" };
         var storeValue = new BirLocal { Name = "input" };
         var store = new BirSetField { OwnerType = Bare(), Recv = new BirThis(), Name = "value", Value = storeValue };
         var constructed = new TypeNode.Fqn("Outer.Inner", new TypeNode[] { new TypeNode.Tv("type", 0), new TypeNode.Tv("type", 1) });
-        var already = new BirCallInstance { OwnerType = constructed, Recv = new BirThis() };
+        var already = new BirCallInstance { Target = BirInstanceTarget.Lowered(constructed), Recv = new BirThis() };
         var empty = new TypeNode.Fqn("Outer.Inner", Array.Empty<TypeNode>());
-        var emptyCall = new BirCallInstance { OwnerType = empty, Recv = new BirThis() };
-        var foreign = new BirCallInstance { OwnerType = new TypeNode.Fqn("Other"), Recv = new BirThis() };
+        var emptyCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(empty), Recv = new BirThis() };
+        var foreign = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Other")), Recv = new BirThis() };
         var staticRead = new BirStaticFieldGet { OwnerType = Bare(), Name = "staticValue" };
         var exprStore = new BirFieldSetExpression { OwnerType = Bare(), Recv = new BirThis(), Value = new BirLocal { Name = "input" } };
         var late = new BirLateinitGet { OwnerType = Bare(), Recv = new BirThis() };
@@ -37,7 +37,7 @@ static partial class GenericSelfInstantiation
                 Params = new[] { new BirParameter { Name = "initial", Type = new TypeNode.Tv("type", 1) } },
                 Body = new IBirStatement[] { ctorStore },
             } } };
-        var ordinaryCall = new BirCallInstance { OwnerType = new TypeNode.Fqn("Plain"), Recv = new BirThis() };
+        var ordinaryCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Plain")), Recv = new BirThis() };
         var plain = new BirClassDefinition { Name = "Plain", Kind = "class", Methods = new[] {
             new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { Expr(ordinaryCall) } },
         } };

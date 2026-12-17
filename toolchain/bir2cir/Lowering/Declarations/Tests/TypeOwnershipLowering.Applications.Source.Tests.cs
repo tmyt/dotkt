@@ -51,7 +51,7 @@ static partial class TypeOwnershipLowering
         var descriptor = new BirMemberReference { Kind = "method", Assembly = "Fixture", DeclaringType = Inner(), Name = "Run",
             GenericArity = 2, ReturnType = Inner(), ParameterTypes = new TypeNode[] {
                 TypeNode.ArrayFromWire(Inner(), 2, [], [0, 0]) } };
-        var call = new BirCallInstance { OwnerType = Inner(), Method = "Run", MemberRef = descriptor,
+        var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(Inner()), Method = "Run", MemberRef = descriptor,
             TypeArgs = new[] { T("FirstMethodArgument"), T("SecondMethodArgument") }, Args = new IBirExpression[] { new BirLocal { Name = "argument" } },
             Recv = new BirLocal { Name = "argument" }, Ret = Inner() };
         var lambdaParameter = new BirLambdaParameter { Name = "lambdaArgument", Type = Inner() };

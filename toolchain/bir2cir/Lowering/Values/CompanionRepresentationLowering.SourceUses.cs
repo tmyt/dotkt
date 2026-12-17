@@ -103,7 +103,7 @@ static partial class CompanionRepresentationLowering
         TypeNode Owner, IBirExpression Receiver, Action<TypeNode> SetOwner, Action<IBirExpression> SetReceiver);
     static CompanionMember CompanionMemberUse(BirGraphValue node) => node switch {
         BirCallInstance value => new(value.OwnerType.OrDefault(), value.Recv.OrDefault(),
-            type => value.OwnerType = type, expr => value.Recv = OptionalField<IBirExpression>.Of(expr)),
+            type => value.Target = value.Target.WithOwnerType(type), expr => value.Recv = OptionalField<IBirExpression>.Of(expr)),
         BirFieldGet value => new(value.OwnerType.OrDefault(), value.Recv.OrDefault(),
             type => value.OwnerType = type, expr => value.Recv = OptionalField<IBirExpression>.Of(expr)),
         BirFieldSetExpression value => new(value.OwnerType.OrDefault(), value.Recv.OrDefault(),

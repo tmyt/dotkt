@@ -967,6 +967,19 @@ class V:
                     self.err(f, path, f"a resolved member identity must ride on a frozen memberRef carrier key, not {carrier!r}")
                     if f.endswith(".bir.json"):
                         self.err(f, path, "memberRef is a bir2cir-authored resolved member identity and must not appear in kotc BIR")
+            if f.endswith(".bir.json") and o.get("k") == "callInstance":
+                target = o.get("target")
+                shape = _definitions["birInstanceTarget"]
+                if not isinstance(target, dict):
+                    self.err(f, path, "instance call requires a target")
+                else:
+                    case = next((item for item in shape["oneOf"]
+                                 if item["properties"]["kind"]["const"] == target.get("kind")), None)
+                    if (not case or set(target) - shape["properties"].keys()
+                            or any(target.get(k) is None for k in case["required"])
+                            or any(case["properties"].get(k) is False for k in target)
+                            or any(k in o for k in shape["properties"])):
+                        self.err(f, path, "invalid instance target")
             if o.get("k") in ("flagsOperation", "primitiveOperation"):
                 kind = o["k"]
                 shape = _definitions["bir" + kind[0].upper() + kind[1:]]
@@ -1421,7 +1434,7 @@ class V:
                         self.err(f, p, "eventDeclarationId must select a Kotlin event declaration in BIR")
                     continue
                 if key == "externalMember":
-                    if not f.endswith(".bir.json") or not (quoted_call or o.get("k") in ("callInstance", "callStatic")):
+                    if not f.endswith(".bir.json") or not (quoted_call or role == "instance-target" or o.get("k") == "callStatic"):
                         self.err(f, p, "externalMember belongs to a BIR member call and must be consumed before CIR")
                     self.external_member_binding(f, p, val)
                     continue
@@ -1486,6 +1499,8 @@ class V:
                 if (o.get("k") == "expressionQuote" and key == "tree") or (
                         role == "quote" and key in ("call", "binary", "upcast", "left", "right", "receiver", "arguments")):
                     child_role = "quote"
+                elif key == "target" and o.get("k") == "callInstance" and f.endswith(".bir.json"):
+                    child_role = "instance-target"
                 elif key == "ctors" and (path == "" or is_type_decl):
                     child_role = "constructor"
                 elif key == "methods" and (path == "" or is_type_decl):

@@ -24,7 +24,7 @@ for order in friend-first public-first; do
     DOTKT_DECLARATION_MODULE=ScopeClient "$KOTC" "$fixture/Client.kt" "$fixture/CompanionProbe.kt" -classpath "$cp" \
         "-Xfriend-paths=$friend" -d "$output/$order" -P plugin:dotkt:bir-format=json
     jq -e '[.. | objects | select(.method? == "marker" or .method? == "NativeMarker") |
-        [.method, .ownerType.kotlinAssembly, .ownerType.assembly]] ==
+        [.method, .target.ownerType.kotlinAssembly, .target.ownerType.assembly]] ==
         [["marker", "ScopeLibrary", null], ["NativeMarker", null, "ScopePublic"], ["NativeMarker", null, "ScopePublic"]]' \
         "$output/$order/Client.bir.json" >/dev/null
     jq -e '[.. | objects | .companionReceiver? | select(.) | fromjson] as $receivers
@@ -67,8 +67,8 @@ DOTKT_BUILD_KLIB=1 DOTKT_DECLARATION_MODULE=ScopeMetadata "$KOTC" "$fixture/Comm
     -Xmulti-platform -Xexpect-actual-classes -d "$output/mpp/ScopeMetadata.klib"
 "$KOTC" "$fixture/Published.kt" -classpath "$base:$output/mpp/ScopeMetadata.klib:$public:$friend" \
     -d "$output/published" -P plugin:dotkt:bir-format=json
-jq -e 'any(.. | objects; .method? == "value" and .ownerType.kotlinAssembly == "ScopeLibrary"
-    and .ownerType.name == "ScopeCase.Authored`2")' "$output/published/Published.bir.json" >/dev/null
+jq -e 'any(.. | objects; .method? == "value" and .target.ownerType.kotlinAssembly == "ScopeLibrary"
+    and .target.ownerType.name == "ScopeCase.Authored`2")' "$output/published/Published.bir.json" >/dev/null
 if DOTKT_DECLARATION_MODULE=Unrelated "$KOTC" "$fixture/Client.kt" -classpath "$base:$friend:$public" \
     -d "$output/not-friend" -P plugin:dotkt:bir-format=json >"$output/not-friend.log" 2>&1; then
     die "friend alias unexpectedly accessible without a friend path"
@@ -98,7 +98,7 @@ for order in selected-only ordinary-first selected-first; do
     "$KOTC" "$classifiers/Consumer.kt" -no-stdlib \
         -classpath "$FE_KLIB:$output/classifiers/$deps" \
         -d "$output/classifiers/$order" -P plugin:dotkt:bir-format=json
-    jq -e '[.. | objects | select(.method? == "selected") | .ownerType] as $owners
+    jq -e '[.. | objects | select(.method? == "selected") | .target.ownerType] as $owners
         | ([$owners[].name] | sort) == ["scope.classifiers.AliasTarget", "scope.classifiers.Peer", "scope.classifiers.Peer",
             "scope.classifiers.Peer.Nested", "scope.classifiers.Peer.Nested"]
           and all($owners[]; .kotlinAssembly == "SelectedClassifiers")' \
@@ -118,7 +118,7 @@ cmp "$output/classifiers/selected-only/Consumer.bir.json" "$output/classifiers/s
 DOTKT_DECLARATION_MODULE=LocalNamesake "$KOTC" "$classifiers/LocalNamesake.kt" -no-stdlib \
     -classpath "$FE_KLIB:$output/classifiers/ordinary.klib:$output/classifiers/selected.klib" \
     -d "$output/classifiers/local-namesake" -P plugin:dotkt:bir-format=json
-jq -e '[.. | objects | select(.method? == "local" or .method? == "selected") | .ownerType + {method}]
+jq -e '[.. | objects | select(.method? == "local" or .method? == "selected") | .target.ownerType + {method}]
     | group_by(.method) as $calls
     | all($calls[]; ([.[].name] | sort) == ["scope.classifiers.AliasTarget", "scope.classifiers.Peer", "scope.classifiers.Peer.Nested"])
       and all($calls[][]; .kotlinAssembly == (if .method == "selected" then "SelectedClassifiers" else null end))

@@ -15,8 +15,8 @@ static partial class StringCharSequenceBridge
         var witness = new BirLocal { Name = "witness" };
         var owner = new TypeNode.Fqn("Owner", new TypeNode[] { new TypeNode.Tv("type", 5) });
         var methodArguments = new TypeNode[] { new TypeNode.Tv("method", 4) };
-        var call = new BirCallInstance { Method = "ordinaryGeneric", ShapeTypes = shape, OwnerType = owner,
-            TypeArgs = methodArguments, DeclarationId = "selected-declaration",
+        var call = new BirCallInstance { Method = "ordinaryGeneric", ShapeTypes = shape, Target = BirInstanceTarget.Kotlin(owner, "selected-declaration"),
+            TypeArgs = methodArguments,
             Recv = new BirLocal { Name = "receiver" }, Args = new IBirExpression[] { value, text, witness } };
         var physical = new BirCallStatic { Method = "physical", Sig = new TypeNode[] { new TypeNode.Fqn("System.String") },
             ShapeTypes = new TypeNode[] { new TypeNode.Fqn(CharSeq) }, Args = new IBirExpression[] {

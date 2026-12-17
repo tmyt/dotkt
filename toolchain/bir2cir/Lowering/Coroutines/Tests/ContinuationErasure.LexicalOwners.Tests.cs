@@ -21,18 +21,18 @@ static partial class ContinuationErasure
             BirConstant Zero() => new() { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0) };
             var method = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("kotlin.Unit"),
                 Params = new[] { new BirParameter { Name = "peer", Type = exact } }, Body = new IBirStatement[] {
-                    Expr(new BirCallInstance { OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()) }),
+                    Expr(new BirCallInstance { Target = BirInstanceTarget.Lowered(exact), Recv = OptionalField<IBirExpression>.Of(This()) }),
                     Expr(new BirFieldGet { OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()) }),
                     new BirSetField { OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()), Value = Zero() },
                     Expr(new BirFieldSetExpression { OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()), Value = Zero() }),
                     Expr(new BirLateinitGet { OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()) }),
-                    Expr(new BirCallInstance { OwnerType = exact, Recv = new BirLocal { Name = "peer", Sty = exact } }),
+                    Expr(new BirCallInstance { Target = BirInstanceTarget.Lowered(exact), Recv = new BirLocal { Name = "peer", Sty = exact } }),
                     Expr(new BirStaticFieldGet { OwnerType = exact }),
                     Expr(new BirNew { Type = exact, Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>() }),
                 } };
             var forward = new BirFunctionDeclaration { Name = "forward", Params = Array.Empty<BirParameter>(),
                 Ret = new TypeNode.Fqn("kotlin.Unit"), Body = new IBirStatement[] { Expr(new BirCallInstance {
-                    OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()), _exactExistentialBridgeOwnerCall = true,
+                    Target = BirInstanceTarget.Lowered(exact), Recv = OptionalField<IBirExpression>.Of(This()), _exactExistentialBridgeOwnerCall = true,
                 }) } };
             var sourceOwner = new BirClassDefinition { Kind = "class", Name = owner,
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Fields = Array.Empty<BirFieldDeclaration>(),
@@ -45,7 +45,7 @@ static partial class ContinuationErasure
                     Ret = new TypeNode.Fqn("kotlin.Unit"), ClrInterfaceImpls = new[] {
                         new BirMethodImpl { Owner = exact, Arity = 0, Params = new TypeNode[] { exact }, Ret = exact },
                     }, Body = new IBirStatement[] { Expr(new BirCallInstance {
-                        OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()),
+                        Target = BirInstanceTarget.Lowered(exact), Recv = OptionalField<IBirExpression>.Of(This()),
                     }) } } } };
             var source = new BirFileDeclaration { FileClass = "LexicalAbiProbe", Types = new IBirTypeDeclaration[] { sourceOwner, sourceChild } };
             GenericSelfInstantiation.ApplyAll(new[] { source });
@@ -94,7 +94,7 @@ static partial class ContinuationErasure
         var captured = new TypeNode.Fqn(ResultFqn, new TypeNode[] { new TypeNode.Tv("type", 1) });
         var nested = new TypeNode.Fqn("probe.Frame", new TypeNode[] { captured });
         var receiver = new BirFieldGet { Name = "receiver", Outer = true, Ret = nested, Sty = nested, _nativeFieldAddress = true };
-        var call = new BirCallInstance { OwnerType = nested, Recv = OptionalField<IBirExpression>.Of(receiver) };
+        var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(nested), Recv = OptionalField<IBirExpression>.Of(receiver) };
         var ordinary = new BirVariable { Name = "ordinary", Type = nested };
         var alias = new BirVariable { Name = "exactAlias", Type = nested, Outer = true };
         var field = new BirFieldDeclaration { Name = "receiver", Type = nested, Outer = true, _nativeLocation = true };

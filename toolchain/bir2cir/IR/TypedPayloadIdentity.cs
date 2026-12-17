@@ -94,7 +94,7 @@ static partial class LexicalDeclarationIds
                         value.DeclarationId = Rename(value.DeclarationId.Value, isStatic: false); break;
                     case BirCallInstance value when value.DeclarationId.HasValue && !value.MemberRef.HasValue && !value.ExternalMember.HasValue
                         && !value.NativeMethodKey.HasValue && Local(value.OwnerType.OrDefault()):
-                        value.DeclarationId = Rename(value.DeclarationId.Value, isStatic: false); break;
+                        value.Target = value.Target.WithDeclarationId(Rename(value.DeclarationId.Value, isStatic: false)); break;
                     case BirCallInline value when value.DeclarationId.HasValue && Local(value.Owner.OrDefault()) && Local(value.Callee.OrDefault()):
                         value.DeclarationId = Rename(value.DeclarationId.Value, isStatic: value.Recvs.OrDefault()?.Dispatch.HasValue != true); break;
                     case BirConstrainedCall value when value.DeclarationId.HasValue && !value.MemberRef.HasValue

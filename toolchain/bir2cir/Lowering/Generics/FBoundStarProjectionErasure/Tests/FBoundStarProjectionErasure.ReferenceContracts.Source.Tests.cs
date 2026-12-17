@@ -52,10 +52,9 @@ static partial class FBoundStarProjectionErasure
             var selectedSignature = new TypeNode[] { new TypeNode.ByRef(variable) };
             var pending = Array.Empty<IBirExpression>();
             var invocation = new BirCallInstance {
-                OwnerType = new TypeNode.Fqn("RefOwner", new TypeNode[] { new TypeNode.Tv("type", 0), variable }),
+                Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("RefOwner", new TypeNode[] { new TypeNode.Tv("type", 0), variable }), "write-reference", overrides: new[] { new BirOverride { Owner = new TypeNode.Fqn("RefOwner"), Member = "write", Kind = "method" } }),
                 Recv = OptionalField<IBirExpression>.Of(receiver), Args = new IBirExpression[] { argument },
-                Method = "write", DeclarationId = "write-reference", Static = false, Virtual = true, Super = false,
-                Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("RefOwner"), Member = "write", Kind = "method" } },
+                Method = "write", Static = false, Virtual = true, Super = false,
                 Ret = new TypeNode.Fqn("kotlin.Unit"), Sty = new TypeNode.Fqn("kotlin.Unit"),
                 TypeArgs = Array.Empty<TypeNode>(), Sig = selectedSignature, MemberSignature = selectedSignature,
                 MemberOwnerTypeParams = definition.TypeParams.Value, MemberVisibility = "public", ShapeTypes = selectedSignature,

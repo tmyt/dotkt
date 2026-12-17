@@ -112,7 +112,7 @@ static partial class SharedSyntheticSynthesis
             else call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
             // The source spelling is still used by String-specific rewriting.
             // The retained interface path is already selected by the token.
-            call.DeclarationId = default;
+            call.Target = call.Target.ConsumeDeclaration();
         });
     }
 

@@ -424,7 +424,7 @@ for proj in "${PROJECTS[@]}"; do
 		jq -e '
 			[.. | objects | select(.k? == "callInstance" and .method == "Value" and .prop == "set")]
 			| length == 2 and all(.[];
-				.nativeMethodKey != null and .ownerType.name == "InheritedGenericOwners.Base`1"
+				.target.nativeMethodKey != null and .target.ownerType.name == "InheritedGenericOwners.Base`1"
 				and .sig[0].of == {"t":"tv","scope":"type","i":0})
 		' "$dir/obj/$CONFIGURATION/net10.0/bir/InheritedGenericOwnerTests.bir.json" >/dev/null || {
 			echo "  Lifted property setter lost its declaring frame"; rc=1
@@ -444,9 +444,9 @@ for proj in "${PROJECTS[@]}"; do
 			tail -25 "$ROOT/build/nunit-$name.relocated-companion-getter.log"; rc=1
 		fi
 		# Both call forms must keep the imported list declaration's second type slot.
-		jq -e '[.. | objects | select(.ownerType.classifier.name? == "IndexedRows"
+		jq -e '[.. | objects | select(.target.ownerType.classifier.name? == "IndexedRows"
 			and (.method? == "removeAt" or (.method? == "set" and .prop? == "index-set")))
-			| .method as $method | .overrides[] | select(.owner.name == "kotlin.collections.MutableList")
+			| .method as $method | .target.overrides[] | select(.owner.name == "kotlin.collections.MutableList")
 			| [$method, .owner.args]] | sort_by(.[0])
 			| . == [["removeAt", [{"t":"tv","scope":"type","i":1}]], ["set", [{"t":"tv","scope":"type","i":1}]]]' \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/InheritedAbstractCollectionTests.bir.json" >/dev/null || {

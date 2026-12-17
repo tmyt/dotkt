@@ -102,15 +102,13 @@ static partial class FBoundStarProjectionErasure
             var exact = (BirCallInstance)(call with { Recv = default, Args = default }).DeepClone();
             call.Recv = recv;
             call.Args = locals.Cast<IBirExpression>().ToArray();
-            exact.OwnerType = target;
             exact.Method = member;
             // The exact arm targets the construction slot. Its declaration id is that slot's only identity; the
             // erased carrier MethodDef the cloned call was bound to is not its target.
-            exact.DeclarationId = ConstructionSlotId(id);
+            exact.Target = BirInstanceTarget.Kotlin(target, ConstructionSlotId(id));
             // The retargeted call names the construction slot. Identities of
             // the erased entry it was copied from no longer describe it.
             exact.LocalMethodDefinition = null;
-            exact.NativeMethodKey = default;
             if (exact.SelectedGenericCallable != null) exact.SelectedGenericCallable = ConstructionSlotId(id);
             exact.Recv = new BirCast { Type = target, E = recv with { }, Sty = target, _exactBridgeCast = true, _physicalDeclarationSignature = true };
             exact.Args = locals.Select(a => (IBirExpression)(a with { })).ToArray();

@@ -9,8 +9,7 @@ sealed record SelectedKotlinInstance(TypeNode Owner, string Identity, string Mem
 {
     internal BirCallInstance Call(OptionalField<IBirExpression> receiver, TypeNode[] signature,
         IBirExpression[] arguments, OptionalField<TypeNode> result = default, bool virtualDispatch = true) => new() {
-            OwnerType = BirGraphValue.CopyType(Owner), Method = Member,
-            DeclarationId = Identity ?? throw new InvalidOperationException($"Missing selected Kotlin declaration for '{Member}'"),
+            Target = BirInstanceTarget.Kotlin(BirGraphValue.CopyType(Owner), Identity ?? throw new InvalidOperationException($"Missing selected Kotlin declaration for '{Member}'")), Method = Member,
             Virtual = virtualDispatch, Recv = receiver, Sig = signature, Args = arguments, Ret = result,
         };
 }
@@ -49,7 +48,7 @@ static partial class ClrMemberResolution
 
     internal static BirCallInstance SelectedPhysicalInstanceCall(BirMemberReference reference, IBirExpression receiver,
         IBirExpression[] arguments, OptionalField<TypeNode> result) => new() {
-            OwnerType = ExactDeclaringOwner(reference), Method = reference.Name, MemberRef = reference,
+            Target = BirInstanceTarget.Lowered(ExactDeclaringOwner(reference)), Method = reference.Name, MemberRef = reference,
             Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments, Ret = result,
         };
 
@@ -70,7 +69,7 @@ static partial class ClrMemberResolution
 
     internal static BirCallInstance SelectedPhysicalInstanceCall(TypeNode owner, BirFunctionDeclaration local,
         IBirExpression receiver, IBirExpression[] arguments, TypeNode[] signature, OptionalField<TypeNode> result) => new() {
-            OwnerType = BirGraphValue.CopyType(owner), Method = local.Name, Virtual = true,
+            Target = BirInstanceTarget.Lowered(BirGraphValue.CopyType(owner)), Method = local.Name, Virtual = true,
             Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments,
             Sig = signature, Ret = result, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local),
         };
@@ -80,7 +79,7 @@ static partial class ClrMemberResolution
     internal static BirCallInstance LocalForwardingCall(TypeNode owner, BirFunctionDeclaration implementation,
         bool virtualDispatch, IBirExpression[] arguments, TypeNode[] signature, TypeNode result) =>
         SelectedPhysicalInstanceCall(owner, implementation, new BirThis(), arguments, signature, result) with {
-            Virtual = virtualDispatch, ClrOwnerResolved = true, DeclarationId = implementation.DeclarationId,
+            Virtual = virtualDispatch, ClrOwnerResolved = true, Target = BirInstanceTarget.Lowered(owner, implementation.DeclarationId),
         };
 
     // A generated framework slot is an initial binding on its core TypeDef,
@@ -166,7 +165,7 @@ static partial class ClrMemberResolution
     {
         var plan = PlanExactDispatch(bindingLocalTypes, refs, method, declaringOwner, isStatic: false);
         var call = new BirCallInstance {
-            OwnerType = ExactDeclaringOwner(plan.Reference), Method = plan.Name, Virtual = true,
+            Target = BirInstanceTarget.Lowered(ExactDeclaringOwner(plan.Reference)), Method = plan.Name, Virtual = true,
             Recv = OptionalField<IBirExpression>.Of(plan.Visibility == "protected" && receiver is BirThis
                 ? (IBirExpression)((BirGraphValue)receiver).DeepClone()
                 : new BirCast { Type = ExactDeclaringOwner(plan.Reference), E = OptionalField<IBirExpression>.Of(receiver) }),

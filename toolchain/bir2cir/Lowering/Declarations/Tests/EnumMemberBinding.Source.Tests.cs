@@ -10,13 +10,13 @@ static partial class EnumMemberBinding
         var text = new TypeNode.Fqn("kotlin.String");
         var enumType = new TypeNode.Fqn("LocalEnum");
         BirCallInstance Call(string owner, string method) => new() {
-            OwnerType = new TypeNode.Fqn(owner), Method = method,
+            Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn(owner), "authored-selected-slot", anySlot: true), Method = method,
             Recv = new BirCallStatic { Method = "receiverEffect", Args = Array.Empty<IBirExpression>(), Ret = enumType },
             Args = method == "Equals" ? new IBirExpression[] {
                 new BirCallStatic { Method = "argumentEffect", Args = Array.Empty<IBirExpression>(), Ret = enumType },
             } : Array.Empty<IBirExpression>(),
-            AnySlot = true, Sty = method == "ToString" ? text : integer,
-            Sig = Array.Empty<TypeNode>(), DeclarationId = "authored-selected-slot",
+            Sty = method == "ToString" ? text : integer,
+            Sig = Array.Empty<TypeNode>(),
         };
         var calls = new[] { Call("LocalEnum", "ToString"), Call("LocalEnum", "GetHashCode"), Call("LocalEnum", "Equals") };
         var statements = calls.Select(call => new BirExpressionStatement { Expr = call }).ToArray();
@@ -26,12 +26,12 @@ static partial class EnumMemberBinding
         var super = Call("kotlin.Enum", "ToString"); super.Super = true;
         var ordinalReceiver = new BirLocal { Name = "generic", Sty = new TypeNode.Tv("method", 0) };
         var ordinal = Call("kotlin.Enum", "ordinal"); ordinal.Prop = "get"; ordinal.Recv = ordinalReceiver;
-        ordinal.DeclarationId = "stdlib-enum-ordinal";
+        ordinal.Target = ordinal.Target.WithDeclarationId("stdlib-enum-ordinal");
         bool Selects(string id, string owner, string name, int parameters, bool isStatic) =>
             id == "stdlib-enum-" + name && owner == "kotlin.Enum" && parameters == 0 && !isStatic;
         // A receiver property spelled `ordinal` that is not the selected Enum getter keeps its own member.
-        var ordinalHomonym = Call("kotlin.Enum", "ordinal"); ordinalHomonym.Prop = "get"; ordinalHomonym.AnySlot = default;
-        ordinalHomonym.DeclarationId = "user-ordinal";
+        var ordinalHomonym = Call("kotlin.Enum", "ordinal"); ordinalHomonym.Prop = "get"; ordinalHomonym.Target = ordinalHomonym.Target.ConsumeObjectSlot();
+        ordinalHomonym.Target = ordinalHomonym.Target.WithDeclarationId("user-ordinal");
         var ordinalStatement = new BirExpressionStatement { Expr = ordinal };
         var name = Call("kotlin.Enum", "name"); name.Prop = "get";
         var rich = Call("RichEnum", "ToString");
@@ -63,7 +63,7 @@ static partial class EnumMemberBinding
             && helper.Ret.OrDefault() == integer && helper.Sig.Value.SequenceEqual(new TypeNode[] { new TypeNode.Fqn("kotlin.Any") })
             && helper.Args.Value.Length == 1 && ReferenceEquals(helper.Args.Value[0], ordinalReceiver)
             && !helper.Sty.IsPresent && !helper.DeclarationId.IsPresent, "ordinal uses the explicit runtime contract and caller-owned receiver");
-        var homonym = Call("LocalEnum", "GetHashCode"); homonym.AnySlot = default;
+        var homonym = Call("LocalEnum", "GetHashCode"); homonym.Target = homonym.Target.ConsumeObjectSlot();
         var homonymStatement = new BirExpressionStatement { Expr = homonym };
         Apply(new BirFileDeclaration { FileClass = "Homonym", Methods = new[] {
             new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { homonymStatement } } } }, basic, Selects);

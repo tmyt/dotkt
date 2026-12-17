@@ -74,7 +74,7 @@ static partial class InheritedMemberOwnerBinding
             case BirCallInstance call:
                 return new(call.OwnerType.OrDefault() as TypeNode.Fqn, call.Recv.OrDefault(), call.Super.OrDefault(),
                     call.DeclarationId.OrDefault(), call.Args.HasValue,
-                    owner => call.OwnerType = BirGraphValue.CopyType(owner), sig => call.Sig = CopyPhysicalSignature(sig),
+                    owner => call.Target = call.Target.WithOwnerType(BirGraphValue.CopyType(owner)), sig => call.Sig = CopyPhysicalSignature(sig),
                     value => call.Virtual = value);
             case BirNewBoundDelegate call:
                 return new(call.OwnerType.OrDefault() as TypeNode.Fqn, call.Recv.OrDefault(), false,

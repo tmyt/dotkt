@@ -144,8 +144,7 @@ static partial class ForInLowering
             Recv = OptionalField<IBirExpression>.Of(lo), Args = new[] { hi },
         };
         BirCallInstance Membership(IBirExpression range, IBirExpression subject, TypeNode primitive, string rangeName) => new() {
-            OwnerType = new TypeNode.Fqn(rangeName), Method = "contains", Sig = new[] { primitive },
-            DeclarationId = "stdlib-member:" + rangeName + ".contains/1",
+            Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn(rangeName), "stdlib-member:" + rangeName + ".contains/1"), Method = "contains", Sig = new[] { primitive },
             Recv = OptionalField<IBirExpression>.Of(range), Args = new[] { subject },
         };
         var lo = new BirCallStatic { Method = "lo", Owner = OptionalField<TypeNode>.Null, Args = Array.Empty<IBirExpression>() };
@@ -168,15 +167,15 @@ static partial class ForInLowering
         RangeMembershipLowering.Apply(File(literal), SelectsMember, SelectsType);
         if (literal.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<=" } })
             throw new InvalidOperationException("Stable range operands unnecessarily changed their fast-path form");
-        var declaredBounds = new BirCallInstance { OwnerType = integer, Method = "rangeTo", Sig = new[] { integer },
+        var declaredBounds = new BirCallInstance { Target = BirInstanceTarget.Lowered(integer), Method = "rangeTo", Sig = new[] { integer },
             Recv = Integer(1), Args = new IBirExpression[] { Integer(3) } };
         var declaredMembership = Membership(declaredBounds, Integer(2), integer, IntRangeFqn);
         var declaredStatement = new BirExpressionStatement { Expr = declaredMembership };
-        declaredBounds.DeclarationId = "different-selected-declaration";
+        declaredBounds.Target = declaredBounds.Target.WithDeclarationId("different-selected-declaration");
         RangeMembershipLowering.Apply(File(declaredStatement), SelectsMember, SelectsType);
         if (!ReferenceEquals(declaredStatement.Expr.Value, declaredMembership))
             throw new InvalidOperationException("A different selected primitive rangeTo was treated as a stdlib member");
-        declaredBounds.DeclarationId = "stdlib-member:kotlin.Int.rangeTo/1";
+        declaredBounds.Target = declaredBounds.Target.WithDeclarationId("stdlib-member:kotlin.Int.rangeTo/1");
         RangeMembershipLowering.Apply(File(declaredStatement), SelectsMember, SelectsType);
         if (declaredStatement.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<=" } })
             throw new InvalidOperationException("A rangeTo with its stdlib source declaration ID did not expand");
@@ -194,7 +193,7 @@ static partial class ForInLowering
         if (selectedUntil.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<" } })
             throw new InvalidOperationException("A selected stdlib until was not expanded as a half-open interval");
         var foreignRange = Membership(until, Integer(2), integer, IntRangeFqn);
-        foreignRange.OwnerType = new TypeNode.Fqn(IntRangeFqn) { Assembly = "Namesake" };
+        foreignRange.Target = foreignRange.Target.WithOwnerType(new TypeNode.Fqn(IntRangeFqn) { Assembly = "Namesake" });
         var foreignRangeStatement = new BirExpressionStatement { Expr = foreignRange };
         var foreignPrimitive = Bounds("rangeTo", integer with { Assembly = "Namesake" }, Integer(1), Integer(3));
         var foreignBounds = Membership(foreignPrimitive, Integer(2), integer, IntRangeFqn);
@@ -204,14 +203,14 @@ static partial class ForInLowering
             || !ReferenceEquals(foreignBoundsStatement.Expr.Value, foreignBounds))
             throw new InvalidOperationException("A foreign classifier with an intrinsic spelling enabled membership lowering");
         var namedLikeContains = Membership(until, Integer(2), integer, IntRangeFqn);
-        namedLikeContains.DeclarationId = "not-stdlib";
+        namedLikeContains.Target = namedLikeContains.Target.WithDeclarationId("not-stdlib");
         var unresolvedMembership = new BirExpressionStatement { Expr = namedLikeContains };
         RangeMembershipLowering.Apply(File(unresolvedMembership), SelectsMember, SelectsType);
         if (!ReferenceEquals(unresolvedMembership.Expr.Value, namedLikeContains))
             throw new InvalidOperationException("A different selected contains was treated as a range intrinsic");
 
         var otherMember = Membership(Bounds("rangeTo", integer, Integer(1), Integer(3)), Integer(2), integer, IntRangeFqn);
-        otherMember.DeclarationId = "stdlib-member:" + IntRangeFqn + ".containsAll/1";
+        otherMember.Target = otherMember.Target.WithDeclarationId("stdlib-member:" + IntRangeFqn + ".containsAll/1");
         var otherStatement = new BirExpressionStatement { Expr = otherMember };
         RangeMembershipLowering.Apply(File(otherStatement), SelectsMember, SelectsType);
         if (!ReferenceEquals(otherStatement.Expr.Value, otherMember))

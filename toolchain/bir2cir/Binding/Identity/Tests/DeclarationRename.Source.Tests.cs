@@ -37,18 +37,18 @@ static partial class DeclarationRename
         ordinary.KotlinSourceMember = "original-source";
         var parameters = ordinary.Params.Value;
         var marker = ordinary.Overrides.Value[0];
-        var call = new BirCallInstance { Method = "source", OwnerType = new TypeNode.Fqn("Slots") { KotlinAssembly = "declaration-rename" },
+        var call = new BirCallInstance { Method = "source", Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Slots") { KotlinAssembly = "declaration-rename" }, "source-id", overrides: ordinary.Overrides),
             Sig = new TypeNode[] { text }, Args = new IBirExpression[] { new BirLocal { Name = "p" } },
-            Overrides = ordinary.Overrides, DeclarationId = "source-id" };
+             };
         var arguments = call.Args.Value;
         var propertyCall = (BirCallInstance)call.DeepClone();
         propertyCall.PropertyName = "value"; propertyCall.PropertyAccessor = "get";
-        var aliasCall = (BirCallInstance)call.DeepClone(); aliasCall.OwnerType = new TypeNode.Fqn("AliasClass") { KotlinAssembly = "declaration-rename" };
+        var aliasCall = (BirCallInstance)call.DeepClone(); aliasCall.Target = aliasCall.Target.WithOwnerType(new TypeNode.Fqn("AliasClass") { KotlinAssembly = "declaration-rename" });
         // The same spelling on the alias owner is a different declaration: only the selected rule-3 one keeps its name.
         var homonymAliasCall = (BirCallInstance)aliasCall.DeepClone();
-        aliasCall.DeclarationId = "AliasClass-rule3";
-        var interfaceCall = (BirCallInstance)aliasCall.DeepClone(); interfaceCall.OwnerType = new TypeNode.Fqn("AliasInterface") { KotlinAssembly = "declaration-rename" };
-        interfaceCall.DeclarationId = "AliasInterface-rule3";
+        aliasCall.Target = aliasCall.Target.WithDeclarationId("AliasClass-rule3");
+        var interfaceCall = (BirCallInstance)aliasCall.DeepClone(); interfaceCall.Target = interfaceCall.Target.WithOwnerType(new TypeNode.Fqn("AliasInterface") { KotlinAssembly = "declaration-rename" });
+        interfaceCall.Target = interfaceCall.Target.WithDeclarationId("AliasInterface-rule3");
         ordinary.Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = propertyCall },
             new BirExpressionStatement { Expr = aliasCall }, new BirExpressionStatement { Expr = interfaceCall },
@@ -76,7 +76,7 @@ static partial class DeclarationRename
             Params = new[] { new BirParameter { Name = "p", Type = storage, NullableGeneric = source } },
             Overrides = new[] { Marker("FrameSlots", "source", arguments: new TypeNode[] { scalar }, selected: "frame-slot") } };
         var selectedCall = new BirCallInstance { Method = "source", Sig = new TypeNode[] { storage },
-            Overrides = framed.Overrides };
+            Target = BirInstanceTarget.Inherited(default, framed.Overrides) };
         var unselectedCall = (BirCallInstance)selectedCall.DeepClone(); unselectedCall.Overrides.Value[0].DeclarationId = default;
         var framedOwner = new BirClassDefinition { Name = "Framed", Kind = "class",
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(frame), Methods = new[] { framed },

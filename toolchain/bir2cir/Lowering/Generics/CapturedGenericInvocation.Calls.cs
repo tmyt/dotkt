@@ -83,7 +83,7 @@ static partial class CapturedGenericInvocation
                     if (local) value.Sig = parameters; else { value.ResolvedMemberParams = default; value.ResolvedMemberReturn = result; }
                     break;
                 case BirCallInstance value:
-                    value._resolvedMethodTypeParams = default; value.Sty = default; value.DynRet = default; value.OwnerType = owner;
+                    value._resolvedMethodTypeParams = default; value.Sty = default; value.DynRet = default; value.Target = value.Target.WithOwnerType(owner);
                     value.TypeArgs = types; value.Ret = result; value.Args = arguments; value.Recv = Local(0);
                     if (local) value.Sig = parameters; else { value.ResolvedMemberParams = default; value.ResolvedMemberReturn = result; }
                     break;

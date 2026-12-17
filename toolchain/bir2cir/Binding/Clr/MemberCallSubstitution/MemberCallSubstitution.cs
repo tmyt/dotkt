@@ -239,7 +239,7 @@ static partial class MemberCallSubstitution
         var variable = new TypeNode.Tv("method", 1);
         var sequence = new TypeNode.Fqn("kotlin.sequences.Sequence", [variable]);
         var sequenceCall = CollectionCall(new SourceCall(new BirCallInstance {
-            OwnerType = sequence, Method = "iterator", Recv = new BirLocal { Name = "sequence", Sty = sequence },
+            Target = BirInstanceTarget.Lowered(sequence), Method = "iterator", Recv = new BirLocal { Name = "sequence", Sty = sequence },
             Args = Array.Empty<IBirExpression>(),
         }), sequence, refs, new CollectionHelperBinding.CollectionSourceContext(), CollectionCallKind.Default);
         if (sequenceCall?.Method.OrDefault() != "iteratorOverEnumerable"

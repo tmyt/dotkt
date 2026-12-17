@@ -35,8 +35,8 @@ static partial class UncheckedGenericCastReturnErasure
         var locals = new List<(BirVariable Local, BirCallStatic Sink, TypeNode Logical, bool Deferred)>();
         BirCallInstance Read(TypeNode type, IBirExpression receiver)
         {
-            var call = new BirCallInstance { OwnerType = new TypeNode.Fqn("UncheckedDerived", new[] { type }),
-                Method = "read", DeclarationId = "inherited-unchecked", Recv = E(receiver),
+            var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("UncheckedDerived", new[] { type }), "inherited-unchecked"),
+                Method = "read", Recv = E(receiver),
                 Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = type, Sty = type };
             calls.Add((call, receiver, type));
             return call;

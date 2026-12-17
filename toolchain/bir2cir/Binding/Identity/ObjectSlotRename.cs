@@ -51,7 +51,7 @@ static partial class ObjectSlotRename
         {
             case BirCallInstance value when value.AnySlot.OrDefault():
                 Call(value.Tag, value.Method, next => value.Method = next,
-                    () => value.AnySlot = default,
+                    () => value.Target = value.Target.ConsumeObjectSlot(),
                     (value.OwnerType.OrDefault() as TypeNode.Fqn)?.Name,
                     value.Virtual.HasValue ? value.Virtual.Value : null, value.Super.OrDefault());
                 break;

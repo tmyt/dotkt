@@ -106,7 +106,7 @@ static partial class DeclarationIdentityBinding
         var argument = new BirLocal { Name = "argument" };
         var arguments = new IBirExpression[] { argument, new BirLocal { Name = "second" }, new BirLocal { Name = "third" } };
         var stat = new BirCallStatic { DeclarationId = id, Sig = Signature(), Prop = "get", Args = arguments };
-        var instance = new BirCallInstance { DeclarationId = id, Sig = Signature(), Prop = "get", Recv = receiver };
+        var instance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, id), Sig = Signature(), Prop = "get", Recv = receiver };
         var constrained = new BirConstrainedCall { DeclarationId = id, Sig = Signature(), Prop = "get" };
         var unbound = new BirNewDelegate { DeclarationId = id, Sig = Signature() };
         var bound = new BirNewBoundDelegate { DeclarationId = id, Sig = Signature() };
@@ -166,8 +166,8 @@ static partial class DeclarationIdentityBinding
         Require(!ReferenceEquals(RuntimeMethodDefinitions.IdentityOf(projected), definition),
             "an additional physical MethodDef was born with the original declaration's identity");
         var relocatedCall = (BirCallInstance)instance.DeepClone();
-        relocatedCall.OwnerType = RuntimeMethodDefinitions.RelocateExecutableOwner(relocatedCall, "ownerType",
-            Named("Owner"), Named("ProjectedOwner"), copies);
+        relocatedCall.Target = relocatedCall.Target.WithOwnerType(RuntimeMethodDefinitions.RelocateExecutableOwner(relocatedCall, "ownerType",
+            Named("Owner"), Named("ProjectedOwner"), copies));
         Require(ReferenceEquals(relocatedCall.LocalMethodDefinition, projected.LocalMethodDefinition)
             && ReferenceEquals(instance.LocalMethodDefinition, definition)
             && relocatedCall.OwnerType.Value == Named("ProjectedOwner"),

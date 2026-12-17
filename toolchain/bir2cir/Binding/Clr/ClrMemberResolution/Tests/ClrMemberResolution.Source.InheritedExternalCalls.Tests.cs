@@ -20,7 +20,7 @@ static partial class ClrMemberResolution
                 Methods = Array.Empty<BirFunctionDeclaration>(),
             };
             BirCallInstance Call(TypeNode owner, string member, TypeNode result, params TypeNode[] parameters) => new() {
-                OwnerType = owner, Method = member, Sig = parameters, ArgTypes = parameters.ToArray(),
+                Target = BirInstanceTarget.Lowered(owner), Method = member, Sig = parameters, ArgTypes = parameters.ToArray(),
                 Recv = new BirLocal { Name = "receiver" }, Ret = result, DynRet = result, Sty = result,
                 Args = parameters.Select(type => (IBirExpression)new BirDefaultValue { Type = type }).ToArray(),
             };
@@ -38,7 +38,7 @@ static partial class ClrMemberResolution
             const System.Reflection.BindingFlags Declared = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
                 | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly;
             BirCallInstance Keyed(BirCallInstance call, Type declaring, string name)
-            { call.NativeMethodKey = refs.NativeMethodKeyOf(declaring.GetMethod(name, Declared)); return call; }
+            { call.Target = call.Target.WithNativeMethodKey(refs.NativeMethodKeyOf(declaring.GetMethod(name, Declared))); return call; }
             var listItem = typeof(List<>);
 
             var owner = ListOwner();
@@ -107,7 +107,7 @@ static partial class ClrMemberResolution
             first.Methods.Value[0].DeclarationId = "local-get";
             last.Methods = first.Methods;
             var fresh = Keyed(Call(new TypeNode.Fqn("LocalList", new TypeNode[] { text }), "get_Item", text, integer), listItem, "get_Item");
-            fresh.DeclarationId = "local-get";
+            fresh.Target = fresh.Target.WithDeclarationId("local-get");
             Resolve(File(fresh, last));
             Require(!fresh.MemberRef.IsPresent, "a call selecting a current local declaration was rebound to a native namesake");
 

@@ -29,7 +29,7 @@ static partial class EnumValueLowering
                 var owner = new TypeNode.Fqn("MappedRich");
                 var receiver = new BirLocal { Name = "value" };
                 IBirExpression expression = propertyCall
-                    ? new BirCallInstance { OwnerType = owner, Method = property, Prop = "get", DeclarationId = "stdlib-enum-" + property,
+                    ? new BirCallInstance { Target = BirInstanceTarget.Kotlin(owner, "stdlib-enum-" + property), Method = property, Prop = "get",
                         Recv = receiver, Args = Array.Empty<IBirExpression>() }
                     : property == "name" ? new BirEnumName { Type = owner, E = receiver } : new BirEnumOrdinal { Type = owner, E = receiver };
                 if (!propertyCall && BirNodeType.Of((BirGraphNode)expression) != new TypeNode.Fqn(result))
@@ -45,9 +45,9 @@ static partial class EnumValueLowering
                     || read.Ret.Value != new TypeNode.Fqn(result) || !ReferenceEquals(file.Methods.Value[0], method))
                     throw new InvalidOperationException("Typed rich enum access lost its storage map, copied receiver or continuing method");
             }
-        var selected = new BirCallInstance { OwnerType = new TypeNode.Fqn("MappedRich.Entry"), Method = "name", Prop = "get", DeclarationId = "stdlib-enum-name",
-            Args = Array.Empty<IBirExpression>(), Recv = new BirLocal { Name = "entry" }, Overrides = new[] { new BirOverride {
-                Owner = new TypeNode.Fqn("kotlin.Enum", new TypeNode[] { new TypeNode.Fqn("MappedRich") }), Member = "name", Kind = "getter", DeclarationId = "stdlib-enum-name" } } };
+        var selected = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("MappedRich.Entry"), "stdlib-enum-name", overrides: new[] { new BirOverride {
+                Owner = new TypeNode.Fqn("kotlin.Enum", new TypeNode[] { new TypeNode.Fqn("MappedRich") }), Member = "name", Kind = "getter", DeclarationId = "stdlib-enum-name" } }), Method = "name", Prop = "get",
+            Args = Array.Empty<IBirExpression>(), Recv = new BirLocal { Name = "entry" } };
         var selectedField = new BirFieldDeclaration { Name = "name", Init = selected };
         Apply(new BirFileDeclaration { Fields = new[] { selectedField } }, refs, fields, new HashSet<string>(), none, none, Selects);
         if (selectedField.Init.Value is not BirFieldGet { OwnerType.Value: TypeNode.Fqn { Name: "MappedRich" }, Name.Value: "display" })
@@ -55,8 +55,8 @@ static partial class EnumValueLowering
         // A property merely spelled `name`/`ordinal` on a rich enum owner is not the selected Enum getter.
         foreach (var property in new[] { "name", "ordinal" })
         {
-            var homonym = new BirCallInstance { OwnerType = new TypeNode.Fqn("MappedRich"), Method = property, Prop = "get",
-                DeclarationId = "user-" + property, Recv = new BirLocal { Name = "value" }, Args = Array.Empty<IBirExpression>() };
+            var homonym = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("MappedRich"), "user-" + property), Method = property, Prop = "get",
+                Recv = new BirLocal { Name = "value" }, Args = Array.Empty<IBirExpression>() };
             var homonymField = new BirFieldDeclaration { Name = "homonym", Init = homonym };
             Apply(new BirFileDeclaration { Fields = new[] { homonymField } }, refs, fields, new HashSet<string>(), none, none, Selects);
             if (!ReferenceEquals(homonymField.Init.Value, homonym))

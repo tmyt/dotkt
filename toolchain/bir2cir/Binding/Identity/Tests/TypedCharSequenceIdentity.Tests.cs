@@ -18,14 +18,14 @@ static class TypedCharSequenceIdentityTests
             Interfaces = new TypeNode[] { contract, independent },
             KotlinSupertypesPre = SourceTypeFacts.Empty.Merge(null, new TypeNode[] { prior }, null) };
         var parameter = new BirParameter { Name = "value", Type = source, KotlinType = source };
-        var call = new BirCallInstance { OwnerType = source, Method = "non-authoritative-spelling", DeclarationId = "source-get", Ret = source,
+        var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(source, "source-get"), Method = "non-authoritative-spelling", Ret = source,
             Recv = new BirLocal { Name = "value", Sty = source }, Args = Array.Empty<IBirExpression>() };
-        var other = new BirCallInstance { OwnerType = independent, Method = "read", DeclarationId = "other-read", Args = Array.Empty<IBirExpression>() };
-        var otherCharSequence = new BirCallInstance { OwnerType = namesake, Method = "get", DeclarationId = "other-get",
+        var other = new BirCallInstance { Target = BirInstanceTarget.Kotlin(independent, "other-read"), Method = "read", Args = Array.Empty<IBirExpression>() };
+        var otherCharSequence = new BirCallInstance { Target = BirInstanceTarget.Kotlin(namesake, "other-get"), Method = "get",
             Ret = namesake, Args = Array.Empty<IBirExpression>() };
-        var ownerless = new BirCallInstance { Method = "invoke", DeclarationId = "ownerless-invoke", Args = Array.Empty<IBirExpression>() };
-        var nullOwner = new BirCallInstance { OwnerType = OptionalField<TypeNode>.Null, Method = "invoke",
-            DeclarationId = "null-owner-invoke", Args = Array.Empty<IBirExpression>() };
+        var ownerless = new BirCallInstance { Method = "invoke", Target = BirInstanceTarget.Kotlin(default, "ownerless-invoke"), Args = Array.Empty<IBirExpression>() };
+        var nullOwner = new BirCallInstance { Target = BirInstanceTarget.Kotlin(OptionalField<TypeNode>.Null, "null-owner-invoke"), Method = "invoke",
+            Args = Array.Empty<IBirExpression>() };
         var nested = new TypeNode.Fn(false, new TypeNode.Array(source, 2, false), new TypeNode[] { new TypeNode.ByRef(source) },
             Recv: source, Ctx: new TypeNode[] { new TypeNode.Ptr(source) });
         var selectedOverride = new BirOverride { Owner = source, Kind = "method", Member = "not-the-key", DeclarationId = "source-get" };

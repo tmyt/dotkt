@@ -123,7 +123,7 @@ static partial class DeclarationIdentityBinding
                     var selected = SelectCall(id, call.Sig);
                     call.Method = selected.Name; call.CalleeRet = selected.Return;
                     if (selected.Parameters != null) call.CalleeParams = selected.Parameters;
-                    call.Prop = default; call.DeclarationId = default; break;
+                    call.Prop = default; call.Target = call.Target.ConsumeDeclaration(); break;
                 }
                 case BirConstrainedCall call:
                 {

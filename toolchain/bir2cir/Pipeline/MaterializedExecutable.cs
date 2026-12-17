@@ -34,7 +34,7 @@ static class MaterializedExecutable
     {
         var sourceBridge = new BirFunctionDeclaration { Body = new IBirStatement[] {
             new BirReturn { Value = new BirCallInstance {
-                OwnerType = new TypeNode.Fqn("Example.Box", new TypeNode[] { new TypeNode.Fqn("kotlin.Nothing") }),
+                Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Example.Box", new TypeNode[] { new TypeNode.Fqn("kotlin.Nothing") })),
                 Ret = new TypeNode.Tv("type", 0),
             } },
         } };
@@ -51,11 +51,11 @@ static class MaterializedExecutable
                 ["value"] = new JsonObject
                 {
                     ["k"] = "callInstance",
-                    ["ownerType"] = new JsonObject
+                    ["target"] = new JsonObject { ["ownerType"] = new JsonObject
                     {
                         ["t"] = "fqn", ["name"] = "Example.Box",
                         ["args"] = new JsonArray(new JsonObject { ["t"] = "fqn", ["name"] = "kotlin.Nothing" }),
-                    },
+                    } },
                     ["ret"] = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 },
                 },
             }),
@@ -68,7 +68,7 @@ static class MaterializedExecutable
             || TypeJson.Read(call?["ret"]) is not TypeNode.Fqn { Name: "kotlin.Nothing" })
             throw new InvalidOperationException("materialized executable normalization self-test failed");
         var typed = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("Example.Box", new TypeNode[] { new TypeNode.Fqn("kotlin.Nothing") }),
+            Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Example.Box", new TypeNode[] { new TypeNode.Fqn("kotlin.Nothing") })),
             Ret = new TypeNode.Tv("type", 0),
         };
         if (ReturnedCall(typed) is not BirThrowExpression { Value.HasValue: true } typedTermination

@@ -113,7 +113,7 @@ sealed partial class ValueRepresentationLowering
         var receiver = new BirCallStatic { Owner = new TypeNode.Fqn("Effects"), Method = "receiverOnce",
             Ret = new TypeNode.Fqn("Union"), Args = Array.Empty<IBirExpression>() };
         var adapter = new BirFunctionDeclaration { Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
-            new BirReturn { Value = new BirCallInstance { DeclarationId = "convert", Recv = receiver,
+            new BirReturn { Value = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, "convert"), Recv = receiver,
                 Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
                 DynRet = new TypeNode.Fqn("kotlin.Long"), Ret = new TypeNode.Fqn("kotlin.Int") } } } };
         materialized.Values.BindMaterializedOperations(adapter);

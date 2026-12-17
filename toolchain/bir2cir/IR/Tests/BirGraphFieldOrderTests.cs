@@ -14,11 +14,11 @@ static class BirGraphFieldOrderTests
         var donor = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(),
             Body = Array.Empty<IBirStatement>() };
         var arguments = new IBirExpression[] { donor, new BirLocal { Name = "argument" } };
-        var call = new BirCallInstance { OwnerType = owner, Recv = receiver,
+        var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(owner, "old-callee"), Recv = receiver,
             Sig = new TypeNode[] { value, value }, TypeArgs = new TypeNode[] { value },
             Ret = value, Args = arguments, Sty = OptionalField<TypeNode>.Null,
             RetSuspendFnTypePre = value, _innerFactoryArguments = true,
-            DeclarationId = "old-callee", ShapeTypes = new TypeNode[] { value }, Static = false };
+            ShapeTypes = new TypeNode[] { value }, Static = false };
         var events = new List<string>();
         call.RewriteOwnFieldsInPlace((field, _, type) => {
             events.Add("type:" + field);
@@ -43,7 +43,7 @@ static class BirGraphFieldOrderTests
             || !ReferenceEquals(call.RetSuspendFnTypePre.Value, value))
             throw new InvalidOperationException("Joint owning field traversal changed order, identity, presence or opaque facts");
 
-        call.Overrides = new[] { new BirOverride { Owner = owner, Member = "original" } };
+        call.Target = call.Target.WithOverrides(new[] { new BirOverride { Owner = owner, Member = "original" } });
         var moved = BirCallConversion.MoveInstanceToStatic(call);
         if (!ReferenceEquals(moved.Args.Value, arguments) || !ReferenceEquals(moved.Args.Value[0], donor)
             || !ReferenceEquals(moved.Sig.Value, call.Sig.Value)

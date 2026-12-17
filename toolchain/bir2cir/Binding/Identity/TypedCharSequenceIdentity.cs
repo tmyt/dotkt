@@ -47,7 +47,7 @@ static class TypedCharSequenceIdentity
             }
             if (node is BirCallInstance call
                 && ProjectSlot(call.OwnerType.OrDefault(), call.DeclarationId.OrDefault()) is { } callSlot)
-                call.DeclarationId = callSlot;
+                call.Target = call.Target.WithDeclarationId(callSlot);
             // Retain the Kotlin lineage separately from the physical slot. Consumers need not recover
             // the role from the spelling after the owner has been rewritten to the canonical TypeDef.
             if (node is BirOverride edge && edge.Owner.OrDefault() is TypeNode.Fqn application)

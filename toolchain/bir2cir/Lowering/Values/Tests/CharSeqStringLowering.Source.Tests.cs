@@ -96,7 +96,7 @@ static partial class CharSeqStringLowering
         var receiver = Unknown("receiver", text);
         var start = Unknown("start", integer);
         var end = Unknown("end", integer);
-        var slicing = new BirCallInstance { OwnerType = cs, Method = "subSequence", Recv = receiver,
+        var slicing = new BirCallInstance { Target = BirInstanceTarget.Lowered(cs), Method = "subSequence", Recv = receiver,
             Args = new IBirExpression[] { start, end } };
         var sliced = (BirValueBlock)Apply((BirGraphValue)slicing, references, null);
         var receiverSpill = (BirVariable)sliced.Stmts.Value[0];
@@ -110,13 +110,13 @@ static partial class CharSeqStringLowering
             && ((BirLocal)length.Rhs.Value).Name == startSpill.Name,
             "subSequence must evaluate receiver/start/end once in order and reuse only spilled reads");
         var secondSlice = (BirValueBlock)Apply((BirGraphValue)new BirCallInstance {
-            OwnerType = cs, Method = "subSequence", Recv = Unknown("receiver", text),
+            Target = BirInstanceTarget.Lowered(cs), Method = "subSequence", Recv = Unknown("receiver", text),
             Args = new IBirExpression[] { Unknown("start", integer), Unknown("end", integer) },
         }, references, null);
         Require(((BirVariable)secondSlice.Stmts.Value[0]).Name.Value != receiverSpill.Name.Value,
             "subSequence counter must remain monotonic between applications");
 
-        var exemptBody = new BirCallInstance { OwnerType = cs, Method = "length", Prop = "get",
+        var exemptBody = new BirCallInstance { Target = BirInstanceTarget.Lowered(cs), Method = "length", Prop = "get",
             Recv = new BirLocal { Name = "input", Sty = cs }, Args = Array.Empty<IBirExpression>() };
         var exempt = Method("parameterTarget", new IBirStatement[] { Use(exemptBody), new BirReturn { Value = ReadSource("input") } }, cs,
             new[] { new BirParameter { Name = "input", Type = cs } });

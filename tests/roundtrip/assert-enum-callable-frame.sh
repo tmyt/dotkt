@@ -8,7 +8,7 @@ trap 'rm -rf "$work"' EXIT
 "$KOTC" "$ROOT/tests/roundtrip/frontend/EnumCallableFrame.kt" -classpath "$FE_KLIB" -d "$work"
 jq -e '
     [.. | objects | select(.k? == "callInstance" and .method? == "compareTo"
-      and .ownerType.name? == "kotlin.Enum") | .overrides[]
+      and .target.ownerType.name? == "kotlin.Enum") | .target.overrides[]
       | select(.owner.name == "kotlin.Comparable") | .owner.args[0]]
     | length == 2 and all(.[]; . == {t:"tv",scope:"type",i:0})
 ' "$work/EnumCallableFrame.bir.json" >/dev/null

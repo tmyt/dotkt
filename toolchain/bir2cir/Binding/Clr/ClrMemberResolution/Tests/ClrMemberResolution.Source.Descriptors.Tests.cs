@@ -64,7 +64,7 @@ static partial class ClrMemberResolution
         var text = new TypeNode.Fqn("System.String"); var integer = new TypeNode.Fqn("System.Int32");
         var unit = new TypeNode.Fqn("void"); var ownerType = new TypeNode.Fqn("DescriptorOwner");
         var initializerReceiver = new BirThis();
-        var initializer = new BirCallInstance { OwnerType = ownerType, Method = "read",
+        var initializer = new BirCallInstance { Target = BirInstanceTarget.Lowered(ownerType), Method = "read",
             Recv = OptionalField<IBirExpression>.Of(initializerReceiver), Args = Array.Empty<IBirExpression>(), Ret = text };
         var field = new BirFieldDeclaration { Name = "value", Type = text, Init = OptionalField<IBirExpression>.Of(initializer) };
         var preCall = new BirCallStatic { Owner = ownerType, Method = "before", Args = Array.Empty<IBirExpression>(), Ret = unit };

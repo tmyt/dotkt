@@ -42,8 +42,8 @@ static partial class NullableTvErasureCallRealign
             ArgTypes = new TypeNode[] { nullable }, Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
         var acceptCall = new BirCallStatic { OwnerType = new TypeNode.Fqn("Facade"), Method = "accept", DeclarationId = "accept-id",
             TypeArgs = new TypeNode[] { integer }, Args = new IBirExpression[] { construction } };
-        var arrayCall = new BirCallInstance { OwnerType = new TypeNode.Fqn("Box", new TypeNode[] { text }),
-            Method = "array", DeclarationId = "array-id", Args = Array.Empty<IBirExpression>(),
+        var arrayCall = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Box", new TypeNode[] { text }), "array-id"),
+            Method = "array", Args = Array.Empty<IBirExpression>(),
             Recv = new BirLocal { Name = "box", Sty = new TypeNode.Fqn("Box", new TypeNode[] { text }) },
             Ret = new TypeNode.Array(new TypeNode.Nullable(text)), Sty = new TypeNode.Array(new TypeNode.Nullable(text)) };
         var arrayVariable = Local("array", arrayCall.Sty.Value, arrayCall);
@@ -122,7 +122,7 @@ static partial class NullableTvErasureCallRealign
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { sibling, target, unrelated } };
             if (selectedBeforeSnapshot) RuntimeMethodDefinitions.IdentityOf(target);
             var index = CollectDeclaredMemberRets([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { type } }]);
-            var call = new BirCallInstance { Method = "choose", OwnerType = owner,
+            var call = new BirCallInstance { Method = "choose", Target = BirInstanceTarget.Lowered(owner),
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target) };
             var actual = SelectUseDeclaration(ReadUseSelection(call), owner, 1, 0, false, index);
             call.Method = "unrelated";
@@ -191,7 +191,7 @@ static partial class NullableTvErasureCallRealign
             MemberRef = Reference(helper, erased, 1), Sig = new TypeNode[] { erased },
             CalleeParams = new TypeNode[] { new TypeNode.Nullable(methodSlot) },
             Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = nullable, Sty = nullable };
-        var physical = new BirCallInstance { OwnerType = owner, Method = "use", MemberRef = Reference(owner, ownerSlot, 0),
+        var physical = new BirCallInstance { Target = BirInstanceTarget.Lowered(owner), Method = "use", MemberRef = Reference(owner, ownerSlot, 0),
             Recv = new BirLocal { Name = "receiver", Sty = flowed }, Sig = new TypeNode[] { erased },
             Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = text, Sty = text };
         var selectedHelper = source.MemberRef.Value.DeepClone();
@@ -226,7 +226,7 @@ static partial class NullableTvErasureCallRealign
         foreach (var flowed in new[] { animal, erased })
         {
             var receiver = Sink(flowed);
-            var call = new BirCallInstance { OwnerType = Sink(dog), Method = "accept", DeclarationId = "sink-accept",
+            var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(Sink(dog), "sink-accept"), Method = "accept",
                 Recv = new BirLocal { Name = "sink", Sty = receiver },
                 Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = none };
             var use = new BirFunctionDeclaration { Name = "use", Ret = none,
@@ -257,8 +257,8 @@ static partial class NullableTvErasureCallRealign
         var namesake = Accessor("other-getter", variable);
         foreach (var methods in new[] { new[] { getter }, new[] { namesake, getter }, new[] { getter, namesake }, new[] { namesake } })
         {
-            var call = new BirCallInstance { OwnerType = owner, Method = "get_value", PropertyName = "value",
-                PropertyAccessor = "get", DeclarationId = "selected-getter", Recv = new BirLocal { Name = "holder", Sty = owner },
+            var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(owner, "selected-getter"), Method = "get_value", PropertyName = "value",
+                PropertyAccessor = "get", Recv = new BirLocal { Name = "holder", Sty = owner },
                 Args = Array.Empty<IBirExpression>(), Ret = nullable, Sty = nullable };
             var holder = new BirClassDefinition { Name = owner.Name, Kind = "class", Methods = methods,
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
@@ -409,7 +409,7 @@ static partial class NullableTvErasureCallRealign
             Ret = new TypeNode.Nullable(ownerVariable), Params = Array.Empty<BirParameter>() };
         var owner = new BirClassDefinition { Name = "Cell", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { target } };
-        var call = new BirCallInstance { OwnerType = ownerType, DeclarationId = "read-id", Method = "read",
+        var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(ownerType, "read-id"), Method = "read",
             Recv = new BirLocal { Name = "captured", Sty = ownerType }, Args = Array.Empty<IBirExpression>(),
             Ret = nullable, Sty = nullable };
         var bodyValue = new BirVariable { Name = "result", Type = erased, Init = call };
@@ -455,12 +455,12 @@ static partial class NullableTvErasureCallRealign
         foreach (var binding in new[] { before, after, canonical })
         {
             var application = new TypeNode.Fqn("Future", new TypeNode[] { integer });
-            var read = new BirCallInstance { Method = "read", DeclarationId = "read-id", OwnerType = application,
+            var read = new BirCallInstance { Method = "read", Target = BirInstanceTarget.Kotlin(application, "read-id"),
                 Recv = new BirLocal { Name = "receiver", Sty = application }, Args = Array.Empty<IBirExpression>(), Ret = nullable };
             // Making the declaration visible still does not authorize a read
             // through only the method's spelling.
             var nameRead = (BirCallInstance)read.DeepClone();
-            nameRead.DeclarationId = default;
+            nameRead.Target = nameRead.Target.ConsumeDeclaration();
             var property = (BirCallInstance)read.DeepClone();
             property.PropertyName = "value"; property.PropertyAccessor = "get";
             var field = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = application, Name = "value", Type = nullable }, storage);

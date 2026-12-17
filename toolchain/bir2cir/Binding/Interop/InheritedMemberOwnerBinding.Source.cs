@@ -62,8 +62,8 @@ static partial class InheritedMemberOwnerBinding
             {
                 // A Kotlin declaration owns this slot. A CLR-backed family, in contrast,
                 // binds using the original static dispatch view, not its redeclaring parent.
-                call.OwnerType = BirGraphValue.CopyType(declaredEdge.Owner.Value);
-                call.DeclarationId = declaredEdge.DeclarationId;
+                call.Target = BirInstanceTarget.Kotlin(BirGraphValue.CopyType(declaredEdge.Owner.Value),
+                    declaredEdge.DeclarationId, overrides: call.Overrides, anySlot: call.AnySlot);
                 // Capture analysis precedes owner projection. Its construction
                 // witness belongs to this same selected source declaration.
                 if (call._capturedGenericArgument.HasValue)
@@ -93,8 +93,7 @@ static partial class InheritedMemberOwnerBinding
                 .Any(reached => (reached.Args ?? []).SequenceEqual(selected.Args ?? [])))
             throw new InvalidOperationException($"bir2cir: inherited CLR call '{receiver.Name}.{call.Method.OrDefault()}' "
                 + "selects a declaring application outside its receiver hierarchy");
-        call.OwnerType = selected;
-        call.NativeMethodKey = key;
+        call.Target = BirInstanceTarget.Native(selected, key, overrides: call.Overrides);
         return true;
     }
 
@@ -217,7 +216,7 @@ static partial class InheritedMemberOwnerBinding
         if (projected == null) return;
         switch (node)
         {
-            case BirCallInstance call: call.OwnerType = projected; break;
+            case BirCallInstance call: call.Target = call.Target.WithOwnerType(projected); break;
             case BirNewBoundDelegate call: call.OwnerType = projected; call.CalleeOwner = projected; break;
             case BirBoundClrDelegate call: call.ClrType = projected; break;
             case BirNativeInstance call: call.Type = projected; break;

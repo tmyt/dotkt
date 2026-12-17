@@ -118,7 +118,7 @@ static partial class KotlinOverrideSlotBridge
         internal sealed class Native(TypeNode.Fqn owner, string member, string key) : ForwardingTarget(owner, null)
         {
             internal override BirCallInstance Call(TypeNode[] signature, IBirExpression[] args, TypeNode result, bool dispatch) => new() {
-                OwnerType = BirGraphValue.CopyType(Owner), Method = member, NativeMethodKey = key,
+                Target = BirInstanceTarget.Native(BirGraphValue.CopyType(Owner), key), Method = member,
                 Recv = new BirThis(), Sig = signature, Args = args, Ret = result, Virtual = dispatch, ClrOwnerResolved = true,
             };
         }

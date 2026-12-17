@@ -25,10 +25,9 @@ static partial class NetInteropBinding
         var stringType = new TypeNode.Fqn("System.String");
         var intType = new TypeNode.Fqn("System.Int32");
         BirCallInstance Selected(TypeNode.Fqn declarationOwner, TypeNode argument) => new() {
-            OwnerType = declarationOwner, Method = "compareTo", Ret = intType, Sty = intType, NativeMethodKey = key,
+            Target = BirInstanceTarget.Native(declarationOwner, key, new BirExternalMemberBinding { Member = "CompareTo",
+                Owner = SourceDeclarationType.Create(new TypeNode.Fqn("System.IComparable`1", new[] { argument })) }), Method = "compareTo", Ret = intType, Sty = intType,
             Recv = new BirLocal { Name = "actualReceiver" }, Args = new IBirExpression[] { new BirLocal { Name = "actualArgument" } },
-            ExternalMember = new BirExternalMemberBinding { Member = "CompareTo",
-                Owner = SourceDeclarationType.Create(new TypeNode.Fqn("System.IComparable`1", new[] { argument })) },
         };
         BirFileDeclaration File(BirCallInstance call) => new() { FileClass = "SelectedExternal",
             Methods = new[] { new BirFunctionDeclaration { Name = "test", Body = new IBirStatement[] { new BirReturn { Value = call } } } } };
@@ -102,7 +101,7 @@ static partial class NetInteropBinding
         catch (InvalidOperationException) { rejected = true; }
         if (!rejected || !pending.ExternalMember.HasValue)
             throw new InvalidOperationException("Static-call authoring silently discarded a selected external declaration");
-        pending.NativeMethodKey = default;
+        pending.Target = pending.Target.ConsumeNativeKey();
         try { Apply(File(pending), refs); }
         catch (InvalidOperationException error) when (error.Message == "Projected CLR instance call has no selected MethodDef") { return; }
         throw new InvalidOperationException("Projected CLR instance binding reselected a method without its key");

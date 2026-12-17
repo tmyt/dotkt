@@ -20,6 +20,7 @@ class InstanceTargetTest {
         }
         val packed = MessagePack.newDefaultUnpacker(bytes).use { it.unpackValue().toJson() }
         for (encoded in listOf(json, packed)) {
+            assertContains(encoded, "\"target\":{\"kind\":\"kotlin\",\"ownerType\":")
             assertContains(encoded, "\"declarationId\":\"entry\"")
             assertContains(encoded, "\"nativeMethodKey\":\"physical\"")
             assertContains(encoded, "\"declarationId\":\"base\"")
