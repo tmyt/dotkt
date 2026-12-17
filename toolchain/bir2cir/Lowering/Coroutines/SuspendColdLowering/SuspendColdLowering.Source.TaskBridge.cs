@@ -181,13 +181,8 @@ static partial class SuspendColdLowering
                 ? OptionalField<TypeNode[]>.Of(Enumerable.Range(0, _typeParams.Count).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray())
                 : default;
             if (_isMember)
-                return new BirCallInstance {
-                    TaskBridgeColdInvocation = taskView,
-                    OwnerType = _selfType, Virtual = false, ClrOwnerResolved = true, Recv = new BirThis(),
-                    Method = cold.Name, Sig = signature, Args = args, Ret = AnyTn, TypeArgs = typeArguments,
-                    SelectedGenericCallable = ForwarderEntry(true),
-                    LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(cold),
-                    DeclarationId = cold.DeclarationId,
+                return ClrMemberResolution.LocalForwardingCall(_selfType, cold, virtualDispatch: false, args, signature, AnyTn) with {
+                    TaskBridgeColdInvocation = taskView, TypeArgs = typeArguments, SelectedGenericCallable = ForwarderEntry(true),
                 };
             return new BirCallStatic {
                 OwnerType = _staticMember && _ownerClass != null ? OptionalField<TypeNode>.Of(_selfType) : OptionalField<TypeNode>.Null,

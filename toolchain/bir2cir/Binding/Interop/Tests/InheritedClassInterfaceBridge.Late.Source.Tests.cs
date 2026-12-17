@@ -68,6 +68,7 @@ static partial class InheritedClassInterfaceBridge
             "physical slot identity or selected declaration association changed");
         Require(call.OwnerType.Value == new TypeNode.Fqn("Base", new TypeNode[] { text }) && !call.Virtual.Value
             && call.ClrOwnerResolved.Value && call.DeclarationId.Value == "base-read" && call.Method.Value == "read"
+            && call.LocalMethodDefinition != null && ReferenceEquals(call.LocalMethodDefinition, fixture.Target.LocalMethodDefinition)
             && call.Sig.Value.Single() == variable && call.Ret.Value == text && call.DynRet.Value == text && call.Sty.Value == text
             && call.Args.Value.Single() is BirLocal { Name.Value: "value" } && !call.TypeArgs.IsPresent,
             "exact target call lost open signature or already-closed result");

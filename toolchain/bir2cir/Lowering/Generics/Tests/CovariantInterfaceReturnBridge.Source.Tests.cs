@@ -62,6 +62,7 @@ static partial class CovariantInterfaceReturnBridge
             "exact private bridge shape or independent generic declaration frame changed");
         Require(call.Virtual.Value && call.ClrOwnerResolved.Value && call.OwnerType.Value == new TypeNode.Fqn("GenericOwner", new TypeNode[] { ownerVariable })
             && call.Method.Value == "placedMap" && call.DeclarationId.Value == "generic-body"
+            && call.LocalMethodDefinition != null && ReferenceEquals(call.LocalMethodDefinition, implementation.LocalMethodDefinition)
             && call.Recv.Value is BirThis && call.Sig.Value.Single() == methodVariable
             && call.TypeArgs.Value.Single() == methodVariable && call.Args.Value.Single() is BirLocal { Name.Value: "input" }
             && call.Ret.Value == Box(narrow) && call.DynRet.Value == Box(narrow) && !call.Sty.IsPresent,

@@ -100,17 +100,10 @@ static partial class FBoundStarProjectionErasure
             arguments.Add(value); signature.Add(BirGraphValue.CopyType(type));
         }
         var originalRet = method.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Unit");
-        var call = new BirCallInstance {
-            OwnerType = BirGraphValue.CopyType(callOwner ?? new TypeNode.Fqn(owner.Name,
-                Enumerable.Range(0, owner.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray())),
-            Virtual = method.Virtual.OrDefault() || method.Abstract.OrDefault(),
-            Recv = OptionalField<IBirExpression>.Of(new BirThis()), Method = method.Name,
-            Sig = signature.ToArray(), Ret = BirGraphValue.CopyType(method.SuspendRet.OrDefault() ?? originalRet),
-            Args = arguments.ToArray(),
-            _exactExistentialBridgeOwnerCall = true, ClrOwnerResolved = true,
-            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(method),
-        };
-        if (method.DeclarationId.HasValue) call.DeclarationId = method.DeclarationId;
+        var call = ClrMemberResolution.LocalForwardingCall(callOwner ?? new TypeNode.Fqn(owner.Name,
+                Enumerable.Range(0, owner.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray()),
+            method, method.Virtual.OrDefault() || method.Abstract.OrDefault(), arguments.ToArray(), signature.ToArray(),
+            BirGraphValue.CopyType(method.SuspendRet.OrDefault() ?? originalRet)) with { _exactExistentialBridgeOwnerCall = true };
         if (method.TypeParams.OrEmpty().Length > 0)
             call.TypeArgs = Enumerable.Range(0, method.TypeParams.Value.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
         if (method.Mods.OrDefault()?.Suspend.OrDefault() == true) call.SuspendCall = true;
