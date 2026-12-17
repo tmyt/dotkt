@@ -79,6 +79,7 @@ static partial class DeclarationSignatureIdentity
                 {
                     if (id == null) continue;
                     string selectedOwnerName, name;
+                    ReferencedDeclarationSlot referenced = null;
                     int arity;
                     bool selectedInterface;
                     TypeNode[] openParameters;
@@ -95,7 +96,7 @@ static partial class DeclarationSignatureIdentity
                     }
                     // The source identity may designate a nonvirtual forwarding entry.
                     // A nonvirtual or final facade is not the overridable MethodDef.
-                    else if (refs?.TryDeclarationSignatureSlot(id, out var referenced, requireOverridable: true) == true)
+                    else if (refs?.TryDeclarationSignatureSlot(id, out referenced, requireOverridable: true) == true)
                     {
                         selectedOwnerName = referenced.Owner; selectedInterface = referenced.IsInterface;
                         name = referenced.Name; arity = referenced.Arity; openParameters = referenced.Parameters;
@@ -126,12 +127,11 @@ static partial class DeclarationSignatureIdentity
                             continue;
                         }
                     }
+                    var selectedMethod = referenced?.RequireReference();
                     foreach (var selectedOwner in SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value], definitions, refs,
-                        method.ConstructedOverrideOwners, id, selectedOwnerName, declarations.ContainsKey(id) ? null : id))
+                        method.ConstructedOverrideOwners, id, selectedOwnerName, selectedMethod))
                     {
                         var arguments = selectedOwner.Args ?? Array.Empty<TypeNode>();
-                        var selectedMethod = selected.Method == null
-                            ? refs.SelectedReferenceMethod(id) : null;
                         var bodySource = KotlinOverrideSlotBridge.SourceDeclarationId(method.DeclarationId.OrDefault());
                         // A forwarding body already performs the required conversion for
                         // this implementation of this exact constructed MethodDef.

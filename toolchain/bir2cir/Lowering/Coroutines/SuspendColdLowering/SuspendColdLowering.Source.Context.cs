@@ -34,12 +34,12 @@ static partial class SuspendColdLowering
         internal SourceNamedEntry TaskSlot(string id) => (suspendSlots ??= NamedEntries.Where(e =>
             e.Owner != null && !e.Method.Static.OrDefault() && e.Method.DeclarationId.HasValue)
             .ToLookup(e => e.Method.DeclarationId.Value, StringComparer.Ordinal))[id].SingleOrDefault();
-        internal TypeNode.Fqn[] TaskSlotOwners(string bodyOwner, string slotOwner, string id, bool local,
+        internal TypeNode.Fqn[] TaskSlotOwners(string bodyOwner, string slotOwner, string id, System.Reflection.MethodInfo reference,
             IReadOnlyList<(string Id, TypeNode.Fqn Owner)> edges)
         {
             taskHierarchy ??= SupertypeGraph.CollectSource(Roots);
             return SupertypeGraph.SelectedOverrideOwners(taskHierarchy[bodyOwner], taskHierarchy, References,
-                edges, id, slotOwner, local ? null : id);
+                edges, id, slotOwner, reference);
         }
         internal IReadOnlyList<SourceHelperDeclaration> HelperDeclarations { get; private set; }
         TypeNode continuationStar;

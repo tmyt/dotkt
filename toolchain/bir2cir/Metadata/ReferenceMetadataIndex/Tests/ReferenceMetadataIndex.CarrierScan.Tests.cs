@@ -1046,7 +1046,7 @@ sealed partial class ReferenceMetadataIndex
                     || call.OwnerType.Value != recipe.Owner || call.Prop.IsPresent)
                     throw new InvalidOperationException("Runtime call lost the selected source member across physical renaming");
                 if (!slots.TryDeclarationSignatureSlot("selected-override", out var slot, requireOverridable: true)
-                    || slot.Owner != declaring.FullName || slot.Return != target.ReturnType
+                    || slot.Owner != declaring.FullName || slot.Reference != declaring.GetMethod("Read") || slot.Return != target.ReturnType
                     || slot.Return is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } }
                     || recipe.Identity != "selected-override" || recipe.Reference != declaring.GetMethod("Read"))
                     throw new InvalidOperationException("Selected override signature disagrees with its emitted MethodDef");

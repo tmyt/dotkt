@@ -41,7 +41,7 @@ sealed partial class ProjectedCallableEntries
         var entries = new ProjectedCallableEntries([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { pair, derived } }],
             null, false, null, null, null, []);
         entries.RetireSlotForwarder(derived, applied,
-            new ReferencedDeclarationSlot("Pair", "Read", 0, [firstParameter], text, true, false), "read-first");
+            new ReferencedDeclarationSlot.Local("Pair", first, true), "read-first");
         if (!ReferenceEquals(derived.Methods.Value.Single(), bridge)
             || !bridge.ClrInterfaceImpls.Value.SequenceEqual(new[] { sibling, other }))
             throw new InvalidOperationException("Replacing a MethodImpl lost a different slot with the same closed signature");
@@ -59,11 +59,23 @@ sealed partial class ProjectedCallableEntries
         var referencedSecond = ReferencedRow(1);
         bridge.ClrInterfaceImpls = new[] { referencedSecond, referencedFirst };
         derived.Methods = new[] { bridge };
+        // The imported declaration shares a source ID with the local one above.
+        // The selected MethodDef, not membership in the local index, controls retirement.
         entries.RetireSlotForwarder(derived, external,
-            new ReferencedDeclarationSlot(external.Name, "Read", 0, [firstParameter], text, true, false), "external-read-first",
-            selectedReference: methods[0]);
+            new ReferencedDeclarationSlot(external.Name, "Read", 0, [firstParameter], text, true, false, methods[0]), "read-first");
         if (!ReferenceEquals(derived.Methods.Value.SingleOrDefault(), bridge)
             || !bridge.ClrInterfaceImpls.Value.SequenceEqual(new[] { referencedSecond }))
             throw new InvalidOperationException("Replacing a selected external MethodImpl removed its same-signature sibling");
+
+        // Apply captures only B. Its !0 closes to Pair's !1; the next slot is a method witness, not B.
+        var caller = new BirFunctionDeclaration { Name = "Pass", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+            Params = new[] { new BirParameter { Name = "value", Type = secondParameter } }, Ret = secondParameter };
+        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { pair } };
+        entries.WithConstraintEvidence([file], pair, caller, caller, [(0, text)], (_, slot, _) => slot);
+        var invoke = (BirCallInstance)((BirReturn)caller.Body.Value.Single()).Value.Value;
+        var view = (TypeNode.Fqn)invoke.OwnerType.Value;
+        if (invoke.Sig.Value.Single() != firstParameter || invoke.CalleeRet.Value != firstParameter
+            || SupertypeGraph.SubstOwnerTvs(invoke.CalleeRet.Value, view.Args) != secondParameter)
+            throw new InvalidOperationException("Constraint forwarder lost the open Apply signature");
     }
 }
