@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using ForwardingTarget = KotlinOverrideSlotBridge.ForwardingTarget;
 
 static partial class CovariantInterfaceReturnBridge
 {
@@ -91,19 +92,15 @@ static partial class CovariantInterfaceReturnBridge
             var parent = Parent(baseType, out var referencedBase);
             var inherited = parent == null && referencedBase != null
                 ? refs.CompilerInterfaceBaseTarget(referencedBase, matchesSlot) : null;
-            IBirExpression baseCall = parent != null ? new BirCallInstance {
-                OwnerType = parent.Owner, Method = parent.Matches.Name, DeclarationId = parent.Matches.DeclarationId,
-                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(parent.Matches),
-                Recv = new BirThis(), Virtual = false, Super = true,
-                Sig = new TypeNode[] { matchesInput }, Ret = matchesResult,
-                Args = new IBirExpression[] { new BirLocal { Name = "face" } },
-            } : inherited is { } baseTarget ? new BirCallInstance {
-                OwnerType = baseTarget.Owner, Method = baseTarget.Method.Name, Recv = new BirThis(), Virtual = false, Super = true,
-                Sig = new TypeNode[] { matchesInput }, Ret = matchesResult,
-                MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, localTypes,
-                    baseTarget.Method, MemberRefNode.Kinds.Method, baseTarget.Method.DeclaringType, baseTarget.Owner.Args)),
-                Args = new IBirExpression[] { new BirLocal { Name = "face" } },
-            } : new BirConstant { Type = matchesResult, Value = new BirLiteral.BooleanLiteral(false) };
+            ForwardingTarget baseTarget = parent != null
+                ? ForwardingTarget.Local(parent.Owner, parent.Matches, parent.Matches.Name.Value)
+                : inherited is { } external
+                ? new ForwardingTarget.Exact(ClrMemberReferences.MemberRefOf(refs, localTypes,
+                    external.Method, MemberRefNode.Kinds.Method, external.Method.DeclaringType, external.Owner.Args))
+                : null;
+            IBirExpression baseCall = baseTarget == null
+                ? new BirConstant { Type = matchesResult, Value = new BirLiteral.BooleanLiteral(false) }
+                : baseTarget.Call([matchesInput], [new BirLocal { Name = "face" }], matchesResult, false) with { Super = true };
             var matches = Method(Fresh("dotkt$listUsesSourceGet", owner.Methods.Select(m => m.Name.OrDefault())),
                 "face", matchesInput, matchesResult, new IBirStatement[] { new BirReturn { Value = E(baseCall) } });
             if (!metadataBuild)
@@ -163,14 +160,9 @@ static partial class CovariantInterfaceReturnBridge
                 });
             var value = metadataBuild ? (IBirExpression)new BirConstant {
                 Type = getResult, Value = new BirLiteral.NullLiteral(),
-            } : new BirCallInstance {
-                OwnerType = sourceSelf, Method = implementation.Name, DeclarationId = implementation.DeclarationId,
-                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(implementation),
-                Recv = new BirThis(), Virtual = true, ClrOwnerResolved = true, _exactExistentialBridgeOwnerCall = true,
-                Sig = implementation.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-                Ret = implementation.Ret, DynRet = implementation.Ret,
-                Args = new IBirExpression[] { new BirLocal { Name = "index" } },
-            };
+            } : ClrMemberResolution.LocalForwardingCall(sourceSelf, implementation, true,
+                [new BirLocal { Name = "index" }], implementation.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+                implementation.Ret.Value) with { DynRet = implementation.Ret, _exactExistentialBridgeOwnerCall = true };
             var get = Method(Fresh("dotkt$listGetValue", owner.Methods.Select(m => m.Name.OrDefault())),
                 "index", getInput, getResult, new IBirStatement[] { new BirReturn { Value = E(value) } });
             if (!owner.Declaration.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().Any(type => refs.SameCarrierDefinition(contract, type)))

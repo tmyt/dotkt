@@ -97,26 +97,21 @@ static partial class KotlinOverrideSlotBridge
             if (context.Index.Declarations.TryGetLocalOwner(application, out var parent))
             {
                 if (providers.TryGetValue(parent, out var method))
-                    return Invoke(application, method.Name.Value) with {
-                        LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(method),
-                    };
+                    return Invoke(ForwardingTarget.Local(application, method, method.Name.Value));
                 application = parent.Base.OrDefault() is TypeNode.Fqn next
                     ? (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(next, application.Args ?? []) : null;
                 continue;
             }
             if (context.References.CompilerInterfaceBaseTarget(application, slot) is not { } target)
                 return null;
-            var call = Invoke(target.Owner, target.Method.Name);
-            call.MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(context.References,
-                context.LocalNames, target.Method, MemberRefNode.Kinds.Method, target.Method.DeclaringType, target.Owner.Args));
-            return call;
+            return Invoke(new ForwardingTarget.Exact(ClrMemberReferences.MemberRefOf(context.References,
+                context.LocalNames, target.Method, MemberRefNode.Kinds.Method, target.Method.DeclaringType, target.Owner.Args)));
         }
         return null;
 
-        static BirCallInstance Invoke(TypeNode.Fqn type, string member) => new() {
-            OwnerType = type, Method = member, Recv = new BirThis(), Virtual = false, Super = true,
-            Sig = PhysicalInsertSignature, Ret = InsertResult, Args = new IBirExpression[] { Local("face"), Local("index"), Local("element") },
-        };
+        static BirCallInstance Invoke(ForwardingTarget target) =>
+            target.Call(PhysicalInsertSignature, [Local("face"), Local("index"), Local("element")], InsertResult, false)
+                with { Super = true };
     }
 
     static BirConditional RenderGuard(TypeNode.Fqn self, SourceInsertBinding binding, FinalSourceContext context)

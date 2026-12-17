@@ -83,12 +83,14 @@ sealed partial class ValueRepresentationLowering
                 && ReferenceEquals(definition, ((BirInterfaceDefinition)originalTypes[^1]).Methods.Value[0].LocalMethodDefinition)
                 && bridge.Body.Value[0] is BirReturn { Value.Value: BirCallInstance call }
                 && call.Method.Value == "physicalBody" && call.DeclarationId.Value == "child-convert"
+                && ReferenceEquals(call.LocalMethodDefinition, RuntimeMethodDefinitions.IdentityOf(originalTarget))
                 && call.Virtual.Value && call.ClrOwnerResolved.Value,
                 "exact nominal target, method flags or MethodImpl changed");
             var descendantBridge = fixture.Descendant.Methods.Value.Single();
             Require(descendantBridge.DeclarationId.Value != bridge.DeclarationId.Value
                 && descendantBridge.Body.Value.Single() is BirReturn { Value.Value: BirCallInstance inherited }
-                && inherited.Super.Value && inherited.DeclarationId.Value == bridge.DeclarationId.Value,
+                && inherited.Super.Value && !inherited.Virtual.Value && inherited.DeclarationId.Value == bridge.DeclarationId.Value
+                && ReferenceEquals(inherited.LocalMethodDefinition, RuntimeMethodDefinitions.IdentityOf(bridge)),
                 "descendant did not retain the selected local bridge identity");
             Require(fixture.Alias.Methods.Value.Length == 1 && !fixture.Alias.Interfaces.IsPresent
                 && fixture.Abstract.Methods.Value.Length == 1 && fixture.Abstract.Methods.Value[0].Abstract.Value

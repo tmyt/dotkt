@@ -1,3 +1,3 @@
 package scope.collections
 
-open class LibraryList : List<Int> by listOf(42)
+open class LibraryList<T>(item: T) : List<T> by listOf(item)
