@@ -63,6 +63,16 @@ static partial class ClrMemberResolution
             Require(scopedCall.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: [var scopedElement] }
                 && scopedCall.MemberRef.Value.Assembly.Value == listItem.Assembly.GetName().Name && scopedElement == text,
                 "a local namesake suppressed the selected external edge");
+            // A scoped dispatch owner is not the local graph root, even if
+            // that namesake happens to reach the very same open MethodDef.
+            foreach (var foreign in new[] { new TypeNode.Fqn("LocalList", [text]) { Assembly = "Other" },
+                new TypeNode.Fqn("LocalList", [text]) { KotlinAssembly = "Other" } })
+            {
+                var foreignCall = Keyed(Call(foreign, "get_Item", text, integer), listItem, "get_Item");
+                Resolve(File(foreignCall, ListOwner()));
+                Require(!foreignCall.MemberRef.IsPresent && foreignCall.NativeMethodKey.HasValue,
+                    "a scoped receiver borrowed the local namesake's ancestor application");
+            }
             var exact = new BirFunctionDeclaration { Name = "physicalGet", Static = false, Ret = text,
                 Params = new[] { new BirParameter { Type = integer } } };
             var preselected = Call(new TypeNode.Fqn("LocalList", new TypeNode[] { text }), "get_Item", text, integer);

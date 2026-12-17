@@ -9,13 +9,6 @@ static partial class ClrMemberResolution
     {
         refs = refs ?? throw new ArgumentNullException(nameof(refs));
         var definitions = SupertypeGraph.CollectSource(roots);
-        var methods = new Dictionary<string, InheritedLocalMethod[]>(StringComparer.Ordinal);
-        foreach (var owner in roots.SelectMany(root => root.Types.OrEmpty()))
-            if (owner.Name.HasValue)
-                methods[owner.Name.Value] = owner.Methods.OrEmpty().Select(method => new InheritedLocalMethod(
-                    method.Name.OrDefault(), method.Static.OrDefault(), method.TypeParams.OrEmpty().Length,
-                    method.Params.OrDefault()?.Select(parameter => parameter.Type.OrDefault()).ToArray(),
-                    method.DeclarationId.OrDefault())).ToArray();
 
         BirGraphValue Walk(BirGraphValue node)
         {
@@ -23,29 +16,21 @@ static partial class ClrMemberResolution
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (role != BirGenericFrameRole.FrozenSourceFact) slot.Replace(Walk(slot.Value));
             });
-            // Do not look up an external ancestor once a declaration has
-            // been selected. Explicit-null also remains an authored operand.
-            if (node is not BirCallInstance call || call.LocalMethodDefinition != null || call.MemberRef.IsPresent
-                || call.OwnerType.OrDefault() is not TypeNode.Fqn owner
-                || !call.Method.HasValue || !call.Sig.HasValue || call.Sig.Value.Any(type => type == null)) return node;
-            if ((call.SelectedGenericCallable ?? call.DeclarationId.OrDefault()) is string selected && methods.TryGetValue(owner.Name, out var local)
-                && local.Any(method => method.Identity == selected && method.Name == call.Method.Value
-                    && method.Arity == call.TypeArgs.OrEmpty().Length && !method.Static)) return node;
-            // Only the frontend's native key selects an inherited external
-            // declaration; a Kotlin identity belongs to referenced binding.
-            if (!call.NativeMethodKey.HasValue || call.DeclarationId.HasValue) return node;
-            var plan = PlanInheritedExternalCall(bindingLocalTypes, owner, call.NativeMethodKey.Value, call.TypeArgs.OrEmpty().Length,
+            if (node is not BirCallInstance { LocalMethodDefinition: null, MemberRef.IsPresent: false,
+                Method.HasValue: true, Sig.HasValue: true } call || call.Sig.Value.Any(type => type == null)
+                || SelectedMethod(call.OwnerType.OrDefault(), call.DeclarationId.OrDefault(), call.NativeMethodKey.OrDefault())
+                    is not NativeTarget { Owner.DeclarationAssembly: null } target) return node;
+            var plan = PlanInheritedExternalCall(bindingLocalTypes, target, call.TypeArgs.OrEmpty().Length,
                 definitions, refs);
             if (plan == null) return node;
-            call.MemberRef = BirMemberReference.FromPhysical(plan.Reference);
-            call.NativeMethodKey = default;
+            BindExternalMethod(call, BirMemberReference.FromPhysical(plan.Reference));
             var declared = ResolvedMethodTypeParameters(plan.Declaration, call.TypeArgs.OrEmpty().Length);
             call._resolvedMethodTypeParams = declared == null ? default(OptionalField<BirTypeParameter[]>)
                 : OptionalField<BirTypeParameter[]>.Of(declared.Select(parameter => ReferenceMetadataReader.GenericParamSourceDeclaration(parameter, refs)).ToArray());
             // This is the same selected-parameter writer used by referenced
             // binding, with the existing module delegate/carrier authorities.
             StampSourceReferencedDelegateTargets(bindingLocalTypes, refs, call.Args.OrDefault(), call.TypeArgs.OrEmpty(),
-                new ReferencedCallPlan(Declaration: plan.Declaration, DelegateOwnerArguments: plan.OwnerArgs));
+                plan);
             return (BirGraphValue)AdaptInheritedGenericResultSource(call);
         }
         foreach (var root in roots) Walk(root);
