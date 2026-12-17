@@ -112,6 +112,18 @@ static partial class SuspendColdLowering
             && !ReferenceEquals(cold, selected),
             "retained runtime body did not use a reported independent executable copy");
 
+        var missing = Caller(selected with { DeclarationId = default, LocalMethodDefinition = null });
+        var unlinkedOwner = owner with { Methods = new[] { missing } };
+        var unlinked = file with { Types = new IBirTypeDeclaration[] { unlinkedOwner } };
+        var unlinkedModule = Context(unlinked);
+        unlinkedModule.PrepareStage0();
+        try
+        {
+            new SourceFunGen(unlinkedModule, new SourceFunctionInput.Named(unlinked, unlinkedOwner, missing, "", [])).Build();
+            throw new InvalidOperationException("Cold target was derived from a bare method spelling");
+        }
+        catch (InvalidOperationException e) when (e.Message.Contains("no selected hot declaration")) { }
+
         // Real core-library awaitable metadata supplies the pattern. The Kotlin
         // Result helper is an actual local declaration captured by the same source
         // signature authority, not a fabricated reflected MethodDef.
@@ -142,7 +154,8 @@ static partial class SuspendColdLowering
         var awaitMarker = new BirCallInstance { OwnerType = task, Method = "await", SuspendCall = true, AwaitProtocol = protocol.Encode(),
             AwaitResult = new TypeNode.Tv("type", 0), Sty = integer, Ret = integer,
             Recv = new BirLocal { Name = "task", Sty = task }, Args = new IBirExpression[] {
-                new BirCallStatic { Method = "captureContext", SuspendCall = true, Ret = BoolTn, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() },
+                new BirCallStatic { Method = "captureContext", DeclarationId = "capture-context", SuspendCall = true,
+                    Ret = BoolTn, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() },
             } };
         caller = Caller(awaitMarker); caller.SuspendRet = integer; caller.SuspendResult = integer; caller.Ret = integer;
         caller.Params = new[] { new BirParameter { Name = "task", Type = task } };
@@ -154,7 +167,7 @@ static partial class SuspendColdLowering
             Ret = new TypeNode.Fqn("kotlin.Result", new TypeNode[] { resultVariable }), Body = Array.Empty<IBirStatement>() };
         file = new BirFileDeclaration { FileClass = "CallerKt", Types = new IBirTypeDeclaration[] {
             owner, new BirClassDefinition { Name = "kotlin.Result", Kind = "class", Methods = new[] { helper } },
-        }, Methods = new[] { new BirFunctionDeclaration { Name = "captureContext", Static = true,
+        }, Methods = new[] { new BirFunctionDeclaration { Name = "captureContext", DeclarationId = "capture-context", Static = true,
             Mods = new BirModifiers { Suspend = true }, Params = Array.Empty<BirParameter>(), Ret = BoolTn,
             SuspendRet = BoolTn, SuspendResult = BoolTn, Body = Array.Empty<IBirStatement>() } } };
         var signatures = new SourceDeclarationSignatures();
@@ -168,7 +181,8 @@ static partial class SuspendColdLowering
         machine.Visit(node => {
             if (node is BirCallStatic call && call.Method.OrDefault() == "captureContext$dotkt_suspend") configuredCold = call;
         });
-        Require(configuredCold != null && callSignatures.Read(configuredCold) is [var completion]
+        Require(configuredCold?.DeclarationId.OrDefault() == "capture-context|cold"
+            && callSignatures.Read(configuredCold) is [var completion]
             && TypeNodeDataEquality.Equal(completion, localCarrier),
             "the cold call snapshot did not append the selected physical completion slot");
         Require(TypeNodeDataEquality.Equal(machine.Fields.Value.Single(field => field.Name.Value == "__awaitable$1").Type.Value, task)

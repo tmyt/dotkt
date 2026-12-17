@@ -4,6 +4,7 @@ using System.Linq;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using ForwardingTarget = KotlinOverrideSlotBridge.ForwardingTarget;
 
 // Materialize a CLR interface slot when Kotlin satisfies it with a NON-VIRTUAL method inherited from a base class.
 //
@@ -106,39 +107,44 @@ static partial class InheritedClassInterfaceBridge
                 }
                 var selectedSignature = selected.Sig.OrDefault()
                     ?? throw new InvalidOperationException("Selected inherited implementation has no signature");
-                if (suspend && !projectedAwait)
+                var arguments = parameters.Select(p => (IBirExpression)new BirLocal {
+                    Name = p.Name.HasValue ? p.Name : OptionalField<string>.Null,
+                }).ToArray();
+                BirCallInstance call;
+                if (projectedAwait)
                 {
+                    // An await projection selects a protocol, not a Kotlin method.
+                    call = new BirCallInstance {
+                        OwnerType = owners[0], Virtual = true, ClrOwnerResolved = true,
+                        Recv = new BirThis(), Method = member, Sig = selectedSignature.ToArray(),
+                        Args = arguments, Ret = fact.Ret, AwaitProtocol = selected.AwaitProtocol, AwaitResult = selected.AwaitResult,
+                    };
+                }
+                else
+                {
+                    ForwardingTarget target;
                     if (localOwner != null)
                     {
-                        var target = localOwner.Methods.OrEmpty().SingleOrDefault(method =>
-                            method.DeclarationId.OrDefault() == declarationId && !method.Static.OrDefault());
-                        if (target?.Name.OrDefault() is not { } targetName)
-                            throw new InvalidOperationException($"Selected local suspend declaration '{declarationId}' is unresolved");
-                        if (target.Virtual.OrDefault() || target.Override.OrDefault()) continue;
-                        member = targetName;
+                        var method = localOwner.Methods.OrEmpty().SingleOrDefault(candidate =>
+                            candidate.DeclarationId.OrDefault() == declarationId && !candidate.Static.OrDefault());
+                        if (method?.Name.OrDefault() is not { } targetName)
+                            throw new InvalidOperationException($"Selected local declaration '{declarationId}' is unresolved");
+                        if (suspend && (method.Virtual.OrDefault() || method.Override.OrDefault())) continue;
+                        target = ForwardingTarget.Local(owners[0], method, targetName);
                     }
                     else
                     {
-                        if (!refs.TrySelectedInheritedSuspendVirtual(owners[0], declarationId, out var virtualSlot))
-                            throw new InvalidOperationException($"Selected referenced suspend declaration '{declarationId}' is unresolved");
-                        if (virtualSlot) continue;
+                        if (suspend)
+                        {
+                            if (!refs.TrySelectedInheritedSuspendVirtual(owners[0], declarationId, out var virtualSlot))
+                                throw new InvalidOperationException($"Selected referenced suspend declaration '{declarationId}' is unresolved");
+                            if (virtualSlot) continue;
+                        }
+                        target = new ForwardingTarget.Kotlin(owners[0], member, declarationId);
                     }
+                    call = target.Call(selectedSignature.ToArray(), arguments, fact.Ret.OrDefault(), dispatch: true);
                 }
-                var call = new BirCallInstance
-                {
-                    OwnerType = owners[0], Virtual = true, ClrOwnerResolved = true,
-                    Recv = new BirThis(), Method = member, Sig = selectedSignature.ToArray(),
-                    Args = parameters.Select(p => (IBirExpression)new BirLocal {
-                        Name = p.Name.HasValue ? p.Name : OptionalField<string>.Null,
-                    }).ToArray(),
-                    Ret = fact.Ret, DynRet = fact.Ret, Sty = fact.Ret,
-                };
-                if (projectedAwait)
-                {
-                    call.AwaitProtocol = selected.AwaitProtocol;
-                    call.AwaitResult = selected.AwaitResult;
-                }
-                else call.DeclarationId = declarationId;
+                call.DynRet = call.Sty = fact.Ret;
                 if (suspend) call.SuspendCall = true;
                 if (fact.TypeParams.OrEmpty().Length > 0)
                     call.TypeArgs = Enumerable.Range(0, fact.TypeParams.Value.Length)

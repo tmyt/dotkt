@@ -54,6 +54,7 @@ static partial class InheritedClassInterfaceBridge
             || bridge.Body.Value.Single() is not BirReturn { Value.HasValue: true } returned
             || returned.Value.Value is not BirCallInstance call || call.Method.Value != "projectedRead"
             || call.DeclarationId.Value != "source-read" || !call.SuspendCall.Value || !call.ClrOwnerResolved.Value
+            || !ReferenceEquals(call.LocalMethodDefinition, RuntimeMethodDefinitions.IdentityOf(original))
             || call.OwnerType.Value != new TypeNode.Fqn("Base", new TypeNode[] { text })
             || call.TypeArgs.Value.Single() != methodVariable || call.Sig.Value.Single() != methodVariable
             || call.Args.Value.Single() is not BirLocal { Name.Value: "input" }
