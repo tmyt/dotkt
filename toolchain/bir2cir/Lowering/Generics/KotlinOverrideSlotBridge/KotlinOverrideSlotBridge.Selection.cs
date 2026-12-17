@@ -4,6 +4,12 @@ using Def = SupertypeGraph.Def;
 
 static partial class KotlinOverrideSlotBridge
 {
+    // OverrideViews interns the exact local declaration or selected inherited
+    // header (including its application). Identical ABI shapes need not call
+    // the same body. Interface forwarders must also keep distinct slot rows.
+    readonly record struct ForwarderKey(OverrideMethod Body, string Shape, string Accessor,
+        OverrideMethod LocalSlot, System.Reflection.MethodInfo ReferenceSlot, bool TaskOnly);
+
     sealed record SelectedSlot(TypeNode.Fqn SemanticSpec, TypeNode.Fqn DescriptorSpec, bool IsInterface,
         bool Referenced, bool HasDefault, string IdentityName, string DescriptorMember, string PropertyAccessor,
         TypeNode[] Parameters, TypeNode Return, OverrideMethod Implementation, BirTypeParameter[] TypeParameters,
@@ -15,6 +21,18 @@ static partial class KotlinOverrideSlotBridge
         TypeNode[] DeclaredParameters = null, TypeNode DeclaredReturn = null,
         TypeNode.Fqn AuthoredOwner = null)
     {
+        internal ForwarderKey Forwarder(Func<TypeNode, string> physical, bool interfaceOwner,
+            string nativeFrame = null, bool taskOnly = false)
+        {
+            var shape = IdentityName + "`" + Implementation.Arity + "("
+                + string.Join(",", (Signature ?? Parameters).Select(physical)) + ")->" + physical(Return);
+            if (nativeFrame != null) shape += "[native-frame:" + nativeFrame + "]";
+            if (interfaceOwner) shape += "[slot:" + SupertypeGraph.TypeKey(DescriptorSpec) + "::" + DescriptorMember + "]";
+            if (UnitValueReturn) shape += "[value-return]";
+            return new(Implementation, shape, PropertyAccessor, interfaceOwner ? SelectedLocal : null,
+                interfaceOwner ? ReferenceMethod : null, taskOnly);
+        }
+
         internal System.Reflection.MethodInfo ReferenceMethod =>
             (IsInterface ? NativeInterfaceMethod : NativeBaseMethod) ?? ReferencedMethod;
     }

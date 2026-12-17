@@ -21,11 +21,12 @@ static partial class KotlinOverrideSlotBridge
         var first = Slot("SuspendSlotA", "slot-a");
         var second = Slot("SuspendSlotB", "slot-b");
         var originalParameters = Array.Empty<BirParameter>();
-        var implementation = new BirFunctionDeclaration {
-            Name = "read", DeclarationId = "source-read", Params = originalParameters, Ret = unit,
+        BirFunctionDeclaration Body(string id, params BirOverride[] edges) => new() {
+            Name = "read", DeclarationId = id, Params = originalParameters, Ret = unit,
             Mods = new BirModifiers { Suspend = true }, SuspendRet = unit, SuspendResult = unit,
-            Body = Array.Empty<IBirStatement>(), Overrides = new[] { Edge("SuspendSlotA", "slot-a"), Edge("SuspendSlotB", "slot-b") },
+            Body = Array.Empty<IBirStatement>(), Overrides = edges,
         };
+        var implementation = Body("source-read", Edge("SuspendSlotA", "slot-a"), Edge("SuspendSlotB", "slot-b"));
         var owner = new BirClassDefinition { Kind = "class", Name = "SuspendImplementation",
             Interfaces = new TypeNode[] { new TypeNode.Fqn("SuspendSlotA"), new TypeNode.Fqn("SuspendSlotB") },
             Methods = new[] { implementation } };
@@ -77,6 +78,20 @@ static partial class KotlinOverrideSlotBridge
             new Dictionary<BirFunctionDeclaration, TypeNode[]>(ReferenceEqualityComparer.Instance) { [implementation] = [] }, _ => false);
         if (!ReferenceEquals(before, owner.Methods.Value))
             throw new InvalidOperationException("Suspend source preparation duplicated an exact covariant obligation");
+        // The same erased shape must not merge separate selected implementations.
+        var left = Body("left-read", Edge("SuspendSlotA", "slot-a"));
+        var right = Body("right-read", Edge("SuspendSlotB", "slot-b"));
+        owner.Methods = new[] { left, right };
+        PrepareSuspendValueBridges([file], _ => false, refs, null, true, policy, null,
+            new Dictionary<BirFunctionDeclaration, TypeNode[]>(ReferenceEqualityComparer.Instance) { [left] = [], [right] = [] }, _ => false);
+        foreach (var (target, face) in new[] { (left, "SuspendSlotA"), (right, "SuspendSlotB") })
+        {
+            calls.Clear();
+            Visit(owner.Methods.Value.Single(body => body.ClrInterfaceImpls.OrEmpty().Any(slot =>
+                slot.Owner.Value is TypeNode.Fqn type && type.Name == face)));
+            if (!ReferenceEquals(calls.Single().LocalMethodDefinition, RuntimeMethodDefinitions.IdentityOf(target)))
+                throw new InvalidOperationException("Suspend bridge reused a different implementation with the same shape");
+        }
         InheritedSelectionSourceSelfTest(refs);
         Console.WriteLine("[source suspend slots] self-test OK (actual append/descriptor callbacks, shared Unit body, covariant handles, selected inherited headers)");
     }

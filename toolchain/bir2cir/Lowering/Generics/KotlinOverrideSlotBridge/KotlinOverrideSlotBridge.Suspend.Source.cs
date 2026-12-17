@@ -43,7 +43,7 @@ static partial class KotlinOverrideSlotBridge
             foreach (var selected in selectedInherited) inherited.Add(views.Method(selected.Method), selected);
             var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
             var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
-            var bridges = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
+            var bridges = new Dictionary<ForwarderKey, BirFunctionDeclaration>();
             var claims = new Dictionary<(OverrideMethod Body, string Shape), List<SelectedSlot>>();
             var ordinal = 0;
             var localViewProjection = SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy,
@@ -155,14 +155,8 @@ static partial class KotlinOverrideSlotBridge
                 if (definition.Kind == "interface" && implementation.Abstract) return;
                 implementation.SetVirtual();
                 string PhysicalKey(TypeNode type) => SupertypeGraph.TypeKey(Physical(type));
-                var body = string.Join(",", implementation.Parameters.Select(parameter => parameter.Type is { } type ? SupertypeGraph.TypeKey(type) : "?"));
-                var bridgeKey = slot.IdentityName + "`" + implementation.Arity + "("
-                    + string.Join(",", (slot.Signature ?? slot.Parameters).Select(PhysicalKey)) + ")->" + PhysicalKey(slot.Return)
-                    + "{" + implementation.Name + "<" + MethodTypeParameterShapeKey(implementation.TypeParameters, ownArguments)
-                    + ">(" + body + ")}";
-                if (selectedBody != null) bridgeKey += "[body-owner:" + SupertypeGraph.TypeKey(selectedBody.Owner) + "]";
-                if (definition.Kind == "interface") bridgeKey += "[slot:" + SupertypeGraph.TypeKey(slot.DescriptorSpec) + "::" + slot.DescriptorMember + "]";
-                if (slot.UnitValueReturn) bridgeKey += "[value-return]";
+                var bridgeKey = slot.Forwarder(PhysicalKey, definition.Kind == "interface",
+                    taskOnly: !fit.Parameters.Contains(Fit.Bridge));
                 var authored = false;
                 if (!bridges.TryGetValue(bridgeKey, out var bridge))
                 {
@@ -174,7 +168,7 @@ static partial class KotlinOverrideSlotBridge
                             $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}", isValue, refs,
                             callOwner: selectedBody.Owner, callMember: implementation.ExplicitClrName,
                             unitValueReturn: slot.UnitValueReturn);
-                    if (!fit.Parameters.Contains(Fit.Bridge)) bridge.SuspendTaskOnlyBridge = true;
+                    if (bridgeKey.TaskOnly) bridge.SuspendTaskOnlyBridge = true;
                     if (slot.PropertyAccessor == null)
                         RoundtripMetadata.AddSourceMethodIdentity(bridge, slot.IdentityName, implementation.DeclarationId);
                     bridges.Add(bridgeKey, bridge);

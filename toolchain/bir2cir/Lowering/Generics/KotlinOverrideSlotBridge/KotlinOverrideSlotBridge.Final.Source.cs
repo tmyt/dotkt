@@ -173,7 +173,7 @@ static partial class KotlinOverrideSlotBridge
                 inherited.Add(context.Views.Method(selected.Method), selected);
         var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
         var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
-        var bridges = new Dictionary<(string Shape, System.Reflection.MethodInfo InterfaceSlot), BirFunctionDeclaration>();
+        var bridges = new Dictionary<ForwarderKey, BirFunctionDeclaration>();
         var claims = new Dictionary<(OverrideMethod Body, string Shape), List<SelectedSlot>>();
         var carrier = context.CarrierOf(definition);
         Def declaredFaces = null;
@@ -416,21 +416,8 @@ static partial class KotlinOverrideSlotBridge
             implementation.SetVirtual();
             string PhysicalKey(TypeNode type) => SupertypeGraph.TypeKey(nativeMetadata == null
                 ? context.Physical(type) : BirTypeLowering.CanonicalPhysicalSlotType(type));
-            // CLR method generic arity is part of the slot identity (ECMA-335 I.8.6.1.6).
-            // The selected BODY is part of sharing identity too: equal erased A<Int>/B<String>
-            // slots can forward to different overloads, and must not share the first body's cast.
-            var key = slot.IdentityName + "`" + implementation.Arity + "("
-                + string.Join(",",(slot.Signature ?? slot.Parameters).Select(PhysicalKey)) + ")->" + PhysicalKey(slot.Return)
-                + "{" + implementation.Name + "<" + MethodTypeParameterShapeKey(implementation.TypeParameters,ownArguments)
-                + ">(" + string.Join(",",implementation.Parameters.Select(parameter => parameter.Type is {} type ? SupertypeGraph.TypeKey(type) : "?")) + ")}";
-            if (selectedBody != null) key += "[body-owner:" + SupertypeGraph.TypeKey(selectedBody.Owner) + "]";
-            if (nativeMethodFrame != null) key += "[native-frame:"
-                + MethodTypeParameterShapeKey(nativeMethodFrame, [], refs.WitnessConstraintKey) + "]";
-            // CoreCLR does not permit one private-final interface body to implement both declarations
-            // in an inherited interface chain. Classes may share a body across independent slots.
-            if (definition.Kind == "interface") key += "[slot:" + SupertypeGraph.TypeKey(slot.DescriptorSpec) + "::" + slot.DescriptorMember + "]";
-            if (slot.UnitValueReturn) key += "[value-return]";
-            var bridgeKey = (key, definition.Kind == "interface" ? slot.ReferenceMethod : null);
+            var bridgeKey = slot.Forwarder(PhysicalKey, definition.Kind == "interface",
+                nativeMethodFrame == null ? null : MethodTypeParameterShapeKey(nativeMethodFrame, [], refs.WitnessConstraintKey));
             if (!bridges.TryGetValue(bridgeKey,out var bridge))
             {
                 var name = $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}";
@@ -457,7 +444,7 @@ static partial class KotlinOverrideSlotBridge
                     if (selectedBody?.IsDefault == true)
                         KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge,slot.IdentityName,slot.PropertyAccessor,
                             selectedBody.Method.Source?.PropertyAssociation.OrDefault() ?? selectedBody.DeclarationId
-                                ?? "inherited-default:" + key);
+                                ?? "inherited-default:" + SupertypeGraph.TypeKey(selectedBody.Owner) + ":" + bridgeKey.Shape);
                     else if (definition.Kind == "interface")
                         KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge,slot.IdentityName,slot.PropertyAccessor,association);
                     else KotlinPropertyAccessors.AssociateBridgeProperty(declaration,bridge,slot.IdentityName,
