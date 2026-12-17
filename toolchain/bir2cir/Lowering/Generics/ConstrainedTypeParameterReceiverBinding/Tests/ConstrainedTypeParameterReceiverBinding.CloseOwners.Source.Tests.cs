@@ -10,8 +10,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var projected = new TypeNode.Fqn("Node", new TypeNode[] { new TypeNode.Star() });
         BirLocal Receiver(string name = "item") => new() { Name = name, Sty = new TypeNode.Fqn("object") };
         BirCallInstance Call(IBirExpression receiver, TypeNode owner = null) => new() {
-            OwnerType = owner ?? new TypeNode.Fqn("Node"), Method = "read", Recv = OptionalField<IBirExpression>.Of(receiver),
-            Args = Array.Empty<IBirExpression>(), TypeArgs = OptionalField<TypeNode[]>.Null, DeclarationId = "selected-read",
+            Target = BirInstanceTarget.Kotlin(owner ?? new TypeNode.Fqn("Node"), "selected-read"), Method = "read", Recv = OptionalField<IBirExpression>.Of(receiver),
+            Args = Array.Empty<IBirExpression>(), TypeArgs = OptionalField<TypeNode[]>.Null,
         };
         var direct = Call(Receiver());
         var closed = Call(Receiver(), new TypeNode.Fqn("Node", new TypeNode[] { new TypeNode.Fqn("kotlin.String") }));
@@ -83,8 +83,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var selected = new TypeNode.Fqn("Twin.Contract") { Assembly = "SelectedProducer" };
         var correct = selected with { Args = [new TypeNode.Fqn("System.String")] };
         var namesake = new TypeNode.Fqn(selected.Name, [new TypeNode.Fqn("System.Int32")]) { Assembly = "NamesakeProducer" };
-        BirCallInstance Call(string receiver) => new() { OwnerType = selected, Recv = new BirLocal { Name = receiver },
-            Method = "read", Args = Array.Empty<IBirExpression>(), DeclarationId = "selected-read" };
+        BirCallInstance Call(string receiver) => new() { Target = BirInstanceTarget.Kotlin(selected, "selected-read"), Recv = new BirLocal { Name = receiver },
+            Method = "read", Args = Array.Empty<IBirExpression>() };
         var wrongOnly = Call("wrongOnly");
         var twoBounds = Call("twoBounds");
         var function = new BirFunctionDeclaration {

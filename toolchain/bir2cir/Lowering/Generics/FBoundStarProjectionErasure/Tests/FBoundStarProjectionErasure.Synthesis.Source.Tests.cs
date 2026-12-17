@@ -98,7 +98,7 @@ static partial class FBoundStarProjectionErasure
             var state = new SourceRewriteState(plainContext, (_, _) => null);
             var view = new TypeNode.Fqn("LocalChild", [new TypeNode.Star()]);
             TypeNode[] signature = [new TypeNode.Tv("method", 0)];
-            var directInvocation = new BirCallInstance { OwnerType = view, Method = "read", DeclarationId = "plain-read",
+            var directInvocation = new BirCallInstance { Target = BirInstanceTarget.Kotlin(view, "plain-read"), Method = "read",
                 Recv = new BirLocal { Name = "receiver", Sty = view }, Sig = signature, TypeArgs = new TypeNode[] { text }, Ret = text };
             var reference = new BirNewBoundDelegate { OwnerType = view, Method = "read", DeclarationId = "plain-read",
                 Recv = new BirLocal { Name = "receiver", Sty = view }, Sig = signature, TypeArgs = new TypeNode[] { text } };

@@ -31,7 +31,7 @@ static partial class FBoundStarProjectionErasure
         var bytes = frozen.InlineBir.Value;
         var reference = new BirMemberReference { DeclaringType = projected, ReturnType = projected,
             ParameterTypes = new[] { projected } };
-        var call = new BirCallInstance { OwnerType = new TypeNode.Fqn("Out"), Method = "read", MemberRef = reference,
+        var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Out")), Method = "read", MemberRef = reference,
             Sig = new[] { projected }, TypeArgs = OptionalField<TypeNode[]>.Null, Args = Array.Empty<IBirExpression>() };
         frozen.Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } };
         var slot = new BirOverride { Owner = projected, Kind = "method", Member = "read", DeclarationId = "selected" };

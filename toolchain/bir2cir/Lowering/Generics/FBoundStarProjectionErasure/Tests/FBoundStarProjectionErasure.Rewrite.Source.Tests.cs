@@ -89,15 +89,15 @@ static partial class FBoundStarProjectionErasure
                 && writeCall.LocalMethodDefinition != null && !writeCall.DeclarationId.IsPresent,
                 "direct storage setter cloned executable inputs or lost its statement boundary");
 
-            var constraintCall = new BirCallInstance { OwnerType = new TypeNode.Fqn("BodyBox", new TypeNode[] { any }),
+            var constraintCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("BodyBox", new TypeNode[] { any })),
                 Method = "read", Recv = new BirLocal { Name = "constrained", Sty = new TypeNode.Tv("method", 0) } };
             BindProjectedConstraintMemberSource(constraintCall, null, new[] { new BirTypeParameter { Name = "M",
                 Constraints = new TypeNode[] { new TypeNode.Tv("method", 1) } }, new BirTypeParameter { Name = "Bound",
                 ErasedInnerConstraints = new TypeNode[] { logical } } }, state);
             Require(constraintCall.OwnerType.Value == logical, "transitive declaration-owned erased bound did not close the selected member owner");
 
-            var localEvent = new BirCallInstance { OwnerType = logical, Method = "add",
-                DeclarationId = "add-box", Sig = new TypeNode[] { any }, Recv = receiver,
+            var localEvent = new BirCallInstance { Target = BirInstanceTarget.Kotlin(logical, "add-box"), Method = "add",
+                Sig = new TypeNode[] { any }, Recv = receiver,
                 Args = new IBirExpression[] { new BirLocal { Name = "handler" } }, Ret = new TypeNode.Fqn("kotlin.Unit") };
             var loweredEvent = (BirCallInstance)BindInheritedStarMemberSource(localEvent, state, alignResult: false);
             Require(ReferenceEquals(loweredEvent.Recv.Value, receiver) && loweredEvent.OwnerType.Value == carrier
@@ -130,7 +130,7 @@ static partial class FBoundStarProjectionErasure
 
             var opaque = DefaultBirCarrier.Create(0, new BirLocal { Name = "opaque", Sty = logical });
             var opaqueBytes = ((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value;
-            var bodyRead = new BirCallInstance { OwnerType = logical, Method = "read", DeclarationId = "read-box",
+            var bodyRead = new BirCallInstance { Target = BirInstanceTarget.Kotlin(logical, "read-box"), Method = "read",
                 Recv = new BirLocal { Name = "box", Sty = logical }, Args = Array.Empty<IBirExpression>(),
                 Ret = variable, Sty = any, Sig = Array.Empty<TypeNode>() };
             var physicalArray = TypeNode.ArrayFromWire(new TypeNode.Fqn("System.Int32"), 2, [], [0, 0]);

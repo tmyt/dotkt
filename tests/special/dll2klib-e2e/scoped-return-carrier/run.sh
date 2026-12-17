@@ -60,7 +60,7 @@ verify_scoped_return_carrier() (
     DOTKT_DECLARATION_MODULE=ScopedReturnConsumer "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
         -classpath "$classpath$KLIB_CP_SEP$out/klib/ScopedReturnProducer.klib" -d "$out/consumer-bir"
     jq -e 'def retainsOwners($method; $imported):
-        [.. | objects | select(.k? == "callInstance" and .method? == $method)]
+        [.. | objects | select(.k? == "callInstance" and .method? == $method) | .target]
         | length == ($imported + 1) and (map(.declarationId) | unique | length) == 2
         and (map(.ownerType.kotlinAssembly) | sort) ==
             ([null] + [range(0; $imported) | "ScopedReturnProducer"]);

@@ -57,11 +57,10 @@ static partial class ClrMemberResolution
             var siblingId = sibling.DotktKotlinSigId.Value;
             var receiver = new BirLocal { Name = "list", Sty = listType };
             var index = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
-            var item = new BirCallInstance { OwnerType = receiver.Sty, Method = "get_Item", Ret = text, Sty = text,
-                NativeMethodKey = Key(typeof(List<>).GetProperty("Item")!.GetMethod!),
+            var item = new BirCallInstance { Target = BirInstanceTarget.Native(receiver.Sty, Key(typeof(List<>).GetProperty("Item")!.GetMethod!)), Method = "get_Item", Ret = text, Sty = text,
                 Sig = new TypeNode[] { declarationInteger }, Args = new IBirExpression[] { index },
                 Recv = OptionalField<IBirExpression>.Of(receiver), Virtual = false };
-            var keylessInstance = item with { NativeMethodKey = default };
+            var keylessInstance = item with { Target = item.Target.ConsumeNativeKey() };
             var generic = new BirCallStatic { Owner = new TypeNode.Fqn("System.Array"), Method = "Empty",
                 NativeMethodKey = Key(typeof(Array).GetMethod("Empty")!),
                 TypeArgs = new TypeNode[] { text }, Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
@@ -84,8 +83,7 @@ static partial class ClrMemberResolution
             localBound.LocalMethodDefinition = new MethodDefinitionIdentity();
             var argument = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Consumer"), Method = "local",
                 DeclarationId = "local-method", Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()) };
-            var registration = new BirCallInstance { OwnerType = tokenType, Method = "Register",
-                NativeMethodKey = Key(typeof(System.Threading.CancellationToken).GetMethod("Register", new[] { typeof(Action) })!),
+            var registration = new BirCallInstance { Target = BirInstanceTarget.Native(tokenType, Key(typeof(System.Threading.CancellationToken).GetMethod("Register", new[] { typeof(Action) })!)), Method = "Register",
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "token", Sty = tokenType }),
                 Sig = new TypeNode[] { new TypeNode.Fn(false, unit, Array.Empty<TypeNode>(), Clr: "System.Action") },
                 Args = new IBirExpression[] { argument } };
@@ -184,19 +182,19 @@ static partial class ClrMemberResolution
                 Sig = new TypeNode[] { integer }, ArgTypes = new TypeNode[] { integer }, Args = new IBirExpression[] { constrainedIndex } };
             var selectedReceiver = new BirLocal { Name = "list", Sty = listType };
             var selectedIndex = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
-            var inheritedSelection = new BirCallInstance { OwnerType = listType,
-                Recv = OptionalField<IBirExpression>.Of(selectedReceiver), Method = "element", DeclarationId = selectedPropertyId,
+            var inheritedSelection = new BirCallInstance { Target = BirInstanceTarget.Kotlin(listType, selectedPropertyId),
+                Recv = OptionalField<IBirExpression>.Of(selectedReceiver), Method = "element",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { selectedIndex } };
-            BirCallInstance Property(bool super) => new() { OwnerType = interfaceType,
+            BirCallInstance Property(bool super) => new() { Target = BirInstanceTarget.Kotlin(interfaceType, selectedPropertyId),
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "list", Sty = listType }),
-                Method = "element", Prop = "get", Super = super, Virtual = false, DeclarationId = selectedPropertyId,
+                Method = "element", Prop = "get", Super = super, Virtual = false,
                 PropertyName = "element", PropertyAccessor = "get",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
             var ordinaryProperty = Property(false) with { Method = "unused-display-label" };
             var superProperty = Property(true);
-            var keylessProperty = Property(false) with { DeclarationId = default };
-            var conflicting = Property(false) with { NativeMethodKey = Key(typeof(IList<>).GetMethod("RemoveAt")!) };
+            var keylessProperty = Property(false) with { Target = Property(false).Target.ConsumeDeclaration() };
+            var conflicting = Property(false) with { Target = Property(false).Target.WithNativeMethodKey(Key(typeof(IList<>).GetMethod("RemoveAt")!)) };
             var rejected = false;
             try
             {
@@ -204,18 +202,18 @@ static partial class ClrMemberResolution
             }
             catch (InvalidOperationException) when (!conflicting.MemberRef.IsPresent) { rejected = true; }
             Require(rejected, "the native key replaced the selected getter with " + conflicting.MemberRef.OrDefault()?.Name.OrDefault());
-            var witnessed = Property(false) with { NativeMethodKey = Key(typeof(IList<>).GetProperty("Item")!.GetMethod!) };
+            var witnessed = Property(false) with { Target = Property(false).Target.WithNativeMethodKey(Key(typeof(IList<>).GetProperty("Item")!.GetMethod!)) };
             ResolveReferencedStaticCalls(File(witnessed), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
             Require(witnessed.MemberRef.Value.Name.Value == "get_Item" && !witnessed.NativeMethodKey.IsPresent
                 && !witnessed.DeclarationId.IsPresent && witnessed.Virtual.Value,
                 "an agreeing native witness bypassed the Kotlin property contract");
-            var retained = witnessed with { DeclarationId = selectedPropertyId,
-                NativeMethodKey = Key(typeof(IList<>).GetProperty("Item")!.GetMethod!) };
+            var retained = witnessed with { Target = BirInstanceTarget.Kotlin(witnessed.OwnerType, selectedPropertyId, nativeMethodKey: Key(typeof(IList<>).GetProperty("Item")!.GetMethod!)),
+ };
             ResolveReferencedStaticCalls(File(retained), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
             Require(ReferenceEquals(retained.MemberRef.Value, witnessed.MemberRef.Value)
                 && !retained.DeclarationId.IsPresent && !retained.NativeMethodKey.IsPresent,
                 "an exact link was rebuilt or kept a second selector");
-            var mixed = retained with { NativeMethodKey = Key(typeof(IList<>).GetMethod("RemoveAt")!) };
+            var mixed = retained with { Target = retained.Target.WithNativeMethodKey(Key(typeof(IList<>).GetMethod("RemoveAt")!)) };
             rejected = false;
             try
             {

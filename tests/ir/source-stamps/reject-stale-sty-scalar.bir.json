@@ -19,7 +19,11 @@
               "k": "return",
               "value": {
                 "k": "callInstance",
-                "ownerType": { "t": "fqn", "name": "Holder" },
+                "target": {
+                  "kind": "kotlin",
+                  "ownerType": { "t": "fqn", "name": "Holder" },
+                  "declarationId": "holder-widened"
+                },
                 "method": "widened",
                 "recv": { "k": "this" },
                 "sig": [],

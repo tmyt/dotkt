@@ -412,7 +412,7 @@ static partial class CapturedGenericInvocation
             {
                 new Invocation(forward).Member.DeclaringType = target;
                 if (forward is BirGenericInstance instance) instance.Type = target;
-                if (forward is BirCallInstance virtualCall) virtualCall.OwnerType = target;
+                if (forward is BirCallInstance virtualCall) virtualCall.Target = virtualCall.Target.WithOwnerType(target);
             }
             var method = Method(name, frame, parameters, result,
                 Body(forward, IsVoid(result), objectResult: false), isStatic: !call.Instance, visibility: adapterAccess ? "internal" : "private");

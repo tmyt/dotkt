@@ -21,7 +21,7 @@ static partial class NullableTvErasureCallRealign
         if (declared != null && flowed != null && IsObjectErasureOf(flowed, declared))
         {
             owner = declared with { Args = flowed.Args };
-            if (!owner.Equals(declared)) call.OwnerType = BirGraphValue.CopyType(owner);
+            if (!owner.Equals(declared)) call.Target = call.Target.WithOwnerType(BirGraphValue.CopyType(owner));
         }
         if (SourceCoerce(call.Recv.OrDefault(), receiver, owner) is { } narrowed)
             call.Recv = OptionalField<IBirExpression>.Of(narrowed);

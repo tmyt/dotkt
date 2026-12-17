@@ -63,7 +63,7 @@ static partial class UnsafeAccessorLowering
         var selectedOwner = ClrMemberResolution.ExactDeclaringOwner(native);
         if (selectedOwner != null)
         {
-            if (node is BirCallInstance instance) instance.OwnerType = CopySourceType(selectedOwner);
+            if (node is BirCallInstance instance) instance.Target = instance.Target.WithOwnerType(CopySourceType(selectedOwner));
             else if (node is BirCallStatic statik) statik.OwnerType = CopySourceType(selectedOwner);
             if (node is not BirConstrainedCall) edge = edge with { Owner = selectedOwner };
         }

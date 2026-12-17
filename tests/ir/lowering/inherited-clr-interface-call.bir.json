@@ -50,15 +50,27 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "ownerType": {
-              "t": "fqn",
-              "name": "kotlin.clr.EventSubscription",
-              "args": [
+            "target": {
+              "kind": "inherited",
+              "ownerType": {
+                "t": "fqn",
+                "name": "kotlin.clr.EventSubscription",
+                "args": [
+                  {
+                    "t": "fn",
+                    "suspend": false,
+                    "ret": { "t": "fqn", "name": "kotlin.Int" },
+                    "params": [{ "t": "fqn", "name": "kotlin.Int" }]
+                  }
+                ]
+              },
+              "overrides": [
                 {
-                  "t": "fn",
-                  "suspend": false,
-                  "ret": { "t": "fqn", "name": "kotlin.Int" },
-                  "params": [{ "t": "fqn", "name": "kotlin.Int" }]
+                  "owner": { "t": "fqn", "name": "kotlin.AutoCloseable" },
+                  "member": "close",
+                  "kind": "method",
+                  "arity": 0,
+                  "declarationId": "dotkt-declaration-v1:177bf7989c107eae7e39affc012946f407dbf45f52c07fc69affd52711c0d9b5"
                 }
               ]
             },
@@ -67,16 +79,7 @@
             "method": "close",
             "sig": [],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
-            "args": [],
-            "overrides": [
-              {
-                "owner": { "t": "fqn", "name": "kotlin.AutoCloseable" },
-                "member": "close",
-                "kind": "method",
-                "arity": 0,
-                "declarationId": "dotkt-declaration-v1:177bf7989c107eae7e39affc012946f407dbf45f52c07fc69affd52711c0d9b5"
-              }
-            ]
+            "args": []
           }
         }
       ]
@@ -138,11 +141,41 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "ownerType": {
-              "t": "fqn",
-              "name": "kotlin.collections.ArrayDeque",
-              "args": [{"t":"fqn","name":"kotlin.String"}],
-              "kotlinAssembly": "DotKt.Stdlib"
+            "target": {
+              "kind": "kotlin",
+              "ownerType": {
+                "t": "fqn",
+                "name": "kotlin.collections.ArrayDeque",
+                "args": [{"t":"fqn","name":"kotlin.String"}],
+                "kotlinAssembly": "DotKt.Stdlib"
+              },
+              "overrides": [
+                {
+                  "owner": {
+                    "t": "fqn",
+                    "name": "kotlin.collections.AbstractMutableList",
+                    "args": [{"t":"tv","scope":"type","i":0}],
+                    "kotlinAssembly": "DotKt.Stdlib"
+                  },
+                  "member": "add",
+                  "kind": "method",
+                  "arity": 2,
+                  "declarationId": "dotkt-declaration-v1:15ddaf6273c1738c4bdd3699bc4a1c3192744b3de41555180b019d0af6297768"
+                },
+                {
+                  "owner": {
+                    "t": "fqn",
+                    "name": "kotlin.collections.MutableList",
+                    "args": [{"t":"tv","scope":"type","i":0}],
+                    "kotlinAssembly": "DotKt.Stdlib"
+                  },
+                  "member": "add",
+                  "kind": "method",
+                  "arity": 2,
+                  "declarationId": "dotkt-declaration-v1:a0581bf07c705b1a302a1a84aecd62d0994e42009f1806099fd31c47d91381a3"
+                }
+              ],
+              "declarationId": "dotkt-declaration-v1:38e059aad7f25e1db66427f3565ad6511faec5ff03ae91f01609ca45716ba2be"
             },
             "virtual": true,
             "recv": {
@@ -163,33 +196,6 @@
               {"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":0},
               {"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"x"}
             ],
-            "overrides": [
-              {
-                "owner": {
-                  "t": "fqn",
-                  "name": "kotlin.collections.AbstractMutableList",
-                  "args": [{"t":"tv","scope":"type","i":0}],
-                  "kotlinAssembly": "DotKt.Stdlib"
-                },
-                "member": "add",
-                "kind": "method",
-                "arity": 2,
-                "declarationId": "dotkt-declaration-v1:15ddaf6273c1738c4bdd3699bc4a1c3192744b3de41555180b019d0af6297768"
-              },
-              {
-                "owner": {
-                  "t": "fqn",
-                  "name": "kotlin.collections.MutableList",
-                  "args": [{"t":"tv","scope":"type","i":0}],
-                  "kotlinAssembly": "DotKt.Stdlib"
-                },
-                "member": "add",
-                "kind": "method",
-                "arity": 2,
-                "declarationId": "dotkt-declaration-v1:a0581bf07c705b1a302a1a84aecd62d0994e42009f1806099fd31c47d91381a3"
-              }
-            ],
-            "declarationId": "dotkt-declaration-v1:38e059aad7f25e1db66427f3565ad6511faec5ff03ae91f01609ca45716ba2be",
             "sty": {"t":"fqn","name":"kotlin.Unit"}
           }
         },
@@ -198,11 +204,76 @@
           "k": "return",
           "value": {
             "k": "callInstance",
-            "ownerType": {
-              "t": "fqn",
-              "name": "kotlin.collections.ArrayDeque",
-              "args": [{"t":"fqn","name":"kotlin.String"}],
-              "kotlinAssembly": "DotKt.Stdlib"
+            "target": {
+              "kind": "kotlin",
+              "ownerType": {
+                "t": "fqn",
+                "name": "kotlin.collections.ArrayDeque",
+                "args": [{"t":"fqn","name":"kotlin.String"}],
+                "kotlinAssembly": "DotKt.Stdlib"
+              },
+              "overrides": [
+                {
+                  "owner": {
+                    "t": "fqn",
+                    "name": "kotlin.collections.AbstractMutableList",
+                    "args": [{"t":"tv","scope":"type","i":0}],
+                    "kotlinAssembly": "DotKt.Stdlib"
+                  },
+                  "member": "add",
+                  "kind": "method",
+                  "arity": 1,
+                  "declarationId": "dotkt-declaration-v1:bf9da3a02ab4e57a8a2f930981ca0d55f98d84afc4e85968725483080d41ea75"
+                },
+                {
+                  "owner": {
+                    "t": "fqn",
+                    "name": "kotlin.collections.AbstractMutableCollection",
+                    "args": [{"t":"tv","scope":"type","i":0}],
+                    "kotlinAssembly": "DotKt.Stdlib"
+                  },
+                  "member": "add",
+                  "kind": "method",
+                  "arity": 1,
+                  "declarationId": "dotkt-declaration-v1:44719c00d53966bf265875696d24c7369e6d783ab6322aeaf2bfd3a98e1604da",
+                  "inheritedTargets": [
+                    {
+                      "owner": {
+                        "t": "fqn",
+                        "name": "kotlin.collections.MutableCollection",
+                        "args": [{"t":"tv","scope":"type","i":0}],
+                        "kotlinAssembly": "DotKt.Stdlib"
+                      },
+                      "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927"
+                    }
+                  ]
+                },
+                {
+                  "owner": {
+                    "t": "fqn",
+                    "name": "kotlin.collections.MutableCollection",
+                    "args": [{"t":"tv","scope":"type","i":0}],
+                    "kotlinAssembly": "DotKt.Stdlib"
+                  },
+                  "member": "add",
+                  "kind": "method",
+                  "arity": 1,
+                  "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927"
+                },
+                {
+                  "owner": {
+                    "t": "fqn",
+                    "name": "kotlin.collections.MutableList",
+                    "args": [{"t":"tv","scope":"type","i":0}],
+                    "kotlinAssembly": "DotKt.Stdlib"
+                  },
+                  "member": "add",
+                  "kind": "method",
+                  "arity": 1,
+                  "declarationId": "dotkt-declaration-v1:3c1459e9f4f3d787d4eb256171b341c740bc35cc2d674d371d97f7adbb022010"
+                }
+              ],
+              "declarationId": "dotkt-declaration-v1:2f4a2f929a71324b8629539435f42cb04ae8e9e4dac939939e32c0894b78bae9"
             },
             "virtual": true,
             "recv": {
@@ -220,68 +291,6 @@
             "dynRet": {"t":"fqn","name":"kotlin.Boolean"},
             "ret": {"t":"fqn","name":"kotlin.Boolean"},
             "args": [{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"y"}],
-            "overrides": [
-              {
-                "owner": {
-                  "t": "fqn",
-                  "name": "kotlin.collections.AbstractMutableList",
-                  "args": [{"t":"tv","scope":"type","i":0}],
-                  "kotlinAssembly": "DotKt.Stdlib"
-                },
-                "member": "add",
-                "kind": "method",
-                "arity": 1,
-                "declarationId": "dotkt-declaration-v1:bf9da3a02ab4e57a8a2f930981ca0d55f98d84afc4e85968725483080d41ea75"
-              },
-              {
-                "owner": {
-                  "t": "fqn",
-                  "name": "kotlin.collections.AbstractMutableCollection",
-                  "args": [{"t":"tv","scope":"type","i":0}],
-                  "kotlinAssembly": "DotKt.Stdlib"
-                },
-                "member": "add",
-                "kind": "method",
-                "arity": 1,
-                "declarationId": "dotkt-declaration-v1:44719c00d53966bf265875696d24c7369e6d783ab6322aeaf2bfd3a98e1604da",
-                "inheritedTargets": [
-                  {
-                    "owner": {
-                      "t": "fqn",
-                      "name": "kotlin.collections.MutableCollection",
-                      "args": [{"t":"tv","scope":"type","i":0}],
-                      "kotlinAssembly": "DotKt.Stdlib"
-                    },
-                    "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927"
-                  }
-                ]
-              },
-              {
-                "owner": {
-                  "t": "fqn",
-                  "name": "kotlin.collections.MutableCollection",
-                  "args": [{"t":"tv","scope":"type","i":0}],
-                  "kotlinAssembly": "DotKt.Stdlib"
-                },
-                "member": "add",
-                "kind": "method",
-                "arity": 1,
-                "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927"
-              },
-              {
-                "owner": {
-                  "t": "fqn",
-                  "name": "kotlin.collections.MutableList",
-                  "args": [{"t":"tv","scope":"type","i":0}],
-                  "kotlinAssembly": "DotKt.Stdlib"
-                },
-                "member": "add",
-                "kind": "method",
-                "arity": 1,
-                "declarationId": "dotkt-declaration-v1:3c1459e9f4f3d787d4eb256171b341c740bc35cc2d674d371d97f7adbb022010"
-              }
-            ],
-            "declarationId": "dotkt-declaration-v1:2f4a2f929a71324b8629539435f42cb04ae8e9e4dac939939e32c0894b78bae9",
             "sty": {"t":"fqn","name":"kotlin.Boolean"}
           }
         }
@@ -349,11 +358,15 @@
           "k": "return",
           "value": {
             "k": "callInstance",
-            "ownerType": {
-              "t": "fqn",
-              "name": "kotlin.collections.MutableCollection",
-              "args": [{"t":"fqn","name":"kotlin.String"}],
-              "kotlinAssembly": "DotKt.Stdlib"
+            "target": {
+              "kind": "kotlin",
+              "ownerType": {
+                "t": "fqn",
+                "name": "kotlin.collections.MutableCollection",
+                "args": [{"t":"fqn","name":"kotlin.String"}],
+                "kotlinAssembly": "DotKt.Stdlib"
+              },
+              "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927"
             },
             "virtual": true,
             "recv": {
@@ -371,7 +384,6 @@
             "dynRet": {"t":"fqn","name":"kotlin.Boolean"},
             "ret": {"t":"fqn","name":"kotlin.Boolean"},
             "args": [{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"y"}],
-            "declarationId": "dotkt-declaration-v1:b1739b808a7d050d66f4d3ad76a37ce327f646edf1ca69b82a0e9a225f3d0927",
             "sty": {"t":"fqn","name":"kotlin.Boolean"}
           }
         }
@@ -401,26 +413,29 @@
           "k": "exprStmt",
           "expr": {
             "k": "callInstance",
-            "ownerType": { "t": "fqn", "name": "Issue462LocalBag" },
+            "target": {
+              "kind": "inherited",
+              "ownerType": { "t": "fqn", "name": "Issue462LocalBag" },
+              "overrides": [
+                {
+                  "owner": {
+                    "t": "fqn",
+                    "name": "kotlin.collections.MutableCollection",
+                    "args": [{ "t": "fqn", "name": "kotlin.Int" }]
+                  },
+                  "member": "clear",
+                  "kind": "method",
+                  "arity": 0,
+                  "declarationId": "dotkt-declaration-v1:fffbbfa33caf0a7a05d280edb486dfd973ad2ba4d9a9557be8104b6dce07dbdf"
+                }
+              ]
+            },
             "virtual": true,
             "recv": { "k": "local", "name": "target" },
             "method": "clear",
             "sig": [],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
-            "args": [],
-            "overrides": [
-              {
-                "owner": {
-                  "t": "fqn",
-                  "name": "kotlin.collections.MutableCollection",
-                  "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-                },
-                "member": "clear",
-                "kind": "method",
-                "arity": 0,
-                "declarationId": "dotkt-declaration-v1:fffbbfa33caf0a7a05d280edb486dfd973ad2ba4d9a9557be8104b6dce07dbdf"
-              }
-            ]
+            "args": []
           }
         }
       ]

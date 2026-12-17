@@ -50,7 +50,7 @@ static class KotlinEqualityLowering
         var selection = Select(kind, method, anySlot, superCall, preserveSuperIntent);
         if (!selection.Consume) return node;
         if (node is BirObjectMethod objectMethod) objectMethod.AnySlot = default;
-        else ((BirCallInstance)node).AnySlot = default;
+        else ((BirCallInstance)node).Target = ((BirCallInstance)node).Target.ConsumeObjectSlot();
         if (selection.Helper == null) return node;
         return selection.Helper == "kotlinInstanceHashCode"
             ? LocalRuntimeStaticCalls.KotlinCall(Owner, selection.Helper, HashReference, Int, [Object], receiver)

@@ -152,8 +152,8 @@ static partial class FaithfulHintRecognition
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         };
         var sameSpelling = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Float") { Assembly = "OtherReference" },
-            DeclarationId = "selected-ordinary-method", Method = "compareTo",
+            Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("kotlin.Float") { Assembly = "OtherReference" }, "selected-ordinary-method"),
+            Method = "compareTo",
             Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         };
@@ -173,13 +173,13 @@ static partial class FaithfulHintRecognition
                 Type.Value: TypeNode.Fqn { Name: "System.Int64" }, NativeMethodKey.HasValue: true })
             throw new InvalidOperationException("Integral comparison survived in retained base arguments");
         var character = new TypeNode.Fqn("kotlin.Char");
-        var selectedChar = new BirCallInstance { OwnerType = character, Sig = new TypeNode[] { character },
-            Method = "allocatedName", DeclarationId = "selected-char-compare" };
+        var selectedChar = new BirCallInstance { Target = BirInstanceTarget.Kotlin(character, "selected-char-compare"), Sig = new TypeNode[] { character },
+            Method = "allocatedName" };
         bool SelectsChar(string id, string owner, string name, int parameters, bool isStatic) =>
             id == "selected-char-compare" && owner == "kotlin.Char" && name == "compareTo" && parameters == 1 && !isStatic;
         if (PrimitiveOperatorLowering.PrimitiveComparisonDomain(selectedChar, SelectsChar) != character.Name
             || PrimitiveOperatorLowering.PrimitiveComparisonDomain(selectedChar with {
-                DeclarationId = "different-declaration", Method = "compareTo" }, SelectsChar) != null)
+                Target = selectedChar.Target.WithDeclarationId("different-declaration"), Method = "compareTo" }, SelectsChar) != null)
             throw new InvalidOperationException("An identity-bearing primitive comparison was classified by its display name");
         Console.WriteLine("[typed faithful recognition] self-test OK (lexical rendering, exact helper facts, Map views, opaque payloads, late unbound helper)");
     }

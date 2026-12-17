@@ -55,7 +55,7 @@ static partial class UnsafeAccessorLowering
         var argument = new BirValueBlock { Stmts = new IBirStatement[] { argumentDeclaration },
             Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = "arg" }) };
         BirCallInstance Call(IBirExpression recv, IBirExpression arg) => new() {
-            OwnerType = receiverType, Recv = OptionalField<IBirExpression>.Of(recv), Method = "secret", DeclarationId = "target-secret",
+            Target = BirInstanceTarget.Kotlin(receiverType, "target-secret"), Recv = OptionalField<IBirExpression>.Of(recv), Method = "secret",
             Sig = new TypeNode[] { methodVariable }, TypeArgs = new TypeNode[] { integer }, Args = new[] { arg },
             MemberVisibility = "private", MemberOwnerTypeParams = new[] { new BirTypeParameter { Name = "T" } },
             MemberMethodTypeParams = new[] { new BirTypeParameter { Name = "M", Constraints = new TypeNode[] { ownerVariable } } },
@@ -204,8 +204,8 @@ static partial class UnsafeAccessorLowering
         var tv = new TypeNode.Tv("type", 0);
         var derivedOwner = new TypeNode.Fqn("ConstructorDerived", new TypeNode[] { tv });
         var baseOwner = new TypeNode.Fqn("ConstructorBase", new TypeNode[] { tv });
-        BirCallInstance Read() => new() { OwnerType = baseOwner, Recv = OptionalField<IBirExpression>.Of(SourceLocal("alias")),
-            Method = "read", DeclarationId = "constructor-base-read", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = tv };
+        BirCallInstance Read() => new() { Target = BirInstanceTarget.Kotlin(baseOwner, "constructor-base-read"), Recv = OptionalField<IBirExpression>.Of(SourceLocal("alias")),
+            Method = "read", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = tv };
         var baseRead = Read(); var thisRead = Read();
         BirConstructor Constructor(BirCallInstance call, bool delegatesBase)
         {
@@ -279,7 +279,7 @@ static partial class UnsafeAccessorLowering
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
         var receiver = new BirLocal { Name = "outer", Sty = new TypeNode.Fqn("Child") };
-        var call = new BirCallInstance { Super = true, DeclarationId = "base-read", OwnerType = new TypeNode.Fqn("Base"),
+        var call = new BirCallInstance { Super = true, Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Base"), "base-read"),
             Method = "read", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = integer,
             Recv = OptionalField<IBirExpression>.Of(receiver) };
         var invoke = new BirFunctionDeclaration { Name = "invoke", Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(call) } } };
@@ -297,6 +297,20 @@ static partial class UnsafeAccessorLowering
             && ReferenceEquals(replacement.LocalMethodDefinition, forwarder.LocalMethodDefinition)
             && baseCall.LocalMethodDefinition != null && !ReferenceEquals(baseCall.LocalMethodDefinition, replacement.LocalMethodDefinition)
             && transitions.Methods.Single() == forwarder, "super forwarder confused physical and selected declaration identity");
+        // A published inline occurrence must survive without the module-local link.
+        var inline = new BirFunctionDeclaration { Name = "readBase", DeclarationId = "inline-read",
+            Mods = new BirModifiers { Inline = true }, Params = Array.Empty<BirParameter>(), Ret = integer,
+            Body = new IBirStatement[] { new BirReturn { Value = call with { Recv = new BirThis() } } } };
+        child.Methods = new[] { inline };
+        PrepareInlineSuper([root], SourceTestReferences.Value);
+        var published = (BirCallInstance)((BirReturn)inline.Body.Value[0]).Value.Value;
+        var entry = child.Methods.Value.Single(m => !ReferenceEquals(m, inline));
+        DeclarationSelectionCustody.Publish(published, "inline super");
+        var codec = ExecutableBirCodec.Codec;
+        var decoded = (BirCallInstance)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, published));
+        RequireSourceAccess(ReferenceEquals(published.LocalMethodDefinition, entry.LocalMethodDefinition)
+            && decoded.LocalMethodDefinition == null && decoded.DeclarationId.Value == entry.DeclarationId.Value
+            && decoded.OwnerType.Value is TypeNode.Fqn { Name: "Child" }, "inline super lost its portable target");
         ScopedOpenSuperSignaturesSelfTest();
         Console.WriteLine("[super forwarder] self-test OK (owning receiver, selected base identity and distinct open CLR signatures)");
     }
@@ -311,7 +325,7 @@ static partial class UnsafeAccessorLowering
         var lexical = new TypeNode.Fqn("LexicalReceiver");
         var receiver = new BirLocal { Name = "lexical", Sty = lexical };
         BirCallInstance Select(TypeNode parameter) => new() {
-            Super = true, OwnerType = external, Method = "Pick", Recv = receiver, Ret = integer,
+            Super = true, Target = BirInstanceTarget.Lowered(external), Method = "Pick", Recv = receiver, Ret = integer,
             MemberSignature = new[] { parameter }, Sig = new TypeNode[] { text },
             Args = new IBirExpression[] { new BirLocal { Name = "argument", Sty = text } },
             MemberRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,

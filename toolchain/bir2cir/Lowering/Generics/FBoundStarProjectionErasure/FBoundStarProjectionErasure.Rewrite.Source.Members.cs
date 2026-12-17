@@ -12,7 +12,7 @@ static partial class FBoundStarProjectionErasure
             BirNewBoundDelegate value => value.MemberRef.HasValue, _ => true };
         internal TypeNode Owner { get => node switch { BirCallInstance value => value.OwnerType.OrDefault(),
             BirNewBoundDelegate value => value.OwnerType.OrDefault(), _ => null }; set {
-            if (node is BirCallInstance call) call.OwnerType = BirGraphValue.CopyType(value);
+            if (node is BirCallInstance call) call.Target = call.Target.WithOwnerType(BirGraphValue.CopyType(value));
             else ((BirNewBoundDelegate)node).OwnerType = BirGraphValue.CopyType(value);
         } }
         internal string Name { get => node is BirCallInstance call ? call.Method.OrDefault() : ((BirNewBoundDelegate)node).Method.OrDefault(); set {
@@ -158,7 +158,7 @@ static partial class FBoundStarProjectionErasure
             {
                 if (row.EmittedSlot == null) return node;
                 // The selected CLR declaration is now represented by this exact carrier slot.
-                ((BirCallInstance)node).NativeMethodKey = default;
+                ((BirCallInstance)node).Target = ((BirCallInstance)node).Target.ConsumeNativeKey();
             }
             if (row.ReferenceContract != null)
             {

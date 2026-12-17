@@ -191,7 +191,7 @@ static partial class ClrEventImplBinding
             if (ReferenceMetadataReader.ReadMethodDefinitionId(method) is { } selectedRaise)
                 switch (call)
                 {
-                    case BirCallInstance exact: exact.DeclarationId = selectedRaise; break;
+                    case BirCallInstance exact: exact.Target = exact.Target.WithDeclarationId(selectedRaise); break;
                     case BirCallStatic invocation: invocation.DeclarationId = selectedRaise; break;
                 }
         }

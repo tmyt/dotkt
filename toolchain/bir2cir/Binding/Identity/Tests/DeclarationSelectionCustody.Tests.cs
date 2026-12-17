@@ -39,7 +39,7 @@ static partial class DeclarationSelectionCustody
             // Every node kind that names another module's declaration needs its selection.
             var keyless = new IBirExpression[] {
                 new BirCallStatic { Owner = imported, Method = "f" },
-                new BirCallInstance { OwnerType = imported, Method = "m", Recv = new BirLocal { Name = "r" } },
+                new BirCallInstance { Target = BirInstanceTarget.Lowered(imported), Method = "m", Recv = new BirLocal { Name = "r" } },
                 new BirNew { Type = imported, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() },
                 new BirNewClr { Type = clr, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() },
                 new BirNewDelegate { CalleeOwner = imported, Method = "f" },
@@ -54,12 +54,12 @@ static partial class DeclarationSelectionCustody
                 Require(Input(node)?.Contains("carries no selected declaration") == true,
                     $"keyless {((BirGraphNode)node).Tag} on another module's owner was accepted");
 
-            var inherited = new BirCallInstance { OwnerType = imported, Method = "m", Overrides = new[] {
+            var inherited = new BirCallInstance { Target = BirInstanceTarget.Inherited(imported, new[] {
                 new BirOverride { Owner = imported with { Name = "Contract" }, Kind = "method", DeclarationId = "m" },
-            } };
-            var nativeInherited = inherited with { OwnerType = clr, Overrides = new[] {
+            }), Method = "m" };
+            var nativeInherited = inherited with { Target = BirInstanceTarget.Inherited(clr, new[] {
                 new BirOverride { Owner = clr with { Name = "System.Object" }, Kind = "method", NativeMethodKey = "m" },
-            } };
+            }) };
             // The selection, not the spelling, is what passes.
             Require(Input(new BirCallStatic { Owner = imported, Method = "f", DeclarationId = "f" },
                 new BirNew { Type = imported, ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = "ctor" },
@@ -68,7 +68,7 @@ static partial class DeclarationSelectionCustody
                 inherited, nativeInherited,
                 new BirStaticFieldGet { OwnerType = clr, Name = "Empty", NativeFieldKey = "field" }) == null,
                 "selected operands were rejected");
-            Require(Input(inherited with { OwnerType = clr }) != null,
+            Require(Input(inherited with { Target = inherited.Target.WithOwnerType(clr) }) != null,
                 "a CLR call was admitted with only a Kotlin override edge");
             foreach (var deferred in new[] { inherited, nativeInherited })
                 Require(Rejection(() => Validate(Body(deferred), Boundary.Binder, "bound", localOwners)) != null,
@@ -104,15 +104,15 @@ static partial class DeclarationSelectionCustody
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "x" } } };
             Require(Input(primitive, primitive with { Op = "compareTo" }, primitive with { Op = "rangeTo", Ret = new TypeNode.Fqn("kotlin.ranges.IntRange") },
                 new BirCallStatic { Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "EQEQ" },
-                new BirCallInstance { OwnerType = imported, Method = "toString", AnySlot = true }) == null,
+                new BirCallInstance { Target = BirInstanceTarget.ObjectSlot(imported), Method = "toString" }) == null,
                 "primitive, intrinsic or Object-slot roles were rejected");
             Require(Input(primitive with { Op = "rangeTo" }) != null
                 && Input(primitive with { Op = "unknown" }) != null
                 && Input(primitive with { Args = Array.Empty<IBirExpression>() }) != null,
                 "unknown or wrong-arity members passed as primitive operations");
-            Require(Input(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.String"), Method = "plus" }) != null,
+            Require(Input(new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("kotlin.String")), Method = "plus" }) != null,
                 "a non-primitive keyless member passed as a primitive operation");
-            Require(Input(new BirCallInstance { OwnerType = imported, Method = "toString", AnySlot = true,
+            Require(Input(new BirCallInstance { Target = BirInstanceTarget.ObjectSlot(imported), Method = "toString",
                     Args = new IBirExpression[] { new BirLocal { Name = "x" } } }) != null,
                 "an Object-slot role with the wrong arity was accepted");
             Require(Input(new BirStaticFieldGet { OwnerType = clr, Name = "Empty", SourceFieldId = "kotlin-field" }) != null,

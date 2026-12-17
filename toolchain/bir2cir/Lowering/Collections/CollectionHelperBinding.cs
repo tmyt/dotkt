@@ -24,9 +24,9 @@ static partial class CollectionHelperBinding
            "ret":{"t":"fqn","name":"kotlin.collections.Set","args":[{"t":"tv","scope":"method","i":0}]},"body":[]},
           {"name":"use","declarationId":"map-use","static":true,"typeParams":[{"name":"A"},{"name":"B"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
-            {"k":"callInstance","ownerType":{"t":"fqn","name":"kotlin.collections.Map","args":[
+            {"k":"callInstance","target":{"ownerType":{"t":"fqn","name":"kotlin.collections.Map","args":[
               {"t":"projection","variance":"out","of":{"t":"tv","scope":"method","i":1}},
-              {"t":"tv","scope":"method","i":0}]},
+              {"t":"tv","scope":"method","i":0}]}},
              "method":"keys","prop":"get","recv":{"k":"local","name":"map"},"args":[],
              "sty":{"t":"fqn","name":"kotlin.collections.Set","args":[{"t":"tv","scope":"method","i":1}]}}]}]}
         """)!.AsObject();
@@ -141,7 +141,7 @@ static partial class CollectionHelperBinding
             ["ret"] = TypeJson.Write(boolType), ["body"] = new JsonArray(),
         };
         JsonObject Call(string owner, TypeNode element, string member, params JsonNode[] arguments) => new() {
-            ["k"] = "callInstance", ["ownerType"] = TypeJson.Write(new TypeNode.Fqn(owner, new[] { element })),
+            ["k"] = "callInstance", ["target"] = new JsonObject { ["ownerType"] = TypeJson.Write(new TypeNode.Fqn(owner, new[] { element })) },
             ["method"] = member, ["args"] = new JsonArray(arguments),
             ["recv"] = new JsonObject { ["k"] = "local", ["name"] = "receiver" }, ["sty"] = TypeJson.Write(boolType),
         };
@@ -168,7 +168,7 @@ static partial class CollectionHelperBinding
             new JsonObject { ["k"] = "local", ["name"] = "value" }));
         var inheritedQuery = Call("probe.QueryOwner", variable, "contains",
             new JsonObject { ["k"] = "local", ["name"] = "value" });
-        inheritedQuery["overrides"] = new JsonArray(new JsonObject {
+        inheritedQuery["target"]["overrides"] = new JsonArray(new JsonObject {
             ["owner"] = TypeJson.Write(new TypeNode.Fqn("kotlin.collections.Collection",
                 new TypeNode[] { new TypeNode.Tv("type", 0) })),
             ["member"] = "contains", ["kind"] = "method", ["arity"] = 1,
@@ -180,15 +180,15 @@ static partial class CollectionHelperBinding
         superQuery["super"] = true;
         body.Add(superQuery);
         var innerQuery = inheritedQuery.DeepClone().AsObject();
-        innerQuery["ownerType"] = TypeJson.Write(new TypeNode.Fqn("probe.InnerQuery",
+        innerQuery["target"]["ownerType"] = TypeJson.Write(new TypeNode.Fqn("probe.InnerQuery",
             new TypeNode[] { variable, new TypeNode.Fqn("kotlin.String") }));
-        innerQuery["overrides"][0]["owner"]["args"][0] = TypeJson.Write(new TypeNode.Tv("type", 1));
+        innerQuery["target"]["overrides"][0]["owner"]["args"][0] = TypeJson.Write(new TypeNode.Tv("type", 1));
         var innerIndex = body.Count;
         body.Add(innerQuery);
         var selectedIteratorIndex = body.Count;
         body.Add(new JsonObject {
-            ["k"] = "callInstance", ["method"] = "iterator", [DeclarationIdentityBinding.Key] = "selected-iterator",
-            ["ownerType"] = TypeJson.Write(new TypeNode.Fqn("probe.IndirectReceiver", [variable])),
+            ["k"] = "callInstance", ["method"] = "iterator", ["target"] = new JsonObject { ["kind"] = "kotlin", [DeclarationIdentityBinding.Key] = "selected-iterator",
+            ["ownerType"] = TypeJson.Write(new TypeNode.Fqn("probe.IndirectReceiver", [variable])) },
             ["recv"] = new JsonObject { ["k"] = "local", ["name"] = "receiver" },
             ["args"] = new JsonArray(),
             ["sty"] = TypeJson.Write(new TypeNode.Fqn("kotlin.collections.Iterator", [variable])),
@@ -254,7 +254,7 @@ static partial class CollectionHelperBinding
             || Text(body[inheritedIndex + 1]["k"]) != "callInstance"
             || TypeJson.Read(body[innerIndex]["typeArgs"][0]) != variable
             || Text(body[selectedIteratorIndex]["k"]) != "callInstance"
-            || Text(body[selectedIteratorIndex][DeclarationIdentityBinding.Key]) != "selected-iterator")
+            || Text(body[selectedIteratorIndex]["target"][DeclarationIdentityBinding.Key]) != "selected-iterator")
             throw new InvalidOperationException("Source collection helper selection changed projection, default index or exact-owner routing");
         var materialized = ReadFixture(root);
         NullableRepresentationMaterialization.Apply(new[] { materialized }, _ => false,

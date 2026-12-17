@@ -4,7 +4,7 @@ import json
 
 def outputs(root, definitions):
     selected = [shape for shape in definitions.values() if isinstance(shape, dict)
-                and shape.get("x-dotkt-model", {}).get("domain") in {"birCore", "birCoreValues"}]
+                and shape.get("x-dotkt-model", {}).get("domain") in {"birCore", "birCoreValues", "birTarget"}]
     lines = ["// Generated from docs/bir-cir.schema.json; run scripts/generate-ir-model.py.",
              "package kotc.bir", ""]
 
@@ -73,50 +73,48 @@ def outputs(root, definitions):
                 raise ValueError("BIR source tags and roles must be explicit and unique")
             tags.add(tag)
         parameters = []
-        # A producer must supply one complete target. Until the lowering graph
-        # switches too, expose its facts to both existing flat wire writers.
-        target = info.get("kotlinTarget")
-        projections = []
-        if target:
-            types = {key: shape_type(shape["properties"][key]) for key in target["fields"]}
-            base = target["name"]
-            lines += [f"sealed interface {base} {{"]
-            for key, value_type in types.items():
-                optional = not all(key in case for case in target["cases"].values())
-                result = value_type + ("?" if optional else "")
-                lines.append(f"    val {key}: {result}" + (" get() = null" if optional else ""))
-                projections.append(f"    val {key}: {result} get() = target.{key}")
-            for case, members in target["cases"].items():
-                lines.append(f"    data class {case}(")
-                for member in members:
-                    key = member.removesuffix("?")
-                    default = "? = null" if member != key else ""
-                    lines.append(f"        override val {key}: {types[key]}{default},")
-                lines.append(f"    ) : {base} {{ init {{ validateSelection() }} }}")
-            lines += ["}", ""]
-            parameters.append(f"    val target: {base}")
-        ordered = [pair for pair in fields if pair[0] in required] + [
-            pair for pair in fields if pair[0] not in required]
-        for key, field in ordered:
-            if key in required and "const" in field or target and key in types:
-                continue
-            optional = key not in required
-            name = field.get("x-dotkt-kotlin-name", key)
-            value_type = shape_type(field)
-            if optional and nullable(field):
-                value_type = f"BirField<{value_type}>"
-                default = " = BirField.Absent"
-            else:
-                value_type += "?" if optional or nullable(field) else ""
-                default = " = null" if optional else ""
-            parameters.append(f"    val {name}: {value_type}{default}")
-        bases = ["Bir" + info["role"].capitalize() + "()"] if is_node else info.get("interfaces", ["BirValue"])
-        if parameters:
-            lines += [f'data class {info["name"]}(', ",\n".join(parameters),
-                      ") : " + ", ".join(bases) + " {"]
+        if info["domain"] == "birTarget":
+            name = info["name"]
+            lines += [f"sealed interface {name} : BirValue {{", "    val kind: String"]
+            types = {k: shape_type(v) for k, v in fields if k != "kind"}
+            for key, typ in types.items():
+                suffix = "" if key in required else "? get() = null"
+                lines.append(f"    val {key}: {typ}{suffix}")
+            for case in shape["oneOf"]:
+                kind = case["properties"]["kind"]["const"]
+                lines.append(f"    data class {kind[:1].upper() + kind[1:]}(")
+                for key in case["required"] + [k for k in types if k not in case["required"]
+                                                and case["properties"].get(k) is not False]:
+                    suffix = "" if key in case["required"] else "? = null"
+                    lines.append(f"        override val {key}: {types[key]}{suffix},")
+                lines += [f"    ) : {name} {{", f'        override val kind get() = "{kind}"',
+                          "        init { validateSelection() }", "    }"]
         else:
-            lines += [f'data object {info["name"]} : ' + ", ".join(bases) + " {"]
-        lines += projections
+            ordered = [pair for pair in fields if pair[0] in required] + [
+                pair for pair in fields if pair[0] not in required]
+            for key, field in ordered:
+                if key in required and "const" in field:
+                    continue
+                optional = key not in required
+                name = field.get("x-dotkt-kotlin-name", key)
+                value_type = shape_type(field)
+                if optional and nullable(field):
+                    value_type = f"BirField<{value_type}>"
+                    default = " = BirField.Absent"
+                else:
+                    value_type += "?" if optional or nullable(field) else ""
+                    default = " = null" if optional else ""
+                parameters.append(f"    val {name}: {value_type}{default}")
+            bases = ["Bir" + info["role"].capitalize() + "()"] if is_node else info.get("interfaces", ["BirValue"])
+            if parameters:
+                lines += [f'data class {info["name"]}(', ",\n".join(parameters),
+                          ") : " + ", ".join(bases) + " {"]
+            else:
+                lines += [f'data object {info["name"]} : ' + ", ".join(bases) + " {"]
+        if info["name"] == "BirCallInstance":
+            for key, field in definitions["birInstanceTarget"]["properties"].items():
+                if key != "kind":
+                    lines.append(f"    val {key} get() = target.{key}")
         lines += ["    override fun writeJson(output: StringBuilder) {"]
         opening = '{"k":' + json.dumps(tag) if is_node else "{"
         lines += ["        output.append(" + json.dumps(opening) + ")"]

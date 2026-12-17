@@ -38,7 +38,7 @@ def main():
                      if (node.get("k") in {"callStatic", "callInstance", "newDelegate"} and node.get("method") == name)
                      or (node.get("k") == "callInline" and node["callee"]["name"] == f"privatefileidentity.probe.{name}")]
             assert calls, f"missing {side} selected private {name} call"
-            assert all(node.get("declarationId") == identity for node in calls), f"{side} private {name} call changed declaration"
+            assert all((node["target"] if node.get("k") == "callInstance" else node).get("declarationId") == identity for node in calls), f"{side} private {name} call changed declaration"
     assert all(len(set(pair)) == 2 for pair in identities.values()), "same facade must not conflate separate file-private declarations"
     print("source-file private identities, selected calls and inline targets are distinct and exact")
 

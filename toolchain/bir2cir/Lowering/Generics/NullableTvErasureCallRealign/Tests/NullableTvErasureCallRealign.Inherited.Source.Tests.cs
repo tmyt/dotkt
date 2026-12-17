@@ -23,8 +23,8 @@ static partial class NullableTvErasureCallRealign
         var derived = new BirClassDefinition { Name = "ArrayDerived", Kind = "class", Abstract = true,
             Base = new TypeNode.Fqn("ArrayBase", new[] { text }), Methods = Array.Empty<BirFunctionDeclaration>() };
         var receiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Fqn("ArrayDerived") };
-        var call = new BirCallInstance { OwnerType = new TypeNode.Fqn("ArrayDerived"), Method = "array",
-            DeclarationId = "inherited-array", Recv = E(receiver), Args = Array.Empty<IBirExpression>(),
+        var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("ArrayDerived"), "inherited-array"), Method = "array",
+            Recv = E(receiver), Args = Array.Empty<IBirExpression>(),
             Sig = Array.Empty<TypeNode>(), Ret = semanticResult, Sty = semanticResult };
         var variable = new BirVariable { Name = "values", Type = semanticResult, Init = E(call) };
         var method = new BirFunctionDeclaration { Name = "use", Params = new[] {
@@ -106,7 +106,7 @@ static partial class NullableTvErasureCallRealign
         var instanceSetter = Setter("instance-setter", false);
         var staticSetter = Setter("static-setter", true);
         var local = new BirLocal { Name = "value", Sty = semanticObject };
-        var instance = new BirCallInstance { Method = "set_value", OwnerType = owner, DeclarationId = instanceSetter.DeclarationId,
+        var instance = new BirCallInstance { Method = "set_value", Target = BirInstanceTarget.Kotlin(owner, instanceSetter.DeclarationId),
             PropertyName = "value", PropertyAccessor = "set", Sig = new TypeNode[] { physical },
             Recv = new BirLocal { Name = "receiver", Sty = owner }, Args = new IBirExpression[] { local }, Ret = none };
         var staticLocal = new BirLocal { Name = "value", Sty = semanticObject };

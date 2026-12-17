@@ -43,8 +43,8 @@ static partial class ExistentialReceiverBinding
             PropertyName = "item", PropertyAccessor = "get", DeclarationId = "item-get", Recv = E(getReceiver) };
         var argument = new BirLocal { Name = "value" };
         var directReceiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Fqn("SourceOwner") };
-        var direct = new BirCallInstance { OwnerType = childType, Method = "sourceNameAlreadyChanged",
-            DeclarationId = "source-id", Sig = new TypeNode[] { text }, Args = new IBirExpression[] { argument },
+        var direct = new BirCallInstance { Target = BirInstanceTarget.Kotlin(childType, "source-id"), Method = "sourceNameAlreadyChanged",
+            Sig = new TypeNode[] { text }, Args = new IBirExpression[] { argument },
             Recv = E(directReceiver), Ret = text, MemberVisibility = "public",
             MemberOwnerTypeParams = new[] { new BirTypeParameter { Name = "T" } } };
         var method = new BirFunctionDeclaration { Name = "use", Ret = text,

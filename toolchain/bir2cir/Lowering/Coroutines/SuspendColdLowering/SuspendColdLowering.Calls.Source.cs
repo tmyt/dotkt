@@ -109,8 +109,8 @@ static partial class SuspendColdLowering
                     break;
                 case BirCallInstance call:
                     var target = NamedColdTarget();
-                    var instance = new BirCallInstance { OwnerType = ExplicitCallType(call.OwnerType), Virtual = call.Virtual.OrDefault(),
-                        Method = target.Method, DeclarationId = target.Id, LocalMethodDefinition = target.Definition,
+                    var instance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(ExplicitCallType(call.OwnerType), target.Id), Virtual = call.Virtual.OrDefault(),
+                        Method = target.Method, LocalMethodDefinition = target.Definition,
                         Recv = SourceOperandField(receiver), Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
                     if (call.ClrOwnerResolved.OrDefault()) instance.ClrOwnerResolved = true;
                     if (call.Super.HasValue)

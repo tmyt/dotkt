@@ -75,7 +75,7 @@ static partial class ExactMutableViewDispatch
             new TypeNode.Tv("type", 0), new TypeNode.Tv("method", 1),
         });
         var closedCall = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("System.Collections.Generic.IList`1", new TypeNode[] { closedResult }),
+            Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("System.Collections.Generic.IList`1", new TypeNode[] { closedResult })),
             Ret = closedResult, Sty = closedResult,
         };
         ConstructedMemberReturnSubstitution.ApplyCall(closedCall);

@@ -265,7 +265,7 @@ static partial class CapturedGenericInvocation
         var parameters = new[] { new BirTypeParameter { Name = "T" },
             new BirTypeParameter { Name = "O", Variance = "out" }, new BirTypeParameter { Name = "U" } };
         var instance = new BirCallInstance { Method = "selected", TypeArgs = methodArguments,
-            ShapeTypes = call.Sig, Args = call.Args, DeclarationId = call.DeclarationId, Sty = call.Sty };
+            ShapeTypes = call.Sig, Args = call.Args, Target = BirInstanceTarget.Kotlin(default, call.DeclarationId), Sty = call.Sty };
         var input = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "Local", Kind = "class", TypeParams = parameters },
         }, Methods = new[] { new BirFunctionDeclaration { Name = "caller", Body = new IBirStatement[] {

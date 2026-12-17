@@ -22,14 +22,13 @@ static partial class PropertyReferenceFunctionLowering
         var initial = new BirVariable { Name = "callback", Type = function, Init = Property() };
         var assigned = new BirSetLocal { Name = "callback", Value = Property() };
         var invokeSource = new BirCallInstance {
-            OwnerType = propertyInterface, Method = "invoke", Sty = text,
-            Overrides = new[] { new BirOverride { DeclarationId = "function-one-invoke" } },
+            Target = BirInstanceTarget.Inherited(propertyInterface, new[] { new BirOverride { DeclarationId = "function-one-invoke" } }), Method = "invoke", Sty = text,
             Recv = new BirCast { Type = propertyInterface, E = new BirLocal { Name = "callback", Sty = propertyInterface } },
             Args = new IBirExpression[] { new BirLocal { Name = "argument", Sty = integer } },
         };
         var invocation = new BirExpressionStatement { Expr = invokeSource };
         var otherSlot = (BirCallInstance)invokeSource.DeepClone();
-        otherSlot.Overrides = new[] { new BirOverride { DeclarationId = "other-slot" } };
+        otherSlot.Target = otherSlot.Target.WithOverrides(new[] { new BirOverride { DeclarationId = "other-slot" } });
         var otherInvocation = new BirExpressionStatement { Expr = otherSlot };
         var crossFile = LocalFieldDefinitions.Select(new BirStaticFieldSet {
             OwnerType = new TypeNode.Fqn("Sibling"), Name = "callback", Value = property,
@@ -44,7 +43,7 @@ static partial class PropertyReferenceFunctionLowering
             TypeArgs = new TypeNode[] { function }, ResolvedMemberParams = new TypeNode[] { new TypeNode.Tv("method", 0) },
             Args = new IBirExpression[] { Property() } };
         var nativeStatement = new BirExpressionStatement { Expr = native };
-        var ownerCall = new BirCallInstance { OwnerType = new TypeNode.Fqn("GenericOwner", new TypeNode[] { function }),
+        var ownerCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("GenericOwner", new TypeNode[] { function })),
             Method = "Consume", Recv = new BirLocal { Name = "owner" },
             ShapeTypes = new TypeNode[] { new TypeNode.Tv("type", 0) },
             ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Sig = Array.Empty<TypeNode>(),

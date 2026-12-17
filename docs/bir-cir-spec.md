@@ -365,7 +365,11 @@ Notes:
   without a Kotlin ID requires its own open key. Without either, the target
   must carry selected inherited edges, an await or iterator protocol, or an
   explicit universal object slot. A projected spelling alone is not a target.
-  Both writers project the target to the same call fields.
+  JSON and MessagePack (including embedded bodies) require a single `target`
+  record. Its `kind` is `kotlin`, `native`, `inherited`, `await`, `iterator`
+  or `objectSlot`. The applied `ownerType` and all selection facts belong to
+  that record. The receiver, argument and dispatch facts remain on the call;
+  `method` is not an alternative selector. Physical CIR has no source target.
   The BIR expression `functionInvoke` selects the Kotlin built-in function
   operator. Its `invokedType` is the applied Kotlin `fn` (including its suspend
   kind), `recv` is the function value, and `args` supplies one argument per

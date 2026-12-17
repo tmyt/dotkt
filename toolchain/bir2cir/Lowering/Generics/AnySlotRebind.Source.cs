@@ -31,12 +31,12 @@ static partial class AnySlotRebind
                     && (ownerType.DeclarationAssembly != null || !types.ContainsKey(ownerType.Name))
                     && references.TryReferenceExistentialCarrier(ownerType, out _) && call.Recv.HasValue)
                     return FromCall(call, consumeAnySlot: true);
-                if (!AliasHelperHoist.UsesNativeArrayObjectSlot(owner, true)) call.AnySlot = default;
+                if (!AliasHelperHoist.UsesNativeArrayObjectSlot(owner, true)) call.Target = call.Target.ConsumeObjectSlot();
             }
             if (owner == null || !types.ContainsKey(owner) || ResolvesSlot(types, owner, slot)) return call;
             if (superCall)
             {
-                call.OwnerType = new TypeNode.Fqn("kotlin.Any");
+                call.Target = call.Target.WithOwnerType(new TypeNode.Fqn("kotlin.Any"));
                 return call;
             }
             if (!call.Recv.HasValue || !HasObjectSlotArity(slot, call.Args.OrEmpty().Length))

@@ -32,7 +32,7 @@ static partial class CirDeclarationProjection
         if (copy?.Init.Value is not CirConstant { Value: AttributeArgument.UInt64Value { Value: ulong.MaxValue } })
             throw new InvalidOperationException("Physical executable constant did not use the typed scalar codec");
         var call = new JsonObject {
-            ["k"] = "callInstance", ["method"] = "Read", ["ownerType"] = TypeJson.Fqn("Consumer"),
+            ["k"] = "callInstance", ["method"] = "Read", ["target"] = new JsonObject { ["ownerType"] = TypeJson.Fqn("Consumer") },
             ["recv"] = sourceLocal, ["args"] = new JsonArray(Local("temporary")),
             ["clrOwnerResolved"] = true, ["virtual"] = false,
             ["super"] = true, ["static"] = false, ["sty"] = TypeJson.Fqn("System.UInt64"), ["prop"] = "index-get",
@@ -86,8 +86,9 @@ static partial class CirDeclarationProjection
         foreach (var method in new[] { "ToString", "GetHashCode", "Equals" })
         {
             var enumCall = new JsonObject {
-                ["k"] = "callInstance", ["ownerType"] = TypeJson.Fqn("SampleEnum"), ["method"] = method,
-                ["recv"] = Local("receiver"), ["anySlot"] = true,
+                ["k"] = "callInstance", ["method"] = method,
+                ["target"] = new JsonObject { ["kind"] = "objectSlot", ["ownerType"] = TypeJson.Fqn("SampleEnum"), ["anySlot"] = true },
+                ["recv"] = Local("receiver"),
                 ["args"] = method == "Equals" ? new JsonArray(Local("other")) : new JsonArray(),
                 ["argTypes"] = method == "Equals" ? new JsonArray(TypeJson.Fqn("System.Object")) : new JsonArray(),
             };
@@ -117,7 +118,7 @@ static partial class CirDeclarationProjection
             Type: TypeNode.Fqn { Name: "System.Object" }, Value: AttributeArgument.NullValue })
             throw new InvalidOperationException("A metadata-only facade literal became a native runtime value");
         var malformedOptional = new JsonObject {
-            ["k"] = "callInstance", ["method"] = "Read", ["ownerType"] = TypeJson.Fqn("Consumer"),
+            ["k"] = "callInstance", ["method"] = "Read", ["target"] = new JsonObject { ["ownerType"] = TypeJson.Fqn("Consumer") },
             ["recv"] = Local("receiver"), ["args"] = new JsonArray(), ["virtual"] = null,
         };
         try

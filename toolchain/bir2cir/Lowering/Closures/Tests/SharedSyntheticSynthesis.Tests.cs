@@ -52,8 +52,8 @@ static partial class SharedSyntheticSynthesis
         var storage = new List<CellStorage>();
         SelectCellConstructions(file);
         Apply(file, refs, storage);
-        var read = new BirCallInstance { OwnerType = new TypeNode.Fqn(CharSeq), Method = "non-authoritative-spelling",
-            DeclarationId = CharSequenceSlotId("get") };
+        var read = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn(CharSeq), CharSequenceSlotId("get")), Method = "non-authoritative-spelling",
+ };
         var sibling = new BirFileDeclaration {
             FileClass = "Sibling",
             Methods = new[] { new BirFunctionDeclaration { Ret = new TypeNode.Fqn(CharSeq),

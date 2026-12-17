@@ -9,7 +9,7 @@ static partial class UnsafeAccessorLowering
         TypeNode.Fqn Owner(string name, string scope) => new(name, new TypeNode[] { new TypeNode.Tv(scope, 0) });
         BirTypeParameter[] Parameters() => new[] { new BirTypeParameter { Name = "T" } };
         BirCallInstance Call(IBirExpression receiver, string scope, string method = "read") => new() {
-            OwnerType = Owner("Base", scope), Recv = OptionalField<IBirExpression>.Of(receiver), Method = method, Virtual = true,
+            Target = BirInstanceTarget.Lowered(Owner("Base", scope)), Recv = OptionalField<IBirExpression>.Of(receiver), Method = method, Virtual = true,
             Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Tv(scope, 0),
         };
         var own = Call(new BirThis(), "type");

@@ -120,7 +120,7 @@ static partial class FBoundStarProjectionErasure
 
         var constrainedView = left with { Args = [new TypeNode.Star()] };
         var constrainedReceiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Tv("method", 0) };
-        var constrained = new BirCallInstance { OwnerType = left, Recv = constrainedReceiver };
+        var constrained = new BirCallInstance { Target = BirInstanceTarget.Lowered(left), Recv = constrainedReceiver };
         BindProjectedConstraintMemberSource(constrained, null, [new BirTypeParameter {
             Constraints = new TypeNode[] { right with { Args = constrainedView.Args }, constrainedView },
         }], new SourceRewriteState(context, (_, _) => null));
@@ -202,14 +202,14 @@ static partial class FBoundStarProjectionErasure
         var instanceProvider = Method("instanceProvider", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(Local("physical", physical)) });
         instanceProvider.Static = false;
-        var instanceCall = new BirCallInstance { DeclarationId = "instanceProvider", OwnerType = factoryType, Method = "instanceProvider",
+        var instanceCall = new BirCallInstance { Target = BirInstanceTarget.Kotlin(factoryType, "instanceProvider"), Method = "instanceProvider",
             Ret = logical, DynRet = OptionalField<TypeNode>.Null, Args = Array.Empty<IBirExpression>(),
             Recv = OptionalField<IBirExpression>.Of(Local("factory", factoryType)) };
         var instanceConsumer = Method("instanceConsumer", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(instanceCall) });
         instanceConsumer.Params = new[] { new BirParameter { Name = "factory", Type = factoryType } };
         var derivedType = new TypeNode.Fqn("DerivedFactory");
-        var inheritedCall = new BirCallInstance { DeclarationId = "instanceProvider", OwnerType = derivedType,
+        var inheritedCall = new BirCallInstance { Target = BirInstanceTarget.Kotlin(derivedType, "instanceProvider"),
             Method = "instanceProvider", Ret = logical, DynRet = logical, Args = Array.Empty<IBirExpression>(),
             Recv = OptionalField<IBirExpression>.Of(Local("factory", derivedType)) };
         var inheritedConsumer = Method("inheritedConsumer", logical,
@@ -393,7 +393,7 @@ static partial class FBoundStarProjectionErasure
                 "lateinitGet" => new BirLateinitGet { OwnerType = logical, Name = "value", Recv = receiver, Ret = integer },
                 "setFieldExpr" => new BirFieldSetExpression { OwnerType = logical, Name = "value", Recv = receiver, Value = One(), Ret = unit },
                 "setField" => new BirSetField { OwnerType = logical, Name = "value", Recv = receiver, Value = One() },
-                "callInstance" => new BirCallInstance { OwnerType = logical, Method = "source_get", DeclarationId = "worklist-get",
+                "callInstance" => new BirCallInstance { Target = BirInstanceTarget.Kotlin(logical, "worklist-get"), Method = "source_get",
                     Recv = receiver, Args = Array.Empty<IBirExpression>(), Ret = integer,
                     PropertyName = "value", PropertyAccessor = "get" },
                 _ => new BirNewBoundDelegate { OwnerType = logical, Method = "source_get", DeclarationId = "worklist-get",

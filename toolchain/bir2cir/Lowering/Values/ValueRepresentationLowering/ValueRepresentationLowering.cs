@@ -179,7 +179,7 @@ sealed partial class ValueRepresentationLowering
           {"name":"use","params":[{"name":"value","type":{"t":"fqn","name":"Union"}}],
            "ret":{"t":"array","elem":{"t":"fqn","name":"Union"}},
            "typeParams":[{"name":"T","constraints":[{"t":"fqn","name":"Union"}]}],"body":[
-            {"k":"return","value":{"k":"callInstance","declarationId":"convert",
+            {"k":"return","value":{"k":"callInstance","target":{"kind":"kotlin","ownerType":{"t":"fqn","name":"Union"},"declarationId":"convert"},
              "recv":{"k":"local","name":"value"},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}},
             {"k":"exprStmt","expr":{"k":"isInst","type":{"t":"fqn","name":"Union"},"e":{"k":"local","name":"value"}}},
             {"k":"exprStmt","expr":{"k":"classRef","type":{"t":"fqn","name":"Union"}}},
@@ -222,14 +222,14 @@ sealed partial class ValueRepresentationLowering
             || policy.ComponentPredicate(new TypeNode.Array(new TypeNode.Fqn("Union")), (IBirExpression)actualComponent) != null)
             throw new InvalidOperationException("Owning component predicate changed classifier selection, exact helper or operand identity");
         var inheritedCall = JsonNode.Parse("""
-            {"k":"callInstance","overrides":[{"declarationId":"convert"}],
+            {"k":"callInstance","target":{"kind":"inherited","ownerType":{"t":"fqn","name":"Child"},"overrides":[{"declarationId":"convert"}]},
              "recv":{"k":"local","name":"value"},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}
             """);
         inheritedCall = BindFixtureOperation(policy, inheritedCall);
         if (Text(inheritedCall[DeclarationIdentityBinding.Key]) != "helper-convert")
             throw new InvalidOperationException("A frontend-selected inherited contract lost its value adapter");
         var abstractCall = JsonNode.Parse("""
-            {"k":"callInstance","declarationId":"abstract-convert","overrides":[{"declarationId":"convert"}],
+            {"k":"callInstance","target":{"kind":"kotlin","ownerType":{"t":"fqn","name":"AbstractChild"},"declarationId":"abstract-convert","overrides":[{"declarationId":"convert"}]},
              "recv":{"k":"local","name":"value"},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}
             """);
         abstractCall = BindFixtureOperation(policy, abstractCall);
@@ -304,7 +304,7 @@ sealed partial class ValueRepresentationLowering
         var child = root["types"][1];
         var bridge = child["methods"].AsArray().OfType<JsonObject>().Single(method => method["generated"]?.GetValue<bool>() == true);
         if (TypeJson.OwnerName(child["interfaces"][0]) != "Slots"
-            || Text(bridge["body"][0]["value"][DeclarationIdentityBinding.Key]) != "child-convert"
+            || Text(bridge["body"][0]["value"]["target"][DeclarationIdentityBinding.Key]) != "child-convert"
             || Text(bridge["clrInterfaceImpls"][0]["member"]) != "convert")
             throw new InvalidOperationException("Nominal slots lost exact override/member bindings");
         declarations.Release();
@@ -321,7 +321,7 @@ sealed partial class ValueRepresentationLowering
             var leafBridge = face["types"][4]["methods"].AsArray().OfType<JsonObject>()
                 .Single(method => Bool(method["generated"]));
             if (Bool(leafBridge["override"])
-                || Text(leafBridge["body"][0]["value"][DeclarationIdentityBinding.Key]) != "leaf-convert")
+                || Text(leafBridge["body"][0]["value"]["target"][DeclarationIdentityBinding.Key]) != "leaf-convert")
                 throw new InvalidOperationException("A concrete descendant inherited an erased alias's phantom bridge");
         }
         var referenceBridge = referenceRoot["types"][1]["methods"].AsArray().OfType<JsonObject>()

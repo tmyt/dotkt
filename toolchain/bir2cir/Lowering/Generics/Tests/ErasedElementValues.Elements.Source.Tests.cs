@@ -107,33 +107,33 @@ static partial class ErasedElementValues
             var receiver = new BirCallStatic { Method = "receiverOnce", Args = Array.Empty<IBirExpression>(),
                 Ret = new TypeNode.Fqn("kotlin.collections." + (direction == "next" ? "Iterator" : "ListIterator"),
                     new TypeNode[] { variable }) };
-            var iterator = new BirCallInstance { Method = direction, OwnerType = receiver.Ret, Recv = receiver,
-                DeclarationId = "iterator-" + direction, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
+            var iterator = new BirCallInstance { Method = direction, Target = BirInstanceTarget.Kotlin(receiver.Ret, "iterator-" + direction), Recv = receiver,
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
                 Sty = variable, Super = false, ClrOwnerResolved = false };
             var binding = new KotlinIteratorValueBinding(iteratorRefs);
             Require(binding.Select(iterator)?.Element == variable && binding.Select(iterator with { Super = true }) == null
                 && binding.Select(iterator with { ClrOwnerResolved = true }) == null
-                && binding.Select(iterator with { DeclarationId = "different-declaration" }) == null
+                && binding.Select(iterator with { Target = iterator.Target.WithDeclarationId("different-declaration") }) == null
                 && binding.Select(iterator with {
-                    OwnerType = ((TypeNode.Fqn)receiver.Ret.Value) with { KotlinAssembly = "Namesake" }
+                    Target = iterator.Target.WithOwnerType(((TypeNode.Fqn)receiver.Ret.Value) with { KotlinAssembly = "Namesake" })
                 }) == null,
                 "iterator binding lost selected protocol/native/super distinctions");
             var edge = new BirOverride { Owner = receiver.Ret, Member = direction, Kind = "method",
                 Arity = 0, DeclarationId = iterator.DeclarationId };
-            var overridden = iterator with { DeclarationId = default, OwnerType = new TypeNode.Fqn("Derived"),
-                Overrides = new[] { edge } };
+            var overridden = iterator with { Target = BirInstanceTarget.Inherited(new TypeNode.Fqn("Derived"), new[] { edge }),
+ };
             var inherited = edge with { Owner = overridden.OwnerType, DeclarationId = default,
                 InheritedTargets = new[] { new BirInheritedOverrideTarget { Owner = receiver.Ret, DeclarationId = edge.DeclarationId } } };
-            var inheritedRead = overridden with { Overrides = new[] { inherited } };
+            var inheritedRead = overridden with { Target = overridden.Target.WithOverrides(new[] { inherited }) };
             Require(binding.Select(overridden)?.Element == variable
                 && binding.Select(inheritedRead)?.Element == variable
-                && binding.Select(overridden with { Overrides = new[] { edge with {
+                && binding.Select(overridden with { Target = overridden.Target.WithOverrides(new[] { edge with {
                     Owner = ((TypeNode.Fqn)receiver.Ret.Value) with { KotlinAssembly = "Namesake" }
-                } } }) == null
-                && binding.Select(overridden with { Overrides = new[] { inherited with {
+                } }) }) == null
+                && binding.Select(overridden with { Target = overridden.Target.WithOverrides(new[] { inherited with {
                     InheritedTargets = new[] { inherited.InheritedTargets.Value[0] with { Indirect = true } }
-                } } }) == null
-                && binding.Select(overridden with { Overrides = new[] { edge with { DeclarationId = "different-declaration" } } }) == null,
+                } }) }) == null
+                && binding.Select(overridden with { Target = overridden.Target.WithOverrides(new[] { edge with { DeclarationId = "different-declaration" } }) }) == null,
                 "iterator binding lost the selected override lineage");
             var local = new BirVariable { Name = "value", Type = variable, Init = iterator };
             var iteratorAlias = new BirVariable { Name = "alias", Type = variable, Init = Local("value") };

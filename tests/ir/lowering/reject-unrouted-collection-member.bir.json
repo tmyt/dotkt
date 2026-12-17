@@ -17,8 +17,11 @@
           "k": "return",
           "value": {
             "k": "callInstance",
-            "ownerType": { "t": "fqn", "name": "kotlin.collections.MutableCollection",
-                           "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
+            "target": {
+              "kind": "kotlin",
+              "ownerType": { "t": "fqn", "name": "kotlin.collections.MutableCollection",
+                             "args": [{ "t": "fqn", "name": "kotlin.Int" }] }
+            },
             "virtual": true,
             "recv": { "k": "local", "name": "c" },
             "method": "sortAll",

@@ -111,9 +111,16 @@ def compose_shapes(definitions):
 
     shapes = {key: normalize(copy.deepcopy(shape)) for key, shape in definitions.items()
               if isinstance(shape, dict) and shape.get("x-dotkt-model", {}).get("domain") in
-              {"birCore", "birCoreValues", "birLoweringValues"} and key not in {"birConditionalBranch", "birElseBranch"}}
+              {"birCore", "birCoreValues", "birLoweringValues", "birTarget"} and key not in {"birConditionalBranch", "birElseBranch"}}
     for shape in shapes.values():
         shape["properties"].update(shape["x-dotkt-model"].get("loweringProperties", {}))
+    # A selection belongs to the call: its type and child roles participate
+    # in the call's own frame walks, not a new lexical scope. CIR projects
+    # only the physical owner after the source selection has been consumed.
+    call = shapes["birCallInstance"]["properties"]
+    del call["target"]
+    shapes["birCallInstance"]["properties"] = {
+        **{k: v for k, v in shapes["birInstanceTarget"]["properties"].items() if k != "kind"}, **call}
     source_tags = {shape["properties"]["k"]["const"]: key for key, shape in shapes.items()
                    if shape["x-dotkt-model"]["domain"] == "birCore"}
     for key, shape in definitions.items():
@@ -216,6 +223,23 @@ def compose_shapes(definitions):
     return shapes
 
 
+def graph_fields(shapes, name, fields):
+    if name != "BirCallInstance":
+        return fields
+    selection = shapes["birInstanceTarget"]["properties"]
+    return [("target", {"$ref": "#/$defs/birInstanceTarget"})] + [
+        (k, v) for k, v in fields if k not in selection]
+
+
+def wire_fields(shapes, name, fields):
+    fields = graph_fields(shapes, name, fields)
+    if name == "BirCallInstance":
+        # Physical links exist in the continuing graph only. A serialized
+        # instance operand always selects through its portable target.
+        return [(k, v) for k, v in fields if k not in {"localMethodDefinitionSlot", "memberRef"}]
+    return fields
+
+
 def outputs(root, definitions):
     shapes = compose_shapes(definitions)
     physical_profile = definitions["birFileDeclaration"]["x-dotkt-model"]["physicalProjection"]
@@ -262,6 +286,7 @@ def outputs(root, definitions):
         key = refkey(field)
         if key:
             if key == "type": expr = f"TypeNode.WriteJson(writer, {value});"
+            elif key == "birInstanceTarget": expr = f"{value}.WriteJson(writer);"
             elif key == "literalValue": expr = f"BirLiteral.WriteJson(writer, {value});"
             elif key in source_records: expr = f"SourceMetadataJson.Write(writer, {value});"
             else: expr = f"((BirGraphValue){value}).WriteJson(writer);"
@@ -287,6 +312,7 @@ def outputs(root, definitions):
         key = refkey(field)
         if key:
             if key == "type": return f"TypeNode.Write({value})"
+            if key == "birInstanceTarget": return f"{value}.ToDom(projected)"
             if key == "literalValue": return f"LiteralToDom({value})"
             if key in source_records: return "throw new InvalidOperationException(\"Extract source metadata before the temporary DOM boundary\")"
             return f"((BirGraphValue){value}).ToDom(projected)"
@@ -406,15 +432,71 @@ def outputs(root, definitions):
               "using static DotKt.Bir.Lowering.BirGraphJson;", "namespace DotKt.Bir.Lowering;", ""]
     model, codec = header.copy(), header.copy()
     codec += ["internal static partial class BirGraphJson", "{"]
+    def emit_transport(name, fields, tag, target, selection):
+        nonlocal model, codec
+        node = tag is not None
+        dom_fields = graph_fields(shapes, name, fields)
+        fields = wire_fields(shapes, name, fields)
+        if len(fields) + node > 128:
+            raise ValueError(f"Expand duplicate-field tracking before extending {name}")
+        wide = len(fields) + node > 64
+        seen_type, one = ("UInt128", "(UInt128)1") if wide else ("ulong", "1UL")
+        modifier = "" if target else "override "
+        model += [f"    public {modifier}void WriteJson(Utf8JsonWriter writer)", "    {", "        writer.WriteStartObject();"]
+        if node: model += [f'        writer.WriteString("k", {json.dumps(tag)});']
+        for field, value in fields:
+            prop = member(field)
+            body = " ".join(line.strip() for line in write(value, "value"))
+            if field == "target" and selection:
+                model += ['        writer.WritePropertyName("target");', '        Target.Checked().WriteJson(writer);']
+                continue
+            model += [f"        WriteOptional(writer, {json.dumps(field)}, {prop}, (writer, value) => {{ {body} }});"]
+        model += ["        writer.WriteEndObject();", "    }", f"    public {modifier}JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)", "    {", "        var result = new JsonObject();"]
+        if node: model += [f'        result["k"] = {json.dumps(tag)};']
+        for field, value in dom_fields:
+            prop = member(field)
+            if selection and field == "target":
+                model += ['        result["target"] = Target.ToDom(projected);']
+            elif refkey(value) in source_records or refkey(value.get("items", {})) in source_records:
+                model += [f"        if ({prop}.IsPresent) throw new InvalidOperationException(\"Extract source metadata before the temporary DOM boundary\");"]
+            else:
+                model += [f"        if ({prop}.IsPresent) result[{json.dumps(field)}] = {prop}.IsNull ? null : {dom(value, prop + '.Value')};"]
+        if not target: model += ["        projected?.Invoke(this, result);"]
+        model += ["        return result;", "    }", "}", ""]
+        codec += [f"    internal static {name} Read{name}(ref Utf8JsonReader reader)", "    {",
+                  "        Require(reader, JsonTokenType.StartObject);", f"        {seen_type} seen = 0;"]
+        codec += [f"        OptionalField<{cs(value)}> field{index} = default;" for index, (_, value) in enumerate(fields)]
+        codec += [
+                  "        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)", "        {",
+                  "            Require(reader, JsonTokenType.PropertyName);", "            var key = reader.GetString();",
+                  "            if (!reader.Read()) throw new FormatException();", "            switch (key)", "            {"]
+        if node:
+            codec += [f'                case "k": Seen(ref seen, {one} << {len(fields)}); if (ReadString(ref reader) != {json.dumps(tag)}) throw new FormatException(); break;']
+        for index, (field, value) in enumerate(fields):
+            prop, typ = member(field), cs(value)
+            expr = read(value)
+            decoded = f"OptionalField<{typ}>.Of({expr})"
+            if refkey(value) != "literalValue":
+                decoded = f"reader.TokenType == JsonTokenType.Null ? OptionalField<{typ}>.Null : {decoded}"
+            codec += [f"                case {json.dumps(field)}:", f"                    Seen(ref seen, {one} << {index});",
+                      f"                    field{index} = {decoded};", "                    break;"]
+        codec += ["                default: throw new FormatException($\"Unknown lowering field {key}\");", "            }", "        }",
+                  "        Require(reader, JsonTokenType.EndObject);"]
+        if target:
+            args = ", ".join(f"field{i}" for i in range(len(fields)))
+            codec += [f"        return {name}.Decode({args});", "    }", ""]
+            return
+        if selection:
+            codec += ["        if (!field0.HasValue) throw new FormatException();"]
+        codec += [f"        return new {name}", "        {"]
+        codec += [f"            {member(field)} = field{index}" + (".Value," if selection and field == "target" else ",") for index, (field, _) in enumerate(fields)]
+        codec += ["        };", "    }", ""]
+
     nodes = []
     for key, shape in shapes.items():
         info = shape["x-dotkt-model"]
         name = info["name"]
         fields = [(key, value) for key, value in shape["properties"].items() if key != "k" or info["domain"] != "birCore"]
-        if len(fields) + (info["domain"] == "birCore") > 128:
-            raise ValueError(f"Expand duplicate-field tracking before extending {name}")
-        wide = len(fields) + (info["domain"] == "birCore") > 64
-        seen_type, one = ("UInt128", "(UInt128)1") if wide else ("ulong", "1UL")
         node = info["domain"] == "birCore"
         roles = info.get("roles", [info["role"]] if "role" in info else [])
         bases = ["BirGraphNode" if node else "BirGraphValue"]
@@ -423,7 +505,12 @@ def outputs(root, definitions):
         if info.get("attributeValue"): bases += ["IBirAttributeValue"]
         if info.get("executablePayload"): bases += ["IBirExecutablePayload"]
         if key in {"birClassDefinition", "birInterfaceDefinition", "birEnumDefinition"}: bases += ["IBirTypeDeclaration"]
-        model += [f"internal sealed record {name} : " + ", ".join(bases), "{"]
+        target = info["domain"] == "birTarget"
+        selection = shapes["birInstanceTarget"]["properties"] if name == "BirCallInstance" else {}
+        if target:
+            model += [f"internal sealed partial record {name}", "{", f"    private {name}() {{ }}"]
+        else:
+            model += [f"internal sealed record {name} : " + ", ".join(bases), "{"]
         # Slot provenance is live custody, not an IR field. An ordinary rewrite
         # keeps the occurrence; a DeepClone births one unless its owning pass
         # explicitly transfers the unchanged source slot.
@@ -488,8 +575,42 @@ def outputs(root, definitions):
             tag = shape["properties"]["k"]["const"]
             model += [f'    public override string Tag => {json.dumps(tag)};']
             nodes += [(tag, name, roles)]
+        if selection:
+            model += ["    internal BirInstanceTarget Target { get; set; } = BirInstanceTarget.Lowered();"]
         for field, value in fields:
-            model += [f"    public OptionalField<{cs(value)}> {member(field)} {{ get; set; }}"]
+            prop = member(field)
+            if field in selection:
+                setter = f" private set => Target = Target.With{prop}(value);" if is_child(value) or is_type_slot(value) else ""
+                model += [f"    public OptionalField<{cs(value)}> {prop} {{ get => Target.{prop};{setter} }}"]
+            elif target:
+                model += [f"    public OptionalField<{cs(value)}> {prop} {{ get; private init; }}"]
+                if is_child(value) or is_type_slot(value):
+                    model += [f"    internal {name} With{prop}(OptionalField<{cs(value)}> value) => this with {{ {prop} = value }};"]
+            else:
+                model += [f"    public OptionalField<{cs(value)}> {prop} {{ get; set; }}"]
+        if target:
+            args = ", ".join(f"OptionalField<{cs(v)}> {k}" for k, v in fields)
+            model += [f"    internal static {name} Decode({args}) =>",
+                      f"        FromGraph({', '.join(k for k, _ in fields)}).Checked();",
+                      f"    internal static {name} FromGraph({args}) => new()", "    {"]
+            model += [f"        {member(k)} = {k}," for k, _ in fields]
+            model += ["    };", "    private bool ValidShape => Kind.OrDefault() switch", "    {"]
+            for case in shape["oneOf"]:
+                label = json.dumps(case["properties"]["kind"]["const"])
+                tests = []
+                for field, value in fields:
+                    if field == "kind": continue
+                    prop = member(field)
+                    if case["properties"].get(field) is False:
+                        tests.append(f"!{prop}.IsPresent")
+                    elif field in case["required"]:
+                        tests.append(f"{prop}.HasValue")
+                    else:
+                        tests.append(f"!{prop}.IsNull")
+                model += [f"        {label} => " + " && ".join(tests) + ","]
+            model += ["        _ => false,", "    };"]
+            emit_transport(name, fields, None, target, selection)
+            continue
         if key == "memberRef":
             model += ["    internal int? LocalDelegateSlot { get; init; }",
                       "    internal static BirMemberReference FromPhysical(MemberRefNode source) => new()", "    {"]
@@ -868,46 +989,13 @@ def outputs(root, definitions):
             model += ["    }"]
         model += ["    public override bool StructurallyEquals(BirGraphValue other)",
                   f"        => other is {name} value"]
+        if selection:
+            model += ["            && Target.Kind == value.Target.Kind"]
         for field, value in fields:
             prop = member(field)
             model += [f"            && EqualField({prop}, value.{prop}, (left, right) => {equal(value, 'left', 'right')})"]
         model[-1] += ";"
-        model += ["    public override void WriteJson(Utf8JsonWriter writer)", "    {", "        writer.WriteStartObject();"]
-        if node: model += [f'        writer.WriteString("k", {json.dumps(tag)});']
-        for field, value in fields:
-            prop = member(field)
-            body = " ".join(line.strip() for line in write(value, "value"))
-            model += [f"        WriteOptional(writer, {json.dumps(field)}, {prop}, (writer, value) => {{ {body} }});"]
-        model += ["        writer.WriteEndObject();", "    }", "    public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)", "    {", "        var result = new JsonObject();"]
-        if node: model += [f'        result["k"] = {json.dumps(tag)};']
-        for field, value in fields:
-            prop = member(field)
-            if refkey(value) in source_records or refkey(value.get("items", {})) in source_records:
-                model += [f"        if ({prop}.IsPresent) throw new InvalidOperationException(\"Extract source metadata before the temporary DOM boundary\");"]
-            else:
-                model += [f"        if ({prop}.IsPresent) result[{json.dumps(field)}] = {prop}.IsNull ? null : {dom(value, prop + '.Value')};"]
-        model += ["        projected?.Invoke(this, result);", "        return result;", "    }", "}", ""]
-        codec += [f"    internal static {name} Read{name}(ref Utf8JsonReader reader)", "    {",
-                  "        Require(reader, JsonTokenType.StartObject);", f"        {seen_type} seen = 0;"]
-        codec += [f"        OptionalField<{cs(value)}> field{index} = default;" for index, (_, value) in enumerate(fields)]
-        codec += [
-                  "        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)", "        {",
-                  "            Require(reader, JsonTokenType.PropertyName);", "            var key = reader.GetString();",
-                  "            if (!reader.Read()) throw new FormatException();", "            switch (key)", "            {"]
-        if node:
-            codec += [f'                case "k": Seen(ref seen, {one} << {len(fields)}); if (ReadString(ref reader) != {json.dumps(tag)}) throw new FormatException(); break;']
-        for index, (field, value) in enumerate(fields):
-            prop, typ = member(field), cs(value)
-            expr = read(value)
-            decoded = f"OptionalField<{typ}>.Of({expr})"
-            if refkey(value) != "literalValue":
-                decoded = f"reader.TokenType == JsonTokenType.Null ? OptionalField<{typ}>.Null : {decoded}"
-            codec += [f"                case {json.dumps(field)}:", f"                    Seen(ref seen, {one} << {index});",
-                      f"                    field{index} = {decoded};", "                    break;"]
-        codec += ["                default: throw new FormatException($\"Unknown lowering field {key}\");", "            }", "        }",
-                  "        Require(reader, JsonTokenType.EndObject);", f"        return new {name}", "        {"]
-        codec += [f"            {member(field)} = field{index}," for index, (field, _) in enumerate(fields)]
-        codec += ["        };", "    }", ""]
+        emit_transport(name, fields, tag if node else None, target, selection)
     codec += ["    internal static BirGraphNode ReadNode(ref Utf8JsonReader reader) => Discriminator(reader, \"k\") switch", "    {"]
     codec += [f'        {json.dumps(tag)} => Read{name}(ref reader),' for tag, name, _ in nodes]
     codec += ['        var kind => throw new FormatException($"malformed current node: unknown k={kind}"),', "    };",

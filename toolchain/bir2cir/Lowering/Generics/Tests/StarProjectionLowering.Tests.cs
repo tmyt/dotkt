@@ -36,20 +36,20 @@ static partial class StarProjectionLowering
         var iterable = new TypeNode.Fqn("kotlin.collections.Iterable", stars);
         var mutableIterable = new TypeNode.Fqn("kotlin.collections.MutableIterable", stars);
         var collection = new TypeNode.Fqn("kotlin.collections.Collection", stars);
-        var count = new BirCallInstance { OwnerType = collection, Method = "size", Prop = "get", Args = Array.Empty<IBirExpression>(),
+        var count = new BirCallInstance { Target = BirInstanceTarget.Lowered(collection), Method = "size", Prop = "get", Args = Array.Empty<IBirExpression>(),
             Recv = new BirLocal { Name = "items" } };
         var test = new BirIsInstance { Type = list, NullMatches = true, E = new BirCallStatic { Method = "testEffect" } };
         var cast = new BirCast { Type = new TypeNode.Nullable(list), E = new BirCallStatic { Method = "castEffect" } };
         var concreteTarget = new TypeNode.Fqn("kotlin.collections.List", new[] { Any });
         var concrete = new BirInstanceOrNull { Type = concreteTarget, E = new BirLocal { Name = "value" } };
         var iterableCast = new BirCast { Type = iterable, E = new BirLocal { Name = "value" } };
-        var rawIterator = new BirCallInstance { OwnerType = mutableIterable, Method = "iterator", Args = Array.Empty<IBirExpression>(),
+        var rawIterator = new BirCallInstance { Target = BirInstanceTarget.Lowered(mutableIterable), Method = "iterator", Args = Array.Empty<IBirExpression>(),
             Recv = new BirCast { Type = mutableIterable, E = new BirCallStatic { Method = "iteratorEffect" } } };
         var nonNullableTest = new BirIsInstance { Type = list, E = new BirCallStatic {
             Method = "nonNullableEffect", Ret = AnyN, Args = Array.Empty<IBirExpression>() } };
         var namesake = new TypeNode.Fqn("kotlin.collections.Set", stars);
         refs.SetLocalEmittedTypes(new HashSet<string> { namesake.Name });
-        var localCall = new BirCallInstance { OwnerType = namesake, Method = "isEmpty", Args = Array.Empty<IBirExpression>(),
+        var localCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(namesake), Method = "isEmpty", Args = Array.Empty<IBirExpression>(),
             Recv = new BirLocal { Name = "local" } };
         var localTest = new BirIsInstance { Type = namesake, E = new BirLocal { Name = "local" } };
         var body = new IBirStatement[] {

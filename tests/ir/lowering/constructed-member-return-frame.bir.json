@@ -31,12 +31,18 @@
       "body": [{
         "k": "return",
         "value": {
-          "k": "callInstance", "virtual": true,
-          "ownerType": {
-            "t": "fqn", "name": "LocalResultBox",
-            "args": [{ "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] }]
+          "k": "callInstance",
+          "target": {
+            "kind": "kotlin",
+            "ownerType": {
+              "t": "fqn", "name": "LocalResultBox",
+              "args": [{ "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] }]
+            },
+            "declarationId": "constructed-result-read"
           },
-          "method": "read", "declarationId": "constructed-result-read", "sig": [],
+          "virtual": true,
+          "method": "read",
+          "sig": [],
           "sty": { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] },
           "ret": { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] },
           "dynRet": { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] },
@@ -50,11 +56,21 @@
         { "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }
       ] }] },
       "body": [{ "k": "return", "value": {
-        "k": "callInstance", "virtual": true, "ownerType": { "t": "fqn", "name": "LocalResultBox", "args": [
-          { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [
-            { "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }
-          ] }] }
-        ] }, "method": "read", "declarationId": "constructed-result-read", "sig": [], "args": [], "recv": { "k": "this" },
+        "k": "callInstance",
+        "target": {
+          "kind": "kotlin",
+          "ownerType": { "t": "fqn", "name": "LocalResultBox", "args": [
+            { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [
+              { "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }
+            ] }] }
+          ] },
+          "declarationId": "constructed-result-read"
+        },
+        "virtual": true,
+        "method": "read",
+        "sig": [],
+        "args": [],
+        "recv": { "k": "this" },
         "sty": { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [
           { "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }
         ] }] },

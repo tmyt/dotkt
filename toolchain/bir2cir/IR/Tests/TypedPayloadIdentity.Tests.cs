@@ -16,7 +16,7 @@ static partial class LexicalDeclarationIds
                         new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id } },
                         new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id, Owner = foreign } },
                         new BirExpressionStatement { Expr = new BirLocalFunctionReference { Id = "local" } },
-                        new BirExpressionStatement { Expr = new BirCallInstance { DeclarationId = id } },
+                        new BirExpressionStatement { Expr = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, id) } },
                         new BirExpressionStatement { Expr = new BirNewBoundDelegate { DeclarationId = id } },
                         new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id, NativeMethodKey = "selected-native" } },
                         new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id,

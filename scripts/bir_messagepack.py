@@ -1,6 +1,6 @@
 """Direct typed BIR transport over the existing owning phase composition."""
 import json
-from bir_lowering_models import base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records, source_readers
+from bir_lowering_models import wire_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records, source_readers
 
 
 def outputs(root, definitions):
@@ -70,6 +70,7 @@ def outputs(root, definitions):
         name = info["name"]
         node = info["domain"] == "birCore"
         fields = [(key, field) for key, field in shape["properties"].items() if key != "k" or not node]
+        fields = wire_fields(shapes, name, fields)
         if len(fields) + node > 128:
             raise ValueError(f"Expand duplicate-field tracking before extending {name}")
         wide = len(fields) + node > 64
@@ -88,14 +89,27 @@ def outputs(root, definitions):
             if refkey(field) != "literalValue": value = f"reader.TryReadNil() ? OptionalField<{cs(field)}>.Null : {value}"
             lines += [f"                case {json.dumps(key)}:", f"                    Seen(ref seen, {one} << {index});",
                       f"                    field{index} = {value};", "                    break;"]
-        lines += ["                default: throw new FormatException();", "            }", "        }", "        reader.Depth--;",
-                  f"        return new {name}", "        {"]
-        lines += [f"            {key[:1].upper() + key[1:]} = field{index}," for index, (key, _) in enumerate(fields)]
-        lines += ["        };", "    }", "",
+        lines += ["                default: throw new FormatException();", "            }", "        }", "        reader.Depth--;"]
+        if info["domain"] == "birTarget":
+            args = ", ".join(f"field{i}" for i in range(len(fields)))
+            lines += [f"        return {name}.Decode({args});"]
+        else:
+            if name == "BirCallInstance":
+                lines += ["        if (!field0.HasValue) throw new FormatException();"]
+            lines += [f"        return new {name}", "        {"]
+            for index, (key, field) in enumerate(fields):
+                suffix = ".Value" if refkey(field) == "birInstanceTarget" else ""
+                lines += [f"            {key[:1].upper() + key[1:]} = field{index}{suffix},"]
+            lines += ["        };"]
+        lines += ["    }", "",
                   f"    internal static void Write{name}(ref MessagePackWriter writer, {name} value, int depth)", "    {", "        CheckDepth(depth);"]
-        size = ("1" if node else "0") + "".join(f" + (value.{key[:1].upper() + key[1:]}.IsPresent ? 1 : 0)" for key, _ in fields)
+        if name == "BirCallInstance":
+            fields = fields[1:]
+        size = str(int(node) + int(name == "BirCallInstance")) + "".join(f" + (value.{key[:1].upper() + key[1:]}.IsPresent ? 1 : 0)" for key, _ in fields)
         lines += [f"        writer.WriteMapHeader({size});"]
         if node: lines += ['        writer.Write("k");', f"        writer.Write({json.dumps(tag)});"]
+        if name == "BirCallInstance":
+            lines += ['        writer.Write("target");', '        WriteBirInstanceTarget(ref writer, value.Target.Checked(), depth + 1);']
         for key, field in fields:
             prop = "value." + key[:1].upper() + key[1:]
             lines += [f"        if ({prop}.IsPresent)", "        {", f"            writer.Write({json.dumps(key)});",

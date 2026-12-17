@@ -12,10 +12,10 @@ static partial class KotlinPropertyAccessors
         var integer = new TypeNode.Fqn("kotlin.Int");
         var receiver = new BirLocal { Name = "receiver" };
         var operand = new BirLocal { Name = "operand" };
-        var selected = new BirCallInstance { Method = "value", Prop = "get", OwnerType = new TypeNode.Fqn("Own"),
+        var selected = new BirCallInstance { Method = "value", Prop = "get", Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Own"), "selected-call"),
             Recv = receiver, Args = new IBirExpression[] { operand }, Sig = new TypeNode[] { text },
-            ArgTypes = new TypeNode[] { integer }, Virtual = true, DeclarationId = "selected-call" };
-        var ambiguous = new BirCallInstance { Method = "value", Prop = "get", OwnerType = new TypeNode.Fqn("Own"),
+            ArgTypes = new TypeNode[] { integer }, Virtual = true };
+        var ambiguous = new BirCallInstance { Method = "value", Prop = "get", Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Own")),
             Args = new IBirExpression[] { new BirLocal { Name = "other" } },
             Sig = Array.Empty<TypeNode>(), ArgTypes = new TypeNode[] { text } };
         var constrained = new BirConstrainedCall { Method = "bound", Prop = "get",
@@ -25,20 +25,20 @@ static partial class KotlinPropertyAccessors
             Args = new IBirExpression[] { new BirLocal { Name = "static" } }, Sig = new TypeNode[] { text } };
         var foreignOwner = new TypeNode.Fqn("Property.Ref") { KotlinAssembly = "External" };
         var selectedAccessor = new BirMemberReference { Name = "linked-get" };
-        var referenced = new BirCallInstance { Method = "local", Prop = "get", OwnerType = foreignOwner,
+        var referenced = new BirCallInstance { Method = "local", Prop = "get", Target = BirInstanceTarget.Lowered(foreignOwner),
             Args = Array.Empty<IBirExpression>(), Virtual = true, MemberRef = selectedAccessor };
         var super = new BirConstrainedCall { Method = "local", Prop = "get", Iface = foreignOwner,
             Args = Array.Empty<IBirExpression>(), Super = true, MemberRef = selectedAccessor };
-        var localBeforeRef = new BirCallInstance { Method = "local", Prop = "get", OwnerType = new TypeNode.Fqn("Property.Ref"),
-            Args = Array.Empty<IBirExpression>(), DeclarationId = "local-call" };
+        var localBeforeRef = new BirCallInstance { Method = "local", Prop = "get", Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Property.Ref"), "local-call"),
+            Args = Array.Empty<IBirExpression>() };
         // A fake-override call owns no declaration; the declarations its edge reaches select the local accessor.
-        var fakeOverride = new BirCallInstance { Method = "value", Prop = "get", OwnerType = new TypeNode.Fqn("Derived"),
-            Args = Array.Empty<IBirExpression>(), Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Derived"),
+        var fakeOverride = new BirCallInstance { Method = "value", Prop = "get", Target = BirInstanceTarget.Inherited(new TypeNode.Fqn("Derived"), new[] { new BirOverride { Owner = new TypeNode.Fqn("Derived"),
                 Member = "value", Kind = "getter", InheritedTargets = new[] { new BirInheritedOverrideTarget {
-                    Owner = new TypeNode.Fqn("Base"), DeclarationId = "base-getter" } } } } };
+                    Owner = new TypeNode.Fqn("Base"), DeclarationId = "base-getter" } } } }),
+            Args = Array.Empty<IBirExpression>() };
         // A namesake on the same owner and with the same signature is not a selection.
-        var namesake = new BirCallInstance { Method = "value", Prop = "get", OwnerType = new TypeNode.Fqn("Own"),
-            Args = new IBirExpression[] { operand }, Sig = new TypeNode[] { text }, DeclarationId = "other-call" };
+        var namesake = new BirCallInstance { Method = "value", Prop = "get", Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Own"), "other-call"),
+            Args = new IBirExpression[] { operand }, Sig = new TypeNode[] { text } };
         var getter = new BirFunctionDeclaration { Name = "item", PropertyName = "item", PropertyAccessor = "get",
             PropertyAssociation = "item-association", DeclarationId = "getter", Ret = text, Params = Array.Empty<BirParameter>() };
         var setter = new BirFunctionDeclaration { Name = "already-narrow", PropertyName = "item", PropertyAccessor = "set",

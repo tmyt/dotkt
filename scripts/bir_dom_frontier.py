@@ -5,7 +5,7 @@ adapter is deleted with the last DOM pass; it is not a second internal IR or a
 transport codec. Source aliases never enter that remaining DOM graph.
 """
 import json
-from bir_lowering_models import base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records
+from bir_lowering_models import graph_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records
 
 
 def outputs(root, definitions):
@@ -43,6 +43,7 @@ def outputs(root, definitions):
         name = info["name"]
         node = info["domain"] == "birCore"
         fields = [(key, field) for key, field in shape["properties"].items() if key != "k" or not node]
+        fields = graph_fields(shapes, name, fields)
         tag = shape["properties"]["k"]["const"] if node else None
         if node: nodes.append((tag, name))
         lines += [f"    internal static {name} Read{name}(JsonNode source)", "    {",
@@ -52,7 +53,7 @@ def outputs(root, definitions):
             lines += [f'                case "k": if (field.Value?.GetValue<string>() != {json.dumps(tag)}) throw new FormatException(); break;']
         lines += [f"                case {json.dumps(key)}: break;" for key, _ in fields]
         lines += [f'                default: throw new FormatException($"Unprojected {{field.Key}} on {name} at {{source.GetPath()}}");', "            }",
-                  f"        return new {name}", "        {"]
+                  *([f"        return {name}.FromGraph("] if info["domain"] == "birTarget" else [f"        return new {name}", "        {"])]
         for key, field in fields:
             prop = key[:1].upper() + key[1:]
             if refkey(field) in source_records or refkey(field.get("items", {})) in source_records:
@@ -62,8 +63,17 @@ def outputs(root, definitions):
             else:
                 literal = ", semanticNull: true" if refkey(field) == "literalValue" else ""
                 expression = f"Field<{cs(field)}>(fields, {json.dumps(key)}, value => {read(field)}{literal})"
-            lines += [f"            {prop} = {expression},"]
-        lines += ["        };", "    }", ""]
+            if info["domain"] == "birTarget":
+                lines += [f"            {expression},"]
+            elif refkey(field) == "birInstanceTarget":
+                lines += ['            Target = ReadBirInstanceTarget(fields["target"]!),']
+            else:
+                lines += [f"            {prop} = {expression},"]
+        if info["domain"] == "birTarget":
+            lines[-1] = lines[-1][:-1] + ");"
+        else:
+            lines += ["        };"]
+        lines += ["    }", ""]
 
     lines += ["    internal static BirGraphNode ReadNode(JsonNode source) => source[\"k\"]?.GetValue<string>() switch", "    {"]
     lines += [f"        {json.dumps(tag)} => Read{name}(source)," for tag, name in nodes]

@@ -118,7 +118,7 @@ static partial class GenericDelegateInstantiation
         // instantiates this very owner (name match), so a subtype/unrelated recovery never rewrites the owner.
         if (RecoverDelegateType(recv, scope, fields) is not TypeNode.Fqn { Args: { Length: > 0 } } inst) return;
         if (inst.Name != owner.Name) return;
-        call.OwnerType = BirGraphValue.CopyType(inst);
+        call.Target = call.Target.WithOwnerType(BirGraphValue.CopyType(inst));
     }
 
     // The delegate instance receiver's constructed static type. A `field`/`staticField` read has no `sty`/`ret` stamp,

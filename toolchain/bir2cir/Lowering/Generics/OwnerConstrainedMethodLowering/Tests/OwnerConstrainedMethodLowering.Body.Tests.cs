@@ -24,7 +24,7 @@ static partial class OwnerConstrainedMethodLowering
             BirTypeParameter[] Owner(string argument) => new[] { new BirTypeParameter { Name = "T",
                 Constraints = new TypeNode[] { new TypeNode.Fqn("TypeOwner", new TypeNode[] { new TypeNode.Fqn(argument) }) } } };
             BirCallInstance Call(string owner, string name, bool scalar = false) => new() {
-                OwnerType = new TypeNode.Fqn(owner), Method = "read", DeclarationId = "selected-" + owner,
+                Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn(owner), "selected-" + owner), Method = "read",
                 Recv = new BirLocal { Name = name, ErasedValueVariableFact = scalar
                     ? OptionalField<TypeNode>.Of(name == "m" ? methodVariable : ownerVariable) : default },
                 Args = Array.Empty<IBirExpression>(), Ret = unit, TypeArgs = OptionalField<TypeNode[]>.Null,

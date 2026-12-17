@@ -92,7 +92,7 @@ static partial class DeclarationSignatureIdentity
         var receiver = new BirLocal { Name = "receiver" };
         var argument = new BirLocal { Name = "argument" };
         var call = new BirCallStatic { DeclarationId = "first", Method = "keep", Args = new IBirExpression[] { argument } };
-        var instance = new BirCallInstance { DeclarationId = "first", Method = "keep", Recv = receiver };
+        var instance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, "first"), Method = "keep", Recv = receiver };
         var constrained = new BirConstrainedCall { DeclarationId = "first", Method = "keep" };
         var openDelegate = new BirNewDelegate { DeclarationId = "first", Method = "keep" };
         var boundDelegate = new BirNewBoundDelegate { DeclarationId = "first", Method = "keep", Recv = new BirLocal { Name = "bound" } };

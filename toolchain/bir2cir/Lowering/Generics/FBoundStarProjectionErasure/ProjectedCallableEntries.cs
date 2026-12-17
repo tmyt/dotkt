@@ -351,14 +351,13 @@ sealed partial class ProjectedCallableEntries
         var actual = (projection == null ? null : contract.ForwardTo(projection.Plan.OnOwner(instance.Args ?? []), references.WitnessConstraintKey)) ??
             Enumerable.Range(0, cold.Arity).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
         var continuation = c.Args.Value[^1];
-        c.OwnerType = instance; c.Recv = new BirThis(); c.Method = cold.Name; c.Virtual = true;
+        c.Recv = new BirThis(); c.Method = cold.Name; c.Virtual = true;
         c.TypeArgs = actual; c.Sig = cold.Parameters.Select(t => SupertypeGraph.SubstOwnerTvs(t, instance.Args ?? [])).ToArray();
         c.CalleeParams = cold.Parameters; c.CalleeRet = cold.Return;
         c.LocalMethodDefinition = cold is ReferencedDeclarationSlot.Local local ? RuntimeMethodDefinitions.IdentityOf(local.Method) : null;
         // The template's own selection does not describe the wired cold slot: the
         // local definition or the member reference below is the recorded new target.
-        c.DeclarationId = default;
-        c.NativeMethodKey = default;
+        c.Target = BirInstanceTarget.Lowered(instance);
         if (c.SelectedGenericCallable != null) c.SelectedGenericCallable = physicalId;
         c.MemberRef = selected == null ? default(OptionalField<BirMemberReference>) :
             BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references, selected, "method", selected.DeclaringType, instance.Args));

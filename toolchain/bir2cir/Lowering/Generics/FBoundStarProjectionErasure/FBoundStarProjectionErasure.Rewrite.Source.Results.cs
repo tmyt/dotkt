@@ -71,7 +71,7 @@ static partial class FBoundStarProjectionErasure
                 if (propertyCall) { KotlinPropertyAccessors.PreserveCallIdentity(value, sourcePropertyName, accessorKind); value.Prop = default; }
                 break;
             case BirCallInstance value:
-                value.DeclarationId = identity;
+                value.Target = value.Target.WithDeclarationId(identity);
                 if (propertyCall) { value.PropertyName = sourcePropertyName; value.PropertyAccessor = accessorKind; value.Prop = default; }
                 break;
             case BirNewBoundDelegate value:

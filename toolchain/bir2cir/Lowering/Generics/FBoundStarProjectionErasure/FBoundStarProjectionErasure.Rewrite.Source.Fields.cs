@@ -6,7 +6,7 @@ static partial class FBoundStarProjectionErasure
 {
     static BirCallInstance LocalFieldAccessor(TypeNode.Fqn owner, MethodDefinitionIdentity definition, string name,
         string role, IBirExpression receiver, IBirExpression[] arguments, TypeNode result) => new() {
-            OwnerType = BirGraphValue.CopyType(owner), Method = name, LocalMethodDefinition = definition,
+            Target = BirInstanceTarget.Lowered(BirGraphValue.CopyType(owner)), Method = name, LocalMethodDefinition = definition,
             Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments, Virtual = true,
             Ret = BirGraphValue.CopyType(result), PropertyName = name, PropertyAccessor = role,
         };

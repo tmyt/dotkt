@@ -13,8 +13,8 @@ static partial class ObjectSlotRename
                 throw new InvalidOperationException("Owning object-slot normalization is not idempotent");
         }
         BirCallInstance Call(string method, bool anySlot = true, bool superCall = false) => new() {
-            OwnerType = new TypeNode.Fqn("probe.Value"), Method = method, AnySlot = anySlot, Super = superCall,
-            DeclarationId = "source-slot", Recv = new BirLocal { Name = "receiver" },
+            Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("probe.Value"), "source-slot", anySlot: anySlot), Method = method, Super = superCall,
+            Recv = new BirLocal { Name = "receiver" },
             Args = method is "equals" or "Equals" ? new IBirExpression[] { new BirLocal { Name = "argument" } }
                 : Array.Empty<IBirExpression>(), Sty = new TypeNode.Tv("method", 0),
         };
@@ -84,7 +84,7 @@ static partial class ObjectSlotRename
         {
             var call = Call("toString", superCall: superCall);
             call.Virtual = virtualCall;
-            call.OwnerType = new TypeNode.Fqn(owner);
+            call.Target = call.Target.WithOwnerType(new TypeNode.Fqn(owner));
             Apply(call);
             var retained = owner != "probe.Value" || !superCall && (!virtualCall.HasValue || virtualCall.Value);
             if (call.Method.OrDefault() != "ToString" || call.DeclarationId.OrDefault() != "source-slot"

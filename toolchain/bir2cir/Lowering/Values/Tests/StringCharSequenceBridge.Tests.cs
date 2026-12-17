@@ -18,10 +18,10 @@ static partial class StringCharSequenceBridge
         }
         bool Adapted(IBirExpression value) => value is BirNew { Type.Value: TypeNode.Fqn { Name: Adapter } };
 
-        var receiver = new BirCallInstance { OwnerType = T(CharSeq), Method = "get",
+        var receiver = new BirCallInstance { Target = BirInstanceTarget.Lowered(T(CharSeq)), Method = "get",
             Recv = Local("text"), Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
         var custom = Local("custom");
-        var customReceiver = new BirCallInstance { OwnerType = T(CharSeq), Method = "get",
+        var customReceiver = new BirCallInstance { Target = BirInstanceTarget.Lowered(T(CharSeq)), Method = "get",
             Recv = custom, Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
         var nullBranch = Null(new TypeNode.Nullable(T(CharSeq)));
         var nullableJoin = new BirConditional { Type = new TypeNode.Nullable(T(CharSeq)),
@@ -49,9 +49,9 @@ static partial class StringCharSequenceBridge
                 Else.Value: BirConditional { Else.Value: BirCast } } }
             && ReferenceEquals(saved.Init.Value, boxed), "marker-free opaque consumption must evaluate once and retain the existing/null view");
 
-        var member = new BirCallInstance { OwnerType = T(CharSeq),
+        var member = new BirCallInstance { Target = BirInstanceTarget.Lowered(T(CharSeq)),
             Method = "length", Prop = "get", Args = Array.Empty<IBirExpression>(),
-            Recv = new BirCallInstance { OwnerType = T("ImportedSlot"), Method = "read",
+            Recv = new BirCallInstance { Target = BirInstanceTarget.Lowered(T("ImportedSlot")), Method = "read",
                 Args = Array.Empty<IBirExpression>(), Ret = T(CharSeq) } };
         var stringReferences = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var stringMember = CharSeqStringLowering.Apply(member, stringReferences, null);

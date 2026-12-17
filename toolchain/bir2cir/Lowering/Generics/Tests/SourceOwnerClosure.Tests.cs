@@ -14,7 +14,7 @@ static class SourceOwnerClosureTests
         TypeNode text = new TypeNode.Fqn("kotlin.String");
         TypeNode.Fqn Bound(TypeNode argument) => new("Owner", new[] { argument });
         BirCallInstance Call(IBirExpression receiver, TypeNode owner = null) => new() {
-            OwnerType = owner ?? new TypeNode.Fqn("Owner"), Method = "read",
+            Target = BirInstanceTarget.Lowered(owner ?? new TypeNode.Fqn("Owner")), Method = "read",
             Recv = DotKt.Cir.OptionalField<IBirExpression>.Of(receiver), Args = Array.Empty<IBirExpression>(),
         };
         BirReturn Return(IBirExpression value) => new() { Value = DotKt.Cir.OptionalField<IBirExpression>.Of(value) };

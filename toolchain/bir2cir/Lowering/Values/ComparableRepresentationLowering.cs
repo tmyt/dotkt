@@ -264,8 +264,8 @@ static class ComparableRepresentationLowering
           {"name":"U","constraints":[{"t":"fqn","name":"Box","args":[
            {"t":"nullable","of":{"t":"fqn","name":"kotlin.Int"}}]}]}],
          "params":[],"ret":{"t":"fqn","name":"kotlin.Int"},"body":[{"k":"return","value":{
-          "k":"callInstance","ownerType":{"t":"fqn","name":"kotlin.Comparable",
-           "args":[{"t":"tv","scope":"method","i":0}]},"method":"compareTo","declarationId":"fixture-comparable-compare",
+          "k":"callInstance","method":"compareTo","target":{"kind":"kotlin","ownerType":{"t":"fqn","name":"kotlin.Comparable",
+           "args":[{"t":"tv","scope":"method","i":0}]},"declarationId":"fixture-comparable-compare"},
           "recv":{"k":"callStatic","method":"ReadLeft"},
           "args":[{"k":"callStatic","method":"ReadRight"}]}}]}]}
         """).AsObject();
@@ -319,26 +319,22 @@ static class ComparableRepresentationLowering
             || Text(branch["else"]["else"]["method"]) != "clrErasedCompareTo")
             throw new InvalidOperationException("Comparable dispatch lost generic-first/erased dispatch order");
         var inherited = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Enum", new[] { new TypeNode.Tv("method", 1) }),
-            DeclarationId = FixtureRoles.EnumSlot(),
-            Overrides = new[] { new BirOverride {
+            Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("kotlin.Enum", new[] { new TypeNode.Tv("method", 1) }), FixtureRoles.EnumSlot(), overrides: new[] { new BirOverride {
                 Owner = new TypeNode.Fqn("kotlin.Comparable", new[] { new TypeNode.Tv("type", 0) }),
                 Member = "compareTo", Kind = "method", DeclarationId = FixtureRoles.ComparableSlot(),
-            } },
+            } }),
         };
         if (ComparisonContract(inherited, FixtureRoles) is not TypeNode.Fqn { Args.Length: 1 } inheritedOwner
             || inheritedOwner.Args[0] is not TypeNode.Tv { Scope: "method", I: 1 })
             throw new InvalidOperationException("Inherited comparison contract lost the selected owner's frame");
-        inherited = inherited with { OwnerType = new TypeNode.Fqn("AuthoredComparison") };
+        inherited = inherited with { Target = inherited.Target.WithOwnerType(new TypeNode.Fqn("AuthoredComparison")) };
         if (ComparisonContract(inherited, FixtureRoles) != null)
             throw new InvalidOperationException("Ordinary class comparison lost its selected implementation");
         var enumReference = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("ConcreteEnum"),
-            DeclarationId = FixtureRoles.EnumSlot(),
-            Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("kotlin.Enum", new TypeNode[] { new TypeNode.Fqn("ConcreteEnum") }),
+            Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("ConcreteEnum"), FixtureRoles.EnumSlot(), overrides: new[] { new BirOverride { Owner = new TypeNode.Fqn("kotlin.Enum", new TypeNode[] { new TypeNode.Fqn("ConcreteEnum") }),
                 Member = "compareTo", Kind = "method", DeclarationId = FixtureRoles.EnumSlot() },
                 new BirOverride { Owner = new TypeNode.Fqn("kotlin.Comparable", new TypeNode[] { new TypeNode.Fqn("ConcreteEnum") }),
-                    Member = "compareTo", Kind = "method", DeclarationId = FixtureRoles.ComparableSlot() } },
+                    Member = "compareTo", Kind = "method", DeclarationId = FixtureRoles.ComparableSlot() } }),
         };
         if (ComparisonContract(enumReference, FixtureRoles) is not TypeNode.Fqn { Args.Length: 1 } enumContract
             || TypeJson.OwnerName(TypeJson.Write(enumContract.Args[0])) != "ConcreteEnum")
@@ -349,10 +345,10 @@ static class ComparableRepresentationLowering
         if (ComparisonContract(enumReference with { Super = false }, FixtureRoles) != null
             || ComparisonContract(enumReference with { Super = OptionalField<bool>.Null }, FixtureRoles) == null)
             throw new InvalidOperationException("Comparison contract changed explicit super presence");
-        var direct = new BirCallInstance { OwnerType = comparable, Method = "compareTo", DeclarationId = FixtureRoles.ComparableSlot() };
+        var direct = new BirCallInstance { Target = BirInstanceTarget.Kotlin(comparable, FixtureRoles.ComparableSlot()), Method = "compareTo" };
         if (ComparisonContract(direct, FixtureRoles) != comparable
-            || ComparisonContract(direct with { DeclarationId = "wrong-slot" }, FixtureRoles) != null
-            || ComparisonContract(direct with { OwnerType = foreignComparable }, FixtureRoles) != null)
+            || ComparisonContract(direct with { Target = direct.Target.WithDeclarationId("wrong-slot") }, FixtureRoles) != null
+            || ComparisonContract(direct with { Target = direct.Target.WithOwnerType(foreignComparable) }, FixtureRoles) != null)
             throw new InvalidOperationException("Comparison classification ignored the selected declaration or its owning TypeDef");
         var enumRoot = JsonNode.Parse("""
         {"fileClass":"EnumComparisons","types":[{"name":"RichOrder","kind":"class","interfaces":[],

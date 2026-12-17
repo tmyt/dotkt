@@ -1036,7 +1036,8 @@ data class BirCallStatic(
     }
 }
 
-sealed interface BirInstanceTarget {
+sealed interface BirInstanceTarget : BirValue {
+    val kind: String
     val ownerType: TypeNode
     val declarationId: String? get() = null
     val nativeMethodKey: String? get() = null
@@ -1052,36 +1053,96 @@ sealed interface BirInstanceTarget {
         override val overrides: List<BirOverride>? = null,
         override val externalMember: BirExternalMemberBinding? = null,
         override val anySlot: Boolean? = null,
-    ) : BirInstanceTarget { init { validateSelection() } }
+    ) : BirInstanceTarget {
+        override val kind get() = "kotlin"
+        init { validateSelection() }
+    }
     data class Native(
         override val ownerType: TypeNode,
         override val nativeMethodKey: String,
         override val overrides: List<BirOverride>? = null,
         override val externalMember: BirExternalMemberBinding? = null,
         override val anySlot: Boolean? = null,
-    ) : BirInstanceTarget { init { validateSelection() } }
+    ) : BirInstanceTarget {
+        override val kind get() = "native"
+        init { validateSelection() }
+    }
     data class Inherited(
         override val ownerType: TypeNode,
         override val overrides: List<BirOverride>,
         override val anySlot: Boolean? = null,
-    ) : BirInstanceTarget { init { validateSelection() } }
+    ) : BirInstanceTarget {
+        override val kind get() = "inherited"
+        init { validateSelection() }
+    }
     data class Await(
         override val ownerType: TypeNode,
         override val awaitProtocol: String,
         override val awaitResult: TypeNode,
         override val overrides: List<BirOverride>? = null,
         override val externalMember: BirExternalMemberBinding? = null,
-    ) : BirInstanceTarget { init { validateSelection() } }
+    ) : BirInstanceTarget {
+        override val kind get() = "await"
+        init { validateSelection() }
+    }
     data class Iterator(
         override val ownerType: TypeNode,
         override val externalMember: BirExternalMemberBinding,
         override val overrides: List<BirOverride>? = null,
-    ) : BirInstanceTarget { init { validateSelection() } }
+    ) : BirInstanceTarget {
+        override val kind get() = "iterator"
+        init { validateSelection() }
+    }
     data class ObjectSlot(
         override val ownerType: TypeNode,
         override val anySlot: Boolean,
         override val overrides: List<BirOverride>? = null,
-    ) : BirInstanceTarget { init { validateSelection() } }
+    ) : BirInstanceTarget {
+        override val kind get() = "objectSlot"
+        init { validateSelection() }
+    }
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
+        TypeNodeJson.writeString(kind, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"ownerType\":")
+        ownerType.writeJson(output)
+        declarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeMethodKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        overrides?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"overrides\":")
+            output.append('[')
+            value.forEachIndexed { index0, item0 ->
+                if (index0 > 0) output.append(',')
+                item0.writeJson(output)
+            }
+            output.append(']')
+        }
+        externalMember?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"externalMember\":")
+            value.writeJson(output)
+        }
+        awaitProtocol?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitProtocol\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        awaitResult?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitResult\":")
+            value.writeJson(output)
+        }
+        anySlot?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"anySlot\":")
+            output.append(value)
+        }
+        output.append('}')
+    }
 }
 
 data class BirCallInstance(
@@ -1108,27 +1169,21 @@ data class BirCallInstance(
     val memberSignature: List<TypeNode>? = null,
     val memberReturnType: TypeNode? = null
 ) : BirExpression() {
-    val ownerType: TypeNode get() = target.ownerType
-    val declarationId: String? get() = target.declarationId
-    val nativeMethodKey: String? get() = target.nativeMethodKey
-    val overrides: List<BirOverride>? get() = target.overrides
-    val externalMember: BirExternalMemberBinding? get() = target.externalMember
-    val awaitProtocol: String? get() = target.awaitProtocol
-    val awaitResult: TypeNode? get() = target.awaitResult
-    val anySlot: Boolean? get() = target.anySlot
+    val ownerType get() = target.ownerType
+    val declarationId get() = target.declarationId
+    val nativeMethodKey get() = target.nativeMethodKey
+    val overrides get() = target.overrides
+    val externalMember get() = target.externalMember
+    val awaitProtocol get() = target.awaitProtocol
+    val awaitResult get() = target.awaitResult
+    val anySlot get() = target.anySlot
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"callInstance\"")
+        output.append(",\"target\":")
+        target.writeJson(output)
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)
-        }
-        externalMember?.let { value ->
-            output.append(",\"externalMember\":")
-            value.writeJson(output)
-        }
-        ownerType?.let { value ->
-            output.append(",\"ownerType\":")
-            value.writeJson(output)
         }
         virtual?.let { value ->
             output.append(",\"virtual\":")
@@ -1197,27 +1252,6 @@ data class BirCallInstance(
             output.append(",\"suspendCall\":")
             output.append(value)
         }
-        awaitProtocol?.let { value ->
-            output.append(",\"awaitProtocol\":")
-            TypeNodeJson.writeString(value, output)
-        }
-        awaitResult?.let { value ->
-            output.append(",\"awaitResult\":")
-            value.writeJson(output)
-        }
-        overrides?.let { value ->
-            output.append(",\"overrides\":")
-            output.append('[')
-            value.forEachIndexed { index0, item0 ->
-                if (index0 > 0) output.append(',')
-                item0.writeJson(output)
-            }
-            output.append(']')
-        }
-        anySlot?.let { value ->
-            output.append(",\"anySlot\":")
-            output.append(value)
-        }
         superCall?.let { value ->
             output.append(",\"super\":")
             output.append(value)
@@ -1225,10 +1259,6 @@ data class BirCallInstance(
         companionReceiver?.let { value ->
             output.append(",\"companionReceiver\":")
             TypeNodeJson.writeString(value.toJson(), output)
-        }
-        declarationId?.let { value ->
-            output.append(",\"declarationId\":")
-            TypeNodeJson.writeString(value, output)
         }
         sty?.let { value ->
             output.append(",\"sty\":")
@@ -1268,10 +1298,6 @@ data class BirCallInstance(
         memberReturnType?.let { value ->
             output.append(",\"memberReturnType\":")
             value.writeJson(output)
-        }
-        nativeMethodKey?.let { value ->
-            output.append(",\"nativeMethodKey\":")
-            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }

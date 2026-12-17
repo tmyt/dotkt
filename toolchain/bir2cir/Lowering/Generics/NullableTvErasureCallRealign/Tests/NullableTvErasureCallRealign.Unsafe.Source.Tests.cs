@@ -84,7 +84,7 @@ static partial class NullableTvErasureCallRealign
         var argument = new BirValueBlock { Stmts = new IBirStatement[] { new BirVariable { Name = "callback",
             Type = new TypeNode.Fn(false, integer, Array.Empty<TypeNode>()), Init = OptionalField<IBirExpression>.Of(nested) } },
             Result = OptionalField<IBirExpression>.Of(new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(4) }) };
-        var call = new BirCallInstance { OwnerType = host, Method = "access", Ret = nullable, Sty = nullable,
+        var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(host), Method = "access", Ret = nullable, Sty = nullable,
             LocalMethodDefinition = definition, Sig = new TypeNode[] { erased },
             TypeArgs = new TypeNode[] { integer }, Args = new IBirExpression[] { argument } };
         var receiver = new BirLocal { Name = "host", Sty = new TypeNode.Fqn("Host") };

@@ -121,13 +121,13 @@ static class KClassMemberBinding
 
     internal static void SelfTest()
     {
-        BirCallInstance Name(IBirExpression receiver) => new() { OwnerType = new TypeNode.Fqn("kotlin.reflect.KClass"),
-            Method = "simpleName", Prop = "get", DeclarationId = "stdlib-kclass-simpleName", Recv = OptionalField<IBirExpression>.Of(receiver) };
+        BirCallInstance Name(IBirExpression receiver) => new() { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("kotlin.reflect.KClass"), "stdlib-kclass-simpleName"),
+            Method = "simpleName", Prop = "get", Recv = OptionalField<IBirExpression>.Of(receiver) };
         bool Selects(string id, string owner, string name, int parameters, bool isStatic) =>
             id == "stdlib-kclass-" + name && owner == "kotlin.reflect.KClass" && parameters == 0 && !isStatic;
         // A same-spelled getter that is not the selected KClass declaration is never folded.
         var homonym = Name(new BirClassReference { Type = new TypeNode.Fqn("Probe.Outer.Inner") });
-        homonym.DeclarationId = "user-simpleName";
+        homonym.Target = homonym.Target.WithDeclarationId("user-simpleName");
         var effect = Name(new BirRuntimeClass { E = new BirCallStatic { Method = "effect", Sty = new TypeNode.Fqn("kotlin.String") } });
         var token = Name(new BirRuntimeClass { E = new BirClassReference { Type = new TypeNode.Fqn("kotlin.Int") } });
         var statements = new[] {

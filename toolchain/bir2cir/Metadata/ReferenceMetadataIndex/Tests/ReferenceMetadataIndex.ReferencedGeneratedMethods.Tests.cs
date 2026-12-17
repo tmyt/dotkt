@@ -131,14 +131,14 @@ sealed partial class ReferenceMetadataIndex
             foreach (var argument in new[] { intType, new TypeNode.Fqn("System.String") })
             {
                 var receiverType = new TypeNode.Fqn("GeneratedLookup.Dual") { Assembly = targetOwner.Assembly };
-                var unselected = new BirCallInstance { OwnerType = receiverType,
+                var unselected = new BirCallInstance { Target = BirInstanceTarget.Lowered(receiverType),
                     Method = "Accept", Sig = new TypeNode[] { argument } };
                 ClrMemberResolution.ResolveReferencedStaticCalls(unselected, index, null, null, _ => null, _ => { });
                 if (unselected.MemberRef.HasValue)
                     throw new InvalidOperationException("An unselected instance operand matched a closed interface by signature");
                 var face = new TypeNode.Fqn("GeneratedLookup.IFace`1", [argument]) { Assembly = targetOwner.Assembly };
-                var call = unselected with { OwnerType = face,
-                    NativeMethodKey = index.NativeMethodKeyOf(index.ResolveSelectedType(face).GetMethod("Accept")) };
+                var call = unselected with { Target = BirInstanceTarget.Native(face, index.NativeMethodKeyOf(index.ResolveSelectedType(face).GetMethod("Accept"))),
+ };
                 ClrMemberResolution.ResolveReferencedStaticCalls(call, index, null, null, _ => null, _ => { });
                 if (!call.MemberRef.HasValue
                     || call.MemberRef.Value.DeclaringType.OrDefault() is not TypeNode.Fqn { Args.Length: 1 } declaring

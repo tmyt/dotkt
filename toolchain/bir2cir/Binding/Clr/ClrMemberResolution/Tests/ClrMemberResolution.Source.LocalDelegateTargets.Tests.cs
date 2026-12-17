@@ -24,7 +24,7 @@ static partial class ClrMemberResolution
                 Methods = new[] { generic, Method("bound", "bound-id", text, ownerVariable) } };
             var receiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Fqn("Owner", new TypeNode[] { text }) };
             var closedSignature = new TypeNode[] { text, integer };
-            var ordinary = new BirCallInstance { OwnerType = new TypeNode.Fqn("Owner", new TypeNode[] { text }), Method = "previousName", DeclarationId = "selected-id",
+            var ordinary = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Owner", new TypeNode[] { text }), "selected-id"), Method = "previousName",
                 TypeArgs = new TypeNode[] { integer }, Sig = closedSignature, Ret = text,
                 Recv = OptionalField<IBirExpression>.Of(receiver), Args = new IBirExpression[] {
                     new BirLocal { Name = "first", Sty = text }, new BirLocal { Name = "second", Sty = integer } } };
@@ -111,8 +111,8 @@ static partial class ClrMemberResolution
             var scopedStatic = byIdentity with { Owner = new TypeNode.Fqn("Functions") { Assembly = "Producer" },
                 CalleeOwner = new TypeNode.Fqn("Functions"), CalleeParams = default };
             var nativeStatic = byIdentity with { NativeMethodKey = "native-method-key", CalleeParams = default };
-            var linkedInstance = new BirCallInstance { OwnerType = new TypeNode.Fqn("Functions"), Method = "choose",
-                DeclarationId = "int-overload", Sig = new TypeNode[] { erased }, MemberRef = externalReference };
+            var linkedInstance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Functions"), "int-overload"), Method = "choose",
+                Sig = new TypeNode[] { erased }, MemberRef = externalReference };
             var linkedConstrained = new BirConstrainedCall { Iface = new TypeNode.Fqn("Functions"), Method = "choose",
                 DeclarationId = "int-overload", Sig = new TypeNode[] { erased }, MemberRef = externalReference };
             IBirExpression[] externalUses = [foreign, relative, linked, scopedStatic, nativeStatic, linkedInstance, linkedConstrained];

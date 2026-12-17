@@ -47,7 +47,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
     {
         var expected = new TypeNode.Fqn("Nested", new TypeNode[] { new TypeNode.Star() });
         var variable = new TypeNode.Tv("type", 1);
-        var call = new BirCallInstance { OwnerType = new TypeNode.Fqn("Nested"), Method = "run",
+        var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Nested")), Method = "run",
             Recv = new BirLocal { Name = "x" }, Args = Array.Empty<IBirExpression>() };
         var accessor = new BirPropertyGet { Type = new TypeNode.Fqn("Nested"),
             Member = "accessor", Accessor = "get_value", Dispatch = "callvirt", Recv = new BirLocal { Name = "x" } };

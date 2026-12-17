@@ -15,7 +15,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         internal OptionalField<TypeNode> Owner {
             get => node switch { BirCallInstance value => value.OwnerType, BirNativeInstance value => value.Type,
                 BirGenericInstance value => value.Type, _ => default };
-            set { switch (node) { case BirCallInstance call: call.OwnerType = value; break;
+            set { switch (node) { case BirCallInstance call: call.Target = call.Target.WithOwnerType(value); break;
                 case BirNativeInstance call: call.Type = value; break; case BirGenericInstance call: call.Type = value; break; } }
         }
         internal OptionalField<IBirExpression> Receiver {
@@ -134,12 +134,12 @@ static partial class ConstrainedTypeParameterReceiverBinding
     // Receiver normalization changes the view, not the selected method or its declaration frame.
     internal static BirCallInstance RestoreInstance(BirConstrainedCall call, TypeNode owner,
         OptionalField<IBirExpression> receiver) => new() {
-            LocalMethodDefinition = call.LocalMethodDefinition, NativeMethodKey = call.NativeMethodKey,
+            LocalMethodDefinition = call.LocalMethodDefinition, Target = BirInstanceTarget.FromConstrained(BirGraphValue.CopyType(owner), call),
             SelectedGenericCallable = call.SelectedGenericCallable, ProjectedMethodWitnesses = call.ProjectedMethodWitnesses,
             ReflectedArguments = call.ReflectedArguments, ProjectedAddressOperands = call.ProjectedAddressOperands,
-            OwnerType = BirGraphValue.CopyType(owner), Virtual = true, Method = call.Method,
+            Virtual = true, Method = call.Method,
             Recv = receiver, Args = call.Args, Sig = call.Sig, TypeArgs = call.TypeArgs,
-            MemberRef = call.MemberRef, Ret = call.Ret, Sty = call.Sty, DeclarationId = call.DeclarationId,
+            MemberRef = call.MemberRef, Ret = call.Ret, Sty = call.Sty,
             Super = call.Super, Prop = call.Prop, ShapeTypes = call.ShapeTypes,
             PropertyName = call.PropertyName, PropertyAccessor = call.PropertyAccessor,
             MemberVisibility = call.MemberVisibility, MemberOwnerTypeParams = call.MemberOwnerTypeParams,

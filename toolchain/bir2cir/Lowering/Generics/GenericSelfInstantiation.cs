@@ -44,7 +44,7 @@ static partial class GenericSelfInstantiation
         // Only the three original instance access shapes; never static, base/interface, or an existing application.
         switch (node) {
             case BirCallInstance call when Bare(call.OwnerType.OrDefault()):
-                call.OwnerType = BirGraphValue.CopyType(inst); break;
+                call.Target = call.Target.WithOwnerType(BirGraphValue.CopyType(inst)); break;
             case BirFieldGet field when Bare(field.OwnerType.OrDefault()):
                 field.OwnerType = BirGraphValue.CopyType(inst); break;
             case BirSetField field when Bare(field.OwnerType.OrDefault()):

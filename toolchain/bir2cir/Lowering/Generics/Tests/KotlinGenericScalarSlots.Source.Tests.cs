@@ -76,7 +76,7 @@ static partial class KotlinGenericScalarSlots
             || !projection.Parameters.ContainsKey("scalar") || !projection.Returns.Contains("scalar"))
             throw new InvalidOperationException("Late scalar projection replaced the source projection authority");
         if (projection.Result(new BirCallStatic { DeclarationId = "scalar", Sty = source, DynRet = physical, Ret = integer }, refs) != source
-            || projection.Result(new BirCallInstance { DeclarationId = "late", Sty = OptionalField<TypeNode>.Null, DynRet = physical }, refs) != physical
+            || projection.Result(new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, "late"), Sty = OptionalField<TypeNode>.Null, DynRet = physical }, refs) != physical
             || projection.Result(new BirCallStatic { DeclarationId = "scalar", Ret = source }, refs) != null
             || projection.Result(new BirCallStatic { DeclarationId = "scalar", Sty = integer, DynRet = source }, refs) != null
             || projection.Result(new BirCallStatic { DeclarationId = "scalar", Sty = new TypeNode.Nullable(source) }, refs) != null

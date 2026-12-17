@@ -87,7 +87,7 @@ static partial class DeclarationIdentityBinding
                     break;
                 case BirCallInstance call:
                     call.Method = plan.Name; call.Prop = default;
-                    if (consumeIdentity) call.DeclarationId = default;
+                    if (consumeIdentity) call.Target = call.Target.ConsumeDeclaration();
                     break;
                 case BirConstrainedCall call:
                     call.Method = plan.Name; call.Prop = default;

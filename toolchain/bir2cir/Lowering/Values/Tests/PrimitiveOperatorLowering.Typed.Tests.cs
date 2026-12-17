@@ -43,24 +43,24 @@ static partial class PrimitiveOperatorLowering
         var integer = new TypeNode.Fqn("kotlin.Int");
         var floating = new TypeNode.Fqn("kotlin.Double");
         var plus = new BirCallInstance {
-            OwnerType = integer, Method = "plus", Recv = Local("x", integer),
+            Target = BirInstanceTarget.Lowered(integer), Method = "plus", Recv = Local("x", integer),
             Args = new IBirExpression[] { Integer(1) }, Sig = new TypeNode[] { integer },
         };
         var text = new TypeNode.Fqn("kotlin.String");
-        var concat = plus with { OwnerType = text, Recv = Local("s", text), DeclarationId = "string-plus",
+        var concat = plus with { Target = BirInstanceTarget.Kotlin(text, "string-plus"), Recv = Local("s", text),
             Sig = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } };
         bool Selected(string id, string owner, string name, int parameters, bool isStatic) =>
             id == "string-plus" && owner == text.Name && name == "plus" && parameters == 1 && !isStatic;
         if (TypedOperator(concat, locals, Selected) is not BirConcat {
                 Parts.Value: [BirLocal { Name.Value: "s" }, BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } }] }
-            || TypedOperator(concat with { DeclarationId = "other" }, locals, Selected) != null
-            || TypedOperator(concat with { OwnerType = text with { KotlinAssembly = "Other" } }, locals, Selected) != null)
+            || TypedOperator(concat with { Target = concat.Target.WithDeclarationId("other") }, locals, Selected) != null
+            || TypedOperator(concat with { Target = concat.Target.WithOwnerType(text with { KotlinAssembly = "Other" }) }, locals, Selected) != null)
             throw new InvalidOperationException("Primitive operation selection ignored the declaration or its scope");
         foreach (var selected in new[] {
-            plus with { OwnerType = integer with { Assembly = "Other" } },
-            plus with { NativeMethodKey = "selected" },
+            plus with { Target = plus.Target.WithOwnerType(integer with { Assembly = "Other" }) },
+            plus with { Target = plus.Target.WithNativeMethodKey("selected") },
             plus with { LocalMethodDefinitionSlot = 0 },
-            plus with { ExternalMember = new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(integer), Member = "Add" } },
+            plus with { Target = plus.Target.WithExternalMember(new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(integer), Member = "Add" }) },
         })
             if (TypedOperator(selected, locals, Selected) != null ||
                 RangeConstructionLowering.IntrinsicRange(selected with { Method = "rangeTo" }) != null ||

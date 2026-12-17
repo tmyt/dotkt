@@ -64,9 +64,9 @@ static partial class SuspendColdLowering
 
         var methodParameter = new BirTypeParameter { Name = "M" };
         var hotTarget = new MethodDefinitionIdentity();
-        var selected = new BirCallInstance { OwnerType = new TypeNode.Fqn("Base"), Method = "work", SuspendCall = true,
+        var selected = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Base"), "selected-work"), Method = "work", SuspendCall = true,
             LocalMethodDefinition = hotTarget,
-            Recv = new BirThis(), Virtual = false, Super = true, DeclarationId = "selected-work", Sty = text, Ret = any,
+            Recv = new BirThis(), Virtual = false, Super = true, Sty = text, Ret = any,
             Args = new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("value") },
                 new BirDefaultValue { Type = KotlinRuntimeTypeWitness.StorageType(references) } }, NullableWitnessCount = 1,
             Sig = new TypeNode[] { any, KotlinRuntimeTypeWitness.StorageType(references) },
@@ -112,7 +112,7 @@ static partial class SuspendColdLowering
             && !ReferenceEquals(cold, selected),
             "retained runtime body did not use a reported independent executable copy");
 
-        var missing = Caller(selected with { DeclarationId = default, LocalMethodDefinition = null });
+        var missing = Caller(selected with { Target = selected.Target.ConsumeDeclaration(), LocalMethodDefinition = null });
         var unlinkedOwner = owner with { Methods = new[] { missing } };
         var unlinked = file with { Types = new IBirTypeDeclaration[] { unlinkedOwner } };
         var unlinkedModule = Context(unlinked);
@@ -151,8 +151,8 @@ static partial class SuspendColdLowering
         } };
         var protocol = new AwaitProtocol(Chain(Declared(taskDefinition, "GetAwaiter", method => method.GetParameters().Length == 0)),
             Slot(configureAwait), configuredChain);
-        var awaitMarker = new BirCallInstance { OwnerType = task, Method = "await", SuspendCall = true, AwaitProtocol = protocol.Encode(),
-            AwaitResult = new TypeNode.Tv("type", 0), Sty = integer, Ret = integer,
+        var awaitMarker = new BirCallInstance { Target = BirInstanceTarget.Await(task, protocol.Encode(), new TypeNode.Tv("type", 0)), Method = "await", SuspendCall = true,
+            Sty = integer, Ret = integer,
             Recv = new BirLocal { Name = "task", Sty = task }, Args = new IBirExpression[] {
                 new BirCallStatic { Method = "captureContext", DeclarationId = "capture-context", SuspendCall = true,
                     Ret = BoolTn, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() },

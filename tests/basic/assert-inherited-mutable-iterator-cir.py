@@ -20,14 +20,14 @@ with open(sys.argv[2], encoding="utf-8") as stream:
     cir = json.load(stream)
 source = next(method for method in bir["methods"] if method["name"] == "verifyInheritedIteratorOperations")
 lowered = next(method for method in cir["methods"] if method["name"] == source["name"])
-source_calls = [node for node in nodes(source["body"])
+source_calls = [node["target"] for node in nodes(source["body"])
                 if node.get("k") == "callInstance" and node.get("method") == "contains"]
 assert len(source_calls) == 2
-for call in source_calls:
-    assert call.get("declarationId")
+for target in source_calls:
+    assert target.get("declarationId")
     # The restored upstream hierarchy inherits its read-only query policy from AbstractCollection.
     assert any(edge.get("owner", {}).get("name") == "kotlin.collections.AbstractCollection"
-               and edge.get("declarationId") == call["declarationId"] for edge in call["overrides"])
+               and edge.get("declarationId") == target["declarationId"] for edge in target["overrides"])
 calls = [node for node in nodes(lowered["body"])
          if node.get("k") == "callStatic" and node.get("method") == "clrProjectedViewContains"]
 assert len(calls) == 2

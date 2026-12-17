@@ -62,9 +62,9 @@ static partial class ExistentialReceiverBinding
                     break;
                 default: throw new InvalidOperationException("Unexpected existential receiver operation");
             }
-            call.OwnerType = BirGraphValue.CopyType(Owner);
+            var owner = BirGraphValue.CopyType(Owner);
+            call.Target = Slot.DeclarationId is string id ? BirInstanceTarget.Kotlin(owner, id) : BirInstanceTarget.Lowered(owner);
             call.Method = Slot.Name;
-            call.DeclarationId = Slot.DeclarationId == null ? default : OptionalField<string>.Of(Slot.DeclarationId);
             call.LocalMethodDefinition = Slot.LocalDefinition;
             call.MemberRef = default; call.MemberVisibility = default; call.MemberOwnerTypeParams = default;
             if (Slot.Parameters != null) call.Sig = Slot.Parameters.Select(BirGraphValue.CopyType).ToArray();

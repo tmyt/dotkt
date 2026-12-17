@@ -15,7 +15,7 @@ static partial class GenericDelegateInstantiation
         TypeNode Delegate(TypeNode argument) => new TypeNode.Fqn("D", new[] { argument });
         BirExpressionStatement Expr(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
         BirCallInstance Call(IBirExpression recv, string name = "getValue", TypeNode owner = null) => new() {
-            OwnerType = owner ?? new TypeNode.Fqn("D"), Method = name, Recv = OptionalField<IBirExpression>.Of(recv),
+            Target = BirInstanceTarget.Lowered(owner ?? new TypeNode.Fqn("D")), Method = name, Recv = OptionalField<IBirExpression>.Of(recv),
             Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
         };
         BirLocal Local(string name) => new() { Name = name };

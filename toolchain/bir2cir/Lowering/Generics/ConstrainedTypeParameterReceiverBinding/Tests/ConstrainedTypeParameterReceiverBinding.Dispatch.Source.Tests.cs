@@ -25,10 +25,9 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var descriptor = new[] { new BirTypeParameter { Name = "T" } };
         var foreignSignature = SourceTypeVector.Create(signature);
         var selected = new BirCallInstance {
-            OwnerType = contract, Method = "read", Recv = receiver, Args = args,
+            Target = BirInstanceTarget.Kotlin(contract, "read-id"), Method = "read", Recv = receiver, Args = args,
             Sig = new TypeNode[] { erased }, ResolvedMemberParams = signature,
             Ret = OptionalField<TypeNode>.Null, DynRet = integer, TypeArgs = OptionalField<TypeNode[]>.Null,
-            DeclarationId = "read-id",
             MemberVisibility = "protected", MemberOwnerTypeParams = descriptor,
             MemberMethodTypeParams = OptionalField<BirTypeParameter[]>.Null,
             MemberSignature = signature, MemberReturnType = new TypeNode.Tv("type", 0),
@@ -42,14 +41,14 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var generic = new BirGenericInstance { Type = contract, Method = "generic", Recv = Local(),
             Args = Array.Empty<IBirExpression>(), TypeArgs = new TypeNode[] { integer },
             ResolvedMemberParams = Array.Empty<TypeNode>(), _resolvedMethodTypeParams = descriptor };
-        var concrete = new BirCallInstance { OwnerType = contract, Method = "concrete", Recv = Local("concrete"),
+        var concrete = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "concrete", Recv = Local("concrete"),
             Args = Array.Empty<IBirExpression>() };
-        var ambiguous = new BirCallInstance { OwnerType = contract, Method = "ambiguous", Recv = Local("ambiguous"),
+        var ambiguous = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "ambiguous", Recv = Local("ambiguous"),
             Args = Array.Empty<IBirExpression>() };
-        var open = new BirCallInstance { OwnerType = new TypeNode.Fqn("Open"), Method = "open", Recv = Local(),
+        var open = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Open")), Method = "open", Recv = Local(),
             Args = Array.Empty<IBirExpression>() };
-        var captureCall = new BirCallInstance { OwnerType = contract, Method = "capture", Recv = Local(), Args = Array.Empty<IBirExpression>() };
-        var donorCall = new BirCallInstance { OwnerType = contract, Method = "donor", Recv = Local(), Args = Array.Empty<IBirExpression>() };
+        var captureCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "capture", Recv = Local(), Args = Array.Empty<IBirExpression>() };
+        var donorCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "donor", Recv = Local(), Args = Array.Empty<IBirExpression>() };
         var suspend = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(),
             CapValues = new IBirExpression[] { captureCall },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = donorCall } } };
@@ -105,7 +104,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var recv = new BirLocal { Name = "item", Sty = new TypeNode.Fqn("object") };
         var ctorCall = new BirNativeInstance { Type = contract, Method = "read", Recv = recv,
             Args = Array.Empty<IBirExpression>(), Ret = OptionalField<TypeNode>.Null };
-        var methodCall = new BirCallInstance { OwnerType = contract, Method = "read", Recv = new BirLocal { Name = "item" },
+        var methodCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "read", Recv = new BirLocal { Name = "item" },
             Args = Array.Empty<IBirExpression>() };
         var parameters = new[] { new BirParameter { Name = "item", Type = variable } };
         var ctor = new BirConstructor { Params = parameters,
@@ -139,7 +138,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             new TypeNode.Projection("in", integer) });
         BirLocal Receiver() => new() { Name = "item", Sty = variable };
         var erasedReceiver = Receiver();
-        var erased = new BirCallInstance { OwnerType = contract, Method = "read", Recv = erasedReceiver, Args = Array.Empty<IBirExpression>() };
+        var erased = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "read", Recv = erasedReceiver, Args = Array.Empty<IBirExpression>() };
         var constrainedReceiver = Receiver();
         var constrained = new BirConstrainedCall { Iface = contract, RecvType = variable, Method = "already",
             Recv = constrainedReceiver, Args = Array.Empty<IBirExpression>(), Ret = OptionalField<TypeNode>.Null };
@@ -147,7 +146,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var fieldReceiver = Receiver();
         var field = new BirFieldGet { OwnerType = contract, Name = "value", Recv = fieldReceiver };
         var foreignReceiver = Receiver();
-        var foreignCall = new BirCallInstance { OwnerType = foreign, Method = "Add", Recv = foreignReceiver,
+        var foreignCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(foreign), Method = "Add", Recv = foreignReceiver,
             Args = Array.Empty<IBirExpression>(), Prop = OptionalField<string>.Null };
         var body = new IBirStatement[] { new BirExpressionStatement { Expr = erased }, new BirExpressionStatement { Expr = constrained },
             new BirExpressionStatement { Expr = property }, new BirExpressionStatement { Expr = field },

@@ -39,7 +39,7 @@ static partial class FBoundStarProjectionErasure
             MemberSignature = new TypeNode[] { other }, Args = new IBirExpression[] { Inner() } };
         var physicalConstruction = new BirNewClr { Type = new TypeNode.Fqn("Target"),
             MemberSignature = new TypeNode[] { baseType }, Args = new IBirExpression[] { Inner() } };
-        var instance = new BirCallInstance { OwnerType = baseType, Method = "read", Recv = Inner(),
+        var instance = new BirCallInstance { Target = BirInstanceTarget.Lowered(baseType), Method = "read", Recv = Inner(),
             Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = unit };
         var before = new BirSetLocal { Name = "slot", Value = Inner() };
         var declaration = new BirVariable { Name = "slot", Type = baseType, Init = Inner() };

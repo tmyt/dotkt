@@ -87,7 +87,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
                     // the direct owner and selected-route provenance belong here.
                     switch (node)
                     {
-                        case BirCallInstance call: call.OwnerType = closed; call._erasedConstraintDispatch = erased; break;
+                        case BirCallInstance call: call.Target = call.Target.WithOwnerType(closed); call._erasedConstraintDispatch = erased; break;
                         case BirNativeInstance call: call.Type = closed; call._erasedConstraintDispatch = erased; break;
                         case BirGenericInstance call: call.Type = closed; call._erasedConstraintDispatch = erased; break;
                         case BirPropertyGet call: call.Type = closed; call._erasedConstraintDispatch = erased; break;
