@@ -75,7 +75,7 @@ static partial class ClrMemberResolution
             }
             var exact = new BirFunctionDeclaration { Name = "physicalGet", Static = false, Ret = text,
                 Params = new[] { new BirParameter { Type = integer } } };
-            var preselected = Call(new TypeNode.Fqn("LocalList", new TypeNode[] { text }), "get_Item", text, integer);
+            var preselected = Keyed(Call(new TypeNode.Fqn("LocalList", [text]), "get_Item", text, integer), listItem, "get_Item");
             preselected.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(exact);
             var exactOwner = ListOwner();
             exactOwner.Methods = new[] { exact };
@@ -157,6 +157,15 @@ static partial class ClrMemberResolution
             Resolve(File(forEach, ListOwner()));
             Require(forEach.MemberRef.HasValue && action.DotktDelegateSlot.Value is TypeNode.Fqn { Name: "System.Action`1", Args: [var input] } && input == text
                 && ReferenceEquals(forEach.Args.Value[0], action), "selected delegate target lost its closed owner or actual operand");
+            // List<T>.Add(T) closes a bare owner variable over a Kotlin
+            // function. Its CLR storage is a delegate, not a callback boundary.
+            var function = new TypeNode.Fn(false, new TypeNode.Array(text), []);
+            var callback = new BirNewDelegate { Method = "produce", FuncType = function };
+            var add = Keyed(Call(new TypeNode.Fqn("LocalList", [function]), "Add", voidType, function), listItem, "Add");
+            add.Args = new IBirExpression[] { callback };
+            Resolve(File(add, ListOwner()));
+            Require(add.MemberRef.HasValue && callback.DotktDelegateSlot.HasValue && !callback.SourceClrBoundary,
+                "the physical method owner turned a Kotlin function into a native callback");
             var converter = Keyed(Call(new TypeNode.Fqn("LocalList", new TypeNode[] { text }), "ConvertAll",
                 new TypeNode.Fqn("System.Collections.Generic.List`1", new TypeNode[] { logical }),
                 new TypeNode.Fqn("System.Converter`2", new TypeNode[] { text, logical })), listItem, "ConvertAll");

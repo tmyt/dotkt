@@ -199,8 +199,6 @@ static partial class ClrMemberResolution
     }
 
 
-    // These are current header views, not source-eligibility registrations.
-    // Both owning binding clocks use this same selection plan.
     // The frontend selected an inherited external declaration and recorded its
     // native key. Find the constructed graph edge that declares exactly that
     // MethodDef; its arguments frame the reference. Nothing is matched by name.
@@ -237,7 +235,9 @@ static partial class ClrMemberResolution
             if (declaration == null) continue;
             var reference = ClrMemberReferences.MemberRefOf(refs, bindingLocalTypes, declaration, MemberRefNode.Kinds.Method, open,
                 spec.Args ?? Array.Empty<TypeNode>());
-            answers.Add(new(declaration, reference));
+            // The MemberRef carries storage types. Callback classification
+            // needs this selected edge before function types become delegates.
+            answers.Add(new(declaration, reference, SourceOwnerArguments: spec.Args ?? []));
         }
         var distinct = answers.DistinctBy(answer => answer.Reference).ToList();
         return distinct.Count == 1 ? distinct[0] : throw new InvalidOperationException(

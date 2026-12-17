@@ -14,7 +14,8 @@ static partial class ClrMemberResolution
 
     sealed record ReferencedCallPlan(MethodInfo Declaration, MemberRefNode Reference,
         bool PropertySelected = false, string PropertyName = null, string PropertyKind = null,
-        string PhysicalName = null, bool SetVirtual = false, bool StampReturn = false);
+        string PhysicalName = null, bool SetVirtual = false, bool StampReturn = false,
+        TypeNode[] SourceOwnerArguments = null);
 
     // Initial binding of a compiler-authored operation. Its producer owns
     // the provider and signature; the resulting reference owns later linking.

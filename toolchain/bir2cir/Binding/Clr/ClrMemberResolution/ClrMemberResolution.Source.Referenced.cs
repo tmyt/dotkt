@@ -86,7 +86,7 @@ static partial class ClrMemberResolution
         };
         // A published implementation of the selected override set is an
         // applied dispatch view, not a second choice for a keyed operand.
-        if (identity == null && witness == null && node is BirCallInstance { Overrides.HasValue: true } inherited
+        if (identity == null && witness == null && node is BirCallInstance { MemberRef.IsPresent: false, Overrides.HasValue: true } inherited
             && applied is TypeNode.Fqn { KotlinAssembly: not null } owner)
         {
             identity = refs.PublishedInheritedProjection(owner, RoundtripMetadata.SelectedOverrideIds(inherited.Overrides.Value));
@@ -202,6 +202,6 @@ static partial class ClrMemberResolution
     static void StampSourceReferencedDelegateTargets(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, IBirExpression[] arguments, TypeNode[] methodArguments,
         ReferencedCallPlan plan)
         => StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, arguments, methodArguments,
-            plan.Declaration, (plan.Reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
+            plan.Declaration, plan.SourceOwnerArguments ?? (plan.Reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
 
 }
