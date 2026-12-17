@@ -15,8 +15,7 @@ static partial class CapturedGenericInvocation
         internal string LexicalOwner => owner.Name;
         internal BirGraphValue Replacement;
         TypeNode liftedResult;
-        BirTypeParameter[] liftedFrame;
-        readonly MethodDefinitionIdentity helperDefinition = new();
+        BirFunctionDeclaration continuation;
         readonly HashSet<string> exactLocals = new(StringComparer.Ordinal) { location.Name.Value };
         TypeNode Element => ((TypeNode.ByRef)liftedResult).Of;
         internal TypeNode InInvoke(TypeNode type) => Map(type, v => new TypeNode.Tv("method",
@@ -44,7 +43,9 @@ static partial class CapturedGenericInvocation
             if (exact is not TypeNode.ByRef && !ByRefLike(exact, refs) || result is TypeNode.ByRef || ByRefLike(result, refs)) return false;
             TypeNode Lift(TypeNode t) => Map(t, v => new TypeNode.Tv("method", enclosing.TypeParams.OrEmpty().Length + v.I));
             liftedResult = Lift(exact);
-            liftedFrame = adapterFrame.Select(p => CloneParameter(p, Lift)).ToArray();
+            var frame = enclosing.TypeParams.OrEmpty().Select(p => (BirTypeParameter)p.DeepClone())
+                .Concat(adapterFrame.Select(p => CloneParameter(p, Lift))).ToArray();
+            continuation = Method(helper, frame, Signature(), enclosing.Ret.Value, [], !receiver, "internal");
             consume = (value, env) => {
                 var id = CallEvalLowering.FreshBindingId();
                 var ret = InInvoke(enclosing.Ret.Value);
@@ -53,12 +54,11 @@ static partial class CapturedGenericInvocation
                     .Concat(adapterFrame.Select((_, i) => (TypeNode)new TypeNode.Tv("type", i))).ToArray();
                 var args = new IBirExpression[] { new BirLocal { Name = id, Sty = exact } }.Concat(env.Skip(receiver ? 1 : 0)).ToArray();
                 IBirExpression use = receiver
-                    ? new BirCallInstance { OwnerType = host, Method = helper, Virtual = false, Recv = OptionalField<IBirExpression>.Of(env[0]),
-                        Ret = ret, CalleeRet = enclosing.Ret, Sig = Signature(), TypeArgs = types, Args = args,
-                        LocalMethodDefinition = helperDefinition }
-                    : new BirCallStatic { Owner = host, Method = helper, Ret = ret,
+                    ? ClrMemberResolution.SelectedPhysicalInstanceCall(host, continuation, env[0], args, Signature(), ret)
+                        with { Virtual = false, CalleeRet = enclosing.Ret, TypeArgs = types }
+                    : new BirCallStatic { Owner = host, Method = continuation.Name, Ret = ret,
                         CalleeRet = enclosing.Ret, Sig = Signature(), TypeArgs = types, Args = args,
-                        LocalMethodDefinition = helperDefinition };
+                        LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(continuation) };
                 return new BirValueBlock { Type = ret,
                     Stmts = new IBirStatement[] { new BirVariable { Name = id, Type = exact,
                         Init = OptionalField<IBirExpression>.Of(exact is TypeNode.ByRef ? Address(value) : value) } },
@@ -105,13 +105,10 @@ static partial class CapturedGenericInvocation
             var before = body[..position];
             var ranges = SourceScopeBinding.Outline(before, (IBirExpression)Replacement, suffix);
             enclosing.Body = before.Concat(Body((BirGraphValue)ranges.Caller, IsVoid(enclosing.Ret.Value), false)).ToArray();
-            var frame = enclosing.TypeParams.OrEmpty().Select(p => (BirTypeParameter)p.DeepClone())
-                .Concat(liftedFrame).ToArray();
-            var method = Method(helper, frame, Signature(), enclosing.Ret.Value, ranges.Helper, !receiver, "internal");
-            method.LocalMethodDefinition = helperDefinition;
-            method.Params.Value[0].Name = location.Name;
-            foreach (var (p, name) in method.Params.Value.Skip(1).Zip(free.Keys)) p.Name = name;
-            return method;
+            continuation.Body = ranges.Helper;
+            continuation.Params.Value[0].Name = location.Name;
+            foreach (var (p, name) in continuation.Params.Value.Skip(1).Zip(free.Keys)) p.Name = name;
+            return continuation;
         }
 
         BirGraphValue Rewrite(BirGraphValue node, Func<Invocation, BirFunctionDeclaration> localConsumer, ReferenceMetadataIndex refs)

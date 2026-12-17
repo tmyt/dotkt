@@ -38,6 +38,8 @@ static partial class CapturedValueReceiverInvocation
                 new BirCallStatic { Method = "argumentEffect", Ret = Object, Args = Array.Empty<IBirExpression>() },
             } },
         } };
+        // A call uses the generated slot, not a conventional Invoke spelling.
+        plan.ContractInvoke.Name = plan.Adapter.Methods.Value[0].Name = "Forward";
         var factory = Factory();
         var actual = (BirValueBlock)Invoke(plan, new BirLocal { Name = "location" }, factory, "capture", 0);
         var statements = actual.Stmts.Value.Cast<BirVariable>().ToArray();
@@ -46,6 +48,7 @@ static partial class CapturedValueReceiverInvocation
             && statements[2].Init.Value is BirCast { E.Value: BirCallStatic }
             && factory.Args.Value[0] is BirLocal { Name.Value: "capture$values" }
             && actual.Result.Value is BirCallInstance { Virtual.Value: true } call
+            && call.Method.Value == plan.ContractInvoke.Name.Value
             && ReferenceEquals(call.LocalMethodDefinition, plan.Contract.Methods.Value[0].LocalMethodDefinition)
             && call.LocalMethodDefinition != null
             && call.Args.Value[0] is BirLocal { Name.Value: "capture$address" },

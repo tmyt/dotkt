@@ -153,13 +153,12 @@ static partial class CapturedGenericInvocation
             : unit ? (result, result) : BoundarySlot(result, forwardResult, selected.TypedResult, nativeResult);
         TypeNode.Fqn Contract(List<TypeNode> frame) => new(contractName, frame.Count == 0 ? null : frame.ToArray());
         var callerContract = Contract(contractArgs);
-        BirGraphValue forward = lexical == null ? site.Forward(adapterOwner, authored.Length, selectedSignature, forwardResult, site.Member == null) :
-            site.Instance ? new BirCallInstance { OwnerType = adapterOwner, Method = lexical.Method.Name, Virtual = false,
-                Sig = selectedSignature, CalleeRet = nativeResult, Ret = forwardResult } :
-            new BirCallStatic { Owner = adapterOwner, Method = lexical.Method.Name, Sig = selectedSignature,
-                CalleeRet = nativeResult, Ret = forwardResult };
-        if (lexical != null) forward.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(lexical.Method);
         var actualArgs = forwarded.Skip(site.Instance ? 1 : 0).ToArray();
+        BirGraphValue forward = lexical == null ? site.Forward(adapterOwner, authored.Length, selectedSignature, forwardResult, site.Member == null) :
+            site.Instance ? ClrMemberResolution.SelectedPhysicalInstanceCall(adapterOwner, lexical.Method, forwarded[0],
+                actualArgs, selectedSignature, forwardResult) with { Virtual = false, CalleeRet = nativeResult } :
+            new BirCallStatic { Owner = adapterOwner, Method = lexical.Method.Name, Sig = selectedSignature,
+                CalleeRet = nativeResult, Ret = forwardResult, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(lexical.Method) };
         var concreteArgs = Frame(ownerParameters.Length, authored.Length);
         if (access != null)
         {
@@ -228,10 +227,8 @@ static partial class CapturedGenericInvocation
                 NewArray(Object, witnesses), TypeTokens(refs, invariantTypes), CaptureOwners(refs, captures), CaptureCoordinates(captures),
                 scalarNulls == null ? Null() : NewArray(Int, scalarNulls.Select(i => (IBirExpression)Number(i))) } };
         var closedResult = consumed ? result : SupertypeGraph.SubstOwnerTvs(contractResult, contractArgs.ToArray());
-        var invoke = new BirCallInstance { OwnerType = callerContract, Method = "Invoke", Virtual = true, Recv = Cast(callerContract, create),
-            Sig = signature.ToArray(), Ret = closedResult, CalleeRet = contractResult, Args = operands.ToArray(),
-            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(contractInvoke) };
-        invoke.SourceClrBoundary = hasIndexedRef;
+        var invoke = ClrMemberResolution.SelectedPhysicalInstanceCall(callerContract, contractInvoke, Cast(callerContract, create),
+            operands.ToArray(), signature.ToArray(), closedResult) with { CalleeRet = contractResult, SourceClrBoundary = hasIndexedRef };
         if (consumed && resultUse.InvokeArguments is { Length: > 0 } frame) invoke.TypeArgs = frame;
         ForeignStarProjectionBinding.RequireRuntimeFallback();
         var block = new BirValueBlock { Type = result, Stmts = statements.ToArray(),
