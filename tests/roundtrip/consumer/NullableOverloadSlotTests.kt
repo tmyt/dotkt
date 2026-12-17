@@ -128,6 +128,13 @@ class NullableOverloadSlotTests {
         check(inheritedRemote.select(EmptyCoroutineContext[OverloadSlotMarker]).marker == null)
         check(inheritedLocal.select("local sibling") == "local sibling")
         check(inheritedRemote.select("remote sibling") == "remote sibling")
+        val bound: (OverloadSlotMarker?) -> OverloadSlotResult<String> = inheritedRemote::select
+        val unbound: (RemoteInheritedSlotDerived<String>, OverloadSlotMarker?) -> OverloadSlotResult<String> =
+            RemoteInheritedSlotDerived<String>::select
+        val owner: (RemoteInheritedSlotDerived<String>) -> String = RemoteInheritedSlotDerived<String>::owner
+        check(bound(marker).marker === marker)
+        check(unbound(inheritedRemote, marker).marker === marker)
+        check(owner(inheritedRemote) == "remote")
         check(inheritedLocal.owner == 19)
         check(inheritedRemote.owner == "remote")
         val overloadedLocal = LocalInheritedOverloadDerived()

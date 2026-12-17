@@ -36,7 +36,6 @@ import org.jetbrains.kotlin.ir.types.IrTypeProjection
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
-import org.jetbrains.kotlin.ir.util.resolveFakeOverride
 
 internal fun IrFunction.isExpressionQuoteIntrinsic(): Boolean =
     name.asString() == "expr" && fqNameWhenAvailable?.asString() == "kotlin.clr.expr"
@@ -139,15 +138,7 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                     fail(node, "unsupported numeric operation in expr: ${target.name.asString()}")
                 val path = sourcePathOf(node)
 				val selection = SelectedCallDeclarations.forCall(node)?.target
-				val selectedView = selection?.declaration ?: target
-				val original = selectedView.takeIf { it.isFakeOverride }?.resolveFakeOverride()
-				val projection = selectedExternalMember(selectedView, original)
-				val viewKey = nativeDeclarationKey(selectedView, "methodKey")
-				val viewId = carriedDeclarationId(selectedView)
-				val selected = projection?.first ?: original?.takeIf {
-					(viewKey == null || viewKey == nativeDeclarationKey(it, "methodKey")) &&
-					(viewId == null || viewId == carriedDeclarationId(it))
-				} ?: selectedView
+                val selected = callableDeclaration(selection?.declaration ?: target)
                 val owner = selected.parent as? IrClass
                 if (owner == null || !isExternalNetType(owner) || selected.isSuspend || visOf(selected) != "public"
                     || extensionReceiver(node) != null || node.superQualifierSymbol != null
@@ -175,7 +166,7 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
 					fail(node, "expr has no selected method declaration for $name")
                 BirQuotedOperation(type, span, call = BirQuotedCall(
 					owner = declaring, name = name, methodKey = methodKey, declarationId = declarationId,
-					externalMember = projection?.second,
+					externalMember = clrExternalMember(selected),
                     methodTypeArgs = methodTypes,
                     arguments = args.mapIndexed { index, arg ->
                         val formal = regularParams(target)[index].type

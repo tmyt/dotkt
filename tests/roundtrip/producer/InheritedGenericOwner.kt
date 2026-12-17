@@ -5,3 +5,10 @@ class ImportedGenericOwner<T : Any> : InheritedGenericOwners.GenericBridge<T>() 
     fun forward(value: T): T = Echo(value)
 }
 class ImportedNestedOwner : InheritedGenericOwners.NestedBridge()
+
+interface ImportedDisposable : System.IDisposable
+class ImportedHandle : ImportedDisposable {
+    var count = 0
+    override fun Dispose() { count++ }
+}
+fun disposeInProducer(value: ImportedDisposable) = value.Dispose()

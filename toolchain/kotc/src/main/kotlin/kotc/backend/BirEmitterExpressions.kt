@@ -68,7 +68,6 @@ import org.jetbrains.kotlin.ir.expressions.IrWhileLoop
 import org.jetbrains.kotlin.ir.expressions.IrBreak
 import org.jetbrains.kotlin.ir.expressions.IrContinue
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
-import org.jetbrains.kotlin.ir.util.resolveFakeOverride
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classFqName
@@ -130,7 +129,7 @@ private fun BirEmitter.memberVisibilityStamped(
 	node: org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression,
 	s: BirExpression,
 ): BirExpression = memberVisibilityStamped(
-	if (node is IrCall) selectedCallTarget(node) else node.symbol.owner,
+	if (node is IrCall) selectedCallTarget(node).declaration else node.symbol.owner,
 	s,
 	preserveDeclaration = node is IrCall && node.superQualifierSymbol != null,
 )
@@ -144,10 +143,10 @@ internal fun BirEmitter.memberVisibilityStamped(
 	// An ordinary call already supplied its selected declaration. Projected
 	// accessors may still carry their field or external identity on a parent.
 	val member = (target as? IrSimpleFunction)?.let {
-		val declaration = if (it.isFakeOverride) it.resolveFakeOverride() ?: it else it
+		val declaration = callableDeclaration(it)
 		val owner = declaration.parent as? IrClass
 		val field = declaration.correspondingPropertySymbol?.owner?.let(::isClrField) == true
-		if (field || owner?.let(::isExternalNetType) == true) declaration else it
+		if (preserveDeclaration || field || owner?.let(::isExternalNetType) == true) declaration else it
 	} ?: target
 	val property = (member as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
 	val s = expression.withNativeFieldKey(property?.let { nativeDeclarationKey(it, "fieldKey") })

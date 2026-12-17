@@ -705,19 +705,23 @@ internal fun BirEmitter.clrExternalMember(
 		argument("iteratorProtocol")?.takeIf { it.isNotEmpty() })
 }
 
-/** An IR fake override can copy the annotation without owning its type-parameter frame.
- * Use the original declaration when it carries the same selected projection. */
-internal fun BirEmitter.selectedExternalMember(
-	selected: IrSimpleFunction, original: IrSimpleFunction?,
-): Pair<IrSimpleFunction, kotc.bir.BirExternalMemberBinding>? {
-	val projected = clrExternalMember(selected)
-	val inherited = original?.takeUnless { it === selected }?.let(::clrExternalMember)
-	return when {
-		original != null && inherited != null && (projected == null || inherited == projected &&
-			nativeDeclarationKey(original, "methodKey") == nativeDeclarationKey(selected, "methodKey")) -> original to inherited
-		projected != null -> selected to projected
-		else -> null
-	}
+/** Select one declaration for identity, native witness, projection and open signature.
+ * A substituted view may borrow the original's type frame only when every fact it
+ * already carries agrees. A view that owns a Kotlin obligation is itself the target. */
+internal fun BirEmitter.callableDeclaration(view: IrSimpleFunction): IrSimpleFunction {
+	if (!view.isFakeOverride) return view
+	// resolveFakeOverride finds implementations. An abstract interface slot
+	// has no implementation, but its unique native declaration still owns
+	// the signature and the constructed interface on a lifted reference.
+	val original = view.resolveFakeOverride()
+		?: view.inheritedAbstractTarget()?.takeIf { nativeDeclarationKey(it, "methodKey") != null }
+		?: return view
+	val identity = declarationIdForPhysicalAllocation(view)
+	if (identity != null && identity != declarationIdForPhysicalAllocation(original)) return view
+	val key = nativeDeclarationKey(view, "methodKey")
+	if (key != null && key != nativeDeclarationKey(original, "methodKey")) return view
+	val projection = clrExternalMember(view)
+	return if (projection == null || projection == clrExternalMember(original)) original else view
 }
 
 /** The selected Kotlin declaration's constructed frame, not its fake override's receiver frame. */
