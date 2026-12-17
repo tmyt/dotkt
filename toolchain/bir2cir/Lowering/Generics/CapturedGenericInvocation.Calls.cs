@@ -35,7 +35,6 @@ static partial class CapturedGenericInvocation
     internal sealed class Invocation
     {
         internal readonly BirGraphValue Node;
-        internal readonly string Method;
         internal readonly OptionalField<TypeNode[]> TypeArguments;
         internal readonly OptionalField<IBirExpression[]> Arguments;
         internal readonly BirMemberReference Member;
@@ -50,19 +49,19 @@ static partial class CapturedGenericInvocation
             switch (node)
             {
                 case BirCallStatic value:
-                    Method = value.Method.OrDefault(); TypeArguments = value.TypeArgs; Arguments = value.Args;
+                    TypeArguments = value.TypeArgs; Arguments = value.Args;
                     Owner = value.OwnerType.OrDefault() ?? value.Owner.OrDefault() ?? value.CalleeOwner.OrDefault();
                     Member = value.MemberRef.OrDefault(); SelectedFrame = value._resolvedMethodTypeParams.OrDefault(); break;
                 case BirCallInstance value:
-                    Method = value.Method.OrDefault(); TypeArguments = value.TypeArgs; Arguments = value.Args;
+                    TypeArguments = value.TypeArgs; Arguments = value.Args;
                     Owner = value.OwnerType.OrDefault(); Receiver = value.Recv.OrDefault();
                     Member = value.MemberRef.OrDefault(); SelectedFrame = value._resolvedMethodTypeParams.OrDefault();
                     Instance = true; Super = value.Super.OrDefault(); break;
                 case BirGenericStatic value:
-                    Method = value.Method.OrDefault(); TypeArguments = value.TypeArgs; Arguments = value.Args; Owner = value.Type.OrDefault();
+                    TypeArguments = value.TypeArgs; Arguments = value.Args; Owner = value.Type.OrDefault();
                     Member = value.MemberRef.OrDefault(); SelectedFrame = value._resolvedMethodTypeParams.OrDefault(); break;
                 case BirGenericInstance value:
-                    Method = value.Method.OrDefault(); TypeArguments = value.TypeArgs; Arguments = value.Args; Owner = value.Type.OrDefault();
+                    TypeArguments = value.TypeArgs; Arguments = value.Args; Owner = value.Type.OrDefault();
                     Member = value.MemberRef.OrDefault(); SelectedFrame = value._resolvedMethodTypeParams.OrDefault(); Receiver = value.Recv.OrDefault();
                     Instance = true; Super = value.Super.OrDefault(); break;
                 default: throw new InvalidOperationException("Not a captured invocation dialect");

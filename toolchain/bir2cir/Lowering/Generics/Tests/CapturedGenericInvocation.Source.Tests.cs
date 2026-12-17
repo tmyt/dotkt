@@ -68,12 +68,11 @@ static partial class CapturedGenericInvocation
         var selectedSource = roots[0].Types.Value[1].Methods.Value[0];
         var pending = PrepareLocalDeclarations(roots, flattenMissingOwners: false);
         var originalRoots = pending.Roots;
-        var savedBucket = pending.Declarations["selected-id"];
+        var selectedDefinition = RuntimeMethodDefinitions.IdentityOf(selectedSource);
         var bindings = new CurrentDeclarationBindings(roots);
         var projection = new SourceDeclarationProjection(roots, bindings);
         foreach (var root in roots) RoundtripMetadata.PrepareMetadata(root, runtimeMode: false, projection.ReportMetadataIdentityTransfer);
-        Require(!selectedSource.DeclarationId.IsPresent && ReferenceEquals(savedBucket[0].Source, selectedSource)
-            && selectedSource.RoundtripDeclarationIdentity.HasValue && savedBucket[0].Method == null,
+        Require(!selectedSource.DeclarationId.IsPresent && selectedSource.RoundtripDeclarationIdentity.HasValue,
             "test must cross the real ID-consuming metadata phase");
         projection.SealSourceContinuations();
         bindings.CompleteSourceCustody(projection);
@@ -81,13 +80,12 @@ static partial class CapturedGenericInvocation
         var physical = roots;
         var prepared = BindPhysicalDeclarations(pending, physical);
         var target = physical[0].Types.Value[1].Methods.Value[0];
-        Require(ReferenceEquals(savedBucket, pending.Declarations["selected-id"])
-            && ReferenceEquals(savedBucket[0].Method, selectedSource) && ReferenceEquals(target, selectedSource)
-            && pending.Roots == null && savedBucket[0].Source == null
+        Require(ReferenceEquals(target, selectedSource) && ReferenceEquals(target.LocalMethodDefinition, selectedDefinition)
+            && pending.Roots == null
             && originalRoots.All(root => root.Source == null && root.SourceOccurrences == null
                 && root.File.Source == null && root.File.SourceOccurrences == null
                 && root.Types.All(type => type.Source == null && type.SourceOccurrences == null && type.SourceHeaders == null)),
-            "same-record completion must retain the captured dictionaries once and release only staging anchors");
+            "same-record completion must retain the selected definition and release only staging anchors");
         Reject(() => BindPhysicalDeclarations(pending, physical));
 
         // Membership is fixed, while the selected declaration value is live.
@@ -95,11 +93,22 @@ static partial class CapturedGenericInvocation
         var late = Method("late", [], [], Object, [], true, "public");
         late.DeclarationId = "late-id";
         physical[0].Types.Value[1].Methods = new[] { target, late };
-        Require(!pending.Declarations.ContainsKey("late-id"), "later methods must not be recaptured into membership");
+        var lateCall = Call() with { LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(late) };
+        Require(prepared.LocalTarget(new Invocation(lateCall)) == null, "later methods must not be recaptured into membership");
         var firstMethod = physical[0].Methods.Value[0];
         var firstBody = firstMethod.Body.Value;
         var firstType = physical[0].Types.Value[1];
         var emitted = new HashSet<string>(physical.SelectMany(root => root.Types.OrEmpty()).Select(type => type.Name.Value), StringComparer.Ordinal);
+        // A capture ID identifies the source of the witnesses, not a missing
+        // physical call target, even with exactly one same-named declaration.
+        Reject(() => prepared.Apply((BirFileDeclaration)physical[1].DeepClone(), references, emitted));
+        foreach (var root in physical.Take(2))
+        {
+            var call = (BirCallStatic)((BirReturn)root.Methods.Value[0].Body.Value[0]).Value.Value;
+            call.LocalMethodDefinition = selectedDefinition;
+            call.SelectedGenericCallable = call.DeclarationId.Value;
+            call.DeclarationId = default;
+        }
         prepared.Apply(physical[0], references, emitted);
         prepared.Apply(physical[1], references, emitted);
         var helper = (BirClassDefinition)physical[0].Types.Value.Last();
@@ -117,6 +126,7 @@ static partial class CapturedGenericInvocation
         RuntimeMethodDefinitions.BindLocalSlots(physical);
         var secondHelper = physical[1].Types.Value.Single();
         Require(replacement.LocalMethodDefinitionSlot.HasValue
+            && forward.LocalMethodDefinitionSlot.Value == target.LocalMethodDefinitionSlot.Value
             && replacement.LocalMethodDefinitionSlot == physical[2].Methods.Value.Single().LocalMethodDefinitionSlot
             && replacement.Args.Value[0] is BirMethodDefinition definition && !definition.MemberRef.IsPresent
             && definition.LocalMethodDefinitionSlot.Value == helper.Methods.Value[0].LocalMethodDefinitionSlot.Value
@@ -150,8 +160,7 @@ static partial class CapturedGenericInvocation
             {
                 var state = Start(); change(state.Source);
                 Reject(() => BindPhysicalDeclarations(state.Pending, new[] { state.Source }));
-                Require(state.Pending.Roots[0].Source != null && state.Pending.Declarations["guard-id"][0].Source != null
-                    && state.Pending.Declarations["guard-id"][0].Method == null,
+                Require(state.Pending.Roots[0].Source != null && state.Pending.Roots[0].File.SourceOccurrences != null,
                     "failed completion must not partially release or re-admit membership");
             }
             RejectSourceChange(file => file.Methods.Value[0] = (BirFunctionDeclaration)file.Methods.Value[0].DeepClone());
@@ -184,14 +193,16 @@ static partial class CapturedGenericInvocation
             var files = new[] { new BirFileDeclaration { FileClass = "First", Types = new IBirTypeDeclaration[] { earlier, later } },
                 new BirFileDeclaration { FileClass = "Last", Types = new IBirTypeDeclaration[] { last } } };
             var captured = PrepareLocalDeclarations(files, true);
-            var bucket = captured.Declarations["shared-id"];
-            Require(bucket.Count == 2 && ReferenceEquals(bucket[0].Source, one) && ReferenceEquals(bucket[1].Source, two)
-                && ReferenceEquals(captured.Types["Earlier"], captured.Roots[1].Types[0]) && captured.FlattenMissingOwners,
-                "same-ID buckets, module order, last type membership or flatten mode changed");
+            var first = RuntimeMethodDefinitions.IdentityOf(one);
+            var second = RuntimeMethodDefinitions.IdentityOf(two);
+            Require(ReferenceEquals(captured.Types["Earlier"], captured.Roots[1].Types[0]) && captured.FlattenMissingOwners,
+                "last type membership or flatten mode changed");
             Reject(() => BindPhysicalDeclarations(captured, files.Reverse().ToArray()));
-            _ = BindPhysicalDeclarations(captured, files);
-            Require(ReferenceEquals(bucket[0].Method, one) && ReferenceEquals(bucket[1].Method, two)
-                && ReferenceEquals(captured.Types["Earlier"].Type, last), "typed completion reselected bucket or last type membership");
+            var prepared = BindPhysicalDeclarations(captured, files);
+            BirFunctionDeclaration Linked(MethodDefinitionIdentity selected) => prepared.LocalTarget(
+                new Invocation(new BirCallStatic { LocalMethodDefinition = selected, SelectedGenericCallable = "shared-id" })).Method;
+            Require(ReferenceEquals(Linked(first), one) && ReferenceEquals(Linked(second), two)
+                && ReferenceEquals(captured.Types["Earlier"].Type, last), "typed completion reselected a method or type");
 
             foreach (var change in new Action<BirClassDefinition>[] {
                 type => type.Name = "different",
