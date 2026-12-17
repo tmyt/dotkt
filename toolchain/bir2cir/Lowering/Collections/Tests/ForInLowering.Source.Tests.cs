@@ -139,8 +139,8 @@ static partial class ForInLowering
         bool SelectsMember(string id, string owner, string name, int parameters, bool isStatic) =>
             id == "stdlib-member:" + owner + "." + name + "/" + parameters + (isStatic ? "s" : "");
         bool SelectsType(TypeNode.Fqn owner) => owner.DeclarationAssembly is null or "DotKt.Private.Stdlib";
-        BirCallInstance Bounds(string method, TypeNode primitive, IBirExpression lo, IBirExpression hi) => new() {
-            OwnerType = primitive, Method = method, Sig = new[] { primitive },
+        BirPrimitiveOperation Bounds(string method, TypeNode primitive, IBirExpression lo, IBirExpression hi) => new() {
+            OwnerType = primitive, Op = method, Sig = new[] { primitive },
             Recv = OptionalField<IBirExpression>.Of(lo), Args = new[] { hi },
         };
         BirCallInstance Membership(IBirExpression range, IBirExpression subject, TypeNode primitive, string rangeName) => new() {
@@ -168,7 +168,8 @@ static partial class ForInLowering
         RangeMembershipLowering.Apply(File(literal), SelectsMember, SelectsType);
         if (literal.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<=" } })
             throw new InvalidOperationException("Stable range operands unnecessarily changed their fast-path form");
-        var declaredBounds = Bounds("rangeTo", integer, Integer(1), Integer(3));
+        var declaredBounds = new BirCallInstance { OwnerType = integer, Method = "rangeTo", Sig = new[] { integer },
+            Recv = Integer(1), Args = new IBirExpression[] { Integer(3) } };
         var declaredMembership = Membership(declaredBounds, Integer(2), integer, IntRangeFqn);
         var declaredStatement = new BirExpressionStatement { Expr = declaredMembership };
         declaredBounds.DeclarationId = "different-selected-declaration";
@@ -215,7 +216,7 @@ static partial class ForInLowering
         RangeMembershipLowering.Apply(File(otherStatement), SelectsMember, SelectsType);
         if (!ReferenceEquals(otherStatement.Expr.Value, otherMember))
             throw new InvalidOperationException("A different selected range member spelled like contains was expanded");
-        var mixed = new BirCallInstance { OwnerType = integer, Method = "rangeTo", Sig = new[] { longType },
+        var mixed = new BirPrimitiveOperation { OwnerType = integer, Op = "rangeTo", Sig = new[] { longType },
             Recv = OptionalField<IBirExpression>.Of(lo), Args = new[] { hi } };
         var mixedStatement = new BirExpressionStatement { Expr = mixed };
         RangeConstructionLowering.Apply(File(mixedStatement),

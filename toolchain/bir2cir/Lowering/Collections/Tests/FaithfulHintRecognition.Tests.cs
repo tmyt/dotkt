@@ -31,7 +31,7 @@ static partial class FaithfulHintRecognition
                 Statement(new BirCallStatic { Method = "println", DeclarationId = "console-print", Args = new IBirExpression[] {
                     new BirCast { Type = star, E = Local("opaque") },
                 } }),
-                Statement(new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.Double"), Method = "compareTo",
+                Statement(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Double"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"),
                     Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
                     Recv = new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(-0.0) },
                     Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(0.0) } } }),
@@ -47,7 +47,7 @@ static partial class FaithfulHintRecognition
         var starInput = printInput.Args.Value[0];
         var collectionPrint = (BirCallStatic)((BirExpressionStatement)source.Body.Value[5]).Expr.Value;
         var printCollectionInput = collectionPrint.Args.Value[0];
-        var compareInput = (BirCallInstance)((BirExpressionStatement)source.Body.Value[4]).Expr.Value;
+        var compareInput = (BirPrimitiveOperation)((BirExpressionStatement)source.Body.Value[4]).Expr.Value;
         BirCallStatic Bind(SourceHelperCall call) => new SourceHelperBinder.Selected(
             new TypeNode.Fqn(call.Owner), call.Method, "helper:" + call.Method, call.Result)
             .Call(call.Signature, call.Arguments, call.Result, call.TypeArguments);
@@ -133,22 +133,22 @@ static partial class FaithfulHintRecognition
         if (!ReferenceEquals(Apply(payload, Bind, refs, selectsConsolePrint: call => call.DeclarationId.OrDefault() == "console-print"), payload)
             || !ReferenceEquals(payloadPrint.Args.Value[0], payloadOperand))
             throw new InvalidOperationException("Source recognition entered an opaque executable carrier");
-        var late = (BirCallStatic)Apply(new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Float"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
+        var late = (BirCallStatic)Apply(new BirPrimitiveOperation {
+            OwnerType = new TypeNode.Fqn("kotlin.Float"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         }, Bind, refs);
         // The selected overload, not the receiver, picks the domain: Float.compareTo(Double) compares as Double
         // with the receiver widened, and Int.compareTo(Float) compares as Float.
-        var widened = (BirCallStatic)Apply(new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Float"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
+        var widened = (BirCallStatic)Apply(new BirPrimitiveOperation {
+            OwnerType = new TypeNode.Fqn("kotlin.Float"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         }, Bind, refs);
-        var integral = (BirCallStatic)Apply(new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Int"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
+        var integral = (BirCallStatic)Apply(new BirPrimitiveOperation {
+            OwnerType = new TypeNode.Fqn("kotlin.Int"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         }, Bind, refs);
-        var exactInteger = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.Int"), Method = "compareTo", Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Long") },
+        var exactInteger = new BirPrimitiveOperation {
+            OwnerType = new TypeNode.Fqn("kotlin.Int"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Long") },
             Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
         };
         var sameSpelling = new BirCallInstance {

@@ -64,14 +64,15 @@ static class RangeMembershipLowering
 
     static Bounds? ExtractBounds(IBirExpression receiver, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibMember)
     {
-        if (receiver is BirCallInstance member && RangeConstructionLowering.IntrinsicRange(member, selectsStdlibMember) is { } range
+        if (PrimitiveOperatorLowering.SelectedOperation((BirGraphValue)receiver, selectsStdlibMember) is { } member
+            && RangeConstructionLowering.IntrinsicRange(member) is { } range
             && member.Recv.HasValue && member.Args.OrDefault() is { Length: 1 } args && args[0] != null)
         {
             // Both bounds take the selected overload's range element, as the constructed range would.
             var endpoint = RangeConstructionLowering.RangeEndpoint(range);
             return new(RangeConstructionLowering.Endpoint(member.Recv.Value, member.OwnerType.Value, endpoint),
                 RangeConstructionLowering.Endpoint(args[0], member.Sig.Value[0], endpoint), endpoint, endpoint,
-                member.Method.Value == "rangeUntil" ? "<" : "<=");
+                member.Op.Value == "rangeUntil" ? "<" : "<=");
         }
         if (receiver is BirCallStatic extension
             && extension.DeclarationId.OrDefault() is { } id && selectsStdlibMember(id, ForInLowering.RangesFacade, "until", 2, true)

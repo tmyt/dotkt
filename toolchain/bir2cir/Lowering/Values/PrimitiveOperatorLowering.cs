@@ -3,21 +3,10 @@ using System.Collections.Generic;
 using System.Threading;
 using DotKt.Bir;
 
-// PRIMITIVE OPERATOR LOWERING (#52 Phase 5): recognize faithful primitive value-type operator calls and realize the
-// canonical CIR `binOp`/`unaryOp` nodes that ilemit emits one-to-one. Also recognizes `kotlin.String.plus` (the last
-// operator-recognition residual) and realizes the CIR `concat` node for the string-`+` member call. kotc emits
-// the FAITHFUL member call (`callInstance kotlin.Int.plus`, `kotlin.Char.unaryMinus`, `kotlin.Int.inc`,
-// `kotlin.String.plus`); its recv/args are already value-shaped by
-// kotc (recvExpr/argExpr — nullable-unwrap + boxed-Any cast). The primitive-op GATE and the IL-op selection are
-// the Kotlin<->CLR relation. Check the selected stdlib declaration or bodyless Kotlin recipe before lowering.
-//
-// Runs UNCONDITIONALLY (reference AND app builds) on owning source BIR at representation entry, then again on
-// owning typed nodes synthesized by range and other lowerings, before ref body-squash/type/suspend consumers.
-// A primitive operator is a bodyless builtin
-// member with NO ref.dll symbol — in the reference build a ctor
-// field-initializer / base-arg is NOT body-squashed, so a surviving `callInstance kotlin.Int.inv` would reach
-// ilemit as an unresolvable method call. Lowering it to the CIR `unaryOp`/`binOp` vocabulary here states the raw CIL
-// operation before the one-to-one emitter boundary.
+// kotc distinguishes bodyless primitive operations from calls with selected
+// declarations. Resolve both to physical operations here, including String.plus
+// on the selected stdlib declaration. Run before reference body stripping and
+// again after inlining, so no Kotlin recipe is left for ilemit.
 static partial class PrimitiveOperatorLowering
 {
     // Kotlin value-type primitives whose operators have raw CIL bin/un representations. A non-primitive kotlin.*

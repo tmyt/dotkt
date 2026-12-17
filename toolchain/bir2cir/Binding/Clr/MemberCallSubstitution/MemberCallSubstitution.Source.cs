@@ -1,5 +1,6 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Cir;
 
 static partial class MemberCallSubstitution
 {
@@ -36,11 +37,24 @@ static partial class MemberCallSubstitution
         return node switch {
             BirNew value => TransformNew(value, refs) as BirGraphValue ?? value,
             BirSpreadConcat value => (BirGraphValue)TransformSpread(value),
+            BirPrimitiveOperation value when IntegralComparison(value, refs) is { } comparison => comparison,
             BirCallInstance value => TransformCall(value, refs, childContext, selectsStdlib) ?? value,
             BirCallStatic value => TransformCall(value, refs, childContext, localIntrinsics) ?? value,
             BirStaticFieldGet value => TransformStaticField(value, refs) as BirGraphValue ?? value,
             BirFieldGet value => TransformStorageField(value) as BirGraphValue ?? value,
             _ => node,
         };
+    }
+    static BirGraphValue IntegralComparison(BirPrimitiveOperation call, ReferenceMetadataIndex refs)
+    {
+        if (call.Args.OrDefault() is not [{ } argument] || PrimitiveComparisonDomain(call) is not { } domain
+            || CompareToBclTarget(domain) is not { } primitive) return null;
+        var owner = ClrMemberResolution.CoreOwner(refs, primitive);
+        var receiver = ComparisonOperand(call.Recv.Value, call.OwnerType.Value, domain);
+        return ClrMemberResolution.Authored(refs, new BirNativeInstance {
+            Type = owner, Method = "CompareTo", ArgTypes = new TypeNode[] { owner },
+            Ret = new TypeNode.Fqn("System.Int32"), Recv = OptionalField<IBirExpression>.Of(receiver),
+            Args = new[] { ComparisonOperand(argument, call.Sig.Value[0], domain) },
+        });
     }
 }

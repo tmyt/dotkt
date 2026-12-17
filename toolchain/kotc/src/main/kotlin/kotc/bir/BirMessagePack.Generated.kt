@@ -52,6 +52,7 @@ internal object BirMessagePack {
             is BirOverride -> writeBirOverride(value, packer, depth)
             is BirCallStatic -> writeBirCallStatic(value, packer, depth)
             is BirCallInstance -> writeBirCallInstance(value, packer, depth)
+            is BirPrimitiveOperation -> writeBirPrimitiveOperation(value, packer, depth)
             is BirFlagsOperation -> writeBirFlagsOperation(value, packer, depth)
             is BirFunctionInvoke -> writeBirFunctionInvoke(value, packer, depth)
             is BirCallLocal -> writeBirCallLocal(value, packer, depth)
@@ -1101,6 +1102,37 @@ internal object BirMessagePack {
         value.nativeMethodKey?.let { child ->
             packer.packString("nativeMethodKey")
             MessagePackText.write(packer, child)
+        }
+    }
+
+    private fun writeBirPrimitiveOperation(value: BirPrimitiveOperation, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(7 + (if (value.sty == null) 0 else 1))
+        packer.packString("k")
+        packer.packString("primitiveOperation")
+        packer.packString("op")
+        MessagePackText.write(packer, value.op)
+        packer.packString("ownerType")
+        writeType(value.ownerType, packer, depth + 1)
+        packer.packString("recv")
+        write(value.recv, packer, depth + 1)
+        packer.packString("args")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.args.size)
+        for (item0 in value.args) {
+            write(item0, packer, depth + 1 + 1)
+        }
+        packer.packString("sig")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.sig.size)
+        for (item0 in value.sig) {
+            writeType(item0, packer, depth + 1 + 1)
+        }
+        packer.packString("ret")
+        writeType(value.ret, packer, depth + 1)
+        value.sty?.let { child ->
+            packer.packString("sty")
+            writeType(child, packer, depth + 1)
         }
     }
 

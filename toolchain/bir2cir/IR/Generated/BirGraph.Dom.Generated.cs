@@ -1356,6 +1356,34 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirPrimitiveOperation ReadBirPrimitiveOperation(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "k": if (field.Value?.GetValue<string>() != "primitiveOperation") throw new FormatException(); break;
+                case "op": break;
+                case "ownerType": break;
+                case "recv": break;
+                case "args": break;
+                case "sig": break;
+                case "ret": break;
+                case "sty": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirPrimitiveOperation at {source.GetPath()}");
+            }
+        return new BirPrimitiveOperation
+        {
+            Op = Field<string>(fields, "op", value => value!.GetValue<string>()),
+            OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
+        };
+    }
+
     internal static BirFlagsOperation ReadBirFlagsOperation(JsonNode source)
     {
         var fields = source.AsObject();
@@ -6077,6 +6105,7 @@ internal static class BirGraphDom
         "defaultArg" => ReadBirDefaultArgument(source),
         "callStatic" => ReadBirCallStatic(source),
         "callInstance" => ReadBirCallInstance(source),
+        "primitiveOperation" => ReadBirPrimitiveOperation(source),
         "flagsOperation" => ReadBirFlagsOperation(source),
         "functionInvoke" => ReadBirFunctionInvoke(source),
         "callLocal" => ReadBirCallLocal(source),

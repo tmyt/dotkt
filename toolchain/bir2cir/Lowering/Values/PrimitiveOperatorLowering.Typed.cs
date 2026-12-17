@@ -18,18 +18,26 @@ static partial class PrimitiveOperatorLowering
 
     // A primitive recipe belongs to Kotlin vocabulary, never to a selected native or bound method.
     // For a declared stdlib operation the ID, not its display spelling, must authorize that role.
-    internal static TypeNode.Fqn OperationOwner(BirCallInstance call, string role, int arity,
-        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
+    internal static BirPrimitiveOperation SelectedOperation(BirGraphValue node,
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib, string role = null)
     {
-        if (call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.ExternalMember.HasValue
+        if (node is BirPrimitiveOperation op)
+            return op.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true,
+                Args: null } primitive && PrimitiveOpFq.Contains(primitive.Name)
+                && (role == null || op.Op.OrDefault() == role) ? op : null;
+        if (node is not BirCallInstance call || call.DeclarationId.OrDefault() is not { } id
+            || call.NativeMethodKey.HasValue || call.MemberRef.HasValue || call.ExternalMember.HasValue
             || call.LocalMethodDefinition != null || call.LocalMethodDefinitionSlot.HasValue
             || call.OwnerType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null,
                 ProducerRelative: not true, Args: null } owner
             || owner.Name != "kotlin.String" && !PrimitiveOpFq.Contains(owner.Name)) return null;
-        bool selected = call.DeclarationId.OrDefault() is { } id
-            ? selectsStdlib?.Invoke(id, owner.Name, role, arity, false) == true
-            : call.Method.OrDefault() == role;
-        return selected ? owner : null;
+        role ??= call.Method.OrDefault();
+        if (role == null || selectsStdlib?.Invoke(id, owner.Name, role, call.Sig.OrEmpty().Length, false) != true)
+            return null;
+        return new BirPrimitiveOperation {
+            Op = role, OwnerType = owner, Recv = call.Recv, Args = call.Args, Sig = call.Sig,
+            Ret = call.DynRet.HasValue ? call.DynRet : call.Ret, Sty = call.Sty,
+        };
     }
 
     internal enum OperatorForm { Binary, Unary, Step }
@@ -50,9 +58,10 @@ static partial class PrimitiveOperatorLowering
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
     {
         if (node is BirCallStatic call) return TypedIntrinsic(call, locals);
-        if (node is not BirCallInstance memberCall || memberCall.Method.OrDefault() is not { } member) return null;
+        if (SelectedOperation(node, selectsStdlib) is not { } memberCall
+            || memberCall.Op.OrDefault() is not { } member) return null;
         var args = memberCall.Args.OrEmpty();
-        if (OperationOwner(memberCall, member, args.Length, selectsStdlib) is not { } owner) return null;
+        var owner = (TypeNode.Fqn)memberCall.OwnerType.Value;
         var ownerName = owner.Name;
         var receiver = memberCall.Recv.OrDefault();
         if (ownerName == "kotlin.String" && member == "plus" && args.Length == 1)
@@ -169,8 +178,8 @@ static partial class PrimitiveOperatorLowering
         };
     }
 
-    static IBirExpression TypedDeclaredReturn(BirCallInstance call, string owner, IBirExpression bare)
-        => NarrowResultFq.Contains(owner) && call.DynRet.OrDefault() is TypeNode.Fqn declared
+    static IBirExpression TypedDeclaredReturn(BirPrimitiveOperation call, string owner, IBirExpression bare)
+        => NarrowResultFq.Contains(owner) && call.Ret.OrDefault() is TypeNode.Fqn declared
             ? new BirConvert { To = new TypeNode.Fqn(declared.Name), E = OptionalField<IBirExpression>.Of(bare) } : bare;
 
     static IBirExpression CloneOperand(IBirExpression expression)

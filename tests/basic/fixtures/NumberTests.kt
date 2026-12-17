@@ -65,6 +65,16 @@ private suspend fun suspendedNumber(value: Number): Number = value
 
 class NumberTests {
     @TestAttribute
+    fun primitiveCallableReferencesKeepTheSelectedOverload() {
+        val add: (Int, Long) -> Long = Int::plus
+        val compare: (Double) -> Int = 4::compareTo
+        val range: (Int, Long) -> LongRange = Int::rangeTo
+        assertEquals(4_000_000_002L, add(2, 4_000_000_000L))
+        assertEquals(-1, compare(4.5))
+        assertEquals(4_000_000_000L, range(2, 4_000_000_000L).last)
+    }
+
+    @TestAttribute
     fun primitiveValuesConversionsAndMembership() {
         val values = arrayOf<Number>(17.toByte(), 17.toShort(), 17, 17L, 17.75f, 17.75)
         for (value in values) {

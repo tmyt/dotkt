@@ -365,6 +365,12 @@ Notes:
   kind), `recv` is the function value, and `args` supplies one argument per
   input, including the extension receiver. It has no method selector.
   A nominal member named `invoke` retains its own selected declaration.
+  BIR `primitiveOperation` carries a selected bodyless Kotlin primitive
+  operation (`op`, `ownerType`, parameter types `sig`, result `ret`) and its
+  `recv` and `args`. Direct calls and callable references share this form.
+  A declared stdlib implementation remains a selected call; only its exact
+  declaration can authorize operator lowering. A missing call selector
+  never denotes a primitive operator. bir2cir consumes the operation before CIR.
   A CIR delegate construction names the applied delegate type in `funcType` and
   selects exactly one constructor: `delegateCtorRef` for an external member or
   `localDelegateCtorIndex` for a definition on that local type. Invoke likewise

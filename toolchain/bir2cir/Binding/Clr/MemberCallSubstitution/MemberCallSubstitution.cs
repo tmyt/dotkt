@@ -62,14 +62,15 @@ static partial class MemberCallSubstitution
     // in the wider numeric type of the two (`Int.compareTo(Double)` compares as Double, `Long.compareTo(Float)` as
     // Float, and Byte/Short widen to Int); Char and Boolean compare only with themselves. Null when the pair is not a
     // primitive overload, so the receiver alone never picks the domain.
-    internal static string PrimitiveComparisonDomain(BirCallInstance call,
+    internal static string PrimitiveComparisonDomain(BirGraphValue node,
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
     {
         static int Rank(string name) => name switch {
             "kotlin.Byte" => 1, "kotlin.Short" => 2, "kotlin.Int" => 3, "kotlin.Long" => 4,
             "kotlin.Float" => 5, "kotlin.Double" => 6, _ => 0,
         };
-        if (PrimitiveOperatorLowering.OperationOwner(call, "compareTo", 1, selectsStdlib) is not { } receiver
+        if (PrimitiveOperatorLowering.SelectedOperation(node, selectsStdlib, "compareTo") is not { } call
+            || call.OwnerType.Value is not TypeNode.Fqn receiver
             || call.Sig.OrDefault() is not [TypeNode.Fqn { DeclarationAssembly: null, Args: null, ProducerRelative: not true } argument])
             return null;
         var name = receiver.Name;

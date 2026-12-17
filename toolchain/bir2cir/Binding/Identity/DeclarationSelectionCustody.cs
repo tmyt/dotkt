@@ -103,6 +103,11 @@ static partial class DeclarationSelectionCustody
                             || call.ExternalMember.HasValue || LocalCarrier(node) || call.RuntimeStaticSlot != null && !portable,
                         StaticRole(call));
                     break;
+                case BirPrimitiveOperation op:
+                    if (!op.Recv.HasValue || !op.Ret.HasValue || !op.Args.HasValue || !op.Sig.HasValue
+                        || op.Sig.Value.Length != op.Args.Value.Length || !IsPrimitiveRecipe(op))
+                        throw new InvalidOperationException($"bir2cir: invalid primitive operation at {Describe(boundary)}");
+                    break;
                 case BirFunctionInvoke call:
                     if (call.InvokedType.OrDefault() is not TypeNode.Fn function || !call.Recv.HasValue
                         || !call.Args.HasValue || call.Args.Value.Length != function.DelegateParams.Length)
@@ -219,8 +224,6 @@ static partial class DeclarationSelectionCustody
             if (selected) return;
             switch (role)
             {
-                case Role.Primitive:
-                    return;
                 case Role.Intrinsic when owner is TypeNode.Fqn { DeclarationAssembly: null, Name: IntrinsicOwner }:
                     return;
                 case Role.ObjectSlot when ObjectSlot(member, arguments):
@@ -264,7 +267,7 @@ static partial class DeclarationSelectionCustody
         }
     }
 
-    enum Role { None, Primitive, Intrinsic, ObjectSlot, Await }
+    enum Role { None, Intrinsic, ObjectSlot, Await }
 
     // The owner kotc stamps on Kotlin IR intrinsic operations (comparisons,
     // EQEQ, data-class array members). They name no declaration.
@@ -278,15 +281,14 @@ static partial class DeclarationSelectionCustody
     static Role InstanceRole(BirCallInstance call) =>
         call.AwaitProtocol.HasValue ? Role.Await
         : call.AnySlot.OrDefault() ? Role.ObjectSlot
-        : IsPrimitiveRecipe(call) ? Role.Primitive
         : Role.None;
 
     // Admit the recipes the physical lowering can consume, not every
     // unselected member whose receiver happens to be a primitive.
-    static bool IsPrimitiveRecipe(BirCallInstance call) =>
+    static bool IsPrimitiveRecipe(BirPrimitiveOperation call) =>
         call.OwnerType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true, Args: null } owner
         && (PrimitiveOperatorLowering.PrimitiveMemberOperator(
-                owner.Name, call.Method.OrDefault(), call.Args.OrEmpty().Length).HasValue
+                owner.Name, call.Op.OrDefault(), call.Args.OrEmpty().Length).HasValue
             || call.Args.OrEmpty().Length == 1
                 && (MemberCallSubstitution.PrimitiveComparisonDomain(call) != null
                     || RangeConstructionLowering.IntrinsicRange(call) != null));

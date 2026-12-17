@@ -378,18 +378,8 @@ static partial class MemberCallSubstitution
                 name, arguments, staticProperty, refs, forceStatic: mappedReceiver != null), $"mapped companion property '{companionOwner}.{name}'");
         if (instance && ownerKind == "interface" && CollectionCall(node, owner, refs, context, CollectionCallKind.Mutation) is { } mutation)
             return mutation;
-        if (instance && arguments.Length == 1 && PrimitiveComparisonDomain(node.Instance, selectsStdlib) is { } domain
-            && CompareToBclTarget(domain) is { } primitive)
-        {
-            var comparisonOwner = ClrMemberResolution.CoreOwner(refs, primitive);
-            var receiverValue = ComparisonOperand(CloneCallExpression(node.Receiver.OrDefault()),
-                node.Instance.OwnerType.Value, domain);
-            var argumentValue = ComparisonOperand(CloneCallExpressions(arguments)[0], node.Sig.Value[0], domain);
-            return ClrMemberResolution.Authored(refs, new BirNativeInstance {
-                Type = comparisonOwner, Method = "CompareTo", ArgTypes = new TypeNode[] { comparisonOwner },
-                Ret = new TypeNode.Fqn("System.Int32"), Recv = OptionalField<IBirExpression>.Of(receiverValue), Args = new[] { argumentValue },
-            });
-        }
+        if (instance && PrimitiveOperatorLowering.SelectedOperation(node.Instance, selectsStdlib, "compareTo") is { } comparison
+            && IntegralComparison(comparison, refs) is { } targetComparison) return targetComparison;
         if (mappedReceiver != null && companionBinding.Intrinsic != null)
             return PreserveMapped(ExactIntrinsicCall(node, clrOwner, name, arguments, false, companionBinding, refs, context, owner),
                 $"mapped companion intrinsic '{companionOwner}.{name}'");
