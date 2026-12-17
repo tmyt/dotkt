@@ -73,21 +73,10 @@ static partial class CapturedGenericInvocation
     }
 
     static bool TrySelectedMethod(Invocation site, ReferenceMetadataIndex refs,
-        out System.Reflection.MethodInfo selected)
+        out MethodInfo selected)
     {
-        var member = site.Member;
-        // MemberRef already contains the declaring TypeDef and the open CLR signature.
-        // Kotlin display types (in particular function views of delegates) are not its key.
-        var memberOwner = (TypeNode.Fqn)member.DeclaringType.Value;
-        var declaring = refs.ResolvePhysicalMemberOwner(memberOwner, member.Assembly.Value);
-        var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic
-            | (site.Instance ? BindingFlags.Instance : BindingFlags.Static);
-        selected = declaring?.GetMethods(flags).Where(m => m.Name == member.Name.Value
-            && m.GetGenericArguments().Length == member.GenericArity.Value
-            && m.GetParameters().Length == member.ParameterTypes.Value.Length).SingleOrDefault(m =>
-                member.StructurallyEquals(BirMemberReference.FromPhysical(
-                    ClrMemberResolution.MemberRefOf(null, refs, m, "method", declaring, memberOwner.Args))));
-        return selected != null;
+        selected = site.Member?.Kind.OrDefault() == MemberRefNode.Kinds.Method ? refs.ResolveSelectedMethod(site.Member) : null;
+        return selected != null && selected.IsStatic != site.Instance;
     }
 
     static Invocation SelectedInvocation(Invocation site, out BirCallStatic access)

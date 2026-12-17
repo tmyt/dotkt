@@ -49,10 +49,11 @@ sealed partial class ProjectedCallableEntries
                 TypeParams = new[] { new BirTypeParameter { Name = "Parent" } } };
             var files = new[] { new BirFileDeclaration { FileClass = "Witness", Types = shadow == null
                 ? new IBirTypeDeclaration[] { owner } : new IBirTypeDeclaration[] { owner, shadow } } };
+            var target = RuntimeMethodDefinitions.IdentityOf(declared);
             var prepared = CapturedGenericInvocation.BindPhysicalDeclarations(CapturedGenericInvocation.PrepareLocalDeclarations(files, false), files);
             var entries = new ProjectedCallableEntries(files, refs, false, prepared, null, null, []);
             var call = new BirCallStatic { Owner = new TypeNode.Fqn("Gate", [nullable]), Method = "select",
-                DeclarationId = "selected-nullable", TypeArgs = new TypeNode[] { argument } };
+                LocalMethodDefinition = target, TypeArgs = new TypeNode[] { argument } };
             var caller = new CallableWitnessScope([new BirTypeParameter { Name = "T", Constraints = callerBound == null
                 ? Array.Empty<TypeNode>() : new TypeNode[] { callerBound } }, new BirTypeParameter { Name = "Nullable" }],
                 [], CapturedNullable: new Dictionary<int, TypeNode.Tv> { [0] = nullable });
@@ -82,9 +83,10 @@ sealed partial class ProjectedCallableEntries
                 Params = new[] { new BirParameter { Name = "list", Type = native } }, Ret = coreObject,
                 TypeParams = new[] { new BirTypeParameter { Name = "S", Constraints = new TypeNode[] { bound } } } };
             var files = new[] { new BirFileDeclaration { FileClass = "Gate", Methods = new[] { declared } } };
+            var target = RuntimeMethodDefinitions.IdentityOf(declared);
             var prepared = CapturedGenericInvocation.BindPhysicalDeclarations(CapturedGenericInvocation.PrepareLocalDeclarations(files, false), files);
             var call = new BirCallStatic { Owner = new TypeNode.Fqn("Gate"), Method = "select",
-                DeclarationId = "selected-material", TypeArgs = new TypeNode[] { source } };
+                LocalMethodDefinition = target, TypeArgs = new TypeNode[] { source } };
             var formal = new BirTypeParameter { Name = "Material", Constraints = known ? new TypeNode[] { bound } : Array.Empty<TypeNode>() };
             var caller = new CallableWitnessScope([], [], CapturedNative: new Dictionary<int, CallableWitnessScope.MaterialWitness> {
                 [0] = new(material, formal) });

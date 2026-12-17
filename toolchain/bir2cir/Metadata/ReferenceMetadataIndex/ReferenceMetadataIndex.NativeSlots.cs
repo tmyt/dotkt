@@ -46,25 +46,32 @@ sealed partial class ReferenceMetadataIndex
         && left.ReturnType.Equals(right.ReturnType) && left.ParameterTypes.SequenceEqual(right.ParameterTypes);
 
     bool MatchesMetadataSlotSignature(MethodInfo method, MetadataInterfaceOwner owner,
-        MethodSignature<NativeSignatureReader.ScopedType> wanted)
+        MethodSignature<NativeSignatureReader.ScopedType> wanted) =>
+        HasMethodPrefix(method, wanted.GenericParameterCount, wanted.ParameterTypes.Length, wanted.Header)
+        && SameMetadataSlotSignature(ScopedMethodSignature(method, owner), wanted);
+
+    bool HasMethodPrefix(MethodInfo method, int genericArity, int parameterCount, SignatureHeader? required = null)
     {
         var module = _universe.ModuleMetadata(method.Module);
         var row = module.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
         var prefix = module.GetBlobReader(row.Signature);
         var header = prefix.ReadSignatureHeader();
-        if (header != wanted.Header) return false;
+        if (required.HasValue && header != required.Value) return false;
         var arity = header.IsGeneric ? prefix.ReadCompressedInteger() : 0;
-        return arity == wanted.GenericParameterCount && prefix.ReadCompressedInteger() == wanted.ParameterTypes.Length
-            && SameMetadataSlotSignature(ScopedMethodSignature(method, owner), wanted);
+        return arity == genericArity && prefix.ReadCompressedInteger() == parameterCount;
     }
 
     internal bool IsSelectedNativeSlotSignature(BirMemberReference reference, MethodInfo declaration)
     {
-        var signature = ScopedMethodSignature(declaration);
+        if (!reference.ParameterTypes.HasValue || !reference.ReturnType.HasValue || !reference.GenericArity.HasValue
+            || !HasMethodPrefix(declaration, reference.GenericArity.Value, reference.ParameterTypes.Value.Length)) return false;
+        MethodSignature<NativeSignatureReader.ScopedType> signature;
+        try { signature = ScopedMethodSignature(declaration); }
+        // An unrepresentable candidate cannot match a persisted method signature.
+        catch (NativeSignatureReader.UnrepresentableArrayShape) { return false; }
         NativeSignatureReader.ScopedType Link(TypeNode type) => NativeSignatureReader.ScopedType.Bind(
             BirTypeLowering.CanonicalPhysicalSlotType(type), leaf => LinkedSlotType(LinkedSlotDefinition(leaf)), NominalNativeSlot);
-        return reference.ParameterTypes.HasValue && reference.ReturnType.HasValue
-            && signature.ReturnType.Equals(Link(reference.ReturnType.Value))
+        return signature.ReturnType.Equals(Link(reference.ReturnType.Value))
             && signature.ParameterTypes.SequenceEqual(reference.ParameterTypes.Value.Select(Link));
     }
 
@@ -80,7 +87,7 @@ sealed partial class ReferenceMetadataIndex
     }
 
     bool MatchesLinkedMethod(BirMemberReference reference, MethodInfo method) =>
-        method.Name == reference.Name.OrDefault() && method.GetGenericArguments().Length == reference.GenericArity.Value
+        method.Name == reference.Name.OrDefault()
         && ClrMemberReferences.ConventionOf(method) == reference.CallingConvention.OrDefault()
         && IsSelectedNativeSlotSignature(reference, method);
 

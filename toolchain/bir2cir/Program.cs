@@ -1337,8 +1337,8 @@ sealed class Pipeline
         ClrMemberResolution.ResolvePhysicalLocalDelegateTargets(captured, refs,
             localCarriers: localExistentialOwners);
 
-        // Capture current raw-ID membership before metadata consumes it. Grant
-        // only these actual declarations; later CGI helpers stay unmarked.
+        // Freeze the current declaration occurrences before metadata emission.
+        // Helpers added during invocation lowering are not part of this inventory.
         var capturedInvocations = CapturedGenericInvocation.PrepareLocalDeclarations(captured,
             flattenMissingOwners: substituteStdlibBuild);
         foreach (var source in captured)
@@ -1468,11 +1468,8 @@ sealed class Pipeline
             ClrMemberResolution.ApplyDeclarationBindings(root, refs, emittedLocalTypes);
             ClrMemberResolution.ResolveBaseConstructors(root, refs, emittedLocalTypes, _options.RefBuild);
         }
-        // Retain the original prepared declaration membership and exact source
-        // anchors. The captured ID keys already
-        // own selection; pending metadata and allocated names are not a new
-        // declaration inventory. Both invocation and receiver materialization
-        // now consume these same owning typed records before dispatch metadata.
+        // Index the same declarations by their selected MethodDef handles.
+        // Allocated names and pending metadata cannot select another target.
         var physicalCapturedInvocations = CapturedGenericInvocation.BindPhysicalDeclarations(
             capturedInvocations, physicalDocuments, valueRepresentations.CaptureConstruction, externalGenericConstraintValidation, UnitValue);
         loweredRoots.Clear();

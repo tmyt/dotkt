@@ -4,21 +4,7 @@ using DotKt.Cir;
 
 static partial class CapturedGenericInvocation
 {
-    internal sealed class MethodBinding
-    {
-        internal readonly ContainerBinding Container;
-        internal readonly int Position;
-        internal readonly string Name;
-        internal readonly bool Static;
-        internal BirFunctionDeclaration Source;
-        internal BirFunctionDeclaration Method;
-        internal string Owner => Container.Name;
-        internal MethodBinding(ContainerBinding container, int position, BirFunctionDeclaration method)
-        {
-            Container = container; Position = position; Source = method;
-            Name = method.Name.OrDefault(); Static = method.Static.OrDefault();
-        }
-    }
+    internal sealed record MethodBinding(ContainerBinding Container, BirFunctionDeclaration Method);
 
     internal sealed class ContainerBinding
     {
@@ -57,34 +43,19 @@ static partial class CapturedGenericInvocation
     internal sealed class PendingDeclarations
     {
         internal RootBinding[] Roots;
-        internal readonly Dictionary<string, List<MethodBinding>> Declarations = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, ContainerBinding> Types = new(StringComparer.Ordinal);
         internal readonly bool FlattenMissingOwners;
         internal PendingDeclarations(RootBinding[] roots, bool flatten) { Roots = roots; FlattenMissingOwners = flatten; }
     }
 
-    // Admission and IDs belong to this pre-metadata clock. Only these exact
-    // rows continue; native resolution and pending metadata never grant another.
+    // Freeze membership, not source IDs: metadata consumes the IDs before
+    // physical invocation, but the selected MethodDef occurrences continue.
     internal static PendingDeclarations PrepareLocalDeclarations(IReadOnlyList<BirFileDeclaration> roots, bool flattenMissingOwners)
     {
         var pending = new PendingDeclarations(roots.Select(root => new RootBinding(root)).ToArray(), flattenMissingOwners);
         foreach (var root in pending.Roots)
-        {
-            Capture(root.File);
-            foreach (var type in root.Types) { pending.Types[type.Name] = type; Capture(type); }
-        }
+            foreach (var type in root.Types) pending.Types[type.Name] = type;
         return pending;
-
-        void Capture(ContainerBinding owner)
-        {
-            for (var index = 0; index < owner.SourceOccurrences.Length; index++)
-                if (owner.SourceOccurrences[index] is { DeclarationId.HasValue: true } method)
-                {
-                    var id = method.DeclarationId.Value;
-                    if (!pending.Declarations.TryGetValue(id, out var bucket)) pending.Declarations[id] = bucket = [];
-                    bucket.Add(new MethodBinding(owner, index, method));
-                }
-        }
     }
 
     static OptionalField<BirFunctionDeclaration[]> CurrentMethods(BirGraphValue owner) => owner switch {
@@ -106,6 +77,7 @@ static partial class CapturedGenericInvocation
         ExternalGenericConstraintValidation.Prepared constraintValidation = null, Func<BirStaticFieldGet> unitValue = null)
     {
         if (pending.Roots == null || pending.Roots.Length != typedRoots.Count) throw FrontierMismatch();
+        var declarations = new Dictionary<MethodDefinitionIdentity, MethodBinding>();
         var occurrences = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
         for (var index = 0; index < pending.Roots.Length; index++)
         {
@@ -122,16 +94,8 @@ static partial class CapturedGenericInvocation
                 Validate(type);
             }
         }
-        foreach (var bucket in pending.Declarations.Values)
-            foreach (var binding in bucket)
-                if (!ReferenceEquals(binding.Container.SourceOccurrences[binding.Position], binding.Source)
-                    || binding.Source.Name.OrDefault() != binding.Name || binding.Source.Static.OrDefault() != binding.Static)
-                    throw FrontierMismatch();
 
-        // No mutation above: a refused completion leaves all original staging
-        // intact. Keep the same dictionaries/bucket order and live declarations.
-        foreach (var bucket in pending.Declarations.Values)
-            foreach (var binding in bucket) { binding.Method = binding.Source; binding.Source = null; }
+        // No mutation above: a refused completion leaves the staging anchors intact.
         foreach (var original in pending.Roots)
         {
             foreach (var type in original.Types) type.Type = (IBirTypeDeclaration)type.Source;
@@ -140,7 +104,7 @@ static partial class CapturedGenericInvocation
             original.Source = null; original.SourceTypes = default; original.SourceOccurrences = null;
         }
         pending.Roots = null;
-        return new PreparedInvocation(pending.Declarations, pending.Types, pending.FlattenMissingOwners,
+        return new PreparedInvocation(declarations, pending.Types, pending.FlattenMissingOwners,
             TypedPhysicalValueCoercion.ResultTypeOracle(typedRoots), captureConstruction, constraintValidation,
             new(() => SupertypeGraph.CollectSource(typedRoots)), unitValue);
 
@@ -153,6 +117,8 @@ static partial class CapturedGenericInvocation
                 var actual = original.SourceOccurrences[index];
                 if (!occurrences.Add(actual) || actual.Name.OrDefault() != original.SourceHeaders[index].Name
                     || actual.Static.OrDefault() != original.SourceHeaders[index].Static) throw FrontierMismatch();
+                if (actual.LocalMethodDefinition is { } selected && !declarations.TryAdd(selected, new(original, actual)))
+                    throw FrontierMismatch();
             }
         }
         static void Release(ContainerBinding binding)

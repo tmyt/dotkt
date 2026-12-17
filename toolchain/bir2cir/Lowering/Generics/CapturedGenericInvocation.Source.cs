@@ -6,7 +6,7 @@ static partial class CapturedGenericInvocation
 {
     internal sealed class PreparedInvocation
     {
-        readonly Dictionary<string, List<MethodBinding>> declarations;
+        readonly Dictionary<MethodDefinitionIdentity, MethodBinding> declarations;
         readonly Dictionary<string, ContainerBinding> definitions;
         readonly Dictionary<string, string> metadataNames = new(StringComparer.Ordinal);
         readonly bool flattenMissingOwners;
@@ -19,7 +19,7 @@ static partial class CapturedGenericInvocation
         readonly Lazy<Dictionary<string, SupertypeGraph.Def>> classGraph;
         readonly Func<BirStaticFieldGet> unitValue;
 
-        internal PreparedInvocation(Dictionary<string, List<MethodBinding>> declarations,
+        internal PreparedInvocation(Dictionary<MethodDefinitionIdentity, MethodBinding> declarations,
             Dictionary<string, ContainerBinding> definitions, bool flatten,
             Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> physicalType, Func<TypeNode, TypeNode.Fqn> captureConstruction,
             ExternalGenericConstraintValidation.Prepared constraintValidation, Lazy<Dictionary<string, SupertypeGraph.Def>> classGraph,
@@ -208,10 +208,11 @@ static partial class CapturedGenericInvocation
             }
         }
 
-        BirFunctionDeclaration LocalConsumer(Invocation site) =>
-            (site.Node.SelectedGenericCallable ?? site.Node.DeclarationIdentityFact.OrDefault()) is string id &&
-            site.Owner is TypeNode.Fqn owner && declarations.TryGetValue(id, out var matches)
-                ? matches.SingleOrDefault(m => m.Owner == owner.Name && m.Method.Name.OrDefault() == site.Method)?.Method : null;
+        internal MethodBinding LocalTarget(Invocation site) =>
+            site.Member == null && site.Node.LocalMethodDefinition is { } selected
+                ? declarations.GetValueOrDefault(selected) : null;
+
+        BirFunctionDeclaration LocalConsumer(Invocation site) => LocalTarget(site)?.Method;
 
         // The caller's invariant container fixes an ordinary callee's method
         // argument. A dependent X : Y must follow the material frame of Y too;
@@ -269,11 +270,9 @@ static partial class CapturedGenericInvocation
             if (method.Representations == null && owner.CapturedNullable == null || !Invocation.Admits(node) ||
                 node.ApplicationTypeArguments.OrDefault() is not { Length: > 0 } actual ||
                 !actual.Any(t => CallableWitnessScope.LostNullableBounds(t, owner, method).Length != 0)) return false;
-            var site = new Invocation(node);
-            var id = node.SelectedGenericCallable ?? node.DeclarationIdentityFact.OrDefault();
+            var site = SelectedInvocation(new Invocation(node), out _);
             var local = LocalConsumer(site);
-            var frame = local?.TypeParams.OrDefault()
-                ?? (id != null ? references.PhysicalMethodTypeParametersInPhysicalFrame(id) : null);
+            var frame = local?.TypeParams.OrEmpty();
             if (frame == null && site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn &&
                 TrySelectedMethod(site, references, out var selected))
                 frame = references.SelectedPhysicalMethodTypeParameters(selected);
@@ -323,8 +322,7 @@ static partial class CapturedGenericInvocation
             var id = call.Node.SelectedGenericCallable ?? (splitDependency ? call.Node.DeclarationIdentityFact.OrDefault() : null);
             var owner = call.Member is { } selectedReference
                 ? RuntimeMethodDefinitions.ExternalOwner(selectedReference) : (TypeNode.Fqn)call.Owner;
-            var binding = id != null && declarations.TryGetValue(id, out var bindings)
-                ? bindings.SingleOrDefault(b => b.Owner == owner.Name && b.Method.Name.OrDefault() == call.Method) : null;
+            var binding = LocalTarget(call);
             var local = physicalTarget ?? binding?.Method;
             if (!splitDependency && !(id == null && call.Member != null) && call.Node is not (BirGenericInstance or BirGenericStatic) &&
                 !ProjectedCallableEntries.HasFixedAbi(local, id, refs)) return null;
@@ -516,11 +514,8 @@ static partial class CapturedGenericInvocation
             TypeNode declaredReturn;
             if (local)
             {
-                if (capture.Target == null || call.Owner is not TypeNode.Fqn localOwner
-                    || !declarations.TryGetValue(capture.Target, out var matches)) return call.Node;
-                var exact = matches.Where(binding => binding.Owner == localOwner.Name && binding.Method.Name.OrDefault() == call.Method).ToArray();
-                if (exact.Length != 1) throw new InvalidOperationException("Captured local invocation has no unique declaration identity");
-                var declaration = exact[0].Method;
+                if (call.Owner is not TypeNode.Fqn localOwner || LocalConsumer(call) is not { } declaration)
+                    throw new InvalidOperationException("Captured local invocation has no selected definition");
                 selectedFrame = declaration.TypeParams.OrEmpty(); owner = localOwner;
                 declarationParameters = declaration.Params.Value.Select(parameter => SignatureValueTypes.Of(parameter.Type.Value)).ToArray();
                 declaredReturn = SignatureValueTypes.Of(declaration.Ret.Value);

@@ -64,6 +64,10 @@ static partial class InheritedMemberOwnerBinding
                 // binds using the original static dispatch view, not its redeclaring parent.
                 call.OwnerType = BirGraphValue.CopyType(declaredEdge.Owner.Value);
                 call.DeclarationId = declaredEdge.DeclarationId;
+                // Capture analysis precedes owner projection. Its construction
+                // witness belongs to this same selected source declaration.
+                if (call._capturedGenericArgument.HasValue)
+                    call._capturedGenericTarget = declaredEdge.DeclarationId;
             }
             if (node is not BirCallInstance nativeCall || !ApplySelectedNativeAncestor(nativeCall, shapes, references))
                 BindSource(node, shapes, references, enclosing);
