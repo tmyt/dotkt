@@ -164,9 +164,7 @@ sealed partial class ValueRepresentationLowering
                 {
                     var selectedBody = selectedBodies[0];
                     var body = KotlinOverrideSlotBridge.BuildBridgeSource(owner, selectedBody,
-                        parameters, declaration.Return, name, isValue, refs, selectedBody.Owner,
-                        virtualCall: !selectedBody.IsDefault,
-                        callMember: selectedBody.Method.ExplicitClrName.OrDefault() ?? selectedBody.Method.Name.OrDefault());
+                        parameters, declaration.Return, name, isValue, refs, virtualCall: !selectedBody.IsDefault);
                     bridge.Params = body.Params;
                     bridge.Body = body.Body;
                 }

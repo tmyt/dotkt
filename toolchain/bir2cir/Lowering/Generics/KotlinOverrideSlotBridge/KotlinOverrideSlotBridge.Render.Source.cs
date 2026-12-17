@@ -26,29 +26,30 @@ static partial class KotlinOverrideSlotBridge
             == ClrMemberResolution.MethodImplComparisonType(required, refs) ? cursor : null;
     }
 
-    internal static BirFunctionDeclaration BuildBridgeSource(IBirTypeDeclaration owner,
+    static ForwardingTarget OwnTarget(IBirTypeDeclaration owner, BirFunctionDeclaration implementation)
+    {
+        var args = Enumerable.Range(0, TypeParameterFrame.Count(owner)).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
+        return ForwardingTarget.Local(new TypeNode.Fqn(owner.Name.Value, args.Length == 0 ? null : args),
+            implementation, implementation.Name.Value);
+    }
+
+    static BirFunctionDeclaration BuildBridgeSource(IBirTypeDeclaration owner,
         BirFunctionDeclaration implementation, TypeNode[] parameters, TypeNode result, string name,
-        ValueTypeOracle isValue, ReferenceMetadataIndex refs, TypeNode.Fqn callOwner = null,
-        bool virtualCall = true, string callMember = null, bool unitValueReturn = false,
+        ValueTypeOracle isValue, ReferenceMetadataIndex refs, bool unitValueReturn = false,
         bool physicalImplementation = false, Action nativeCursor = null) => BuildBridgeSource(owner, SelectedMethodHeader.FromSource(implementation),
-            parameters, result, name, isValue, refs, callOwner, virtualCall, callMember, unitValueReturn, physicalImplementation, nativeCursor: nativeCursor);
+            OwnTarget(owner, implementation), parameters, result, name, isValue, refs, true, unitValueReturn, physicalImplementation, nativeCursor: nativeCursor);
 
     internal static BirFunctionDeclaration BuildBridgeSource(IBirTypeDeclaration owner,
         SelectedInheritedSourceMethod selected, TypeNode[] parameters, TypeNode result, string name,
-        ValueTypeOracle isValue, ReferenceMetadataIndex refs, TypeNode.Fqn callOwner = null,
-        bool virtualCall = true, string callMember = null, bool unitValueReturn = false,
+        ValueTypeOracle isValue, ReferenceMetadataIndex refs, bool virtualCall = true, bool unitValueReturn = false,
         bool physicalImplementation = false, Action nativeCursor = null) => BuildBridgeSource(owner, selected.Method,
-            parameters, result, name, isValue, refs, callOwner ?? selected.Owner, virtualCall,
-            callMember ?? selected.Method.ExplicitClrName.OrDefault(),
-            unitValueReturn, physicalImplementation, selected.DeclarationSignature, selected.DeclarationId, nativeCursor,
-            selected.NativeReference, selected.NativeMethodKey);
+            selected.Target, parameters, result, name, isValue, refs, virtualCall,
+            unitValueReturn, physicalImplementation, selected.DeclarationSignature, nativeCursor);
 
     static BirFunctionDeclaration BuildBridgeSource(IBirTypeDeclaration owner, SelectedMethodHeader implementation,
-        TypeNode[] parameters, TypeNode result, string name, ValueTypeOracle isValue, ReferenceMetadataIndex refs,
-        TypeNode.Fqn callOwner = null, bool virtualCall = true, string callMember = null,
-        bool unitValueReturn = false, bool physicalImplementation = false,
-        TypeNode[] declarationSignature = null, string declarationId = null, Action nativeCursor = null,
-        MemberRefNode nativeReference = null, string nativeMethodKey = null)
+        ForwardingTarget target, TypeNode[] parameters, TypeNode result, string name, ValueTypeOracle isValue, ReferenceMetadataIndex refs,
+        bool virtualCall = true, bool unitValueReturn = false, bool physicalImplementation = false,
+        TypeNode[] declarationSignature = null, Action nativeCursor = null)
     {
         var declared = implementation.Params.OrEmpty();
         var bridgeParameters = new BirParameter[parameters.Length];
@@ -78,33 +79,15 @@ static partial class KotlinOverrideSlotBridge
             bridgeParameters[index] = bridge;
             arguments[index] = argument;
         }
-        var ownArguments = Enumerable.Range(0, TypeParameterFrame.Count(owner)).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
         var implementationReturn = implementation.Ret.OrDefault();
-        var call = new BirCallInstance {
-            OwnerType = BirGraphValue.CopyType(callOwner ?? new TypeNode.Fqn(owner.Name.Value, ownArguments.Length == 0 ? null : ownArguments)),
-            Virtual = virtualCall, ClrOwnerResolved = true, _physicalDeclarationSignature = physicalImplementation,
-            Recv = new BirThis(), Method = callMember ?? implementation.Name.OrDefault(),
-            Sig = declared.Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray(),
-            CalleeParams = (declarationSignature ?? declared.Select(parameter => FunctionSignatureIdentity.SignatureType(
-                parameter.Type.OrDefault(), parameter.FunctionSignatureType.OrDefault())).ToArray()).Select(BirGraphValue.CopyType).ToArray(),
-            Sty = BirGraphValue.CopyType(implementationReturn), DynRet = BirGraphValue.CopyType(implementationReturn),
-            Ret = BirGraphValue.CopyType(implementationReturn), Args = arguments,
-        };
-        if (nativeReference != null)
-        {
-            call.OwnerType = ClrMemberResolution.ExactDeclaringOwner(nativeReference);
-            call.Method = nativeReference.Name;
-            call.MemberRef = BirMemberReference.FromPhysical(nativeReference);
-        }
-        // The owner application can still change in carrier lowering.
-        // Carry the selected declaration to the final physical binder.
-        if (nativeMethodKey != null) call.NativeMethodKey = nativeMethodKey;
-        if ((declarationId ?? implementation.DeclarationId.OrDefault()) is { } identity) call.DeclarationId = identity;
+        var call = target.Call(declared.Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray(),
+            arguments, BirGraphValue.CopyType(implementationReturn), virtualCall);
+        call._physicalDeclarationSignature = physicalImplementation;
+        call.CalleeParams = (declarationSignature ?? declared.Select(parameter => FunctionSignatureIdentity.SignatureType(
+            parameter.Type.OrDefault(), parameter.FunctionSignatureType.OrDefault())).ToArray()).Select(BirGraphValue.CopyType).ToArray();
+        call.Sty = BirGraphValue.CopyType(implementationReturn);
+        call.DynRet = BirGraphValue.CopyType(implementationReturn);
         var suspend = implementation.Mods.OrDefault()?.Suspend.OrDefault() == true;
-        // The bridge already knows the local declaration, even if suspend
-        // lowering still has to map it to its cold entry.
-        if (nativeReference == null && implementation.Source is { } local && !local.FakeOverride.OrDefault())
-            call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
         if (suspend) call.SuspendCall = true;
         var arity = implementation.TypeParams.OrEmpty().Length;
         if (arity > 0)

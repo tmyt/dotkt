@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using ForwardingTarget = KotlinOverrideSlotBridge.ForwardingTarget;
 using SelectedMethodHeader = KotlinOverrideSlotBridge.SelectedMethodHeader;
 using SelectedParameterHeader = KotlinOverrideSlotBridge.SelectedParameterHeader;
 
@@ -19,9 +20,13 @@ static partial class KotlinCollectionSlotSynthesis
         internal TypeNode[] OwnArguments => Enumerable.Range(0, Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
     }
 
-    sealed record SourceTarget(TypeNode.Fqn Owner, SelectedMethodHeader Method, bool Closed,
-        IReadOnlyList<BirOverride> Overrides, TypeNode[] DeclarationSignature = null, string DeclarationId = null,
-        TypeNode[] QueryBounds = null);
+    sealed record SourceTarget(ForwardingTarget Forward, SelectedMethodHeader Method, bool Closed,
+        IReadOnlyList<BirOverride> Overrides, TypeNode[] DeclarationSignature = null, TypeNode[] QueryBounds = null)
+    {
+        internal static SourceTarget Local(TypeNode.Fqn owner, BirFunctionDeclaration method) =>
+            new(ForwardingTarget.Local(owner, method, method.ExplicitClrName.OrDefault() ?? method.Name.Value),
+                SelectedMethodHeader.FromSource(method), false, method.Overrides.OrEmpty());
+    }
 
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
         ValueRepresentationLowering values,
@@ -38,8 +43,8 @@ static partial class KotlinCollectionSlotSynthesis
             var inheritedSlots = InheritedSourceSlots(owner, definitions);
             var bridges = new List<BirFunctionDeclaration>();
             var interfaces = new HashSet<TypeNode.Fqn>();
-            var candidates = inherited.GetValueOrDefault(owner.Name)?.Select(candidate => new SourceTarget(candidate.Owner,
-                candidate.Method, true, candidate.Overrides, candidate.DeclarationSignature, candidate.DeclarationId, candidate.QueryBounds)).ToArray();
+            var candidates = inherited.GetValueOrDefault(owner.Name)?.Select(candidate => new SourceTarget(candidate.Target,
+                candidate.Method, true, candidate.Overrides, candidate.DeclarationSignature, candidate.QueryBounds)).ToArray();
             foreach (var slot in Slots)
             {
                 if (inheritedSlots.Members.Contains(SlotKey(slot)) && DeclaresSourceConcretely(owner, slot) == null) continue;
@@ -101,8 +106,7 @@ static partial class KotlinCollectionSlotSynthesis
     {
         if (DeclaresSourceConcretely(owner, slot) is { } own)
         {
-            target = new(new TypeNode.Fqn(owner.Name, owner.Arity == 0 ? null : owner.OwnArguments),
-                SelectedMethodHeader.FromSource(own), false, own.Overrides.OrEmpty());
+            target = SourceTarget.Local(new TypeNode.Fqn(owner.Name, owner.Arity == 0 ? null : owner.OwnArguments), own);
             return true;
         }
         var candidates = selected?.Where(candidate => (slot.SourceRead || candidate.Overrides.Any(OwnsSupplementalOverride))
@@ -112,7 +116,7 @@ static partial class KotlinCollectionSlotSynthesis
         foreach (var (application, definition) in LocalSourceSupertypeClosure(owner, definitions))
             if (DeclaresSourceConcretely(definition, slot) is { } method)
             {
-                target = new(application, SelectedMethodHeader.FromSource(method), false, method.Overrides.OrEmpty());
+                target = SourceTarget.Local(application, method);
                 return true;
             }
         target = null;
@@ -159,13 +163,13 @@ static partial class KotlinCollectionSlotSynthesis
             || slot.Arity != 0 && slot.Parameters.Length != slot.Arity)
             throw new InvalidOperationException($"bir2cir: the declaration implementing '{slot.DeclaringInterface}.{slot.Member}' on '{owner.Name}' has "
                 + $"{declared.Length} readable parameter(s), but the slot declares {slot.Arity} parameter(s) and {slot.Parameters.Length} carrier fact(s).");
-        var arguments = target.Owner.Args ?? Array.Empty<TypeNode>();
+        var arguments = target.Forward.Owner.Args ?? Array.Empty<TypeNode>();
         TypeNode InCaller(TypeNode type) => target.Closed ? type : Subst(type, arguments);
         TypeNode QueryGuard(int index)
         {
             var parameter = parameters[index];
             if (!target.Closed && UsesErasedQueryCarrier(declared[index])
-                && definitions.TryGetLocalOwner(target.Owner, out var definition)
+                && definitions.TryGetLocalOwner(target.Forward.Owner, out var definition)
                 && (parameter.KotlinType.OrDefault() ?? parameter.NullableGeneric.OrDefault()) is { } semantic
                 && GenericQueryBound(semantic, SourceMethodBounds(target.Method), SourceOwnerBounds(definition),
                     type => type is TypeNode.Fqn named && (definitions.TryGetLocalOwner(named, out var local)
@@ -208,13 +212,7 @@ static partial class KotlinCollectionSlotSynthesis
             ? new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) : (TypeNode)new TypeNode.Fqn("kotlin.Any")
             : selected.Signature(definitions.GetValueOrDefault(contract.Name)?.Methods ?? [], refs).Return
                 ?? throw new InvalidOperationException($"Missing result for collection slot '{slot.SlotInterface}.{slot.SlotMember}'");
-        var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(target.Owner), Virtual = true, ClrOwnerResolved = true,
-            Recv = new BirThis(), Method = target.Method.ExplicitClrName.OrDefault() ?? target.Method.Name.OrDefault(),
-            Sig = callSignature.ToArray(), Ret = BirGraphValue.CopyType(targetReturn), Args = callArguments.ToArray() };
-        // Source-read slots can select an abstract fake override: it has a
-        // real MethodDef on the projected interface, but no Kotlin body.
-        if (target.Method.Source is { } local && (!local.FakeOverride.OrDefault() || local.Abstract.OrDefault()))
-            call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
+        var call = target.Forward.Call(callSignature.ToArray(), callArguments.ToArray(), BirGraphValue.CopyType(targetReturn), true);
         if (target.Method.RetKotlinType.OrDefault() is { } semanticReturn && NodeType.IsNothing(semanticReturn))
             call.Sty = BirGraphValue.CopyType(semanticReturn);
         if (target.Closed)
@@ -230,8 +228,6 @@ static partial class KotlinCollectionSlotSynthesis
             call.Method = property; call.Prop = accessor;
             KotlinPropertyAccessors.PreserveCallIdentity(call, property, accessor);
         }
-        var identity = target.DeclarationId ?? target.Method.DeclarationId.OrDefault();
-        if (identity != null) call.DeclarationId = identity;
         IBirExpression forwarded = slot.EraseReturn ? new BirCast { Type = BirGraphValue.CopyType(slotReturn), E = call } : call;
         // Query barriers must run before the argument cast; incompatible erased values return the member's miss value.
         for (var index = declared.Length - 1; index >= 0; index--)
