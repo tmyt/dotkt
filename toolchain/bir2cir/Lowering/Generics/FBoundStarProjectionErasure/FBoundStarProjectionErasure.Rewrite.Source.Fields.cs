@@ -4,6 +4,13 @@ using DotKt.Cir;
 
 static partial class FBoundStarProjectionErasure
 {
+    static BirCallInstance LocalFieldAccessor(TypeNode.Fqn owner, MethodDefinitionIdentity definition, string name,
+        string role, IBirExpression receiver, IBirExpression[] arguments, TypeNode result) => new() {
+            OwnerType = BirGraphValue.CopyType(owner), Method = name, LocalMethodDefinition = definition,
+            Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments, Virtual = true,
+            Ret = BirGraphValue.CopyType(result), PropertyName = name, PropertyAccessor = role,
+        };
+
     static BirGraphValue BindProjectedFieldStorageSource(BirGraphValue node, SourceRewriteState state)
     {
         var (ownerType, name, receiver, value, result) = node switch {
@@ -22,13 +29,15 @@ static partial class FBoundStarProjectionErasure
             || receiver is BirThis || SourceExactOuter((BirGraphValue)receiver) && !state.SharedOuters.Contains(owner.Name)) return node;
         var setter = node is BirFieldSetExpression or BirSetField;
         var role = setter ? "set" : "get";
-        MethodDefinitionIdentity localProjection = null;
-        ReferenceMetadataIndex.ReferencedFieldProjection referenceProjection = null;
+        IBirExpression[] arguments = setter ? [value] : [];
+        var returnType = setter ? new TypeNode.Fqn("kotlin.Unit") : result;
+        BirGraphValue bound;
         if (owner.DeclarationAssembly == null)
         {
             var storage = node.LocalFieldDefinition;
-            localProjection = setter ? storage?.ProjectedSetter : storage?.ProjectedGetter;
-            if (localProjection == null) return node;
+            var target = setter ? storage?.ProjectedSetter : storage?.ProjectedGetter;
+            if (target == null) return node;
+            bound = BindInheritedStarMemberSource(LocalFieldAccessor(owner, target, name, role, receiver, arguments, returnType), state);
         }
         else
         {
@@ -44,15 +53,22 @@ static partial class FBoundStarProjectionErasure
                 : fieldKey != null ? NetInteropBinding.SelectedProjectedField(state.References, owner, fieldKey, false, out _, out _)
                 : LocalFieldDefinitions.PublishedFieldId(node, owner) is { } id
                     ? state.References.ReadPublishedField(state.References.ResolveSelectedType(owner), id, isStatic: false) : null;
-            referenceProjection = state.References.ProjectedFieldSlot(field, setter);
-            if (referenceProjection == null) return node;
+            var projection = state.References.ProjectedFieldSlot(field, setter);
+            if (projection == null || ProjectedReceiverArguments(owner, receiver, null, state) is not { } ownerArguments)
+                return node;
+            var slot = projection.Slot;
+            var signature = slot.SignatureParameters ?? slot.ParamTypeNodes;
+            if (projection.DeclarationResult.Equals(returnType))
+                returnType = CloseDeclarationType(projection.DeclarationResult, owner.Args, []);
+            var call = new SelectedKotlinInstance(projection.Owner, slot.PublishedPhysicalId, slot.Name)
+                .Call(OptionalField<IBirExpression>.Of(receiver), signature.Select(BirGraphValue.CopyType).ToArray(),
+                    arguments, BirGraphValue.CopyType(returnType)) with {
+                        PropertyName = name, PropertyAccessor = role,
+                        CalleeParams = signature.Select(BirGraphValue.CopyType).ToArray(),
+                    };
+            bound = AlignProjectedInvocation(call, state.References.ProjectedInvocationResult(slot) ?? slot.ReturnType,
+                projection.DeclarationResult, ownerArguments, [], state);
         }
-        var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(owner), Method = name,
-            Recv = OptionalField<IBirExpression>.Of(receiver), Virtual = true,
-            Args = setter ? new[] { value } : Array.Empty<IBirExpression>(),
-            Ret = BirGraphValue.CopyType(setter ? new TypeNode.Fqn("kotlin.Unit") : result),
-            PropertyName = name, PropertyAccessor = role, LocalMethodDefinition = localProjection };
-        var bound = BindInheritedStarMemberSource(call, state, fieldProjection: referenceProjection);
         var selected = bound is BirCast cast ? cast.E.OrDefault() as BirCallInstance : bound as BirCallInstance;
         if (selected?.OwnerType.OrDefault() is not TypeNode.Fqn physical
             || !IsExistentialPhysicalCarrier(physical, state.Owners, state.References)) return node;
@@ -99,10 +115,9 @@ static partial class FBoundStarProjectionErasure
             receiver = read with { Sty = new TypeNode.Fqn(equalityOwner.ErasedName) };
         if (KotlinPropertyAccessors.TryIdentity(selectedGetter.Slot.Declaration, out var property, out _))
             name = property;
-        var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(owner), Method = name, LocalMethodDefinition = definition,
-            Recv = OptionalField<IBirExpression>.Of(receiver), Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
-            Ret = BirGraphValue.CopyType(result), Virtual = false, PropertyName = name, PropertyAccessor = "get",
-            Sty = field.Sty.HasValue ? BirGraphValue.CopyType(field.Sty.Value) : default };
+        var call = LocalFieldAccessor(owner, definition, name, "get", receiver, [], result) with {
+            Virtual = false, Sig = Array.Empty<TypeNode>(), Sty = field.Sty.HasValue ? BirGraphValue.CopyType(field.Sty.Value) : default,
+        };
         var bound = BindInheritedStarMemberSource(call, state, alignResult: false);
         if (bound is not BirCallInstance selected || selected.OwnerType.OrDefault() is not TypeNode.Fqn physical
             || !IsExistentialPhysicalCarrier(physical, state.Owners, state.References)) return node;

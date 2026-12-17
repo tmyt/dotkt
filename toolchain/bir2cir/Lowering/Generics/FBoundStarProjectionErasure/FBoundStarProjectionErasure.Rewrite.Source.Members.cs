@@ -56,8 +56,41 @@ static partial class FBoundStarProjectionErasure
         }
     }
 
-    static BirGraphValue BindInheritedStarMemberSource(BirGraphValue node, SourceRewriteState state, bool alignResult = true,
-        ReferenceMetadataIndex.ReferencedFieldProjection fieldProjection = null)
+    static TypeNode[] ProjectedReceiverArguments(TypeNode.Fqn owner, IBirExpression operand, TypeNode[] signature,
+        SourceRewriteState state)
+    {
+        if (owner.Args is not { } args) return null;
+        var refs = state.References;
+        var projected = state.ProjectedType(operand as BirGraphValue);
+        var ownerArguments = projected is { Args: { } projectedArgs } && (projected.Name == owner.Name
+            || refs.TryExactPhysicalTypeName(projected, out var exact) && exact == owner.Name)
+            ? projectedArgs : args;
+        var lexical = operand is BirThis || operand is BirGraphValue receiver && SourceExactOuter(receiver)
+            && !state.SharedOuters.Contains(owner.Name);
+        var erasedCast = operand is BirCast cast && !cast._exactBridgeCast.OrDefault()
+            && cast.Type.OrDefault() is TypeNode.Fqn { Args: { } castArguments } castOwner
+            && castOwner.Name == owner.Name && castArguments.Any(ContainsStarOrTypeVariable);
+        var existentialReceiver = projected != null || StripSourceNullability(SourceCarrierExpressionType(operand as BirGraphValue)) is TypeNode.Fqn receiverType
+            && (receiverType.DeclarationAssembly == null && state.Owners.Values.Any(candidate => candidate.ErasedName == receiverType.Name)
+                || refs.IsExistentialPhysicalOwner(receiverType));
+        var reference = !lexical && signature?.Any(type => SignatureValueTypes.Of(type) is TypeNode.ByRef) == true;
+        if (!args.Any(IsExistentialArgument) && !erasedCast && !existentialReceiver
+            && !(!lexical && state.Projection.RequiresKotlinValueCarrier(owner)) && !reference) return null;
+        return ownerArguments;
+    }
+
+    static BirGraphValue AlignProjectedInvocation(BirCallInstance node, TypeNode physical, TypeNode declaration,
+        IReadOnlyList<TypeNode> declarationOwner, TypeNode[] methodArguments, SourceRewriteState state)
+    {
+        var refs = state.References;
+        var semantic = declarationOwner == null ? null : SubstituteDeclarationTypeArguments(declaration, declarationOwner, methodArguments);
+        return semantic != null && ContainsExplicitExistential(semantic)
+            && IsExistentialPhysicalCarrier(physical, state.Owners, refs)
+            ? state.AlignExistential((IBirExpression)node, physical, semantic)
+            : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, refs, protectExactCast: true);
+    }
+
+    static BirGraphValue BindInheritedStarMemberSource(BirGraphValue node, SourceRewriteState state, bool alignResult = true)
     {
         if (node is not (BirCallInstance or BirNewBoundDelegate)) return node;
         var call = new SourceMemberUse(node);
@@ -67,22 +100,9 @@ static partial class FBoundStarProjectionErasure
         var context = state.Demand;
         var refs = state.References;
         state.Owners.TryGetLocalOwner(owner, out var start);
-        var projected = state.ProjectedType(call.Receiver as BirGraphValue);
-        var ownerArguments = projected is { Args: { } projectedArgs } && (projected.Name == owner.Name
-            || refs.TryExactPhysicalTypeName(projected, out var exact) && exact == owner.Name)
-            ? projectedArgs : args;
-        var lexical = call.Receiver is BirThis || call.Receiver is BirGraphValue receiver && SourceExactOuter(receiver)
-            && !state.SharedOuters.Contains(owner.Name);
-        var erasedCast = call.Receiver is BirCast cast && !cast._exactBridgeCast.OrDefault()
-            && cast.Type.OrDefault() is TypeNode.Fqn { Args: { } castArguments } castOwner
-            && castOwner.Name == owner.Name && castArguments.Any(ContainsStarOrTypeVariable);
-        var existentialReceiver = projected != null || StripSourceNullability(SourceCarrierExpressionType(call.Receiver as BirGraphValue)) is TypeNode.Fqn receiverType
-            && (receiverType.DeclarationAssembly == null && state.Owners.Values.Any(candidate => candidate.ErasedName == receiverType.Name)
-                || refs.IsExistentialPhysicalOwner(receiverType));
         var signature = call.SelectedSignature;
-        var reference = !lexical && signature?.Any(type => SignatureValueTypes.Of(type) is TypeNode.ByRef) == true;
-        if (!args.Any(IsExistentialArgument) && !erasedCast && !existentialReceiver
-            && !(!lexical && state.Projection.RequiresKotlinValueCarrier(owner)) && !reference) return node;
+        var ownerArguments = ProjectedReceiverArguments(owner, call.Receiver, signature, state);
+        if (ownerArguments == null) return node;
         var property = call.Property(out var sourceProperty, out var accessor);
         var sourceMember = property ? sourceProperty : call.Name;
         // Every existential member use rebinds the declaration its producer selected. Nothing below may choose one.
@@ -90,7 +110,7 @@ static partial class FBoundStarProjectionErasure
             ? SelectedSourceDeclaration(node) : node.DeclarationIdentityFact.OrDefault();
         var inheritedClosure = call.NativeIdentity == null ? InheritedSelectionClosure(node) : null;
         if (selectedIdentity == null && inheritedClosure is not { Length: > 0 } && call.NativeIdentity == null
-            && node.LocalMethodDefinition == null && fieldProjection == null)
+            && node.LocalMethodDefinition == null)
             throw new InvalidOperationException($"bir2cir: existential member use '{owner.Name}.{sourceMember}' has no selected declaration");
         var authored = signature?.Any(type => type == null) == true ? null : signature;
         var arity = call.Arguments.Length;
@@ -107,21 +127,7 @@ static partial class FBoundStarProjectionErasure
             if (!call.Invocation) return node;
             physical = SubstituteMethodTypeArguments(physical, call.Arguments);
             if (!alignResult) { SetSourceCallResult(node, physical); return node; }
-            var semantic = declarationOwner == null ? null : SubstituteDeclarationTypeArguments(declaration, declarationOwner, call.Arguments);
-            return semantic != null && ContainsExplicitExistential(semantic)
-                && IsExistentialPhysicalCarrier(physical, state.Owners, refs)
-                ? state.AlignExistential((IBirExpression)node, physical, semantic)
-                : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, refs, protectExactCast: true);
-        }
-        if (fieldProjection is { } field)
-        {
-            CloseResult(field.DeclarationResult);
-            call.BindOwner(field.Owner);
-            call.Name = field.Slot.Name;
-            call.Parameters(field.Slot.SignatureParameters ?? field.Slot.ParamTypeNodes);
-            MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor, field.Slot.PublishedPhysicalId);
-            return Align(refs.ProjectedInvocationResult(field.Slot) ?? field.Slot.ReturnType,
-                field.DeclarationResult, ownerArguments);
+            return AlignProjectedInvocation((BirCallInstance)node, physical, declaration, declarationOwner, call.Arguments, state);
         }
         BirGraphValue BindReference(SourceReferenceContract contract, TypeNode.Fqn application, string sourceId)
         {
@@ -192,7 +198,7 @@ static partial class FBoundStarProjectionErasure
         // A source-local definition without a declaration id selects only a source-local slot.
         if (selectedIdentity is not { } selectedId)
         {
-            if (inheritedClosure is { Length: > 0 } && node.LocalMethodDefinition == null && fieldProjection == null)
+            if (inheritedClosure is { Length: > 0 } && node.LocalMethodDefinition == null)
                 throw new InvalidOperationException($"bir2cir: existential member use '{owner.Name}.{sourceMember}' inherits "
                     + $"{inheritedClosure.Length} declarations and its view publishes no projection of them");
             return node;

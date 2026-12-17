@@ -108,12 +108,14 @@ static partial class ExistentialReceiverBinding
             new(clrRefs.MetadataInterfaceRoot(face, [new TypeNode.Fqn(argument)]), count);
         var textCount = CountOn("System.String");
         var intCount = CountOn("System.Int32");
+        var selectedCount = new MethodDefinitionIdentity();
         clr.Members["ClrCarrier"] = new() {
-            new("$star$get_count$0", "count", "get", [], any, 0, NativeAccessors: [textCount]),
-            new("$star$get_count$1", "count", "get", [], any, 0, NativeAccessors: [intCount]),
+            new("$star$get_count$0", "count", "get", [], any, 0, LocalDefinition: selectedCount, NativeAccessors: [textCount]),
+            new("$star$get_count$1", "count", "get", [], any, 0, LocalDefinition: new MethodDefinitionIdentity(), NativeAccessors: [intCount]),
         };
-        Need(SelectSlot(clr, clrRefs, new TypeNode.Fqn("ClrCarrier"), null, "ignored", "get", 0, 0, null,
-                selectedNativeAccessor: textCount)?.Method == "$star$get_count$0"
+        var countCall = SelectSlot(clr, clrRefs, new TypeNode.Fqn("ClrCarrier"), null, "ignored", "get", 0, 0, null,
+            selectedNativeAccessor: textCount)?.Bind(new BirPropertyGet { Recv = new BirThis() }, []);
+        Need(countCall?.LocalMethodDefinition == selectedCount && countCall.Method.Value == "$star$get_count$0"
             && SelectSlot(clr, clrRefs, new TypeNode.Fqn("ClrCarrier"), null, "count", "get", 0, 0, null,
                 selectedNativeAccessor: CountOn("System.Object")) == null,
             "a substituted CLR accessor was reselected on a different constructed declaring type");
@@ -121,7 +123,7 @@ static partial class ExistentialReceiverBinding
         var previous = index.Members["ParentCarrier"][1];
         index.Members["ParentCarrier"].Insert(0, previous with { LocalDefinition = new MethodDefinitionIdentity() });
         Need(Throws(() => SelectSlot(index, refs, parentType, parentType, "item", "get", 0, 0, "item-get", null))
-            && SelectSlot(index, refs, parentType, parentType, "ignored", null, 0, 0, null, exact)?.LocalDefinition == exact,
+            && SelectSlot(index, refs, parentType, parentType, "ignored", null, 0, 0, null, exact)?.Slot.LocalDefinition == exact,
             "distinct local definitions were merged by descriptor, or a selected definition was re-searched by source name");
         index.Members["ParentCarrier"].RemoveAt(0);
         var once = file.DeepClone(); Apply(file, index, refs);
