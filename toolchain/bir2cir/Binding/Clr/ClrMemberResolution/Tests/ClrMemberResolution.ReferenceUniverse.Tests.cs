@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 static partial class ClrMemberResolution
 {
@@ -55,6 +56,11 @@ static partial class ClrMemberResolution
                 || !ReferenceEquals(signature.Return, first.DeclarationSignatureSlot(method.ReturnParameter))
                 || !ReferenceEquals(signature.Return, DeclaredMethodReturn(null, first, method)))
                 throw new InvalidOperationException("Scan and CLR binding must share their compilation's native decoder");
+            var selected = method.DeclaringType.GetMethod("Read");
+            var reference = BirMemberReference.FromPhysical(MemberRefOf(null, first, selected, "method",
+                selected.DeclaringType, []));
+            if (first.ResolveSelectedMethod(reference) != selected)
+                throw new InvalidOperationException("An unrelated native overload changed the selected MethodDef");
             first.Dispose();
             if (!ReferenceEquals(independent, second.NativeMethodSignature(secondMethod)))
                 throw new InvalidOperationException("Disposing one reference index changed another compilation's decoder");
@@ -82,6 +88,20 @@ static partial class ClrMemberResolution
         metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract
             | MethodAttributes.NewSlot | MethodAttributes.HideBySig, MethodImplAttributes.IL, Text("Pointer"),
             metadata.GetOrAddBlob(new byte[] { 0x20, 0, 0x1b, 0, 1, 1, 0x12, 0x08 }), -1, MetadataTokens.ParameterHandle(1));
+        // Read(int) alongside private Read(int[1...]) and Read(int[1...], int).
+        metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract
+            | MethodAttributes.NewSlot, MethodImplAttributes.IL, Text("Read"),
+            metadata.GetOrAddBlob(new byte[] { 0x20, 1, 8, 8 }), -1, MetadataTokens.ParameterHandle(1));
+        foreach (var count in new[] { 2, 1 })
+        {
+            var blob = new BlobBuilder();
+            new BlobEncoder(blob).MethodSignature(isInstanceMethod: true).Parameters(count, r => r.Type().Int32(), p => {
+                p.AddParameter().Type().Array(e => e.Int32(), shape => shape.Shape(1, [], [1]));
+                if (count == 2) p.AddParameter().Type().Int32();
+            });
+            metadata.AddMethodDefinition(MethodAttributes.Private, MethodImplAttributes.Runtime, Text("Read"),
+                metadata.GetOrAddBlob(blob), -1, MetadataTokens.ParameterHandle(1));
+        }
         var image = new BlobBuilder();
         new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
             new MetadataRootBuilder(metadata), new BlobBuilder(), flags: CorFlags.ILOnly).Serialize(image);

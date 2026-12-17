@@ -20,6 +20,13 @@ private fun <T> missingKey(): PlainKey<T>? = null
 private fun <T> copyCount(key: PlainKey<T>?, xs: MutableList<T>): Int =
     GenericValueInterop.CollectionStorageApi.Copy<T>(xs).size
 private fun copyUsingListWitness(xs: MutableList<*>): Int = copyCount(missingKey(), xs)
+interface RootListReader { fun <T> size(xs: MutableList<T>): Int }
+interface ListReader : RootListReader { override fun <T> size(xs: MutableList<T>): Int }
+interface DerivedListReader : ListReader
+private object ActualListReader : DerivedListReader {
+    override fun <T> size(xs: MutableList<T>): Int = GenericValueInterop.CollectionStorageApi.Copy<T>(xs).size
+}
+private fun readInherited(reader: DerivedListReader, xs: MutableList<*>) = reader.size(xs)
 @Suppress("UNCHECKED_CAST")
 private fun <T> suppliedList(): MutableList<T> = mutableListOf(17) as MutableList<T>
 private fun copyWithoutNominalWitness(key: PlainKey<*>?): Int = copyCount(key, suppliedList())
@@ -207,6 +214,7 @@ class CapturedGenericInvocationTests {
         fun clear(key: PlainKey<*>): Any = clearCollected(existing(), key)
         check(clear(IntegerKey) === shared && shared.isEmpty())
         check(copyUsingListWitness(mutableListOf(17)) == 1)
+        check(readInherited(ActualListReader, mutableListOf(17)) == 1)
         check(copyWithoutNominalWitness(null) == 1)
         val ints = mutableListOf(17)
         copyToFresh(ints, false, false)

@@ -260,7 +260,7 @@ public sealed class NativeSignatureReader
         catch (UnrepresentableArrayShape) { return null; }
     }
 
-    sealed class UnrepresentableArrayShape()
+    internal sealed class UnrepresentableArrayShape()
         : NotSupportedException("Bounded native array signatures are not supported by the target persisted encoder");
 
     public TypeNode? Field(FieldInfo field)
