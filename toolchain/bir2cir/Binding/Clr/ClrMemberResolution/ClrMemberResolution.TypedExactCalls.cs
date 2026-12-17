@@ -56,6 +56,14 @@ static partial class ClrMemberResolution
             Sig = signature, Ret = result, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local),
         };
 
+    // Forwarding bodies already know their implementation. Keep its graph
+    // link and its Kotlin origin together across representation and suspend lowering.
+    internal static BirCallInstance LocalForwardingCall(TypeNode owner, BirFunctionDeclaration implementation,
+        bool virtualDispatch, IBirExpression[] arguments, TypeNode[] signature, TypeNode result) =>
+        SelectedPhysicalInstanceCall(owner, implementation, new BirThis(), arguments, signature, result) with {
+            Virtual = virtualDispatch, ClrOwnerResolved = true, DeclarationId = implementation.DeclarationId,
+        };
+
     // A generated framework slot is an initial binding on its core TypeDef,
     // not a descriptor for a consumer to search across compile references.
     internal static BirMethodImpl CompilerCoreNullaryInterfaceSlot(ReferenceMetadataIndex refs, TypeNode.Fqn owner,

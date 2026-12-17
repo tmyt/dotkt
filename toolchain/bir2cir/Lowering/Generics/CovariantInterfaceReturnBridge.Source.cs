@@ -374,13 +374,12 @@ static partial class CovariantInterfaceReturnBridge
             return parameter;
         }).ToArray();
         var ownerArguments = owner.OwnArguments;
-        var call = new BirCallInstance { OwnerType = new TypeNode.Fqn(owner.Name, ownerArguments.Length == 0 ? null : ownerArguments),
-            Virtual = true, ClrOwnerResolved = true, _exactExistentialBridgeOwnerCall = true,
-            Recv = new BirThis(), Method = implementation.Name,
-            Sig = source.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-            DeclarationId = implementation.DeclarationId,
-            DynRet = BirGraphValue.CopyType(implementation.Ret.OrDefault()), Ret = BirGraphValue.CopyType(implementation.Ret.OrDefault()),
-            Args = bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray() };
+        var call = ClrMemberResolution.LocalForwardingCall(
+            new TypeNode.Fqn(owner.Name, ownerArguments.Length == 0 ? null : ownerArguments), implementation, virtualDispatch: true,
+            bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
+            source.Select(FunctionSignatureIdentity.SignatureType).ToArray(), BirGraphValue.CopyType(implementation.Ret.OrDefault())) with {
+                _exactExistentialBridgeOwnerCall = true, DynRet = BirGraphValue.CopyType(implementation.Ret.OrDefault()),
+            };
         if (SourceSuspend(implementation)) call.SuspendCall = true;
         if (implementation.TypeParams.HasValue)
             call.TypeArgs = Enumerable.Range(0, implementation.TypeParams.Value.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();

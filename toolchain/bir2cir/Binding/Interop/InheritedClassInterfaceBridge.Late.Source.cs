@@ -212,12 +212,10 @@ static partial class InheritedClassInterfaceBridge
         }).ToArray();
         var arity = slot.TypeParams.OrEmpty().Length;
         var suspend = slot.Mods.OrDefault()?.Suspend.OrDefault() == true;
-        var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(target.ConstructedOwner), Virtual = false, ClrOwnerResolved = true,
-            Recv = new BirThis(), Method = target.Method.Name,
-            Sig = target.Method.Params.Value.Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray(),
-            Sty = BirGraphValue.CopyType(result), DynRet = BirGraphValue.CopyType(result), Ret = BirGraphValue.CopyType(result),
-            Args = bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray() };
-        if (target.Method.DeclarationId.HasValue) call.DeclarationId = target.Method.DeclarationId;
+        var call = ClrMemberResolution.LocalForwardingCall(target.ConstructedOwner, target.Method, virtualDispatch: false,
+            bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
+            target.Method.Params.Value.Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray(),
+            BirGraphValue.CopyType(result)) with { Sty = BirGraphValue.CopyType(result), DynRet = BirGraphValue.CopyType(result) };
         if (suspend) call.SuspendCall = true;
         if (arity > 0) call.TypeArgs = Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
         var bridge = new BirFunctionDeclaration { Name = slot.Name, Static = false, Override = false, Virtual = true,
