@@ -165,8 +165,8 @@ static partial class ExistentialReceiverBinding
             // no MethodDef. Its explicit inherited declarations are the only
             // authorities for a referenced slot, even when the names match.
             var slots = inherited.Select(target => Select(target.Identity, target.Owner))
-                .Where(slot => slot is { Identity: not null })
-                .DistinctBy(slot => (slot.Owner, slot.Identity)).Take(2).ToArray();
+                .Where(slot => slot?.Slot.DeclarationId != null)
+                .DistinctBy(slot => (slot.Owner, slot.Slot.DeclarationId)).Take(2).ToArray();
             if (slots is [var only]) selected = only;
             else if (slots.Length > 1) throw new InvalidOperationException($"bir2cir: existential member '{method}' selects multiple inherited carrier slots");
         }
@@ -193,35 +193,9 @@ static partial class ExistentialReceiverBinding
             }
             return node;
         }
-        BirCallInstance replacement;
-        switch (node)
-        {
-            case BirCallInstance call: replacement = call; break;
-            case BirPropertyGet get:
-                replacement = new BirCallInstance { Recv = get.Recv, Args = Array.Empty<IBirExpression>(),
-                    Ret = get.Ret, Sty = get.Sty, Super = get.Super,
-                    ResolvedMemberParams = get.ResolvedMemberParams, ResolvedMemberReturn = get.ResolvedMemberReturn,
-                    _foreignDeclarationSignature = get._foreignDeclarationSignature };
-                get.Recv = default;
-                break;
-            case BirPropertySet set:
-                replacement = new BirCallInstance { Recv = set.Recv, Args = arguments,
-                    Sty = set.Sty, Super = set.Super, ResolvedMemberParams = set.ResolvedMemberParams,
-                    ResolvedMemberReturn = set.ResolvedMemberReturn, _foreignDeclarationSignature = set._foreignDeclarationSignature };
-                set.Recv = default; set.Value = default;
-                break;
-            default: throw new InvalidOperationException("Unexpected existential receiver operation");
-        }
-        replacement.DeclarationId = selected.Identity == null ? default : OptionalField<string>.Of(selected.Identity);
-        replacement.LocalMethodDefinition = selected.LocalDefinition;
-        replacement.MemberRef = default; replacement.MemberVisibility = default; replacement.MemberOwnerTypeParams = default;
-        replacement.OwnerType = BirGraphValue.CopyType(selected.Owner);
-        replacement.Method = selected.Method;
+        var replacement = selected.Bind(node, arguments);
         if (property) { KotlinPropertyAccessors.PreserveCallIdentity(replacement, propertyName, accessor); replacement.Prop = default; }
-        if (selected.Parameters != null) replacement.Sig = selected.Parameters.Select(BirGraphValue.CopyType).ToArray();
-        if (selected.Signature != null) replacement.CalleeParams = selected.Signature.Select(BirGraphValue.CopyType).ToArray();
-        replacement.Virtual = true;
-        var physical = FBoundStarProjectionErasure.SubstituteMethodTypeArguments(selected.Result, methodArguments);
+        var physical = FBoundStarProjectionErasure.SubstituteMethodTypeArguments(selected.Slot.Return, methodArguments);
         if (replacement.ResultTypeStamp == null && expected != null) replacement.Sty = BirGraphValue.CopyType(expected);
         return (BirGraphValue)FBoundStarProjectionErasure.AlignCallResultSource(replacement, physical, refs, protectExactCast: false);
     }

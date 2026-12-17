@@ -22,6 +22,8 @@ class ReferencedProjectedClrFieldTests {
         val textView: FieldBox<*> = text
         val numberView: FieldBox<*> = number
         val nullableView: FieldBox<*> = nullable
+        val sequenceView: FieldBox<out CharSequence> = text
+        check(sequenceView.value.length == 9)
         check(textView.value === text.value && readField(text) == "reference")
         check(textView === text && textView.value === text.value)
         check(numberView.value == 42 && readField(number) == 42)

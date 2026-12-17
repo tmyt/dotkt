@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
 
 // FBoundStarProjectionErasure gives Kotlin's G<*> / erased G<T> cast a physical non-generic
 // compiler-generated existential interface. Calls through a local stored in that representation must target its exact interface
@@ -32,8 +34,46 @@ static partial class ExistentialReceiverBinding
         public int ParamCount => Parameters.Length;
     }
 
-    sealed record SlotSelection(TypeNode.Fqn Owner, string Method, string Identity,
-        TypeNode[] Parameters, TypeNode[] Signature, TypeNode Result, MethodDefinitionIdentity LocalDefinition);
+    sealed record SlotSelection(TypeNode.Fqn Owner, Member Slot)
+    {
+        internal BirCallInstance Bind(BirGraphValue use, IBirExpression[] arguments)
+        {
+            if (Slot.DeclarationId == null && Slot.LocalDefinition == null)
+                throw new InvalidOperationException($"Selected carrier slot '{Owner.Name}.{Slot.Name}' has no declaration");
+            BirCallInstance call;
+            switch (use)
+            {
+                case BirCallInstance invocation:
+                    call = invocation;
+                    break;
+                case BirPropertyGet get:
+                    call = new BirCallInstance { Recv = get.Recv, Args = arguments,
+                        Ret = get.Ret, Sty = get.Sty, Super = get.Super, ResolvedMemberParams = get.ResolvedMemberParams,
+                        ResolvedMemberReturn = get.ResolvedMemberReturn, _foreignDeclarationSignature = get._foreignDeclarationSignature,
+                    };
+                    get.Recv = default;
+                    break;
+                case BirPropertySet set:
+                    call = new BirCallInstance { Recv = set.Recv, Args = arguments,
+                        Sty = set.Sty, Super = set.Super, ResolvedMemberParams = set.ResolvedMemberParams,
+                        ResolvedMemberReturn = set.ResolvedMemberReturn, _foreignDeclarationSignature = set._foreignDeclarationSignature,
+                    };
+                    set.Recv = default; set.Value = default;
+                    break;
+                default: throw new InvalidOperationException("Unexpected existential receiver operation");
+            }
+            call.OwnerType = BirGraphValue.CopyType(Owner);
+            call.Method = Slot.Name;
+            call.DeclarationId = Slot.DeclarationId == null ? default : OptionalField<string>.Of(Slot.DeclarationId);
+            call.LocalMethodDefinition = Slot.LocalDefinition;
+            call.MemberRef = default; call.MemberVisibility = default; call.MemberOwnerTypeParams = default;
+            if (Slot.Parameters != null) call.Sig = Slot.Parameters.Select(BirGraphValue.CopyType).ToArray();
+            if ((Slot.SignatureParameters ?? Slot.Parameters) is { } signature)
+                call.CalleeParams = signature.Select(BirGraphValue.CopyType).ToArray();
+            call.Virtual = true;
+            return call;
+        }
+    }
 
     // The use's selected declaration (its id, the exact local MethodDef, or a CLR accessor on its constructed
     // declaring type) names the slot. The receiver graph only locates the carrier that publishes
@@ -46,15 +86,6 @@ static partial class ExistentialReceiverBinding
     {
         if (selectedId == null && selectedDefinition == null && selectedNativeAccessor == null)
             throw new InvalidOperationException($"bir2cir: existential receiver call '{receiverType.Name}.{sourceMethod}' has no selected declaration");
-        string physicalMethod = null;
-        string physicalDeclarationId = null;
-        TypeNode[] physicalParameters = null;
-        TypeNode[] physicalSignature = null;
-        TypeNode physicalResult = null;
-        MethodDefinitionIdentity localDefinition = null;
-
-        var physicalOwner = receiverType;
-
         {
             var visited = new HashSet<TypeNode.Fqn>();
             var frontier = new List<TypeNode.Fqn> { receiverType };
@@ -98,13 +129,7 @@ static partial class ExistentialReceiverBinding
                 if (slot.ParamCount != pc || slot.GenericArity != ga || slot.AccessorKind != accessorKind && accessorKind != null)
                     throw new InvalidOperationException($"bir2cir: existential slot '{candidates[0].Owner.Name}.{slot.Name}' "
                         + $"does not have the shape of its selected call '{sourceMethod}'");
-                physicalOwner = candidates[0].Owner;
-                physicalMethod = candidates[0].Slot.Name;
-                physicalDeclarationId = candidates[0].Slot.DeclarationId;
-                physicalParameters = candidates[0].Slot.Parameters;
-                physicalSignature = candidates[0].Slot.SignatureParameters ?? physicalParameters;
-                physicalResult = candidates[0].Slot.Return;
-                localDefinition = candidates[0].Slot.LocalDefinition;
+                return new SlotSelection(candidates[0].Owner, slot);
             }
         }
         bool TryReferenceSlot(TypeNode.Fqn referencedReceiver, out TypeNode.Fqn declaringOwner, out Member slot)
@@ -147,8 +172,7 @@ static partial class ExistentialReceiverBinding
             return false;
         }
 
-        return physicalMethod == null ? null : new(physicalOwner, physicalMethod, physicalDeclarationId,
-            physicalParameters, physicalSignature, physicalResult, localDefinition);
+        return null;
     }
 
     static bool SamePhysicalSlot(Member left, Member right) =>
