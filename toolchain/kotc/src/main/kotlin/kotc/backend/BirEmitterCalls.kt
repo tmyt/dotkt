@@ -819,7 +819,6 @@ private fun BirEmitter.projectedMemberExtensionPropertyAccess(call: IrCall):
  * dedicated lowering that consumed the selection authors its own identity (or denotes no declaration at all).
  */
 private sealed interface CallRendering {
-	class Static(val node: BirCallStatic) : CallRendering
 	// Rendering supplies operands, not a partially selected BIR expression.
 	class Instance(
 		val ownerType: TypeNode, val recv: BirExpression, val method: String, val args: List<BirExpression>,
@@ -833,8 +832,31 @@ private sealed interface CallRendering {
 	class Replacement(val node: BirExpression) : CallRendering
 }
 
-private fun selected(node: BirCallStatic): CallRendering = CallRendering.Static(node)
 private fun replacement(node: BirExpression): CallRendering = CallRendering.Replacement(node)
+
+/** Direct calls and lifted references must carry the same open declaration.
+ * Signatures and arguments describe its application, never a second selection. */
+internal fun BirEmitter.staticCall(
+	declaration: IrSimpleFunction, method: String, args: List<BirExpression>,
+	owner: BirField<TypeNode> = BirField.Absent, ownerType: TypeNode? = null,
+	prop: String? = null, sig: List<TypeNode>? = null, typeArgs: List<TypeNode>? = null,
+	shapeTypes: List<TypeNode>? = null, argTypes: List<TypeNode>? = null, ret: TypeNode? = null,
+	companionReceiver: TypeNode? = null, companionCall: Boolean? = null,
+): BirCallStatic {
+	val id = declarationIdForPhysicalAllocation(declaration)
+	val key = nativeDeclarationKey(declaration, "methodKey")
+	val suspension = sourceCallSuspension(declaration)
+	require(id != null || key != null || suspension.awaitProtocol != null) {
+		"Static call to ${declaration.name} has no selected declaration or operation"
+	}
+	return BirCallStatic(method, args, owner = owner, ownerType = ownerType, prop = prop,
+		sig = sig, typeArgs = typeArgs, shapeTypes = shapeTypes, argTypes = argTypes, ret = ret,
+		calleeOwner = if (owner === BirField.Null) calleeOwnerType(declaration) else null,
+		companionReceiver = companionReceiver, companionCall = companionCall,
+		declarationId = id, nativeMethodKey = key, externalMember = clrExternalMember(declaration),
+		anySlot = true.takeIf { isAnySlotMethod(declaration) }, suspendCall = suspension.suspendCall,
+		awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult)
+}
 
 /** Construct a target from the selected declaration, never from a rendered call's spelling or signature. */
 internal fun instanceTarget(owner: TypeNode, id: String?, key: String?, edges: List<BirOverride>?,
@@ -884,9 +906,6 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	val declaration = callableDeclaration(selectedTarget)
 	val node = when (val rendering = renderCall(call, use, declaration)) {
 		is CallRendering.Replacement -> return rendering.node
-		is CallRendering.Static -> return rendering.node.copy(
-			declarationId = declarationIdForPhysicalAllocation(declaration),
-			nativeMethodKey = nativeDeclarationKey(declaration, "methodKey"), externalMember = clrExternalMember(declaration))
 		is CallRendering.Instance -> rendering
 	}
 	val function = selectedFunctionApplication(call.symbol.owner, selectedTarget, dispatchReceiver(call)?.type)
@@ -1257,7 +1276,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 					BirStaticFieldSet(fieldOwner, fieldName, expr(accessorArgs.first()), sourceFieldId = id)
 				else BirStaticFieldGet(ownerType = fieldOwner, name = fieldName, sourceFieldId = id))
 			}
-			return selected(BirCallStatic(ownerType = selectedOwner, method = staticProperty.name.asString(), prop = propKind,
+			return replacement(staticCall(declaration, ownerType = selectedOwner, method = staticProperty.name.asString(), prop = propKind,
 				sig = signature, argTypes = signature, ret = ret, args = args))
 		}
 	}
@@ -1561,9 +1580,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				// clrGenericInstance (the `typeArgs` presence is the generic signal).
 				val suspension = sourceCallSuspension(callee)
 				return if (isStatic)
-					selected(BirCallStatic(ownerType = clrType, method = member, typeArgs = instantiatedArgs, shapeTypes = shapeTypes,
-						args = args, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
-						awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall))
+					replacement(staticCall(declaration, ownerType = clrType, method = member, typeArgs = instantiatedArgs, shapeTypes = shapeTypes,
+						args = args, companionCall = companionCall))
 				else CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = member, typeArgs = instantiatedArgs,
 						shapeTypes = shapeTypes, recv = expr(recv!!), args = args, suspension = suspension, anySlot = anySlot,
 						superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
@@ -1637,7 +1655,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			val signature = overloadSignature(callee)
 			val resultType = if (callee === prop.setter) null else birType(callee.returnType)
 			return if (isStatic)
-				selected(BirCallStatic(ownerType = memberType, method = pn, prop = propKind, sig = signature,
+				replacement(staticCall(declaration, ownerType = memberType, method = pn, prop = propKind, sig = signature,
 					argTypes = signature, ret = resultType, args = plainAccArgs, companionCall = companionCall))
 			else CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = propKind,
 				sig = signature, argTypes = signature, ret = resultType, recv = receiver!!, args = plainAccArgs,
@@ -1660,9 +1678,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		val extRecv = extensionReceiver(call)
 		if (isStatic && extRecv != null) {
 			val (allArgs, allArgTypes) = clrCallArgsWithRecv(call, callee, extRecv)
-			return selected(BirCallStatic(ownerType = clrType, method = member, sig = overloadSignature(callee), argTypes = allArgTypes,
-				ret = ret, args = allArgs, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
-				awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall))
+			return replacement(staticCall(declaration, ownerType = clrType, method = member, sig = overloadSignature(callee), argTypes = allArgTypes,
+				ret = ret, args = allArgs, companionCall = companionCall))
 		}
 		// A restored MEMBER extension function (`class C { fun T.f() }`): an INSTANCE method on the dispatch receiver
 		// (C) whose first .NET param `__self` is the extension receiver -> dispatch on `recv`, prepend the receiver.
@@ -1677,9 +1694,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		// resolves the owner off the .NET refs and shapes it (clrStatic/clrInstance). No .NET-shape decision here.
 		val (cArgs, cArgTypes) = clrCallArgs(call, callee)
 		return if (isStatic)
-			selected(BirCallStatic(ownerType = clrType, method = member, sig = overloadSignature(callee), argTypes = cArgTypes,
-				ret = ret, args = cArgs, suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
-				awaitResult = suspension.awaitResult, anySlot = anySlot, companionCall = companionCall))
+			replacement(staticCall(declaration, ownerType = clrType, method = member, sig = overloadSignature(callee), argTypes = cArgTypes,
+				ret = ret, args = cArgs, companionCall = companionCall))
 		else CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = member,
 				sig = overloadSignature(callee), argTypes = cArgTypes, ret = ret, recv = expr(recv!!), args = cArgs,
 				suspension = suspension,
@@ -1705,7 +1721,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				val setter = callee === p.setter
 				// Operand types belong to the caller; only the selected accessor defines its signature.
 				fun accessor(operands: List<IrExpression>, result: TypeNode, companion: TypeNode? = null) =
-					BirCallStatic(ownerType = fileClass, method = p.name.asString(),
+					staticCall(declaration, ownerType = fileClass, method = p.name.asString(),
 						prop = if (setter) "set" else "get", sig = overloadSignature(callee), typeArgs = typeArguments(call),
 						ret = result, args = operands.map { expr(it) }, companionReceiver = companion)
 				// A projected companion extension has no runtime receiver. Keep its Kotlin source identity in BIR;
@@ -1730,7 +1746,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 						else BirStaticFieldGet(ownerType = fileClass, name = p.name.asString(), nativeFieldKey = fieldKey))
 					}
 					val ret = if (setter) TypeNode.Fqn("kotlin.Unit") else birType(callee.returnType)
-					return selected(accessor(values, ret, companionReceiver.takeUnless { selectedAccessor }))
+					return replacement(accessor(values, ret, companionReceiver.takeUnless { selectedAccessor }))
 				}
 				// An accessor that takes ANY argument — an extension receiver, or a `context(...)` parameter — is a
 				// method on the file class, never a static field: route it to the accessor path
@@ -1742,18 +1758,18 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 					val methodSurface = carriedDeclarationId(callee) != null
 					if (setter) {
 						return if (methodSurface || !hasDefaultSetter(p))
-							selected(accessor(regularArgs(call), TypeNode.Fqn("kotlin.Unit")))
+							replacement(accessor(regularArgs(call), TypeNode.Fqn("kotlin.Unit")))
 						else replacement(kotc.bir.BirStaticFieldSet(ownerType = fileClass, name = p.name.asString(), value = expr(regularArgs(call).first())))
 					}
 					return if (methodSurface || !hasDefaultGetter(p))
-						selected(accessor(emptyList(), birType(callee.returnType)))
+						replacement(accessor(emptyList(), birType(callee.returnType)))
 					else replacement(kotc.bir.BirStaticFieldGet(ownerType = fileClass, name = p.name.asString()))
 				}
 				val recv = extensionReceiver(call)
 				// A2 (#61 / step 3): a top-level extension property accessor is a static method receiving `__self`
 				// on the referenced file class (NOT a .NET property) -> emit the plain static call by identity carrying
 				// the accessor role; bir2cir finds no matching .NET property/field and applies the shared forward allocation.
-				return selected(accessor(listOfNotNull(recv) + regularArgs(call), birType(call.type)))
+				return replacement(accessor(listOfNotNull(recv) + regularArgs(call), birType(call.type)))
 			}
 		}
 
@@ -1782,14 +1798,13 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				// hits the uninstantiated generic method ("type is not fully instantiated"). Mirrors the generic
 				// extension-FUNCTION path. A non-generic getter (Int.absoluteValue, CharSequence.lastIndex) emits no ta.
 				val ta = typeArguments(call)
-				return selected(if (callee === p.setter) {
+				return replacement(if (callee === p.setter) {
 					val args = listOf(ext) + regularArgs(call)
-					BirCallStatic(owner = BirField.Null, method = p.name.asString(), prop = "set", sig = overloadSignature(callee),
-						typeArgs = ta, args = args.map { expr(it) }, calleeOwner = calleeOwnerType(p), companionReceiver = companionReceiver)
+					staticCall(declaration, owner = BirField.Null, method = p.name.asString(), prop = "set", sig = overloadSignature(callee),
+						typeArgs = ta, args = args.map { expr(it) }, companionReceiver = companionReceiver)
 				} else
-					BirCallStatic(owner = BirField.Null, method = p.name.asString(), prop = "get", sig = overloadSignature(callee),
-						typeArgs = ta, ret = birType(call.type).takeIf { ta != null }, args = (listOf(ext) + regularArgs(call)).map { expr(it) },
-						calleeOwner = calleeOwnerType(p), companionReceiver = companionReceiver))
+					staticCall(declaration, owner = BirField.Null, method = p.name.asString(), prop = "get", sig = overloadSignature(callee),
+						typeArgs = ta, ret = birType(call.type).takeIf { ta != null }, args = (listOf(ext) + regularArgs(call)).map { expr(it) }, companionReceiver = companionReceiver))
 			}
 			// A plain top-level property (parent is the file/package, not a class) -> a static field of ITS DEFINING
 			// file's class. Use the property's own file, NOT the file currently being emitted — else a cross-file
@@ -1818,13 +1833,13 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			// `var` may pair a default getter (field read) with a custom setter (accessor call), or vice versa.
 			return if (callee === p.setter) {
 				if (!writesAsStaticField(p))
-					selected(BirCallStatic(owner = accessorOwner, method = p.name.asString(), prop = "set", sig = overloadSignature(callee),
+					replacement(staticCall(declaration, owner = accessorOwner, method = p.name.asString(), prop = "set", sig = overloadSignature(callee),
 						args = regularArgs(call).map { expr(it) }, companionReceiver = companionReceiver))
 				else
 					replacement(BirStaticFieldSet(TypeNode.Fqn(owner), p.name.asString(), expr(regularArgs(call).first()), companionReceiver = companionReceiver, sourceFieldId = storage))
 			} else {
 				if (!readsAsStaticField(p))
-					selected(BirCallStatic(owner = accessorOwner, method = p.name.asString(), prop = "get", sig = overloadSignature(callee),
+					replacement(staticCall(declaration, owner = accessorOwner, method = p.name.asString(), prop = "get", sig = overloadSignature(callee),
 						args = regularArgs(call).map { expr(it) }, companionReceiver = companionReceiver))
 				else if (isLateinitProperty(p))
 					replacement(BirLateinitGet(ownerType = TypeNode.Fqn(owner), static = true, name = p.name.asString(), companionReceiver = companionReceiver, sourceFieldId = storage))
@@ -2026,7 +2041,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			// PLAIN static call by identity to the referenced .NET file class (bir2cir's NetInteropBinding shapes it
 			// to clrStatic / clrGenericStatic). This is the fall-through for a lambda-less inline call (the callee is a
 			// real generic method) as well as every non-inline top-level fun.
-			return selected(plainExternalTopLevelCall(call, callee, fileClass, name, extRecv))
+			return replacement(plainExternalTopLevelCall(call, declaration, callee, fileClass, name, extRecv))
 		}
 		// The stdlib frontend KLIB does not name physical file facades. Its selected Kotlin declaration
 		// ID identifies the referenced inline body even when the call carries no owner.
@@ -2055,11 +2070,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset, name, "call")
 		val ownerType = selectedOwner?.let(::birType) ?: classifierHead(staticOwner)
 		val signature = overloadSignature(callee)
-		val suspension = sourceCallSuspension(callee)
-		return selected(BirCallStatic(ownerType = ownerType, method = name, sig = signature, typeArgs = ta,
-			ret = effRet.takeIf { !ta.isNullOrEmpty() || selectedOwner != null }, args = regArgs,
-			suspendCall = suspension.suspendCall, awaitProtocol = suspension.awaitProtocol,
-			awaitResult = suspension.awaitResult))
+		return replacement(staticCall(declaration, ownerType = ownerType, method = name, sig = signature, typeArgs = ta,
+			ret = effRet.takeIf { !ta.isNullOrEmpty() || selectedOwner != null }, args = regArgs))
 	}
 	// #199 DESIGN B — TWO-AXIS top-level call encoding. `owner:null` is LOAD-BEARING BIR vocabulary meaning "this is
 	// a top-level call": bir2cir bindings such as @ClrIntrinsic/@ClrArrayFactory use that shape. A same-module top-level call KEEPS
@@ -2089,10 +2101,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				args = all, suspension = suspension, superCall = true.takeIf { call.superQualifierSymbol != null })
 		}
 		val signature = overloadSignature(callee)
-		val suspension = sourceCallSuspension(callee)
-		return selected(BirCallStatic(owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
-			ret = effRet.takeIf { !ta.isNullOrEmpty() }, args = all, suspendCall = suspension.suspendCall,
-			awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult, calleeOwner = calleeOwnerType(callee)))
+		return replacement(staticCall(declaration, owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
+			ret = effRet.takeIf { !ta.isNullOrEmpty() }, args = all))
 	}
 	// Instance method on a user class, or a sibling top-level call.
 	return if (recv != null) {
@@ -2126,11 +2136,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			superCall = true.takeIf { call.superQualifierSymbol != null })
 	} else {
 		val signature = overloadSignature(callee)
-		val suspension = sourceCallSuspension(callee)
-		selected(BirCallStatic(owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
-			ret = effRet.takeIf { !ta.isNullOrEmpty() }, args = regArgs, suspendCall = suspension.suspendCall,
-			awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult,
-			calleeOwner = calleeOwnerType(callee), companionReceiver = companionReceiver))
+		replacement(staticCall(declaration, owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
+			ret = effRet.takeIf { !ta.isNullOrEmpty() }, args = regArgs, companionReceiver = companionReceiver))
 	}
 }
 
@@ -2140,7 +2147,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
  * clrStatic / clrGenericStatic). This is the fall-through for a lambda-less external inline call (the callee is a
  * real generic method the JIT inlines) as well as every ordinary non-inline top-level fun.
  */
-internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimpleFunction, fileClass: TypeNode.Fqn, name: String, extRecv: IrExpression?): BirCallStatic {
+private fun BirEmitter.plainExternalTopLevelCall(call: IrCall, declaration: IrSimpleFunction, callee: IrSimpleFunction, fileClass: TypeNode.Fqn, name: String, extRecv: IrExpression?): BirCallStatic {
 	val companionReceiver = companionReceiverCallType(callee, call)
 	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
 	val extParam = extensionReceiverParam(callee)
@@ -2167,10 +2174,8 @@ internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimple
 			val shapeTypes = shapeParams.map { birType(it.type) }
 			// A2 (#61): a PLAIN static call by identity carrying the generic facts (typeArgs + shapeTypes);
 			// bir2cir's NetInteropBinding resolves the file-class owner off the refs and shapes it to clrGenericStatic.
-			val suspension = sourceCallSuspension(callee)
-			return BirCallStatic(ownerType = fileClass, method = name, typeArgs = typeArgs,
-				shapeTypes = shapeTypes, args = a, suspendCall = suspension.suspendCall,
-				awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult,
+			return staticCall(declaration, ownerType = fileClass, method = name, typeArgs = typeArgs,
+				shapeTypes = shapeTypes, args = a,
 				companionReceiver = companionReceiver)
 		}
 	}
@@ -2187,10 +2192,8 @@ internal fun BirEmitter.plainExternalTopLevelCall(call: IrCall, callee: IrSimple
 	val extParamType = extParam?.let { birType(it.type) }
 	val argTypeNodes = listOfNotNull(extParamType) + regularParams(callee).map { birType(it.type) }.take(regArgs.size)
 	val signature = overloadSignature(callee)
-	val suspension = sourceCallSuspension(callee)
-	return BirCallStatic(ownerType = fileClass, method = name, sig = signature,
-		argTypes = argTypeNodes, ret = ret, args = arguments, suspendCall = suspension.suspendCall,
-		awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult, companionReceiver = companionReceiver)
+	return staticCall(declaration, ownerType = fileClass, method = name, sig = signature,
+		argTypes = argTypeNodes, ret = ret, args = arguments, companionReceiver = companionReceiver)
 }
 
 /** Neutral metadata tag marking a call whose callee is a `suspend` function. kotc records only the FACT
