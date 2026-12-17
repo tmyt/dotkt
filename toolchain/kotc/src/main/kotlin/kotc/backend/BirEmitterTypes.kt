@@ -65,6 +65,7 @@ import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.util.classId
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.ir.util.eraseTypeParameters
+import org.jetbrains.kotlin.ir.util.collectRealOverrides
 import org.jetbrains.kotlin.ir.util.resolveFakeOverride
 import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol
@@ -710,6 +711,13 @@ internal fun BirEmitter.clrExternalMember(
  * already carries agrees. A view that owns a Kotlin obligation is itself the target. */
 internal fun BirEmitter.callableDeclaration(view: IrSimpleFunction): IrSimpleFunction {
 	if (!view.isFakeOverride) return view
+	// A projected enumeration protocol has no callable Kotlin body. A copied
+	// projection on an abstract fake override still belongs to its applied
+	// ancestor, not to the receiver's own abstract declaration frame.
+	clrExternalMember(view)?.iteratorProtocol?.let { protocol ->
+		view.collectRealOverrides().singleOrNull { clrExternalMember(it)?.iteratorProtocol == protocol }
+			?.let { return it }
+	}
 	// resolveFakeOverride finds implementations. An abstract interface slot
 	// has no implementation, but its unique native declaration still owns
 	// the signature and the constructed interface on a lifted reference.

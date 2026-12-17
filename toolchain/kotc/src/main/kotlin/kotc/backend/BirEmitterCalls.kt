@@ -854,11 +854,7 @@ internal fun instanceTarget(owner: TypeNode, id: String?, key: String?, edges: L
 	if (key != null) return BirInstanceTarget.Native(owner, key, edges, projection, anySlot)
 	require(projection == null) { "External member projection on $owner has no selected declaration" }
 	if (anySlot == true) return BirInstanceTarget.ObjectSlot(owner, true, edges)
-	require(edges != null && edges.any { edge ->
-		edge.declarationId != null || edge.nativeMethodKey != null ||
-			edge.inheritedTargets.orEmpty().any { it.declarationId != null || it.nativeMethodKey != null }
-	}) { "Instance call on $owner has no selected declaration or applied inherited edge" }
-	return BirInstanceTarget.Inherited(owner, edges)
+	return BirInstanceTarget.Inherited(owner, requireNotNull(edges) { "Instance call on $owner has no selection" })
 }
 
 internal fun BirEmitter.selectedUse(call: IrCall) =

@@ -31,7 +31,10 @@ class InstanceTargetTest {
     fun protocolsAndInheritedViewsRequireSelections() {
         val nativeOwner = TypeNode.Fqn("Sequence", assembly = "Library")
         val spelling = BirExternalMemberBinding("Sequence", "iterator")
-        assertIs<BirInstanceTarget.Inherited>(instanceTarget(owner, null, null, listOf(edge), null))
+        val inherited = assertIs<BirInstanceTarget.Inherited>(instanceTarget(owner, null, null, listOf(edge), null))
+        assertFailsWith<IllegalArgumentException> { inherited.copy(overrides = emptyList()) }
+        assertFailsWith<IllegalArgumentException> { BirInstanceTarget.Iterator(nativeOwner, spelling) }
+        assertFailsWith<IllegalArgumentException> { BirInstanceTarget.ObjectSlot(owner, false) }
         assertIs<BirInstanceTarget.Iterator>(instanceTarget(nativeOwner, null, null, null,
             spelling.copy(iteratorProtocol = "steps")))
         assertFailsWith<IllegalArgumentException> { instanceTarget(nativeOwner, null, null, null, spelling) }

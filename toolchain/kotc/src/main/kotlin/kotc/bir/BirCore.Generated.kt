@@ -1052,36 +1052,36 @@ sealed interface BirInstanceTarget {
         override val overrides: List<BirOverride>? = null,
         override val externalMember: BirExternalMemberBinding? = null,
         override val anySlot: Boolean? = null,
-    ) : BirInstanceTarget
+    ) : BirInstanceTarget { init { validateSelection() } }
     data class Native(
         override val ownerType: TypeNode,
         override val nativeMethodKey: String,
         override val overrides: List<BirOverride>? = null,
         override val externalMember: BirExternalMemberBinding? = null,
         override val anySlot: Boolean? = null,
-    ) : BirInstanceTarget
+    ) : BirInstanceTarget { init { validateSelection() } }
     data class Inherited(
         override val ownerType: TypeNode,
         override val overrides: List<BirOverride>,
         override val anySlot: Boolean? = null,
-    ) : BirInstanceTarget
+    ) : BirInstanceTarget { init { validateSelection() } }
     data class Await(
         override val ownerType: TypeNode,
         override val awaitProtocol: String,
         override val awaitResult: TypeNode,
         override val overrides: List<BirOverride>? = null,
         override val externalMember: BirExternalMemberBinding? = null,
-    ) : BirInstanceTarget
+    ) : BirInstanceTarget { init { validateSelection() } }
     data class Iterator(
         override val ownerType: TypeNode,
         override val externalMember: BirExternalMemberBinding,
         override val overrides: List<BirOverride>? = null,
-    ) : BirInstanceTarget
+    ) : BirInstanceTarget { init { validateSelection() } }
     data class ObjectSlot(
         override val ownerType: TypeNode,
         override val anySlot: Boolean,
         override val overrides: List<BirOverride>? = null,
-    ) : BirInstanceTarget
+    ) : BirInstanceTarget { init { validateSelection() } }
 }
 
 data class BirCallInstance(

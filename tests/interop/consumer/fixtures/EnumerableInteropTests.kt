@@ -21,6 +21,12 @@ fun netInteropDescribe(c: Color): String = when (c) {
     else -> "cool"
 }
 
+private abstract class ProjectedEnumerable<Tag, E> : ClrEnumerable<E>
+private class TextValues : ProjectedEnumerable<Int, String>() {
+    override fun GetEnumerator() = EnumerationProbe<String>(arrayOf("direct")).GetEnumerator()
+    override fun iterator(): Iterator<String> = listOf("kotlin").iterator()
+}
+
 private fun <T> firstNativeElement(values: ClrEnumerable<T>): T? {
     for (value in values) return value
     return null
@@ -62,6 +68,12 @@ private fun firstRawElement(source: System.Collections.IEnumerable): Any? {
 class EnumerableInteropTests {
     @TestAttribute
     fun subclassesInheritTheSelectedNativeIterator() {
+        val values: ProjectedEnumerable<Int, String> = TextValues()
+        val read: (ProjectedEnumerable<Int, String>) -> Iterator<String> = ProjectedEnumerable<Int, String>::iterator
+        assertEquals("kotlin", read(values).next())
+        var seen = ""
+        for (value in values) seen += value
+        assertEquals("kotlin", seen)
         val cursor = InheritedPublicRaw().iterator()
         check(cursor.hasNext() && cursor.next() == 17)
         check(cursor.hasNext() && cursor.next() == "public" && !cursor.hasNext())

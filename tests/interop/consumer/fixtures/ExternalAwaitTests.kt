@@ -95,6 +95,8 @@ class ExternalAwaitTests {
     fun memberReturningFrameworkAwaiterPreservesGenericResultsAndSuspends() {
         assertEquals(8, blockOn { MemberOperation<Int>(7, true).await() + 1 })
         assertEquals("ready!", blockOn { MemberOperation<String>("ready", true).await() + "!" })
+        val read: suspend () -> String = MemberOperation<String>("bound", true)::await
+        assertEquals("bound", blockOn(read))
         val number = MemberOperation<Int>(0, false)
         assertEquals(42, completeExternalAwait({ number.Complete(41) }) { number.await() + 1 })
         val text = MemberOperation<String>("unused", false)

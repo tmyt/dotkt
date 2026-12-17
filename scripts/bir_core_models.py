@@ -92,7 +92,7 @@ def outputs(root, definitions):
                     key = member.removesuffix("?")
                     default = "? = null" if member != key else ""
                     lines.append(f"        override val {key}: {types[key]}{default},")
-                lines.append(f"    ) : {base}")
+                lines.append(f"    ) : {base} {{ init {{ validateSelection() }} }}")
             lines += ["}", ""]
             parameters.append(f"    val target: {base}")
         ordered = [pair for pair in fields if pair[0] in required] + [
