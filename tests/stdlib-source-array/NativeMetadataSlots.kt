@@ -1,5 +1,9 @@
 package metadata
 
+internal interface ParentSlot { suspend fun read(): Int }
+internal interface ChildSlot : ParentSlot
+internal suspend fun readInherited(child: ChildSlot): Int = child.read()
+
 internal class ArrayClone(value: CharArray) : System.ICloneable by value
 internal class StringOrder : System.Collections.Generic.IComparer<String> {
     override fun Compare(x: String?, y: String?): Int = 0
