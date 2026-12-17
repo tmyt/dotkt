@@ -375,6 +375,11 @@ Notes:
   kind), `recv` is the function value, and `args` supplies one argument per
   input, including the extension receiver. It has no method selector.
   A nominal member named `invoke` retains its own selected declaration.
+  BIR `irOperation` identifies a compiler operation by the Kotlin IR built-in
+  symbol, not a static callable name. Its ordered `args` carry two operands
+  for equality and comparison, one for data-class array content operations,
+  and none for `noWhenBranchMatchedException`. It has no declaration selector;
+  bir2cir lowers it before CIR. A same-named declaration is an ordinary call.
   BIR `primitiveOperation` carries a selected built-in Kotlin primitive
   operation (`op`, `ownerType`, parameter types `sig`, result `ret`) and its
   `recv` and `args`. Direct calls and callable references share this form.

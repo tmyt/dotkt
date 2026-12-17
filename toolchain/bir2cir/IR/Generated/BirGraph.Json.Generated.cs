@@ -3082,6 +3082,45 @@ internal static partial class BirGraphJson
         };
     }
 
+    internal static BirIrOperation ReadBirIrOperation(ref Utf8JsonReader reader)
+    {
+        Require(reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        OptionalField<string> field0 = default;
+        OptionalField<IBirExpression[]> field1 = default;
+        OptionalField<TypeNode> field2 = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "k": Seen(ref seen, 1UL << 3); if (ReadString(ref reader) != "irOperation") throw new FormatException(); break;
+                case "op":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "args":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirExpression(ref reader)));
+                    break;
+                case "sty":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    break;
+                default: throw new FormatException($"Unknown lowering field {key}");
+            }
+        }
+        Require(reader, JsonTokenType.EndObject);
+        return new BirIrOperation
+        {
+            Op = field0,
+            Args = field1,
+            Sty = field2,
+        };
+    }
+
     internal static BirPrimitiveOperation ReadBirPrimitiveOperation(ref Utf8JsonReader reader)
     {
         Require(reader, JsonTokenType.StartObject);
@@ -14347,6 +14386,7 @@ internal static partial class BirGraphJson
         "defaultArg" => ReadBirDefaultArgument(ref reader),
         "callStatic" => ReadBirCallStatic(ref reader),
         "callInstance" => ReadBirCallInstance(ref reader),
+        "irOperation" => ReadBirIrOperation(ref reader),
         "primitiveOperation" => ReadBirPrimitiveOperation(ref reader),
         "flagsOperation" => ReadBirFlagsOperation(ref reader),
         "functionInvoke" => ReadBirFunctionInvoke(ref reader),

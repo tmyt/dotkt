@@ -13,9 +13,8 @@ static class DataClassArrayMemberLowering
     {
         if (node is IBirExecutablePayload) return node;
         node.VisitChildSlots(child => child.Replace(Apply(child.Value, create)));
-        if (node is not BirCallStatic call
-            || call.Owner.OrDefault() is not TypeNode.Fqn { Name: "kotlin.internal.ir" }) return node;
-        var operation = call.Method.OrDefault() switch {
+        if (node is not BirIrOperation call) return node;
+        var operation = call.Op.OrDefault() switch {
             "dataClassArrayMemberToString" => "contentToString",
             "dataClassArrayMemberHashCode" => "contentHashCode",
             _ => null,

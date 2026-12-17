@@ -74,6 +74,9 @@ class DataClassArrayContentTests {
     fun similarlyNamedOrdinaryFunctionsRemainOrdinaryCalls() {
         check(dataClassArrayMemberToString(intArrayOf(1)) == "ordinary")
         check(dataClassArrayMemberHashCode(intArrayOf(1)) == 123)
+        check(kotlinlike.arraycontent.less(2, 1))
+        check(kotlinlike.arraycontent.EQEQ(1, 2))
+        check(kotlinlike.arraycontent.noWhenBranchMatchedException() == "ordinary")
     }
 
     @TestAttribute

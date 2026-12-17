@@ -131,7 +131,7 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                 val arithmetic = quoteArithmetic[memberFqn]
                 if (arithmetic != null && recv != null && args.size == 1 && sameNumeric(recv, args[0]))
                     return binary(arithmetic, recv, args[0])
-                val comparison = quoteComparisons[memberFqn]
+                val comparison = irOperations[node.symbol]?.let(quoteComparisons::get)
                 if (comparison != null && recv == null && args.size == 2 && sameNumeric(args[0], args[1]))
                     return binary(comparison, args[0], args[1])
                 if (memberFqn?.substringBeforeLast('.') in quoteNumericTypes)
@@ -197,6 +197,6 @@ private val quoteArithmetic = quoteNumericTypes.flatMap { owner ->
     listOf("$owner.plus" to "+", "$owner.minus" to "-", "$owner.times" to "*")
 }.toMap()
 private val quoteComparisons = mapOf(
-    "kotlin.internal.ir.less" to "<", "kotlin.internal.ir.lessOrEqual" to "<=",
-    "kotlin.internal.ir.greater" to ">", "kotlin.internal.ir.greaterOrEqual" to ">=",
+    "less" to "<", "lessOrEqual" to "<=",
+    "greater" to ">", "greaterOrEqual" to ">=",
 )

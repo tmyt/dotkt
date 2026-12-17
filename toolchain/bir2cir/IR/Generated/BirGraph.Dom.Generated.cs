@@ -1371,6 +1371,26 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirIrOperation ReadBirIrOperation(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "k": if (field.Value?.GetValue<string>() != "irOperation") throw new FormatException(); break;
+                case "op": break;
+                case "args": break;
+                case "sty": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirIrOperation at {source.GetPath()}");
+            }
+        return new BirIrOperation
+        {
+            Op = Field<string>(fields, "op", value => value!.GetValue<string>()),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
+        };
+    }
+
     internal static BirPrimitiveOperation ReadBirPrimitiveOperation(JsonNode source)
     {
         var fields = source.AsObject();
@@ -6120,6 +6140,7 @@ internal static class BirGraphDom
         "defaultArg" => ReadBirDefaultArgument(source),
         "callStatic" => ReadBirCallStatic(source),
         "callInstance" => ReadBirCallInstance(source),
+        "irOperation" => ReadBirIrOperation(source),
         "primitiveOperation" => ReadBirPrimitiveOperation(source),
         "flagsOperation" => ReadBirFlagsOperation(source),
         "functionInvoke" => ReadBirFunctionInvoke(source),

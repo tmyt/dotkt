@@ -138,6 +138,22 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	private val sourceFragments: Set<IrPackageFragment> = emptySet(),
 	private val declarationModule: String? = null, private val compilerStdlibSource: Boolean = false) {
 
+	internal val irOperations by lazy {
+		buildMap {
+			val builtins = irBuiltIns ?: return@buildMap
+			put(builtins.eqeqSymbol, "EQEQ")
+			put(builtins.eqeqeqSymbol, "EQEQEQ")
+			put(builtins.noWhenBranchMatchedExceptionSymbol, "noWhenBranchMatchedException")
+			put(builtins.dataClassArrayMemberToStringSymbol, "dataClassArrayMemberToString")
+			put(builtins.dataClassArrayMemberHashCodeSymbol, "dataClassArrayMemberHashCode")
+			builtins.ieee754equalsFunByOperandType.values.forEach { put(it, "ieee754equals") }
+			builtins.lessFunByOperandType.values.forEach { put(it, "less") }
+			builtins.lessOrEqualFunByOperandType.values.forEach { put(it, "lessOrEqual") }
+			builtins.greaterFunByOperandType.values.forEach { put(it, "greater") }
+			builtins.greaterOrEqualFunByOperandType.values.forEach { put(it, "greaterOrEqual") }
+		}
+	}
+
 	internal var constructedOverrides: kotc.frontend.FirOverrideConstructions? = null
 	internal var classifierIds: kotc.pipeline.ClrFirClassifierIds? = null
 	internal fun compilerStdlibType(name: String, args: List<TypeNode>? = null): TypeNode.Fqn =

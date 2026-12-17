@@ -13,7 +13,7 @@ static partial class PrimitiveOperatorLowering
         ReferenceMetadataIndex refs)
         => SourceGraphRewrite.Rewrite(root, (node, scope) =>
             SelectedOperation(node, selectsStdlib, "compareTo") is { } comparison
-                && IntegralComparison(comparison, refs) is { } result ? result : RewriteNode(node, scope, selectsStdlib));
+                && IntegralComparison(comparison, refs) is { } result ? result : RewriteNode(node, scope, selectsStdlib, refs));
 
     // Kotlin compares in the wider numeric type of the two (Int.compareTo(Double) as Double, Long.compareTo(Float) as
     // Float, and Byte/Short widen to Int); Char and Boolean compare only with themselves. Null when the pair is not a
@@ -67,8 +67,9 @@ static partial class PrimitiveOperatorLowering
     }
 
     internal static BirGraphValue RewriteNode(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
-        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
-        => (BirGraphValue)TypedOperator(node, locals, selectsStdlib) ?? node;
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib, ReferenceMetadataIndex refs)
+        // Imported defaults materialize between the early and post-splice walks.
+        => FailureIntrinsicLowering.Rewrite(node, refs) ?? (BirGraphValue)TypedOperator(node, locals, selectsStdlib) ?? node;
 
     // A primitive recipe belongs to Kotlin vocabulary, never to a selected native or bound method.
     // For a declared stdlib operation the ID, not its display spelling, must authorize that role.
@@ -111,7 +112,7 @@ static partial class PrimitiveOperatorLowering
     static IBirExpression TypedOperator(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
     {
-        if (node is BirCallStatic call) return TypedIntrinsic(call, locals);
+        if (node is BirIrOperation call) return TypedIntrinsic(call, locals);
         if (SelectedOperation(node, selectsStdlib) is not { } memberCall
             || memberCall.Op.OrDefault() is not { } member) return null;
         var args = memberCall.Args.OrEmpty();
@@ -134,15 +135,13 @@ static partial class PrimitiveOperatorLowering
             : Binary(symbol, TypedOperand(receiver, owner), Integer(1)));
     }
 
-    static IBirExpression TypedIntrinsic(BirCallStatic call, IReadOnlyDictionary<string, TypeNode> locals)
+    static IBirExpression TypedIntrinsic(BirIrOperation call, IReadOnlyDictionary<string, TypeNode> locals)
     {
-        if (call.Owner.OrDefault() is not TypeNode.Fqn owner
-            || ReferenceMetadataIndex.BareOwnerFqn(owner.Name) != IntrinsicOwner || !call.Method.HasValue) return null;
         var args = call.Args.OrEmpty();
         if (args.Length != 2) return null;
         var left = args[0];
         var right = args[1];
-        var member = call.Method.Value;
+        var member = call.Op.Value;
         if (CompareOp.TryGetValue(member, out var comparison))
             return Binary(comparison, TypedCompareOperand(left, right, locals), TypedCompareOperand(right, left, locals));
         if (member == "EQEQ")

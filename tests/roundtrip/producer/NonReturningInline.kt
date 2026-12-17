@@ -7,6 +7,10 @@ inline fun <R> spinDoWhile(step: () -> Unit): R { do { step() } while (true) }
 inline fun <R> throwAfterStep(step: () -> Unit): R { step(); error("after step") }
 inline fun runUnitStep(step: () -> Unit) { step() }
 enum class InlineMode { First, Second }
+fun defaultModeValue(mode: InlineMode, value: Int = when (mode) {
+    InlineMode.First -> 1
+    InlineMode.Second -> 2
+}): Int = value
 inline fun requireWithMessage(ok: Boolean, noinline message: () -> Any) = require(ok, message)
 inline fun <R> withMode(mode: InlineMode, block: (Int) -> R): R {
     val n = when (mode) {

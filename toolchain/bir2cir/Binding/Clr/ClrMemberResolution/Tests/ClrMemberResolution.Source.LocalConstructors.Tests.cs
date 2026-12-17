@@ -174,8 +174,8 @@ static partial class ClrMemberResolution
                     },
                 } },
             }]);
-            var failureIntrinsic = FailureIntrinsicLowering.Rewrite(new BirCallStatic {
-                Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "noWhenBranchMatchedException",
+            var failureIntrinsic = FailureIntrinsicLowering.Rewrite(new BirIrOperation {
+                Op = "noWhenBranchMatchedException", Args = Array.Empty<IBirExpression>(),
             }, stdlib);
             Need(failureIntrinsic is BirThrowExpression { Value.Value: BirNew failureConstruction }
                 && failureConstruction.ConstructorDeclarationId.Value == "message",
@@ -185,8 +185,8 @@ static partial class ClrMemberResolution
             var applicationRefused = false;
             try
             {
-                FailureIntrinsicLowering.Rewrite(new BirCallStatic {
-                    Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "noWhenBranchMatchedException",
+                FailureIntrinsicLowering.Rewrite(new BirIrOperation {
+                    Op = "noWhenBranchMatchedException", Args = Array.Empty<IBirExpression>(),
                 }, references);
             }
             catch (InvalidOperationException failure) when (failure.Message.Contains("'kotlin.IllegalStateException' in 'DotKt.Stdlib'"))
