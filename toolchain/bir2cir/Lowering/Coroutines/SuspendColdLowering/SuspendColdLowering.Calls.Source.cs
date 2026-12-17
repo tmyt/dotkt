@@ -78,8 +78,6 @@ static partial class SuspendColdLowering
         {
             if (source is BirFunctionInvoke { InvokedType.Value: TypeNode.Fn { Suspend: true } } invoke)
                 return SuspendValueColdCall(invoke, output);
-            var method = SourceOperandMethod(source) + "$dotkt_suspend";
-            var identity = source.DeclarationIdentityFact.OrDefault() is { } sourceIdentity ? sourceIdentity + "|cold" : null;
             var order = EvalOrderOf((IBirExpression)source, _isValueFqn).Value;
             var rewritten = order.Operands.Select(operand => operand == null ? null : Rewrite(operand, output)).ToArray();
             var receiver = order.HasReceiver ? rewritten[0] : null;
@@ -110,8 +108,10 @@ static partial class SuspendColdLowering
                         true, call.Super.OrDefault(), call.Dispatch.OrDefault(), call.ReceiverMode.OrDefault());
                     break;
                 case BirCallInstance call:
+                    var target = NamedColdTarget();
                     var instance = new BirCallInstance { OwnerType = ExplicitCallType(call.OwnerType), Virtual = call.Virtual.OrDefault(),
-                        Recv = SourceOperandField(receiver), Method = method, Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
+                        Method = target.Method, DeclarationId = target.Id, LocalMethodDefinition = target.Definition,
+                        Recv = SourceOperandField(receiver), Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
                     if (call.ClrOwnerResolved.OrDefault()) instance.ClrOwnerResolved = true;
                     if (call.Super.HasValue)
                     {
@@ -129,7 +129,6 @@ static partial class SuspendColdLowering
                             instance.Recv = new BirCast { Type = BirGraphValue.CopyType(exactOwner),
                                 E = SourceOperandField(receiver), _exactBridgeCast = true };
                     }
-                    if (identity != null) instance.DeclarationId = identity;
                     var instanceSignature = SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes,
                         arguments.Length - 1, call.NullableWitnessCount.OrDefault());
                     instance.Sig = instanceSignature;
@@ -137,10 +136,10 @@ static partial class SuspendColdLowering
                     result = instance;
                     break;
                 case BirCallStatic call:
-                    var plain = new BirCallStatic { Owner = ExplicitCallType(call.Owner), Method = method,
+                    var entry = NamedColdTarget();
+                    var plain = new BirCallStatic { Owner = ExplicitCallType(call.Owner), CalleeOwner = call.CalleeOwner,
+                        Method = entry.Method, DeclarationId = entry.Id, LocalMethodDefinition = entry.Definition,
                         Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
-                    if (call.CalleeOwner.HasValue) plain.CalleeOwner = call.CalleeOwner;
-                    if (identity != null) plain.DeclarationId = identity;
                     _module.ProjectCallSignature(call, plain, ContStar());
                     var staticSignature = SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes,
                         arguments.Length - 1, call.NullableWitnessCount.OrDefault());
@@ -152,8 +151,6 @@ static partial class SuspendColdLowering
             }
             // Appending the continuation changes the operands, not the method's
             // generic arguments or the witnesses already selected for them.
-            if (source.LocalMethodDefinition is { } selected)
-                ((BirGraphValue)result).LocalMethodDefinition = _module.ColdDefinitionOf(selected);
             if (source.MethodWitnessFacts.HasValue)
                 ((BirGraphValue)result).MethodWitnessFacts = source.MethodWitnessFacts.Value
                     .Select(witness => (BirMethodWitness)_module.Transitions.CloneIndependent(witness)).ToArray();
@@ -161,6 +158,19 @@ static partial class SuspendColdLowering
                 ((BirGraphValue)result).MaterialMethodArguments = material.ToDictionary(
                     entry => entry.Key, entry => BirGraphValue.CopyType(entry.Value));
             return result;
+
+            // A Kotlin cold entry is the image of the selected hot declaration.
+            // Native calls instead use the published entry of their linked MethodDef.
+            (string Method, OptionalField<string> Id, MethodDefinitionIdentity Definition) NamedColdTarget()
+            {
+                var id = source.DeclarationIdentityFact.OrDefault();
+                var local = source.LocalMethodDefinition;
+                if (id == null && local == null)
+                    throw new InvalidOperationException("Named suspend call has no selected hot declaration");
+                return (SourceOperandMethod(source) + "$dotkt_suspend",
+                    id == null ? default(OptionalField<string>) : id + "|cold",
+                    local == null ? null : _module.ColdDefinitionOf(local));
+            }
 
             void LinkNative(OptionalField<TypeNode> owner, OptionalField<string> key,
                 OptionalField<BirMemberReference> linked, TypeNode[] signature, bool instance, bool superCall,
