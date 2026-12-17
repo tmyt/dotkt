@@ -331,8 +331,7 @@ static partial class ClrMemberResolution
                 MemberRefNode.Kinds.Method, open, Array.Empty<TypeNode>());
             var constrained = new BirConstrainedCall { Ret = text };
             WriteSourceReferencedCall(localTypes, eventRefs, constrained, new ReferencedCallPlan(
-                Signature: selectedReference.ParameterTypes, Reference: selectedReference, Declaration: declaration,
-                IdentityBound: true, StampReturn: true));
+                declaration, selectedReference, StampReturn: true));
             Need(constrained.ResolvedMemberReturn.Value == constrained.MemberRef.Value.ReturnType.Value
                 && constrained.ResolvedMemberReturn.Value == readMethod.ResolvedMemberReturn.Value
                 && constrained.Ret.Value == text,

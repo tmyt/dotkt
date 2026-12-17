@@ -4,18 +4,18 @@ using DotKt.Bir.Lowering;
 
 static partial class ClrMemberResolution
 {
-    abstract record ReferencedTarget;
-    sealed record KotlinTarget(string Identity, string NativeWitness) : ReferencedTarget;
-    sealed record NativeTarget(string Key) : ReferencedTarget;
+    abstract record ReferencedTarget(TypeNode.Fqn Owner);
+    sealed record KotlinTarget(TypeNode.Fqn Owner, string Identity, string NativeWitness) : ReferencedTarget(Owner);
+    sealed record NativeTarget(TypeNode.Fqn Owner, string Key) : ReferencedTarget(Owner);
 
-    sealed record ReferencedCallInput(string Kind, TypeNode Owner, string Name, TypeNode[] Signature,
+    sealed record ReferencedCallInput(string Kind, string Name, TypeNode[] Signature,
         int MethodArity, ReferencedTarget Target, TypeNode[] SourceSignature,
         string PropertyName, string PropertyKind, string Prop, bool Super);
 
-    sealed record ReferencedCallPlan(bool PropertySelected = false,
-        string PropertyName = null, string PropertyKind = null, string PhysicalName = null, bool SetVirtual = false,
-        TypeNode[] Signature = null, MemberRefNode Reference = null, MethodInfo Declaration = null,
-        TypeNode[] DelegateOwnerArguments = null, bool IdentityBound = false, bool StampReturn = false);
+    sealed record ReferencedCallPlan(MethodInfo Declaration, MemberRefNode Reference,
+        bool PropertySelected = false, string PropertyName = null, string PropertyKind = null,
+        string PhysicalName = null, bool SetVirtual = false, bool StampReturn = false,
+        TypeNode[] SourceOwnerArguments = null);
 
     // Initial binding of a compiler-authored operation. Its producer owns
     // the provider and signature; the resulting reference owns later linking.
@@ -36,11 +36,11 @@ static partial class ClrMemberResolution
     static ReferencedCallPlan PlanReferencedCall(ReferencedCallInput call, string context,
         ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes)
     {
-        if (call.Owner is not TypeNode.Fqn owner || call.Name == null || call.Signature == null)
-            return new();
+        if (call.Name == null || call.Signature == null) return null;
+        var owner = call.Target.Owner;
         var isStatic = call.Kind is "callStatic" or "newDelegate";
         var signature = call.SourceSignature ?? call.Signature;
-        if (signature.Any(type => type == null)) return new();
+        if (signature.Any(type => type == null)) return null;
         KotlinPropertyAccessors.TryCallIdentity(call.PropertyName, call.PropertyKind, call.Name, call.Prop,
             out var propertyName, out var propertyKind);
         var name = call.Name;
@@ -50,8 +50,7 @@ static partial class ClrMemberResolution
             var open = ResolveOwnerType(owner, refs);
             var selected = ClrDeclarationMatching.MethodForNativeKey(refs, open, call.MethodArity, !isStatic, native.Key);
             var reference = ClrMemberReferences.MemberRefOf(refs, localTypes, selected, MemberRefNode.Kinds.Method, open, owner.Args);
-            return new(Signature: reference.ParameterTypes, Reference: reference, Declaration: selected,
-                DelegateOwnerArguments: (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
+            return new(selected, reference);
         }
         var kotlin = (KotlinTarget)call.Target;
         var callOwner = refs.SelectedCallOwner(kotlin.Identity, owner) ?? ResolveOwnerType(owner, refs)
@@ -66,9 +65,7 @@ static partial class ClrMemberResolution
         var linked = ClrMemberReferences.MemberRefOf(refs, localTypes, declaration, MemberRefNode.Kinds.Method, callOwner, owner.Args);
         return new(PropertySelected: property, PropertyName: propertyName,
             PropertyKind: propertyKind, PhysicalName: linked.Name, SetVirtual: property && declaration.IsVirtual && !call.Super,
-            Signature: linked.ParameterTypes, Reference: linked, Declaration: declaration,
-            DelegateOwnerArguments: (linked.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>(),
-            IdentityBound: true, StampReturn: call.Kind == "constrainedCall");
+            Reference: linked, Declaration: declaration, StampReturn: call.Kind == "constrainedCall");
     }
 
     static void CheckNativeWitness(ReferenceMetadataIndex refs, MethodInfo declaration, string witness)

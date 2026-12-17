@@ -23,8 +23,8 @@ static partial class ClrMemberResolution
                 return;
             }
             var input = ReadSourceReferencedCall(node, refs, readSourceSignature, localDeclarationIds);
-            if (input != null)
-                WriteSourceReferencedCall(localTypes, refs, node, PlanReferencedCall(input, context, refs, localTypes));
+            if (input != null && PlanReferencedCall(input, context, refs, localTypes) is { } plan)
+                WriteSourceReferencedCall(localTypes, refs, node, plan);
         }
         Walk(root, file ?? "<unknown>");
         releaseSourceSignatures(root);
@@ -43,15 +43,11 @@ static partial class ClrMemberResolution
         return $"{fallback}: {name}";
     }
 
-    static string ReferencedInstanceIdentity(BirCallInstance call, ReferenceMetadataIndex refs)
+    static ReferencedTarget SelectedMethod(TypeNode applied, string identity, string key)
     {
-        if (call.DeclarationId.HasValue) return call.DeclarationId.Value;
-        if (call.MemberRef.IsPresent || call.NativeMethodKey.HasValue || !call.Overrides.HasValue
-            || call.OwnerType.OrDefault() is not TypeNode.Fqn { KotlinAssembly: not null } owner) return null;
-        // The current dispatch view can publish a physical implementation of
-        // the already selected override set. Resolve this only after receiver
-        // representation is known: it is not a reusable Kotlin declaration ID.
-        return refs.PublishedInheritedProjection(owner, RoundtripMetadata.SelectedOverrideIds(call.Overrides.Value));
+        if (applied is not TypeNode.Fqn owner) return null;
+        if (identity != null) return new KotlinTarget(owner, identity, key);
+        return key != null ? new NativeTarget(owner, key) : null;
     }
 
     static ReferencedCallInput ReadSourceReferencedCall(BirGraphValue node, ReferenceMetadataIndex refs,
@@ -69,8 +65,7 @@ static partial class ClrMemberResolution
             BirNewBoundDelegate c => (c.MemberRef.OrDefault(), null),
             _ => throw new InvalidOperationException(),
         };
-        var identity = node is BirCallInstance instance ? ReferencedInstanceIdentity(instance, refs)
-            : node.DeclarationIdentityFact.OrDefault();
+        var identity = node.DeclarationIdentityFact.OrDefault();
         if (identity != null && localIds.Contains(identity)) return null;
         if (linked != null)
         {
@@ -78,46 +73,57 @@ static partial class ClrMemberResolution
             var method = refs.CheckLinkedMethod(linked, identity, witness)
                 ?? throw new InvalidOperationException("bir2cir: existing member reference disagrees with the selected method");
             CheckNativeWitness(refs, method, witness);
-            if (identity != null) ConsumeReferencedIdentity(node);
-            if (witness != null)
-                switch (node)
-                {
-                    case BirCallStatic c: c.NativeMethodKey = default; break;
-                    case BirCallInstance c: c.NativeMethodKey = default; break;
-                    case BirConstrainedCall c: c.NativeMethodKey = default; break;
-                }
+            BindExternalMethod(node, linked);
             return null;
         }
-        if (identity == null && witness == null) return null;
-        ReferencedTarget target = identity != null ? new KotlinTarget(identity, witness) : new NativeTarget(witness);
+        var applied = node switch {
+            BirCallStatic c => c.Owner.OrDefault() ?? c.CalleeOwner.OrDefault() ?? c.OwnerType.OrDefault(),
+            BirCallInstance c => c.OwnerType.OrDefault(),
+            BirConstrainedCall c => c.Iface.OrDefault(),
+            BirNewDelegate c => c.CalleeOwner.OrDefault(),
+            BirNewBoundDelegate c => c.CalleeOwner.OrDefault() ?? c.OwnerType.OrDefault(),
+            _ => throw new InvalidOperationException(),
+        };
+        // A published implementation of the selected override set is an
+        // applied dispatch view, not a second choice for a keyed operand.
+        if (identity == null && witness == null && node is BirCallInstance { MemberRef.IsPresent: false, Overrides.HasValue: true } inherited
+            && applied is TypeNode.Fqn { KotlinAssembly: not null } owner)
+        {
+            identity = refs.PublishedInheritedProjection(owner, RoundtripMetadata.SelectedOverrideIds(inherited.Overrides.Value));
+            if (identity != null && localIds.Contains(identity)) return null;
+        }
+        var target = SelectedMethod(applied, identity, witness);
+        if (target == null) return null;
         var arity = node.ApplicationTypeArguments.OrEmpty().Length;
         return node switch {
-            BirCallStatic c => new(c.Tag, c.Owner.OrDefault() ?? c.CalleeOwner.OrDefault() ?? c.OwnerType.OrDefault(),
-                c.Method.OrDefault(), c.Sig.OrDefault(), arity, target, readSourceSignature(c),
+            BirCallStatic c => new(c.Tag, c.Method.OrDefault(), c.Sig.OrDefault(), arity, target, readSourceSignature(c),
                 c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), false),
-            BirCallInstance c => new(c.Tag, c.OwnerType.OrDefault(), c.Method.OrDefault(), c.Sig.OrDefault(),
+            BirCallInstance c => new(c.Tag, c.Method.OrDefault(), c.Sig.OrDefault(),
                 arity, target, null, c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), c.Super.OrDefault()),
-            BirConstrainedCall c => new(c.Tag, c.Iface.OrDefault(), c.Method.OrDefault(), c.Sig.OrDefault(),
+            BirConstrainedCall c => new(c.Tag, c.Method.OrDefault(), c.Sig.OrDefault(),
                 arity, target, null, c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), c.Super.OrDefault()),
-            BirNewDelegate c => new(c.Tag, c.CalleeOwner.OrDefault(), c.Method.OrDefault(), c.Sig.OrDefault(),
+            BirNewDelegate c => new(c.Tag, c.Method.OrDefault(), c.Sig.OrDefault(),
                 arity, target, null, null, null, null, false),
-            BirNewBoundDelegate c => new(c.Tag, c.CalleeOwner.OrDefault() ?? c.OwnerType.OrDefault(), c.Method.OrDefault(),
+            BirNewBoundDelegate c => new(c.Tag, c.Method.OrDefault(),
                 c.Sig.OrDefault(), arity, target, null, null, null, null, false),
             _ => throw new InvalidOperationException(),
         };
     }
 
-    static void ConsumeReferencedIdentity(BirGraphValue node)
+    // Consume the source selection at the same transition that installs
+    // the exact external operand. Generic lowering can retain its origin.
+    static void BindExternalMethod(BirGraphValue node, BirMemberReference reference)
     {
         if (node.ApplicationTypeArguments.OrEmpty().Length != 0 && node.DeclarationIdentityFact.OrDefault() is string id)
             node.SelectedGenericCallable = id;
         switch (node)
         {
-            case BirCallStatic call: call.DeclarationId = default; break;
-            case BirCallInstance call: call.DeclarationId = default; break;
-            case BirConstrainedCall call: call.DeclarationId = default; break;
-            case BirNewDelegate call: call.DeclarationId = default; break;
-            case BirNewBoundDelegate call: call.DeclarationId = default; break;
+            case BirCallStatic c: c.MemberRef = reference; c.DeclarationId = default; c.NativeMethodKey = default; break;
+            case BirCallInstance c: c.MemberRef = reference; c.DeclarationId = default; c.NativeMethodKey = default; break;
+            case BirConstrainedCall c: c.MemberRef = reference; c.DeclarationId = default; c.NativeMethodKey = default; break;
+            case BirNewDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;
+            case BirNewBoundDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;
+            default: throw new InvalidOperationException("Expected a referenced method operand");
         }
     }
 
@@ -142,10 +148,8 @@ static partial class ClrMemberResolution
                     if (plan.SetVirtual) call.Virtual = true;
                     break;
             }
-        if (plan.IdentityBound) ConsumeReferencedIdentity(node);
-        if (plan.Signature == null) return;
-        var signature = plan.Signature.Select(BirGraphValue.CopyType).ToArray();
-        var reference = BirMemberReference.FromPhysical(plan.Reference);
+        var signature = plan.Reference.ParameterTypes.Select(BirGraphValue.CopyType).ToArray();
+        BindExternalMethod(node, BirMemberReference.FromPhysical(plan.Reference));
         OptionalField<TypeNode> RetainCarrierResultScope(OptionalField<TypeNode> current)
         {
             // The call can still request a different logical result. Only an
@@ -166,33 +170,30 @@ static partial class ClrMemberResolution
                 // Linkage takes the MethodDef's physical signature; value
                 // conversion still owns the selected Kotlin callable shape.
                 MarkFunctionParameters(call, call.Sig.OrDefault());
-                call.NativeMethodKey = default;
-                call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
+                call.Sig = signature; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 call.Ret = RetainCarrierResultScope(call.Ret);
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirCallInstance call:
                 MarkFunctionParameters(call, call.Sig.OrDefault());
-                call.NativeMethodKey = default;
-                call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
+                call.Sig = signature; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 call.Ret = RetainCarrierResultScope(call.Ret);
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirConstrainedCall call:
                 MarkFunctionParameters(call, call.Sig.OrDefault());
-                call.NativeMethodKey = default;
-                call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
+                call.Sig = signature; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 if (plan.StampReturn) call.ResolvedMemberReturn = SignatureValueTypes.Of(plan.Reference.ReturnType);
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirNewDelegate call:
-                call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
+                call.Sig = signature; call._resolvedMethodTypeParams = parameters;
                 break;
             case BirNewBoundDelegate call:
-                call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
+                call.Sig = signature; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 break;
         }
@@ -201,6 +202,6 @@ static partial class ClrMemberResolution
     static void StampSourceReferencedDelegateTargets(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, IBirExpression[] arguments, TypeNode[] methodArguments,
         ReferencedCallPlan plan)
         => StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, arguments, methodArguments,
-            plan.Declaration, plan.DelegateOwnerArguments);
+            plan.Declaration, plan.SourceOwnerArguments ?? (plan.Reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
 
 }
