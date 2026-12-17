@@ -53,6 +53,23 @@ static partial class FBoundStarProjectionErasure
             var nestedBinding = context.Bindings.GetCapturedSource(nested);
             SynthesizeSource(context.Owners[outer.Name.Value], context);
             var state = new SourceRewriteState(context, (_, _) => null);
+            // A selected generic instance slot with both an owner and a method variable.
+            var integer = new TypeNode.Fqn("System.Int32");
+            var list = ClrMemberResolution.ResolveOwnerType(new TypeNode.Fqn("System.Collections.Generic.List", [integer]), references);
+            var convert = list.GetMethods().Single(m => m.Name == "ConvertAll" && m.IsGenericMethodDefinition);
+            var selectedList = new TypeNode.Fqn(list.FullName, [integer]) { Assembly = list.Assembly.GetName().Name };
+            var function = new TypeNode.Fn(false, new TypeNode.Tv("method", 0), [new TypeNode.Tv("type", 0)]);
+            var callback = new BirNewDelegate();
+            var binding = new MemberBinding(list.FullName, convert.Name, 1, null, false, false,
+                ParamTypeNodes: [function], MetadataToken: convert.MetadataToken) { DeclaringReference = DeclaringReference.Of(list) };
+            var imported = (BirCallInstance)InnerFactoryCall(new ProjectedInnerEntry.Imported(selectedList, binding),
+                [new BirLocal { Name = "source" }, callback], [integer], null, state, projected: true);
+            Require(imported._resolvedMethodTypeParams.OrEmpty().Length == 1
+                && imported.MemberRef.Value.Assembly.Value == selectedList.Assembly
+                && imported.SelectedFunctionParameters?.Single() == function
+                && imported.TypeArgs.Value.Single() == integer
+                && callback.DotktDelegateSlot.OrDefault() is TypeNode.Fqn { Args: [var input, var output] }
+                && input == integer && output == integer, "selected imported factory lost its generic declaration or delegate frame");
             var factory = context.Declarations.InnerFactories(context.Owners[outer.Name.Value]).Values.Single();
             var baseline = (BirCallInstance)BindStarInnerConstructionSource(construction, null, null, state);
             Require(baseline.Sig.Value.Single() is TypeNode.Tv { Scope: "method", I: 0 }
@@ -70,6 +87,8 @@ static partial class FBoundStarProjectionErasure
             var replacement = BindStarInnerConstructionSource(construction, null, null, state);
             ((BirExpressionStatement)caller.Body.Value[0]).Expr = OptionalField<IBirExpression>.Of((IBirExpression)replacement);
             Require(replacement is BirCallInstance call && call.Method.Value == factory.Slot.Name.Value
+                && call.LocalMethodDefinition != null && ReferenceEquals(call.LocalMethodDefinition, factory.Slot.LocalMethodDefinition)
+                && !call.MemberRef.IsPresent
                 && call.OwnerType.Value == new TypeNode.Fqn(context.Owners[outer.Name.Value].ErasedName)
                 && ReferenceEquals(call.Recv.Value, receiver) && ReferenceEquals(call.Args.Value.Single(), operand)
                 && call.TypeArgs.Value is [TypeNode.Fqn { Name: "kotlin.String" }] && call._innerFactoryArguments.Value

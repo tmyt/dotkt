@@ -44,9 +44,9 @@ static partial class FBoundStarProjectionErasure
         while (!used.Add(SourceMethodKey(slot))) { slot.Name = slot.Name.Value + "$"; slot.DeclarationSourceName = slot.Name; }
         var reference = CreateReferenceContractSource(outer, parameters, id, slot, context);
         if (reference == null) methods.Add(slot);
-        context.Declarations.ProjectedInnerFactories.Add(id, new(reference?.Owner ?? new TypeNode.Fqn(outer.ErasedName),
-            slot.Name.Value, frame.Length, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-            slot.Ret.Value, reference, RuntimeMethodDefinitions.IdentityOf(slot)));
+        context.Declarations.ProjectedInnerFactories.Add(id, reference == null
+            ? new ProjectedInnerEntry.Local(new TypeNode.Fqn(outer.ErasedName), slot)
+            : new ProjectedInnerEntry.Managed(reference));
     }
 
     static void MaterializeProjectedInnerFactory(IBirTypeDeclaration outer, BirFunctionDeclaration slot, TypeNode.Fqn slotOwner,

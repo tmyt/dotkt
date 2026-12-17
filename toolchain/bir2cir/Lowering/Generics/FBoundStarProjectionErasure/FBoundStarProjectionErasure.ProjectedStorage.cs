@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class FBoundStarProjectionErasure
 {
     internal sealed record ProjectedStorageOwner(string Exact, string Carrier, string Implementation, string Outer, string OuterCarrier,
-        ProjectedClassStorageFrame.InterfaceSlot[] Slots, IReadOnlyDictionary<string, string> Constructors,
+        ProjectedClassStorageFrame.InterfaceSlot[] Slots, IReadOnlyDictionary<string, MethodDefinitionIdentity> Constructors,
         ProjectedConstructorPlan Entry, StorageOverride[] Overrides);
 
     internal sealed record StorageOverride(string Body, string OwnSlot, string Parent, string ParentOwner, bool Suspend);
@@ -28,7 +28,7 @@ static partial class FBoundStarProjectionErasure
         var constructors = definition.Ctors.OrEmpty().Where(c => c.DeclarationId.HasValue).ToArray();
         if (constructors.Length == 0) return;
         var used = carrier.Methods.OrEmpty().Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
-        var ids = new Dictionary<string, string>(StringComparer.Ordinal);
+        var ids = new Dictionary<string, MethodDefinitionIdentity>(StringComparer.Ordinal);
         var entry = frame.Constructor(owner.OuterCount);
         int next = 0;
         foreach (var constructor in constructors)
@@ -37,7 +37,6 @@ static partial class FBoundStarProjectionErasure
             var factoryId = StorageFactoryId(id);
             string name;
             do name = "$projectedCtor$" + next++; while (!used.Add(name));
-            ids.Add(id, factoryId);
             var generic = frame.Declare();
             var methodFrame = Enumerable.Range(0, generic.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
             TypeNode InMethod(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, methodFrame);
@@ -51,8 +50,10 @@ static partial class FBoundStarProjectionErasure
                 // The implementation's constructor frame exists only after physical lowering.
                 Body = Array.Empty<IBirStatement>(),
             };
+            var link = RuntimeMethodDefinitions.IdentityOf(factory);
+            ids.Add(id, link);
             context.Declarations.ProjectedConstructors.Add(factoryId,
-                (owner.ErasedName, name, entry, RuntimeMethodDefinitions.IdentityOf(factory)));
+                (owner.ErasedName, name, entry, link));
             carrier.Methods = carrier.Methods.OrEmpty().Append(factory).ToArray();
         }
         var outer = owner.Inner && owner.SemanticOwner != null && context.Owners.TryGetValue(owner.SemanticOwner, out var enclosing)
@@ -87,8 +88,7 @@ static partial class FBoundStarProjectionErasure
         var frames = new Dictionary<string, BirTypeParameter[]>(StringComparer.Ordinal);
         foreach (var p in carriers.ProjectedStorage) {
             var id = p.Constructors.Values.First();
-            var factory = declarations[p.Carrier].Single().type.Methods.Value.Single(m =>
-                m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == id);
+            var factory = declarations[p.Carrier].Single().type.Methods.Value.Single(m => m.LocalMethodDefinition == id);
             var frame = factory.TypeParams.Value.Select(param => CapturedGenericInvocation.CloneParameter(param, t =>
                 CapturedGenericInvocation.Map(t, tv => tv.Scope == "method" ? new TypeNode.Tv("type", tv.I) : tv))).ToArray();
             frames.Add(p.Exact, frame);
@@ -225,8 +225,7 @@ static partial class FBoundStarProjectionErasure
                 constructor.RoundtripDeclarationIdentity = default;
                 if (id == null || !plan.Constructors.TryGetValue(id, out var factoryId)) continue;
                 constructor.Vis = "internal";
-                var factory = carrier.Methods.Value.Single(m =>
-                    m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == factoryId);
+                var factory = carrier.Methods.Value.Single(m => m.LocalMethodDefinition == factoryId);
                 RoundtripMetadata.StampProjectedConstructor(factory, plan.Entry);
                 if (plan.Outer != null && carriers.ProjectedInnerFactories.ContainsKey(ProjectedInnerFactoryId(id)))
                     innerFactories.Add((plan,id,factory,prefix,exactParameters.Length));
@@ -246,9 +245,8 @@ static partial class FBoundStarProjectionErasure
         foreach (var (inner,id,factory,prefix,original) in innerFactories)
         {
             var entryId = ProjectedInnerFactoryId(id);
-            var slotOwner = carriers.ProjectedInnerFactories[entryId];
-            var slot = declarations[slotOwner.Name].Single().type.Methods.Value.Single(m =>
-                m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == entryId);
+            var (slotOwner, definition) = carriers.ProjectedInnerFactories[entryId];
+            var slot = declarations[slotOwner.Name].Single().type.Methods.Value.Single(m => m.LocalMethodDefinition == definition);
             MaterializeProjectedInnerFactory(declarations[inner.Outer].Single().type, slot, slotOwner,
                 factory, inner, prefix, original, null, referenceBuild);
             if (implementations.TryGetValue(inner.Outer, out var outer))

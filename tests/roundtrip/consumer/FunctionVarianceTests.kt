@@ -43,6 +43,8 @@ class FunctionVarianceTests {
     fun nominalFunctionsCanBePassedAndRetainTheirIdentity() {
         val direct = Direct()
         val function: (Int) -> Int = direct
+        val outer: CallbackOwner<*> = CallbackOwner<String>()
+        check(outer.Entry(direct).callback(21) == 42)
         check(retainFunctionValue(function)(21) == 42)
         check((retainFunctionValue(function) as Any) === direct)
         val fromBox = boxedValue(function).value

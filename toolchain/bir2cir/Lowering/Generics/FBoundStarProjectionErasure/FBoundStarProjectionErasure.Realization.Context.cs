@@ -52,9 +52,12 @@ static partial class FBoundStarProjectionErasure
         }
     }
 
-    internal sealed record ProjectedInnerEntry(TypeNode.Fqn Owner, string Name, int Arity,
-        TypeNode[] Parameters, TypeNode Result, SourceReferenceContract ReferenceContract = null,
-        MethodDefinitionIdentity LocalDefinition = null);
+    internal abstract record ProjectedInnerEntry(TypeNode.Fqn Owner)
+    {
+        internal sealed record Local(TypeNode.Fqn Declaring, BirFunctionDeclaration Slot) : ProjectedInnerEntry(Declaring);
+        internal sealed record Imported(TypeNode.Fqn Declaring, MemberBinding Slot) : ProjectedInnerEntry(Declaring);
+        internal sealed record Managed(SourceReferenceContract Contract) : ProjectedInnerEntry(Contract.Owner);
+    }
 
     internal sealed record SourceInnerFactory(Owner Outer, Owner Inner, DeclarationBinding Constructor,
         BirFunctionDeclaration Slot, BirFunctionDeclaration Bridge, int[] TypeArgs)

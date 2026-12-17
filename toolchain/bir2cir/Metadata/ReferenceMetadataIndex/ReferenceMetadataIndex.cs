@@ -488,14 +488,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var member = ManagedReferenceSlot(contract.Owner, contract.Methods);
             var owner = contract.Owner with { Args = contract.Slots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray() };
             var reference = ImportManagedReferenceContract(owner, member, contract.Methods);
-            factory = new(owner, member.Name, member.MethodArity, member.ParamTypeNodes, reference.Slot.Ret.Value, reference);
+            factory = new FBoundStarProjectionErasure.ProjectedInnerEntry.Managed(reference);
             return true;
         }
         if (!TryReferenceExistentialCarrier(semanticOwner, out var carrier)
             || !TryMembersByBirOwner(carrier, out var slots)) return false;
         var binding = slots.SingleOrDefault(m => m.DeclarationId == id && !m.IsStatic);
         if (binding?.ParamTypeNodes == null || binding.ReturnTypeNode == null) return false;
-        factory = new(carrier, binding.Name, binding.MethodArity, binding.ParamTypeNodes, binding.ReturnTypeNode);
+        factory = new FBoundStarProjectionErasure.ProjectedInnerEntry.Imported(carrier, binding);
         return true;
     }
 
@@ -3160,18 +3160,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // generic arguments nor erasing function signatures may reopen overload selection. The method name is output.
     public bool TryExistentialInnerConstructorFactory(TypeNode.Fqn semanticOuter, TypeNode.Fqn innerType,
         string constructorDeclaration,
-        out TypeNode.Fqn physicalOwner, out string physicalMethod, out TypeNode[] physicalParameters,
-        out TypeNode physicalResult, out TypeNode[] physicalTypeArguments,
-        out BirMemberReference linkedSlot,
-        out FBoundStarProjectionErasure.SourceReferenceContract reference, out int referenceCapturedArity)
+        out FBoundStarProjectionErasure.ProjectedInnerEntry target, out TypeNode[] physicalTypeArguments, out int referenceCapturedArity)
     {
-        physicalOwner = null;
-        physicalMethod = null;
-        physicalParameters = null;
-        physicalResult = null;
+        target = null;
         physicalTypeArguments = null;
-        linkedSlot = null;
-        reference = null;
         referenceCapturedArity = 0;
         if (semanticOuter?.DeclarationAssembly == null || innerType?.DeclarationAssembly == null || constructorDeclaration == null
             || FindSelectedType(innerType) is not { } innerDefinition
@@ -3235,27 +3227,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             SelectFactories(contract.Owner, contract.Slots, [ManagedReferenceSlot(contract.Owner, contract.Methods)], contract.Methods);
         if (candidates.Count != 1) return false;
         var (match, selectedTypeArguments, selectedOwner, selectedSlots, selectedMethods) = candidates[0];
-        physicalOwner = selectedOwner;
-        physicalMethod = match.Name;
-        physicalParameters = match.ParamTypeNodes;
         physicalTypeArguments = selectedTypeArguments;
         if (selectedSlots != null)
         {
             var referenceOwner = selectedOwner with {
                 Args = selectedSlots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray(),
             };
-            reference = ImportManagedReferenceContract(referenceOwner, match, selectedMethods);
-            physicalResult = reference.Slot.Ret.Value;
+            target = new FBoundStarProjectionErasure.ProjectedInnerEntry.Managed(
+                ImportManagedReferenceContract(referenceOwner, match, selectedMethods));
             referenceCapturedArity = arguments.Length - match.InnerConstructorTypeArguments.Length;
         }
-        else
-        {
-            var declaring = ResolveDeclarationOwner(match);
-            var method = MetadataDeclaredMembers.Methods(declaring).Single(row => row.MetadataToken == match.MetadataToken);
-            var link = ClrMemberReferences.MethodOnPhysicalOwner(this, null, method, declaring, selectedOwner.Args ?? []);
-            linkedSlot = BirMemberReference.FromPhysical(link);
-            physicalResult = link.ReturnType;
-        }
+        else target = new FBoundStarProjectionErasure.ProjectedInnerEntry.Imported(selectedOwner, match);
         return true;
     }
 
