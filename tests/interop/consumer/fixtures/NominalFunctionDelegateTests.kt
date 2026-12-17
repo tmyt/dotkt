@@ -1,11 +1,19 @@
 import NominalFunctionSlots.CallbackHost
 import NominalFunctionSlots.Callbacks
 
+private class InheritedNativeInvoke : NominalFunctionSlots.NativeInvokeBase(), (Int) -> Int
+
 private class NominalFunctionHost : CallbackHost() {
     override fun Apply(callback: System.Func2<Int, Int>, value: Int): Int = callback(value)
 }
 
 class NominalFunctionDelegateTests {
+    @NUnit.Framework.TestAttribute
+    fun functionViewUsesInheritedNativeOverload() {
+        val callback: (Int) -> Int = InheritedNativeInvoke()
+        check(callback(41) == 42)
+    }
+
     private fun <T> callTyped(value: T) = Callbacks.ApplyTyped<T>(Callbacks.BoxedInput(), value)
 
     @NUnit.Framework.TestAttribute

@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using ForwardingTarget = KotlinOverrideSlotBridge.ForwardingTarget;
 
 static partial class FunctionValueRepresentation
 {
@@ -20,28 +21,33 @@ static partial class FunctionValueRepresentation
         return LocalRuntimeStaticCalls.Call(FunctionRuntime, method, obj, signature, bindExternal, args.ToArray());
     }
 
-    sealed record InvokeSlot(TypeNode.Fn Function, TypeNode Owner, string Name, TypeNode[] Parameters,
-        TypeNode Return, OptionalField<string> DeclarationId, MethodDefinitionIdentity LocalDefinition = null);
+    sealed record InvokeSlot(TypeNode.Fn Function, TypeNode[] Parameters, TypeNode Return, ForwardingTarget Target);
 
     // A fake override need not have a MethodDef on this class. The frontend also
     // supplies the implementation selected for inherited class and default methods.
-    static IEnumerable<InvokeSlot> InvokeSlots(BirClassDefinition owner, TypeNode self)
+    static IEnumerable<InvokeSlot> InvokeSlots(BirClassDefinition owner, TypeNode.Fqn self)
     {
+        static ForwardingTarget Inherited(BirInheritedImplementation impl)
+        {
+            var owner = (TypeNode.Fqn)impl.Owner.Value;
+            return impl.DeclarationId.OrDefault() is { } id
+                ? new ForwardingTarget.Kotlin(owner, impl.Member.Value, id)
+                : new ForwardingTarget.Native(owner, impl.Member.Value, impl.NativeMethodKey.Value);
+        }
         static TypeNode.Fn Function(BirOverride[] overrides) => overrides
             .Where(slot => slot.Kind.OrDefault() == "method" && slot.Member.OrDefault() == "invoke")
             .Select(slot => slot.Owner.OrDefault())
             .OfType<TypeNode.Fn>().FirstOrDefault(fn => !fn.Suspend);
         foreach (var method in owner.Methods.OrEmpty())
             if (Function(method.Overrides.OrEmpty()) is { } fn)
-                yield return new(fn, self, method.Name.Value, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray(),
-                    method.Ret.Value, method.DeclarationId, RuntimeMethodDefinitions.IdentityOf(method));
+                yield return new(fn, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray(), method.Ret.Value,
+                    ForwardingTarget.Local(self, method, method.Name.Value));
         foreach (var method in owner.InheritedClassMethods.OrEmpty())
             if (Function(method.Overrides.OrEmpty()) is { } fn && method.InheritedImplementation.OrDefault() is { } impl)
-                yield return new(fn, impl.Owner.Value, impl.Member.Value, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray(),
-                    method.Ret.Value, impl.DeclarationId);
+                yield return new(fn, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray(), method.Ret.Value, Inherited(impl));
         foreach (var method in owner.InheritedDefaultMethods.OrEmpty())
             if (Function(method.Overrides.OrEmpty()) is { } fn && method.Implementation.OrDefault() is { } impl)
-                yield return new(fn, impl.Owner.Value, impl.Member.Value, method.Params.OrEmpty(), method.Ret.Value, impl.DeclarationId);
+                yield return new(fn, method.Params.OrEmpty(), method.Ret.Value, Inherited(impl));
     }
 
     internal static void MaterializeNominalFunctions(BirFileDeclaration[] roots, ReferenceMetadataIndex references)
@@ -64,7 +70,7 @@ static partial class FunctionValueRepresentation
             var branches = new List<IBirStatement>();
             var delegateType = new TypeNode.Nullable(references.CompilerRuntimeDeclaration(
                 "DotKt.Runtime.CompilerServices.FunctionDelegate"));
-            foreach (var (edge, target, member, declared, ret, id, localDefinition) in functions)
+            foreach (var (edge, declared, ret, target) in functions)
             {
                 var physical = (TypeNode.Fn)RepresentType(edge, references.IsByRefLikeFqn);
                 var slots = physical.DelegateParams.ToArray();
@@ -73,8 +79,7 @@ static partial class FunctionValueRepresentation
                 var name = "dotkt$functionView$" + slots.Length;
                 var args = slots.Select((s, i) => (IBirExpression)new BirCast { Type = declared[i],
                     E = new BirLocal { Name = "p" + i, Sty = s } }).ToArray();
-                var invoke = new BirCallInstance { OwnerType = target, Method = member, Recv = new BirThis(),
-                    Sig = declared, Args = args, DeclarationId = id, LocalMethodDefinition = localDefinition, Ret = ret };
+                var invoke = target.SourceCall(declared, args, ret);
                 var unit = ret is TypeNode.Fqn { Name: "kotlin.Unit" or "void" };
                 var body = new List<IBirStatement>();
                 if (unit) body.Add(new BirExpressionStatement { Expr = invoke });
