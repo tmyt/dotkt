@@ -9,7 +9,7 @@ static partial class CapturedValueReceiverInvocation
     static readonly TypeNode Object = new TypeNode.Fqn("object");
     static readonly TypeNode Values = new TypeNode.Array(Object);
     internal sealed record Plan(BirInterfaceDefinition Contract, BirClassDefinition Adapter, IBirStatement[] FactoryBody,
-        TypeNode.Fqn CallerContract, TypeNode Receiver, TypeNode ContractReceiver, TypeNode Return);
+        TypeNode.Fqn CallerContract, TypeNode Receiver, BirFunctionDeclaration ContractInvoke, TypeNode Return);
 
     internal static Plan Create(string name, string lexicalOwner, BirTypeParameter[] ownerFrame, BirTypeParameter[] methodFrame,
         BirTypeParameter[] fullFrame, TypeNode.Fqn receiver, TypeNode.Fqn liftedReceiver, BirGraphValue forward, bool returnsVoid)
@@ -35,10 +35,11 @@ static partial class CapturedValueReceiverInvocation
             clone.Variance = default;
             return clone;
         }).ToArray();
+        var contractInvoke = Method(contractReceiver, true, []);
         var contract = new BirInterfaceDefinition {
             Name = contractName, Kind = "interface", Generated = true, Vis = "internal", TypeParams = contractFrame,
             Interfaces = System.Array.Empty<TypeNode>(), Fields = System.Array.Empty<BirFieldDeclaration>(),
-            Ctors = System.Array.Empty<BirConstructor>(), Methods = new[] { Method(contractReceiver, true, []) }, Attrs = System.Array.Empty<BirAttribute>(),
+            Ctors = System.Array.Empty<BirConstructor>(), Methods = new[] { contractInvoke }, Attrs = System.Array.Empty<BirAttribute>(),
         };
         // Only constructed owner/call-site types move to the adapter's class
         // frame. The selected native MemberRef parameter/return signature does not.
@@ -61,7 +62,7 @@ static partial class CapturedValueReceiverInvocation
             Args = System.Array.Empty<IBirExpression>(), ArgTypes = System.Array.Empty<TypeNode>(), LocalCtorIndex = 0,
         } } };
         return new(contract, adapter, factoryBody, new TypeNode.Fqn(contractName, callerArguments.Length == 0 ? null : callerArguments),
-            receiver, contractReceiver, result);
+            receiver, contractInvoke, result);
     }
 
     internal static IBirExpression Invoke(Plan plan, IBirExpression receiver, IBirExpression factory, string prefix, int valueArgumentIndex)
@@ -89,12 +90,10 @@ static partial class CapturedValueReceiverInvocation
         statements.Add(Variable(values, Values, valueArray));
         statements.Add(Variable(helper, plan.CallerContract, CapturedGenericInvocation.Cast(plan.CallerContract, factory)));
         return new BirValueBlock {
-            Type = plan.Return, Stmts = statements.ToArray(), Result = new BirCallInstance {
-                OwnerType = plan.CallerContract, Method = "Invoke", Virtual = true, Recv = Local(helper),
-                Sig = new TypeNode[] { new TypeNode.ByRef(plan.ContractReceiver), Values },
-                Ret = plan.Return, CalleeRet = plan.Return, Args = new IBirExpression[] { Local(pointer), Local(values) },
-                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(plan.Contract.Methods.Value.Single()),
-            },
+            Type = plan.Return, Stmts = statements.ToArray(),
+            Result = ClrMemberResolution.SelectedPhysicalInstanceCall(plan.CallerContract, plan.ContractInvoke,
+                Local(helper), [Local(pointer), Local(values)], plan.ContractInvoke.Params.Value.Select(p => p.Type.Value).ToArray(), plan.Return)
+                with { CalleeRet = plan.Return },
         };
     }
 

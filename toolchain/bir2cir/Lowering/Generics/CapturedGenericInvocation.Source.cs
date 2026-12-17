@@ -628,13 +628,11 @@ static partial class CapturedGenericInvocation
                 owner = new TypeNode.Fqn(lexicalOwner, ownerFrame.Length == 0 ? null
                     : Enumerable.Range(0, ownerFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
                 declarationParameters = superParameters; declaredReturn = superReturn; selectedFrame = superFrame; local = true;
-                var replacement = call.Node is BirCallInstance ordinary ? (BirCallInstance)ordinary.DeepClone() : new BirCallInstance {
-                    Recv = OptionalField<IBirExpression>.Of(Copy(call.Receiver)), Args = call.Arguments, TypeArgs = call.TypeArguments,
+                // The original target belongs only to the forwarder body.
+                var replacement = ClrMemberResolution.SelectedPhysicalInstanceCall(owner, forwarder,
+                    Copy(call.Receiver), call.Arguments.Value, superParameters, superReturn) with {
+                    Virtual = false, TypeArgs = call.TypeArguments, MaterialMethodArguments = call.Node.MaterialMethodArguments,
                 };
-                replacement.Method = forwarder.Name; replacement.OwnerType = owner; replacement.Sig = superParameters;
-                replacement.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(forwarder);
-                replacement.Super = false; replacement.Virtual = false; replacement.MemberRef = default;
-                replacement.ResolvedMemberParams = default; replacement.ResolvedMemberReturn = default;
                 call = new Invocation(replacement);
             }
 

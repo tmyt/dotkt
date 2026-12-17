@@ -46,6 +46,7 @@ static partial class CapturedValueReceiverInvocation
             && statements[2].Init.Value is BirCast { E.Value: BirCallStatic }
             && factory.Args.Value[0] is BirLocal { Name.Value: "capture$values" }
             && actual.Result.Value is BirCallInstance { Virtual.Value: true } call
+            && call.Method.Value == plan.ContractInvoke.Name.Value
             && ReferenceEquals(call.LocalMethodDefinition, plan.Contract.Methods.Value[0].LocalMethodDefinition)
             && call.LocalMethodDefinition != null
             && call.Args.Value[0] is BirLocal { Name.Value: "capture$address" },
