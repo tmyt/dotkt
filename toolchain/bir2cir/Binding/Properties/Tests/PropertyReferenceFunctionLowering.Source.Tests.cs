@@ -71,6 +71,7 @@ static partial class PropertyReferenceFunctionLowering
         var downcasts = GenericDowncastRealignment.Collect(new[] { file });
         var iterable = SupertypeGraph.CollectSource(new[] { file });
         var slots = new Dictionary<string, BirFunctionDeclaration> {
+            ["kotlin.reflect.KProperty0"] = new() { Name = "invoke" },
             [propertyInterface.Name] = new() { Overrides = new[] { new BirOverride { DeclarationId = "function-one-invoke" } } }
         };
         Require(ReferenceEquals(Apply(file, snapshot, localInvokeSlots: slots), file) && ReferenceEquals(file.Methods.Value, methods)
@@ -86,6 +87,36 @@ static partial class PropertyReferenceFunctionLowering
             "mutable function invocation uses declared function storage and retains result stamp");
         Require(ReferenceEquals(otherInvocation.Expr.Value, otherSlot),
             "identical invoke spelling and storage cannot replace a different selected slot");
+
+        const string mutable = "kotlin.reflect.KMutableProperty1";
+        var published = DeclarationIdentityBinding.InheritedProjectionId(propertyInterface.Name, ["function-one-invoke"]);
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        foreach (var scope in new[] { "Library", "Other" })
+        {
+            refs.WithFixtureReference(scope, new ReferenceDotKtMetadata()
+                .Declare(mutable, kind: "interface", arity: 2, kotlin: true)
+                .Declare(propertyInterface.Name, kind: "interface", arity: 2, kotlin: true));
+            refs.SetFixtureMembers(scope, propertyInterface.Name, [
+                new MemberBinding(propertyInterface.Name, "invoke", 1, null, true, false) { PublishedPhysicalId = published },
+            ]);
+        }
+        refs.AsFixtureCompileStdlib("Library");
+        BirVariable From(string scope) => new() { Name = scope, Type = function,
+            Init = new BirLocal { Name = "p", Sty = new TypeNode.Fqn(mutable, propertyInterface.Args) { KotlinAssembly = scope } } };
+        var trusted = From("Library");
+        var foreign = From("Other");
+        var narrowed = new BirExpressionStatement { Expr = (BirCallInstance)invokeSource.DeepClone() };
+        var consumer = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] {
+            new BirFunctionDeclaration { Name = "convert", Params = new[] { new BirParameter { Name = "callback", Type = function } },
+                Body = new IBirStatement[] { trusted, foreign, narrowed } },
+        } };
+        Apply(consumer, snapshot, refs);
+        Require(trusted.Init.Value is BirNewClosure && foreign.Init.Value is BirLocal
+            && consumer.Types.Value.Single().Methods.Value.Single().Body.Value.Single() is BirReturn { Value.Value: BirCallInstance invokeCall }
+            && invokeCall.OwnerType.Value is TypeNode.Fqn { KotlinAssembly: "Library" } protocol
+            && protocol.Name == propertyInterface.Name && invokeCall.DeclarationId.Value == published,
+            "only the configured mutable property adapts, using the readonly interface's published invoke");
+        Require(narrowed.Expr.Value is BirDelegateInvoke, "an inherited property invoke uses the selected protocol on function storage");
 
         var selected = new BirFieldDeclaration { Name = "callback", Type = new TypeNode.Fqn("kotlin.Any") };
         var namesake = new BirFieldDeclaration { Name = "callback", Type = function, Static = true };
@@ -113,7 +144,13 @@ static partial class PropertyReferenceFunctionLowering
             var storage = adapter.Fields.Value.Single();
             var store = (BirSetField)adapter.Ctors.Value.Single().Body.Value.Single();
             var reads = new List<BirFieldGet>();
-            adapter.Visit(node => { if (node is BirFieldGet read) reads.Add(read); });
+            var calls = new List<BirCallInstance>();
+            adapter.Visit(node => {
+                if (node is BirFieldGet read) reads.Add(read);
+                if (node is BirCallInstance call) calls.Add(call);
+            });
+            Require(calls is [var invoke] && invoke.LocalMethodDefinition == RuntimeMethodDefinitions.IdentityOf(slots[propertyInterface.Name]),
+                "each generated call selects the local property invoke declaration");
             Require(storage.LocalFieldDefinitionSlot.HasValue && storageSlots.Add(storage.LocalFieldDefinitionSlot.Value)
                 && store.LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot
                 && reads is [var read] && read.LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot,
@@ -147,7 +184,7 @@ static partial class PropertyReferenceFunctionLowering
             Name = "factory", Ret = genericTarget, TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" } },
             Body = new IBirStatement[] { genericReturn },
         } } };
-        Apply(genericFile, snapshot);
+        Apply(genericFile, snapshot, localInvokeSlots: slots);
         var genericClosure = (BirNewClosure)genericReturn.Value.Value;
         var genericAdapter = genericFile.Types.Value.Single();
         Require(genericClosure.TypeArgs.Value.SequenceEqual(new TypeNode[] { tv0, tv1 })
@@ -165,7 +202,7 @@ static partial class PropertyReferenceFunctionLowering
         var inferred = new BirFileDeclaration { FileClass = "Inferred", Methods = new[] {
             new BirFunctionDeclaration { Name = "nested", Ret = text, Body = new IBirStatement[] { temporary } },
         } };
-        Apply(inferred, snapshot);
+        Apply(inferred, snapshot, localInvokeSlots: slots);
         Require(!temporary.Type.IsPresent && nested.Args.Value[0] is BirNewClosure,
             "untyped enclosing storage stays transparent to a declared inner argument slot");
 
@@ -184,7 +221,7 @@ static partial class PropertyReferenceFunctionLowering
             new BirClassDefinition { Name = "Caller", Kind = "class", Methods = new[] { factory },
                 TypeParams = new[] { new BirTypeParameter { Name = "X" } } },
         } };
-        Apply(constructorFile, snapshot);
+        Apply(constructorFile, snapshot, localInvokeSlots: slots);
         Require(construction.Args.Value[0] is BirNewClosure argument && TypeNodeDataEquality.Equal(argument.FuncType.Value, required),
             "property reference adapted to an already closed constructor slot");
         Console.WriteLine("[typed property function slots] self-test OK (module fields, declared slots, generic adapters, ordered ownership, invocation and transparent containers)");

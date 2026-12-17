@@ -131,7 +131,8 @@ static partial class NullableTvErasureCallRealign
         Check(first.Ctors.Count == 1 && first.ByDeclarationOwner.Count == 0 && first.MethodSlots.Count == 1,
             "capture must not admit any owner or exact method identity");
         Check(pending.Types.Length == 1, "already-owned declarations must not allocate another recipe");
-        PropertyReferenceFunctionLowering.Apply(file, PropertyReferenceFunctionLowering.CollectFieldSlots(new[] { file }));
+        PropertyReferenceFunctionLowering.Apply(file, PropertyReferenceFunctionLowering.CollectFieldSlots(new[] { file }),
+            localInvokeSlots: new Dictionary<string, BirFunctionDeclaration> { ["kotlin.reflect.KProperty0"] = new() { Name = "invoke" } });
         Check(file.Types.Value.Length == 3, "fixture must really append a property-function adapter after capture");
         arguments[0] = Fqn("Changed");
         inner.Mods.Value.Inner = false;

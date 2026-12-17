@@ -284,25 +284,43 @@ static partial class PropertyReferenceFunctionLowering
 
         bool SelectedPropertyInvoke(BirCallInstance call, TypeNode.Fqn owner)
         {
-            if (owner.KotlinAssembly != null)
-                return refs?.TrySelectStdlibType(owner) is { } protocol
-                    && ClrMemberResolution.ReferencedInstanceIdentity(call, refs) is { } selection
-                    && refs.SelectedStdlibProtocolMethod(protocol, "invoke", call.Args.Value.Length) == selection;
-            if (owner.DeclarationAssembly != null || localInvokeSlots?.GetValueOrDefault(owner.Name) is not { } slot)
-                return false;
+            if (SelectPropertyInterface(owner) is not { } protocol) return false;
+            if (protocol.KotlinAssembly != null)
+            {
+                if (call.LocalMethodDefinition != null) return false;
+                // The selected TypeDef already proves publication. Compare its ID
+                // to the source lineage without resolving the bare owner again.
+                var published = refs.SelectedStdlibProtocolMethod(protocol, "invoke", call.Args.Value.Length);
+                if (call.DeclarationId.HasValue) return call.DeclarationId.Value == published;
+                var lineage = RoundtripMetadata.SelectedOverrideIds(call.Overrides.OrEmpty());
+                return lineage.Length != 0 && published == DeclarationIdentityBinding.InheritedProjectionId(
+                    ReflectedKotlinType.SourceName(owner), lineage);
+            }
+            var slot = localInvokeSlots[protocol.Name];
+            if (call.LocalMethodDefinition != null) return call.LocalMethodDefinition == RuntimeMethodDefinitions.IdentityOf(slot);
             if (call.DeclarationId.HasValue) return call.DeclarationId.Value == slot.DeclarationId.OrDefault();
             var selected = RoundtripMetadata.SelectedOverrideIds(call.Overrides.OrEmpty());
             return selected.Length != 0 && selected.SequenceEqual(RoundtripMetadata.SelectedOverrideIds(slot));
         }
 
-        static TypeNode.Fqn PropertyInterface(IBirExpression value, Context context)
+        TypeNode.Fqn SelectPropertyInterface(TypeNode.Fqn type)
+        {
+            if (PropertyArity(type.Name) is not int arity || type.Args?.Length != arity + 1 || type.ProducerRelative == true)
+                return null;
+            if (type.DeclarationAssembly == null && localInvokeSlots?.ContainsKey(type.Name) == true) return type;
+            return refs?.TrySelectStdlibType(type);
+        }
+
+        TypeNode.Fqn PropertyInterface(IBirExpression value, Context context)
         {
             if (value is BirNew { PropertyFunction.HasValue: true } construction
-                && construction.PropertyFunction.Value.Iface.OrDefault() is TypeNode.Fqn carried) return carried;
+                && construction.PropertyFunction.Value.Iface.OrDefault() is TypeNode.Fqn carried)
+                return SelectPropertyInterface(carried)
+                    ?? throw new InvalidOperationException($"bir2cir: propertyFunction has no selected property interface '{carried.Name}'");
             var type = BirGraphStaticType.Surface(value, context.Locals);
             while (type is TypeNode.Nullable nullable) type = nullable.Of;
             while (type is TypeNode.Oblivious oblivious) type = oblivious.Of;
-            return type is TypeNode.Fqn iface && PropertyArity(iface.Name) != null ? iface : null;
+            return type is TypeNode.Fqn iface ? SelectPropertyInterface(iface) : null;
         }
 
         static void StripMarkers(BirGraphValue node)
