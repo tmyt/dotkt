@@ -8,7 +8,7 @@ private class RuntimeFunction : (Int) -> Int {
 
 private class RuntimeList : List<Int> by listOf(42)
 
-private class RuntimeDerivedList : LibraryList() {
+private class RuntimeDerivedList : LibraryList<Int>(42) {
     override fun get(index: Int): Int = super.get(index) + 1
 }
 

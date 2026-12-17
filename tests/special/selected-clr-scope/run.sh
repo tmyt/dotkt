@@ -26,9 +26,13 @@ for codec in json msgpack; do
                 and .ownerType.name == "ScopeCase.Mode" and .ownerType.assembly == "ScopePublic")' \
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.RuntimeDerivedList")
+                | .base as $base
                 | any(.methods[] | select(any(.clrInterfaceImpls[]?; .member == "dotktListUsesSourceGet"));
-                    .body[-1].value.memberRef.assembly == "ScopeLibrary"
-                    and .body[-1].value.memberRef.declaringType.name == "scope.collections.LibraryList")' \
+                    .body[-1].value | .virtual == false and .ownerType == $base
+                    and .memberRef.assembly == "ScopeLibrary"
+                    and (.memberRef.declaringType.name | startswith("scope.collections.LibraryList`"))
+                    and .memberRef.declaringType.args[0].name == "System.Int32"
+                    and (.memberRef.declaringType + {assembly: .memberRef.assembly}) == $base)' \
                 "$output/obj/Release/net10.0/cir/RuntimeContractProviders.cir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.ScopedOverrideReader")
                 | [.methods[].typeParams[]?.constraints[]? | select(.name | startswith("scope.overrideowner."))]
