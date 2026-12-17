@@ -69,13 +69,10 @@ static partial class NullableBodyDispatch
                     type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NullableElement));
                 TypeNode Argument(TypeNode.Tv variable, NullableRepresentationFrame.Role requested) => variable.I == index && requested == role
                     ? chosen : currentFrame.Variable(variable, requested);
-                return new BirCallInstance {
-                    OwnerType = ownerType, Virtual = false, Recv = new BirThis(), Method = target.Name,
-                    DeclarationId = target.DeclarationId, TypeArgs = arguments,
-                    Sig = target.Params.Value.Select(parameter => parameter.Type.Value).ToArray(),
-                    Args = current.Params.Value.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
-                    DynRet = current.Ret,
-                };
+                return new SelectedKotlinInstance(ownerType, target.DeclarationId.Value, target.Name.Value)
+                    .Call(new BirThis(), target.Params.Value.Select(parameter => parameter.Type.Value).ToArray(),
+                        current.Params.Value.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
+                        virtualDispatch: false) with { TypeArgs = arguments, DynRet = current.Ret };
             }
             if (role is NullableRepresentationFrame.Role.Storage or NullableRepresentationFrame.Role.NullableStorage)
             {

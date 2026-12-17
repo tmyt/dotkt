@@ -69,12 +69,6 @@ static partial class KotlinMapStorageSynthesis
     static BirExpressionStatement SourceExpr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
     static BirConstant SourceBool(bool value) => new() { Type = SourceType(Bool), Value = new BirLiteral.BooleanLiteral(value) };
     static BirParameter SourceParameter(string name, TypeNode type) => new() { Name = name, Type = SourceType(type) };
-    static BirCallInstance SourceCall(TypeNode owner, string member, TypeNode ret, IBirExpression receiver,
-        TypeNode[] signature, params IBirExpression[] args) => new() {
-        OwnerType = SourceType(owner), Method = member, Virtual = true,
-        Recv = OptionalField<IBirExpression>.Of(receiver), Ret = SourceType(ret),
-        Sig = signature.Select(SourceType).ToArray(), Args = args,
-    };
     delegate BirCallInstance MapSlotCall(string member, TypeNode ret, params IBirExpression[] args);
 
     static BirIf SourceIf(IBirExpression condition, params IBirStatement[] body) => new() {
@@ -139,8 +133,7 @@ static partial class KotlinMapStorageSynthesis
             Args = Array.Empty<IBirExpression>(), MemberRef = BirMemberReference.FromPhysical(factory),
         };
         var comparison = ClrMemberReferences.MemberRefOf(refs, null, equals, MemberRefNode.Kinds.Method, definition, owner.Args);
-        return SourceCall(ClrMemberResolution.ExactDeclaringOwner(comparison), comparison.Name, Bool,
-            comparer, comparison.ParameterTypes, left, right) with { MemberRef = BirMemberReference.FromPhysical(comparison) };
+        return ClrMemberResolution.SelectedPhysicalInstanceCall(comparison, comparer, [left, right], SourceType(Bool));
     }
 
     static BirInterfaceDefinition CarrierSource(ReferenceMetadataIndex refs,

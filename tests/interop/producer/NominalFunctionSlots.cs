@@ -8,6 +8,10 @@ public delegate T Write<out T>(ref int value);
 public delegate ref int Address<in T>(T key);
 public delegate Step<Func<T>> Step<out T>(Action<T> read);
 public delegate Chain<T, K> Chain<out T, K>(Action<T> read) where K : T;
+public class NativeInvokeBase {
+    public int invoke(int p1) => p1 + 1;
+    public int invoke(string p1) => -1;
+}
 public abstract class CallbackHost {
     public abstract int Apply(Func<int, int> callback, int value);
 }

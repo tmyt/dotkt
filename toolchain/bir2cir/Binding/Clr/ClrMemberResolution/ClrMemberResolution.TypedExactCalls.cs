@@ -43,10 +43,14 @@ static partial class ClrMemberResolution
     // Generated virtual calls already have physical operands. Take the name and
     // link from the same declaration; only the result lives in the caller frame.
     internal static BirCallInstance SelectedPhysicalInstanceCall(MemberRefNode reference, IBirExpression receiver,
-        IBirExpression[] arguments, TypeNode result) => new() {
-            OwnerType = ExactDeclaringOwner(reference), Method = reference.Name, Virtual = true,
-            Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments,
-            Sig = reference.ParameterTypes, Ret = result, MemberRef = BirMemberReference.FromPhysical(reference),
+        IBirExpression[] arguments, TypeNode result) =>
+        SelectedPhysicalInstanceCall(BirMemberReference.FromPhysical(reference), receiver, arguments, result)
+            with { Sig = reference.ParameterTypes, Virtual = true };
+
+    internal static BirCallInstance SelectedPhysicalInstanceCall(BirMemberReference reference, IBirExpression receiver,
+        IBirExpression[] arguments, OptionalField<TypeNode> result) => new() {
+            OwnerType = ExactDeclaringOwner(reference), Method = reference.Name, MemberRef = reference,
+            Recv = OptionalField<IBirExpression>.Of(receiver), Args = arguments, Ret = result,
         };
 
     // Linking the selected MethodDef early must not discard the Kotlin call

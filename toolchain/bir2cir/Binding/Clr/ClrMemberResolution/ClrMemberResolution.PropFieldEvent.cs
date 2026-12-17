@@ -291,10 +291,9 @@ static partial class ClrMemberResolution
             MemberRef = BirMemberReference.FromPhysical(reference), Sig = signature,
             Args = new[] { handler }, Virtual = plan.Virtual,
             Ret = new TypeNode.Fqn("void"), Sty = new TypeNode.Fqn("void"), MemberVisibility = plan.Visibility };
-        return new BirCallInstance { OwnerType = declaring, Method = reference.Name,
-            MemberRef = BirMemberReference.FromPhysical(reference), Sig = signature,
-            Recv = OptionalField<IBirExpression>.Of(receiver), Args = new[] { handler },
-            Virtual = plan.Virtual, Ret = new TypeNode.Fqn("void"), Sty = new TypeNode.Fqn("void"), MemberVisibility = plan.Visibility };
+        return SelectedPhysicalInstanceCall(reference, receiver, [handler], new TypeNode.Fqn("void")) with {
+            Sig = signature, Virtual = plan.Virtual, Sty = new TypeNode.Fqn("void"), MemberVisibility = plan.Visibility,
+        };
     }
 
 }

@@ -130,6 +130,11 @@ static partial class KotlinOverrideSlotBridge
                     with { Sig = signature, Virtual = dispatch, ClrOwnerResolved = true };
         }
 
+        // Early adapters forward the selection, but ordinary binding still owns
+        // both the physical receiver and dispatch mode.
+        internal BirCallInstance SourceCall(TypeNode[] signature, IBirExpression[] args, TypeNode result) =>
+            Call(signature, args, result, dispatch: true) with { ClrOwnerResolved = default, Virtual = default };
+
         internal abstract BirCallInstance Call(TypeNode[] signature, IBirExpression[] args, TypeNode result, bool dispatch);
     }
 

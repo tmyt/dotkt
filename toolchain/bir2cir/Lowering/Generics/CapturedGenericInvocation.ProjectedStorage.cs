@@ -92,8 +92,8 @@ static partial class CapturedGenericInvocation
             site = new Invocation(accessed.Static
                 ? new BirCallStatic { Owner = m.SelectedOwner(), Method = m.Name, TypeArgs = wrapper.TypeArgs,
                     Args = args, MemberRef = m, Ret = wrapper.Ret }
-                : new BirCallInstance { OwnerType = m.SelectedOwner(), Method = m.Name, TypeArgs = wrapper.TypeArgs,
-                    Args = args, Recv = OptionalField<IBirExpression>.Of(wrapper.Args.Value[0]), MemberRef = m, Ret = wrapper.Ret });
+                : ClrMemberResolution.SelectedPhysicalInstanceCall(m, wrapper.Args.Value[0], args, wrapper.Ret)
+                    with { TypeArgs = wrapper.TypeArgs });
         }
         return site;
     }
