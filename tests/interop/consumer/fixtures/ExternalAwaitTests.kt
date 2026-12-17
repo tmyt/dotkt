@@ -89,6 +89,12 @@ class ExternalAwaitTests {
         assertEquals(42, completeExternalAwait({ number.Complete(41) }) { number.await() + 1 })
         val text = Operation<String>("unused", false)
         assertEquals("resumed!", completeExternalAwait({ text.Complete("resumed") }) { text.await() + "!" })
+        val pending = Operation<Int>(0, false)
+        val bound: suspend () -> Int = pending::await
+        assertEquals(41, completeExternalAwait({ pending.Complete(41) }, bound))
+        val other = Operation<String>("unused", false)
+        val unbound: suspend (Operation<String>) -> String = Operation<String>::await
+        assertEquals("resumed", completeExternalAwait({ other.Complete("resumed") }) { unbound(other) })
     }
 
     @TestAttribute
