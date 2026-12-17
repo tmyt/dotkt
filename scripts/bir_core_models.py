@@ -73,10 +73,32 @@ def outputs(root, definitions):
                 raise ValueError("BIR source tags and roles must be explicit and unique")
             tags.add(tag)
         parameters = []
+        # A producer must supply one complete target. Until the lowering graph
+        # switches too, expose its facts to both existing flat wire writers.
+        target = info.get("kotlinTarget")
+        projections = []
+        if target:
+            types = {key: shape_type(shape["properties"][key]) for key in target["fields"]}
+            base = target["name"]
+            lines += [f"sealed interface {base} {{"]
+            for key, value_type in types.items():
+                optional = not all(key in case for case in target["cases"].values())
+                result = value_type + ("?" if optional else "")
+                lines.append(f"    val {key}: {result}" + (" get() = null" if optional else ""))
+                projections.append(f"    val {key}: {result} get() = target.{key}")
+            for case, members in target["cases"].items():
+                lines.append(f"    data class {case}(")
+                for member in members:
+                    key = member.removesuffix("?")
+                    default = "? = null" if member != key else ""
+                    lines.append(f"        override val {key}: {types[key]}{default},")
+                lines.append(f"    ) : {base} {{ init {{ validateSelection() }} }}")
+            lines += ["}", ""]
+            parameters.append(f"    val target: {base}")
         ordered = [pair for pair in fields if pair[0] in required] + [
             pair for pair in fields if pair[0] not in required]
         for key, field in ordered:
-            if key in required and "const" in field:
+            if key in required and "const" in field or target and key in types:
                 continue
             optional = key not in required
             name = field.get("x-dotkt-kotlin-name", key)
@@ -94,6 +116,7 @@ def outputs(root, definitions):
                       ") : " + ", ".join(bases) + " {"]
         else:
             lines += [f'data object {info["name"]} : ' + ", ".join(bases) + " {"]
+        lines += projections
         lines += ["    override fun writeJson(output: StringBuilder) {"]
         opening = '{"k":' + json.dumps(tag) if is_node else "{"
         lines += ["        output.append(" + json.dumps(opening) + ")"]

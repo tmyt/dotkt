@@ -360,6 +360,12 @@ Notes:
   bir2cir copies the exact CLR constraint flags of a referenced classifier onto a C# 14 static-extension grouping
   and its implementation wrapper. These are physical CLR facts; kotc does not author them, and ilemit stamps them
   one-to-one alongside the descriptor's structured `constraints`.
+  kotc constructs each `callInstance` with a single applied target. A Kotlin
+  declaration ID can carry a native key as a witness; a native selection
+  without a Kotlin ID requires its own open key. Without either, the target
+  must carry selected inherited edges, an await or iterator protocol, or an
+  explicit universal object slot. A projected spelling alone is not a target.
+  Both writers project the target to the same call fields.
   The BIR expression `functionInvoke` selects the Kotlin built-in function
   operator. Its `invokedType` is the applied Kotlin `fn` (including its suspend
   kind), `recv` is the function value, and `args` supplies one argument per

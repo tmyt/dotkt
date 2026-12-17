@@ -1036,13 +1036,60 @@ data class BirCallStatic(
     }
 }
 
+sealed interface BirInstanceTarget {
+    val ownerType: TypeNode
+    val declarationId: String? get() = null
+    val nativeMethodKey: String? get() = null
+    val overrides: List<BirOverride>? get() = null
+    val externalMember: BirExternalMemberBinding? get() = null
+    val awaitProtocol: String? get() = null
+    val awaitResult: TypeNode? get() = null
+    val anySlot: Boolean? get() = null
+    data class Kotlin(
+        override val ownerType: TypeNode,
+        override val declarationId: String,
+        override val nativeMethodKey: String? = null,
+        override val overrides: List<BirOverride>? = null,
+        override val externalMember: BirExternalMemberBinding? = null,
+        override val anySlot: Boolean? = null,
+    ) : BirInstanceTarget { init { validateSelection() } }
+    data class Native(
+        override val ownerType: TypeNode,
+        override val nativeMethodKey: String,
+        override val overrides: List<BirOverride>? = null,
+        override val externalMember: BirExternalMemberBinding? = null,
+        override val anySlot: Boolean? = null,
+    ) : BirInstanceTarget { init { validateSelection() } }
+    data class Inherited(
+        override val ownerType: TypeNode,
+        override val overrides: List<BirOverride>,
+        override val anySlot: Boolean? = null,
+    ) : BirInstanceTarget { init { validateSelection() } }
+    data class Await(
+        override val ownerType: TypeNode,
+        override val awaitProtocol: String,
+        override val awaitResult: TypeNode,
+        override val overrides: List<BirOverride>? = null,
+        override val externalMember: BirExternalMemberBinding? = null,
+    ) : BirInstanceTarget { init { validateSelection() } }
+    data class Iterator(
+        override val ownerType: TypeNode,
+        override val externalMember: BirExternalMemberBinding,
+        override val overrides: List<BirOverride>? = null,
+    ) : BirInstanceTarget { init { validateSelection() } }
+    data class ObjectSlot(
+        override val ownerType: TypeNode,
+        override val anySlot: Boolean,
+        override val overrides: List<BirOverride>? = null,
+    ) : BirInstanceTarget { init { validateSelection() } }
+}
+
 data class BirCallInstance(
+    val target: BirInstanceTarget,
     val recv: BirExpression,
     val method: String,
     val args: List<BirExpression>,
     val companionCall: Boolean? = null,
-    val externalMember: BirExternalMemberBinding? = null,
-    val ownerType: TypeNode? = null,
     val virtual: Boolean? = null,
     val prop: String? = null,
     val sig: List<TypeNode>? = null,
@@ -1052,21 +1099,23 @@ data class BirCallInstance(
     val dynRet: TypeNode? = null,
     val ret: TypeNode? = null,
     val suspendCall: Boolean? = null,
-    val awaitProtocol: String? = null,
-    val awaitResult: TypeNode? = null,
-    val overrides: List<BirOverride>? = null,
-    val anySlot: Boolean? = null,
     val superCall: Boolean? = null,
     val companionReceiver: TypeNode? = null,
-    val declarationId: String? = null,
     val sty: TypeNode? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberMethodTypeParams: List<TypeParameterDeclaration>? = null,
     val memberSignature: List<TypeNode>? = null,
-    val memberReturnType: TypeNode? = null,
-    val nativeMethodKey: String? = null
+    val memberReturnType: TypeNode? = null
 ) : BirExpression() {
+    val ownerType: TypeNode get() = target.ownerType
+    val declarationId: String? get() = target.declarationId
+    val nativeMethodKey: String? get() = target.nativeMethodKey
+    val overrides: List<BirOverride>? get() = target.overrides
+    val externalMember: BirExternalMemberBinding? get() = target.externalMember
+    val awaitProtocol: String? get() = target.awaitProtocol
+    val awaitResult: TypeNode? get() = target.awaitResult
+    val anySlot: Boolean? get() = target.anySlot
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"callInstance\"")
         companionCall?.let { value ->

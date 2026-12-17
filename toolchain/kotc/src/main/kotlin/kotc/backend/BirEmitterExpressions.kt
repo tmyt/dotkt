@@ -494,8 +494,8 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		// storage read. Preserve that accessor on the frozen copy expression;
 		// the consumer need not discover a getter for the field's name.
 		else if (copyGetter != null && copyGetterId != null)
-			memberVisibilityStamped(copyGetter, kotc.bir.BirCallInstance(ownerType = ownerSpec(ownerClass, node.receiver?.type),
-				recv = recvJson, method = property.name.asString(), prop = "get", declarationId = copyGetterId,
+			memberVisibilityStamped(copyGetter, BirCallInstance(BirInstanceTarget.Kotlin(ownerSpec(ownerClass, node.receiver?.type), copyGetterId),
+				recv = recvJson, method = property.name.asString(), prop = "get",
 				args = emptyList(), sig = emptyList(), virtual = false,
 				ret = inMemberDeclarationFrame(copyGetter) { birType(copyGetter.returnType) },
 				dynRet = birType(node.type), sty = birType(node.type)))

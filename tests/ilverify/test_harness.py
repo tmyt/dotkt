@@ -11,7 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 STACK = "StackBufferTests::stackAllocationAndSpanInterop()"
 BYREF = "ByRefParameterTests::byrefOfAStackSlotEvaluatesItsIndexOnce()"
-SPAN_INPUT = "NominalFunctionDelegateTests::dotkt:lambda:64([S.P.CoreLib]System.Span`1<int32>)"
+SPAN_INPUT = "NominalFunctionDelegateTests::dotkt:lambda:65([S.P.CoreLib]System.Span`1<int32>)"
 SPAN_HEAP = "NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure188::invoke()"
 SPAN_RETURNS = (SPAN_INPUT, SPAN_HEAP, "NominalFunctionDelegateTests::heapView(int32[])")
 
