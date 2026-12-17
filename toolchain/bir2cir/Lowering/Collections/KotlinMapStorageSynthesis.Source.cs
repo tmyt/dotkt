@@ -27,13 +27,13 @@ static partial class KotlinMapStorageSynthesis
             }
         }
         // Only the module that defines the map storage protocol owns its carrier.
-        if (!defineCarrier || !declarations.TryGetValue(KotlinCollectionSlotSynthesis.MapSlots, out var mapSlots))
+        if (!defineCarrier || !declarations.ContainsKey(KotlinCollectionSlotSynthesis.MapSlots))
             return Array.Empty<string>();
         var host = roots.First();
         // These are fresh declarations; publish only the attached records, in
         // the same carrier-then-enumerator order as the physical definitions.
         var iterator = iteratorProtocol.Value;
-        var carrier = CarrierSource(refs, projectReferencedValueType, mapSlots, iterator.Carrier);
+        var carrier = CarrierSource(refs, projectReferencedValueType, declarationsByIdentity, iterator.Carrier);
         declarationsByIdentity.LinkAuthoredStdlibCalls(carrier, refs.OwnsStdlibRuntimeDeclaration);
         IBirTypeDeclaration[] appended = { carrier,
             ReverseEnumeratorBridgeSynthesis.AdapterSource(refs, EnumeratorName, iterator,
@@ -144,7 +144,7 @@ static partial class KotlinMapStorageSynthesis
     }
 
     static BirInterfaceDefinition CarrierSource(ReferenceMetadataIndex refs,
-        Func<TypeNode, TypeNode> projectReferencedValueType, IBirTypeDeclaration slots = null,
+        Func<TypeNode, TypeNode> projectReferencedValueType, CurrentDeclarationBindings bindings = null,
         TypeNode iteratorCarrier = null, bool declarationOnly = false)
     {
         var pair = Platform(refs, "System.Collections.Generic.KeyValuePair", K, V);
@@ -153,9 +153,9 @@ static partial class KotlinMapStorageSynthesis
         var enumerable = Platform(refs, Enumerable, pair);
         var iterator = Platform(refs, "System.Collections.Generic.IEnumerator", pair);
         BirCallInstance Slot(string member, TypeNode ret, params IBirExpression[] args) =>
-            CollectionBclSlotSynthesis.BindCollectionSlot(SourceCall(F(KotlinCollectionSlotSynthesis.MapSlots), member, ret,
-                SourceCast(F(KotlinCollectionSlotSynthesis.MapSlots), SourceSelf()),
-                args.Select(_ => Any).ToArray(), args), slots, refs);
+            CollectionBclSlotSynthesis.CollectionSlotCall(refs, bindings, KotlinCollectionSlotSynthesis.MapSlots, member,
+                SourceCast(F(KotlinCollectionSlotSynthesis.MapSlots), SourceSelf()), SourceType(ret),
+                args.Select(_ => SourceType(Any)).ToArray(), args);
         BirCallInstance Contains() => Slot("dotktMapContainsKey", Bool, SourceCast(Any, SourceLocal("key")));
         BirCast Get() => SourceCast(V, Slot("dotktMapGet", Any, SourceCast(Any, SourceLocal("key"))));
         BirCallStatic NativeHelper(string name, TypeNode ret, params IBirExpression[] args) => SourceHelper(refs, projectReferencedValueType, name, ret,

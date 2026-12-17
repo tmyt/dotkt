@@ -20,18 +20,23 @@ static partial class CollectionBclSlotSynthesis
         var owner = new BirClassDefinition { Name = "Tests.NativeCollectionSlots", Kind = "class", Interfaces = new TypeNode[] { list },
             Methods = original, DotktKotlinMutableCollectionContract = SourceTypeVector.Create(new TypeNode[] { list }) };
         var unused = new BirClassDefinition { Name = "Tests.UncapturedCollection", Kind = "class", Interfaces = new TypeNode[] { list } };
-        BirFunctionDeclaration Slot(string name, string role) => new() { Name = name, DeclarationSourceName = role,
+        BirFunctionDeclaration Slot(string name, string role) => new() { Name = name, DeclarationId = "id:" + role, DeclarationSourceName = role,
             Params = new[] { new BirParameter { Name = "element", Type = new TypeNode.Fqn("System.Object") } },
             Ret = new TypeNode.Fqn("System.Int32") };
-        var selected = Slot("renamed$index", "dotktIndexOf");
-        var namesake = Slot("dotktIndexOf", "otherIndex");
+        var selected = Slot("dotktIndexOf", "dotktIndexOf");
+        var namesake = Slot("otherIndex", "otherIndex");
         var provider = new BirInterfaceDefinition { Name = KotlinCollectionSlotSynthesis.ListDefaultSlots,
             Kind = "interface", Methods = new[] { namesake, selected } };
         var collection = new BirInterfaceDefinition { Name = KotlinCollectionSlotSynthesis.CollectionDefaultSlots,
             Kind = "interface", Methods = new[] { Slot("renamed$contains", "dotktContains") } };
-        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner, unused, provider, collection } };
+        var file = new BirFileDeclaration { FileClass = "CollectionSlotsKt", Types = new IBirTypeDeclaration[] { owner, unused, provider, collection } };
         var publications = new List<BirFunctionDeclaration>();
-        ApplyAll(new[] { file }, refs, true, type => type, (actualFile, actualOwner, appended) => {
+        refs.AsFixtureCompileStdlib(null, compiling: true).CaptureCompilerRuntimeDeclarations([file]);
+        var bindings = new CurrentDeclarationBindings([file]);
+        // Only the captured declaration identifies the role after physical allocation.
+        selected.Name = "renamed$index";
+        namesake.Name = "dotktIndexOf";
+        ApplyAll(new[] { file }, refs, bindings, type => type, (actualFile, actualOwner, appended) => {
             Require(ReferenceEquals(actualFile, file) && ReferenceEquals(actualOwner, owner)
                 && actualOwner.Methods.Value.Skip(original.Length).SequenceEqual(appended, ReferenceEqualityComparer.Instance),
                 "publication must follow attachment and report precisely the actual new suffix");
