@@ -31,13 +31,15 @@ static partial class FBoundStarProjectionErasure
         var role = setter ? "set" : "get";
         IBirExpression[] arguments = setter ? [value] : [];
         var returnType = setter ? new TypeNode.Fqn("kotlin.Unit") : result;
+        BirCallInstance call;
         BirGraphValue bound;
         if (owner.DeclarationAssembly == null)
         {
             var storage = node.LocalFieldDefinition;
             var target = setter ? storage?.ProjectedSetter : storage?.ProjectedGetter;
             if (target == null) return node;
-            bound = BindInheritedStarMemberSource(LocalFieldAccessor(owner, target, name, role, receiver, arguments, returnType), state);
+            call = LocalFieldAccessor(owner, target, name, role, receiver, arguments, returnType);
+            bound = BindInheritedStarMemberSource(call, state);
         }
         else
         {
@@ -60,7 +62,7 @@ static partial class FBoundStarProjectionErasure
             var signature = slot.SignatureParameters ?? slot.ParamTypeNodes;
             if (projection.DeclarationResult.Equals(returnType))
                 returnType = CloseDeclarationType(projection.DeclarationResult, owner.Args, []);
-            var call = new SelectedKotlinInstance(projection.Owner, slot.PublishedPhysicalId, slot.Name)
+            call = new SelectedKotlinInstance(projection.Owner, slot.PublishedPhysicalId, slot.Name)
                 .Call(OptionalField<IBirExpression>.Of(receiver), signature.Select(BirGraphValue.CopyType).ToArray(),
                     arguments, BirGraphValue.CopyType(returnType)) with {
                         PropertyName = name, PropertyAccessor = role,
@@ -69,8 +71,9 @@ static partial class FBoundStarProjectionErasure
             bound = AlignProjectedInvocation(call, state.References.ProjectedInvocationResult(slot) ?? slot.ReturnType,
                 projection.DeclarationResult, ownerArguments, [], state);
         }
-        var selected = bound is BirCast cast ? cast.E.OrDefault() as BirCallInstance : bound as BirCallInstance;
-        if (selected?.OwnerType.OrDefault() is not TypeNode.Fqn physical
+        // Result conversion can wrap the accessor in an arbitrary expression.
+        // Only the call itself carries the selected slot.
+        if (call.OwnerType.OrDefault() is not TypeNode.Fqn physical
             || !IsExistentialPhysicalCarrier(physical, state.Owners, state.References)) return node;
         // The receiver and assigned value move into the selected call. A
         // statement write remains a statement; no executable operand is cloned.

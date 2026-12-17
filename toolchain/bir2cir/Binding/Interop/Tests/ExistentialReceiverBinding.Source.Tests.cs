@@ -113,9 +113,14 @@ static partial class ExistentialReceiverBinding
             new("$star$get_count$0", "count", "get", [], any, 0, LocalDefinition: selectedCount, NativeAccessors: [textCount]),
             new("$star$get_count$1", "count", "get", [], any, 0, LocalDefinition: new MethodDefinitionIdentity(), NativeAccessors: [intCount]),
         };
-        var countCall = SelectSlot(clr, clrRefs, new TypeNode.Fqn("ClrCarrier"), null, "ignored", "get", 0, 0, null,
-            selectedNativeAccessor: textCount)?.Bind(new BirPropertyGet { Recv = new BirThis() }, []);
+        clr.SemanticOwnerByPhysical["ClrCarrier"] = new TypeNode.Fqn("ClrSource");
+        var linked = new BirPropertyGet { Name = "count", PropertyName = "count", PropertyAccessor = "get",
+            Recv = new BirLocal { Name = "carrier" } };
+        ClrMemberResolution.LinkSelectedNativeProperty(clrRefs, linked, clrRefs.ScopedTypeNode(face, [new TypeNode.Fqn("System.String")]), count);
+        var countCall = BindSourceCall(linked, new Dictionary<string, TypeNode> { ["carrier"] = new TypeNode.Fqn("ClrCarrier") },
+            clr, clrRefs, null) as BirCallInstance;
         Need(countCall?.LocalMethodDefinition == selectedCount && countCall.Method.Value == "$star$get_count$0"
+            && !countCall.MemberRef.IsPresent && !linked.Recv.IsPresent
             && SelectSlot(clr, clrRefs, new TypeNode.Fqn("ClrCarrier"), null, "count", "get", 0, 0, null,
                 selectedNativeAccessor: CountOn("System.Object")) == null,
             "a substituted CLR accessor was reselected on a different constructed declaring type");
