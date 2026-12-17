@@ -20,18 +20,22 @@ static partial class FBoundStarProjectionErasure
         {
             // All arguments are evaluated before the static invoker checks its
             // receiver. Managed locations remain native arguments throughout.
-            var values = new[] { instance.Recv.Value }.Concat(instance.Args.Value).ToArray();
+            var invoker = BirCallConversion.MoveInstanceToStatic(instance);
+            invoker.Args = new[] { instance.Recv.Value }.Concat(instance.Args.Value).ToArray();
+            call = invoker;
+        }
+        // A factory already has the receiver as its first argument.
+        if (call is BirCallStatic replacement)
+        {
             var signature = contract.ImportedInvoker is { } imported
                 ? imported.ParameterTypes.Value.Select(BirGraphValue.CopyType).ToArray()
                 : new[] { (TypeNode)new TypeNode.Fqn("System.Object") }
                     .Concat(contract.Slot.Params.Value.Select(parameter => BirGraphValue.CopyType(parameter.Type.Value))).ToArray();
-            var replacement = BirCallConversion.MoveInstanceToStatic(instance);
             replacement.Owner = BirGraphValue.CopyType(owner);
             replacement.CalleeOwner = BirGraphValue.CopyType(owner);
             replacement.Method = contract.Invoke;
             replacement.LocalMethodDefinition = contract.LocalInvoker;
             if (contract.ImportedInvoker is { } invoker) replacement.MemberRef = Close(invoker);
-            replacement.Args = values;
             replacement.Sig = signature;
             replacement.CalleeParams = signature.Select(BirGraphValue.CopyType).ToArray();
             retainMethodSelection?.Invoke(replacement);

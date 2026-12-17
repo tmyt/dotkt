@@ -70,6 +70,8 @@ static partial class FBoundStarProjectionErasure
             var replacement = BindStarInnerConstructionSource(construction, null, null, state);
             ((BirExpressionStatement)caller.Body.Value[0]).Expr = OptionalField<IBirExpression>.Of((IBirExpression)replacement);
             Require(replacement is BirCallInstance call && call.Method.Value == factory.Slot.Name.Value
+                && call.LocalMethodDefinition != null && ReferenceEquals(call.LocalMethodDefinition, factory.Slot.LocalMethodDefinition)
+                && !call.MemberRef.IsPresent
                 && call.OwnerType.Value == new TypeNode.Fqn(context.Owners[outer.Name.Value].ErasedName)
                 && ReferenceEquals(call.Recv.Value, receiver) && ReferenceEquals(call.Args.Value.Single(), operand)
                 && call.TypeArgs.Value is [TypeNode.Fqn { Name: "kotlin.String" }] && call._innerFactoryArguments.Value
