@@ -525,7 +525,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = new ReferencedDeclarationSlot(owner, emitted?.Name ?? binding.Name, binding.MethodArity,
             signature?.Parameters ?? binding.SignatureParameters ?? throw new InvalidOperationException($"Declaration '{id}' has no signature parameters"),
             signature?.Return ?? binding.SignatureReturn ?? throw new InvalidOperationException($"Declaration '{id}' has no signature return"),
-            method?.DeclaringType.IsInterface ?? TypeKindOf(DeclaringTypeKey(binding)) == "interface", binding.SignatureAllocated);
+            method?.DeclaringType.IsInterface ?? TypeKindOf(DeclaringTypeKey(binding)) == "interface", binding.SignatureAllocated, method);
         return true;
     }
 
@@ -5335,8 +5335,17 @@ sealed record ReferencedMethodDeclaration(string PhysicalMember, TypeNode[] Para
 sealed record ReferencedUnsafeAccessorMethod(string PhysicalMember, TypeNode[] Parameters, TypeNode Return,
     BirTypeParameter[] TypeParams, TypeNode NullableGenericReturn, bool IsPublic);
 
-sealed record ReferencedDeclarationSlot(string Owner, string Name, int Arity, TypeNode[] Parameters,
-    TypeNode Return, bool IsInterface, bool SignatureAllocated);
+record ReferencedDeclarationSlot(string Owner, string Name, int Arity, TypeNode[] Parameters,
+    TypeNode Return, bool IsInterface, bool SignatureAllocated, MethodInfo Reference)
+{
+    internal sealed record Local(string Declaring, BirFunctionDeclaration Method, bool Interface)
+        : ReferencedDeclarationSlot(Declaring, Method.Name.Value, Method.TypeParams.OrEmpty().Length,
+            Method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+            Method.Ret.Value, Interface, false, null);
+
+    internal MethodInfo RequireReference() => Reference
+        ?? throw new InvalidOperationException($"No selected reference MethodDef for '{Owner}.{Name}'");
+}
 
 // A MethodDef row is already unique in its module; its type's textual spelling is not part of the key.
 readonly record struct MethodDefOrigin(string AssemblyName, Guid ModuleVersionId, int Token);

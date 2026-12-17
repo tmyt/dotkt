@@ -214,14 +214,13 @@ static class SupertypeGraph
     }
 
     internal static TypeNode.Fqn[] SelectedOverrideOwners(Def owner, IReadOnlyDictionary<string, Def> hierarchy, ReferenceMetadataIndex refs,
-        IReadOnlyList<(string Id, TypeNode.Fqn Owner)> selections, string id, string declaringOwner, string referencedId)
+        IReadOnlyList<(string Id, TypeNode.Fqn Owner)> selections, string id, string declaringOwner, System.Reflection.MethodInfo reference)
     {
         // The selected MethodDef identifies the TypeDef across reference spellings;
         // the Kotlin override edge distinguishes applications of that declaration.
         // Reachable edges resolve in the reference universe. The shipped twin
         // owns the physical proof rows, not the identity of this metadata edge.
-        var definition = referencedId == null ? null : refs.SelectedReferenceMethod(referencedId)?.DeclaringType
-            ?? throw new InvalidOperationException("Selected override has no declaring CLR type");
+        var definition = reference?.DeclaringType;
         bool Declares(TypeNode.Fqn s) => definition == null ? s.DeclarationAssembly == null && s.Name == declaringOwner :
             (s.DeclarationAssembly != null || !hierarchy.ContainsKey(s.Name))
                 && ClrMemberResolution.ResolveOwnerType(s, refs) == definition;

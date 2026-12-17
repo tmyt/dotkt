@@ -41,7 +41,7 @@ sealed partial class ProjectedCallableEntries
         var entries = new ProjectedCallableEntries([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { pair, derived } }],
             null, false, null, null, null, []);
         entries.RetireSlotForwarder(derived, applied,
-            new ReferencedDeclarationSlot("Pair", "Read", 0, [firstParameter], text, true, false), "read-first");
+            new ReferencedDeclarationSlot.Local("Pair", first, true), "read-first");
         if (!ReferenceEquals(derived.Methods.Value.Single(), bridge)
             || !bridge.ClrInterfaceImpls.Value.SequenceEqual(new[] { sibling, other }))
             throw new InvalidOperationException("Replacing a MethodImpl lost a different slot with the same closed signature");
@@ -59,9 +59,10 @@ sealed partial class ProjectedCallableEntries
         var referencedSecond = ReferencedRow(1);
         bridge.ClrInterfaceImpls = new[] { referencedSecond, referencedFirst };
         derived.Methods = new[] { bridge };
+        // The imported declaration shares a source ID with the local one above.
+        // The selected MethodDef, not membership in the local index, controls retirement.
         entries.RetireSlotForwarder(derived, external,
-            new ReferencedDeclarationSlot(external.Name, "Read", 0, [firstParameter], text, true, false), "external-read-first",
-            selectedReference: methods[0]);
+            new ReferencedDeclarationSlot(external.Name, "Read", 0, [firstParameter], text, true, false, methods[0]), "read-first");
         if (!ReferenceEquals(derived.Methods.Value.SingleOrDefault(), bridge)
             || !bridge.ClrInterfaceImpls.Value.SequenceEqual(new[] { referencedSecond }))
             throw new InvalidOperationException("Replacing a selected external MethodImpl removed its same-signature sibling");

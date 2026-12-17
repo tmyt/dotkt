@@ -79,6 +79,7 @@ static partial class DeclarationSignatureIdentity
                 {
                     if (id == null) continue;
                     string selectedOwnerName, name;
+                    System.Reflection.MethodInfo selectedMethod = null;
                     int arity;
                     bool selectedInterface;
                     TypeNode[] openParameters;
@@ -98,6 +99,7 @@ static partial class DeclarationSignatureIdentity
                     else if (refs?.TryDeclarationSignatureSlot(id, out var referenced, requireOverridable: true) == true)
                     {
                         selectedOwnerName = referenced.Owner; selectedInterface = referenced.IsInterface;
+                        selectedMethod = referenced.RequireReference();
                         name = referenced.Name; arity = referenced.Arity; openParameters = referenced.Parameters;
                         openReturn = referenced.Return; referencedAllocation = referenced.SignatureAllocated;
                     }
@@ -127,11 +129,9 @@ static partial class DeclarationSignatureIdentity
                         }
                     }
                     foreach (var selectedOwner in SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value], definitions, refs,
-                        method.ConstructedOverrideOwners, id, selectedOwnerName, declarations.ContainsKey(id) ? null : id))
+                        method.ConstructedOverrideOwners, id, selectedOwnerName, selectedMethod))
                     {
                         var arguments = selectedOwner.Args ?? Array.Empty<TypeNode>();
-                        var selectedMethod = selected.Method == null
-                            ? refs.SelectedReferenceMethod(id) : null;
                         var bodySource = KotlinOverrideSlotBridge.SourceDeclarationId(method.DeclarationId.OrDefault());
                         // A forwarding body already performs the required conversion for
                         // this implementation of this exact constructed MethodDef.

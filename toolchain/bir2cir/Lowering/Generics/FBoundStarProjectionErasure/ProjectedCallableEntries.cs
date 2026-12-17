@@ -21,7 +21,7 @@ sealed partial class ProjectedCallableEntries
     readonly Dictionary<BirFunctionDeclaration, ProjectedMethodPlan> declarationPlans = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<string, Entry> emittedEntries = new(StringComparer.Ordinal);
     readonly Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>> ownerCopies = new(StringComparer.Ordinal);
-    readonly Dictionary<string, (ReferencedDeclarationSlot Signature, BirFunctionDeclaration Method)> localSlots = new(StringComparer.Ordinal);
+    readonly Dictionary<string, ReferencedDeclarationSlot.Local> localSlots = new(StringComparer.Ordinal);
     readonly HashSet<string> exactFacades = new(StringComparer.Ordinal);
     readonly Dictionary<string, BirFunctionDeclaration> constrainedSlots = new(StringComparer.Ordinal);
     readonly Dictionary<(string Name, string Scope), BirTypeParameter[]> ownerConstraints = new();
@@ -134,7 +134,7 @@ sealed partial class ProjectedCallableEntries
             foreach (var id in slots.Distinct(StringComparer.Ordinal))
             {
                 bool local = localSlots.TryGetValue(id, out var localSlot);
-                var slot = localSlot.Signature;
+                ReferencedDeclarationSlot slot = localSlot;
                 if (!local)
                 {
                     if (!TryReferencedOverrideSlot(references, id, out var slotId, out slot)) continue;
@@ -146,26 +146,23 @@ sealed partial class ProjectedCallableEntries
                     }
                 }
                 if (entry == null && !slot.IsInterface) continue;
-                foreach (var constructed in SelectedConstructions(hierarchy, owner, method, id, slot.Owner, local ? null : EntryId(id)))
+                foreach (var constructed in SelectedConstructions(hierarchy, owner, method, id, slot.Owner, local ? null : slot.RequireReference()))
                 {
                     TypeNode Close(TypeNode t) => SupertypeGraph.SubstOwnerTvs(t, constructed.Args ?? []);
                     var descriptor = new BirMethodImpl { Owner = constructed, Member = slot.Name, Arity = slot.Arity,
                         Params = slot.Parameters.Select(Close).ToArray(), Ret = Close(slot.Return) };
-                    SelectProjectedSlot(descriptor, localSlot.Method, EntryId(id));
+                    SelectProjectedSlot(descriptor, slot);
                     if (!local && !slot.IsInterface)
                     {
-                        var selected = references.SelectedPhysicalMethod(EntryId(id)) ??
-                            throw new InvalidOperationException("Selected projected base MethodDef is absent");
+                        var selected = slot.RequireReference();
                         descriptor.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references,
                             selected, "method", selected.DeclaringType, constructed.Args));
                     }
                     if (slot.IsInterface && originalSlots.TryGetValue(id, out var source) && !source.Method.Virtual.OrDefault())
-                        RetireSlotForwarder(owner, constructed, new(source.Owner.Name.Value, source.Method.Name.Value,
-                            source.Method.TypeParams.OrEmpty().Length, source.Method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-                            source.Method.Ret.Value, true, false), id);
-                    else if (!local && references.SelectedPhysicalMethod(id) is { IsVirtual: false } or { IsFinal: true } &&
-                        references.TryDeclarationSignatureSlot(id, out var facade))
-                        RetireSlotForwarder(owner, constructed, facade, id, selectedReference: references.SelectedReferenceMethod(id));
+                        RetireSlotForwarder(owner, constructed, new ReferencedDeclarationSlot.Local(source.Owner.Name.Value, source.Method, true), id);
+                    else if (!local && references.TryDeclarationSignatureSlot(id, out var facade)
+                        && references.EmittedMethodOf(facade.RequireReference()) is { IsVirtual: false } or { IsFinal: true })
+                        RetireSlotForwarder(owner, constructed, facade, id);
                     var contract = (local ? entries[id].Plan : references.ProjectedMethod(EntryId(id))).OnOwner(constructed.Args ?? []);
                     if (entry == null)
                     {
@@ -208,13 +205,12 @@ sealed partial class ProjectedCallableEntries
         }
     }
 
-    void SelectProjectedSlot(BirMethodImpl descriptor, BirFunctionDeclaration local, string referenceId)
+    static void SelectProjectedSlot(BirMethodImpl descriptor, ReferencedDeclarationSlot slot)
     {
-        if (local != null)
-            descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
+        if (slot is ReferencedDeclarationSlot.Local local)
+            descriptor.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local.Method);
         else
-            descriptor.SelectedReferenceMethod = references.SelectedReferenceMethod(referenceId)
-                ?? throw new InvalidOperationException($"Selected projected MethodImpl '{referenceId}' has no reference MethodDef");
+            descriptor.SelectedReferenceMethod = slot.RequireReference();
     }
 
     bool Supplies(ProjectedMethodPlan from, ProjectedMethodPlan to) =>
@@ -223,9 +219,9 @@ sealed partial class ProjectedCallableEntries
             references.WitnessConstraintKey(s.Bound) == references.WitnessConstraintKey(t.Bound)));
 
     TypeNode.Fqn[] SelectedConstructions(IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy,
-        IBirTypeDeclaration owner, BirFunctionDeclaration method, string id, string declaringOwner, string referencedId)
+        IBirTypeDeclaration owner, BirFunctionDeclaration method, string id, string declaringOwner, System.Reflection.MethodInfo reference)
         => SupertypeGraph.SelectedOverrideOwners(hierarchy[owner.Name.Value], hierarchy, references,
-            method.ConstructedOverrideOwners, id, declaringOwner, referencedId);
+            method.ConstructedOverrideOwners, id, declaringOwner, reference);
 
     void DeclareFixedSlotForwarder(BirFileDeclaration[] files, IBirTypeDeclaration owner, BirFunctionDeclaration method,
         BirMethodImpl descriptor, ProjectedMethodPlan contract, NullableRepresentationFrame frame, string id, int[] exactLocations = null)
@@ -343,30 +339,19 @@ sealed partial class ProjectedCallableEntries
         var coldId = id + "|cold";
         var projection = contract == null ? null : Find(coldId);
         var physicalId = projection == null ? coldId : EntryId(coldId);
-        ReferencedDeclarationSlot cold = null;
-        MethodDefinitionIdentity localDefinition = null;
-        if (projection != null)
-        {
-            cold = localSlots.GetValueOrDefault(coldId).Signature;
-            localDefinition = projection.LocalDefinition;
-        }
-        else if (originalSlots.TryGetValue(coldId, out var original))
-        {
-            cold = new(original.Owner.Name.Value, original.Method.Name.Value, original.Method.TypeParams.OrEmpty().Length,
-                original.Method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), original.Method.Ret.Value, true, false);
-            localDefinition = RuntimeMethodDefinitions.IdentityOf(original.Method);
-        }
-        bool local = cold != null;
-        if (!local && !references.TryDeclarationSignatureSlot(physicalId, out cold))
+        ReferencedDeclarationSlot cold = projection != null ? localSlots.GetValueOrDefault(coldId)
+            : originalSlots.TryGetValue(coldId, out var original)
+                ? new ReferencedDeclarationSlot.Local(original.Owner.Name.Value, original.Method, true) : null;
+        if (cold == null && !references.TryDeclarationSignatureSlot(physicalId, out cold))
             throw new InvalidOperationException("Projected suspend declaration lacks its selected cold slot");
-        var selected = local ? null : references.SelectedPhysicalMethod(physicalId);
+        var selected = cold is ReferencedDeclarationSlot.Local ? null : cold.RequireReference();
         var actual = (projection == null ? null : contract.ForwardTo(projection.Plan.OnOwner(instance.Args ?? []), references.WitnessConstraintKey)) ??
             Enumerable.Range(0, cold.Arity).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
         var continuation = c.Args.Value[^1];
         c.OwnerType = instance; c.Recv = new BirThis(); c.Method = cold.Name; c.Virtual = true;
         c.TypeArgs = actual; c.Sig = cold.Parameters.Select(t => SupertypeGraph.SubstOwnerTvs(t, instance.Args ?? [])).ToArray();
         c.CalleeParams = cold.Parameters; c.CalleeRet = cold.Return;
-        c.LocalMethodDefinition = localDefinition;
+        c.LocalMethodDefinition = cold is ReferencedDeclarationSlot.Local local ? RuntimeMethodDefinitions.IdentityOf(local.Method) : null;
         // The template's own selection does not describe the wired cold slot: the
         // local definition or the member reference below is the recorded new target.
         c.DeclarationId = default;
@@ -567,6 +552,7 @@ sealed partial class ProjectedCallableEntries
         foreach (var id in contracts.OrderBy(IsInterface))
         {
             string declaringOwner;
+            System.Reflection.MethodInfo reference = null;
             if (originalSlots.TryGetValue(id, out var local))
             {
                 // This slot mirrors our declaration, so it cannot supply an
@@ -581,10 +567,11 @@ sealed partial class ProjectedCallableEntries
             {
                 plan = references.ProjectedMethod(EntryId(id));
                 declaringOwner = slot.Owner;
+                reference = slot.RequireReference();
             }
             else continue;
             var graph = classHierarchy.Value;
-            foreach (var application in SelectedConstructions(graph, owner, method, id, declaringOwner, local.Method == null ? EntryId(id) : null))
+            foreach (var application in SelectedConstructions(graph, owner, method, id, declaringOwner, reference))
             {
                 var closed = plan.OnOwner(application.Args ?? []);
                 if (!IsInterface(id)) return declarationPlans[method] = closed;
@@ -727,9 +714,7 @@ sealed partial class ProjectedCallableEntries
             result.Add(copy);
             bodies.Add(new(owner, copy, entry));
             if (owner != null && !copy.Static.OrDefault())
-                localSlots.Add(id, (new(owner.Name.Value, name, copy.TypeParams.Value.Length, copy.Params.OrEmpty()
-                    .Select(FunctionSignatureIdentity.SignatureType).ToArray(), copy.Ret.Value,
-                    owner.Kind.OrDefault() == "interface", false), copy));
+                localSlots.Add(id, new(owner.Name.Value, copy, owner.Kind.OrDefault() == "interface"));
         }
         return result.ToArray();
     }
@@ -767,29 +752,24 @@ sealed partial class ProjectedCallableEntries
         string id, int[] locations, NullableRepresentationFrame frame)
     {
         var selected = ConstrainedSlotId(id);
-        string name;
-        TypeNode[] signature;
-        TypeNode result;
+        ReferencedDeclarationSlot slot;
         BirTypeParameter[] parameters;
         if (constrainedSlots.TryGetValue(id, out var local))
         {
-            name = local.Name.Value;
-            signature = local.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
-            result = local.Ret.Value;
+            slot = new ReferencedDeclarationSlot.Local(construction.Name, local, true);
             parameters = ReferenceMetadataIndex.CloneReferencedTypeParameters(local.TypeParams.Value);
         }
         else
         {
-            if (!references.TryDeclarationSignatureSlot(selected, out var slot)) return;
-            name = slot.Name; signature = slot.Parameters; result = slot.Return;
+            if (!references.TryDeclarationSignatureSlot(selected, out slot)) return;
             parameters = references.PhysicalMethodTypeParametersInPhysicalFrame(selected);
         }
         TypeNode Close(TypeNode t) => SupertypeGraph.SubstOwnerTvs(t, construction.Args ?? []);
         foreach (var p in parameters)
             if (p.Constraints.HasValue) p.Constraints = p.Constraints.Value.Select(Close).ToArray();
-        var descriptor = new BirMethodImpl { Owner = construction, Member = name, Arity = parameters.Length,
-            Params = signature.Select(Close).ToArray(), Ret = Close(result) };
-        SelectProjectedSlot(descriptor, local, selected);
+        var descriptor = new BirMethodImpl { Owner = construction, Member = slot.Name, Arity = parameters.Length,
+            Params = slot.Parameters.Select(Close).ToArray(), Ret = Close(slot.Return) };
+        SelectProjectedSlot(descriptor, slot);
         // Even an unsplit method frame can have a weakened owner-dependent bound.
         // Use the same physical proof as the projected forwarder before calling the native MethodDef.
         DeclareFixedSlotForwarder(files, owner, target, descriptor, new(parameters, [], []), frame, id, locations);
@@ -838,20 +818,20 @@ sealed partial class ProjectedCallableEntries
         var ownerArity = TypeParameterFrame.Count(owner);
         var ownerType = new TypeNode.Fqn(owner.Name.Value, ownerArity == 0 ? null :
             Enumerable.Range(0, ownerArity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
-        return ForwardBody(ownerType, new BirThis(), exact, implementation, arguments, adaptResult: adaptResult);
+        var call = ClrMemberResolution.SelectedPhysicalInstanceCall(ownerType, implementation, new BirThis(),
+            ForwardArguments(exact), implementation.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), exact.Ret);
+        return ForwardBody(call, exact, implementation.Ret.Value, arguments, ownerType.Args ?? [], adaptResult);
     }
 
-    static IBirStatement[] ForwardBody(TypeNode.Fqn ownerType, IBirExpression receiver, BirFunctionDeclaration exact,
-        BirFunctionDeclaration implementation, TypeNode[] arguments, BirMemberReference member = null, bool adaptResult = true)
+    static IBirExpression[] ForwardArguments(BirFunctionDeclaration exact) =>
+        exact.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Name = p.Name }).ToArray();
+
+    static IBirStatement[] ForwardBody(BirCallInstance call, BirFunctionDeclaration exact,
+        TypeNode calleeResult, TypeNode[] arguments, TypeNode[] ownerArguments, bool adaptResult = true)
     {
-        var call = new BirCallInstance { OwnerType = ownerType, Method = implementation.Name, Virtual = true,
-            Recv = OptionalField<IBirExpression>.Of(receiver), Ret = exact.Ret, CalleeRet = implementation.Ret,
-            TypeArgs = arguments,
-            Sig = implementation.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-            Args = exact.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Name = p.Name }).ToArray() };
-        if (member != null) call.MemberRef = member;
-        else call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(implementation);
-        var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(implementation.Ret.Value, ownerType.Args ?? [], arguments);
+        call.CalleeRet = calleeResult;
+        call.TypeArgs = arguments;
+        var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(calleeResult, ownerArguments, arguments);
         var adapted = adaptResult ? StringCharSequenceBridge.AdaptPhysicalSlotReturn(call, result, exact.Ret.Value) : null;
         if (adapted != null) call.Ret = result;
         return SignatureValueTypes.IsVoid(exact.Ret.Value)

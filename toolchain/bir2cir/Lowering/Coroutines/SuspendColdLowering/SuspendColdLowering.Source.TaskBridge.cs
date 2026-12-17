@@ -81,6 +81,7 @@ static partial class SuspendColdLowering
             {
                 var local = _module.TaskSlot(id);
                 TypeNode result; string declaringOwner;
+                System.Reflection.MethodInfo reference = null;
                 if (local != null)
                 {
                     declaringOwner = local.Owner.Name.Value;
@@ -94,11 +95,12 @@ static partial class SuspendColdLowering
                     slot.Return is TypeNode.Fqn { Args: [var element] } task && DenotesSuspendTask(_refs, task))
                 {
                     declaringOwner = slot.Owner; result = element;
+                    reference = slot.RequireReference();
                 }
                 else continue;
                 bool usesOwner = false;
                 BirGraphNameFields.VisitTypeNodes(result, t => usesOwner |= t is TypeNode.Tv { Scope: "type" });
-                var views = usesOwner ? _module.TaskSlotOwners(_ownerClass, declaringOwner, id, local != null, edges)
+                var views = usesOwner ? _module.TaskSlotOwners(_ownerClass, declaringOwner, id, reference, edges)
                     .Select(s => SupertypeGraph.SubstOwnerTvs(result, s.Args ?? [])).Distinct() : new[] { result };
                 // The selected virtual slot owns the physical completion type.
                 // Leave the ordinary root open; text restoration is a distinct body.

@@ -152,15 +152,12 @@ static partial class FBoundStarProjectionErasure
             parameters.Add(new BirParameter { Name = parameterName, Type = BirGraphValue.CopyType(parameter.Type.Value) });
             arguments.Add(new BirLocal { Name = parameterName });
         }
-        var call = new BirCallInstance {
-            OwnerType = BirGraphValue.CopyType(owner), Virtual = true,
-            Recv = OptionalField<IBirExpression>.Of(new BirCast {
-                Type = BirGraphValue.CopyType(owner), _exactBridgeCast = true,
-                E = OptionalField<IBirExpression>.Of(new BirLocal { Name = "$receiver" }),
-            }),
-            Method = slot.Name, Sig = slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot),
-            Ret = BirGraphValue.CopyType(slot.Ret.Value), Args = arguments.ToArray(),
+        var receiver = new BirCast {
+            Type = BirGraphValue.CopyType(owner), _exactBridgeCast = true,
+            E = OptionalField<IBirExpression>.Of(new BirLocal { Name = "$receiver" }),
+        };
+        var call = ClrMemberResolution.SelectedPhysicalInstanceCall(owner, slot, receiver, arguments.ToArray(),
+            slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), BirGraphValue.CopyType(slot.Ret.Value)) with {
             _exactExistentialBridgeOwnerCall = true, ClrOwnerResolved = true,
         };
         if (slot.TypeParams.OrEmpty().Length > 0)

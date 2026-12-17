@@ -79,6 +79,7 @@ static partial class DeclarationSignatureIdentity
                 if (target == null) continue;
                 ResolveOverride(target);
                 string selectedOwnerName;
+                System.Reflection.MethodInfo selectedMethod = null;
                 if (result.TryGetValue(target, out var signature)) selectedOwnerName = sourceMethods[target].Owner;
                 else if (refs?.TryDeclarationSignatureSlot(target, out var referenced) == true && referenced.SignatureAllocated)
                 {
@@ -88,10 +89,11 @@ static partial class DeclarationSignatureIdentity
                             if (modifier.M is TypeNode.Fqn marker)
                                 ReferencedModifiers.Add((modifier.Req, marker.Name, marker.Args?.Length ?? 0));
                     selectedOwnerName = referenced.Owner;
+                    selectedMethod = referenced.RequireReference();
                 }
                 else continue;
                 var owners = SupertypeGraph.SelectedOverrideOwners(definitions[method.Owner], definitions, refs, method.Constructions,
-                    target, selectedOwnerName, sourceMethods.ContainsKey(target) ? null : target);
+                    target, selectedOwnerName, selectedMethod);
                 var closed = owners.Select(owner => signature.Select(type => SupertypeGraph.SubstOwnerTvs(type, owner.Args ?? [])).ToArray())
                     .DistinctBy(PhysicalParameters).ToArray();
                 // If a single authored body covers distinct signatures, the MethodImpl bridges
