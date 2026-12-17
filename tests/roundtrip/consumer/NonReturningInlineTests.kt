@@ -67,6 +67,7 @@ class NonReturningInlineTests {
         check(returnStep<Int?> { null } == null)
         check(withMode(InlineMode.Second) { it + 10 } == 12)
         check(localInlineModeValue() == 5)
+        check(defaultModeValue(InlineMode.Second) == 2)
     }
 
     @TestAttribute

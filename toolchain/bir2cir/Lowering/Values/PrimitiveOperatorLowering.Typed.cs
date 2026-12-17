@@ -13,7 +13,7 @@ static partial class PrimitiveOperatorLowering
         ReferenceMetadataIndex refs)
         => SourceGraphRewrite.Rewrite(root, (node, scope) =>
             SelectedOperation(node, selectsStdlib, "compareTo") is { } comparison
-                && IntegralComparison(comparison, refs) is { } result ? result : RewriteNode(node, scope, selectsStdlib));
+                && IntegralComparison(comparison, refs) is { } result ? result : RewriteNode(node, scope, selectsStdlib, refs));
 
     // Kotlin compares in the wider numeric type of the two (Int.compareTo(Double) as Double, Long.compareTo(Float) as
     // Float, and Byte/Short widen to Int); Char and Boolean compare only with themselves. Null when the pair is not a
@@ -67,8 +67,9 @@ static partial class PrimitiveOperatorLowering
     }
 
     internal static BirGraphValue RewriteNode(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
-        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib)
-        => (BirGraphValue)TypedOperator(node, locals, selectsStdlib) ?? node;
+        RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib, ReferenceMetadataIndex refs)
+        // Imported defaults materialize between the early and post-splice walks.
+        => FailureIntrinsicLowering.Rewrite(node, refs) ?? (BirGraphValue)TypedOperator(node, locals, selectsStdlib) ?? node;
 
     // A primitive recipe belongs to Kotlin vocabulary, never to a selected native or bound method.
     // For a declared stdlib operation the ID, not its display spelling, must authorize that role.
