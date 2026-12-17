@@ -41,25 +41,18 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 var (iterator, elements) = plan;
                 IBirExpression Result(TypeNode element)
                 {
-                    var iteratorCall = new BirCallInstance {
-                        OwnerType = BirGraphValue.CopyType(iterator.Owner), Virtual = true,
-                        Recv = E(new BirThis()), Method = iterator.Name, Sig = Array.Empty<TypeNode>(),
-                        Args = Array.Empty<IBirExpression>(),
-                    };
+                    BirCallInstance iteratorCall;
                     if (iterator.Local is { } selected)
-                    {
-                        iteratorCall.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selected);
-                        iteratorCall.Ret = BirGraphValue.CopyType(iterator.LocalReturn);
-                    }
+                        iteratorCall = ClrMemberResolution.SelectedPhysicalInstanceCall(iterator.Owner, selected,
+                            new BirThis(), [], [], BirGraphValue.CopyType(iterator.LocalReturn));
                     else
                     {
                         var declaration = refs.SelectedReferenceMethod(iterator.Reference);
                         var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, localNames,
                             declaration, declaration.DeclaringType, iterator.Owner.Args ?? []);
-                        iteratorCall.MemberRef = BirMemberReference.FromPhysical(reference);
-                        iteratorCall.Ret = SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(reference.ReturnType),
+                        var resultType = SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(reference.ReturnType),
                             ((TypeNode.Fqn)reference.DeclaringType).Args ?? []);
-                        iteratorCall.Method = reference.Name;
+                        iteratorCall = ClrMemberResolution.SelectedPhysicalInstanceCall(reference, new BirThis(), [], resultType);
                     }
                     IBirExpression result;
                     if (NodeType.IsNothing(iterator.SemanticReturn))
@@ -94,8 +87,9 @@ static partial class ReverseEnumeratorBridgeSynthesis
                     appended.Add(generic);
                 }
                 appended.Add(appended.Count == 0 ? RawBridge(Result(null), refs)
-                    : RawForwarder(SelfOwner(type.Name.Value, TypeParameterFrame.Count(type)), appended[0].Name.Value,
-                        appended[0].Ret.Value, RuntimeMethodDefinitions.IdentityOf(appended[0]), refs));
+                    : RawBridge(ClrMemberResolution.SelectedPhysicalInstanceCall(
+                        SelfOwner(type.Name.Value, TypeParameterFrame.Count(type)), appended[0], new BirThis(), [], [],
+                        BirGraphValue.CopyType(appended[0].Ret.Value)), refs));
                 type.Methods = type.Methods.Value.Concat(appended).ToArray();
                 publishMethods(root, type, appended);
             }
@@ -197,14 +191,6 @@ static partial class ReverseEnumeratorBridgeSynthesis
             Methods = new[] { moveNext, current, rawCurrent, erasedCurrent, reset, dispose },
         };
     }
-
-    static BirFunctionDeclaration RawForwarder(TypeNode owner, string member, TypeNode result,
-        MethodDefinitionIdentity local, ReferenceMetadataIndex refs) =>
-        RawBridge(new BirCallInstance {
-            OwnerType = BirGraphValue.CopyType(owner), Virtual = true, Recv = E(new BirThis()),
-            Method = member, Sig = Array.Empty<TypeNode>(), Ret = BirGraphValue.CopyType(result), Args = Array.Empty<IBirExpression>(),
-            LocalMethodDefinition = local,
-        }, refs);
 
     static BirFunctionDeclaration RawBridge(IBirExpression result, ReferenceMetadataIndex refs)
     {
