@@ -3952,6 +3952,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return open.GetMethods(flags).Single(m => m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, key));
     }
 
+    // A Kotlin producer can publish a physical slot without a Kotlin ID, e.g. a
+    // redeclared inherited interface method. Its MethodDef key selects the row
+    // on that TypeDef. With a Kotlin ID the key is only a physical witness.
+    internal Type OverrideMethodOwner(TypeNode.Fqn owner, string declarationId, string methodKey) =>
+        methodKey != null && declarationId == null ? DefinitionOf(owner) : ResolveNetType(owner);
+
     internal MethodInfo SelectedNativePropertyOverride(Type open, string role, string key, out PropertyInfo property)
     {
         var selected = SelectedNativePropertyAccessor(open, role, key, out property);

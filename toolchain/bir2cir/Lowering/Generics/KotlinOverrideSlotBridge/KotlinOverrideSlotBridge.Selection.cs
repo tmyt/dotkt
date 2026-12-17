@@ -385,7 +385,10 @@ static partial class KotlinOverrideSlotBridge
                     && inheritedAliasTarget == null && inheritedProjectionId == null
                     && !DeclarationIdentityBinding.SelectsMethodDefinition(o.Row))
                     continue;
-                if (nativeKey != null && supIsInterface && owner.Assembly != null
+                var markerDefinition = nativeKey == null && accessorKind == null ? null
+                    : refs.OverrideMethodOwner(owner, o.PhysicalDeclarationId ?? o.DeclarationId, nativeKey);
+                var keyedDeclaration = nativeKey != null && owner.DeclarationAssembly != null && markerDefinition != null;
+                if (keyedDeclaration && supIsInterface
                     && phase is Phase.DeclarationMoves or Phase.PhysicalBridges)
                 {
                     // A MethodDef key is open: I<string>.M and I<object>.M use the same key,
@@ -444,15 +447,15 @@ static partial class KotlinOverrideSlotBridge
                 System.Reflection.MethodInfo nativeKeySlot = null;
                 if (accessorKind == null && nativeKey != null)
                 {
-                    if (refs.ResolveNetType(owner) is { } markerDefinition && markerDefinition.IsInterface == supIsInterface)
+                    if (markerDefinition != null && markerDefinition.IsInterface == supIsInterface)
                     {
                         // Read the selected declaration even when the early pass only needs its semantic bounds.
                         nativeKeySlot = nativeSelection.Method ?? ClrDeclarationMatching.OverrideForNativeKey(
-                            refs, markerDefinition, nativeKey, declaredOnly: owner.Assembly != null);
-                        if (refs.ResolveNetType(spec) != nativeKeySlot.DeclaringType) continue;
+                            refs, markerDefinition, nativeKey, declaredOnly: keyedDeclaration);
+                        if (refs.DefinitionOf(spec) != nativeKeySlot.DeclaringType) continue;
                         if (supIsInterface) nativeInterfaceSlot = nativeKeySlot;
                     }
-                    else if (owner.Assembly != null) continue;
+                    else if (keyedDeclaration) continue;
                 }
                 // For a native class the authored override and the single reached
                 // base can close the same MethodDef at different representations.
@@ -469,8 +472,8 @@ static partial class KotlinOverrideSlotBridge
                 var selectedArgs = selectedSpec.Args ?? Array.Empty<TypeNode>();
                 var physicalSelectedSpec = accessorKind != null && inheritedDeclarer == null
                     ? (TypeNode.Fqn)sourceMapping.Slot(selectedSpec) : selectedSpec;
-                var nativeOwner = accessorKind != null ? refs.ResolveNetType(selectedSpec) : null;
-                var scopedNativeProperty = accessorKind != null && selectedSpec.Assembly != null;
+                var nativeOwner = accessorKind == null ? null : markerDefinition;
+                var scopedNativeProperty = accessorKind != null && (keyedDeclaration || selectedSpec.Assembly != null);
                 // The closure also contains fake overrides. They do not own
                 // MethodDefs and cannot authorize a second metadata selection.
                 if (scopedNativeProperty && o.Row?.NativeMethodKey.OrDefault() == null) continue;
@@ -479,7 +482,7 @@ static partial class KotlinOverrideSlotBridge
                     // Wait for the actual erased graph, then close this declaration through its reached
                     // application. A native ancestor can fix Nullable<V> independently of Kotlin's arguments.
                     if (phase != Phase.PhysicalBridges
-                        || refs.ResolveNetType(spec) != nativeOwner) continue;
+                        || refs.DefinitionOf(spec) != nativeOwner) continue;
                     physicalSelectedSpec = spec;
                 }
                 // A class has one base chain. Bind its property only at the reached
