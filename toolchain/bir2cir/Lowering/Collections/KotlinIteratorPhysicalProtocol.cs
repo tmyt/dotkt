@@ -36,13 +36,9 @@ sealed class KotlinIteratorPhysicalProtocol
                 && !method.Static.OrDefault() && method.Params.OrEmpty().Length == 0 && method.TypeParams.OrEmpty().Length == 0);
             var identity = FBoundStarProjectionErasure.ExistentialSlotIdentity(source.DeclarationId.Value, declaration.Name.Value);
             var slot = carrier.Methods.OrEmpty().Single(method => method.DeclarationId.OrDefault() == identity);
-            return receiver => new BirCallInstance {
-                OwnerType = BirGraphValue.CopyType(owner), Virtual = true, Method = slot.Name,
-                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot),
-                Recv = OptionalField<IBirExpression>.Of(receiver), Args = Array.Empty<IBirExpression>(),
-                Sig = slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
-                Ret = BirGraphValue.CopyType(slot.Ret.Value),
-            };
+            return receiver => ClrMemberResolution.SelectedPhysicalInstanceCall(owner, slot, receiver, [],
+                slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
+                BirGraphValue.CopyType(slot.Ret.Value));
         }
         return new(owner, Select("hasNext"), Select("next"));
     }
