@@ -126,6 +126,7 @@ static partial class KotlinOverrideSlotBridge
         var bridge = BuildBridgeSource(owner, selection, new[] { text }, text, "selected-forwarder", _ => false, refs);
         var call = (BirCallInstance)((BirReturn)bridge.Body.Value.Single()).Value.Value;
         if (call.Method.Value != "physicalRead" || call.DeclarationId.Value != "base-read"
+            || !ReferenceEquals(call.LocalMethodDefinition, RuntimeMethodDefinitions.IdentityOf(source))
             || call.CalleeParams.Value.Single() != variable || call.Sig.Value.Single() != text
             || call.Ret.Value != text || ((TypeNode.Fqn)call.OwnerType.Value).Args.Single() != text)
             throw new InvalidOperationException("Inherited bridge confused a selected open signature with its closed physical body");

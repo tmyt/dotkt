@@ -87,11 +87,59 @@ static partial class KotlinOverrideSlotBridge
     }
     internal static SourceSelectionIndex CreateSourceSelection(IReadOnlyList<BirFileDeclaration> roots) => new(roots);
 
-    internal sealed record SelectedInheritedSourceMethod(TypeNode.Fqn Owner, SelectedMethodHeader Method,
-        BirGraphValue Fact, IReadOnlyList<BirOverride> Overrides, bool IsDefault, TypeNode[] DeclarationSignature,
-        string DeclarationId, TypeNode[] QueryBounds, TypeNode[] SelectionParameters, TypeNode.Fqn DefaultProvider = null,
-        System.Reflection.MethodInfo MethodDefinition = null, MemberRefNode NativeReference = null, string NativeMethodKey = null)
+    // The selected declaration travels with its application. A substituted header
+    // describes conversions, not where the generated call should go.
+    internal abstract class ForwardingTarget(TypeNode.Fqn owner, string identity)
     {
+        internal TypeNode.Fqn Owner => owner;
+        internal string DeclarationId => identity;
+
+        // Retained abstract obligations have real MethodDefs even without a Kotlin
+        // body. For a concrete inherited view, bind through its selected Kotlin ID.
+        internal static ForwardingTarget Local(TypeNode.Fqn owner, BirFunctionDeclaration source, string member) =>
+            source.FakeOverride.OrDefault() && !source.Abstract.OrDefault()
+                ? new Kotlin(owner, member, source.DeclarationId.OrDefault())
+                : new Definition(owner, source, member);
+
+        sealed class Definition(TypeNode.Fqn owner, BirFunctionDeclaration source, string member)
+            : ForwardingTarget(owner, source.DeclarationId.OrDefault())
+        {
+            internal override BirCallInstance Call(TypeNode[] signature, IBirExpression[] args, TypeNode result, bool dispatch) =>
+                ClrMemberResolution.LocalForwardingCall(Owner, source, dispatch, args, signature, result) with { Method = member };
+        }
+
+        internal sealed class Kotlin(TypeNode.Fqn owner, string member, string identity) : ForwardingTarget(owner, identity)
+        {
+            internal override BirCallInstance Call(TypeNode[] signature, IBirExpression[] args, TypeNode result, bool dispatch) =>
+                new SelectedKotlinInstance(Owner, DeclarationId, member).Call(new BirThis(), signature, args, result, dispatch)
+                    with { ClrOwnerResolved = true };
+        }
+
+        internal sealed class Native(TypeNode.Fqn owner, string member, string key) : ForwardingTarget(owner, null)
+        {
+            internal override BirCallInstance Call(TypeNode[] signature, IBirExpression[] args, TypeNode result, bool dispatch) => new() {
+                OwnerType = BirGraphValue.CopyType(Owner), Method = member, NativeMethodKey = key,
+                Recv = new BirThis(), Sig = signature, Args = args, Ret = result, Virtual = dispatch, ClrOwnerResolved = true,
+            };
+        }
+
+        internal sealed class Exact(MemberRefNode reference) : ForwardingTarget(ClrMemberResolution.ExactDeclaringOwner(reference), null)
+        {
+            internal override BirCallInstance Call(TypeNode[] signature, IBirExpression[] args, TypeNode result, bool dispatch) =>
+                ClrMemberResolution.SelectedPhysicalInstanceCall(reference, new BirThis(), args, result)
+                    with { Sig = signature, Virtual = dispatch, ClrOwnerResolved = true };
+        }
+
+        internal abstract BirCallInstance Call(TypeNode[] signature, IBirExpression[] args, TypeNode result, bool dispatch);
+    }
+
+    internal sealed record SelectedInheritedSourceMethod(ForwardingTarget Target, SelectedMethodHeader Method,
+        BirGraphValue Fact, IReadOnlyList<BirOverride> Overrides, bool IsDefault, TypeNode[] DeclarationSignature,
+        TypeNode[] QueryBounds, TypeNode[] SelectionParameters, TypeNode.Fqn DefaultProvider = null,
+        System.Reflection.MethodInfo MethodDefinition = null)
+    {
+        internal TypeNode.Fqn Owner => Target.Owner;
+        internal string DeclarationId => Target.DeclarationId;
         internal BirFunctionDeclaration Source => Method.Source;
     }
 
@@ -230,7 +278,8 @@ static partial class KotlinOverrideSlotBridge
                                 ?? throw new InvalidOperationException("inherited suspend source has no logical result"), args) : null;
                         Publish(header, physical, SupertypeGraph.SubstOwnerTvs(openRet, args), !IsVoid(openRet) || source.ReturnsValue,
                             source.ExplicitClrName ?? source.Name, source.TypeParameters, source.Frame, null,
-                            signature, source.DeclarationId, queryBounds, logical, spec, owner);
+                            signature, queryBounds, logical,
+                            ForwardingTarget.Local(spec, source.Source, source.ExplicitClrName ?? source.Name), owner);
                     }
                 }
                 else
@@ -284,25 +333,29 @@ static partial class KotlinOverrideSlotBridge
                                 args, semanticParameters, selectedArgs, out source);
                         if (!found) continue;
                     }
+                    ForwardingTarget targetCall = source.NativeReference is { } reference
+                        ? new ForwardingTarget.Exact(reference)
+                        : nativeMethodKey is { } selectedKey
+                        ? new ForwardingTarget.Native(callOwner, source.PhysicalMember, selectedKey)
+                        : new ForwardingTarget.Kotlin(callOwner, source.PhysicalMember, source.DeclarationId);
                     Publish(null, source.PhysicalParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
                         SupertypeGraph.SubstOwnerTvs(logical != null ? source.Return : source.PhysicalReturn, args),
                         logical != null ? !IsVoid(source.Return) : source.ReturnsValue, source.PhysicalMember,
                         source.TypeParams, source.NullableFrame,
-                        source.ParameterNullableFlags, source.SignatureParameters, source.DeclarationId,
+                        source.ParameterNullableFlags, source.SignatureParameters,
                         !collectionQueries ? null : Enumerable.Range(0, source.PhysicalParameters.Length).Select(index =>
                             KotlinCollectionSlotSynthesis.IsErasedQueryParameter(fact.Header.Overrides.OrEmpty(), index)
                                 ? source.QueryParameterBound?.Invoke(index) : null).ToArray(), logical,
-                        callOwner, null,
+                        targetCall, null,
                         collectionQueries ? SupertypeGraph.SubstOwnerTvs(source.Return, args) : null,
-                        defaults && accessor != null ? source.KotlinParameters : null, source.MethodDefinition, source.NativeReference, nativeMethodKey);
+                        defaults && accessor != null ? source.KotlinParameters : null, source.MethodDefinition);
                 }
 
                 void Publish(SelectedMethodHeader selectedSource, TypeNode[] physicalParams, TypeNode physicalRet,
                     bool returnsValue, string physicalMember, BirTypeParameter[] typeParams, NullableRepresentationFrame frame,
-                    byte[][] nullableFlags, TypeNode[] signature, string declarationId, TypeNode[] queryBounds,
-                    TypeNode logicalResult, TypeNode.Fqn callOwner, OverrideOwner sourceOwner, TypeNode selectedKotlinReturn = null,
-                    TypeNode[] kotlinParameters = null, System.Reflection.MethodInfo methodDefinition = null, MemberRefNode nativeReference = null,
-                    string nativeMethodKey = null)
+                    byte[][] nullableFlags, TypeNode[] signature, TypeNode[] queryBounds,
+                    TypeNode logicalResult, ForwardingTarget target, OverrideOwner sourceOwner, TypeNode selectedKotlinReturn = null,
+                    TypeNode[] kotlinParameters = null, System.Reflection.MethodInfo methodDefinition = null)
                 {
                     var projected = selectedSource?.SuspendSourceParameters.HasValue == true;
                     TypeNode[] ordinaryOwnerArguments = null;
@@ -335,12 +388,12 @@ static partial class KotlinOverrideSlotBridge
                         if (nullableFlags?[index] is { } flags) header.Params.Value[index].NullableFlags = flags.Select(flag => (int)flag).ToArray();
                     }
                     if (returnsValue && IsUnitValueSlot(physicalRet)) header.DotktValueReturn = true;
-                    result.Add(new(callOwner, header, fact.Source, fact.Header.Overrides.OrEmpty(), defaults,
-                        signature, declarationId, queryBounds?.Select(type => type == null ? null : SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
+                    result.Add(new(target, header, fact.Source, fact.Header.Overrides.OrEmpty(), defaults,
+                        signature, queryBounds?.Select(type => type == null ? null : SupertypeGraph.SubstOwnerTvs(type, args)).ToArray(),
                         physicalParams.Select((type, index) => kotlinParameters?[index] is {} semantic
                             ? SupertypeGraph.SubstOwnerTvs(semantic, OrdinaryOwnerArguments())
                             : index < factParams.Length ? factParams[index] : type).ToArray(), defaults ? spec : null,
-                        methodDefinition, nativeReference, nativeMethodKey));
+                        methodDefinition));
                 }
             }
         }

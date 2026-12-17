@@ -17,7 +17,7 @@ static partial class KotlinOverrideSlotBridge
             value.Type = SignatureValueTypes.Of(parameter.Type.OrDefault());
             return value;
         }).ToArray();
-        var bridge = BuildBridgeSource(owner, header, signature.Select(SignatureValueTypes.Of).ToArray(),
+        var bridge = BuildBridgeSource(owner, header, OwnTarget(owner, implementation), signature.Select(SignatureValueTypes.Of).ToArray(),
             result, name, isValue, refs, declarationSignature: declarationSignature);
         for (var index = 0; index < signature.Length; index++) bridge.Params.Value[index].Type = BirGraphValue.CopyType(signature[index]);
         return bridge;

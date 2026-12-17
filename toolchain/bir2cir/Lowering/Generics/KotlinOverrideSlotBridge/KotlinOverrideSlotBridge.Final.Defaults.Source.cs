@@ -337,10 +337,12 @@ static partial class KotlinOverrideSlotBridge
                 }).ToArray();
                 header.Ret=result;
                 if (parameters!=null) header.TypeParams=parameters;
-                bridge=BuildBridgeSource(declaration,header,slotParameters,slotReturn,
+                var forward = callReference != null ? new ForwardingTarget.Exact(callReference)
+                    : ForwardingTarget.Local(callOwner,source.Source,member);
+                bridge=BuildBridgeSource(declaration,header,forward,slotParameters,slotReturn,
                     $"dotkt${(property ? "$dimprop" : "$dimmethod")}${SafeName(name)}${ordinal++}",
-                    context.IsValue,context.References,callOwner,dispatch,member,physicalImplementation:true,
-                    declarationSignature:callSignature,nativeReference:callReference);
+                    context.IsValue,context.References,dispatch,physicalImplementation:true,
+                    declarationSignature:callSignature);
                 if (!property) RoundtripMetadata.AddSourceMethodIdentity(bridge,name);
                 else KotlinPropertyAccessors.MarkExactInterfaceBridgeProperty(bridge,name,accessor,association);
                 bridges[key]=bridge;

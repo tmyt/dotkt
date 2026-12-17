@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using ForwardingTarget = KotlinOverrideSlotBridge.ForwardingTarget;
 using SelectedMethodHeader = KotlinOverrideSlotBridge.SelectedMethodHeader;
 
 static partial class KotlinCollectionSlotSynthesis
@@ -157,7 +158,8 @@ static partial class KotlinCollectionSlotSynthesis
         var inheritedIterator = Method(List, "iterator", "inheritedIterator", "method", any);
         inheritedIterator.Overrides = inheritedIterator.Overrides.Value.Concat(new[] {
             new BirOverride { Owner = T(MutableIterable), Member = "iterator", Kind = "method", Arity = 0 } }).ToArray();
-        var selectedReads = new[] { new SourceTarget(new TypeNode.Fqn("SelectedBase"),
+        var selectedReads = new[] { new SourceTarget(
+            ForwardingTarget.Local(new TypeNode.Fqn("SelectedBase"), inheritedIterator, inheritedIterator.Name.Value),
             SelectedMethodHeader.FromSource(inheritedIterator), true, inheritedIterator.Overrides.Value) };
         var noDefinitions = new Dictionary<string, SourceDefinition>();
         Require(TryResolveSourceImplementation(inheritedReads, Slots.Single(slot => slot.SlotMember == "dotktSourceIterator"),
@@ -168,16 +170,27 @@ static partial class KotlinCollectionSlotSynthesis
 
         var inheritedSizeHeader = SelectedMethodHeader.FromSource(sourceSize);
         inheritedSizeHeader.ExplicitClrName = inheritedSizeHeader.Name;
-        var inheritedSize = new SourceTarget(new TypeNode.Fqn("SelectedBase"),
+        var inheritedSize = new SourceTarget(
+            ForwardingTarget.Local(new TypeNode.Fqn("SelectedBase"), sourceSize, inheritedSizeHeader.Name.Value),
             inheritedSizeHeader, true, sourceSize.Overrides.Value, Array.Empty<TypeNode>());
-        var (inheritedSizeBridge, _) = SourceBridge(inheritedReads, Slots.Single(slot => slot.SlotMember == "dotktSourceSize"),
-            inheritedSize, new Dictionary<string, SourceDefinition> {
-                ["DotKt.Runtime.CompilerServices.KotlinListReadSlots"] = new(Carrier("DotKt.Runtime.CompilerServices.KotlinListReadSlots", integer, "dotktSourceSize")) }, refs, null);
-        var inheritedSizeCall = Forward(inheritedSizeBridge);
+        BirCallInstance SizeCall(SourceTarget target) => Forward(SourceBridge(inheritedReads,
+            Slots.Single(slot => slot.SlotMember == "dotktSourceSize"), target, new Dictionary<string, SourceDefinition> {
+                ["DotKt.Runtime.CompilerServices.KotlinListReadSlots"] = new(Carrier("DotKt.Runtime.CompilerServices.KotlinListReadSlots", integer, "dotktSourceSize")) }, refs, null).Item1);
+        var inheritedSizeCall = SizeCall(inheritedSize);
         Require(inheritedSizeCall.OwnerType.Value is TypeNode.Fqn { Name: "SelectedBase" }
             && inheritedSizeCall.PropertyName.Value == "size" && inheritedSizeCall.Prop.Value == "get"
-            && inheritedSizeCall.DeclarationId.Value == sourceSize.DeclarationId.Value && inheritedSizeCall.Virtual.Value,
+            && inheritedSizeCall.DeclarationId.Value == sourceSize.DeclarationId.Value && inheritedSizeCall.Virtual.Value
+            && ReferenceEquals(inheritedSizeCall.LocalMethodDefinition, RuntimeMethodDefinitions.IdentityOf(sourceSize)),
             "the closed inherited size getter lost its selected declaration, accessor or virtual dispatch");
+
+        var count = refs.CoreType("System.Collections.ICollection").GetProperty("Count").GetMethod;
+        var exact = ClrMemberReferences.MemberRefOf(refs, SlotInterfaces, count, MemberRefNode.Kinds.Method, count.DeclaringType, []);
+        var getterHeader = inheritedSizeHeader.Copy();
+        getterHeader.ExplicitClrName = count.Name;
+        var getterTarget = SizeCall(inheritedSize with { Forward = new ForwardingTarget.Exact(exact), Method = getterHeader });
+        Require(refs.ResolveSelectedMethod(getterTarget.MemberRef.Value) == count && getterTarget.Method.Value == count.Name && getterTarget.Virtual.Value
+            && !getterTarget.DeclarationId.HasValue && getterTarget.LocalMethodDefinition == null,
+            "collection getter lost its selected native accessor");
 
         var inheritedMethod = Method(Collection, "contains", "baseContains", "method", boolean, Parameter(variable));
         var baseType = new BirClassDefinition { Name = "Parent", Kind = "class", TypeParams = new[] {
@@ -191,18 +204,33 @@ static partial class KotlinCollectionSlotSynthesis
         var objectResult = T("System.Object");
         var selected = Method(Collection, "contains", "selectedReference", "method", objectResult, Parameter(any));
         selected.RetKotlinType = T("kotlin.Nothing");
-        var row = new SourceTarget(new TypeNode.Fqn("ReferenceOwner", new[] { text }), SelectedMethodHeader.FromSource(selected), true,
-            selected.Overrides.Value, new TypeNode[] { new TypeNode.Tv("type", 0) }, "reference-exact-id", new TypeNode[] { new TypeNode.Nullable(text) });
-        var (closedBridge, _) = SourceBridge(new SourceDefinition(queryOwner), Slots.Single(slot => slot.SlotMember == "dotktContains"), row,
-            new Dictionary<string, SourceDefinition> { [CollectionDefaultSlots] = new(collectionCarrier) }, refs, null);
+        var row = new SourceTarget(new ForwardingTarget.Kotlin(new TypeNode.Fqn("ReferenceOwner", new[] { text }),
+            selected.Name.Value, "reference-exact-id"), SelectedMethodHeader.FromSource(selected), true,
+            selected.Overrides.Value, new TypeNode[] { new TypeNode.Tv("type", 0) }, new TypeNode[] { new TypeNode.Nullable(text) });
+        BirFunctionDeclaration ContainsBridge(SourceTarget target) => SourceBridge(new SourceDefinition(queryOwner),
+            Slots.Single(slot => slot.SlotMember == "dotktContains"), target,
+            new Dictionary<string, SourceDefinition> { [CollectionDefaultSlots] = new(collectionCarrier) }, refs, null).Item1;
+        var closedBridge = ContainsBridge(row);
         var closedCall = Forward(closedBridge);
         var closedGuard = (BirConditional)((BirConditional)((BirReturn)closedBridge.Body.Value[0]).Value.Value).Cond.Value;
         Require(closedCall.CalleeParams.Value.Single() == new TypeNode.Tv("type", 0) && closedCall.DynRet.Value == objectResult
             && closedBridge.Ret.Value == boolean
             && closedBridge.Body.Value is [BirReturn { Value.Value: BirConditional { Then.Value: BirThrowExpression } }]
-            && closedCall.DeclarationId.Value == "reference-exact-id" && closedGuard.Then.Value is BirConstant { Value.Value: BirLiteral.BooleanLiteral { Value: true } }
+            && closedCall.DeclarationId.Value == "reference-exact-id" && closedCall.LocalMethodDefinition == null
+            && closedGuard.Then.Value is BirConstant { Value.Value: BirLiteral.BooleanLiteral { Value: true } }
             && closedGuard.Else.Value is BirIsInstance { Type.Value: TypeNode.Nullable { Of: TypeNode.Fqn { Name: "System.String" } } },
             "closed selected-header signature, identity or query source bound was reconstructed from physical slots");
+        var native = refs.CoreType("System.Collections.IList").GetMethod("Contains");
+        var nativeOwner = new TypeNode.Fqn(native.DeclaringType.FullName) { Assembly = native.DeclaringType.Assembly.GetName().Name };
+        var key = refs.NativeMethodKeyOf(native);
+        var nativeCall = Forward(ContainsBridge(row with {
+            Forward = new ForwardingTarget.Native(nativeOwner, native.Name, key),
+            Method = SelectedMethodHeader.FromSource(Method(Collection, "contains", native.Name, "method", boolean, Parameter(any))),
+            DeclarationSignature = [objectResult],
+        }));
+        Require(nativeCall.NativeMethodKey.Value == key && nativeCall.OwnerType.Value == nativeOwner && nativeCall.Virtual.Value
+            && !nativeCall.DeclarationId.HasValue && nativeCall.LocalMethodDefinition == null,
+            "collection method lost its selected native key");
         Console.WriteLine("[owning collection slots] self-test OK (selected declarations, query barriers, captured frames, opaque arguments, map callbacks, inherited slots, exact metadata)");
     }
 }

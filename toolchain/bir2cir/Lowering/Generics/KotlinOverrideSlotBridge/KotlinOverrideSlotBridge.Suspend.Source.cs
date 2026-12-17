@@ -166,7 +166,6 @@ static partial class KotlinOverrideSlotBridge
                             unitValueReturn: slot.UnitValueReturn)
                         : BuildBridgeSource(declaration, selectedBody, slot.Signature ?? slot.Parameters, slot.Return,
                             $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}", isValue, refs,
-                            callOwner: selectedBody.Owner, callMember: implementation.ExplicitClrName,
                             unitValueReturn: slot.UnitValueReturn);
                     if (bridgeKey.TaskOnly) bridge.SuspendTaskOnlyBridge = true;
                     if (slot.PropertyAccessor == null)
