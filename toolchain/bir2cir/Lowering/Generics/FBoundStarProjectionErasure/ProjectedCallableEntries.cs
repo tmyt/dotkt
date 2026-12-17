@@ -21,7 +21,7 @@ sealed partial class ProjectedCallableEntries
     readonly Dictionary<BirFunctionDeclaration, ProjectedMethodPlan> declarationPlans = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<string, Entry> emittedEntries = new(StringComparer.Ordinal);
     readonly Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>> ownerCopies = new(StringComparer.Ordinal);
-    readonly Dictionary<string, ReferencedDeclarationSlot.Local> localSlots = new(StringComparer.Ordinal);
+    readonly Dictionary<string, (ReferencedDeclarationSlot.Local Projected, BirFunctionDeclaration Ordinary)> localSlots = new(StringComparer.Ordinal);
     readonly HashSet<string> exactFacades = new(StringComparer.Ordinal);
     readonly Dictionary<string, BirFunctionDeclaration> constrainedSlots = new(StringComparer.Ordinal);
     readonly Dictionary<(string Name, string Scope), BirTypeParameter[]> ownerConstraints = new();
@@ -134,7 +134,7 @@ sealed partial class ProjectedCallableEntries
             foreach (var id in slots.Distinct(StringComparer.Ordinal))
             {
                 bool local = localSlots.TryGetValue(id, out var localSlot);
-                ReferencedDeclarationSlot slot = localSlot;
+                ReferencedDeclarationSlot slot = localSlot.Projected;
                 if (!local)
                 {
                     if (!TryReferencedOverrideSlot(references, id, out var slotId, out slot)) continue;
@@ -158,8 +158,8 @@ sealed partial class ProjectedCallableEntries
                         descriptor.MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references,
                             selected, "method", selected.DeclaringType, constructed.Args));
                     }
-                    if (slot.IsInterface && originalSlots.TryGetValue(id, out var source) && !source.Method.Virtual.OrDefault())
-                        RetireSlotForwarder(owner, constructed, new ReferencedDeclarationSlot.Local(source.Owner.Name.Value, source.Method, true), id);
+                    if (local && slot.IsInterface && !localSlot.Ordinary.Virtual.OrDefault())
+                        RetireSlotForwarder(owner, constructed, new ReferencedDeclarationSlot.Local(slot.Owner, localSlot.Ordinary, true), id);
                     else if (!local && references.TryDeclarationSignatureSlot(id, out var facade)
                         && references.EmittedMethodOf(facade.RequireReference()) is { IsVirtual: false } or { IsFinal: true })
                         RetireSlotForwarder(owner, constructed, facade, id);
@@ -174,7 +174,10 @@ sealed partial class ProjectedCallableEntries
                     }
                     if (slot.IsInterface && !Supplies(contract, entry.Plan))
                     {
-                        DeclareOrdinaryInterfaceBridge(files, hierarchy, owner, method, entry, id, slot, contract, constructed);
+                        ReferencedDeclarationSlot ordinary;
+                        if (local) ordinary = new ReferencedDeclarationSlot.Local(slot.Owner, localSlot.Ordinary, true);
+                        else if (!references.TryDeclarationSignatureSlot(id, out ordinary)) continue;
+                        DeclareOrdinaryInterfaceBridge(files, hierarchy, owner, method, entry, id, ordinary, slot, contract, constructed);
                         continue;
                     }
                     var arguments = contract.ForwardTo(entry.Plan, references.WitnessConstraintKey);
@@ -339,7 +342,7 @@ sealed partial class ProjectedCallableEntries
         var coldId = id + "|cold";
         var projection = contract == null ? null : Find(coldId);
         var physicalId = projection == null ? coldId : EntryId(coldId);
-        ReferencedDeclarationSlot cold = projection != null ? localSlots.GetValueOrDefault(coldId)
+        ReferencedDeclarationSlot cold = projection != null ? localSlots.GetValueOrDefault(coldId).Projected
             : originalSlots.TryGetValue(coldId, out var original)
                 ? new ReferencedDeclarationSlot.Local(original.Owner.Name.Value, original.Method, true) : null;
         if (cold == null && !references.TryDeclarationSignatureSlot(physicalId, out cold))
@@ -714,7 +717,7 @@ sealed partial class ProjectedCallableEntries
             result.Add(copy);
             bodies.Add(new(owner, copy, entry));
             if (owner != null && !copy.Static.OrDefault())
-                localSlots.Add(id, new(owner.Name.Value, copy, owner.Kind.OrDefault() == "interface"));
+                localSlots.Add(id, (new(owner.Name.Value, copy, owner.Kind.OrDefault() == "interface"), m));
         }
         return result.ToArray();
     }
@@ -820,18 +823,20 @@ sealed partial class ProjectedCallableEntries
             Enumerable.Range(0, ownerArity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
         var call = ClrMemberResolution.SelectedPhysicalInstanceCall(ownerType, implementation, new BirThis(),
             ForwardArguments(exact), implementation.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), exact.Ret);
-        return ForwardBody(call, exact, implementation.Ret.Value, arguments, ownerType.Args ?? [], adaptResult);
+        return ForwardBody(call, exact, implementation.Ret.Value, arguments, adaptResult);
     }
 
     static IBirExpression[] ForwardArguments(BirFunctionDeclaration exact) =>
         exact.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Name = p.Name }).ToArray();
 
     static IBirStatement[] ForwardBody(BirCallInstance call, BirFunctionDeclaration exact,
-        TypeNode calleeResult, TypeNode[] arguments, TypeNode[] ownerArguments, bool adaptResult = true)
+        TypeNode calleeResult, TypeNode[] arguments, bool adaptResult = true)
     {
         call.CalleeRet = calleeResult;
         call.TypeArgs = arguments;
-        var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(calleeResult, ownerArguments, arguments);
+        // Sig and CalleeRet stay in the selected declaration frame for later coercion.
+        var owner = (TypeNode.Fqn)call.OwnerType.Value;
+        var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(calleeResult, owner.Args ?? [], arguments);
         var adapted = adaptResult ? StringCharSequenceBridge.AdaptPhysicalSlotReturn(call, result, exact.Ret.Value) : null;
         if (adapted != null) call.Ret = result;
         return SignatureValueTypes.IsVoid(exact.Ret.Value)

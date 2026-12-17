@@ -79,7 +79,7 @@ static partial class DeclarationSignatureIdentity
                 {
                     if (id == null) continue;
                     string selectedOwnerName, name;
-                    System.Reflection.MethodInfo selectedMethod = null;
+                    ReferencedDeclarationSlot referenced = null;
                     int arity;
                     bool selectedInterface;
                     TypeNode[] openParameters;
@@ -96,10 +96,9 @@ static partial class DeclarationSignatureIdentity
                     }
                     // The source identity may designate a nonvirtual forwarding entry.
                     // A nonvirtual or final facade is not the overridable MethodDef.
-                    else if (refs?.TryDeclarationSignatureSlot(id, out var referenced, requireOverridable: true) == true)
+                    else if (refs?.TryDeclarationSignatureSlot(id, out referenced, requireOverridable: true) == true)
                     {
                         selectedOwnerName = referenced.Owner; selectedInterface = referenced.IsInterface;
-                        selectedMethod = referenced.RequireReference();
                         name = referenced.Name; arity = referenced.Arity; openParameters = referenced.Parameters;
                         openReturn = referenced.Return; referencedAllocation = referenced.SignatureAllocated;
                     }
@@ -128,6 +127,7 @@ static partial class DeclarationSignatureIdentity
                             continue;
                         }
                     }
+                    var selectedMethod = referenced?.RequireReference();
                     foreach (var selectedOwner in SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value], definitions, refs,
                         method.ConstructedOverrideOwners, id, selectedOwnerName, selectedMethod))
                     {

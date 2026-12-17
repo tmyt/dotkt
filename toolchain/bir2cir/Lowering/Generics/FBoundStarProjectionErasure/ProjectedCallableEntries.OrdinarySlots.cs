@@ -91,24 +91,20 @@ sealed partial class ProjectedCallableEntries
     // keeping the nominal and material arguments in their selected positions.
     void DeclareOrdinaryInterfaceBridge(BirFileDeclaration[] files, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy,
         IBirTypeDeclaration owner, BirFunctionDeclaration target, Entry entry, string id,
-        ReferencedDeclarationSlot projectedSlot = null, ProjectedMethodPlan contract = null, TypeNode.Fqn selectedOwner = null,
-        ReferencedDeclarationSlot ordinarySlot = null)
+        ReferencedDeclarationSlot ordinarySlot, ReferencedDeclarationSlot projectedSlot = null,
+        ProjectedMethodPlan contract = null, TypeNode.Fqn selectedOwner = null)
     {
-        ReferencedDeclarationSlot slot;
+        if (!ordinarySlot.IsInterface) return;
+        var local = ordinarySlot as ReferencedDeclarationSlot.Local;
         BirTypeParameter[] rows;
         NullableRepresentationFrame selectedFrame;
-        if (originalSlots.TryGetValue(id, out var local))
+        if (local != null)
         {
-            if (local.Owner.Kind.OrDefault() != "interface") return;
-            var m = local.Method;
-            rows = m.TypeParams.OrEmpty();
-            selectedFrame = RepresentationsFor(m);
-            slot = new ReferencedDeclarationSlot.Local(local.Owner.Name.Value, m, true);
+            rows = local.Method.TypeParams.OrEmpty();
+            selectedFrame = RepresentationsFor(local.Method);
         }
         else
         {
-            slot = ordinarySlot;
-            if (slot == null && (!references.TryDeclarationSignatureSlot(id, out slot) || !slot.IsInterface)) return;
             rows = references.PhysicalMethodTypeParametersInPhysicalFrame(id);
             // The physical entry supplies the slot, but the source declaration
             // owns the ordinary/nullable/storage frame shared by its entries.
@@ -118,8 +114,8 @@ sealed partial class ProjectedCallableEntries
         if (rows is not { Length: > 0 } || selectedFrame == null || !selectedFrame.StorageIndices.Any()) return;
         if (selectedOwner == null)
         {
-            foreach (var application in SelectedConstructions(hierarchy, owner, target, id, slot.Owner, local.Method == null ? slot.RequireReference() : null))
-                DeclareOrdinaryInterfaceBridge(files, hierarchy, owner, target, entry, id, projectedSlot, contract, application, slot);
+            foreach (var application in SelectedConstructions(hierarchy, owner, target, id, ordinarySlot.Owner, local == null ? ordinarySlot.RequireReference() : null))
+                DeclareOrdinaryInterfaceBridge(files, hierarchy, owner, target, entry, id, ordinarySlot, projectedSlot, contract, application);
             return;
         }
         var physicalOwner = selectedOwner.Args ?? [];
@@ -127,9 +123,9 @@ sealed partial class ProjectedCallableEntries
         var selected = selectedFrame;
         var destination = entry.Representations ?? new NullableRepresentationFrame(entry.Original.Length, []);
         if (selected.SourceArity != destination.SourceArity)
-            throw new InvalidOperationException($"Selected override source arities disagree: {slot.Owner}.{slot.Name} ({selected.SourceArity}), {owner.Name.Value}.{target.Name.Value} ({destination.SourceArity})");
+            throw new InvalidOperationException($"Selected override source arities disagree: {ordinarySlot.Owner}.{ordinarySlot.Name} ({selected.SourceArity}), {owner.Name.Value}.{target.Name.Value} ({destination.SourceArity})");
         var weakRows = contract?.CloneParameters() ?? rows.Select(p => CapturedGenericInvocation.CloneParameter(p, Close)).ToArray();
-        if (projectedSlot != null) slot = projectedSlot;
+        var slot = projectedSlot ?? ordinarySlot;
         RetireSlotForwarder(owner, selectedOwner, slot, id, projected: projectedSlot != null);
         int Position(int index, bool material = false)
         {
@@ -254,9 +250,9 @@ sealed partial class ProjectedCallableEntries
         {
             if (anchors.Length == 0) return caller;
             var ownerRows = TypeParameterFrame.Declarations(owner).ToArray();
-            var selectedEdges = local.Method != null ? local.Method.OwnerDependentSourceSlots
+            var selectedEdges = local != null ? local.Method.OwnerDependentSourceSlots
                 : references.SelectedOwnerUpperSlots(id, selectedOwner.Name);
-            var layout = local.Method == null ? references.Vocabulary.NullableFrames.GetOwnerOrDefault(selectedOwner) : null;
+            var layout = local == null ? references.Vocabulary.NullableFrames.GetOwnerOrDefault(selectedOwner) : null;
             var rigid = new List<(int, TypeNode)>();
             var dependent = new List<((int Position, TypeNode Bound) Anchor, int Upper, TypeNode Owner)>();
             foreach (var a in anchors)
@@ -370,8 +366,8 @@ sealed partial class ProjectedCallableEntries
         {
             var call = ClrMemberResolution.SelectedPhysicalInstanceCall(view, slot,
                 new BirCast { Type = view, E = new BirThis(), Sty = view }, ForwardArguments(caller),
-                formals.Select(FunctionSignatureIdentity.SignatureType).ToArray(), caller.Ret);
-            return ForwardBody(call, caller, ret, pass, []);
+                slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), caller.Ret);
+            return ForwardBody(call, caller, slot.Ret.Value, pass);
         }
         caller.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : otherwise == null ? Through(viewed, invoke) :
             [new BirIf { Branches = new[] { new BirBranch { Cond = new BirIsInstance { Type = viewed, E = new BirThis() }, Body = Through(viewed, invoke) } } }, ..otherwise];

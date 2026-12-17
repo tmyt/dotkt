@@ -66,5 +66,16 @@ sealed partial class ProjectedCallableEntries
         if (!ReferenceEquals(derived.Methods.Value.SingleOrDefault(), bridge)
             || !bridge.ClrInterfaceImpls.Value.SequenceEqual(new[] { referencedSecond }))
             throw new InvalidOperationException("Replacing a selected external MethodImpl removed its same-signature sibling");
+
+        // Apply captures only B. Its !0 closes to Pair's !1; the next slot is a method witness, not B.
+        var caller = new BirFunctionDeclaration { Name = "Pass", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+            Params = new[] { new BirParameter { Name = "value", Type = secondParameter } }, Ret = secondParameter };
+        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { pair } };
+        entries.WithConstraintEvidence([file], pair, caller, caller, [(0, text)], (_, slot, _) => slot);
+        var invoke = (BirCallInstance)((BirReturn)caller.Body.Value.Single()).Value.Value;
+        var view = (TypeNode.Fqn)invoke.OwnerType.Value;
+        if (invoke.Sig.Value.Single() != firstParameter || invoke.CalleeRet.Value != firstParameter
+            || SupertypeGraph.SubstOwnerTvs(invoke.CalleeRet.Value, view.Args) != secondParameter)
+            throw new InvalidOperationException("Constraint forwarder lost the open Apply signature");
     }
 }

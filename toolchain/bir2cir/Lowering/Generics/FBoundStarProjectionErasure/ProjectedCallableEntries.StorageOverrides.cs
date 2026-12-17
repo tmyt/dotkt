@@ -25,7 +25,7 @@ sealed partial class ProjectedCallableEntries
         var wired = new HashSet<(string Body, string Slot, TypeNode Owner)>();
         ReferencedDeclarationSlot Slot(string id, bool projected)
         {
-            if (projected && localSlots.TryGetValue(id, out var companion)) return companion;
+            if (projected && localSlots.TryGetValue(id, out var companion)) return companion.Projected;
             if (!projected && originalSlots.TryGetValue(id, out var local))
                 return new ReferencedDeclarationSlot.Local(local.Owner.Name.Value, local.Method, local.Owner.Kind.OrDefault() == "interface");
             return references.TryDeclarationSignatureSlot(projected ? EntryId(id) : id, out var slot) ? slot : null;
@@ -118,17 +118,20 @@ sealed partial class ProjectedCallableEntries
                     var rows = parentEntry.Original.Select(p => CapturedGenericInvocation.CloneParameter(p,
                         t => SupertypeGraph.SubstOwnerTvs(t, f.Args ?? []))).ToArray();
                     var facade = NewSlotForwarder(storage, body, descriptor, rows, isInterface: true);
-                    var companion = Descriptor(projectedSlot, f);
                     if (referenceBuild) { facade.Body = RefBodySquash.LinkedThrowStubBody(references); continue; }
                     var values = ForwardArguments(facade);
-                    var call = companion.SelectedReferenceMethod is { } selected
-                        ? ClrMemberResolution.SelectedPhysicalInstanceCall(
+                    BirCallInstance call;
+                    if (projectedSlot is ReferencedDeclarationSlot.Local local)
+                        call = ClrMemberResolution.SelectedPhysicalInstanceCall(f, local.Method,
+                            new BirThis(), values, projectedSlot.Parameters.ToArray(), facade.Ret);
+                    else
+                    {
+                        var selected = projectedSlot.RequireReference();
+                        call = ClrMemberResolution.SelectedPhysicalInstanceCall(
                             ClrMemberReferences.MethodOnPhysicalOwner(references, null, selected, selected.DeclaringType, f.Args ?? []),
-                            new BirThis(), values, facade.Ret.Value) with { Sig = companion.Params }
-                        : ClrMemberResolution.SelectedPhysicalInstanceCall(f, ((ReferencedDeclarationSlot.Local)projectedSlot).Method,
-                            new BirThis(), values, companion.Params.Value, facade.Ret);
-                    // Descriptor has already closed the owner frame. Only method variables remain open.
-                    facade.Body = ForwardBody(call, facade, companion.Ret.Value, ExactFacadeArguments(facade, parentEntry.Plan), []);
+                            new BirThis(), values, facade.Ret.Value) with { Sig = projectedSlot.Parameters.ToArray() };
+                    }
+                    facade.Body = ForwardBody(call, facade, projectedSlot.Return, ExactFacadeArguments(facade, parentEntry.Plan));
                     continue;
                 }
                 var target = Matches(body, descriptor) ? body : previous.SingleOrDefault(m => Matches(m, descriptor));
