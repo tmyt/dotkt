@@ -5,10 +5,14 @@ using Def = SupertypeGraph.Def;
 
 static partial class KotlinOverrideSlotBridge
 {
+    // Local definition handles compare by occurrence; MemberRefNode compares
+    // the exact external declaration, including its scoped application.
+    readonly record struct DefaultForwarderKey(object Definition, TypeNode.Fqn Owner, bool Virtual, string Shape);
+
     static void RepairFinalSourceDefaults(Def definition, FinalSourceContext context)
     {
         if (context.Index.Declarations[definition.Name] is not BirClassDefinition declaration || !declaration.Methods.HasValue) return;
-        var bridges = new Dictionary<string,BirFunctionDeclaration>(StringComparer.Ordinal);
+        var bridges = new Dictionary<DefaultForwarderKey,BirFunctionDeclaration>();
         var ordinal = 0;
         // The same scoped TypeSpec can be reached through a source edge and
         // through a reference assembly's physical hierarchy. Compare their
@@ -289,7 +293,7 @@ static partial class KotlinOverrideSlotBridge
         };
 
     static void AddFinalSourceDefaultBridge(Def definition,IBirTypeDeclaration declaration,FinalSourceContext context,
-        Dictionary<string,BirFunctionDeclaration> bridges,ref int ordinal,string name,string accessor,TypeNode.Fqn callOwner,
+        Dictionary<DefaultForwarderKey,BirFunctionDeclaration> bridges,ref int ordinal,string name,string accessor,TypeNode.Fqn callOwner,
         SelectedMethodHeader source,string association,IEnumerable<BirMethodImpl> descriptors,
         TypeNode[] sourceArguments,TypeNode[] descriptorArguments,bool virtualCall,MemberRefNode callReference)
     {
@@ -317,9 +321,14 @@ static partial class KotlinOverrideSlotBridge
             if (SupertypeGraph.SubstOwnerTvs(originalOwner,descriptorArguments) is not TypeNode.Fqn owner) continue;
             var slotTypeParameters=SubstituteParameters(descriptor.TypeParams.OrDefault(),descriptorArguments);
             var property=accessor is "get" or "set";
-            var key=(property ? "dim-property:" : "dim-method:")+SupertypeGraph.TypeKey(owner)+":"+name+":"+accessor+"#"
+            var shape=(property ? "dim-property:" : "dim-method:")+SupertypeGraph.TypeKey(owner)+":"+name+":"+accessor+"#"
                 +MethodTypeParameterShapeKey(slotTypeParameters,[])+":"+descriptor.Arity.Value+"("
                 +string.Join(",",slotParameters.Select(SupertypeGraph.TypeKey))+")->"+SupertypeGraph.TypeKey(slotReturn);
+            // A virtual call can redispatch to the colliding class member.
+            var dispatch=virtualCall && !(property && HasFinalSourceCollision(definition,declaration,member,
+                descriptor.Arity.Value,sourceParameters,result,context,true));
+            var key=new DefaultForwarderKey((object)callReference ?? RuntimeMethodDefinitions.IdentityOf(source.Source),
+                callOwner,dispatch,shape);
             if (!bridges.TryGetValue(key,out var bridge))
             {
                 var header=source.Copy();
@@ -328,10 +337,6 @@ static partial class KotlinOverrideSlotBridge
                 }).ToArray();
                 header.Ret=result;
                 if (parameters!=null) header.TypeParams=parameters;
-                // Calling the DIM virtually would redispatch to the unrelated class
-                // member if its signature also captures the implementation's own slot.
-                var dispatch=virtualCall && !(property && HasFinalSourceCollision(definition,declaration,member,
-                    descriptor.Arity.Value,sourceParameters,result,context,true));
                 bridge=BuildBridgeSource(declaration,header,slotParameters,slotReturn,
                     $"dotkt${(property ? "$dimprop" : "$dimmethod")}${SafeName(name)}${ordinal++}",
                     context.IsValue,context.References,callOwner,dispatch,member,physicalImplementation:true,
