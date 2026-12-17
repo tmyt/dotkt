@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Bind suspend callable references to the selected parent with the receiver's actual type arguments, including inherited generic members across DLLs (#2390).
+
 - Fill each omitted argument from its selected inherited declaration, preserving generic owner constructions and evaluation order across Kotlin and CLR boundaries (#2390).
 
 - Preserve the selected method's generic arguments when projecting coroutine Result values. A resume callback can use a constrained Result accessor with its original type arguments, and unrelated Result factory namesakes are left unchanged (#2390).

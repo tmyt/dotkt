@@ -1175,11 +1175,10 @@ private fun BirEmitter.suspendFunctionRef(
 	fun memberCall(receiver: IrType, value: BirExpression, args: List<BirExpression>): BirExpression {
 		selectedFunctionApplication(fn, target, receiver)?.let { return BirFunctionInvoke(it, value, args) }
 		val owner = target.parent as IrClass
-		val companion = if (boundRecv != null) externalCompanionOwner ?: semanticCompanionType else null
-		val applied = companion ?: ownerSpec(owner, selectedMemberOwnerType(owner, receiver, selection.paths))
+		val applied = ownerSpec(owner, selectedMemberOwnerType(owner, receiver, selection.paths))
 		return BirCallInstance(ownerType = applied, virtual = virtual, recv = value, method = member,
 			sig = overloadSignature(target), typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() },
-			args = args, anySlot = anySlot, suspendCall = true, companionCall = true.takeIf { externalCompanionOwner != null },
+			args = args, anySlot = anySlot, suspendCall = true, companionCall = true.takeIf { owner.isCompanion && externalCompanionOwner != null },
 			declarationId = declarationIdentity)
 	}
 	// Build (captures, capValues, bodyCall) by reference kind. The inner call MIRRORS the direct-call shape for this
