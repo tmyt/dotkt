@@ -9,8 +9,8 @@ static partial class PrimitiveOperatorLowering
     internal static void TypedSelfTest()
     {
         var locals = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-        BirCallStatic Intrinsic(string name, IBirExpression left, IBirExpression right) => new() {
-            Owner = new TypeNode.Fqn(IntrinsicOwner), Method = name, Args = new[] { left, right },
+        BirIrOperation Intrinsic(string name, IBirExpression left, IBirExpression right) => new() {
+            Op = name, Args = new[] { left, right },
         };
         BirLocal Local(string name, TypeNode type) => new() { Name = name, Sty = type };
         foreach (var owner in new[] { "kotlin.Int", "kotlin.Long", "kotlin.UInt", "kotlin.ULong" })

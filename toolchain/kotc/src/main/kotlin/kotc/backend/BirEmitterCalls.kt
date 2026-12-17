@@ -967,11 +967,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	if (callee.fqNameWhenAvailable?.asString() == "kotlin.reflect.typeOf"
 		&& callee.parameters.isEmpty() && callee.typeParameters.singleOrNull()?.isReified == true)
 		call.typeArguments.singleOrNull()?.let { return replacement(reflectedSourceType(it, call)) }
-	// These are compiler IR operations, not declarations in the JVM runtime. Preserve their semantic owner
-	// and each operand's source type; bir2cir chooses the corresponding Kotlin array content operation.
-	if (irBuiltIns != null && (call.symbol == irBuiltIns.dataClassArrayMemberToStringSymbol ||
-		call.symbol == irBuiltIns.dataClassArrayMemberHashCodeSymbol)) {
-		return replacement(kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(TypeNode.Fqn("kotlin.internal.ir")), method = callee.name.asString(), args = call.arguments.filterNotNull().map { expr(it) }))
+	irOperations[call.symbol]?.let { op ->
+		return replacement(kotc.bir.BirIrOperation(op, call.arguments.filterNotNull().map { expr(it) }))
 	}
 	lateinitInitializationQuery(call)?.let { return replacement(it) }
 	// NOTE: kotlin.text.MatchResult.value is a REAL interface property (realized by ClrMatchResult) — it must route
@@ -1959,31 +1956,10 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// Each node below renders the selected built-in operator declaration itself, so it carries that declaration's
 	// identity (which also distinguishes the primitive overloads of one operator name).
 	if (isBuiltin) {
-		val operands = call.arguments.filterNotNull()
 		// `String + x` (concatenation, not numeric add) is NOT recognized here: kotc emits the plain
 		// `callInstance kotlin.String.plus` (a faithful member call) via the general member-call path, and bir2cir's
 		// PrimitiveOperatorLowering re-emits the `concat` (recovering each part's static type via StaticType, applying
 		// the collection/nullable part routing) — the `String.plus -> concat` MEMBER recognition is bir2cir's.
-		// `==` (EQEQ) / `===` (EQEQEQ) are `kotlin.internal.ir` COMPILER INTRINSICS. ALL of the ceq-vs-Object.Equals
-		// SPLIT + the Kotlin-SEMANTIC structural routings (collection `==`, boxed Double/Float total-order `==`)
-		// recognition lives in bir2cir: kotc emits ONLY the FAITHFUL intrinsic call with owner =
-		// `kotlin.internal.ir` (collision-safe). PrimitiveOperatorLowering recovers the operands' SURFACE static type
-		// (prim fast-path -> ceq) and VALUE static type (collection/float helpers, else objEq) via StaticType; no
-		// argTypes/argValueTypes hints are emitted — the operand expression nodes + the local env carry the types.
-		if (name == "EQEQ" && operands.size == 2)
-			return selected(kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(TypeNode.Fqn("kotlin.internal.ir")), method = "EQEQ", args = listOf(expr(operands[0]), expr(operands[1]))))
-		if (name == "EQEQEQ" && operands.size == 2)
-			return selected(kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(TypeNode.Fqn("kotlin.internal.ir")), method = "EQEQEQ", args = listOf(expr(operands[0]), expr(operands[1]))))
-		// The IR comparison intrinsics (`kotlin.internal.ir.less`/`lessOrEqual`/`greater`/`greaterOrEqual` — the
-		// `<`/`<=`/`>`/`>=` desugarings, top-level with plain value params). Recognition + operand shaping is
-		// bir2cir's: kotc emits ONLY the FAITHFUL intrinsic call with owner = its home package `kotlin.internal.ir`
-		// (collision-safe — a user top-level `less` is NOT `isBuiltin` and never has this owner), args = the plain
-		// operand expressions. bir2cir's PrimitiveOperatorLowering re-emits `{k:binOp, op:<}` and does the operand
-		// shaping (primitive gating, nullable-primitive `Nullable<T>.Value` unwrap, boxed-Any -> concrete cast) via
-		// StaticType — exactly like EQEQ/EQEQEQ above. The Kotlin<->CLR relation lives there, not in kotc.
-		if (name in setOf("less", "lessOrEqual", "greater", "greaterOrEqual") && operands.size == 2
-				&& callee.parameters.none { it.kind == IrParameterKind.ExtensionReceiver })
-			return selected(kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(TypeNode.Fqn("kotlin.internal.ir")), method = name, args = listOf(expr(operands[0]), expr(operands[1]))))
 		// UNARY (unaryMinus/unaryPlus/not/inv) recognition is bir2cir's: kotc emits the faithful
 		// `callInstance kotlin.Int.unaryMinus()` (0-arg member) and bir2cir re-emits `{k:unaryOp}` from the
 		// PRIMITIVE_OP_FQ owner. The receiver is value-shaped by the general callInstance path (recvExpr).
@@ -2010,32 +1986,6 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		// dead against the frontend KLIB anyway — that jar has no `kotlin.text.String.Companion.format`, so the
 		// symbol is unresolved before the backend ever runs. Making `String.format` work is a stdlib concern (bind a
 		// `String.Companion.format(String, vararg Any?)` @ClrIntrinsic("System.String.Format")), NOT a kotc lowering.
-		// `noWhenBranchMatchedException` / `throwUninitializedPropertyAccessException` are COMPILER INTRINSICS (the
-		// exhaustive-when synthetic-else / uninitialized-property-access throws), siblings of ieee754equals/EQEQ/... —
-		// kotc emits ONLY the FAITHFUL intrinsic call with owner = the callee's real resolved parent FQN
-		// (collision-safe). bir2cir re-emits the throw (Kotlin IllegalStateException, substituted to the BCL type via
-		// the ref.dll @ClrTypeAlias). The recognition + throw synthesis is bir2cir's, not kotc's.
-		// NOTE: on THIS (CLR) pipeline only `noWhenBranchMatchedException` actually reaches here (top-level, owner
-		// `kotlin.internal.ir`); a `lateinit` access lowers to a dedicated `lateinitGet` node earlier, so
-		// `throwUninitializedPropertyAccessException` is never produced — its name-branch is defensive.
-		if (name == "noWhenBranchMatchedException" || name == "throwUninitializedPropertyAccessException") {
-			// FAITHFUL owner = the callee's real resolved parent FQN (the home package for the top-level intrinsic;
-			// the enclosing class if a member-form callee ever appears). The final literal is an unreachable
-			// last-resort default, not a preferred guess — the resolved FQN always wins ahead of it.
-			val intrinsicOwner = declaringClass?.fqNameWhenAvailable?.asString()
-				?: pkgFqName
-				?: callee.fqNameWhenAvailable?.asString()?.substringBeforeLast('.', "")?.takeIf { it.isNotEmpty() }
-				?: "kotlin.internal.ir"
-			return selected(kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(TypeNode.Fqn(intrinsicOwner)), method = name, args = regularArgs(call).map { expr(it) }))
-		}
-		// `ieee754equals` is a `kotlin.internal.ir` COMPILER INTRINSIC, a sibling of EQEQ/EQEQEQ/less/... — kotc
-		// emits ONLY the FAITHFUL intrinsic call with owner = `kotlin.internal.ir` (collision-safe); bir2cir's
-		// PrimitiveOperatorLowering re-emits the `binOp ==` (the ordered IEEE-754 comparison). The Kotlin<->CLR
-		// relation lives there, not in kotc.
-		if (name == "ieee754equals" && regularArgs(call).size == 2) {
-			val a = regularArgs(call)
-			return selected(kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(TypeNode.Fqn("kotlin.internal.ir")), method = "ieee754equals", args = listOf(expr(a[0]), expr(a[1]))))
-		}
 		// Precondition helpers and repeat use their selected Kotlin declarations. Inline-literal
 		// calls splice the selected body; ordinary and callable-reference calls use normal dispatch.
 		// `coerceAtMost`/`coerceAtLeast`/`coerceIn` are NOT lowered here (layer purity).

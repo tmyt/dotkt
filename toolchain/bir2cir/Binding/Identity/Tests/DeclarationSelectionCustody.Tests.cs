@@ -99,11 +99,16 @@ static partial class DeclarationSelectionCustody
                 "a module-local call was rejected at input");
 
             // Roles name no declaration; they are checked as roles, not exempted.
+            var equality = new BirIrOperation { Op = "EQEQ", Args = new IBirExpression[] {
+                new BirLocal { Name = "x" }, new BirLocal { Name = "y" } } };
+            Require(Input(equality with { Op = "unknown" }) != null
+                && Input(equality with { Args = Array.Empty<IBirExpression>() }) != null,
+                "an unknown or wrong-arity IR operation was accepted");
             var primitive = new BirPrimitiveOperation { OwnerType = integer, Op = "plus",
                 Recv = new BirLocal { Name = "n" }, Ret = integer,
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "x" } } };
             Require(Input(primitive, primitive with { Op = "compareTo" }, primitive with { Op = "rangeTo", Ret = new TypeNode.Fqn("kotlin.ranges.IntRange") },
-                new BirCallStatic { Owner = new TypeNode.Fqn("kotlin.internal.ir"), Method = "EQEQ" },
+                equality,
                 new BirCallInstance { Target = BirInstanceTarget.ObjectSlot(imported), Method = "toString" }) == null,
                 "primitive, intrinsic or Object-slot roles were rejected");
             Require(Input(primitive with { Op = "rangeTo" }) != null

@@ -28,15 +28,10 @@ static partial class PrimitiveOperatorLowering
     {
         ["unaryMinus"] = "-", ["unaryPlus"] = "+", ["not"] = "!", ["inv"] = "~",
     };
-    // Comparison intrinsic name -> IL comparison symbol. These are `kotlin.internal.ir` COMPILER INTRINSICS
-    // (top-level, no ref.dll symbol); kotc emits them faithfully as a `callStatic owner=kotlin.internal.ir`
-    // (the owner marker makes the match collision-safe vs a user top-level `less`).
     static readonly Dictionary<string, string> CompareOp = new(StringComparer.Ordinal)
     {
         ["less"] = "<", ["lessOrEqual"] = "<=", ["greater"] = ">", ["greaterOrEqual"] = ">=",
     };
-    // The IR-intrinsic marker owner kotc stamps on the comparison/equality intrinsic calls.
-    const string IntrinsicOwner = "kotlin.internal.ir";
     // The value primitives whose Kotlin type has a VALUE `<`/`>`/`<=`/`>=` compare (the signed integrals + Double/Float
     // + bool/char, NOT the unsigned inline classes). TypedCompareOperand reads this to detect a value-nullable operand
     // (`Int?`/`Double?` smart-cast into a compare) that must surface `Nullable<T>.Value` — Double/Float ARE included

@@ -21,8 +21,7 @@
           {"name":"b","type":{"t":"fqn","name":"kotlin.Any"}}
         ],
         "baseArgs": [{
-          "k":"callStatic", "owner":{"t":"fqn","name":"kotlin.internal.ir"},
-          "method":"EQEQEQ", "args":[{"k":"local","name":"a"},{"k":"local","name":"b"}]
+          "k":"irOperation", "op":"EQEQEQ", "args":[{"k":"local","name":"a"},{"k":"local","name":"b"}]
         }],
         "thisArgs": null, "delegationSig": [{"t":"fqn","name":"kotlin.Boolean"}],
         "delegationDeclarationId": "reference-identity-base-ctor",

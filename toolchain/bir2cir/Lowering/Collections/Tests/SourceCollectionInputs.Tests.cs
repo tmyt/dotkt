@@ -63,8 +63,7 @@ sealed partial class SourceCollectionInputs
         foreach (var element in new TypeNode[] { text, new TypeNode.Star(), new TypeNode.Projection("in", text), new TypeNode.Projection("out", text) })
         {
             var operand = new BirLocal { Name = "array", Sty = new TypeNode.Array(element) };
-            var intrinsic = new BirCallStatic { Owner = new TypeNode.Fqn("kotlin.internal.ir"),
-                Method = "dataClassArrayMemberToString", Args = new IBirExpression[] { operand } };
+            var intrinsic = new BirIrOperation { Op = "dataClassArrayMemberToString", Args = new IBirExpression[] { operand } };
             var lowered = (BirCallStatic)DataClassArrayMemberLowering.Apply(intrinsic, typed.Helpers.Create);
             var expected = element is TypeNode.Star or TypeNode.Projection { Variance: "in" }
                 ? new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))

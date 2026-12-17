@@ -6674,6 +6674,82 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
+    internal static BirIrOperation ReadBirIrOperation(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<string> field0 = default;
+        OptionalField<IBirExpression[]> field1 = default;
+        OptionalField<TypeNode> field2 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "k": Seen(ref seen, 1UL << 3); if (IrMessagePack.ReadString(ref reader) != "irOperation") throw new FormatException(); break;
+                case "op":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "args":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
+                    break;
+                case "sty":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirIrOperation
+        {
+            Op = field0,
+            Args = field1,
+            Sty = field2,
+        };
+    }
+
+    internal static void WriteBirIrOperation(ref MessagePackWriter writer, BirIrOperation value, int depth)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(1 + (value.Op.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
+        writer.Write("k");
+        writer.Write("irOperation");
+        if (value.Op.IsPresent)
+        {
+            writer.Write("op");
+            if (value.Op.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.Op.Value);
+            }
+        }
+        if (value.Args.IsPresent)
+        {
+            writer.Write("args");
+            if (value.Args.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.Args.Value.Length);
+                foreach (var item0 in value.Args.Value)
+                {
+                    WriteBirExpression(ref writer, item0, depth + 1 + 1);
+                }
+            }
+        }
+        if (value.Sty.IsPresent)
+        {
+            writer.Write("sty");
+            if (value.Sty.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Sty.Value, depth + 1);
+            }
+        }
+    }
+
     internal static BirPrimitiveOperation ReadBirPrimitiveOperation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
@@ -32368,6 +32444,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         "defaultArg" => ReadBirDefaultArgument(ref reader),
         "callStatic" => ReadBirCallStatic(ref reader),
         "callInstance" => ReadBirCallInstance(ref reader),
+        "irOperation" => ReadBirIrOperation(ref reader),
         "primitiveOperation" => ReadBirPrimitiveOperation(ref reader),
         "flagsOperation" => ReadBirFlagsOperation(ref reader),
         "functionInvoke" => ReadBirFunctionInvoke(ref reader),
@@ -32496,6 +32573,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             case BirDefaultArgument node: WriteBirDefaultArgument(ref writer, node, depth); break;
             case BirCallStatic node: WriteBirCallStatic(ref writer, node, depth); break;
             case BirCallInstance node: WriteBirCallInstance(ref writer, node, depth); break;
+            case BirIrOperation node: WriteBirIrOperation(ref writer, node, depth); break;
             case BirPrimitiveOperation node: WriteBirPrimitiveOperation(ref writer, node, depth); break;
             case BirFlagsOperation node: WriteBirFlagsOperation(ref writer, node, depth); break;
             case BirFunctionInvoke node: WriteBirFunctionInvoke(ref writer, node, depth); break;

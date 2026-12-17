@@ -53,6 +53,7 @@ internal object BirMessagePack {
             is BirCallStatic -> writeBirCallStatic(value, packer, depth)
             is BirInstanceTarget -> writeBirInstanceTarget(value, packer, depth)
             is BirCallInstance -> writeBirCallInstance(value, packer, depth)
+            is BirIrOperation -> writeBirIrOperation(value, packer, depth)
             is BirPrimitiveOperation -> writeBirPrimitiveOperation(value, packer, depth)
             is BirFlagsOperation -> writeBirFlagsOperation(value, packer, depth)
             is BirFunctionInvoke -> writeBirFunctionInvoke(value, packer, depth)
@@ -1109,6 +1110,25 @@ internal object BirMessagePack {
         }
         value.memberReturnType?.let { child ->
             packer.packString("memberReturnType")
+            writeType(child, packer, depth + 1)
+        }
+    }
+
+    private fun writeBirIrOperation(value: BirIrOperation, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(3 + (if (value.sty == null) 0 else 1))
+        packer.packString("k")
+        packer.packString("irOperation")
+        packer.packString("op")
+        MessagePackText.write(packer, value.op)
+        packer.packString("args")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.args.size)
+        for (item0 in value.args) {
+            write(item0, packer, depth + 1 + 1)
+        }
+        value.sty?.let { child ->
+            packer.packString("sty")
             writeType(child, packer, depth + 1)
         }
     }

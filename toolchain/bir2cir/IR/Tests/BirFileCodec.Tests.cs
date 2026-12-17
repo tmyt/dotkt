@@ -45,6 +45,8 @@ static partial class BirFileCodec
             }).Append(new BirExpressionStatement { Expr = new BirPrimitiveOperation {
                 Op = "inc", OwnerType = new TypeNode.Fqn("kotlin.Int"), Ret = new TypeNode.Fqn("kotlin.Int"),
                 Recv = new BirLocal { Name = "n" }, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
+            } }).Append(new BirExpressionStatement { Expr = new BirIrOperation {
+                Op = "EQEQ", Args = new IBirExpression[] { new BirLocal { Name = "x", Sty = frame }, new BirLocal { Name = "y", Sty = frame } },
             } }).Append(new BirExpressionStatement { Expr = call }).ToArray(),
             Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("Opaque"), Args = new IBirAttributeValue[] { new BirOpaqueBytes { Bytes = opaque } } } },
         } } };
@@ -53,6 +55,12 @@ static partial class BirFileCodec
         var decoded = Roundtrip(input);
         if (!decoded.StructurallyEquals(BirGraphJson.ReadFile(Json(input))))
             throw new InvalidOperationException("Wide declaration fields diverged between JSON and MessagePack");
+        var equality = (BirIrOperation)((BirExpressionStatement)decoded.Methods.Value[0].Body.Value[^2]).Expr.Value;
+        var valueType = new TypeNode.Fqn("kotlin.Int");
+        var applied = (BirIrOperation)TypedExecutableFrames.Substitute(equality, new TypeNode[] { frame, frame, frame, valueType }, 4);
+        if (applied.Op.Value != "EQEQ" || applied.Args.Value is not [BirLocal { Name.Value: "x" } x, BirLocal { Name.Value: "y" } y]
+            || x.Sty.Value != valueType || y.Sty.Value != valueType || ((BirLocal)equality.Args.Value[0]).Sty.Value != frame)
+            throw new InvalidOperationException("IR operation lost its role, operand order or independent generic frame");
         var decodedCall = (BirCallInline)((BirExpressionStatement)decoded.Methods.Value[0].Body.Value[^1]).Expr.Value;
         if (decodedCall.Args.Value[0] != null || decodedCall.RetType.Value != frame
             || decodedCall.DeclarationId.Value != "exact-id" || ReferenceEquals(decodedCall.Args.Value, call.Args.Value)

@@ -246,7 +246,7 @@
         { "$ref": "#/$defs/birEnumName" }, { "$ref": "#/$defs/birEnumOrdinal" },
         { "$ref": "#/$defs/birEnumParse" }, { "$ref": "#/$defs/birObjectMethod" },
         { "$ref": "#/$defs/birCallEvaluation" }, { "$ref": "#/$defs/birDefaultArgument" },
-        { "$ref": "#/$defs/birCallStatic" }, { "$ref": "#/$defs/birCallInstance" }, { "$ref": "#/$defs/birPrimitiveOperation" },
+        { "$ref": "#/$defs/birCallStatic" }, { "$ref": "#/$defs/birCallInstance" }, { "$ref": "#/$defs/birPrimitiveOperation" }, { "$ref": "#/$defs/birIrOperation" },
         { "$ref": "#/$defs/birFunctionInvoke" }, { "$ref": "#/$defs/birFlagsOperation" },
         { "$ref": "#/$defs/birCallLocal" }, { "$ref": "#/$defs/birFieldGet" },
         { "$ref": "#/$defs/birStaticFieldGet" }, { "$ref": "#/$defs/birFieldSetExpression" },
@@ -616,6 +616,15 @@
         "memberReturnType": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type"}
       },
       "required": ["k", "target", "recv", "method", "args"], "additionalProperties": false
+    },
+    "birIrOperation": {
+      "type": "object", "x-dotkt-model": { "name": "BirIrOperation", "domain": "birCore", "role": "expression" },
+      "properties": {
+        "k": { "const": "irOperation" }, "op": { "type": "string", "enum": ["EQEQ", "EQEQEQ", "ieee754equals", "less", "lessOrEqual", "greater", "greaterOrEqual", "dataClassArrayMemberHashCode", "dataClassArrayMemberToString", "noWhenBranchMatchedException"] },
+        "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
+        "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }
+      },
+      "required": ["k", "op", "args"], "additionalProperties": false
     },
     "birPrimitiveOperation": {
       "type": "object", "x-dotkt-model": { "name": "BirPrimitiveOperation", "domain": "birCore", "role": "expression" },
@@ -3321,7 +3330,7 @@
     "nodeKind": {
       "enum": [
         "local", "const", "this", "var", "setLocal",
-        "callInstance", "callStatic", "callInline", "callLocal", "localFunRef", "objMethod", "primitiveOperation", "flagsOperation", "delegateInvoke",
+        "callInstance", "callStatic", "callInline", "callLocal", "localFunRef", "objMethod", "primitiveOperation", "irOperation", "flagsOperation", "delegateInvoke",
         "binOp", "unaryOp", "conv", "cast", "isInst", "isInstRef", "objEq", "concat", "cond",
         "field", "setField", "staticField", "lateinitIsInitialized",
         "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",

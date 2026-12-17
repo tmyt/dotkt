@@ -1303,6 +1303,30 @@ data class BirCallInstance(
     }
 }
 
+data class BirIrOperation(
+    val op: String,
+    val args: List<BirExpression>,
+    val sty: TypeNode? = null
+) : BirExpression() {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{\"k\":\"irOperation\"")
+        output.append(",\"op\":")
+        TypeNodeJson.writeString(op, output)
+        output.append(",\"args\":")
+        output.append('[')
+        args.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        sty?.let { value ->
+            output.append(",\"sty\":")
+            value.writeJson(output)
+        }
+        output.append('}')
+    }
+}
+
 data class BirPrimitiveOperation(
     val op: String,
     val ownerType: TypeNode,

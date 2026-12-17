@@ -103,6 +103,16 @@ static partial class DeclarationSelectionCustody
                             || call.ExternalMember.HasValue || LocalCarrier(node) || call.RuntimeStaticSlot != null && !portable,
                         StaticRole(call));
                     break;
+                case BirIrOperation intrinsic:
+                    int arity = intrinsic.Op.OrDefault() switch {
+                        "noWhenBranchMatchedException" => 0,
+                        "dataClassArrayMemberToString" or "dataClassArrayMemberHashCode" => 1,
+                        "EQEQ" or "EQEQEQ" or "ieee754equals" or "less" or "lessOrEqual" or "greater" or "greaterOrEqual" => 2,
+                        _ => -1,
+                    };
+                    if (!intrinsic.Args.HasValue || intrinsic.Args.Value.Length != arity)
+                        throw new InvalidOperationException($"bir2cir: invalid IR operation at {Describe(boundary)}");
+                    break;
                 case BirPrimitiveOperation op:
                     if (!op.Recv.HasValue || !op.Ret.HasValue || !op.Args.HasValue || !op.Sig.HasValue
                         || op.Sig.Value.Length != op.Args.Value.Length || !IsPrimitiveRecipe(op))
@@ -225,8 +235,6 @@ static partial class DeclarationSelectionCustody
             if (selected) return;
             switch (role)
             {
-                case Role.Intrinsic when owner is TypeNode.Fqn { DeclarationAssembly: null, Name: IntrinsicOwner }:
-                    return;
                 case Role.ObjectSlot when ObjectSlot(member, arguments):
                     return;
                 case Role.Await:
@@ -268,16 +276,12 @@ static partial class DeclarationSelectionCustody
         }
     }
 
-    enum Role { None, Intrinsic, ObjectSlot, Await }
-
-    // The owner kotc stamps on Kotlin IR intrinsic operations (comparisons,
-    // EQEQ, data-class array members). They name no declaration.
-    const string IntrinsicOwner = "kotlin.internal.ir";
+    enum Role { None, ObjectSlot, Await }
 
     static Role StaticRole(BirCallStatic call) =>
         call.AwaitProtocol.HasValue ? Role.Await
         : call.AnySlot.OrDefault() ? Role.ObjectSlot
-        : Role.Intrinsic;
+        : Role.None;
 
     static Role InstanceRole(BirCallInstance call) =>
         call.AwaitProtocol.HasValue ? Role.Await

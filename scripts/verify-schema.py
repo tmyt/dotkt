@@ -322,7 +322,7 @@ VIS = {"public", "private", "protected", "internal", "protectedInternal"}
 BIR_KINDS = {
     # --- core expr/stmt (kotc emit) ---
     "local", "const", "this", "var", "setLocal", "field", "setField", "staticField",
-    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "primitiveOperation", "flagsOperation", "delegateInvoke",
+    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "irOperation", "primitiveOperation", "flagsOperation", "delegateInvoke",
     "binOp", "unaryOp", "conv", "cast", "samConvert", "isInst", "isInstRef", "objEq", "concat", "cond",
     "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
     "newClosure", "newDelegate", "newSam", "newSuspendLambda",
@@ -996,7 +996,7 @@ class V:
                                 selected(edge) or isinstance(edge, dict) and isinstance(edge.get("inheritedTargets"), list)
                                 and any(map(selected, edge["inheritedTargets"])) for edge in edges):
                             self.err(f, path, "inherited target requires a selected edge")
-            if o.get("k") in ("flagsOperation", "primitiveOperation"):
+            if o.get("k") in ("flagsOperation", "primitiveOperation", "irOperation"):
                 kind = o["k"]
                 shape = _definitions["bir" + kind[0].upper() + kind[1:]]
                 signature = "sig" if kind == "primitiveOperation" else "argTypes"
@@ -1015,26 +1015,30 @@ class V:
                 def expression(value):
                     return (isinstance(value, dict) and isinstance(value.get("k"), str)
                             and value["k"] in BIR_EXPRESSION_KINDS)
-                if not expression(o.get("recv")):
+                if kind != "irOperation" and not expression(o.get("recv")):
                     self.err(f, path + "/recv", f"{kind} requires a receiver expression")
                 args = o.get("args")
                 arg_types = o.get(signature)
                 expected = 0 if role in ("inv", "inc", "dec", "unaryPlus", "unaryMinus", "not") else 1
+                if kind == "irOperation":
+                    expected = (0 if role == "noWhenBranchMatchedException" else
+                                1 if role in ("dataClassArrayMemberHashCode", "dataClassArrayMemberToString") else 2)
                 if not isinstance(args, list) or len(args) != expected:
                     self.err(f, path + "/args",
                              f"{kind} {role!r} requires exactly {expected} argument nodes")
                 elif not all(map(expression, args)):
                     self.err(f, path + "/args", f"{kind} arguments must be expression nodes")
-                if not isinstance(arg_types, list) or len(arg_types) != expected:
-                    self.err(f, path + "/" + signature,
-                             f"{kind} {role!r} requires exactly {expected} argument Type nodes")
-                elif any(not isinstance(t, dict) or not isinstance(t.get("t"), str) for t in arg_types):
-                    self.err(f, path + "/" + signature, f"{kind} {signature} must be structured Type nodes")
-                for key in ("ownerType", "ret"):
-                    value = o.get(key)
-                    if not isinstance(value, dict) or not isinstance(value.get("t"), str):
-                        self.err(f, path + "/" + key,
-                                 f"{kind} {key} must be a structured Type node")
+                if kind != "irOperation":
+                    if not isinstance(arg_types, list) or len(arg_types) != expected:
+                        self.err(f, path + "/" + signature,
+                                 f"{kind} {role!r} requires exactly {expected} argument Type nodes")
+                    elif any(not isinstance(t, dict) or not isinstance(t.get("t"), str) for t in arg_types):
+                        self.err(f, path + "/" + signature, f"{kind} {signature} must be structured Type nodes")
+                    for key in ("ownerType", "ret"):
+                        value = o.get(key)
+                        if not isinstance(value, dict) or not isinstance(value.get("t"), str):
+                            self.err(f, path + "/" + key,
+                                     f"{kind} {key} must be a structured Type node")
             if isinstance(o.get("k"), str):
                 k = o["k"]
                 if k == "lateinitIsInitialized" and f.endswith(".cir.json"):
