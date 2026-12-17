@@ -79,9 +79,9 @@ static partial class UnsafeAccessorLowering
             Params = parameters, Ret = unit, Body = SourceReturningBody(body, unit), Attrs = Array.Empty<BirAttribute>(),
         }, null);
         var signature = parameters.Select(p => p.Type.Value).ToArray();
-        return new BirCallInstance {
-            OwnerType = receiver, Virtual = false, Recv = raise.Recv, Args = args, Method = name, DeclarationId = identity,
-            Sig = signature, Ret = unit, Sty = unit, MemberVisibility = "private", MemberReturnType = unit,
+        return new SelectedKotlinInstance(receiver, identity, name)
+            .Call(raise.Recv, signature, args, unit, virtualDispatch: false) with {
+            Sty = unit, MemberVisibility = "private", MemberReturnType = unit,
             MemberSignature = CopySourceTypes(signature), MemberOwnerTypeParams = TypeParameterFrame.Declarations(host.Type).ToArray(),
         };
     }
@@ -192,7 +192,7 @@ static partial class UnsafeAccessorLowering
         // Its private body is projectable; its call to the base must stay nonvirtual.
         var localEntry = publishedIdentity == null && arity != 0 ? DeclarationIdentityBinding.PhysicalOnlyId(key, "super-forwarder") : null;
         var cacheKey = (key, targetId == null ? target?.LocalMethodDefinition : null);
-        if (!context.Accessors.TryGetValue(cacheKey, out var definition))
+        if (!context.SuperForwarders.TryGetValue(cacheKey, out var forwarder))
         {
             var name = publishedIdentity == null ? SuperForwarderName(edge.Method) : "dotkt$inlineSuper$" + publishedIdentity;
             var parameters = signature.Select((type, index) => SourceParameter("arg" + index, type)).ToArray();
@@ -231,7 +231,7 @@ static partial class UnsafeAccessorLowering
                 local.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target);
             if (publishedIdentity == null) DropSourceMemberFacts((BirGraphValue)targetCall);
             if (localEntry != null) ((BirGraphValue)targetCall).MethodWitnessFacts = default;
-            var forwarder = new BirFunctionDeclaration {
+            forwarder = new BirFunctionDeclaration {
                 Name = name, Generated = true, Static = false, Override = false, Virtual = false,
                 Abstract = false, Vis = "private", Params = parameters,
                 Ret = CopySourceType(result), Body = SourceReturningBody(targetCall, result), Attrs = Array.Empty<BirAttribute>(),
@@ -246,16 +246,12 @@ static partial class UnsafeAccessorLowering
                 forwarder.DeclarationSourceName = name;
             }
             host.Append(forwarder, context.Transitions);
-            definition = new(name, null, CopySourceTypes(signature), 0, arity,
-                LocalDefinition: RuntimeMethodDefinitions.IdentityOf(forwarder));
-            context.Accessors.Add(cacheKey, definition);
+            context.SuperForwarders.Add(cacheKey, forwarder);
         }
         var callResult = edge.Stamp ?? edge.DynamicReturn ?? edge.Return ?? result;
-        var replacement = new BirCallInstance {
-            OwnerType = CopySourceType(receiverType), Virtual = false, Recv = OptionalField<IBirExpression>.Of(edge.Receiver),
-            Method = definition.EntryName, Sig = CopySourceTypes(definition.Signature), Args = edge.Arguments,
-            Ret = CopySourceType(callResult), Sty = CopySourceType(callResult),
-            LocalMethodDefinition = definition.LocalDefinition,
+        var replacement = ClrMemberResolution.SelectedPhysicalInstanceCall(receiverType, forwarder, edge.Receiver,
+            edge.Arguments, CopySourceTypes(signature), CopySourceType(callResult)) with {
+            Virtual = false, Sty = CopySourceType(callResult), DeclarationId = forwarder.DeclarationId,
         };
         if (edge.TypeArgs.HasValue) replacement.TypeArgs = CopySourceTypes(edge.TypeArgs.Value);
         if (localEntry != null)
@@ -266,7 +262,6 @@ static partial class UnsafeAccessorLowering
         }
         if (publishedIdentity != null)
         {
-            replacement.DeclarationId = publishedIdentity;
             if (suspends) replacement.SuspendCall = true;
             replacement.MemberVisibility = "private";
             replacement.MemberOwnerTypeParams = TypeParameterFrame.Declarations(host.Type).ToArray();

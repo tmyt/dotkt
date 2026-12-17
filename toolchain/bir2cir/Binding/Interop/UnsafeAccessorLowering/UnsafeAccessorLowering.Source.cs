@@ -31,8 +31,7 @@ static partial class UnsafeAccessorLowering
     }
 
     sealed record SourceAccessor(string EntryName, string HolderName, TypeNode[] Signature,
-        int OwnerTypeParamCount, int MethodTypeParamCount, string Identity = null,
-        MethodDefinitionIdentity LocalDefinition = null);
+        int OwnerTypeParamCount, int MethodTypeParamCount, string Identity = null);
 
     sealed class SourceAccessContext
     {
@@ -40,6 +39,7 @@ static partial class UnsafeAccessorLowering
         internal readonly ReferenceMetadataIndex References;
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
+        internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), BirFunctionDeclaration> SuperForwarders = new();
         internal readonly List<string> Holders = new();
         readonly FamilyAccessPolicy<SourceHost> _family;
         readonly Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> _physicalType;
