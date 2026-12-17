@@ -467,6 +467,13 @@ static partial class KotlinOverrideSlotBridge
                 typeof(void), Type.EmptyTypes);
             bounded.DefineGenericParameters("U").Single().SetBaseTypeConstraint(ownerParameter);
             bounded.GetILGenerator().Emit(OpCodes.Ret);
+            // Pick(T) and Pick(string) are different MethodDefs even on Face<string>.
+            foreach (var parameter in new Type[] { ownerParameter, typeof(string) })
+            {
+                var pick = face.DefineMethod("Pick", method.Attributes, typeof(int), [parameter]).GetILGenerator();
+                pick.Emit(OpCodes.Ldc_I4_1);
+                pick.Emit(OpCodes.Ret);
+            }
             var definition = face.CreateType();
             const string viewName = "DefaultApplication.View";
             var view = module.DefineType(viewName, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
@@ -491,6 +498,33 @@ static partial class KotlinOverrideSlotBridge
                     .Select(metadata.SelectedNativeTypeParameter).ToArray(), frame).Single().Constraints.Value.Single();
                 if (body.Assembly != scope || frame is not [var argument] || argument != sourceAlias || closedBound != sourceAlias)
                     throw new InvalidOperationException("Reference default body projected a generic bound through a runtime alias");
+            }
+            var picks = references.ResolveSelectedType(open).GetMethods().Where(m => m.Name == "Pick").ToArray();
+            var text = selected.Args.Single();
+            var consumer = new BirClassDefinition {
+                Name = "DefaultApplication.Picker", Kind = "class", Interfaces = new TypeNode[] { selected },
+                Methods = new[] { new BirFunctionDeclaration { Name = "Pick", Vis = "public",
+                    Params = new[] { new BirParameter { Type = text } }, Ret = integer } },
+                InheritedDefaultMethods = picks.Select(pick => {
+                    var id = references.NativeMethodKeyOf(pick);
+                    return new BirInheritedDefaultMethod {
+                        Member = "Pick", Params = new[] { text }, Ret = integer,
+                        Implementation = new BirInheritedImplementation { Owner = open, Member = "Pick", Kind = "method",
+                            Arity = 0, TypeParams = Array.Empty<BirTypeParameter>(), NativeMethodKey = id },
+                        Overrides = new[] { new BirOverride { Owner = selected, Member = "Pick", Kind = "method", Arity = 0, NativeMethodKey = id } },
+                    };
+                }).ToArray(),
+            };
+            ApplyAll([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { consumer } }], _ => false,
+                references, new HashSet<string> { consumer.Name.Value },
+                false, new GenericRepresentationPolicy(new Dictionary<string, string>()), null, null, _ => true);
+            foreach (var pick in picks)
+            {
+                var bridge = consumer.Methods.Value.Single(body => body.ClrInterfaceImpls.OrEmpty()
+                    .Any(slot => slot.SelectedReferenceMethod == pick));
+                var call = (BirCallInstance)((BirReturn)bridge.Body.Value.Single()).Value.Value;
+                if (bridge.ClrInterfaceImpls.Value.Length != 1 || references.ResolveSelectedMethod(call.MemberRef.Value) != pick)
+                    throw new InvalidOperationException("Closed default signatures shared a different open MethodDef");
             }
             var key = references.NativeMethodKeyOf(selectedRead);
             var viewOwner = new TypeNode.Fqn(viewName) { Assembly = scope };
