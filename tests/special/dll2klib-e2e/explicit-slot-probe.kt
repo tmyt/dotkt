@@ -160,6 +160,8 @@ class KotlinIndexedOverride : PropertySlots.Indexed() {
 }
 
 fun main() {
+    check(PropertySlots.Fresh.Make().ToString() == "fresh")
+    check(PropertySlots.Reuse.Make().ToString() == "reuse")
     val indexed = PropertySlots.Indexed()
     indexed[1, 2] = 34
     check(indexed.LastWrite == 1234 && indexed[5, 6] == 56)

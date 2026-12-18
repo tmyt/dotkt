@@ -707,6 +707,7 @@ sealed class Pipeline
             // before declaration erasure; function values consume erased slots.
             if (appBuild) callSignatures.Capture(source);
             RoundtripMetadata.FreezeSuspendResults(new[] { source });
+            BottomCollectionNativeViews.CaptureNullableTargets(refs, source, isValueFqn);
             NullableGenericErasure.Apply(source, isValueFqn, nullableHierarchyProjections);
             captured[sourceIndexInModule] = (BirFileDeclaration)FunctionValueRepresentation.Apply(source, refs.IsByRefLikeFqn);
             if (!referenceBuild)

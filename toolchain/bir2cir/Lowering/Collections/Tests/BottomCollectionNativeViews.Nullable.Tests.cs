@@ -6,7 +6,8 @@ static partial class BottomCollectionNativeViews
 {
     internal static void NullableViewSelfTest()
     {
-        OpaqueFlowSelfTest();
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        OpaqueFlowSelfTest(refs);
         static void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Nullable collection views: " + message); }
         var integer = new TypeNode.Fqn("kotlin.Int");
@@ -20,6 +21,7 @@ static partial class BottomCollectionNativeViews
                 new BirExpressionStatement { Expr = cast }, new BirExpressionStatement { Expr = safe },
             } } } };
         bool Value(TypeNode.Fqn type) => type.Name is "kotlin.Int" or "System.Int32";
+        CaptureNullableTargets(refs, root, Value);
         NullableGenericErasure.Apply(root, Value);
         Require(cast.Type.Value == Face(Collection, new TypeNode.Fqn("object"))
             && parameter.Type.Value == cast.Type.Value && cast.ExactNativeCollectionTarget.HasValue
@@ -37,7 +39,7 @@ static partial class BottomCollectionNativeViews
             && !cast.Type.Value.Equals(cast.ExactNativeCollectionTarget.Value), "native and source faces were conflated");
 
         var local = new BirCast { Type = Face(Collection, new TypeNode.Nullable(Face("External.Inner"))), E = new BirLocal { Name = "otherSource" } };
-        CaptureNullableTargets(local, type => type.Name == "External.Inner");
+        CaptureNullableTargets(refs, local, type => type.Name == "External.Inner");
         var localRoot = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "view", Type = Obj, Init = local } } };
         BirTypeLowering.Apply(localRoot, new BirTypeLowering.PhysicalTypeContext(null,
             physicalNames: new Dictionary<string, string> { ["External.Inner"] = "External`1+Inner" },
@@ -49,11 +51,10 @@ static partial class BottomCollectionNativeViews
             Face(Collection, new TypeNode.Nullable(new TypeNode.Tv("method", 0))) })
         {
             var ordinary = new BirCast { Type = target, E = new BirLocal { Name = "ordinarySource" } };
-            CaptureNullableTargets(ordinary, Value);
+            CaptureNullableTargets(refs, ordinary, Value);
             Require(!ordinary.ExactNativeCollectionTarget.IsPresent, "an unproved or mutable target acquired a native-view fact");
         }
 
-        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var indexOf = Bind(refs, refs.PlatformTypeNode("System.String"), "IndexOf", Int,
             [refs.PlatformTypeNode("System.Char")]);
         Require(indexOf.ParameterTypes is [TypeNode.Fqn { Name: "System.Char" }],

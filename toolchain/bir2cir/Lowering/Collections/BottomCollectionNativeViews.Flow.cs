@@ -8,7 +8,7 @@ static partial class BottomCollectionNativeViews
     // under its operand. Follow only result edges and expression-owned locals.
     // The local map binds actual declarations/reads in their lexical vectors;
     // it is not a source declaration catalog or a generated-name convention.
-    static void PlanOpaqueCollectionOperand(BirGraphValue operand)
+    static void PlanOpaqueCollectionOperand(ReferenceMetadataIndex refs, BirGraphValue operand)
     {
         var bindings = new Dictionary<BirLocal, BirVariable>(ReferenceEqualityComparer.Instance);
         var uses = new Dictionary<BirVariable, List<(BirGraphValue Node, BirGraphValue Parent)>>(ReferenceEqualityComparer.Instance);
@@ -110,7 +110,7 @@ static partial class BottomCollectionNativeViews
             }
             else if (node is BirCast cast && ObjectSlot(cast.Type.OrDefault()))
                 found = Result(cast.E.OrDefault() as BirGraphValue);
-            else if (ForeignDeclarationFacts.Read(node)?.DeclaredReturn is {} declared && TryNullableTarget(declared, out var physical))
+            else if (ForeignDeclarationFacts.Read(node)?.DeclaredReturn is {} declared && TryNullableTarget(refs, declared, out var physical))
             {
                 native[node] = physical;
                 found = true;

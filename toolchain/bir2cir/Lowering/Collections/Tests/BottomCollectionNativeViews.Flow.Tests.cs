@@ -4,7 +4,7 @@ using DotKt.Cir;
 
 static partial class BottomCollectionNativeViews
 {
-    static void OpaqueFlowSelfTest()
+    static void OpaqueFlowSelfTest(ReferenceMetadataIndex refs)
     {
         var native = Face(Collection, Face("System.Nullable`1", Int));
         var canonical = Face(Collection, Obj);
@@ -16,7 +16,7 @@ static partial class BottomCollectionNativeViews
         static void Require(bool value, string message)
         { if (!value) throw new InvalidOperationException("Opaque collection result flow: " + message); }
         var unrelated = Read();
-        PlanOpaqueCollectionOperand(new BirCallStatic {
+        PlanOpaqueCollectionOperand(refs, new BirCallStatic {
             Target = BirStaticTarget.Lowered(Face("Source")),
             Method = "Remember", Ret = Obj, Args = new IBirExpression[] { unrelated } });
         Require(unrelated.OpaqueCollectionResult == null && unrelated.Ret.Value == canonical,
@@ -30,7 +30,7 @@ static partial class BottomCollectionNativeViews
         var branch = new BirConditional { Type = canonical, Cond = condition, Then = resultRead,
             Else = new BirThrowExpression { Value = new BirConstant { Type = Obj, Value = new BirLiteral.NullLiteral() } } };
         var block = new BirValueBlock { Type = canonical, Stmts = new IBirStatement[] { slot }, Result = branch };
-        PlanOpaqueCollectionOperand(block);
+        PlanOpaqueCollectionOperand(refs, block);
         Require(slot.Type.Value == Obj && block.Type.Value == Obj && branch.Type.Value == Obj
             && producer.Ret.Value == native && producer.OpaqueCollectionResult == native
             && checkedRead.Sty.Value == Obj && resultRead.Sty.Value == Obj
@@ -42,7 +42,7 @@ static partial class BottomCollectionNativeViews
         var escapingBlock = new BirValueBlock { Stmts = new IBirStatement[] { escaped,
             new BirExpressionStatement { Expr = new BirCallStatic { Method = "Remember", Ret = Obj,
                 Args = new IBirExpression[] { new BirLocal { Name = "value" } } } } }, Result = new BirLocal { Name = "value" } };
-        PlanOpaqueCollectionOperand(escapingBlock);
+        PlanOpaqueCollectionOperand(refs, escapingBlock);
         Require(blocked.OpaqueCollectionResult == null && escaped.Type.Value == canonical,
             "an escaping non-result use was silently rebound");
 
@@ -55,7 +55,7 @@ static partial class BottomCollectionNativeViews
             new BirExpressionStatement { Expr = transparent },
             new BirExpressionStatement { Expr = new BirCallStatic { Method = "Consume", Ret = Obj,
                 Args = new IBirExpression[] { outsideRead } } } } };
-        PlanOpaqueCollectionOperand(transparent);
+        PlanOpaqueCollectionOperand(refs, transparent);
         Require(sharedProducer.OpaqueCollectionResult == null && sharedSlot.Type.Value == canonical
             && outsideRead.Sty.Value == canonical
             && ReferenceEquals(((BirExpressionStatement)enclosing.Body.Value[0]).Expr.Value, transparent),
@@ -68,7 +68,7 @@ static partial class BottomCollectionNativeViews
         var ownedPrefix = new BirValueBlock { TransparentScope = true, Type = canonical,
             Stmts = new IBirStatement[] { ownedSlot }, Result = new BirLocal { Name = "owned", Sty = canonical } };
         var ownedBlock = new BirValueBlock { Type = canonical, Stmts = Array.Empty<IBirStatement>(), Result = ownedPrefix };
-        PlanOpaqueCollectionOperand(ownedBlock);
+        PlanOpaqueCollectionOperand(refs, ownedBlock);
         Require(ownedProducer.OpaqueCollectionResult == native && ownedSlot.Type.Value == Obj
             && ownedBlock.Type.Value == Obj && ownedPrefix.Type.Value == Obj,
             "a transparent result prefix lost its actual enclosing expression scope");
@@ -79,7 +79,7 @@ static partial class BottomCollectionNativeViews
         var shadow = new BirValueBlock { Stmts = new IBirStatement[] { outerSlot,
             new BirExpressionStatement { Expr = new BirValueBlock { Stmts = new IBirStatement[] { innerSlot }, Result = new BirLocal { Name = "same" } } } },
             Result = new BirLocal { Name = "same" } };
-        PlanOpaqueCollectionOperand(shadow);
+        PlanOpaqueCollectionOperand(refs, shadow);
         Require(outer.OpaqueCollectionResult == native && outerSlot.Type.Value == Obj
             && inner.OpaqueCollectionResult == null && innerSlot.Type.Value == canonical,
             "shadowed expression-local declarations were conflated");

@@ -169,16 +169,9 @@ static partial class ClrMemberResolution
     static NativeCallSelection NativeMethodSelection(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, MethodInfo declaration, Type open,
         TypeNode[] ownerArguments, string dispatch)
     {
-        // The selected override owns crossing/generic facts. A constrained
-        // instruction instead names its virtual root slot, never the body.
-        var target = dispatch == "constrained" ? ConstrainedSlot(declaration, open) : declaration;
-        var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, target,
+        var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, declaration,
             MemberRefNode.Kinds.Method, open, ownerArguments);
-        var declaredReturn = target == declaration
-            ? reference.ReturnType
-            : ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, declaration,
-                MemberRefNode.Kinds.Method, open, ownerArguments).ReturnType;
-        return new(declaration, BirMemberReference.FromPhysical(reference), dispatch, SignatureValueTypes.Of(declaredReturn));
+        return new(declaration, BirMemberReference.FromPhysical(reference), dispatch, SignatureValueTypes.Of(reference.ReturnType));
     }
 
     internal static void LinkReferencedColdCall(IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
