@@ -15,8 +15,8 @@ source_bir="$consumer_obj/bir/RoundtripSurfaceTests.bir.json"
 
 selected_id="$(jq -r '
   first(.. | objects |
-    select(.method? == "overloadedReceiver" and .declarationId? != null and .sig[0].name? == "kotlin.String")) |
-  .declarationId // empty
+    select(.method? == "overloadedReceiver" and .target.declarationId? != null and .sig[0].name? == "kotlin.String")) |
+  .target.declarationId // empty
 ' "$source_bir")"
 [[ -n "$selected_id" ]] || die "selected overloadedReceiver declaration identity is absent"
 
@@ -36,7 +36,7 @@ jq --arg id "$selected_id" '
   .types |= map(select(.name == "RoundtripSurfaceTests")) |
   .types[0].methods = [$target] |
   walk(
-    if type == "object" and .declarationId? == $id and .method? == "overloadedReceiver" then
+    if type == "object" and .target.declarationId? == $id and .method? == "overloadedReceiver" then
       .sig[0] = {
         "t": "fn",
         "suspend": false,
