@@ -44,7 +44,7 @@ static partial class BottomCollectionNativeViews
         DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(reference.Assembly) == "DotKt.Stdlib"
         && reference.DeclaringType is TypeNode.Fqn { Name: Runtime, Args: null };
 
-    internal static bool TryTarget(TypeNode target, out string helper, out TypeNode element)
+    static bool TryTarget(ReferenceMetadataIndex refs, TypeNode target, out string helper, out TypeNode element)
     {
         while (target is TypeNode.Nullable or TypeNode.Oblivious)
             target = target is TypeNode.Nullable n ? n.Of : ((TypeNode.Oblivious)target).Of;
@@ -57,6 +57,11 @@ static partial class BottomCollectionNativeViews
             _ => null,
         };
         if (helper == null) return false;
+        // The spelling only identifies a possible adapter. A local or external
+        // namesake cannot consume its result, even with identical arguments.
+        var name = face.Name.Contains('`') ? face.Name : face.Name + "`1";
+        if (refs.CoreType(name) is not { } core || refs.DefinitionOf(face) != core)
+            return false;
         element = face.Args[0];
         return true;
     }

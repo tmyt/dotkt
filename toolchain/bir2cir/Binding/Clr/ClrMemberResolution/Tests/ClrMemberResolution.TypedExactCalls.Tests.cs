@@ -124,13 +124,26 @@ static partial class ClrMemberResolution
         {
             var core = typeof(object).Assembly;
             var decoy = new PersistedAssemblyBuilder(new AssemblyName("DelegateNamesake"), core);
-            decoy.DefineDynamicModule("DelegateNamesake").DefineType("System.Delegate", TypeAttributes.Public).CreateType();
+            var module = decoy.DefineDynamicModule("DelegateNamesake");
+            module.DefineType("System.Delegate", TypeAttributes.Public).CreateType();
+            const string collection = "System.Collections.Generic.IReadOnlyCollection";
+            var unsuffixed = module.DefineType(collection, TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Interface);
+            unsuffixed.DefineGenericParameters("T");
+            unsuffixed.CreateType();
             var namesake = Path.Combine(scratch.FullName, "DelegateNamesake.dll");
             decoy.Save(namesake);
             var left = new BirLocal { Name = "left" };
             var right = new BirLocal { Name = "right" };
             using var baseline = ReferenceMetadataIndex.Build([core.Location]);
             using var withNamesake = ReferenceMetadataIndex.Build([namesake, core.Location]);
+            var cast = new BirCast { Type = new TypeNode.Fqn(collection, [new TypeNode.Nullable(new TypeNode.Fqn("System.Int32"))])
+                { Assembly = "DelegateNamesake" }, E = left };
+            BottomCollectionNativeViews.CaptureNullableTargets(withNamesake, cast, _ => true);
+            Require(!cast.ExactNativeCollectionTarget.IsPresent, "an unsuffixed TypeDef became a platform collection");
+            withNamesake.SetLocalEmittedTypes(new HashSet<string> { collection });
+            var localCast = new BirCast { Type = new TypeNode.Fqn(collection, [new TypeNode.Nullable(new TypeNode.Fqn("System.Int32"))]), E = left };
+            BottomCollectionNativeViews.CaptureNullableTargets(withNamesake, localCast, _ => true);
+            Require(!localCast.ExactNativeCollectionTarget.IsPresent, "a local namesake became a platform collection");
             var expected = DelegateTargetEquals(null, baseline, left, right);
             var actual = DelegateTargetEquals(null, withNamesake, left, right);
             Require(actual.MemberRef.Value.StructurallyEquals(expected.MemberRef.Value)

@@ -322,8 +322,7 @@ static partial class ForeignNullableGenericCrossing
         {
             var documentType = AsDocumentNullable(ret);
             if (NullableGenericErasure.ErasureWouldMove(documentType)
-                && !(BottomCollectionNativeViews.TryNullableTarget(ret, out _)
-                    && BottomCollectionNativeViews.SameView(ret, node.OpaqueCollectionResult)))
+                && !BottomCollectionNativeViews.SameView(ret, node.OpaqueCollectionResult))
                 throw Refuse(file, declaration.Owner, declaration.Member, "return", documentType);
         }
     }
@@ -338,8 +337,7 @@ static partial class ForeignNullableGenericCrossing
             {
                 var documentType = AsDocumentNullable(parameter);
                 if (NullableGenericErasure.ErasureWouldMove(documentType)
-                    && !(BottomCollectionNativeViews.TryNullableTarget(parameters[index], out _)
-                        && arguments?.Count == parameters.Count && arguments[index] is BirGraphValue value
+                    && !(arguments?.Count == parameters.Count && arguments[index] is BirGraphValue value
                         && BottomCollectionNativeViews.SameView(value.ExportedCollectionView, parameters[index])))
                     throw Refuse(file, owner, member, "parameter " + index, documentType);
             }

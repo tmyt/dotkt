@@ -401,9 +401,7 @@ sealed partial class Emitter
 
     static Type[] SafeInterfaces(Type t) { try { return t.GetInterfaces(); } catch { return Array.Empty<Type>(); } }
 
-    // The bir2cir clrInstance `dispatch` decision (call | callvirt | constrained) -> the IL opcode. bir2cir computed it
-    // from the resolved MethodInfo IsVirtual/IsFinal + owner value-type-ness + the `super` base-slot flag (issue #14);
-    // ilemit no longer re-derives it. `constrained.` prefixes the callvirt with the receiver type (== the node `type`).
+    // Use the dispatch selected with the member; the constrained prefix takes the receiver type.
     void EmitClrDispatch(MethodInfo mi, string dispatch, Type recvType)
     {
         switch (dispatch)
@@ -441,9 +439,6 @@ sealed partial class Emitter
             else EmitExpr(receiver);
         }
         EmitArgs(args, ParametersOf(mi));
-        // Dispatch is a bir2cir DECISION carried on the node (call | callvirt | constrained) — computed from the
-        // resolved MethodInfo's IsVirtual/IsFinal + the owner value-type-ness + the `super` (issue #14 base-slot) flag.
-        // ilemit no longer derives it from reflected `mi.IsVirtual/IsFinal`. A static call is unconditionally `call`.
         if (instance)
         {
             // `dispatch` is a REQUIRED bir2cir decision — a missing one is a producer defect, NOT a silent `callvirt`

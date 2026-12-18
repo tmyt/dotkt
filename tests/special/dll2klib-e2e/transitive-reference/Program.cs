@@ -267,6 +267,26 @@ static void WritePropertySlots(string path, string refPack)
     var defaultMember = context.CoreAssembly.GetType("System.Reflection.DefaultMemberAttribute", throwOnError: true)!;
     var text = context.CoreAssembly.GetType("System.String", throwOnError: true)!;
     var voidType = context.CoreAssembly.GetType("System.Void", throwOnError: true)!;
+    // Identical signatures but different virtual slots. C# cannot declare
+    // an independent non-final virtual instance method on a struct.
+    foreach (var fresh in new[] { true, false })
+    {
+        var value = mod.DefineType(fresh ? "PropertySlots.Fresh" : "PropertySlots.Reuse",
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout,
+            context.CoreAssembly.GetType("System.ValueType", throwOnError: true));
+        var method = value.DefineMethod("ToString", MethodAttributes.Public | MethodAttributes.Virtual |
+            MethodAttributes.HideBySig | (fresh ? MethodAttributes.NewSlot : 0), text, Type.EmptyTypes);
+        var body = method.GetILGenerator();
+        body.Emit(OpCodes.Ldstr, fresh ? "fresh" : "reuse");
+        body.Emit(OpCodes.Ret);
+        var make = value.DefineMethod("Make", MethodAttributes.Public | MethodAttributes.Static, value, Type.EmptyTypes);
+        var factory = make.GetILGenerator();
+        factory.DeclareLocal(value);
+        factory.Emit(OpCodes.Ldloc_0);
+        factory.Emit(OpCodes.Ret);
+        value.CreateType();
+    }
+
     var indexed = mod.DefineType("PropertySlots.Indexed", TypeAttributes.Public);
     indexed.DefineDefaultConstructor(MethodAttributes.Public);
     var defaultByPosition = defaultMember.GetConstructor([text])!;
