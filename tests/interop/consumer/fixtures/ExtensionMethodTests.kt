@@ -71,6 +71,10 @@ class ExtensionMethodTests {
         assertEquals(120, bar.Tag())               // BarExt.Tag  -> 120
         assertEquals(30, foo.Mix(3))               // FooExt.Mix  -> 30
         assertEquals(15, bar.Mix(5))               // BarExt.Mix  -> 15
+        val bound: (Int) -> Int = foo::Mix
+        val unbound: (Csextrecv.Bar, Int) -> Int = Csextrecv.Bar::Mix
+        assertEquals(30, bound(3))
+        assertEquals(15, unbound(bar, 5))
         assertEquals(4, "abcd".Kind())             // StrExt.Kind (this string) -> 4    (primitive receiver)
         assertEquals(1007, 7.Kind())               // IntExt.Kind (this int)    -> 1007 (primitive receiver)
     }
