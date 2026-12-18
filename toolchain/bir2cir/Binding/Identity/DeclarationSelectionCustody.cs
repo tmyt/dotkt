@@ -154,6 +154,12 @@ static partial class DeclarationSelectionCustody
                 case BirGenericInstance call:
                     Require("CLR call", call.Type.OrDefault(), call.Method.OrDefault(), call.NativeMethodKey.HasValue || call.MemberRef.HasValue);
                     break;
+                // Kotlin declaration IDs and CLR keys are alternative selections,
+                // not an ordered list of candidates for the same constructor.
+                case BirNew { ConstructorDeclarationId.HasValue: true, ConstructorNativeKey.HasValue: true }:
+                case BirConstructor { DelegationDeclarationId.HasValue: true, DelegationNativeKey.HasValue: true }:
+                case BirAttribute { ConstructorDeclarationId.HasValue: true, ConstructorNativeKey.HasValue: true }:
+                    throw new InvalidOperationException($"bir2cir: {path}: conflicting constructor selections");
                 case BirNew construction:
                     Require("construction", construction.Type.OrDefault(), "<init>",
                         construction.ConstructorDeclarationId.HasValue || construction.ConstructorNativeKey.HasValue

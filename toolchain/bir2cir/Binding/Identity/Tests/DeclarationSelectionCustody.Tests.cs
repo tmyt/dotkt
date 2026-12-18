@@ -54,6 +54,10 @@ static partial class DeclarationSelectionCustody
                 Require(Input(node)?.Contains("carries no selected declaration") == true,
                     $"keyless {((BirGraphNode)node).Tag} on another module's owner was accepted");
 
+            var conflicting = new BirNew { Type = imported, ConstructorDeclarationId = "ctor", ConstructorNativeKey = "other" };
+            Require(Input(conflicting) != null && Rejection(() => Admit(conflicting, "payload")) != null,
+                "constructor selection must not depend on which key the consumer reads first");
+
             var inherited = new BirCallInstance { Target = BirInstanceTarget.Inherited(imported, new[] {
                 new BirOverride { Owner = imported with { Name = "Contract" }, Kind = "method", DeclarationId = "m" },
             }), Method = "m" };

@@ -124,16 +124,15 @@ static class IlEmit
             var assemblyOptions = assemblyOptionsPath == null ? null : SdkAssemblyOptions.Read(assemblyOptionsPath);
             var versions = assemblyOptions?.Versions();
             var nativeResources = assemblyOptions == null ? null : SdkNativeResources.Create(assemblyOptions);
-            var declarations = MergeByFileClass(files);
             new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                 nativeResources, versions, jitDebugging, portablePdbPath: portablePdbPath,
                 deterministic: assemblyOptions?.Deterministic ?? false)
-                .EmitAssembly(declarations);
+                .EmitAssembly(files);
             // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
             if (referenceAssemblyPath != null)
                 new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                     versions: versions, referenceAssemblyPath: referenceAssemblyPath,
-                    deterministic: assemblyOptions?.Deterministic ?? false).EmitAssembly(declarations.Select(file => file.ReferenceView()).ToList());
+                    deterministic: assemblyOptions?.Deterministic ?? false).EmitAssembly(files.Select(file => file.ReferenceView()).ToList());
             return 0;
         }
         catch (Exception ex)
@@ -151,7 +150,7 @@ static class IlEmit
     // Emitting them as separate files made the 2nd `DefineType` collide, silently dropping one file's methods (the
     // platform's inline primitive overloads `maxOf(int,int)` etc.). Merge same-file-class inputs into ONE so every
     // overload lands in the single emitted type. (Inline funcs are normal callable methods on CLR; metadata is stripped.)
-    static List<DotKt.Cir.CirFileDeclaration> MergeByFileClass(List<DotKt.Cir.CirFileDeclaration> files)
+    internal static List<DotKt.Cir.CirFileDeclaration> MergeByFileClass(List<DotKt.Cir.CirFileDeclaration> files)
     {
         var indices = new Dictionary<string, int>(StringComparer.Ordinal);
         var result = new List<DotKt.Cir.CirFileDeclaration>();

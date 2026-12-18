@@ -51,6 +51,35 @@ verify_scoped_owner_identity() (
         || die "the consumer did not run against the selected declarations"
     bash "$ROOT/tests/run-ilverify.sh" "$selected" "$namesake" "$out/ScopedOwnerConsumer.dll"
 
+    # The ID is still valid, but the unrelated namesake is not a receiver for it.
+    jq 'walk(if type == "object" and .method? == "call" and .target.ownerType.name == "scoped.owner.Item"
+            then .target.ownerType.kotlinAssembly = "ScopedOwnerNamesake" else . end)' "$bir" > "$out/wrong-owner.bir.json"
+    if dotnet "$BIR2CIR_DLL" "$out/wrong-cir" --compile-refs "$refs" "$out/wrong-owner.bir.json" \
+        > "$out/wrong-owner.log" 2>&1; then
+        die "a declaration ID overrode the selected receiver"
+    fi
+    grep -Fq 'outside the selected owner' "$out/wrong-owner.log" || die "unexpected owner failure"
+
+    reject_cir() {
+        local reason="$1"
+        shift
+        if dotnet "$ILEMIT_DLL" "$out" Inconsistent --compile-refs "$refs" --runtime-refs "$runtime" \
+            --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$@" > "$out/inconsistent.log" 2>&1; then
+            die "accepted inconsistent CIR: $reason"
+        fi
+        grep -Fq "$reason" "$out/inconsistent.log" || die "unexpected CIR failure: $reason"
+    }
+    jq 'walk(if type == "object" and .memberRef?.name? == "call" and .memberRef.declaringType.name == "scoped.owner.Item"
+            then .memberRef.declaringType.assembly = "ScopedOwnerNamesake" else . end)' "$cir" > "$out/wrong-scope.cir.json"
+    local attrs="$out/ScopedOwnerConsumer-cir/000-dotkt-roundtrip-attrs.cir.json"
+    reject_cir 'conflicting declaring type scopes' "$attrs" "$out/wrong-scope.cir.json"
+
+    # Both documents contribute to the same facade. Neither table can be discarded.
+    jq '{fileClass, methods:[], fields:[], types:[], properties:[], wellKnownRefs}
+        | .wellKnownRefs["Object.ToString"] = .wellKnownRefs["Object.GetHashCode"]' "$cir" > "$out/conflict.cir.json"
+    reject_cir 'two documents name different members' "$cir" "$out/conflict.cir.json"
+    reject_cir 'two documents name different members' "$out/conflict.cir.json" "$cir"
+
     # A referenced type that arrives without its assembly is a producer drop: bir2cir fails instead of choosing.
     jq 'walk(if type == "object" and .t? == "fqn" and .name? == "scoped.owner.Item"
             then del(.kotlinAssembly) | del(.assembly) else . end)' "$bir" > "$out/dropped-scope.bir.json"

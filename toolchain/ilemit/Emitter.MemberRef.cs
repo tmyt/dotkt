@@ -268,7 +268,10 @@ sealed partial class Emitter
                 $"ilemit: {reference.Describe()} refers to the output assembly; its member must use a local definition link");
         try
         {
-            return _target.ResolveType(declaring.Name, reference.Assembly);
+            var owner = _target.ResolveType(declaring.Name, reference.Assembly);
+            if (declaring.DeclarationAssembly is { } scope && _target.ResolveType(declaring.Name, scope) != owner)
+                throw new InvalidOperationException($"conflicting declaring type scopes '{reference.Assembly}' and '{scope}'");
+            return owner;
         }
         catch (Exception ex)
         {

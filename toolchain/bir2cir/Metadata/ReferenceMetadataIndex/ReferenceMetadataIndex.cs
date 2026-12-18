@@ -659,6 +659,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner.IsConstructedGenericType && !owner.IsGenericTypeDefinition)
             owner = owner.GetGenericTypeDefinition();
 
+        // The receiver may use an inherited declaration, but a globally
+        // unique ID is not evidence that its owner belongs to this hierarchy.
+        // Check even zero-argument and non-generic calls, which otherwise
+        // need no projection of the declaring frame.
+        if (callOwner != null && callOwner != owner
+            && ClrMemberReferences.BaseDeclarationEdge(callOwner, owner) == null
+            && !(owner.IsInterface && callOwner.GetInterfaces().Any(face => ClrDeclarationMatching.SafeDef(face) == owner)))
+        {
+            failure = $"selects '{owner.AssemblyQualifiedName}' outside the selected owner '{callOwner.AssemblyQualifiedName}'";
+            return false;
+        }
+
         List<MethodInfo> matches;
         try
         {
