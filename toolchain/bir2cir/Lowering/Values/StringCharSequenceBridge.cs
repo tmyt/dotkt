@@ -19,9 +19,15 @@ static partial class StringCharSequenceBridge
     static readonly HashSet<string> StringBuilderTokens = new(StringComparer.Ordinal)
         { "kotlin.text.StringBuilder", "java.lang.StringBuilder", "java.lang.AbstractStringBuilder", "System.Text.StringBuilder" };
 
-    // Process-wide: the app-local adapter type is emitted into EXACTLY ONE file's `types` per assembly (all of an app's
-    // BIR files are lowered by a single bir2cir process; other files that also wrap resolve the type assembly-wide via
-    // ilemit's `_types`). Fresh per process; non-reference builds only. `_fired` tracks whether a wrap was authored.
+    // Emit one adapter per module, even when the same process lowers multiple modules.
+    internal static void ResetModule()
+    {
+        _physicalWrapDefinition = null;
+        _fired = false;
+        _retLambdas = null;
+        _counter = _delegateAdapterCounter = 0;
+    }
+
     static MethodDefinitionIdentity _physicalWrapDefinition;
     static bool _fired;
     // #170 — lifted lambdas bound into a `dotkt$CharSequence`-returning delegate (from CharSeqStringLowering). Null-safe.

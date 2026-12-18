@@ -7,6 +7,25 @@ using MessagePack;
 
 static partial class BirFileCodec
 {
+    internal static void InMemoryLoweringTest()
+    {
+        // A nested CharSequence needs a module-local adapter even on the second invocation.
+        var type = new TypeNode.Fqn("System.Tuple`1", [new TypeNode.Fqn("kotlin.CharSequence")]);
+        var bytes = Encode(new BirFileDeclaration { FileClass = "MemoryKt",
+            Fields = new[] { new BirFieldDeclaration { Name = "text", Type = type, Static = true } },
+            Methods = Array.Empty<BirFunctionDeclaration>(), Types = Array.Empty<IBirTypeDeclaration>() });
+        var core = typeof(object).Assembly.Location;
+        string[] references = [core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")];
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var files = Bir2Cir.Lower([("memory.bir.msgpack", bytes)], references);
+            var file = files.Single(f => f.OutputName == "memory.cir.json");
+            if (file.Model.FileClass != "MemoryKt" || file.Model.Fields.Single().Name != "text"
+                || files.SelectMany(f => f.Model.Types).Count(t => t.Name == "dotkt$StringCharSequence") != 1)
+                throw new InvalidOperationException("In-memory lowering lost a declaration or module-local adapter");
+        }
+    }
+
     internal static void SelfTest()
     {
         byte[] Json(BirFileDeclaration file) => BirCarrier.EncodeBody(BirCarrier.JsonV1, file, (writer, value) => value.WriteJson(writer));

@@ -50,6 +50,15 @@ static partial class MemberCallSubstitution
     static IReadOnlyDictionary<string, LocalFactory> _localFactories;
     static IReadOnlySet<string> _localDeclarationIds;
 
+    internal static void ResetModule()
+    {
+        _isValue = _ => false;
+        _representations = null;
+        _localFactories = null;
+        _localDeclarationIds = null;
+        _localPropertyAccessors = new Dictionary<string, string>();
+    }
+
 
     static TypeNode CanonicalArrayElem(TypeNode elem)
         => elem == null ? null : NullableGenericErasure.EraseArgument(elem, _isValue);
