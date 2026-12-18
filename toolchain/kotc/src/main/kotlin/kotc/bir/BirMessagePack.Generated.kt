@@ -50,6 +50,7 @@ internal object BirMessagePack {
             is BirDefaultArgument -> writeBirDefaultArgument(value, packer, depth)
             is BirInheritedOverrideTarget -> writeBirInheritedOverrideTarget(value, packer, depth)
             is BirOverride -> writeBirOverride(value, packer, depth)
+            is BirStaticTarget -> writeBirStaticTarget(value, packer, depth)
             is BirCallStatic -> writeBirCallStatic(value, packer, depth)
             is BirInstanceTarget -> writeBirInstanceTarget(value, packer, depth)
             is BirCallInstance -> writeBirCallInstance(value, packer, depth)
@@ -808,15 +809,11 @@ internal object BirMessagePack {
         }
     }
 
-    private fun writeBirCallStatic(value: BirCallStatic, packer: MessagePacker, depth: Int) {
+    private fun writeBirStaticTarget(value: BirStaticTarget, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.companionCall == null) 0 else 1) + (if (value.owner == BirField.Absent) 0 else 1) + (if (value.ownerType == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.awaitResult == null) 0 else 1) + (if (value.calleeOwner == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.anySlot == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1))
-        packer.packString("k")
-        packer.packString("callStatic")
-        value.companionCall?.let { child ->
-            packer.packString("companionCall")
-            packer.packBoolean(child)
-        }
+        packer.packMapHeader(1 + (if (value.owner == BirField.Absent) 0 else 1) + (if (value.ownerType == null) 0 else 1) + (if (value.calleeOwner == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.awaitResult == null) 0 else 1) + (if (value.anySlot == null) 0 else 1))
+        packer.packString("kind")
+        MessagePackText.write(packer, value.kind)
         when (val present = value.owner) {
             BirField.Absent -> {}
             BirField.Null -> {
@@ -831,6 +828,47 @@ internal object BirMessagePack {
         value.ownerType?.let { child ->
             packer.packString("ownerType")
             writeType(child, packer, depth + 1)
+        }
+        value.calleeOwner?.let { child ->
+            packer.packString("calleeOwner")
+            writeType(child, packer, depth + 1)
+        }
+        value.declarationId?.let { child ->
+            packer.packString("declarationId")
+            MessagePackText.write(packer, child)
+        }
+        value.nativeMethodKey?.let { child ->
+            packer.packString("nativeMethodKey")
+            MessagePackText.write(packer, child)
+        }
+        value.externalMember?.let { child ->
+            packer.packString("externalMember")
+            writeBirExternalMemberBinding(child, packer, depth + 1)
+        }
+        value.awaitProtocol?.let { child ->
+            packer.packString("awaitProtocol")
+            MessagePackText.write(packer, child)
+        }
+        value.awaitResult?.let { child ->
+            packer.packString("awaitResult")
+            writeType(child, packer, depth + 1)
+        }
+        value.anySlot?.let { child ->
+            packer.packString("anySlot")
+            packer.packBoolean(child)
+        }
+    }
+
+    private fun writeBirCallStatic(value: BirCallStatic, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1))
+        packer.packString("k")
+        packer.packString("callStatic")
+        packer.packString("target")
+        writeBirStaticTarget(value.target, packer, depth + 1)
+        value.companionCall?.let { child ->
+            packer.packString("companionCall")
+            packer.packBoolean(child)
         }
         packer.packString("method")
         MessagePackText.write(packer, value.method)
@@ -884,29 +922,9 @@ internal object BirMessagePack {
             packer.packString("suspendCall")
             packer.packBoolean(child)
         }
-        value.awaitProtocol?.let { child ->
-            packer.packString("awaitProtocol")
-            MessagePackText.write(packer, child)
-        }
-        value.awaitResult?.let { child ->
-            packer.packString("awaitResult")
-            writeType(child, packer, depth + 1)
-        }
-        value.calleeOwner?.let { child ->
-            packer.packString("calleeOwner")
-            writeType(child, packer, depth + 1)
-        }
         value.companionReceiver?.let { child ->
             packer.packString("companionReceiver")
             MessagePackText.write(packer, child.toJson())
-        }
-        value.declarationId?.let { child ->
-            packer.packString("declarationId")
-            MessagePackText.write(packer, child)
-        }
-        value.anySlot?.let { child ->
-            packer.packString("anySlot")
-            packer.packBoolean(child)
         }
         value.sty?.let { child ->
             packer.packString("sty")
@@ -943,14 +961,6 @@ internal object BirMessagePack {
         value.memberReturnType?.let { child ->
             packer.packString("memberReturnType")
             writeType(child, packer, depth + 1)
-        }
-        value.externalMember?.let { child ->
-            packer.packString("externalMember")
-            writeBirExternalMemberBinding(child, packer, depth + 1)
-        }
-        value.nativeMethodKey?.let { child ->
-            packer.packString("nativeMethodKey")
-            MessagePackText.write(packer, child)
         }
     }
 

@@ -41,7 +41,7 @@ static partial class ClrMemberResolution
             new BirFunctionDeclaration { Name = "local", DeclarationId = "local-method", Static = true,
                 Ret = unit, Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() },
         } };
-        BirCallStatic Concat() => new() { Owner = text, Method = "Concat", NativeMethodKey = concatKey,
+        BirCallStatic Concat() => new() { Target = BirStaticTarget.Native(concatKey, owner: text), Method = "Concat",
             Sig = new TypeNode[] { declarationText, declarationText },
             Ret = text, Sty = text, Args = new IBirExpression[] {
                 new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("left") },
@@ -61,15 +61,16 @@ static partial class ClrMemberResolution
                 Sig = new TypeNode[] { declarationInteger }, Args = new IBirExpression[] { index },
                 Recv = OptionalField<IBirExpression>.Of(receiver), Virtual = false };
             var keylessInstance = item with { Target = item.Target.ConsumeNativeKey() };
-            var generic = new BirCallStatic { Owner = new TypeNode.Fqn("System.Array"), Method = "Empty",
-                NativeMethodKey = Key(typeof(Array).GetMethod("Empty")!),
+            var generic = new BirCallStatic {
+                Target = BirStaticTarget.Native(Key(typeof(Array).GetMethod("Empty")!), owner: new TypeNode.Fqn("System.Array")),
+                Method = "Empty",
                 TypeArgs = new TypeNode[] { text }, Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
                 Ret = new TypeNode.Array(text) };
             var direct = new BirNewDelegate { CalleeOwner = text, Method = "Concat", Sig = new TypeNode[] { declarationText, declarationText },
                 MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, locals, concatMethod,
                     MemberRefNode.Kinds.Method, typeof(string), null)),
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text, text }) };
-            var keyless = Concat() with { NativeMethodKey = default };
+            var keyless = Concat() with { Target = BirStaticTarget.Lowered(text) };
             var keylessDelegate = direct with { MemberRef = default };
             var boundReceiver = new BirLocal { Name = "text", Sty = text };
             var startsWith = typeof(string).GetMethod("StartsWith", new[] { typeof(string) })!;
@@ -87,7 +88,9 @@ static partial class ClrMemberResolution
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "token", Sty = tokenType }),
                 Sig = new TypeNode[] { new TypeNode.Fn(false, unit, Array.Empty<TypeNode>(), Clr: "System.Action") },
                 Args = new IBirExpression[] { argument } };
-            var selectedLocal = new BirCallStatic { Owner = text, Method = "local", DeclarationId = "local-method",
+            var selectedLocal = new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("local-method", owner: text),
+                Method = "local",
                 Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
             var concat = typeof(string).GetMethod("Concat", new[] { typeof(object), typeof(object) })!;
             var exact = ExactStaticCall(null, refs, concat, text, new IBirExpression[] {
@@ -108,8 +111,8 @@ static partial class ClrMemberResolution
                 && !keylessInstance.MemberRef.IsPresent && !keylessBound.MemberRef.IsPresent,
                 "operand without a selected declaration linked by descriptor");
             Require(call.MemberRef.Value.Name.Value == "Concat", "canonical runtime owner did not bind Concat");
-            var prelinked = call with { NativeMethodKey = concatKey };
-            var local = call with { DeclarationId = "local-method" };
+            var prelinked = call with { Target = call.Target.WithNativeKey(concatKey) };
+            var local = call with { Target = call.Target.WithDeclarationId("local-method") };
             ResolveReferencedStaticCalls(File(prelinked, local), refs, locals, ids,
                 _ => throw new InvalidOperationException("Re-read an already linked signature"), signatures.ReleaseMarkers);
             Require(ReferenceEquals(prelinked.MemberRef.Value, call.MemberRef.Value) && !prelinked.NativeMethodKey.IsPresent
@@ -160,8 +163,10 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(methods[0].Body.Value, body) && ReferenceEquals(methods[0].InlineBir.Value, saved)
                 && ReferenceEquals(call.Args.Value, callArguments),
                 "local/source-bound priority, constrained ID guard or continuing graph identity changed");
-            var stale = new BirCallStatic { Owner = new TypeNode.Fqn("Consumer"), Method = "local",
-                DeclarationId = "referenced-wrapper", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
+            var stale = new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("referenced-wrapper", owner: new TypeNode.Fqn("Consumer")),
+                Method = "local",
+                Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
             bool rejectedMismatchedOwner = false;
             try
             {

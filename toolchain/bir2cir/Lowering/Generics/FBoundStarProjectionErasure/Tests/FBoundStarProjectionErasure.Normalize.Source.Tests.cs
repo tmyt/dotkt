@@ -168,7 +168,9 @@ static partial class FBoundStarProjectionErasure
         };
         var firstRead = Local("second", logical);
         var first = Variable("first", logical, firstRead);
-        var projected = new BirCallStatic { Owner = new TypeNode.Fqn("External"), Method = "factory",
+        var projected = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("External")),
+            Method = "factory",
             Ret = physical, Args = Array.Empty<IBirExpression>() };
         var second = Variable("second", logical, projected);
         var widerInit = (BirCallStatic)projected.DeepClone();
@@ -181,20 +183,23 @@ static partial class FBoundStarProjectionErasure
         var provider = Method("provider", logical, first, second, wider,
             new BirLocalFunction { Id = "nested", Decl = nested },
             new BirReturn { Value = OptionalField<IBirExpression>.Of(cast) });
-        var call = new BirCallStatic { Owner = new TypeNode.Fqn("Normalization"), Method = "provider",
-            DeclarationId = "provider", Ret = logical, Args = Array.Empty<IBirExpression>() };
+        var call = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("provider", owner: new TypeNode.Fqn("Normalization")),
+            Method = "provider",
+            Ret = logical, Args = Array.Empty<IBirExpression>() };
         var consumer = Method("consumer", logical, new BirReturn { Value = OptionalField<IBirExpression>.Of(call) });
         var staticProvider = Method("staticProvider", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(Local("physical", physical)) });
-        var staticCall = new BirCallStatic { Owner = new TypeNode.Fqn("Normalization"),
-            CalleeOwner = new TypeNode.Fqn("Normalization"), Method = "staticProvider",
-            DeclarationId = "staticProvider",
+        var staticCall = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("staticProvider", owner: new TypeNode.Fqn("Normalization"), calleeOwner: new TypeNode.Fqn("Normalization")),
+            Method = "staticProvider",
             Ret = logical, DynRet = logical, Args = Array.Empty<IBirExpression>() };
         var staticConsumer = Method("staticConsumer", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(staticCall) });
         var importedOwner = new TypeNode.Fqn("Normalization") { Assembly = "Imported" };
-        var importedCall = new BirCallStatic { Owner = importedOwner, CalleeOwner = importedOwner,
-            Method = "staticProvider", DeclarationId = "staticProvider",
+        var importedCall = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("staticProvider", owner: importedOwner, calleeOwner: importedOwner),
+            Method = "staticProvider",
             Ret = logical, DynRet = logical, Args = Array.Empty<IBirExpression>() };
         var importedConsumer = Method("importedConsumer", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(importedCall) });
@@ -222,7 +227,9 @@ static partial class FBoundStarProjectionErasure
             Ctors = new[] { constructor }, Interfaces = Array.Empty<TypeNode>() };
         var logicalArray = new TypeNode.Array(logical);
         var physicalArray = new TypeNode.Array(physical);
-        var arrayFactory = new BirCallStatic { Owner = new TypeNode.Fqn("External"), Method = "arrayFactory",
+        var arrayFactory = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("External")),
+            Method = "arrayFactory",
             Ret = physicalArray, Args = Array.Empty<IBirExpression>() };
         var array = Variable("array", logicalArray, arrayFactory);
         var read = new BirArrayGet { Array = OptionalField<IBirExpression>.Of(Local("array", logicalArray)),
@@ -357,11 +364,15 @@ static partial class FBoundStarProjectionErasure
 
         var logicalArray = new TypeNode.Array(logical);
         var physicalArray = new TypeNode.Array(physical);
-        var arrayProducer = new BirCallStatic { Owner = new TypeNode.Fqn("Worklist"), Method = "array",
+        var arrayProducer = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Worklist")),
+            Method = "array",
             Args = Array.Empty<IBirExpression>(), Ret = physicalArray };
         state.ArrayProjection(arrayProducer, logical);
         var indexArgument = Local("b", logical);
-        var index = new BirCallStatic { Owner = new TypeNode.Fqn("Worklist"), Method = "index", Ret = integer,
+        var index = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Worklist")),
+            Method = "index", Ret = integer,
             Args = new IBirExpression[] { indexArgument } };
         var read = new BirArrayGet { Array = OptionalField<IBirExpression>.Of(Local("array", logicalArray)),
             Index = OptionalField<IBirExpression>.Of(index), Elem = logical };

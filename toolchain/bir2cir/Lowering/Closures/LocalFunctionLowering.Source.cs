@@ -159,8 +159,9 @@ static partial class LocalFunctionLowering
         var signature = binding.ParameterTypes.Select(BirGraphValue.CopyType).ToArray();
         if (call != null)
             return new BirCallStatic {
-                Owner = OptionalField<TypeNode>.Null, CalleeOwner = owner, Method = binding.Name,
-                DeclarationId = binding.DeclarationId, Sig = signature, TypeArgs = remaining,
+                Target = BirStaticTarget.Kotlin(binding.DeclarationId, owner: OptionalField<TypeNode>.Null, calleeOwner: owner),
+                Method = binding.Name,
+                Sig = signature, TypeArgs = remaining,
                 Args = call.Args, Ret = call.Ret, Sty = call.Sty, SuspendCall = call.SuspendCall, RetSuspendFnTypePre = call.RetSuspendFnTypePre,
             };
         return new BirNewDelegate {

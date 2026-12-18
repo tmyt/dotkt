@@ -19,20 +19,21 @@ static partial class LocalStaticOwnerBinding
             && index["SourceOwner"].Declarations.Count == 2
             && index["SourceOwner"].Declarations["invoke-function"] == ("invoke", false)
             && index["SourceOwner"].Declarations["value-getter"] == ("readValue", true), "exact source/carrier declaration index");
-        BirCallStatic Call(string member) => new() { OwnerType = new TypeNode.Fqn("SourceOwner"), Method = member,
+        BirCallStatic Call(string member) => new() { Target = BirStaticTarget.Lowered(ownerType: new TypeNode.Fqn("SourceOwner")),
+        Method = member,
             ArgTypes = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "arg", Sty = integer } } };
-        var call = Call("invoke"); call.Sig = OptionalField<TypeNode[]>.Null; call.DeclarationId = "invoke-function";
+        var call = Call("invoke"); call.Sig = OptionalField<TypeNode[]>.Null; call.Target = call.Target.WithDeclarationId("invoke-function");
         // A function call is the declaration its id selects: a same-name call without that id is not a selection,
         // and a function's id never stands in for a property marker.
         var unselectedFunction = Call("invoke");
-        var functionAsProperty = Call("invoke"); functionAsProperty.Prop = "get"; functionAsProperty.DeclarationId = "invoke-function";
-        var property = Call("value"); property.Prop = "get"; property.DeclarationId = "value-getter";
+        var functionAsProperty = Call("invoke"); functionAsProperty.Prop = "get"; functionAsProperty.Target = functionAsProperty.Target.WithDeclarationId("invoke-function");
+        var property = Call("value"); property.Prop = "get"; property.Target = property.Target.WithDeclarationId("value-getter");
         var unresolvedProperty = Call("missing"); unresolvedProperty.Prop = "set";
         // Same source name and role without the selected declaration is not a selection.
         var namesake = Call("value"); namesake.Prop = "get";
         var helper = Call("helper");
-        var explicitNull = Call("invoke"); explicitNull.Owner = OptionalField<TypeNode>.Null;
-        var explicitEmpty = Call("invoke"); explicitEmpty.Sig = Array.Empty<TypeNode>(); explicitEmpty.DeclarationId = "invoke-function";
+        var explicitNull = Call("invoke"); explicitNull.Target = explicitNull.Target.WithOwner(OptionalField<TypeNode>.Null);
+        var explicitEmpty = Call("invoke"); explicitEmpty.Sig = Array.Empty<TypeNode>(); explicitEmpty.Target = explicitEmpty.Target.WithDeclarationId("invoke-function");
         var operations = new[] { call, property, unresolvedProperty, namesake, helper, explicitNull, explicitEmpty,
             unselectedFunction, functionAsProperty };
         var body = operations.Select(x => (IBirStatement)new BirExpressionStatement { Expr = x }).ToArray();

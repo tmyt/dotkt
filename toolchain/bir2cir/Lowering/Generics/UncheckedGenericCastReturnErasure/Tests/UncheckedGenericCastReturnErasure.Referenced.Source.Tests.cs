@@ -24,17 +24,17 @@ static partial class UncheckedGenericCastReturnErasure
         var references = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         // Both owners are declarations of the referenced "default-demand" assembly, so they carry its scope.
         static TypeNode.Fqn Referenced(string name, TypeNode[] args = null) => new(name, args) { KotlinAssembly = "default-demand" };
-        BirCallStatic Read() => new() { Method = "read", DeclarationId = "read-id", Owner = Referenced("Producer"),
+        BirCallStatic Read() => new() { Method = "read", Target = BirStaticTarget.Kotlin("read-id", owner: Referenced("Producer")),
             TypeArgs = new TypeNode[] { text }, Args = Array.Empty<IBirExpression>(), Sty = text };
         var nested = Read();
-        var outer = new BirCallStatic { Method = "consume", Owner = new TypeNode.Fqn("Other"),
+        var outer = new BirCallStatic { Method = "consume", Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Other")),
             Args = new IBirExpression[] { nested }, Ret = erased };
         var ordinary = Read(); ordinary.Ret = OptionalField<TypeNode>.Null;
         var existing = Read(); existing.Ret = erased;
-        var noSelection = Read(); noSelection.DeclarationId = default;
-        var sibling = Read(); sibling.DeclarationId = "sibling-id";
-        var selectedOwner = Read(); selectedOwner.OwnerType = new TypeNode.Fqn("Other");
-        selectedOwner.CalleeOwner = Referenced("Producer");
+        var noSelection = Read(); noSelection.Target = noSelection.Target.ConsumeDeclaration();
+        var sibling = Read(); sibling.Target = sibling.Target.WithDeclarationId("sibling-id");
+        var selectedOwner = Read(); selectedOwner.Target = selectedOwner.Target.WithOwnerType(new TypeNode.Fqn("Other"));
+        selectedOwner.Target = selectedOwner.Target.WithCalleeOwner(Referenced("Producer"));
         var unit = Read(); unit.Sty = new TypeNode.Fqn("kotlin.Unit");
         var owner = Referenced("Owner", new TypeNode[] { text });
         var member = new BirCallInstance { Method = "readOwner", Target = BirInstanceTarget.Kotlin(owner, "owner-id"),

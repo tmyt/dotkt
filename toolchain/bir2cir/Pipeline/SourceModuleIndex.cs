@@ -83,7 +83,7 @@ sealed class SourceModuleIndex
         BirAttribute Alias(string target) => new() { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
             Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral(target) } } };
         BirFunctionDeclaration Method(string id) => new() { DeclarationId = id, Body = new IBirStatement[] {
-            new BirReturn { Value = new BirCallStatic { DeclarationId = "external-use-only" } },
+            new BirReturn { Value = new BirCallStatic { Target = BirStaticTarget.Kotlin("external-use-only") } },
         } };
         var roots = new[] { new BirFileDeclaration { FileClass = "File", Methods = new[] { Method("file-method") },
             Types = new IBirTypeDeclaration[] {

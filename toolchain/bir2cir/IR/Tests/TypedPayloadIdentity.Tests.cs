@@ -13,14 +13,16 @@ static partial class LexicalDeclarationIds
                 new BirLocalFunction { Id = "local", Decl = new BirFunctionDeclaration {
                     Name = "lambda", Generated = true, Static = true, DeclarationId = id, Params = Array.Empty<BirParameter>(),
                     Body = new IBirStatement[] {
-                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id } },
-                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id, Owner = foreign } },
+                        new BirExpressionStatement { Expr = new BirCallStatic { Target = BirStaticTarget.Kotlin(id) } },
+                        new BirExpressionStatement { Expr = new BirCallStatic {
+                            Target = BirStaticTarget.Kotlin(id, owner: foreign) } },
                         new BirExpressionStatement { Expr = new BirLocalFunctionReference { Id = "local" } },
                         new BirExpressionStatement { Expr = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, id) } },
                         new BirExpressionStatement { Expr = new BirNewBoundDelegate { DeclarationId = id } },
-                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id, NativeMethodKey = "selected-native" } },
-                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id,
-                            ExternalMember = new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(foreign), Member = "External" } } },
+                        new BirExpressionStatement { Expr = new BirCallStatic {
+                            Target = BirStaticTarget.Kotlin(id, nativeMethodKey: "selected-native") } },
+                        new BirExpressionStatement { Expr = new BirCallStatic {
+                            Target = BirStaticTarget.Kotlin(id, externalMember: new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(foreign), Member = "External" }) } },
                     },
                 } },
                 new BirExpressionStatement { Expr = new BirCallLocal { Id = "local" } },
@@ -29,7 +31,15 @@ static partial class LexicalDeclarationIds
         };
         var first = (BirValueBlock)original.DeepClone();
         var second = (BirValueBlock)original.DeepClone();
-        Freshen(first);
+        var protocol = (BirCallStatic)ExecutableBirCodec.ReadExpression(BirCarrier.JsonV1,
+            """{"k":"callStatic","target":{"kind":"await","owner":null,"declarationId":"lifted:1","awaitProtocol":"task","awaitResult":{"t":"fqn","name":"Result"}},"method":"await","args":[]}"""u8.ToArray());
+        Freshen(first, protocol);
+        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+        {
+            var restored = (BirCallStatic)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, protocol));
+            if (restored.Target.Kind.Value != "await" || restored.DeclarationId.Value != id)
+                throw new InvalidOperationException("Freshening captured an await protocol as a local lift");
+        }
         Freshen(second);
         BirLocalFunction Local(BirValueBlock block) => (BirLocalFunction)block.Stmts.Value[0];
         var local = Local(first);

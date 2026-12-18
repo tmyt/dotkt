@@ -51,8 +51,15 @@ for value in (None, [], "binding", dict(call["target"]["externalMember"], extra=
 assert errors(call, "cir"), "foreign declaration binding must be consumed before CIR"
 static_owner = {"t": "fqn", "name": "System.ArraySegment`1", "args": [{"t": "tv", "scope": "method", "i": 0}]}
 static_call = {"k": "callStatic", "method": "op_Equality", "args": [],
-               "externalMember": {"owner": json.dumps(static_owner), "member": "op_Equality"}}
+               "target": {"kind": "native", "ownerType": static_owner, "nativeMethodKey": "key",
+                          "externalMember": {"owner": json.dumps(static_owner), "member": "op_Equality"}}}
 assert not errors(static_call), errors(static_call)
+for fields in ({"owner": {}}, {"ownerType": {}}, {"owner": None, "calleeOwner": {}},
+               {"owner": None, "kind": "await", "awaitProtocol": "task", "awaitResult": {}}):
+    assert errors(dict(static_call, target={"kind": "kotlin", "declarationId": "id", **fields})), fields
+for invalid in ({"kind": "kotlin"}, {"kind": "native", "nativeMethodKey": "key", "declarationId": "id"},
+                {"kind": "await", "awaitProtocol": "task"}, {"kind": "kotlin", "declarationId": "id", "owner": owner}):
+    assert errors(dict(static_call, target=dict(invalid, ownerType=owner))), invalid
 assert errors(static_call, "cir"), "static binding must also be consumed before CIR"
 assert errors({"k": "local", "name": "x", "externalMember": call["target"]["externalMember"]}), "binding requires a member call"
 ordinary = copy.deepcopy(call)

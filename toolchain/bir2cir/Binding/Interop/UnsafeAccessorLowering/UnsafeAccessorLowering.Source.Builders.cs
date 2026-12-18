@@ -97,8 +97,9 @@ static partial class UnsafeAccessorLowering
             var wrapperIdentity = DeclarationIdentityBinding.PhysicalOnlyId(caller.Name, "unsafe-wrapper:" + accessorName);
             var holderSelf = (TypeNode.Fqn)OpenSourceOwner(new TypeNode.Fqn(holderName), ownerCount);
             var call = new BirCallStatic {
-                Owner = CopySourceType(holderSelf), OwnerType = CopySourceType(holderSelf), Method = accessorName,
-                DeclarationId = identity, Sig = CopySourceTypes(declarationSignature),
+                Target = BirStaticTarget.Kotlin(identity, owner: CopySourceType(holderSelf), ownerType: CopySourceType(holderSelf)),
+                Method = accessorName,
+                Sig = CopySourceTypes(declarationSignature),
                 Args = parameters.Select(p => (IBirExpression)SourceLocal(p.Name.Value)).ToArray(), Ret = CopySourceType(result),
             };
             if (methodFrame is { Length: > 0 }) call.TypeArgs = Enumerable.Range(0, methodFrame.Length)
@@ -132,8 +133,9 @@ static partial class UnsafeAccessorLowering
         IBirExpression[] arguments, TypeNode result)
     {
         var owner = SourceCallOwner(caller, definition, target);
-        return new() { Owner = CopySourceType(owner), OwnerType = CopySourceType(owner), Method = definition.EntryName,
-            DeclarationId = definition.Identity, Sig = CopySourceTypes(definition.Signature), Args = arguments,
+        return new() { Target = BirStaticTarget.Kotlin(definition.Identity, owner: CopySourceType(owner), ownerType: CopySourceType(owner)),
+        Method = definition.EntryName,
+            Sig = CopySourceTypes(definition.Signature), Args = arguments,
             Ret = CopySourceType(result) };
     }
 }

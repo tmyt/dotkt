@@ -6,6 +6,7 @@
   "methods": [
     {
       "name": "nullableGenericRead",
+      "declarationId": "fixture:nullableGenericRead",
       "static": true,
       "params": [],
       "ret": {
@@ -42,8 +43,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "RejectStaleStyKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "RejectStaleStyKt" },
+              "declarationId": "fixture:nullableGenericRead"
+            },
             "method": "nullableGenericRead",
             "sig": [],
             "sty": {

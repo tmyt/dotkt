@@ -17,7 +17,8 @@ static partial class FBoundStarProjectionErasure
         var innerType = new TypeNode.Fqn("Outer.Inner", new TypeNode[] { new TypeNode.Tv("method", 0) });
         BirLocal Inner() => new() { Name = "inner" };
         BirExpressionStatement Statement(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
-        BirCallStatic Call(TypeNode[] signature) => new() { Owner = new TypeNode.Fqn("Functions"), Method = "consume",
+        BirCallStatic Call(TypeNode[] signature) => new() { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Functions")),
+        Method = "consume",
             Sig = signature, Args = new IBirExpression[] { Inner() }, Ret = unit };
         var sig = Call(new TypeNode[] { baseType });
         sig.ArgTypes = new TypeNode[] { other };
@@ -48,7 +49,7 @@ static partial class FBoundStarProjectionErasure
         var nested = new BirBlock { Body = new IBirStatement[] {
             new BirVariable { Name = "inner", Type = other }, Statement(scopedCall) } };
         var afterNested = Call(new TypeNode[] { baseType });
-        var sideEffect = new BirCallStatic { Owner = new TypeNode.Fqn("Functions"), Method = "once",
+        var sideEffect = new BirCallStatic { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Functions")), Method = "once",
             Args = Array.Empty<IBirExpression>(), Ret = innerType };
         var returned = new BirReturn { Value = sideEffect };
         var returnedExpression = new BirReturnExpression { Value = Inner() };

@@ -187,11 +187,12 @@ static partial class SuspendColdLowering
                     TaskBridgeColdInvocation = taskView, TypeArgs = typeArguments, SelectedGenericCallable = ForwarderEntry(true),
                 };
             return new BirCallStatic {
-                OwnerType = _staticMember && _ownerClass != null ? OptionalField<TypeNode>.Of(_selfType) : OptionalField<TypeNode>.Null,
-                CalleeOwner = _staticMember && _ownerClass != null ? _selfType : new TypeNode.Fqn(_fileClass),
+                Target = _staticMember && _ownerClass != null
+                    ? BirStaticTarget.Kotlin(cold.DeclarationId, owner: _selfType)
+                    : BirStaticTarget.Kotlin(cold.DeclarationId, owner: OptionalField<TypeNode>.Null,
+                        calleeOwner: new TypeNode.Fqn(_fileClass)),
                 Method = cold.Name, Sig = signature, Args = args, Ret = AnyTn, TypeArgs = typeArguments,
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(cold),
-                DeclarationId = cold.DeclarationId,
             };
         }
 

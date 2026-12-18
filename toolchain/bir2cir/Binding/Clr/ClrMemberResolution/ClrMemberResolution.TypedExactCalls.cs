@@ -148,10 +148,11 @@ static partial class ClrMemberResolution
     {
         var plan = PlanExactDispatch(bindingLocalTypes, refs, method, declaringOwner, isStatic: true);
         var call = new BirCallStatic {
-            Owner = ExactDeclaringOwner(plan.Reference), Method = plan.Name, Virtual = false,
+            Target = BirStaticTarget.Lowered(ExactDeclaringOwner(plan.Reference)).Bound(BirMemberReference.FromPhysical(plan.Reference)),
+            Method = plan.Name, Virtual = false,
             Sig = plan.Reference.ParameterTypes.Select(BirGraphValue.CopyType).ToArray(),
             Ret = BirGraphValue.CopyType(plan.Result), Sty = BirGraphValue.CopyType(plan.Result),
-            Args = ExactArguments(plan, arguments, operands), MemberRef = BirMemberReference.FromPhysical(plan.Reference),
+            Args = ExactArguments(plan, arguments, operands),
         };
         if (plan.Visibility != null)
         {

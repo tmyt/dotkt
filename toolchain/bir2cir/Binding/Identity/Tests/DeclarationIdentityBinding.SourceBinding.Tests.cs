@@ -23,16 +23,16 @@ static partial class DeclarationIdentityBinding
             ParamTypeNodes: Array.Empty<TypeNode>(), DeclarationId: "alias"));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         var signature = new TypeNode[] { new TypeNode.Tv("method", 1) };
-        var direct = new BirCallStatic { Method = "intrinsic", DeclarationId = "intrinsic", Sig = signature };
-        var outer = new BirCallStatic { Method = "read", DeclarationId = "ordinary", Prop = "get",
+        var direct = new BirCallStatic { Method = "intrinsic", Target = BirStaticTarget.Kotlin("intrinsic"), Sig = signature };
+        var outer = new BirCallStatic { Method = "read", Target = BirStaticTarget.Kotlin("ordinary"), Prop = "get",
             Args = new IBirExpression[] { direct } };
-        var factory = new BirCallStatic { Method = "factory", DeclarationId = "factory", DeclarationReferencedFactory = false };
+        var factory = new BirCallStatic { Method = "factory", Target = BirStaticTarget.Kotlin("factory"), DeclarationReferencedFactory = false };
         var intrinsic = new BirCallInstance { Method = "intrinsic", Target = BirInstanceTarget.Kotlin(default, "intrinsic") };
         var bound = new BirNewBoundDelegate { Method = "intrinsic", DeclarationId = "intrinsic" };
         var alias = new BirCallInstance { Method = "member", Target = BirInstanceTarget.Kotlin(default, "alias"), Prop = "get" };
         var local = new BirNewDelegate { Method = "local", DeclarationId = "ordinary" };
-        var context = new BirCallStatic { Method = "coroutineContext", Prop = "get", DeclarationId = "context-unbound" };
-        var unknown = new BirCallStatic { Method = "unknown", DeclarationId = "unknown" };
+        var context = new BirCallStatic { Method = "coroutineContext", Prop = "get", Target = BirStaticTarget.Kotlin("context-unbound") };
+        var unknown = new BirCallStatic { Method = "unknown", Target = BirStaticTarget.Kotlin("unknown") };
         IBirExpression[] expressions = { outer, factory, intrinsic, bound, alias, context, unknown };
         var statements = expressions.Select(expression => new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) }).ToArray();
         var method = new BirFunctionDeclaration { Name = "test", Body = statements.Cast<IBirStatement>().ToArray() };
@@ -58,9 +58,9 @@ static partial class DeclarationIdentityBinding
             new BirOverride { Kind = "getter", DeclarationId = "ordinary" },
         }) }), "an ownerless accessor edge cannot choose a declaring application");
         var importedStatic = new BirCallStatic { Method = "unrelatedLabel",
-            OwnerType = new TypeNode.Fqn("System.Math") { Assembly = "System.Runtime" }, NativeMethodKey = "selected" };
+            Target = BirStaticTarget.Native("selected", ownerType: new TypeNode.Fqn("System.Math") { Assembly = "System.Runtime" }) };
         DeclarationSelectionCustody.ValidateInput(importedStatic, "test");
-        importedStatic.NativeMethodKey = default;
+        importedStatic.Target = importedStatic.Target.ConsumeNativeKey();
         Require(MissingSelectionRejected(importedStatic), "a scoped static method still needs an exact declaration");
         importedStatic.Prop = "get";
         Require(MissingSelectionRejected(importedStatic), "a scoped CLR property getter cannot replace its selected accessor with a label");
@@ -106,14 +106,14 @@ static partial class DeclarationIdentityBinding
         BindReferenced(localRoot, refs, new HashSet<string> { "ordinary" }, deferUnknown: true);
         Require(local.Method.Value == "local" && !local.CalleeOwner.IsPresent, "local selected identity was rebound externally");
 
-        var late = new BirCallStatic { Method = "factory", DeclarationId = "factory", DeclarationReferencedFactory = false };
+        var late = new BirCallStatic { Method = "factory", Target = BirStaticTarget.Kotlin("factory"), DeclarationReferencedFactory = false };
         var lateRoot = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = late } } } } };
         BindReferenced(lateRoot, refs, new HashSet<string>());
         Require(late.Method.Value == "physicalFactory" && !late.DeclarationReferencedFactory.IsPresent && !late.DeclarationId.IsPresent
             && late.Owner.Value == new TypeNode.Fqn("PhysicalProducer") { KotlinAssembly = "OtherProducerLibrary" },
             "declined factory was re-marked or late physical binding kept the consumed identity");
-        var preserve = new BirCallStatic { Method = "read", DeclarationId = "ordinary" };
+        var preserve = new BirCallStatic { Method = "read", Target = BirStaticTarget.Kotlin("ordinary") };
         var preservedRoot = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = preserve } } } } };
         BindReferenced(preservedRoot, refs, new HashSet<string>(), preserveForScalarResolution: true);

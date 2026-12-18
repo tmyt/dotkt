@@ -46,7 +46,9 @@ static partial class UncheckedGenericCastReturnErasure
         {
             var local = new BirVariable { Name = name, Type = type, Init = E(deferred
                 ? Read(type, receiver()) : new BirCast { Type = type, ReifiedTypeOperand = false, E = E(Null()) }) };
-            var sink = new BirCallStatic { Owner = new TypeNode.Fqn("UncheckedUses"), Method = "consume",
+            var sink = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("UncheckedUses")),
+                Method = "consume",
                 TypeArgs = new[] { type }, Sig = new TypeNode[] { methodVariable },
                 Ret = unit, Args = new IBirExpression[] { new BirLocal { Name = name, Sty = type } } };
             locals.Add((local, sink, type, deferred));

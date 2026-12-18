@@ -585,7 +585,7 @@ static partial class StringCharSequenceBridge
     const string PhysicalWrap = "FromNativeText";
     internal static IBirExpression AdaptPhysicalSlotReturn(IBirExpression value, TypeNode source, TypeNode target) =>
         !CanAdaptSlotReturn(source, target) ? null : new BirCallStatic {
-            Owner = new TypeNode.Fqn(Adapter), Method = PhysicalWrap,
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn(Adapter)), Method = PhysicalWrap,
             LocalMethodDefinition = _physicalWrapDefinition ?? throw new InvalidOperationException("Missing emitted CharSequence adapter"),
             Sig = new TypeNode[] { new TypeNode.Fqn("System.Object") },
             Ret = target is TypeNode.Nullable nullable ? nullable.Of : target is TypeNode.Oblivious platform ? platform.Of : target,

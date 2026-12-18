@@ -92,7 +92,7 @@ static partial class ContinuationErasure
             TypeNode Nested(TypeNode argument) => new TypeNode.Fqn("probe.Container", new TypeNode[] { new TypeNode.Fqn(typeName, new[] { argument }) });
             var original = Nested(integer); var expected = Nested(any);
             BirMethodImpl Descriptor() => new() { Owner = original, Params = new[] { original }, Ret = original };
-            var staticCall = new BirCallStatic { Owner = new TypeNode.Fqn(Cont) };
+            var staticCall = new BirCallStatic { Target = BirStaticTarget.Lowered(new TypeNode.Fqn(Cont)) };
             var method = new BirFunctionDeclaration { Name = "member", Params = Array.Empty<BirParameter>(),
                 Overrides = new[] { new BirOverride { Owner = original } },
                 ClrInterfaceImpls = new[] { Descriptor() }, ClrBaseImpls = new[] { Descriptor() },

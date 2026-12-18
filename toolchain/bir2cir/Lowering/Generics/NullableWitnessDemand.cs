@@ -43,7 +43,7 @@ sealed partial class NullableWitnessDemand
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(value) } },
         };
         BirCallStatic Forward(TypeNode argument) => new() {
-            OwnerType = new TypeNode.Fqn("WitnessSelfTest"), Method = "direct", DeclarationId = directId,
+            Target = BirStaticTarget.Kotlin(directId, ownerType: new TypeNode.Fqn("WitnessSelfTest")), Method = "direct",
             TypeArgs = new[] { argument }, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = boolean,
         };
         var root = new BirFileDeclaration {

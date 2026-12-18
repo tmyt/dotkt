@@ -28,14 +28,14 @@ static partial class NetInteropBinding
             BirFileDeclaration Make() => new() { FileClass = "ConversionTest", Methods = new[] {
                 new BirFunctionDeclaration { Name = "test", Body = new IBirStatement[] {
                     new BirReturn { Value = new BirCallStatic {
-                        OwnerType = owner, Method = "op_Explicit", Ret = resultType, Sty = resultType,
+                        Target = BirStaticTarget.Native(key, ownerType: owner, externalMember: new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(owner),
+                            Member = "op_Explicit", ConversionTarget = true }), Method = "op_Explicit", Ret = resultType, Sty = resultType,
                         Sig = new TypeNode[] { owner, markerType },
                         Args = new IBirExpression[] { new BirLocal { Name = "source", Sty = owner },
-                            new BirCallStatic { OwnerType = new TypeNode.Fqn("ActualLocal"), Method = "selector",
+                            new BirCallStatic {
+                                Target = BirStaticTarget.Kotlin("selector", ownerType: new TypeNode.Fqn("ActualLocal")),
+                                Method = "selector",
                                 Ret = markerType, Sty = markerType, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() } },
-                        NativeMethodKey = key,
-                        ExternalMember = new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(owner),
-                            Member = "op_Explicit", ConversionTarget = true },
                     } },
                 } },
             } };

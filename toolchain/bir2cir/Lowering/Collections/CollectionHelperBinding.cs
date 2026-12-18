@@ -36,7 +36,7 @@ static partial class CollectionHelperBinding
         };
         ApplyFixture(root, null, aliases, CaptureFixture(root));
         var call = root["methods"][1]["body"][0];
-        if (Text(call[DeclarationIdentityBinding.Key]) != "map-keys" || Text(call["k"]) != "callStatic"
+        if (Text(call["target"][DeclarationIdentityBinding.Key]) != "map-keys" || Text(call["k"]) != "callStatic"
             || TypeJson.Read(call["typeArgs"][0]) != new TypeNode.Tv("method", 1))
             throw new InvalidOperationException("Map helper binding lost the selected source argument");
         var materialized = ReadFixture(root);
@@ -220,36 +220,36 @@ static partial class CollectionHelperBinding
             ["semanticOwner"] = "probe.Outer", ["mods"] = new JsonObject { ["inner"] = true },
         });
         ApplyFixture(root, framework, aliases, CaptureFixture(root));
-        if (Text(body[0][DeclarationIdentityBinding.Key]) != "clrProjectedViewIsEmpty"
+        if (Text(body[0]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewIsEmpty"
             || body[0]["args"][2]["value"].GetValue<int>() != 0
             || TypeJson.Read(body[0]["args"][1]["type"]) is not TypeNode.Fqn {
                 Name: "System.Collections.Generic.IReadOnlyCollection`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
-            || Text(body[1][DeclarationIdentityBinding.Key]) != "clrProjectedViewIsEmpty"
+            || Text(body[1]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewIsEmpty"
             || Text(body[1]["args"][1]["k"]) != "const"
-            || Text(body[2][DeclarationIdentityBinding.Key]) != "clrProjectedViewListIterator"
+            || Text(body[2]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewListIterator"
             || body[2]["args"] is not JsonArray { Count: 3 }
             || body[2]["args"][2]["value"].GetValue<int>() != 3
-            || Text(body[3][DeclarationIdentityBinding.Key]) != "clrProjectedCollAdd"
+            || Text(body[3]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedCollAdd"
             || Text(body[4]["k"]) != "callInstance"
-            || Text(body[5][DeclarationIdentityBinding.Key]) != "clrProjectedViewIterator"
+            || Text(body[5]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewIterator"
             || body[5]["args"][2]["value"].GetValue<int>() != 1
             || Text(body[5]["args"][1]["k"]) != "const"
-            || Text(body[6][DeclarationIdentityBinding.Key]) != "clrProjectedViewIterator"
+            || Text(body[6]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewIterator"
             || body[6]["args"][2]["value"].GetValue<int>() != 2
             || TypeJson.Read(body[6]["args"][1]["type"]) is not TypeNode.Fqn {
                 Name: "System.Collections.Generic.IEnumerable`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
-            || Text(body[7][DeclarationIdentityBinding.Key]) != "clrProjectedViewContains"
-            || Text(body[8][DeclarationIdentityBinding.Key]) != "clrProjectedViewContainsAll"
-            || Text(body[9][DeclarationIdentityBinding.Key]) != "clrProjectedViewContains"
+            || Text(body[7]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewContains"
+            || Text(body[8]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewContainsAll"
+            || Text(body[9]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewContains"
             || body[9]["args"][2]["value"].GetValue<int>() != 4
             || TypeJson.Read(body[9]["args"][1]["type"]) is not TypeNode.Fqn {
                 Name: "System.Collections.Generic.ISet`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
-            || Text(body[10][DeclarationIdentityBinding.Key]) != "clrProjectedViewContainsAll"
+            || Text(body[10]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewContainsAll"
             || body[10]["args"][2]["value"].GetValue<int>() != 5
             || Text(body[10]["args"][1]["k"]) != "const"
-            || Text(body[11][DeclarationIdentityBinding.Key]) != "clrProjectedViewContains"
+            || Text(body[11]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewContains"
             || body[11]["args"][2]["value"].GetValue<int>() != 6
-            || Text(body[inheritedIndex][DeclarationIdentityBinding.Key]) != "clrProjectedViewContains"
+            || Text(body[inheritedIndex]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewContains"
             || TypeJson.Read(body[inheritedIndex]["typeArgs"][0]) != variable
             || Text(body[inheritedIndex + 1]["k"]) != "callInstance"
             || TypeJson.Read(body[innerIndex]["typeArgs"][0]) != variable

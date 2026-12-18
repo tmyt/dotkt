@@ -38,7 +38,7 @@ static partial class DeclarationSelectionCustody
 
             // Every node kind that names another module's declaration needs its selection.
             var keyless = new IBirExpression[] {
-                new BirCallStatic { Owner = imported, Method = "f" },
+                new BirCallStatic { Target = BirStaticTarget.Lowered(imported), Method = "f" },
                 new BirCallInstance { Target = BirInstanceTarget.Lowered(imported), Method = "m", Recv = new BirLocal { Name = "r" } },
                 new BirNew { Type = imported, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() },
                 new BirNewClr { Type = clr, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() },
@@ -61,7 +61,7 @@ static partial class DeclarationSelectionCustody
                 new BirOverride { Owner = clr with { Name = "System.Object" }, Kind = "method", NativeMethodKey = "m" },
             }) };
             // The selection, not the spelling, is what passes.
-            Require(Input(new BirCallStatic { Owner = imported, Method = "f", DeclarationId = "f" },
+            Require(Input(new BirCallStatic { Target = BirStaticTarget.Kotlin("f", owner: imported), Method = "f" },
                 new BirNew { Type = imported, ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = "ctor" },
                 new BirNewClr { Type = clr, ArgTypes = Array.Empty<TypeNode>(), ConstructorNativeKey = "ctor" },
                 new BirPropertyGet { Type = clr, Name = "Major", MemberRef = new BirMemberReference { Name = "get_Major" } },
@@ -93,9 +93,13 @@ static partial class DeclarationSelectionCustody
                 "a CLR event selected by a Kotlin identity, or a keyless event, was accepted");
 
             // An unscoped owner the module does not declare is no selection either.
-            Require(Input(new BirCallStatic { Owner = new TypeNode.Fqn("Elsewhere"), Method = "f" }) != null,
+            Require(Input(new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Elsewhere")),
+                Method = "f" }) != null,
                 "an unscoped foreign owner was accepted as local");
-            Require(Input(new BirCallStatic { Owner = new TypeNode.Fqn("LocalKt"), Method = "f" }) == null,
+            Require(Input(new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("LocalKt")),
+                Method = "f" }) == null,
                 "a module-local call was rejected at input");
 
             // Roles name no declaration; they are checked as roles, not exempted.
@@ -125,7 +129,9 @@ static partial class DeclarationSelectionCustody
 
             // A materialized payload is admitted under the same contract.
             var payload = new BirInlinePayload { V = 1, Body = new IBirStatement[] {
-                new BirExpressionStatement { Expr = new BirCallStatic { Owner = imported, Method = "f" } } } };
+                new BirExpressionStatement { Expr = new BirCallStatic {
+                    Target = BirStaticTarget.Lowered(imported),
+                    Method = "f" } } } };
             Require(Rejection(() => Admit(payload, "inline payload of Producer.g"))
                     ?.Contains("materialized payload call 'Producer.f'") == true,
                 "a keyless materialized inline payload was admitted");
@@ -135,13 +141,13 @@ static partial class DeclarationSelectionCustody
 
             // An outgoing payload loses module-local carriers: a local
             // definition is no selection for a consumer.
-            var local = new BirCallStatic { Owner = new TypeNode.Fqn("LocalKt"), Method = "helper",
+            var local = new BirCallStatic { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("LocalKt")), Method = "helper",
                 LocalMethodDefinition = new MethodDefinitionIdentity() };
             Require(Rejection(() => Publish(local, "inline payload of LocalKt.g"))?.Contains("outgoing payload call 'LocalKt.helper'") == true,
                 "an outgoing payload published a call whose only selection is module-local");
             Require(Rejection(() => Validate(local, Boundary.Binder, "bound", localOwners)) == null,
                 "a local definition was rejected inside its own module");
-            Require(Rejection(() => Publish(local with { DeclarationId = "helper" }, "inline payload of LocalKt.g")) == null,
+            Require(Rejection(() => Publish(local with { Target = local.Target.WithDeclarationId("helper") }, "inline payload of LocalKt.g")) == null,
                 "an outgoing call carrying its declaration identity was rejected");
             var keylessView = local with { LocalMethodDefinition = null };
             Require(Rejection(() => Admit(keylessView, "referenced payload")) != null
@@ -153,16 +159,22 @@ static partial class DeclarationSelectionCustody
             Require(Rejection(() => DefaultBirCarrier.Create(0, new BirNew { Type = new TypeNode.Fqn("Local"),
                     ArgTypes = Array.Empty<TypeNode>(), LocalCtorIndex = 0 })) != null,
                 "an outgoing default published a module-local constructor index");
-            var defaultCall = new BirCallStatic { Owner = new TypeNode.Fqn("Producer") { ProducerRelative = true },
-                Method = "f", DeclarationId = "selected-default" };
+            var defaultCall = new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("selected-default", owner: new TypeNode.Fqn("Producer") { ProducerRelative = true }),
+                Method = "f" };
             var defaultCodec = ExecutableBirCodec.Codec;
             var selectedDefault = DefaultBirCarrier.Import(defaultCodec, ExecutableBirCodec.EncodeExpression(defaultCodec, defaultCall),
                 "ProducerLibrary", "default payload fixture");
             Require(selectedDefault is BirCallStatic { DeclarationId.Value: "selected-default",
                 Owner.Value: TypeNode.Fqn { KotlinAssembly: "ProducerLibrary" } }, "a default import changed its selected declaration");
-            var missingId = ExecutableBirCodec.EncodeExpression(defaultCodec, defaultCall with { DeclarationId = default });
-            Require(Rejection(() => DefaultBirCarrier.Import(defaultCodec, missingId, "ProducerLibrary", "default payload fixture"))
-                    ?.Contains("materialized payload call 'Producer.f'") == true, "a default import accepted a keyless call");
+            var missingId = """{"k":"callStatic","target":{"kind":"kotlin","owner":{"t":"fqn","name":"Producer"}},"method":"f","args":[]}""";
+            try
+            {
+                DefaultBirCarrier.Import(BirCarrier.JsonV1, System.Text.Encoding.UTF8.GetBytes(missingId),
+                    "ProducerLibrary", "default payload fixture");
+                throw new InvalidOperationException("A default import accepted a keyless call");
+            }
+            catch (FormatException) { }
 
             // A lowering-authored operand on a foreign owner is checked at the binder.
             Require(Rejection(() => Validate(Body(new BirNewClr { Type = clr, ArgTypes = Array.Empty<TypeNode>(),

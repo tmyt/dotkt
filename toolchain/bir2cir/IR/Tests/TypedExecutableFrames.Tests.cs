@@ -9,8 +9,8 @@ static partial class TypedExecutableFrames
         var application = new TypeNode.Fqn("probe.Box", new[] { owner });
         var arguments = new TypeNode[] { method, application };
         var call = new BirCallStatic {
-            Owner = new TypeNode.Fqn("probe.Owner", new[] { new TypeNode.Tv("method", 0), method, owner }),
-            Method = "target", DeclarationId = "selected", Sig = new[] { method }, ArgTypes = new[] { method },
+            Target = BirStaticTarget.Kotlin("selected", owner: new TypeNode.Fqn("probe.Owner", new[] { new TypeNode.Tv("method", 0), method, owner })),
+            Method = "target", Sig = new[] { method }, ArgTypes = new[] { method },
             TypeArgs = new[] { method }, Ret = method,
         };
         var substituted = (BirCallStatic)Substitute(call, arguments, 2, new[] { text });
@@ -23,8 +23,8 @@ static partial class TypedExecutableFrames
             throw new InvalidOperationException("Executable substitution changed simultaneous application or foreign declaration frames");
         var producer = new TypeNode.Fqn("probe.GenericOwner`1", [method]) { Assembly = "FrameProducer" };
         var imported = call with {
-            MemberRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,
-                "FrameProducer", producer, "replace", 2, method, MemberRefNode.Static, [new TypeNode.ByRef(method)])),
+            Target = call.Target.WithMemberRef(BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,
+                "FrameProducer", producer, "replace", 2, method, MemberRefNode.Static, [new TypeNode.ByRef(method)]))),
         };
         var compact = new TypeNode.Tv("method", 0);
         RewriteDeclarationFrameInPlace(imported, type => RewriteType(type, variable => variable == method ? compact : null));

@@ -32,7 +32,7 @@ static partial class NullableTvErasureCallRealign
         var holder = new BirClassDefinition { Name = "Holder", Kind = "class", TypeParams = settleDeclaration.TypeParams,
             Ctors = new[] { new BirConstructor { DeclarationId = "holder-ctor", Params = new[] { Parameter("value", ownerVariable) } } } };
         var sourceArray = new TypeNode.Array(nullable);
-        var settle = new BirCallStatic { Method = "settle", DeclarationId = "settle-id", OwnerType = new TypeNode.Fqn("Facade"),
+        var settle = new BirCallStatic { Method = "settle", Target = BirStaticTarget.Kotlin("settle-id", ownerType: new TypeNode.Fqn("Facade")),
             TypeArgs = new TypeNode[] { nullable }, Ret = nullable, Sty = nullable,
             Sig = new TypeNode[] { methodVariable, new TypeNode.Array(methodVariable) },
             Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable },
@@ -40,7 +40,9 @@ static partial class NullableTvErasureCallRealign
         var construction = new BirNew { Type = new TypeNode.Fqn("Holder", new TypeNode[] { nullable }),
             ConstructorDeclarationId = "holder-ctor",
             ArgTypes = new TypeNode[] { nullable }, Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
-        var acceptCall = new BirCallStatic { OwnerType = new TypeNode.Fqn("Facade"), Method = "accept", DeclarationId = "accept-id",
+        var acceptCall = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("accept-id", ownerType: new TypeNode.Fqn("Facade")),
+            Method = "accept",
             TypeArgs = new TypeNode[] { integer }, Args = new IBirExpression[] { construction } };
         var arrayCall = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Box", new TypeNode[] { text }), "array-id"),
             Method = "array", Args = Array.Empty<IBirExpression>(),
@@ -187,8 +189,10 @@ static partial class NullableTvErasureCallRealign
             Kind = "method", Assembly = declaringType.Assembly, DeclaringType = declaringType,
             Name = "use", ParameterTypes = new[] { slot }, ReturnType = erased, GenericArity = arity,
         };
-        var source = new BirCallStatic { Owner = helper, Method = "use", TypeArgs = new TypeNode[] { integer },
-            MemberRef = Reference(helper, erased, 1), Sig = new TypeNode[] { erased },
+        var source = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(helper).Bound(Reference(helper, erased, 1)),
+            Method = "use", TypeArgs = new TypeNode[] { integer },
+             Sig = new TypeNode[] { erased },
             CalleeParams = new TypeNode[] { new TypeNode.Nullable(methodSlot) },
             Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = nullable, Sty = nullable };
         var physical = new BirCallInstance { Target = BirInstanceTarget.Lowered(owner), Method = "use", MemberRef = Reference(owner, ownerSlot, 0),
@@ -288,7 +292,7 @@ static partial class NullableTvErasureCallRealign
             ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: physical, NullableGenericRet: source,
             DeclarationId: "referenced-read"));
         var references = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
-        var call = new BirCallStatic { Method = "read", DeclarationId = "referenced-read",
+        var call = new BirCallStatic { Method = "read", Target = BirStaticTarget.Kotlin("referenced-read"),
             TypeArgs = new TypeNode[] { integer }, Args = Array.Empty<IBirExpression>(), Ret = expected, Sty = expected };
         var statement = new BirExpressionStatement { Expr = call };
         var method = new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(),
@@ -301,7 +305,7 @@ static partial class NullableTvErasureCallRealign
             throw new InvalidOperationException("An unattributed referenced call acquired a declaration before its owner existed");
         // The capability transition is MCS's explicit owner attribution, not a
         // fresh declaration snapshot or a search by the method's physical name.
-        call.Owner = new TypeNode.Fqn("Producer") { KotlinAssembly = "default-demand" };
+        call.Target = call.Target.WithOwner(new TypeNode.Fqn("Producer") { KotlinAssembly = "default-demand" });
         var order = view.SourceApplicationOrder;
         var result = ApplyAfterReferencedOwnerBinding(file, view, type => type.Name == "kotlin.Int", references);
         if (!ReferenceEquals(result, file) || !ReferenceEquals(file.Methods.Value[0], method)
@@ -386,7 +390,7 @@ static partial class NullableTvErasureCallRealign
         var generated = new BirNewDelegate { Method = "generated", FuncType = natural };
         var closure = new BirNewClosure { Method = "invoke", FuncType = natural };
         BirVariable Use(string name, IBirExpression construction) => new() { Name = name, Type = new TypeNode.Fqn("void"),
-            Init = new BirCallStatic { Method = "accept", DeclarationId = "accept-id", OwnerType = new TypeNode.Fqn("Facade"),
+            Init = new BirCallStatic { Method = "accept", Target = BirStaticTarget.Kotlin("accept-id", ownerType: new TypeNode.Fqn("Facade")),
                 TypeArgs = new TypeNode[] { integer }, Args = new[] { construction } } };
         var caller = new BirFunctionDeclaration { Name = "caller", Body = new IBirStatement[] {
             Use("selected", selected), Use("generated", generated), Use("closure", closure) } };

@@ -25,7 +25,7 @@ static partial class ExternalGenericConstraintValidation
         // Every current producer of the selected-MethodDef carrier must consume
         // that carrier, without replacing its owning declaration or call inputs.
         var calls = new BirGraphValue[] {
-            new BirCallStatic { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },
+            new BirCallStatic { TypeArgs = arguments, Target = BirStaticTarget.Lowered().Bound(reference), _resolvedMethodTypeParams = declarations },
             new BirCallInstance { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },
             new BirNewDelegate { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },
             new BirNewBoundDelegate { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },
@@ -55,7 +55,7 @@ static partial class ExternalGenericConstraintValidation
                 "resolved validation lost a selected carrier or changed a call occurrence");
 
         BirCallStatic Call(TypeNode argument, BirTypeParameter declaration) => new() {
-            Method = "displayOnly", TypeArgs = new[] { argument }, MemberRef = reference,
+            Method = "displayOnly", TypeArgs = new[] { argument }, Target = BirStaticTarget.Lowered().Bound(reference),
             _resolvedMethodTypeParams = new[] { declaration },
         };
         BirExpressionStatement Statement(BirCallStatic call) => new() { Expr = call };
@@ -77,7 +77,7 @@ static partial class ExternalGenericConstraintValidation
         }
         Accept(text, Parameter("T", "class"));
         var capturedCall = Call(text, Parameter("W", "new")) with {
-            MemberRef = reference with { GenericArity = 2 },
+            Target = BirStaticTarget.Lowered().Bound(reference with { GenericArity = 2 }),
             _resolvedMethodTypeParams = new[] { Parameter("Captured", "new"), Parameter("Independent", "new") },
             TypeArgs = new TypeNode[] { text, integer },
         };

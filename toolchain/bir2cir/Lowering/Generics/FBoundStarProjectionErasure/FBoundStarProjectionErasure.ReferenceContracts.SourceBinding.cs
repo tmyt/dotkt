@@ -31,11 +31,10 @@ static partial class FBoundStarProjectionErasure
                 ? imported.ParameterTypes.Value.Select(BirGraphValue.CopyType).ToArray()
                 : new[] { (TypeNode)new TypeNode.Fqn("System.Object") }
                     .Concat(contract.Slot.Params.Value.Select(parameter => BirGraphValue.CopyType(parameter.Type.Value))).ToArray();
-            replacement.Owner = BirGraphValue.CopyType(owner);
-            replacement.CalleeOwner = BirGraphValue.CopyType(owner);
+            replacement.Target = BirStaticTarget.Lowered(BirGraphValue.CopyType(owner), calleeOwner: BirGraphValue.CopyType(owner));
             replacement.Method = contract.Invoke;
             replacement.LocalMethodDefinition = contract.LocalInvoker;
-            if (contract.ImportedInvoker is { } invoker) replacement.MemberRef = Close(invoker);
+            if (contract.ImportedInvoker is { } invoker) replacement.Target = replacement.Target.Bound(Close(invoker));
             replacement.Sig = signature;
             replacement.CalleeParams = signature.Select(BirGraphValue.CopyType).ToArray();
             retainMethodSelection?.Invoke(replacement);

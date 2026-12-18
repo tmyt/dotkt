@@ -78,7 +78,7 @@ static partial class CapturedGenericInvocation
             switch (copy)
             {
                 case BirCallStatic value:
-                    value._resolvedMethodTypeParams = default; value.Sty = default; value.DynRet = default; value.Owner = owner; value.TypeArgs = types;
+                    value._resolvedMethodTypeParams = default; value.Sty = default; value.DynRet = default; value.Target = value.Target.WithOwner(owner); value.TypeArgs = types;
                     value.Ret = result; value.Args = arguments;
                     if (local) value.Sig = parameters; else { value.ResolvedMemberParams = default; value.ResolvedMemberReturn = result; }
                     break;

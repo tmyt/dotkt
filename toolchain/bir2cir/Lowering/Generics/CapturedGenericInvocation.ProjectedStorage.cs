@@ -90,8 +90,10 @@ static partial class CapturedGenericInvocation
                 site.Owner is TypeNode.Fqn { Args: { } applied }) m.DeclaringType = declared with { Args = applied };
             var args = wrapper.Args.Value[1..];
             site = new Invocation(accessed.Static
-                ? new BirCallStatic { Owner = m.SelectedOwner(), Method = m.Name, TypeArgs = wrapper.TypeArgs,
-                    Args = args, MemberRef = m, Ret = wrapper.Ret }
+                ? new BirCallStatic {
+                    Target = BirStaticTarget.Lowered(m.SelectedOwner()).Bound(m),
+                    Method = m.Name, TypeArgs = wrapper.TypeArgs,
+                    Args = args, Ret = wrapper.Ret }
                 : ClrMemberResolution.SelectedPhysicalInstanceCall(m, wrapper.Args.Value[0], args, wrapper.Ret)
                     with { TypeArgs = wrapper.TypeArgs });
         }

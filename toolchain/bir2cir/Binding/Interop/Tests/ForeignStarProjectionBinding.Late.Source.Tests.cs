@@ -108,10 +108,14 @@ static partial class ForeignStarProjectionBinding
         var delegateValue = new BirLocal { Name = "foreignDelegate" };
         var adapter = SourceDelegateAdapter(delegateValue,
             new TypeNode.Fn(false, String, new TypeNode[] { new TypeNode.Tv("method", 0) }), ingredients);
-        var receiver = new BirCallStatic { Owner = new TypeNode.Fqn("probe.Calls"), Method = "receiver",
+        var receiver = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("probe.Calls")),
+            Method = "receiver",
             Ret = AnyN, Args = Array.Empty<IBirExpression>() };
         var preferred = new TypeNode.Fqn("System.Collections.Generic.ICollection", new[] { String });
-        var count = new BirCallStatic { Owner = new TypeNode.Fqn(RuntimeOwner), Method = "projectedViewCountErased",
+        var count = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn(RuntimeOwner)),
+            Method = "projectedViewCountErased",
             Args = new IBirExpression[] { receiver, SourceClassRef(preferred), SourceInteger(5) },
             Sig = new[] { AnyN, new TypeNode.Nullable(refs.PlatformTypeNode("System.Type")), Int }, Ret = Int };
         const string countId = "selected-count";
@@ -120,9 +124,9 @@ static partial class ForeignStarProjectionBinding
                 Params = count.Sig.Value.Select(type => new BirParameter { Type = type }).ToArray(), Ret = Int } },
         } }, references: null);
         Need(RewriteSourceStaticHelper(count, refs, helpers) == null
-            && RewriteSourceStaticHelper(count with { DeclarationId = "another-declaration" }, refs, helpers) == null,
+            && RewriteSourceStaticHelper(count with { Target = count.Target.WithDeclarationId("another-declaration") }, refs, helpers) == null,
             "a name and invariant view manufactured a new Count selection without the actual compiler helper");
-        count.DeclarationId = countId;
+        count.Target = count.Target.WithDeclarationId(countId);
         var statement = SourceStatement(count);
         var file = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
             Name = "calls", Body = projectedAccessors.Select(entry => (IBirStatement)entry.Statement).Prepend(statement).ToArray(),
@@ -159,8 +163,9 @@ static partial class ForeignStarProjectionBinding
         var declarationSignature = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable",
             new TypeNode[] { new TypeNode.Tv("method", 0) }) };
         var selected = StaticHelper("System.Linq.Enumerable", "Count");
-        var helper = new BirCallStatic { Owner = new TypeNode.Fqn("System.Linq.Enumerable"), Method = "Count",
-            MemberRef = BirMemberReference.FromPhysical(selected),
+        var helper = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("System.Linq.Enumerable")).Bound(BirMemberReference.FromPhysical(selected)),
+            Method = "Count",
             ProjectedHelperReceiver = 0, TypeArgs = new TypeNode[] { String }, Sig = declarationSignature,
             Ret = Int, Args = new IBirExpression[] { helperReceiver } };
         var rewritten = RewriteSourceStaticHelper(helper, refs);
@@ -172,7 +177,8 @@ static partial class ForeignStarProjectionBinding
 
         var selectedReverse = StaticHelper("System.Array", "Reverse");
         var reverse = new BirCallStatic {
-            Owner = new TypeNode.Fqn("System.Array"), Method = "Reverse", MemberRef = BirMemberReference.FromPhysical(selectedReverse),
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("System.Array")).Bound(BirMemberReference.FromPhysical(selectedReverse)),
+            Method = "Reverse",
             ProjectedHelperReceiver = 0, TypeArgs = new TypeNode[] { String },
             Sig = new TypeNode[] { new TypeNode.Array(new TypeNode.Tv("method", 0)) },
             Ret = new TypeNode.Fqn("kotlin.Unit"), Args = new IBirExpression[] { helperReceiver },
@@ -282,8 +288,8 @@ static partial class ForeignStarProjectionBinding
             });
             using var refs = ReferenceMetadataIndex.Build([core.Location, first, second, helperPath]);
             BirCallStatic Call(TypeNode argument, MemberRefNode selectedDefinition) => new() {
-                Owner = new TypeNode.Fqn(helpers) { Assembly = helpers }, Method = "Visit",
-                MemberRef = BirMemberReference.FromPhysical(selectedDefinition),
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn(helpers) { Assembly = helpers }).Bound(BirMemberReference.FromPhysical(selectedDefinition)),
+                Method = "Visit",
                 TypeArgs = new TypeNode[] { String }, ProjectedHelperReceiver = 0, Ret = Int,
                 Sig = new TypeNode[] { new TypeNode.Tv("method", 0), argument },
                 Args = new IBirExpression[] { new BirLocal { Name = "receiver" }, new BirLocal { Name = "payload" } },
@@ -304,7 +310,7 @@ static partial class ForeignStarProjectionBinding
             }
             var missingSelection = Call(new TypeNode.Fqn(payload) { Assembly = left },
                 RuntimeMethodDefinitions.SelectExternal(declarations[left], refs).MemberRef.Value);
-            missingSelection.MemberRef = default;
+            missingSelection.Target = BirStaticTarget.Lowered(missingSelection.Owner);
             var rejected = false;
             try { RewriteSourceStaticHelper(missingSelection, refs); }
             catch (InvalidOperationException error) when (error.Message.Contains("no selected MethodDef")) { rejected = true; }

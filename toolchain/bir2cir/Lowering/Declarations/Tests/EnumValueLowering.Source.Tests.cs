@@ -132,7 +132,9 @@ static partial class EnumValueLowering
         var entry = new BirEnumValue { Type = type, Entry = "FIRST", Ordinal = 0 };
         var ordinal = new BirEnumOrdinal { Type = type, E = new BirLocal { Name = "entry" } };
         var values = new BirEnumValues { Type = type };
-        var input = new BirCallStatic { Owner = new TypeNode.Fqn("Probe"), Method = "sourceName", Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn("kotlin.String") };
+        var input = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("sourceName", owner: new TypeNode.Fqn("Probe")),
+            Method = "sourceName", Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn("kotlin.String") };
         var parse = new BirEnumParse { Type = type, Arg = input };
         var genericParse = new BirEnumParse { Type = new TypeNode.Tv("method", 0), Arg = new BirLocal { Name = "name" } };
         var statements = new IBirStatement[] { new BirExpressionStatement { Expr = entry }, new BirExpressionStatement { Expr = ordinal },
@@ -173,6 +175,7 @@ static partial class EnumValueLowering
         var evaluations = 0;
         file.Visit(node => { if (node is BirCallStatic { Method.Value: "sourceName" }) evaluations++; });
         if (evaluations != 1) throw new InvalidOperationException("Typed enum parse evaluates its name more than once");
+        LocalRuntimeStaticCalls.PublishReferences(new BirInlinePayload { Body = method.Body });
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer)) { file.WriteJson(writer); writer.Flush(); }
         if (!file.StructurallyEquals(BirGraphJson.ReadFile(buffer.WrittenSpan.ToArray()))

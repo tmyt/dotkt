@@ -98,9 +98,11 @@ static partial class DeclarationSelectionCustody
             switch (node)
             {
                 case BirCallStatic call:
+                    if (boundary == Boundary.Input && call.MemberRef.IsPresent)
+                        throw new InvalidOperationException($"bir2cir: {path}: bound static target in source BIR");
                     RequireCall("call", StaticOwner(call), call.Method.OrDefault(), call.Args.OrEmpty().Length,
                         call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue
-                            || call.ExternalMember.HasValue || LocalCarrier(node) || call.RuntimeStaticSlot != null && !portable,
+                            || LocalCarrier(node) || call.RuntimeStaticSlot != null && !portable,
                         StaticRole(call));
                     break;
                 case BirIrOperation intrinsic:

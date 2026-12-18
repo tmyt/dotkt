@@ -75,7 +75,9 @@ static partial class ClrMemberResolution
             var readOnly = new TypeNode.Fqn(CollectionViewFaces.IReadOnlyList, new TypeNode[] { text });
             var listCtor = Constructor("list-view", mutable);
             var listType = new BirClassDefinition { Kind = "class", Name = "ListBox", Ctors = new[] { listCtor } };
-            var evaluatedOnce = new BirCallStatic { Owner = new TypeNode.Fqn("Fixture"), Method = "ProduceView",
+            var evaluatedOnce = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Fixture")),
+                Method = "ProduceView",
                 Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = readOnly };
             var view = Construct(new TypeNode.Fqn("ListBox"), "list-view", new TypeNode[] { readOnly }, evaluatedOnce);
 

@@ -48,7 +48,7 @@ static partial class StringCharSequenceBridge
             var physical = new BirCallStatic { Method = "physical", Sig = new[] { T("kotlin.String") }, ShapeTypes = new[] { T(CharSeq) }, Args = new IBirExpression[] { physicalValue } };
             var shape = new[] { T(CharSeq) };
             var witness = Local("witness");
-            var source = new BirCallStatic { Method = "source", ShapeTypes = shape, DeclarationId = "selected",
+            var source = new BirCallStatic { Method = "source", ShapeTypes = shape, Target = BirStaticTarget.Kotlin("selected"),
                 Args = new IBirExpression[] { Text("source"), witness } };
             var store = new BirSetLocal { Name = "sequence", Value = Text("stored") };
             var boxed = Local("boxed");
@@ -79,8 +79,8 @@ static partial class StringCharSequenceBridge
                 && source.Args.Value.Length == 2 && Adapted(source.Args.Value[0]) && ReferenceEquals(source.Args.Value[1], witness),
                 "physical signature precedence/source shape/witness/identity changed");
             Require(SourceSpecializeCallType(new TypeNode.Tv("type", 0), new BirCallStatic {
-                    OwnerType = new TypeNode.Fqn("Declared", new[] { T(CharSeq) }),
-                    Owner = new TypeNode.Fqn("Physical", new[] { T("kotlin.Int") }),
+                    Target = BirStaticTarget.Lowered(ownerType: new TypeNode.Fqn("Declared", new[] { T(CharSeq) }),
+                        owner: new TypeNode.Fqn("Physical", new[] { T("kotlin.Int") })),
                 }) is TypeNode.Fqn { Name: CharSeq }, "call ownerType must precede owner during specialization");
             Require(Adapted(store.Value.Value), "local reassignment boundary");
             var restored = ((BirExpressionStatement)method.Body.Value[10]).Expr.Value;

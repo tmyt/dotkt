@@ -52,7 +52,9 @@ sealed partial class ProjectedCallableEntries
             var target = RuntimeMethodDefinitions.IdentityOf(declared);
             var prepared = CapturedGenericInvocation.BindPhysicalDeclarations(CapturedGenericInvocation.PrepareLocalDeclarations(files, false), files);
             var entries = new ProjectedCallableEntries(files, refs, false, prepared, null, null, []);
-            var call = new BirCallStatic { Owner = new TypeNode.Fqn("Gate", [nullable]), Method = "select",
+            var call = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Gate", [nullable])),
+                Method = "select",
                 LocalMethodDefinition = target, TypeArgs = new TypeNode[] { argument } };
             var caller = new CallableWitnessScope([new BirTypeParameter { Name = "T", Constraints = callerBound == null
                 ? Array.Empty<TypeNode>() : new TypeNode[] { callerBound } }, new BirTypeParameter { Name = "Nullable" }],
@@ -85,7 +87,7 @@ sealed partial class ProjectedCallableEntries
             var files = new[] { new BirFileDeclaration { FileClass = "Gate", Methods = new[] { declared } } };
             var target = RuntimeMethodDefinitions.IdentityOf(declared);
             var prepared = CapturedGenericInvocation.BindPhysicalDeclarations(CapturedGenericInvocation.PrepareLocalDeclarations(files, false), files);
-            var call = new BirCallStatic { Owner = new TypeNode.Fqn("Gate"), Method = "select",
+            var call = new BirCallStatic { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Gate")), Method = "select",
                 LocalMethodDefinition = target, TypeArgs = new TypeNode[] { source } };
             var formal = new BirTypeParameter { Name = "Material", Constraints = known ? new TypeNode[] { bound } : Array.Empty<TypeNode>() };
             var caller = new CallableWitnessScope([], [], CapturedNative: new Dictionary<int, CallableWitnessScope.MaterialWitness> {

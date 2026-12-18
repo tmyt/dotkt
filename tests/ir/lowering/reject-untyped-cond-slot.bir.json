@@ -18,7 +18,11 @@
             "k": "cond",
             "cond": {
               "k": "callStatic",
-              "owner": { "t": "fqn", "name": "RejectUntypedCondKt" },
+              "target": {
+                "kind": "kotlin",
+                "owner": { "t": "fqn", "name": "RejectUntypedCondKt" },
+                "declarationId": "fixture:condAnchor"
+              },
               "method": "condAnchor",
               "sig": [],
               "args": [],
@@ -33,6 +37,7 @@
     },
     {
       "name": "condAnchor",
+      "declarationId": "fixture:condAnchor",
       "static": true,
       "mods": { "suspend": true },
       "params": [],

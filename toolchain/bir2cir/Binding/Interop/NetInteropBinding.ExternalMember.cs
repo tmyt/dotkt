@@ -39,11 +39,12 @@ static partial class NetInteropBinding
             // A native ref slot takes its argument's address. Supply the local lvalue,
             // not an expression that has already taken its address.
             var member = Name(key);
-            var native = new BirCallStatic { OwnerType = call.OwnerType, Method = member, Ret = boolean, Sty = boolean,
+            var native = new BirCallStatic {
+                Target = BirStaticTarget.Native(key, ownerType: call.OwnerType, externalMember: new BirExternalMemberBinding { Owner = binding.Owner, Member = member }),
+                Method = member, Ret = boolean, Sty = boolean,
                 Args = operands.Select(n => (IBirExpression)new BirLocal { Name = n }).ToArray(),
                 Sig = NativeSignature(call.Sig), ShapeTypes = NativeSignature(call.ShapeTypes),
-                ArgTypes = NativeSignature(call.ArgTypes), TypeArgs = call.TypeArgs, NativeMethodKey = key,
-                ExternalMember = new BirExternalMemberBinding { Owner = binding.Owner, Member = member } };
+                ArgTypes = NativeSignature(call.ArgTypes), TypeArgs = call.TypeArgs };
             return (IBirExpression)LowerCall(new SourceCall(native), refs);
         }
         BirConstant Int(int i) => new() { Type = integer, Value = new BirLiteral.IntegerLiteral(i) };
@@ -83,7 +84,8 @@ static partial class NetInteropBinding
         call.TypeArguments = methodArity == 0 ? default : arguments[..methodArity];
         if (call.Shapes.HasValue) call.Shapes = call.Shapes.Value.Select(shape =>
             FBoundStarProjectionErasure.SubstituteMethodTypeArguments(shape, nativeFrame)).ToArray();
-        ((BirCallStatic)call.Node).ExternalMember = default;
+        var statik = (BirCallStatic)call.Node;
+        statik.Target = statik.Target.WithExternalMember(default);
     }
 
     static BirConstrainedCall BindProjectedInstanceFrame(SourceCall call, ReferenceMetadataIndex refs)

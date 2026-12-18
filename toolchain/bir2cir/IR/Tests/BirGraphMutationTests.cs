@@ -49,7 +49,7 @@ internal static class BirGraphMutationTests
         var local = new BirLocal { Name = "value", Sty = source };
         var arguments = new IBirExpression[] { local };
         var call = new BirCallStatic {
-            Owner = source, Method = "read", Args = arguments, Ret = source,
+            Target = BirStaticTarget.Lowered(source), Method = "read", Args = arguments, Ret = source,
             Sig = new[] { source }, TypeArgs = new[] { source },
             ResolvedMemberReturn = source, ResolvedMemberParams = new[] { source },
             Sty = OptionalField<TypeNode>.Null,

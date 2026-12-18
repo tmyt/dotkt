@@ -150,7 +150,7 @@ static partial class MemberCallSubstitution
                 "an unmatched native-ancestor search must not suppress independent array object lowering");
 
             var parseArguments = new IBirExpression[] { Effect("TextOnce", text), new BirLocal { Name = "result", Sty = integer } };
-            var selected = new BirCallStatic { Method = "sameName", DeclarationId = "selected-parse", DeclarationReferencedIntrinsic = true,
+            var selected = new BirCallStatic { Method = "sameName", Target = BirStaticTarget.Kotlin("selected-parse"), DeclarationReferencedIntrinsic = true,
                 Sig = new TypeNode[] { text, integer }, Args = parseArguments, Ret = boolean };
             var parsed = TransformCall(selected, refs, context) as BirNativeStatic;
             Require(parsed != null && parsed.Method.Value == "TryParse" && parsed.Type.Value is TypeNode.Fqn { Name: "System.Int32" }
@@ -163,15 +163,14 @@ static partial class MemberCallSubstitution
             var localOwner = new TypeNode.Fqn("Local.Host");
             foreach (var method in new[] { "plainCollision", "sameName" })
             {
-                var local = new BirCallStatic { OwnerType = localOwner, Method = method,
+                var local = new BirCallStatic { Target = BirStaticTarget.Lowered(ownerType: localOwner), Method = method,
                     Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = boolean };
                 Require(ReferenceEquals(TransformCall(local, refs, context), local)
                     && local.Owner.Value == localOwner && local.Method.Value == method,
                     "an explicit static owner must precede unrelated facade and intrinsic name attribution");
             }
             var selectedLocal = selected with {
-                DeclarationId = "local-parse", DeclarationReferencedIntrinsic = false,
-                CalleeOwner = new TypeNode.Fqn("Local.File")
+                Target = BirStaticTarget.Kotlin("local-parse", calleeOwner: new TypeNode.Fqn("Local.File")), DeclarationReferencedIntrinsic = false,
             };
             Require(TransformCall(selectedLocal, refs, context) == null
                 && !selectedLocal.Owner.HasValue,
@@ -187,17 +186,19 @@ static partial class MemberCallSubstitution
             MemberStrip.Apply(file, refs, localIntrinsics, retired => Require(ReferenceEquals(retired, authoredBinding),
                 "intrinsic retirement must not remove the ordinary local namesake"));
             Require(ReferenceEquals(file.Methods.Value.Single(), authoredNamesake), "the exact stub was not retired");
-            var localBound = selectedLocal with { DeclarationId = "local-bound" };
+            var localBound = selectedLocal with { Target = selectedLocal.Target.WithDeclarationId("local-bound") };
             Require(TransformCall(localBound, refs, context, localIntrinsics) is BirNativeStatic {
                 Method.Value: "TryParse", ArgTypes.Value: [_, TypeNode.ByRef { Of: TypeNode.Fqn { Name: "kotlin.Int" } }]
             } && TransformCall(selectedLocal, refs, context, localIntrinsics) == null,
                 "retain a local intrinsic's binding and byref vector only for its selected declaration");
-            var explicitIntrinsic = selected with { OwnerType = Probe("Probe.Functions") };
+            var explicitIntrinsic = selected with { Target = selected.Target.WithOwnerType(Probe("Probe.Functions")) };
             Require(TransformCall(explicitIntrinsic, refs, context) is BirNativeStatic { Method.Value: "TryParse" },
                 "an exact declaration intrinsic must remain authoritative with an explicit semantic owner");
             var open = new TypeNode.Tv("method", 0);
             var closedOwner = new TypeNode.Fqn("Local.Generic", new TypeNode[] { text });
-            var shaped = new BirCallStatic { OwnerType = closedOwner, Method = "plainCollision",
+            var shaped = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(ownerType: closedOwner),
+                Method = "plainCollision",
                 ShapeTypes = new TypeNode[] { open }, TypeArgs = new TypeNode[] { integer },
                 Args = new IBirExpression[] { Effect("ArgumentOnce", integer) } };
             Require(ReferenceEquals(TransformCall(shaped, refs, context), shaped)
@@ -331,9 +332,11 @@ static partial class MemberCallSubstitution
         var native = ReferenceMetadataIndex.ClrDefinitionType(fixture);
         var logical = native with { Assembly = null, KotlinAssembly = native.Assembly };
         var applied = logical with { Args = new TypeNode[] { clrInteger } };
-        var get = new BirCallStatic { OwnerType = applied, Method = nameof(SourceCallsStaticProperty<int>.Namesake),
-            Prop = "get", NativeMethodKey = refs.NativeMethodKeyOf(selectedProperty.GetMethod), Args = Array.Empty<IBirExpression>(), Ret = integer };
-        var set = get with { Prop = "set", NativeMethodKey = refs.NativeMethodKeyOf(selectedProperty.SetMethod),
+        var get = new BirCallStatic {
+            Target = BirStaticTarget.Native(refs.NativeMethodKeyOf(selectedProperty.GetMethod), ownerType: applied),
+            Method = nameof(SourceCallsStaticProperty<int>.Namesake),
+            Prop = "get", Args = Array.Empty<IBirExpression>(), Ret = integer };
+        var set = get with { Prop = "set", Target = get.Target.WithNativeKey(refs.NativeMethodKeyOf(selectedProperty.SetMethod)),
             Args = new IBirExpression[] { new BirLocal { Name = "selectedValue" } } };
         BirGraphValue LowerInjected(BirCallStatic call)
         {
@@ -358,22 +361,22 @@ static partial class MemberCallSubstitution
                 Static: true, MemberRef.Value.Name: "set_Selected", MemberRef.Value.DeclaringType: TypeNode.Fqn writeOwner,
                 Value: CirLocal { Name: "selectedValue" } }
             && writeOwner == readOwner, $"injected static property must keep its selected accessor and declaring application: {boundGet?.ToDom()}, {boundSet?.ToDom()}");
-        Require(LowerInjected(get with { NativeMethodKey = default }) is not BirPropertyGet,
+        Require(LowerInjected(get with { Target = get.Target.ConsumeNativeKey() }) is not BirPropertyGet,
             "an unselected static property must not be reconstructed from the display name");
-        var openBinding = LowerInjected(get with { OwnerType = logical });
+        var openBinding = LowerInjected(get with { Target = get.Target.WithOwnerType(logical) });
         var objectArgument = ClrMemberReferences.PhysicalOwnerArg(refs, null, new TypeNode.Fqn("kotlin.Any"), typeArg: true);
         Require(openBinding is BirPropertyGet {
             MemberRef.Value.DeclaringType.Value: TypeNode.Fqn { Args: [var closedArgument] } } && closedArgument == objectArgument,
             $"a receiverless generic static must carry a closed CLR declaring application: {openBinding?.ToDom()}");
         var rejected = false;
-        try { LowerInjected(set with { NativeMethodKey = get.NativeMethodKey }); }
+        try { LowerInjected(set with { Target = set.Target.WithNativeKey(get.NativeMethodKey.Value) }); }
         catch (InvalidOperationException ex) when (ex.Message.Contains("not the recorded property set accessor", StringComparison.Ordinal))
         { rejected = true; }
         Require(rejected, "a getter identity cannot stand in for the selected setter");
 
         var (semanticOwner, staticDefinition) = refs.SourceCallsStaticCarrierFixture();
         var staticGetter = staticDefinition.GetProperty(nameof(SourceCallsStaticCarrier.Selected))!.GetMethod;
-        Require(LowerInjected(get with { OwnerType = semanticOwner, NativeMethodKey = refs.NativeMethodKeyOf(staticGetter) })
+        Require(LowerInjected(get with { Target = BirStaticTarget.Native(refs.NativeMethodKeyOf(staticGetter), ownerType: semanticOwner) })
             is BirPropertyGet { MemberRef.Value.DeclaringType.Value: TypeNode.Fqn carrierOwner,
                 MemberRef.Value.Name.Value: "get_Selected" }
             && carrierOwner.Name == ReferenceMetadataIndex.ClrDefinitionType(staticDefinition).Name

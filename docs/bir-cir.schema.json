@@ -508,6 +508,32 @@
       "anyOf": [{"required":["declarationId"]},{"required":["nativeMethodKey"]},{"required":["nativeEvent"]},{"required":["eventDeclarationId"]},{"required":["nativeFieldKey"]},{"required":["iteratorProtocol"]},{"required":["awaitBridge"]},{"required":["inheritedTargets"]}],
       "additionalProperties": false
     },
+    "birStaticTarget": {
+      "type": "object", "x-dotkt-model": { "name": "BirStaticTarget", "domain": "birTarget",
+        "loweringProperties": { "memberRef": { "$ref": "#/$defs/memberRef" } } },
+      "properties": {
+        "kind": {"type": "string"},
+        "owner": {"oneOf": [{"$ref": "#/$defs/type"}, {"type": "null"}]},
+        "ownerType": {"$ref": "#/$defs/type"},
+        "calleeOwner": {"$ref": "#/$defs/type"},
+        "declarationId": {"type": "string", "minLength": 1},
+        "nativeMethodKey": {"type": "string", "minLength": 1},
+        "externalMember": {"$ref": "#/$defs/birExternalMemberBinding", "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-frame-role": "ReferencedDeclaration"},
+        "awaitProtocol": {"type": "string", "minLength": 1},
+        "awaitResult": {"x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type"},
+        "anySlot": {"type": "boolean", "const": true}
+      },
+      "required": ["kind"], "additionalProperties": false,
+      "allOf": [
+        {"oneOf": [{"required": ["owner"]}, {"required": ["ownerType"]}]},
+        {"if": {"required": ["calleeOwner"]}, "then": {"required": ["owner"], "properties": {"owner": {"type": "null"}}}}
+      ],
+      "oneOf": [
+        {"properties": {"kind": {"const": "kotlin"}, "awaitProtocol": false, "awaitResult": false}, "required": ["declarationId"]},
+        {"properties": {"kind": {"const": "native"}, "declarationId": false, "awaitProtocol": false, "awaitResult": false}, "required": ["nativeMethodKey"]},
+        {"properties": {"kind": {"const": "await"}, "nativeMethodKey": false, "externalMember": false, "anySlot": false}, "required": ["awaitProtocol", "awaitResult"]}
+      ]
+    },
     "birCallStatic": {
       "type": "object", "x-dotkt-model": { "name": "BirCallStatic", "domain": "birCore", "role": "expression", "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } }, "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "retSuspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "_innerFactoryArguments": { "type": "boolean" },
@@ -527,22 +553,27 @@
         "projectedAddressOperands": { "type": "array", "items": { "type": "integer" } }
       } },
       "properties": {
-        "companionCall": { "type": "boolean" },
-        "k": { "const": "callStatic" }, "owner": { "oneOf": [{ "$ref": "#/$defs/type" }, { "type": "null" }] },
-        "ownerType": { "$ref": "#/$defs/type" }, "method": { "type": "string" }, "prop": { "type": "string" },
-        "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } },
-        "shapeTypes": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "argTypes": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } },
-        "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
-        "suspendCall": { "type": "boolean" }, "awaitProtocol": { "type": "string" }, "awaitResult": { "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
-        "calleeOwner": { "$ref": "#/$defs/type" }, "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true, "$comment": "Frozen source TypeNode. Typed in kotc; the current JSON wire spells the semantic association as an encoded type string." },
-        "declarationId": { "type": "string" }, "anySlot": { "type": "boolean" },
-        "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }, "memberVisibility": { "type": "string" },
-        "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } }, "memberMethodTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Method", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
-        "memberSignature": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "memberReturnType": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type" },
-        "externalMember": { "$ref": "#/$defs/birExternalMemberBinding", "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-frame-role": "ReferencedDeclaration" },
-        "nativeMethodKey": { "type": "string" }
+        "target": {"$ref": "#/$defs/birStaticTarget"},
+        "companionCall": {"type": "boolean"},
+        "k": {"const": "callStatic"},
+        "method": {"type": "string"},
+        "prop": {"type": "string"},
+        "sig": {"x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/type"}},
+        "typeArgs": {"x-dotkt-representation-role": "TypeArguments", "type": "array", "items": {"$ref": "#/$defs/type"}},
+        "shapeTypes": {"x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/type"}},
+        "argTypes": {"x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/type"}},
+        "ret": {"x-dotkt-representation-role": "Return", "$ref": "#/$defs/type"},
+        "args": {"type": "array", "items": {"$ref": "#/$defs/birExpressionNode"}},
+        "suspendCall": {"type": "boolean"},
+        "companionReceiver": {"type": "string", "x-dotkt-kotlin-json-type": true, "$comment": "Frozen source TypeNode. Typed in kotc; the current JSON wire spells the semantic association as an encoded type string."},
+        "sty": {"x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type"},
+        "memberVisibility": {"type": "string"},
+        "memberOwnerTypeParams": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/typeParam"}},
+        "memberMethodTypeParams": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Method", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/typeParam"}},
+        "memberSignature": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/type"}},
+        "memberReturnType": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type"}
       },
-      "required": ["k", "method", "args"], "additionalProperties": false
+      "required": ["k", "target", "method", "args"], "additionalProperties": false
     },
     "birInstanceTarget": {
       "type": "object", "x-dotkt-model": { "name": "BirInstanceTarget", "domain": "birTarget" },

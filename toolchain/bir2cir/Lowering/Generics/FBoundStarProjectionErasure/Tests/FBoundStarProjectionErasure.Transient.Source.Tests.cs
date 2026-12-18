@@ -17,7 +17,8 @@ static partial class FBoundStarProjectionErasure
                 _exactBridgeCast = OptionalField<bool>.Null },
             new BirInstanceOrNull { ReifiedTypeOperand = true },
             new BirNullableWrap { _physicalDeclarationSignature = true },
-            new BirCallStatic { _innerFactoryArguments = true },
+            new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("factory", owner: new TypeNode.Fqn("Probe")), _innerFactoryArguments = true },
             new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Owner"), "selected"),
                 _innerFactoryArguments = true, _exactExistentialBridgeOwnerCall = true,
                 _physicalDeclarationSignature = true },

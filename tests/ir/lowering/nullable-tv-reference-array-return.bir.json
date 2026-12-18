@@ -33,10 +33,13 @@
               "t": "array",
               "elem": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.String" } }
             },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "declarationId": "dotkt-declaration-v1:979f101ad90c44af378f8168bd1ad9874bb9866361d12739f641e901d98b631e"
+            },
             "k": "callStatic",
-            "owner": null,
             "method": "copyOf",
-            "declarationId": "dotkt-declaration-v1:979f101ad90c44af378f8168bd1ad9874bb9866361d12739f641e901d98b631e",
             "sig": [
               { "t": "array", "elem": { "t": "tv", "scope": "method", "i": 0 } },
               { "t": "fqn", "name": "kotlin.Int" }
@@ -64,10 +67,13 @@
               "t": "array",
               "elem": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Any" } }
             },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "declarationId": "dotkt-declaration-v1:979f101ad90c44af378f8168bd1ad9874bb9866361d12739f641e901d98b631e"
+            },
             "k": "callStatic",
-            "owner": null,
             "method": "copyOf",
-            "declarationId": "dotkt-declaration-v1:979f101ad90c44af378f8168bd1ad9874bb9866361d12739f641e901d98b631e",
             "sig": [
               { "t": "array", "elem": { "t": "tv", "scope": "method", "i": 0 } },
               { "t": "fqn", "name": "kotlin.Int" }

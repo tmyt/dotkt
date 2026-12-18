@@ -34,7 +34,8 @@ static partial class LexicalDeclarationIds
 
     internal static string LocalLiftTarget(BirGraphValue node) => node switch {
         BirNewDelegate value when !value.MemberRef.HasValue && Local(value.CalleeOwner.OrDefault()) => value.DeclarationId.OrDefault(),
-        BirCallStatic value when !value.MemberRef.HasValue && !value.ExternalMember.HasValue && !value.NativeMethodKey.HasValue
+        BirCallStatic value when value.Target.Kind.OrDefault() == "kotlin"
+            && !value.MemberRef.HasValue && !value.ExternalMember.HasValue && !value.NativeMethodKey.HasValue
             && Local(value.CalleeOwner.OrDefault())
             && Local(value.Owner.OrDefault()) && Local(value.OwnerType.OrDefault()) => value.DeclarationId.OrDefault(),
         _ => null,
@@ -76,9 +77,7 @@ static partial class LexicalDeclarationIds
                         case BirNewDelegate call: call.Method = name; call.CalleeOwner = destination; break;
                         case BirCallStatic call:
                             call.Method = name;
-                            call.CalleeOwner = destination;
-                            if (call.Owner.HasValue) call.Owner = destination;
-                            if (call.OwnerType.HasValue) call.OwnerType = destination;
+                            call.Target = call.Target.Relocated(destination);
                             break;
                     }
                 }
@@ -87,7 +86,7 @@ static partial class LexicalDeclarationIds
                     case BirFunctionDeclaration { Params.HasValue: true, Body.HasValue: true, DeclarationId.HasValue: true } value
                         when value.Generated.OrDefault():
                         value.DeclarationId = Rename(value.DeclarationId.Value, value.Static.OrDefault()); break;
-                    case BirCallStatic value when lift != null: value.DeclarationId = Rename(lift, isStatic: true); break;
+                    case BirCallStatic value when lift != null: value.Target = value.Target.WithDeclarationId(Rename(lift, isStatic: true)); break;
                     case BirNewDelegate value when lift != null: value.DeclarationId = Rename(lift, isStatic: true); break;
                     case BirNewBoundDelegate value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
                         && Local(value.CalleeOwner.OrDefault()) && Local(value.OwnerType.OrDefault()):

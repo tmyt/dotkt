@@ -148,8 +148,8 @@ sealed partial class ValueRepresentationLowering
         var name = target[(split + 1)..];
         var identity = HelperIdentity(owner, name, parameters);
         return new JsonObject {
-            ["k"] = "callStatic", ["owner"] = TypeJson.Fqn(owner), ["method"] = name,
-            [DeclarationIdentityBinding.Key] = identity,
+            ["k"] = "callStatic", ["method"] = name,
+            ["target"] = BirStaticTarget.Kotlin(identity, owner: new TypeNode.Fqn(owner)).ToDom(),
             ["sig"] = new JsonArray(parameters.Select(TypeJson.Write).ToArray()),
             ["args"] = new JsonArray(arguments.Select(argument => argument.DeepClone()).ToArray()),
             ["ret"] = TypeJson.Write(result), ["sty"] = TypeJson.Write(result),
@@ -183,7 +183,7 @@ sealed partial class ValueRepresentationLowering
              "recv":{"k":"local","name":"value"},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}},
             {"k":"exprStmt","expr":{"k":"isInst","type":{"t":"fqn","name":"Union"},"e":{"k":"local","name":"value"}}},
             {"k":"exprStmt","expr":{"k":"classRef","type":{"t":"fqn","name":"Union"}}},
-            {"k":"exprStmt","expr":{"k":"callStatic","sig":[{"t":"fqn","name":"Union"}]}}]}]}
+            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"probe"},"sig":[{"t":"fqn","name":"Union"}]}}]}]}
         """);
         root["types"].AsArray().Add(JsonNode.Parse("""
             {"name":"AbstractChild","kind":"class","abstract":true,"base":{"t":"fqn","name":"Union"},
@@ -226,14 +226,14 @@ sealed partial class ValueRepresentationLowering
              "recv":{"k":"local","name":"value"},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}
             """);
         inheritedCall = BindFixtureOperation(policy, inheritedCall);
-        if (Text(inheritedCall[DeclarationIdentityBinding.Key]) != "helper-convert")
+        if (Text(inheritedCall["target"][DeclarationIdentityBinding.Key]) != "helper-convert")
             throw new InvalidOperationException("A frontend-selected inherited contract lost its value adapter");
         var abstractCall = JsonNode.Parse("""
             {"k":"callInstance","target":{"kind":"kotlin","ownerType":{"t":"fqn","name":"AbstractChild"},"declarationId":"abstract-convert","overrides":[{"declarationId":"convert"}]},
              "recv":{"k":"local","name":"value"},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}
             """);
         abstractCall = BindFixtureOperation(policy, abstractCall);
-        if (Text(abstractCall[DeclarationIdentityBinding.Key]) != "helper-convert")
+        if (Text(abstractCall["target"][DeclarationIdentityBinding.Key]) != "helper-convert")
             throw new InvalidOperationException("A retained abstract obligation lost its selected ancestor adapter");
         var nullCast = JsonNode.Parse("""
             {"k":"cast","type":{"t":"fqn","name":"Union"},
@@ -292,7 +292,7 @@ sealed partial class ValueRepresentationLowering
             || method["params"][0]["kotlinType"] == null || method["retKotlinType"] == null
             || method["typeParams"][0]["constraints"].AsArray().Count != 0
             || Text(method[NullableGenericErasure.MethodTypeParameterBoundsPre])?.Contains("Union") != true
-            || Text(method["body"][0]["value"][DeclarationIdentityBinding.Key]) != "helper-convert"
+            || Text(method["body"][0]["value"]["target"][DeclarationIdentityBinding.Key]) != "helper-convert"
             || Text(method["body"][1]["expr"]["k"]) != "valueBlock"
             || TypeJson.OwnerName(method["body"][2]["expr"]["type"]) != "Union"
             || TypeJson.OwnerName(method["body"][3]["expr"]["sig"][0]) != "Union"

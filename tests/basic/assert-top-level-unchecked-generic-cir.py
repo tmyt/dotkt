@@ -40,9 +40,9 @@ for caller, selected, owner in (
 ):
     declarations = [node for node in objects(source[caller]["body"]) if node.get("k") == "var"]
     assert len(declarations) == 1, (caller, declarations)
-    call = declarations[0]["init"]
-    assert call["declarationId"] == selected["declarationId"], (caller, call)
-    assert call["calleeOwner"]["name"] == owner, (caller, call)
+    target = declarations[0]["init"]["target"]
+    assert target["declarationId"] == selected["declarationId"], (caller, target)
+    assert target["calleeOwner"]["name"] == owner, (caller, target)
     lowered = [node for node in objects(physical[caller]["body"]) if node.get("k") == "var"]
     assert len(lowered) == 1, (caller, lowered)
     local = lowered[0]
@@ -52,7 +52,7 @@ for caller, selected, owner in (
 concrete_read = [node for node in objects(source["concrete"]["body"])
                  if node.get("k") == "callStatic" and node.get("method") == "read"]
 assert len(concrete_read) == 1, concrete_read
-assert concrete_read[0]["declarationId"] == source["read"]["declarationId"]
+assert concrete_read[0]["target"]["declarationId"] == source["read"]["declarationId"]
 physical_read = [node for node in objects(physical["concrete"]["body"])
                  if node.get("k") == "callStatic" and node.get("method") == "read"]
 assert len(physical_read) == 1, physical_read
@@ -61,8 +61,8 @@ assert physical_read[0]["ret"] == physical_read[0]["calleeRet"] == {"t": "fqn", 
 source_consumer = [node for node in objects(source["concrete"]["body"])
                    if node.get("k") == "callStatic" and node.get("method") == "consumeInt"]
 assert len(source_consumer) == 1, source_consumer
-assert source_consumer[0]["declarationId"] == source["consumeInt"]["declarationId"], source_consumer
-assert source_consumer[0]["calleeOwner"] == {"t": "fqn", "name": bir["fileClass"]}, source_consumer
+assert source_consumer[0]["target"]["declarationId"] == source["consumeInt"]["declarationId"], source_consumer
+assert source_consumer[0]["target"]["calleeOwner"] == {"t": "fqn", "name": bir["fileClass"]}, source_consumer
 consumers = [node for node in objects(physical["concrete"]["body"])
              if node.get("k") == "callStatic" and node.get("method") == "consumeInt"]
 assert len(consumers) == 1, consumers
@@ -78,7 +78,7 @@ assert projection["e"] is physical_read[0], projection
 source_forward = [node for node in objects(source["forwarded"]["body"])
                   if node.get("k") == "callStatic" and node.get("method") == "identity"]
 assert len(source_forward) == 1, source_forward
-assert source_forward[0]["declarationId"] == source["identity"]["declarationId"]
+assert source_forward[0]["target"]["declarationId"] == source["identity"]["declarationId"]
 forward_calls = [node for node in objects(physical["forwarded"]["body"])
                  if node.get("k") == "callStatic" and node.get("method") == "identity"]
 assert len(forward_calls) == 1, forward_calls
@@ -98,8 +98,8 @@ assert argument["k"] == "local", forward_call
 assert forward_call["ret"] == expected == physical["forwarded"]["ret"], forward_call
 
 static_source = next(node for node in objects(source["deferredStatic"]["body"]) if node.get("k") == "var")
-selected_static = static_source["init"]
-assert selected_static["k"] == "callStatic", selected_static
+assert static_source["init"]["k"] == "callStatic", static_source
+selected_static = static_source["init"]["target"]
 source_owners = [owner for owner in bir["types"]
                  if any(method.get("declarationId") == selected_static["declarationId"]
                         for method in owner.get("methods", []))]

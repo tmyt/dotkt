@@ -261,7 +261,7 @@ static partial class CapturedGenericInvocation
         var call = new BirCallStatic { Method = "selected", TypeArgs = methodArguments,
             Sig = new TypeNode[] { Formal("Local", 1, 2, 1), Formal("external.Frame", 4, 7) },
             Args = new IBirExpression[] { Actual("Local", 3), Actual("external.Frame", 2) },
-            DeclarationId = "selected-declaration", Sty = new TypeNode.Tv("method", 3), Ret = integer };
+            Target = BirStaticTarget.Kotlin("selected-declaration", owner: new TypeNode.Fqn("Probe")), Sty = new TypeNode.Tv("method", 3), Ret = integer };
         var parameters = new[] { new BirTypeParameter { Name = "T" },
             new BirTypeParameter { Name = "O", Variance = "out" }, new BirTypeParameter { Name = "U" } };
         var instance = new BirCallInstance { Method = "selected", TypeArgs = methodArguments,

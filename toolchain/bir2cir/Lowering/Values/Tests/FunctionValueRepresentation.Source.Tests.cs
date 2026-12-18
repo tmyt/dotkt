@@ -33,7 +33,9 @@ static partial class FunctionValueRepresentation
         };
         var invocation = new BirDelegateInvoke { FuncType = new TypeNode.Fn(false, ordinary, new TypeNode[] { integer }),
             Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "callback" }),
-            Args = new IBirExpression[] { new BirCallStatic { Owner = new TypeNode.Fqn("Owner"), Method = "once", Ret = integer,
+            Args = new IBirExpression[] { new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Owner")),
+                Method = "once", Ret = integer,
                 Args = Array.Empty<IBirExpression>() } },
         };
         var construction = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",

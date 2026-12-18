@@ -67,8 +67,10 @@ static partial class ClrMemberResolution
         var initializer = new BirCallInstance { Target = BirInstanceTarget.Lowered(ownerType), Method = "read",
             Recv = OptionalField<IBirExpression>.Of(initializerReceiver), Args = Array.Empty<IBirExpression>(), Ret = text };
         var field = new BirFieldDeclaration { Name = "value", Type = text, Init = OptionalField<IBirExpression>.Of(initializer) };
-        var preCall = new BirCallStatic { Owner = ownerType, Method = "before", Args = Array.Empty<IBirExpression>(), Ret = unit };
-        var delegationArgument = new BirCallStatic { Owner = ownerType, Method = "argument",
+        var preCall = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(ownerType),
+            Method = "before", Args = Array.Empty<IBirExpression>(), Ret = unit };
+        var delegationArgument = new BirCallStatic { Target = BirStaticTarget.Lowered(ownerType), Method = "argument",
             Args = Array.Empty<IBirExpression>(), Ret = integer };
         var constructor = new BirConstructor { Params = Array.Empty<BirParameter>(),
             PreStmts = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(preCall) } },

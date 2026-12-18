@@ -33,7 +33,9 @@ static partial class BackingFieldRename
         var staticRead = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("Storage`1"), Name = "value" };
         var staticWrite = new BirStaticFieldSet { OwnerType = new TypeNode.Fqn("Leaf"), Name = "shared",
             Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "once" }) };
-        var receiver = new BirCallStatic { Owner = new TypeNode.Fqn("Effects"), Method = "receiver", Args = Array.Empty<IBirExpression>() };
+        var receiver = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Effects")),
+            Method = "receiver", Args = Array.Empty<IBirExpression>() };
         var nested = new BirInlineLambda { Params = Array.Empty<BirLambdaParameter>(), Body = Array.Empty<IBirStatement>(),
             Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = "captured" }) };
         var write = new BirSetField { OwnerType = new TypeNode.Fqn("Storage`1"), Name = "value",

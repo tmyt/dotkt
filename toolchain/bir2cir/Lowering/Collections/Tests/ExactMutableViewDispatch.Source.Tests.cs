@@ -23,7 +23,9 @@ static partial class ExactMutableViewDispatch
                 Params = Array.Empty<BirParameter>(), Ret = text, Body = new IBirStatement[] {
                     new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("value") }) },
                 } };
-            var receiver = new BirCallStatic { Owner = new TypeNode.Fqn("probe.Calls"), Method = "receiver", Ret = Any,
+            var receiver = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("probe.Calls")),
+                Method = "receiver", Ret = Any,
                 Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() };
             var first = new BirValueBlock { Stmts = new IBirStatement[] { new BirLocalFunction { Id = "captured", Decl = declaration } },
                 Result = OptionalField<IBirExpression>.Of(new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("argument") }) };
@@ -32,7 +34,7 @@ static partial class ExactMutableViewDispatch
             var second = new BirThrowExpression { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "failure" }) };
             var resultType = isVoid ? new TypeNode.Fqn("kotlin.Unit") : text;
             BirCallStatic Branch(string name, BirLocal recv, IReadOnlyList<IBirExpression> args) => new() {
-                Owner = new TypeNode.Fqn("probe.Calls"), Method = name, Ret = resultType,
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("probe.Calls")), Method = name, Ret = resultType,
                 Args = new[] { (IBirExpression)recv }.Concat(args).ToArray(),
             };
             var block = Wrap(refs, receiver, view, family, resultType, new IBirExpression[] { first, second },

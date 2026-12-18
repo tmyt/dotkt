@@ -76,16 +76,20 @@ def outputs(root, definitions):
         if info["domain"] == "birTarget":
             name = info["name"]
             lines += [f"sealed interface {name} : BirValue {{", "    val kind: String"]
-            types = {k: shape_type(v) for k, v in fields if k != "kind"}
+            types = {k: f"BirField<{shape_type(v)}>" if nullable(v) else shape_type(v) for k, v in fields if k != "kind"}
+            def optional_default(k):
+                return ("", "BirField.Absent") if nullable(shape["properties"][k]) else ("?", "null")
             for key, typ in types.items():
-                suffix = "" if key in required else "? get() = null"
+                mark, default = optional_default(key)
+                suffix = "" if key in required else f"{mark} get() = {default}"
                 lines.append(f"    val {key}: {typ}{suffix}")
             for case in shape["oneOf"]:
                 kind = case["properties"]["kind"]["const"]
                 lines.append(f"    data class {kind[:1].upper() + kind[1:]}(")
                 for key in case["required"] + [k for k in types if k not in case["required"]
                                                 and case["properties"].get(k) is not False]:
-                    suffix = "" if key in case["required"] else "? = null"
+                    mark, default = optional_default(key)
+                    suffix = "" if key in case["required"] else f"{mark} = {default}"
                     lines.append(f"        override val {key}: {types[key]}{suffix},")
                 lines += [f"    ) : {name} {{", f'        override val kind get() = "{kind}"',
                           "        init { validateSelection() }", "    }"]
@@ -111,8 +115,9 @@ def outputs(root, definitions):
                           ") : " + ", ".join(bases) + " {"]
             else:
                 lines += [f'data object {info["name"]} : ' + ", ".join(bases) + " {"]
-        if info["name"] == "BirCallInstance":
-            for key, field in definitions["birInstanceTarget"]["properties"].items():
+        target = shape["properties"].get("target", {}).get("$ref", "").removeprefix("#/$defs/")
+        if target and definitions[target].get("x-dotkt-model", {}).get("domain") == "birTarget":
+            for key, field in definitions[target]["properties"].items():
                 if key != "kind":
                     lines.append(f"    val {key} get() = target.{key}")
         lines += ["    override fun writeJson(output: StringBuilder) {"]

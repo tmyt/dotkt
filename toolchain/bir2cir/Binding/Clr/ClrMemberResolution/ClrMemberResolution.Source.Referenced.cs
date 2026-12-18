@@ -118,7 +118,7 @@ static partial class ClrMemberResolution
             node.SelectedGenericCallable = id;
         switch (node)
         {
-            case BirCallStatic c: c.MemberRef = reference; c.DeclarationId = default; c.NativeMethodKey = default; break;
+            case BirCallStatic c: c.Target = c.Target.Bound(reference); break;
             case BirCallInstance c: c.MemberRef = reference; c.Target = BirInstanceTarget.Lowered(c.OwnerType); break;
             case BirConstrainedCall c: c.MemberRef = reference; c.DeclarationId = default; c.NativeMethodKey = default; break;
             case BirNewDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;

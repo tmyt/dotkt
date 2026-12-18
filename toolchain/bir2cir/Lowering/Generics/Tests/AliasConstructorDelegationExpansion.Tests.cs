@@ -389,8 +389,8 @@ sealed partial class AliasConstructorDelegationExpansion
             throw new InvalidOperationException("Outgoing constructor metadata leaked or rewrote producer source positions");
 
         var call = new BirCallStatic {
-            Owner = new TypeNode.Fqn("Producer.Helper") { ProducerRelative = true },
-            Method = "value", Ret = frame, DeclarationId = "selected-producer-call",
+            Target = BirStaticTarget.Kotlin("selected-producer-call", owner: new TypeNode.Fqn("Producer.Helper") { ProducerRelative = true }),
+            Method = "value", Ret = frame,
         };
         var checkedAdapter = Payload([], [],
             [new BirExpressionStatement { Expr = call }], [call with { }], [frame]);
@@ -406,11 +406,11 @@ sealed partial class AliasConstructorDelegationExpansion
         {
             var invalid = (BirConstructorAdapterPayload)checkedAdapter.DeepClone();
             var selected = inStatement ? ((BirExpressionStatement)invalid.Statements.Value[0]).Expr.Value : invalid.Arguments.Value[0];
-            ((BirCallStatic)selected).DeclarationId = default;
+            ((BirCallStatic)selected).Target = ((BirCallStatic)selected).Target.ConsumeDeclaration();
             Refuse(() => ConstructorAdapterCarrier.Create(invalid), "outgoing payload call 'Producer.Helper.value'");
-            var bytes = ConstructorAdapterCarrier.Encode(ConstructorAdapterCarrier.Codec, invalid);
-            Refuse(() => ConstructorAdapterCarrier.Import(ConstructorAdapterCarrier.Codec, bytes,
-                "Producer", "constructor adapter fixture"), "materialized payload call 'Producer.Helper.value'");
+            try { ConstructorAdapterCarrier.Encode(ConstructorAdapterCarrier.Codec, invalid); }
+            catch (FormatException) { continue; }
+            throw new InvalidOperationException("Encoded a constructor adapter with an unselected static call");
         }
 
         static void Refuse(Action action, string message)

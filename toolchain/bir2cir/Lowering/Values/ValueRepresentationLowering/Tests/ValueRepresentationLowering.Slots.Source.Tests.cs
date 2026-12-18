@@ -110,7 +110,9 @@ sealed partial class ValueRepresentationLowering
         Require(method.Body.Value[0] is BirReturn { Value.Value: BirValueBlock block }
             && block.Stmts.Value[0] is BirVariable variable && variable.Name.Value != "$valueClassifier$0"
             && ReferenceEquals(variable.Init.Value, actual), "standalone operation lost collision avoidance or cloned an actual nested callable");
-        var receiver = new BirCallStatic { Owner = new TypeNode.Fqn("Effects"), Method = "receiverOnce",
+        var receiver = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Effects")),
+            Method = "receiverOnce",
             Ret = new TypeNode.Fqn("Union"), Args = Array.Empty<IBirExpression>() };
         var adapter = new BirFunctionDeclaration { Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
             new BirReturn { Value = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, "convert"), Recv = receiver,

@@ -281,8 +281,9 @@ static partial class NullableRepresentationMaterialization
         } };
         var inline = new BirCallInline { DeclarationId = "pass", Ga = 1, TypeArgs = new TypeNode[] { TestTv(0) } };
         pass.Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "x" } }, TestStatement(sam), TestStatement(inline) };
-        var call = new BirCallStatic { DeclarationId = "pass", TypeArgs = new TypeNode[] { TestType("kotlin.String") },
-            MemberMethodTypeParams = new[] { TestParameter("T") }, OwnerType = TestType("FrameTest"),
+        var call = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("pass", ownerType: TestType("FrameTest")), TypeArgs = new TypeNode[] { TestType("kotlin.String") },
+            MemberMethodTypeParams = new[] { TestParameter("T") },
             MemberSignature = new TypeNode[] { sourceResult }, MemberReturnType = sourceResult,
             ArgTypes = new TypeNode[] { sourceResult }, Ret = sourceResult };
         var owner = TestClass("ConstructorOwner", TestParameter("T"));
@@ -315,7 +316,8 @@ static partial class NullableRepresentationMaterialization
         foreach (var order in new[] { false, true })
         {
             var result = TestType("Box", TestNullable(TestTv(1)));
-            var closed = new BirCallStatic { OwnerType = TestType("FrameTest"), DeclarationId = "pass", TypeArgs = new TypeNode[] { TestTv(1) } };
+            var closed = new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("pass", ownerType: TestType("FrameTest")), TypeArgs = new TypeNode[] { TestTv(1) } };
             if (order) { closed.Sty = result; closed.Ret = result; } else { closed.Ret = result; closed.Sty = result; }
             var closedCaller = TestMethod("closedCaller" + order, result); closedCaller.TypeParams = new[] { TestParameter("A"), TestParameter("B") };
             closedCaller.Body = new IBirStatement[] { TestStatement(closed) }; methods.Add(closedCaller); closedCalls.Add(closed);

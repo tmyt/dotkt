@@ -967,22 +967,29 @@ class V:
                     self.err(f, path, f"a resolved member identity must ride on a frozen memberRef carrier key, not {carrier!r}")
                     if f.endswith(".bir.json"):
                         self.err(f, path, "memberRef is a bir2cir-authored resolved member identity and must not appear in kotc BIR")
-            if f.endswith(".bir.json") and o.get("k") == "callInstance":
+            if f.endswith(".bir.json") and o.get("k") in ("callInstance", "callStatic"):
                 target = o.get("target")
-                shape = _definitions["birInstanceTarget"]
+                static = o["k"] == "callStatic"
+                shape = _definitions["birStaticTarget" if static else "birInstanceTarget"]
                 if not isinstance(target, dict):
-                    self.err(f, path, "instance call requires a target")
+                    self.err(f, path, "call requires a target")
                 else:
                     case = next((item for item in shape["oneOf"]
                                  if item["properties"]["kind"]["const"] == target.get("kind")), None)
                     if (not case or set(target) - shape["properties"].keys()
                             or any(target.get(k) is None for k in case["required"])
-                            or any(case["properties"].get(k) is False for k in target)
+                            or any(case["properties"].get(k) is False or target[k] is None and k != "owner" for k in target)
+                            or static and (("owner" in target) == ("ownerType" in target)
+                                           or "calleeOwner" in target and ("owner" not in target or target["owner"] is not None))
                             or any(k in o for k in shape["properties"])
                             or any(not isinstance(target[k], str) or not target[k]
                                    for k in ("declarationId", "nativeMethodKey", "awaitProtocol") if k in target)
                             or target.get("anySlot", True) is not True):
-                        self.err(f, path, "invalid instance target")
+                        self.err(f, path, "invalid call target")
+                    for key in ("owner", "ownerType", "calleeOwner", "awaitResult"):
+                        value = target.get(key)
+                        if value is not None and (not isinstance(value, dict) or not isinstance(value.get("t"), str)):
+                            self.err(f, path + "/target/" + key, "expected a structured Type node")
                     external = target.get("externalMember")
                     iterator = external.get("iteratorProtocol") if isinstance(external, dict) else None
                     if (target.get("kind") == "iterator" and not (isinstance(iterator, str) and iterator)
@@ -1454,7 +1461,7 @@ class V:
                         self.err(f, p, "eventDeclarationId must select a Kotlin event declaration in BIR")
                     continue
                 if key == "externalMember":
-                    if not f.endswith(".bir.json") or not (quoted_call or role == "instance-target" or o.get("k") == "callStatic"):
+                    if not f.endswith(".bir.json") or not (quoted_call or role == "call-target"):
                         self.err(f, p, "externalMember belongs to a BIR member call and must be consumed before CIR")
                     self.external_member_binding(f, p, val)
                     continue
@@ -1519,8 +1526,8 @@ class V:
                 if (o.get("k") == "expressionQuote" and key == "tree") or (
                         role == "quote" and key in ("call", "binary", "upcast", "left", "right", "receiver", "arguments")):
                     child_role = "quote"
-                elif key == "target" and o.get("k") == "callInstance" and f.endswith(".bir.json"):
-                    child_role = "instance-target"
+                elif key == "target" and o.get("k") in ("callInstance", "callStatic") and f.endswith(".bir.json"):
+                    child_role = "call-target"
                 elif key == "ctors" and (path == "" or is_type_decl):
                     child_role = "constructor"
                 elif key == "methods" and (path == "" or is_type_decl):

@@ -154,7 +154,7 @@ static partial class NullableRepresentationDemand
         var scalar = Owner("Scalar", NullableTv());
         var callee = Method("callee", Applied("Box", NullableTv("method")));
         var caller = Method("caller", new TypeNode.Fqn("kotlin.Unit"), new BirCallStatic {
-            DeclarationId = "callee", TypeArgs = new[] { Tv("method") },
+            Target = BirStaticTarget.Kotlin("callee"), TypeArgs = new[] { Tv("method") },
         });
         caller.Virtual = true;
         var arrayBody = Method("arrayBody", new TypeNode.Fqn("kotlin.Unit"), new BirNewArraySized { Elem = NullableTv("method") });
@@ -162,7 +162,7 @@ static partial class NullableRepresentationDemand
         var callFromCtor = Owner("BodyOnly", Tv());
         callFromCtor.Ctors = new[] { new BirConstructor {
             Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirExpressionStatement {
-                Expr = new BirCallStatic { DeclarationId = "callee", TypeArgs = new[] { Tv() } },
+                Expr = new BirCallStatic { Target = BirStaticTarget.Kotlin("callee"), TypeArgs = new[] { Tv() } },
             } },
         } };
         var usesBodyOwner = Owner("UsesBodyOwner", Applied("BodyOnly", Tv()));
@@ -196,11 +196,11 @@ static partial class NullableRepresentationDemand
         var freeArray = Method("freeArray", new TypeNode.Fqn("kotlin.Unit"), new BirNewArraySized { Elem = NullableTv("method") });
         freeArray.Static = true;
         var freeCaller = Method("freeCaller", new TypeNode.Fqn("kotlin.Unit"), new BirCallStatic {
-            DeclarationId = "freeArray", TypeArgs = new[] { Tv("method") },
+            Target = BirStaticTarget.Kotlin("freeArray"), TypeArgs = new[] { Tv("method") },
         });
         freeCaller.Static = true;
         var fixedCaller = Method("fixedCaller", new TypeNode.Fqn("kotlin.Unit"), new BirCallStatic {
-            DeclarationId = "freeCaller", TypeArgs = new[] { Tv("method") },
+            Target = BirStaticTarget.Kotlin("freeCaller"), TypeArgs = new[] { Tv("method") },
         });
         fixedCaller.Static = false;
         fixedCaller.Virtual = true;
@@ -224,7 +224,7 @@ static partial class NullableRepresentationDemand
         var publishedThin = Method("publishedThin", new TypeNode.Fqn("kotlin.Unit"));
         publishedThin.Static = true;
         var thinCaller = Method("thinCaller", new TypeNode.Fqn("kotlin.Unit"), new BirCallStatic {
-            DeclarationId = "publishedThin", TypeArgs = new[] { Tv("method") },
+            Target = BirStaticTarget.Kotlin("publishedThin"), TypeArgs = new[] { Tv("method") },
         });
         thinCaller.Static = true;
         var published = Collect(new[] { new BirFileDeclaration {
@@ -326,16 +326,16 @@ static partial class NullableRepresentationDemand
         {"fileClass":"StorageCalls","methods":[
           {"name":"virtualUse","declarationId":"virtual-use","virtual":true,"typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
-            {"k":"exprStmt","expr":{"k":"callStatic","declarationId":"forward","typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
+            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"forward"},"typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
           {"name":"forward","declarationId":"forward","typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
-            {"k":"exprStmt","expr":{"k":"callStatic","declarationId":"leaf","typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
+            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"leaf"},"typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
           {"name":"leaf","declarationId":"leaf","typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
-            {"k":"exprStmt","expr":{"k":"callStatic","declarationId":"storage-source","typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
+            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"storage-source"},"typeArgs":[{"t":"tv","scope":"method","i":0}]}}]},
           {"name":"nullableForward","typeParams":[{"name":"T"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
-            {"k":"exprStmt","expr":{"k":"callStatic","declarationId":"storage-source","typeArgs":[
+            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"storage-source"},"typeArgs":[
               {"t":"nullable","of":{"t":"tv","scope":"method","i":0}}]}}]}],
          "types":[
           {"kind":"class","name":"StorageOuter","typeParams":[{"name":"T"}],"fields":[

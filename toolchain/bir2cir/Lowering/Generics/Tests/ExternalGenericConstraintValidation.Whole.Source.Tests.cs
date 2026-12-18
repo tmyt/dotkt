@@ -36,8 +36,10 @@ static partial class ExternalGenericConstraintValidation
             // A real referenced declaration owns !!0, not this nongeneric
             // caller. Both its MemberRef and carried selection vectors stay
             // outside the whole use-site check's caller frame.
-            var selectedCall = new BirCallStatic { Owner = member.DeclaringType, Method = reflected.Name,
-                MemberRef = member, TypeArgs = new TypeNode[] { integer },
+            var selectedCall = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(member.DeclaringType).Bound(member),
+                Method = reflected.Name,
+                 TypeArgs = new TypeNode[] { integer },
                 Sig = new TypeNode[] { Application(methodVariable) },
                 ShapeTypes = new TypeNode[] { Application(methodVariable) },
                 ArgTypes = new TypeNode[] { Application(methodVariable) },

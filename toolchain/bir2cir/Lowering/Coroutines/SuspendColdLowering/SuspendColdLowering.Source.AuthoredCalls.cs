@@ -9,8 +9,10 @@ static partial class SuspendColdLowering
         BirCallStatic CreateAuthoredStatic(SourceHelperCall request)
         {
             var selected = SelectAuthoredCall(request, isStatic: true);
-            return new BirCallStatic { Owner = selected.Owner, Method = request.Method,
-                DeclarationId = selected.Identity, TypeArgs = selected.Arguments, Sig = selected.Parameters,
+            return new BirCallStatic {
+                Target = BirStaticTarget.Kotlin(selected.Identity, owner: selected.Owner),
+                Method = request.Method,
+                TypeArgs = selected.Arguments, Sig = selected.Parameters,
                 Args = request.Arguments, Ret = request.Result };
         }
 

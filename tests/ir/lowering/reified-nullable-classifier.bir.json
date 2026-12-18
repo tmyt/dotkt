@@ -35,8 +35,8 @@
       "params": [{"name": "value", "type": {"t": "nullable", "of": {"t": "fqn", "name": "kotlin.Any"}}}],
       "ret": {"t": "fqn", "name": "kotlin.Boolean"},
       "body": [{"k": "return", "value": {
-        "k": "callStatic", "owner": {"t": "fqn", "name": "ReifiedNullableClassifierKt"},
-        "method": "accepts", "declarationId": "classifier:accepts",
+        "k": "callStatic", "target": { "kind": "kotlin", "owner": {"t": "fqn", "name": "ReifiedNullableClassifierKt"}, "declarationId": "classifier:accepts" },
+        "method": "accepts",
         "sig": [{"t": "nullable", "of": {"t": "fqn", "name": "kotlin.Any"}}],
         "ret": {"t": "fqn", "name": "kotlin.Boolean"},
         "typeArgs": [{"t": "nullable", "of": {"t": "fqn", "name": "kotlin.Int"}}],
@@ -48,8 +48,8 @@
       "params": [{"name": "value", "type": {"t": "nullable", "of": {"t": "fqn", "name": "kotlin.Any"}}}],
       "ret": {"t": "fqn", "name": "kotlin.Boolean"},
       "body": [{"k": "return", "value": {
-        "k": "callStatic", "owner": {"t": "fqn", "name": "ReifiedNullableClassifierKt"},
-        "method": "accepts", "declarationId": "classifier:accepts",
+        "k": "callStatic", "target": { "kind": "kotlin", "owner": {"t": "fqn", "name": "ReifiedNullableClassifierKt"}, "declarationId": "classifier:accepts" },
+        "method": "accepts",
         "sig": [{"t": "nullable", "of": {"t": "fqn", "name": "kotlin.Any"}}],
         "ret": {"t": "fqn", "name": "kotlin.Boolean"},
         "typeArgs": [{"t": "fqn", "name": "kotlin.Comparable", "args": [{"t": "fqn", "name": "kotlin.Int"}]}],

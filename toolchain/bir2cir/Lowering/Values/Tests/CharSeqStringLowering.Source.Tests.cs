@@ -19,7 +19,7 @@ static partial class CharSeqStringLowering
         BirFunctionDeclaration Method(string name, IBirStatement[] body, TypeNode ret = null, BirParameter[] parameters = null)
             => new() { Name = name, Params = parameters ?? Array.Empty<BirParameter>(), Ret = ret ?? unit, Body = body };
         BirCallStatic Unknown(string name, TypeNode ret = null) => new() {
-            Owner = SourceType("Referenced.Text"), Method = name, Sig = Array.Empty<TypeNode>(),
+            Target = BirStaticTarget.Lowered(SourceType("Referenced.Text")), Method = name, Sig = Array.Empty<TypeNode>(),
             Args = Array.Empty<IBirExpression>(), Ret = ret ?? any,
         };
         bool StringType(TypeNode type) => type is TypeNode.Fqn { Name: "kotlin.String" };
@@ -42,7 +42,7 @@ static partial class CharSeqStringLowering
             Sty = nullableCs, Ret = nullableCs, DynRet = nullableCs, MemberReturnType = nullableCs,
         };
         var externalCall = new BirCallStatic {
-            Owner = SourceType("Referenced.Text"), Method = "localText", Sig = new[] { cs },
+            Target = BirStaticTarget.Lowered(SourceType("Referenced.Text")), Method = "localText", Sig = new[] { cs },
             Args = new IBirExpression[] { ReadSource("custom") }, Ret = cs,
         };
         var blockRead = new BirLocal { Name = "inside", Sty = cs };
@@ -176,7 +176,9 @@ static partial class CharSeqStringLowering
         TypeNode frozen = new TypeNode.Fn(false, cs, new[] { cs });
         TypeNode containerType = new TypeNode.Fqn("Container", new TypeNode[] { cs, nested });
         TypeNode suspendType = new TypeNode.Fn(true, cs, new[] { cs }, Ctx: Array.Empty<TypeNode>());
-        var leafCall = new BirCallStatic { Owner = SourceType("Referenced.Text"), Method = "signature",
+        var leafCall = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(SourceType("Referenced.Text")),
+            Method = "signature",
             Sig = new[] { containerType, suspendType },
             Args = new IBirExpression[] { ReadSource("holder"), ReadSource("suspended") }, Ret = unit };
         var frozenParameter = new BirParameter { Name = "callback",

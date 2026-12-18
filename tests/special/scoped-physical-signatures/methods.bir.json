@@ -20,8 +20,8 @@
       "params": [{ "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeLeft" } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": {
-        "k": "callStatic", "owner": { "t": "fqn", "name": "ScopeCollisionKt" },
-        "method": "left", "declarationId": "choose-left",
+        "k": "callStatic", "target": { "kind": "kotlin", "owner": { "t": "fqn", "name": "ScopeCollisionKt" }, "declarationId": "choose-left" },
+        "method": "left",
         "sig": [{ "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeLeft" }],
         "ret": { "t": "fqn", "name": "kotlin.Int" }, "args": [{ "k": "local", "name": "value" }]
       } }]
@@ -31,8 +31,8 @@
       "params": [{ "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeRight" } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": {
-        "k": "callStatic", "owner": { "t": "fqn", "name": "ScopeCollisionKt" },
-        "method": "right", "declarationId": "choose-right",
+        "k": "callStatic", "target": { "kind": "kotlin", "owner": { "t": "fqn", "name": "ScopeCollisionKt" }, "declarationId": "choose-right" },
+        "method": "right",
         "sig": [{ "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeRight" }],
         "ret": { "t": "fqn", "name": "kotlin.Int" }, "args": [{ "k": "local", "name": "value" }]
       } }]

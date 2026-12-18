@@ -83,7 +83,7 @@ static partial class AliasHelperHoist
         var producer = foreign with { CalleeOwner = producerOwner };
         var exact = foreign with { CalleeOwner = lexicalOwner,
             MemberRef = new BirMemberReference { Assembly = "LinkedProducer", Name = target.Name } };
-        var staticUse = new BirCallStatic { Method = "liftedSourceName", DeclarationId = liftId, CalleeOwner = lexicalOwner };
+        var staticUse = new BirCallStatic { Method = "liftedSourceName", Target = BirStaticTarget.Kotlin(liftId, calleeOwner: lexicalOwner) };
         var boundUse = new BirNewBoundDelegate { Method = "liftedSourceName", DeclarationId = liftId, CalleeOwner = lexicalOwner };
         var plain = new BirClassDefinition { Name = "Kept", Kind = "class", Methods = new[] { source } };
         var alias = new BirClassDefinition { Name = "kotlin.Array", Kind = "class" };

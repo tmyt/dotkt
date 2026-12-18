@@ -104,8 +104,13 @@
           "k": "exprStmt",
           "expr": {
             "k": "callStatic",
+            "target": {
+              "kind": "kotlin",
+              "declarationId": "nullable-charsequence-collapse:sink",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "NullableCharSequenceCollapseKt" }
+            },
             "method": "nullableSink",
-            "declarationId": "nullable-charsequence-collapse:sink",
             "sig": [
               {
                 "t": "nullable",

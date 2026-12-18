@@ -434,7 +434,7 @@ for proj in "${PROJECTS[@]}"; do
 				| .companionGetterDeclarationId)) as $ids
 			| ($ids | length == 1 and (.[0] | type == "string"))
 			and ([.. | objects | select(.method? == "relocatedContextField" or .name? == "relocatedContextField")]
-				| any(.k == "callStatic" and .prop == "get" and .declarationId == $ids[0] and .companionReceiver == null)
+				| any(.k == "callStatic" and .prop == "get" and .target.declarationId == $ids[0] and .companionReceiver == null)
 				and all(.k != "staticField"))
 		' "$dir/obj/$CONFIGURATION/net10.0/bir/KotlinMetadataRoundtripTests.bir.json" \
 			>"$ROOT/build/nunit-$name.relocated-companion-getter.log" 2>&1; then

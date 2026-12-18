@@ -105,7 +105,8 @@ static partial class DeclarationIdentityBinding
         var receiver = new BirLocal { Name = "receiver" };
         var argument = new BirLocal { Name = "argument" };
         var arguments = new IBirExpression[] { argument, new BirLocal { Name = "second" }, new BirLocal { Name = "third" } };
-        var stat = new BirCallStatic { DeclarationId = id, Sig = Signature(), Prop = "get", Args = arguments };
+        var stat = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin(id), Sig = Signature(), Prop = "get", Args = arguments };
         var instance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, id), Sig = Signature(), Prop = "get", Recv = receiver };
         var constrained = new BirConstrainedCall { DeclarationId = id, Sig = Signature(), Prop = "get" };
         var unbound = new BirNewDelegate { DeclarationId = id, Sig = Signature() };
@@ -183,7 +184,7 @@ static partial class DeclarationIdentityBinding
                 && signature.Value[2] == Named("System.Int32") && parameters.Value[2] is TypeNode.Mod,
                 "selected declaration return/discriminator or partial physical signature rewrite changed");
 
-        var unresolved = new BirCallStatic { DeclarationId = "missing" };
+        var unresolved = new BirCallStatic { Target = BirStaticTarget.Kotlin("missing") };
         try
         {
             ApplyLocal(new[] { new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {

@@ -17,9 +17,12 @@
             "op": "+",
             "lhs": {
               "k": "callStatic",
-              "owner": { "t": "fqn", "name": "PhysicalOperandDeclarationKt" },
+              "target": {
+                "kind": "kotlin",
+                "owner": { "t": "fqn", "name": "PhysicalOperandDeclarationKt" },
+                "declarationId": "fixture:physical-operand-declaration-result:sideEffect"
+              },
               "method": "sideEffect",
-              "declarationId": "fixture:physical-operand-declaration-result:sideEffect",
               "sig": [],
               "args": []
             },

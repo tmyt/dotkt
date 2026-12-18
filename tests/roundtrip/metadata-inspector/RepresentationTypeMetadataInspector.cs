@@ -204,11 +204,11 @@ internal static class RepresentationTypeMetadataInspector
             && node["name"]?.GetValue<string>() == "dotkt$CharSequence"),
             "consumer BIR leaked the physical representation classifier");
         var calls = nodes.Where(node => node["k"]?.GetValue<string>() == "callStatic"
-            && node["ownerType"]?["name"]?.GetValue<string>() == Package + ".RepresentationTypesKt").ToArray();
+            && node["target"]?["ownerType"]?["name"]?.GetValue<string>() == Package + ".RepresentationTypesKt").ToArray();
         foreach (var name in new[] { "representationAt", "echoRepresentation", "nullableRepresentation",
                      "genericRepresentation", "boundedRepresentation", "boxedRepresentation", "nativeRepresentation" })
             Require(calls.Any(call => call["method"]?.GetValue<string>() == name
-                && !string.IsNullOrEmpty(call["declarationId"]?.GetValue<string>())),
+                && !string.IsNullOrEmpty(call["target"]?["declarationId"]?.GetValue<string>())),
                 "consumer did not bind the ordinary imported declaration: " + name);
         var genericCalls = calls.Where(call => call["method"]?.GetValue<string>() == "genericRepresentation").ToArray();
         Require(genericCalls.Length == 2 && genericCalls.All(call => call["shapeTypes"] is JsonArray { Count: 2 } shape

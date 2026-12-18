@@ -28,16 +28,24 @@ static partial class GenericStaticOwnerBinding
         var eventRaise = new BirEventRaise { Static = true, Type = new TypeNode.Fqn("Owner"), Event = "Changed",
             Args = new IBirExpression[] { argument } };
         var instanceEvent = new BirEventGet { Static = false, Type = new TypeNode.Fqn("Owner"), Name = "InstanceChanged" };
-        var call = new BirCallStatic { OwnerType = new TypeNode.Fqn("Owner"), Method = "read",
-            DeclarationId = "read-id", MemberOwnerTypeParams = OptionalField<BirTypeParameter[]>.Null,
-            MemberMethodTypeParams = descriptor, CalleeOwner = new TypeNode.Fqn("SourceFacade"),
+        var call = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("read-id", ownerType: new TypeNode.Fqn("Owner"), calleeOwner: new TypeNode.Fqn("SourceFacade")),
+            Method = "read",
+            MemberOwnerTypeParams = OptionalField<BirTypeParameter[]>.Null,
+            MemberMethodTypeParams = descriptor,
             Args = new IBirExpression[] { eventRead }, Ret = new TypeNode.Fqn("kotlin.Int"),
             Sty = new TypeNode.Fqn("kotlin.Int") };
-        var alreadyPhysical = new BirCallStatic { Owner = new TypeNode.Fqn(carrierName), Method = "read" };
+        var alreadyPhysical = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn(carrierName)),
+            Method = "read" };
         var emptyArgs = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("Owner", Array.Empty<TypeNode>()), Name = "state" };
         var constructed = new TypeNode.Fqn("Owner", new TypeNode[] { new TypeNode.Tv("type", 0), new TypeNode.Tv("type", 1) });
-        var closedCall = new BirCallStatic { Owner = constructed, Method = "closed", MemberOwnerTypeParams = descriptor };
-        var absentOwner = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "unowned",
+        var closedCall = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(constructed),
+            Method = "closed", MemberOwnerTypeParams = descriptor };
+        var absentOwner = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(OptionalField<TypeNode>.Null),
+            Method = "unowned",
             MemberOwnerTypeParams = descriptor };
         var body = new IBirStatement[] { Statement(write), Statement(late), Statement(instanceLate), Statement(eventRaise),
             Statement(instanceEvent), Statement(call), Statement(alreadyPhysical), Statement(emptyArgs),

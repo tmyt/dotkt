@@ -56,7 +56,7 @@ static partial class CapturedGenericInvocation
                 IBirExpression use = receiver
                     ? ClrMemberResolution.SelectedPhysicalInstanceCall(host, continuation, env[0], args, Signature(), ret)
                         with { Virtual = false, CalleeRet = enclosing.Ret, TypeArgs = types }
-                    : new BirCallStatic { Owner = host, Method = continuation.Name, Ret = ret,
+                    : new BirCallStatic { Target = BirStaticTarget.Lowered(host), Method = continuation.Name, Ret = ret,
                         CalleeRet = enclosing.Ret, Sig = Signature(), TypeArgs = types, Args = args,
                         LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(continuation) };
                 return new BirValueBlock { Type = ret,

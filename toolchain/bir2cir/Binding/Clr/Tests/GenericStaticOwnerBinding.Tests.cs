@@ -32,7 +32,9 @@ static partial class GenericStaticOwnerBinding
         var raise = new BirEventRaise { Type = new TypeNode.Fqn("Generic"), Event = "Changed", Static = true,
             Args = new IBirExpression[] { argument } };
         // The target owner's F-bound is declaration metadata, not a capture of this member's lexical frame.
-        var access = new BirCallStatic { OwnerType = new TypeNode.Fqn("Generic"), Method = "source",
+        var access = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(ownerType: new TypeNode.Fqn("Generic")),
+            Method = "source",
             MemberOwnerTypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] {
                 new TypeNode.Fqn("Comparable", new TypeNode[] { new TypeNode.Tv("type", 0) }) } } } };
         if (ContainsOwnerTypeVariable(access) || !ContainsOwnerTypeVariable(new BirFunctionDeclaration {
@@ -50,7 +52,8 @@ static partial class GenericStaticOwnerBinding
         var constructionSnapshot = construction.DeepClone();
         if (ContainsOwnerTypeVariable(construction) || !construction.StructurallyEquals(constructionSnapshot))
             throw new InvalidOperationException("Generic static capture check read target constructor descriptors in the enclosing frame");
-        var targetCall = new BirCallStatic { OwnerType = new TypeNode.Fqn("Target", new TypeNode[] { text }),
+        var targetCall = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(ownerType: new TypeNode.Fqn("Target", new TypeNode[] { text })),
             Method = "read", TypeArgs = new TypeNode[] { text }, ArgTypes = new TypeNode[] { outerVariable },
             Sig = new TypeNode[] { outerVariable }, Args = Array.Empty<IBirExpression>() };
         if (ContainsOwnerTypeVariable(targetCall))
@@ -59,7 +62,7 @@ static partial class GenericStaticOwnerBinding
             construction with { Type = new TypeNode.Fqn("Target", new TypeNode[] { outerVariable }) },
             construction with { ArgTypes = new TypeNode[] { outerVariable } },
             construction with { Args = new IBirExpression[] { new BirLocal { Name = "outer", Sty = outerVariable } } },
-            targetCall with { OwnerType = new TypeNode.Fqn("Target", new TypeNode[] { outerVariable }) },
+            targetCall with { Target = targetCall.Target.WithOwnerType(new TypeNode.Fqn("Target", new TypeNode[] { outerVariable })) },
             targetCall with { TypeArgs = new TypeNode[] { outerVariable } },
             new BirInlineCapture { SharedCellTypeParams = new[] {
                 new BirTypeParameter { Name = "Captured", Constraints = new TypeNode[] { outerVariable } } } },

@@ -26,7 +26,7 @@ static partial class MapVarianceRealign
             Declaration("unrelated", new TypeNode.Fqn("kotlin.collections.Map", new[] { M(3), M(2), M(1), M(0) })),
             Declaration("selected", selected),
         } } });
-        BirCallStatic Call() => new() { Method = "sameName", DeclarationId = "selected",
+        BirCallStatic Call() => new() { Method = "sameName", Target = BirStaticTarget.Kotlin("selected"),
             TypeArgs = new[] { any, M(0), any, M(2) }, Args = new IBirExpression[] { new BirLocal { Name = "map" } } };
         var env = new Dictionary<string, TypeNode>(StringComparer.Ordinal) {
             ["map"] = new TypeNode.Fqn("kotlin.collections.MutableMap", new[] { text, M(0), M(1), text, M(2) }),
@@ -52,7 +52,8 @@ static partial class MapVarianceRealign
         var temporary = new BirVariable { Name = "temporary", Type = new TypeNode.Fqn("kotlin.collections.MutableMap", new TypeNode[] { any, any }),
             Init = new BirLocal { Name = "source" } };
         var instance = new BirCallInstance { Target = BirInstanceTarget.Lowered(temporary.Type), Recv = new BirLocal { Name = "temporary" }, Method = "get" };
-        var beforeDeclaration = new BirCallStatic { DeclarationId = "method", TypeArgs = new TypeNode[] { any },
+        var beforeDeclaration = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("method"), TypeArgs = new TypeNode[] { any },
             Args = new IBirExpression[] { new BirLocal { Name = "later", Sty = new TypeNode.Fqn("Ignored") } } };
         var later = new BirVariable { Name = "later", Type = bound };
         var cycleA = new BirVariable { Name = "cycleA", Type = any, Init = new BirLocal { Name = "cycleB" } };

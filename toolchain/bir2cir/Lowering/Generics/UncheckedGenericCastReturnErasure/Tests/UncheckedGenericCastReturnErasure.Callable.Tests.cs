@@ -103,7 +103,7 @@ static partial class UncheckedGenericCastReturnErasure
         }
 
         var read = Unchecked("read");
-        var call = new BirCallStatic { Method = "read", DeclarationId = "read", Owner = new TypeNode.Fqn("Flow"),
+        var call = new BirCallStatic { Method = "read", Target = BirStaticTarget.Kotlin("read", owner: new TypeNode.Fqn("Flow")),
             TypeArgs = new TypeNode[] { variable }, Args = Array.Empty<IBirExpression>(), Sty = variable };
         var deferred = new BirVariable { Name = "value", Type = variable, Init = call };
         var argument = new BirLocal { Name = "value", Sty = variable };

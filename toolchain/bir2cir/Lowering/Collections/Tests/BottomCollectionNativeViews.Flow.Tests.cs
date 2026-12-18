@@ -16,7 +16,9 @@ static partial class BottomCollectionNativeViews
         static void Require(bool value, string message)
         { if (!value) throw new InvalidOperationException("Opaque collection result flow: " + message); }
         var unrelated = Read();
-        PlanOpaqueCollectionOperand(new BirCallStatic { Owner = Face("Source"), Method = "Remember", Ret = Obj, Args = new IBirExpression[] { unrelated } });
+        PlanOpaqueCollectionOperand(new BirCallStatic {
+            Target = BirStaticTarget.Lowered(Face("Source")),
+            Method = "Remember", Ret = Obj, Args = new IBirExpression[] { unrelated } });
         Require(unrelated.OpaqueCollectionResult == null && unrelated.Ret.Value == canonical,
             "an ordinary call argument acquired result-flow permission");
 

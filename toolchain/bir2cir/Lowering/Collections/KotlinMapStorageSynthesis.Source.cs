@@ -108,7 +108,7 @@ static partial class KotlinMapStorageSynthesis
         TypeNode[] typeArgs, TypeNode[] sourceSignature, params IBirExpression[] args)
     {
         var plan = PlanHelper(refs, owner, name, typeArgs, sourceSignature, projectReferencedValueType);
-        return new() { Owner = F(owner), Method = name, DeclarationId = plan.DeclarationId,
+        return new() { Target = BirStaticTarget.Kotlin(plan.DeclarationId, owner: F(owner)), Method = name,
             TypeArgs = plan.TypeArguments.Select(SourceType).ToArray(), Sig = plan.Signature.Select(SourceType).ToArray(),
             Ret = SourceType(ret), Args = args };
     }
@@ -128,9 +128,10 @@ static partial class KotlinMapStorageSynthesis
         // have been consumed. State the finished physical operand directly.
         var factory = ClrMemberReferences.MemberRefOf(refs, null, @default, MemberRefNode.Kinds.Method, definition, owner.Args);
         var comparer = new BirCallStatic {
-            Owner = ClrMemberResolution.ExactDeclaringOwner(factory), Method = factory.Name,
+            Target = BirStaticTarget.Lowered(ClrMemberResolution.ExactDeclaringOwner(factory)).Bound(BirMemberReference.FromPhysical(factory)),
+            Method = factory.Name,
             Ret = ClrMemberResolution.ExactDeclaringOwner(factory), Sig = factory.ParameterTypes,
-            Args = Array.Empty<IBirExpression>(), MemberRef = BirMemberReference.FromPhysical(factory),
+            Args = Array.Empty<IBirExpression>(),
         };
         var comparison = ClrMemberReferences.MemberRefOf(refs, null, equals, MemberRefNode.Kinds.Method, definition, owner.Args);
         return ClrMemberResolution.SelectedPhysicalInstanceCall(comparison, comparer, [left, right], SourceType(Bool));

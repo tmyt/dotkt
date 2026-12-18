@@ -1006,8 +1006,8 @@ sealed partial class ReferenceMetadataIndex
                 || method.ReturnType is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
                 throw new InvalidOperationException("Method reference did not use the selected shipped MethodDef, owner and exact signature");
             var linked = BirMemberReference.FromPhysical(method);
-            var retained = new BirCallStatic { MemberRef = linked, DeclarationId = "selected-callable",
-                NativeMethodKey = index.NativeMethodKeyOf(index.PhysicalTwinOf(owner.GetMethod("Read"))) };
+            var retained = new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("selected-callable", nativeMethodKey: index.NativeMethodKeyOf(index.PhysicalTwinOf(owner.GetMethod("Read")))).WithMemberRef(linked) };
             ClrMemberResolution.ResolveReferencedStaticCalls(retained, index, null, null,
                 _ => throw new InvalidOperationException("Linked call requested a new signature"), _ => { });
             if (!ReferenceEquals(retained.MemberRef.Value, linked) || retained.DeclarationId.IsPresent || retained.NativeMethodKey.IsPresent)

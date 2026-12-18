@@ -17,8 +17,12 @@
           "kotlinStatic": true,
           "init": {
             "k": "callStatic",
-            "ownerType": { "t": "fqn", "name": "ReferenceGenericStaticProbe" },
-            "method": "seed", "declarationId": "fixture:reference-generic-static-self-init:seed",
+            "target": {
+              "kind": "kotlin",
+              "ownerType": { "t": "fqn", "name": "ReferenceGenericStaticProbe" },
+              "declarationId": "fixture:reference-generic-static-self-init:seed"
+            },
+            "method": "seed",
             "sig": [],
             "args": []
           }

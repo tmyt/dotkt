@@ -846,16 +846,21 @@ internal fun BirEmitter.staticCall(
 	val id = declarationIdForPhysicalAllocation(declaration)
 	val key = nativeDeclarationKey(declaration, "methodKey")
 	val suspension = sourceCallSuspension(declaration)
-	require(id != null || key != null || suspension.awaitProtocol != null) {
-		"Static call to ${declaration.name} has no selected declaration or operation"
+	val producer = if (owner === BirField.Null) calleeOwnerType(declaration) else null
+	val projection = clrExternalMember(declaration)
+	val anySlot = true.takeIf { isAnySlotMethod(declaration) }
+	val target = when {
+		suspension.awaitProtocol != null -> {
+			require(key == null && projection == null && anySlot == null)
+			BirStaticTarget.Await(suspension.awaitProtocol, requireNotNull(suspension.awaitResult), owner, ownerType, producer, id)
+		}
+		id != null -> BirStaticTarget.Kotlin(id, owner, ownerType, producer, key, projection, anySlot)
+		key != null -> BirStaticTarget.Native(key, owner, ownerType, producer, projection, anySlot)
+		else -> error("Static call to ${declaration.name} has no selected declaration or operation")
 	}
-	return BirCallStatic(method, args, owner = owner, ownerType = ownerType, prop = prop,
+	return BirCallStatic(target, method, args, prop = prop,
 		sig = sig, typeArgs = typeArgs, shapeTypes = shapeTypes, argTypes = argTypes, ret = ret,
-		calleeOwner = if (owner === BirField.Null) calleeOwnerType(declaration) else null,
-		companionReceiver = companionReceiver, companionCall = companionCall,
-		declarationId = id, nativeMethodKey = key, externalMember = clrExternalMember(declaration),
-		anySlot = true.takeIf { isAnySlotMethod(declaration) }, suspendCall = suspension.suspendCall,
-		awaitProtocol = suspension.awaitProtocol, awaitResult = suspension.awaitResult)
+		companionReceiver = companionReceiver, companionCall = companionCall, suspendCall = suspension.suspendCall)
 }
 
 /** Construct a target from the selected declaration, never from a rendered call's spelling or signature. */

@@ -5,7 +5,7 @@ adapter is deleted with the last DOM pass; it is not a second internal IR or a
 transport codec. Source aliases never enter that remaining DOM graph.
 """
 import json
-from bir_lowering_models import graph_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records
+from bir_lowering_models import CALL_TARGETS, graph_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records
 
 
 def outputs(root, definitions):
@@ -65,8 +65,8 @@ def outputs(root, definitions):
                 expression = f"Field<{cs(field)}>(fields, {json.dumps(key)}, value => {read(field)}{literal})"
             if info["domain"] == "birTarget":
                 lines += [f"            {expression},"]
-            elif refkey(field) == "birInstanceTarget":
-                lines += ['            Target = ReadBirInstanceTarget(fields["target"]!),']
+            elif refkey(field) in CALL_TARGETS.values():
+                lines += [f'            Target = Read{cs(field)}(fields["target"]!),']
             else:
                 lines += [f"            {prop} = {expression},"]
         if info["domain"] == "birTarget":

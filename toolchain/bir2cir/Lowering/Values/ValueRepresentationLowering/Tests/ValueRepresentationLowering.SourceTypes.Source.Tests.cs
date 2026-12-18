@@ -30,7 +30,8 @@ sealed partial class ValueRepresentationLowering
         var method = new BirFunctionDeclaration { Name = "read", Params = new[] { coalesced, retained, unchanged }, Ret = array,
             ClrInterfaceImpls = new[] { descriptor }, ClrBaseImpls = new[] { (BirMethodImpl)descriptor.DeepClone() },
             Overrides = new[] { new BirOverride { Owner = union } }, Body = new IBirStatement[] {
-                new BirExpressionStatement { Expr = lambda }, new BirExpressionStatement { Expr = new BirCallStatic { MemberRef = member } } } };
+                new BirExpressionStatement { Expr = lambda }, new BirExpressionStatement { Expr = new BirCallStatic {
+                    Target = BirStaticTarget.Lowered().Bound(member) } } } };
         var field = new BirFieldDeclaration { Name = "field", Type = union, _nativeLocation = true };
         var property = new BirPropertyDeclaration { Name = "property", Type = union };
         var frame = new NullableRepresentationFrame(1, Array.Empty<int>());

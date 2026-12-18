@@ -22,8 +22,10 @@ sealed partial class ValueRepresentationLowering
         var split = target.LastIndexOf('.');
         var owner = target[..split];
         var name = target[(split + 1)..];
-        return new BirCallStatic { Owner = new TypeNode.Fqn(owner), Method = name,
-            DeclarationId = HelperIdentity(owner, name, parameters), Sig = parameters.Select(BirGraphValue.CopyType).ToArray(),
+        return new BirCallStatic {
+            Target = BirStaticTarget.Kotlin(HelperIdentity(owner, name, parameters), owner: new TypeNode.Fqn(owner)),
+            Method = name,
+            Sig = parameters.Select(BirGraphValue.CopyType).ToArray(),
             Args = arguments.ToArray(), Ret = BirGraphValue.CopyType(result), Sty = BirGraphValue.CopyType(result) };
     }
 

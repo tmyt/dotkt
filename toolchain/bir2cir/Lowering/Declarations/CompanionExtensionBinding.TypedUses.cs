@@ -78,12 +78,9 @@ static partial class CompanionExtensionBinding
                 if (!plan.Identified && plan.Kind is "get" or "set")
                 { value.PropertyName = plan.SourceName; value.PropertyAccessor = plan.Kind; }
                 value.Method = target.PhysicalName;
-                if (!value.DeclarationId.HasValue && target.AccessorDeclarationId is { } accessor) value.DeclarationId = accessor;
+                if (!value.DeclarationId.HasValue && target.AccessorDeclarationId is { } accessor) value.Target = value.Target.WithDeclarationId(accessor);
                 var physical = target.PhysicalOwner;
-                if (value.CalleeOwner.HasValue) value.CalleeOwner = physical;
-                else if (value.Owner.HasValue) value.Owner = physical;
-                else if (value.OwnerType.HasValue) value.OwnerType = physical;
-                else value.CalleeOwner = physical;
+                value.Target = value.Target.Relocated(physical);
                 value.Prop = default; value.CompanionReceiver = default;
                 break;
             case BirNewDelegate value:
@@ -97,8 +94,8 @@ static partial class CompanionExtensionBinding
                     BirLateinitGet value => value.Sty, _ => default,
                 };
                 return new BirCallStatic {
-                    OwnerType = target.PhysicalOwner, Method = target.PhysicalName,
-                    DeclarationId = target.AccessorDeclarationId is { } selected ? selected : default(OptionalField<string>),
+                    Target = BirStaticTarget.Kotlin(target.AccessorDeclarationId, ownerType: target.PhysicalOwner),
+                    Method = target.PhysicalName,
                     PropertyName = plan.SourceName, PropertyAccessor = plan.Kind, Sty = style,
                     Sig = plan.Kind == "set" && target.ValueType != null ? new[] { TypeNode.Parse(target.ValueType) } : Array.Empty<TypeNode>(),
                     Args = argument == null ? Array.Empty<IBirExpression>() : new[] { argument },

@@ -36,7 +36,7 @@ sealed class SourceHelperBinder
     {
         internal BirCallStatic Call(TypeNode[] signature, IBirExpression[] arguments, TypeNode result, TypeNode[] typeArguments = null)
             => new() {
-                Owner = Owner, Method = Method, Sig = signature, Args = arguments, DeclarationId = Identity,
+                Target = BirStaticTarget.Kotlin(Identity, owner: Owner), Method = Method, Sig = signature, Args = arguments,
                 Ret = result == null ? default : OptionalField<TypeNode>.Of(result),
                 TypeArgs = typeArguments == null ? default : OptionalField<TypeNode[]>.Of(typeArguments.Select(SourceArgument).ToArray()),
             };

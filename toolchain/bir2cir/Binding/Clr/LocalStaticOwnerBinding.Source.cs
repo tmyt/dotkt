@@ -56,8 +56,7 @@ static partial class LocalStaticOwnerBinding
                     // The complete signature is also the later overload key.
                     if (!call.Sig.HasValue && call.ArgTypes.HasValue)
                         call.Sig = call.ArgTypes.Value.Select(BirGraphValue.CopyType).ToArray();
-                    call.Owner = new TypeNode.Fqn(statics.PhysicalOwner);
-                    call.OwnerType = default;
+                    call.Target = call.Target.Placed(new TypeNode.Fqn(statics.PhysicalOwner));
                 }
             }
             node.VisitChildren(Walk);

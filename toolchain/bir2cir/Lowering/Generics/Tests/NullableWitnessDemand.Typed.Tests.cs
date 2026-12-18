@@ -86,7 +86,8 @@ sealed partial class NullableWitnessDemand
             Type = boolean, SemanticOwner = "DemandPlans",
             Bindings = new[] { Omission("callback", function) },
             Expr = new BirCallStatic {
-                OwnerType = new TypeNode.Fqn("external.Defaults"), Method = "invoke", DeclarationId = "external-inner",
+                Target = BirStaticTarget.Kotlin("external-inner", ownerType: new TypeNode.Fqn("external.Defaults")),
+                Method = "invoke",
                 Sig = new[] { function }, TypeArgs = new[] { argument }, Ret = boolean,
                 Args = new IBirExpression[] { Read("callback", function) },
             },
@@ -124,14 +125,14 @@ sealed partial class NullableWitnessDemand
                 Omission("test", boolean), Omission("semanticEnum", enumType), Omission("physicalEnum", enumType),
             },
             Expr = new BirCallStatic {
-                OwnerType = new TypeNode.Fqn("external.Generic", new TypeNode[] { callerVariable }),
-                Method = "check", DeclarationId = "external-static", Ret = boolean,
+                Target = BirStaticTarget.Kotlin("external-static", ownerType: new TypeNode.Fqn("external.Generic", new TypeNode[] { callerVariable })),
+                Method = "check", Ret = boolean,
                 Sig = new[] { boolean, boolean, enumType, enumType },
                 Args = new IBirExpression[] { Read("given", boolean), Read("test", boolean), Read("semanticEnum", enumType), Read("physicalEnum", enumType) },
             },
         };
         var draining = HelperPlan(callerVariable);
-        ((BirCallStatic)draining.Expr.Value).DeclarationId = "external-outer";
+        ((BirCallStatic)draining.Expr.Value).Target = ((BirCallStatic)draining.Expr.Value).Target.WithDeclarationId("external-outer");
         BirFunctionDeclaration Caller(string name, IBirExpression expression) => new() {
             Name = name, DeclarationId = name, Params = Array.Empty<BirParameter>(), Ret = boolean,
             TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" } },
@@ -141,7 +142,8 @@ sealed partial class NullableWitnessDemand
             FileClass = "DemandPlans", Methods = new[] {
                 Caller("planned", planned), Caller("draining", draining),
                 Caller("trailing", new BirCallStatic {
-                    OwnerType = new TypeNode.Fqn("external.Defaults"), Method = "constant", DeclarationId = "external-constant",
+                    Target = BirStaticTarget.Kotlin("external-constant", ownerType: new TypeNode.Fqn("external.Defaults")),
+                    Method = "constant",
                     Sig = new[] { boolean }, Args = Array.Empty<IBirExpression>(), Ret = boolean,
                 }),
             },

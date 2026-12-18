@@ -89,7 +89,8 @@ static partial class FBoundStarProjectionErasure
                 args.Add(parameters[i].Equals(destination) ? arg : CapturedGenericInvocation.Cast(destination, arg));
             }
             bridge.Body = new IBirStatement[] { new BirReturn { Value = new BirCallStatic {
-                Owner = new TypeNode.Fqn(inner.Carrier), Method = factory.Name, TypeArgs = types, Args = args.ToArray(),
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn(inner.Carrier)),
+                Method = factory.Name, TypeArgs = types, Args = args.ToArray(),
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(factory),
                 Sig = signature, CalleeParams = signature, Ret = factory.Ret, CalleeRet = factory.Ret,
             } } };

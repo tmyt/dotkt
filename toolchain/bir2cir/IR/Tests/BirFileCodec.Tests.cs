@@ -75,6 +75,7 @@ static partial class BirFileCodec
         {
             var node = (BirGraphNode)Activator.CreateInstance(type, nonPublic: true);
             if (node is BirCallInstance instance) instance.Target = BirInstanceTarget.Kotlin(frame, "selected");
+            if (node is BirCallStatic statik) statik.Target = BirStaticTarget.Kotlin("selected", owner: frame);
             var buffer = new ArrayBufferWriter<byte>();
             var writer = new MessagePackWriter(buffer);
             FileBirMessagePack.WriteNode(ref writer, node, 0);
@@ -86,6 +87,26 @@ static partial class BirFileCodec
         }
 
         foreach (var target in new[] {
+            """{"kind":"kotlin","owner":null,"calleeOwner":{"t":"fqn","name":"Producer"},"declarationId":"selected","nativeMethodKey":"witness"}""",
+            """{"kind":"native","ownerType":{"t":"fqn","name":"Owner","assembly":"Library"},"nativeMethodKey":"method"}""",
+            """{"kind":"await","owner":null,"awaitProtocol":"task","awaitResult":{"t":"fqn","name":"Result"}}""",
+        })
+        {
+            var json = $$$"""{"k":"callStatic","target":{{{target}}},"method":"read","args":[]}""";
+            var expected = (BirCallStatic)ExecutableBirCodec.ReadExpression(BirCarrier.JsonV1, Encoding.UTF8.GetBytes(json));
+            foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+            {
+                var restored = ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, expected));
+                if (!expected.StructurallyEquals((BirGraphValue)restored))
+                    throw new InvalidOperationException($"Changed {codec} static selection: {target}");
+            }
+        }
+
+        foreach (var target in new[] {
+            """{"kind":"kotlin","owner":null,"ownerType":{"t":"fqn","name":"Owner"},"declarationId":"selected"}""",
+            """{"kind":"bound","owner":null,"declarationId":"other","memberRef":{}}""",
+            """{"kind":"bound","owner":{"t":"fqn","name":"Helpers"},"memberRef":{}}""",
+            """{"kind":"bound","owner":{"t":"fqn","name":"Helpers"},"memberRef":{"assembly":"Lib","kind":"method","name":"read","declaringType":{"t":"fqn","name":"Helpers"},"genericArity":0,"returnType":{"t":"fqn","name":"Result"},"parameterTypes":[],"callingConvention":"instance"}}""",
             """{"kind":"kotlin","ownerType":{"t":"fqn","name":"Owner"}}""",
             """{"kind":"native","ownerType":{"t":"fqn","name":"Owner"},"nativeMethodKey":"key","declarationId":"other"}""",
             """{"kind":"inherited","ownerType":{"t":"fqn","name":"Owner"},"overrides":[]}""",
@@ -94,13 +115,16 @@ static partial class BirFileCodec
             """{"kind":"iterator","ownerType":{"t":"fqn","name":"Owner"},"externalMember":{"iteratorProtocol":"iterator"}}""",
         })
         {
-            var json = $$$"""{"k":"callInstance","target":{{{target}}},"method":"read","args":[],"recv":{"k":"this"}}""";
+            foreach (var json in new[] {
+                $$$"""{"k":"callInstance","target":{{{target}}},"method":"read","args":[],"recv":{"k":"this"}}""",
+                $$$"""{"k":"callStatic","target":{{{target}}},"method":"read","args":[]}""",
+            })
             foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
             {
                 var bytes = codec == BirCarrier.JsonV1 ? Encoding.UTF8.GetBytes(json) : MessagePackSerializer.ConvertFromJson(json);
                 try { ExecutableBirCodec.ReadExpression(codec, bytes); }
                 catch (FormatException) { continue; }
-                throw new InvalidOperationException($"Invalid {codec} instance target accepted: {target}");
+                throw new InvalidOperationException($"Invalid {codec} call target accepted: {json}");
             }
         }
 

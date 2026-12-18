@@ -17,7 +17,7 @@ static partial class PhysicalValueCoercion
                 new BirParameter { Name = "reference", Type = new TypeNode.ByRef(variable) },
             };
             var local = new BirVariable { Name = "local", Type = erased, Init = new BirLocal { Name = "generic" } };
-            var call = new BirCallStatic { Owner = new TypeNode.Fqn("Native"), Method = "Write",
+            var call = new BirCallStatic { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Native")), Method = "Write",
                 Sig = new TypeNode[] { new TypeNode.ByRef(variable), new TypeNode.ByRef(integer),
                     new TypeNode.ByRef(variable), new TypeNode.ByRef(variable) },
                 Args = new IBirExpression[] { new BirByRefOf { Inner = new BirLocal { Name = "generic" } },

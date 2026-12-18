@@ -21,7 +21,9 @@ static partial class StarProjectionBoundLowering
             new TypeNode.ByRef(original) }, original, Ctx: new TypeNode[] { original });
         var field = new BirFieldDeclaration { Name = "slot", Type = function, KotlinType = function };
         var descriptor = new BirMethodImpl { Owner = original, Member = "read", Params = new TypeNode[] { original }, Ret = original };
-        var call = new BirCallStatic { Owner = original, OwnerType = original, Method = "read", Ret = original,
+        var call = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(original, ownerType: original),
+            Method = "read", Ret = original,
             Args = Array.Empty<IBirExpression>() };
         var method = new BirFunctionDeclaration { Name = "run", Params = Array.Empty<BirParameter>(), Ret = recursive,
             SuspendSourceRet = original, ClrInterfaceImpls = new[] { descriptor },
