@@ -54,9 +54,23 @@ static partial class DeclarationSelectionCustody
                 Require(Input(node)?.Contains("carries no selected declaration") == true,
                     $"keyless {((BirGraphNode)node).Tag} on another module's owner was accepted");
 
-            var conflicting = new BirNew { Type = imported, ConstructorDeclarationId = "ctor", ConstructorNativeKey = "other" };
-            Require(Input(conflicting) != null && Rejection(() => Admit(conflicting, "payload")) != null,
-                "constructor selection must not depend on which key the consumer reads first");
+            var create = new BirNew { Type = imported, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), ConstructorDeclarationId = "ctor" };
+            var forward = new BirConstructor { Params = Array.Empty<BirParameter>(), BaseArgs = Array.Empty<IBirExpression>(),
+                DelegationSig = Array.Empty<TypeNode>(), Body = Array.Empty<IBirStatement>(), DelegationDeclarationId = "ctor" };
+            var attribute = new BirAttribute { Attr = imported, Args = Array.Empty<IBirAttributeValue>(),
+                ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = "ctor" };
+            void CheckConstructor(BirGraphValue selected, BirGraphValue conflicting)
+            {
+                ValidateInput(selected, "input");
+                Admit(selected, "payload");
+                const string conflict = "conflicting constructor selections";
+                Require(Rejection(() => ValidateInput(conflicting, "input"))?.Contains(conflict) == true
+                    && Rejection(() => Admit(conflicting, "payload"))?.Contains(conflict) == true,
+                    "constructor selection must not depend on which key the consumer reads first");
+            }
+            CheckConstructor(create, create with { ConstructorNativeKey = "other" });
+            CheckConstructor(forward, forward with { DelegationNativeKey = "other" });
+            CheckConstructor(attribute, attribute with { ConstructorNativeKey = "other" });
 
             var inherited = new BirCallInstance { Target = BirInstanceTarget.Inherited(imported, new[] {
                 new BirOverride { Owner = imported with { Name = "Contract" }, Kind = "method", DeclarationId = "m" },

@@ -80,7 +80,7 @@ static partial class DeclarationIdentityBinding
             switch (node)
             {
                 case BirCallStatic call:
-                    var selectedOwner = refs.SelectedReferenceMemberOwner(id);
+                    var selectedOwner = refs.SelectedStaticOwner(id, owner);
                     call.Method = plan.Name; call.Target = call.Target.WithOwner(selectedOwner).WithCalleeOwner(selectedOwner);
                     call.Prop = default; call.DeclarationReferencedFactory = default;
                     if (consumeIdentity) call.Target = call.Target.ConsumeDeclaration();
@@ -94,7 +94,7 @@ static partial class DeclarationIdentityBinding
                     // Keep the key until the exact reference binder installs the operand.
                     break;
                 case BirNewDelegate call:
-                    call.Method = plan.Name; call.CalleeOwner = refs.SelectedReferenceMemberOwner(id);
+                    call.Method = plan.Name; call.CalleeOwner = refs.SelectedStaticOwner(id, owner);
                     if (consumeIdentity) call.DeclarationId = default;
                     break;
                 case BirNewBoundDelegate call:

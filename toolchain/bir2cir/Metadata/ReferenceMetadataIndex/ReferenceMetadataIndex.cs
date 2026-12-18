@@ -2753,6 +2753,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         id != null && TryReadSourceMethod(id, out var binding) && binding.DeclaringReference is { } source
             ? new TypeNode.Fqn(source.MetadataName) { KotlinAssembly = source.AssemblyName } : null;
 
+    // Check the source view before replacing it with its (possibly lifted)
+    // physical owner. An unqualified top-level call can carry just the ID.
+    internal TypeNode.Fqn SelectedStaticOwner(string id, TypeNode use)
+    {
+        var selected = SelectedReferenceMemberOwner(id);
+        if (selected != null && use is TypeNode.Fqn { DeclarationAssembly: not null } owner
+            && SelectedCallOwner(id, owner) == null && (DefinitionOf(owner) is not { } type || type != DefinitionOf(selected)))
+            throw new InvalidOperationException($"bir2cir: static declaration '{id}' is outside the selected owner '{owner}'");
+        return selected;
+    }
+
     Type ResolveDeclarationOwner(MemberBinding declaration)
     {
         if (declaration.DeclaringReference is not { } reference) return null;

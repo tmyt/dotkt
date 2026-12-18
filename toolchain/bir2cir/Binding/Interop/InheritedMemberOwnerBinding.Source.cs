@@ -62,6 +62,7 @@ static partial class InheritedMemberOwnerBinding
             {
                 // A Kotlin declaration owns this slot. A CLR-backed family, in contrast,
                 // binds using the original static dispatch view, not its redeclaring parent.
+                RequireDeclaredApplication(call, declaredEdge.Owner.Value, shapes, references);
                 call.Target = BirInstanceTarget.Kotlin(BirGraphValue.CopyType(declaredEdge.Owner.Value),
                     declaredEdge.DeclarationId, overrides: call.Overrides, anySlot: call.AnySlot);
                 // Capture analysis precedes owner projection. Its construction
@@ -87,14 +88,20 @@ static partial class InheritedMemberOwnerBinding
         if (targets.Length == 0) return false;
         if (targets.Length != 1)
             throw new InvalidOperationException($"bir2cir: inherited CLR call '{((TypeNode.Fqn)call.OwnerType.Value).Name}.{call.Method.OrDefault()}' has multiple selected declaring applications");
-        var receiver = (TypeNode.Fqn)call.OwnerType.Value;
         var (key, owner) = targets[0];
-        if (owner is not TypeNode.Fqn selected || !ConstructedOwners(receiver, selected, shapes, references, sourceFrames: true)
-                .Any(reached => (reached.Args ?? []).SequenceEqual(selected.Args ?? [])))
-            throw new InvalidOperationException($"bir2cir: inherited CLR call '{receiver.Name}.{call.Method.OrDefault()}' "
-                + "selects a declaring application outside its receiver hierarchy");
-        call.Target = BirInstanceTarget.Native(selected, key, overrides: call.Overrides);
+        RequireDeclaredApplication(call, owner, shapes, references);
+        call.Target = BirInstanceTarget.Native(owner, key, overrides: call.Overrides);
         return true;
+    }
+
+    static void RequireDeclaredApplication(BirCallInstance call, TypeNode owner,
+        IReadOnlyDictionary<string, TypeShape> shapes, ReferenceMetadataIndex references)
+    {
+        if (call.OwnerType.OrDefault() is not TypeNode.Fqn receiver || owner is not TypeNode.Fqn selected
+            || !ConstructedOwners(receiver, selected, shapes, references, sourceFrames: true)
+                .Any(reached => (reached.Args ?? []).SequenceEqual(selected.Args ?? [])))
+            throw new InvalidOperationException($"bir2cir: inherited call '{call.Method.OrDefault()}' "
+                + "selects a declaring application outside its receiver hierarchy");
     }
 
     internal static IEnumerable<(string Key, TypeNode Owner)> NativeAncestorWitnesses(BirCallInstance call)

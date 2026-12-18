@@ -51,14 +51,19 @@ verify_scoped_owner_identity() (
         || die "the consumer did not run against the selected declarations"
     bash "$ROOT/tests/run-ilverify.sh" "$selected" "$namesake" "$out/ScopedOwnerConsumer.dll"
 
-    # The ID is still valid, but the unrelated namesake is not a receiver for it.
-    jq 'walk(if type == "object" and .method? == "call" and .target.ownerType.name == "scoped.owner.Item"
-            then .target.ownerType.kotlinAssembly = "ScopedOwnerNamesake" else . end)' "$bir" > "$out/wrong-owner.bir.json"
-    if dotnet "$BIR2CIR_DLL" "$out/wrong-cir" --compile-refs "$refs" "$out/wrong-owner.bir.json" \
-        > "$out/wrong-owner.log" 2>&1; then
-        die "a declaration ID overrode the selected receiver"
-    fi
-    grep -Fq 'outside the selected owner' "$out/wrong-owner.log" || die "unexpected owner failure"
+    # Both types exist. Neither an instance call nor a static owner rewrite
+    # may erase the contradiction between its selected TypeDef and method.
+    local method
+    for method in call selectedTwin; do
+        jq --arg method "$method" 'walk(if type == "object" and .method? == $method and .target.ownerType.kotlinAssembly == "ScopedOwnerSelected"
+            then .target.ownerType = {t:"fqn",name:"scoped.owner.Item",kotlinAssembly:"ScopedOwnerNamesake"} else . end)' \
+            "$bir" > "$out/wrong-owner.bir.json"
+        if dotnet "$BIR2CIR_DLL" "$out/wrong-cir" --compile-refs "$refs" "$out/wrong-owner.bir.json" \
+            > "$out/wrong-owner.log" 2>&1; then
+            die "a declaration ID overrode the selected owner of $method"
+        fi
+        grep -Fq 'outside the selected owner' "$out/wrong-owner.log" || die "unexpected owner failure for $method"
+    done
 
     reject_cir() {
         local reason="$1"
@@ -73,6 +78,10 @@ verify_scoped_owner_identity() (
             then .memberRef.declaringType.assembly = "ScopedOwnerNamesake" else . end)' "$cir" > "$out/wrong-scope.cir.json"
     local attrs="$out/ScopedOwnerConsumer-cir/000-dotkt-roundtrip-attrs.cir.json"
     reject_cir 'conflicting declaring type scopes' "$attrs" "$out/wrong-scope.cir.json"
+
+    jq 'walk(if type == "object" and .memberRef?.name? == "call" and .memberRef.declaringType.name == "scoped.owner.Item"
+            then .memberRef.declaringType.kotlinAssembly = "ScopedOwnerSelected" else . end)' "$cir" > "$out/source-owner.cir.json"
+    reject_cir 'without a physical owner' "$attrs" "$out/source-owner.cir.json"
 
     # Both documents contribute to the same facade. Neither table can be discarded.
     jq '{fileClass, methods:[], fields:[], types:[], properties:[], wellKnownRefs}
