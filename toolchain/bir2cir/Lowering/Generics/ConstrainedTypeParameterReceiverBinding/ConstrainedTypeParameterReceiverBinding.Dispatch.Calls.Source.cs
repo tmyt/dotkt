@@ -11,7 +11,10 @@ static partial class ConstrainedTypeParameterReceiverBinding
         readonly BirGraphValue node;
         SourceDispatchCall(BirGraphValue node) { this.node = node; }
         internal static SourceDispatchCall Read(BirGraphValue node) =>
-            node is BirCallInstance or BirNativeInstance or BirGenericInstance ? new(node) : null;
+            node is BirCallInstance { Super: var super } && !super.OrDefault()
+            || node is BirNativeInstance { Super: var nativeSuper } && !nativeSuper.OrDefault()
+            || node is BirGenericInstance { Super: var genericSuper } && !genericSuper.OrDefault()
+                ? new(node) : null;
         internal OptionalField<TypeNode> Owner {
             get => node switch { BirCallInstance value => value.OwnerType, BirNativeInstance value => value.Type,
                 BirGenericInstance value => value.Type, _ => default };
@@ -33,18 +36,18 @@ static partial class ConstrainedTypeParameterReceiverBinding
                 case BirGenericInstance call: call._erasedConstraintDispatch = value; break; } }
         }
 
-        internal BirConstrainedCall ToConstrained(TypeNode.Tv receiver, TypeNode.Fqn owner)
+        internal BirConstrainedCall ToConstrained(TypeNode.Tv receiver, TypeNode.Fqn owner, ReferenceMetadataIndex refs)
         {
             var result = node switch {
                 BirCallInstance call => new BirConstrainedCall {
-                    LocalMethodDefinition = call.LocalMethodDefinition,
-                    NativeMethodKey = call.NativeMethodKey,
+                    Target = BirConstrainedTarget.Transfer(BirGraphValue.CopyType(owner), call.DeclarationId, call.NativeMethodKey,
+                        call.MemberRef, call.LocalMethodDefinition, refs),
                     Method = call.Method, Recv = call.Recv, Args = call.Args, Sig = call.Sig,
                     ProjectedMethodWitnesses = call.ProjectedMethodWitnesses, SelectedGenericCallable = call.SelectedGenericCallable,
                     ProjectedAddressOperands = call.ProjectedAddressOperands,
-                    TypeArgs = call.TypeArgs, ArgTypes = call.ArgTypes, MemberRef = call.MemberRef,
+                    TypeArgs = call.TypeArgs, ArgTypes = call.ArgTypes,
                     Ret = call.Ret.HasValue ? call.Ret : call.DynRet.HasValue ? call.DynRet : call.Ret,
-                    Sty = call.Sty, DeclarationId = call.DeclarationId,
+                    Sty = call.Sty,
                     Super = call.Super, Prop = call.Prop, ShapeTypes = call.ShapeTypes,
                     PropertyName = call.PropertyName, PropertyAccessor = call.PropertyAccessor,
                     MemberVisibility = call.MemberVisibility, MemberOwnerTypeParams = call.MemberOwnerTypeParams,
@@ -60,9 +63,9 @@ static partial class ConstrainedTypeParameterReceiverBinding
                     _foreignDeclarationSignature = call._foreignDeclarationSignature,
                 },
                 BirNativeInstance call => new BirConstrainedCall {
-                    NativeMethodKey = call.NativeMethodKey,
+                    Target = BirConstrainedTarget.Transfer(BirGraphValue.CopyType(owner), default, call.NativeMethodKey, call.MemberRef, references: refs),
                     Method = call.Method, Recv = call.Recv, Args = call.Args, Sig = call.Sig,
-                    TypeArgs = call.TypeArgs, ArgTypes = call.ArgTypes, MemberRef = call.MemberRef,
+                    TypeArgs = call.TypeArgs, ArgTypes = call.ArgTypes,
                     Ret = call.Ret, Sty = call.Sty, CalleeParams = call.CalleeParams, SuspendCall = call.SuspendCall,
                     Super = call.Super, Prop = call.Prop,
                     ResolvedMemberParams = call.ResolvedMemberParams, ResolvedMemberReturn = call.ResolvedMemberReturn,
@@ -71,9 +74,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
                     _resolvedMethodTypeParams = call._resolvedMethodTypeParams,
                 },
                 BirGenericInstance call => new BirConstrainedCall {
-                    NativeMethodKey = call.NativeMethodKey,
-                    Method = call.Method, Recv = call.Recv, Args = call.Args, TypeArgs = call.TypeArgs,
-                    MemberRef = call.MemberRef, Ret = call.Ret, Sty = call.Sty, SuspendCall = call.SuspendCall,
+                    Target = BirConstrainedTarget.Transfer(BirGraphValue.CopyType(owner), default, call.NativeMethodKey, call.MemberRef, references: refs),
+                    Method = call.Method, Recv = call.Recv, Args = call.Args, TypeArgs = call.TypeArgs, Ret = call.Ret, Sty = call.Sty, SuspendCall = call.SuspendCall,
                     Super = call.Super,
                     ResolvedMemberParams = call.ResolvedMemberParams, ResolvedMemberReturn = call.ResolvedMemberReturn,
                     _capturedGenericArgument = call._capturedGenericArgument, _capturedGenericResult = call._capturedGenericResult,
@@ -84,7 +86,6 @@ static partial class ConstrainedTypeParameterReceiverBinding
             };
             if (result.ResolvedMemberParams.HasValue) result.Sig = result.ResolvedMemberParams;
             result.RecvType = BirGraphValue.CopyType(receiver);
-            result.Iface = BirGraphValue.CopyType(owner);
             return result;
         }
 
@@ -157,7 +158,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
 
     static BirGraphValue RestoreSourceDispatch(BirConstrainedCall call, TypeNode.Fqn owner, bool local)
     {
-        if (local) return RestoreInstance(call, owner, call.Recv);
+        if (local || call.Target.SelectsKotlin || call.LocalMethodDefinition != null)
+            return RestoreInstance(call, owner, call.Recv);
         RequireNativeIdentity(call.DeclarationId.OrDefault(), call.LocalMethodDefinition, call.NativeMethodKey.HasValue,
             call.MemberRef.HasValue, call.Method.OrDefault());
         return new BirNativeInstance {

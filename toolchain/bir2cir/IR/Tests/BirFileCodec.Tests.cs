@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Cir;
 using MessagePack;
 
 static partial class BirFileCodec
@@ -76,6 +77,8 @@ static partial class BirFileCodec
             var node = (BirGraphNode)Activator.CreateInstance(type, nonPublic: true);
             if (node is BirCallInstance instance) instance.Target = BirInstanceTarget.Kotlin(frame, "selected");
             if (node is BirCallStatic statik) statik.Target = BirStaticTarget.Kotlin("selected", owner: frame);
+            if (node is BirConstrainedCall constrained)
+                constrained.Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "selected");
             var buffer = new ArrayBufferWriter<byte>();
             var writer = new MessagePackWriter(buffer);
             FileBirMessagePack.WriteNode(ref writer, node, 0);
@@ -126,6 +129,45 @@ static partial class BirFileCodec
                 catch (FormatException) { continue; }
                 throw new InvalidOperationException($"Invalid {codec} call target accepted: {json}");
             }
+        }
+
+        var contractApplication = new TypeNode.Fqn("Contract`1", [new TypeNode.Tv("type", 0)]) { Assembly = "Library" };
+        var reference = BirMemberReference.FromPhysical(new MemberRefNode("method", "Library",
+            contractApplication with { Assembly = null }, "Pick", 1, new TypeNode.Tv("method", 0),
+            MemberRefNode.Instance, [new TypeNode.Tv("type", 0)]));
+        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+        {
+            foreach (var target in new[] { BirConstrainedTarget.Kotlin(contractApplication, "selected", "witness"),
+                         BirConstrainedTarget.Native(contractApplication, "key"), BirConstrainedTarget.External(contractApplication, reference) })
+            {
+                var invocation = new BirConstrainedCall { Target = target, Method = "Pick", Recv = new BirLocal { Name = "r" },
+                    RecvType = new TypeNode.Tv("method", 1), TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 2) },
+                    Args = Array.Empty<IBirExpression>() };
+                var restored = ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, invocation));
+                if (!invocation.StructurallyEquals((BirGraphValue)restored))
+                    throw new InvalidOperationException("Constrained target changed its owner, method or receiver frame");
+            }
+            foreach (var target in new[] {
+                """{"kind":"kotlin","iface":{"t":"fqn","name":"Contract"}}""",
+                """{"kind":"native","iface":{"t":"fqn","name":"Contract"},"nativeMethodKey":"key","declarationId":"selected"}""",
+                """{"kind":"external","iface":{"t":"fqn","name":"Contract"},"memberRef":{}}""",
+                """{"kind":"external","iface":{"t":"fqn","name":"Contract","assembly":"Decoy"},"memberRef":{"kind":"method","assembly":"Library","declaringType":{"t":"fqn","name":"Contract"},"name":"Pick","genericArity":0,"returnType":{"t":"fqn","name":"void"},"callingConvention":"instance","parameterTypes":[]}}""",
+            })
+            {
+                var json = $$$"""{"k":"constrainedCall","target":{{{target}}},"method":"Pick","args":[]}""";
+                var bytes = codec == BirCarrier.JsonV1 ? Encoding.UTF8.GetBytes(json) : MessagePackSerializer.ConvertFromJson(json);
+                try { ExecutableBirCodec.ReadExpression(codec, bytes); }
+                catch (FormatException) { continue; }
+                throw new InvalidOperationException($"Invalid {codec} constrained target accepted: {json}");
+            }
+            var local = new BirConstrainedCall {
+                Target = BirConstrainedTarget.Local(contractApplication, new MethodDefinitionIdentity()), Method = "Pick",
+                Args = Array.Empty<IBirExpression>()
+            };
+            bool refused = false;
+            try { ExecutableBirCodec.EncodeExpression(codec, local); }
+            catch (FormatException) { refused = true; }
+            if (!refused) throw new InvalidOperationException("An embedded body exported a live local target");
         }
 
         var valid = Encode(input);

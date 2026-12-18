@@ -188,7 +188,8 @@ static partial class SuspendColdLowering
             // dispatch the interface slot on its stored address, not a box.
             if (awaiterType is TypeNode.Fqn concrete && _refs.IsValueType(concrete))
                 return new BirConstrainedCall {
-                    RecvType = concrete, Iface = slot.Owner, Method = AwaitMethodName(slot), NativeMethodKey = slot.MethodKey,
+                    Target = BirConstrainedTarget.Native(slot.Owner, slot.MethodKey),
+                    RecvType = concrete, Method = AwaitMethodName(slot),
                     Recv = SourceOperandField(receiver), ArgTypes = argumentTypes, Args = arguments, Ret = result,
                 };
             return AwaiterCall(slot, slot.Owner, receiver, argumentTypes, arguments, result);

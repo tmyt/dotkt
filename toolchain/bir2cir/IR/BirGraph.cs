@@ -70,7 +70,7 @@ internal abstract record BirGraphValue
     internal bool FreshArrayWitness { get; set; }
     // Shared by a selected method and its same-module uses.
     // Record copies retain the identity without owning a declaration graph edge.
-    internal MethodDefinitionIdentity? LocalMethodDefinition { get; set; }
+    internal virtual MethodDefinitionIdentity? LocalMethodDefinition { get; set; }
     // A declaration and its selected storage operands share this occurrence,
     // independent of CLR naming and of the particular declaring application.
     internal FieldDefinitionIdentity? LocalFieldDefinition { get; set; }

@@ -18,17 +18,16 @@ static partial class KotlinPropertyAccessors
         var ambiguous = new BirCallInstance { Method = "value", Prop = "get", Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Own")),
             Args = new IBirExpression[] { new BirLocal { Name = "other" } },
             Sig = Array.Empty<TypeNode>(), ArgTypes = new TypeNode[] { text } };
-        var constrained = new BirConstrainedCall { Method = "bound", Prop = "get",
-            Iface = new TypeNode.Fqn("Bound", new TypeNode[] { text }),
-            Args = new IBirExpression[] { new BirLocal { Name = "bound" } }, Sig = new TypeNode[] { text }, DeclarationId = "bound-call" };
+        var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Bound", new TypeNode[] { text }), "bound-call"), Method = "bound", Prop = "get",
+            Args = new IBirExpression[] { new BirLocal { Name = "bound" } }, Sig = new TypeNode[] { text }};
         var ordinaryStatic = new BirCallStatic { Method = "value", Prop = "get", Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Own")),
             Args = new IBirExpression[] { new BirLocal { Name = "static" } }, Sig = new TypeNode[] { text } };
         var foreignOwner = new TypeNode.Fqn("Property.Ref") { KotlinAssembly = "External" };
         var selectedAccessor = new BirMemberReference { Name = "linked-get" };
         var referenced = new BirCallInstance { Method = "local", Prop = "get", Target = BirInstanceTarget.Lowered(foreignOwner),
             Args = Array.Empty<IBirExpression>(), Virtual = true, MemberRef = selectedAccessor };
-        var super = new BirConstrainedCall { Method = "local", Prop = "get", Iface = foreignOwner,
-            Args = Array.Empty<IBirExpression>(), Super = true, MemberRef = selectedAccessor };
+        var super = new BirConstrainedCall { Target = BirConstrainedTarget.External(foreignOwner, selectedAccessor), Method = "local", Prop = "get",
+            Args = Array.Empty<IBirExpression>(), Super = true};
         var localBeforeRef = new BirCallInstance { Method = "local", Prop = "get", Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Property.Ref"), "local-call"),
             Args = Array.Empty<IBirExpression>() };
         // A fake-override call owns no declaration; the declarations its edge reaches select the local accessor.

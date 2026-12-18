@@ -1145,10 +1145,15 @@ sealed partial class TypedCirProjection
     {
         if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._exactExistentialBridgeOwnerCall.IsPresent || value._foreignDeclarationSignature.IsPresent || value._resolvedMethodTypeParams.IsPresent || value.DeclarationId.IsPresent || value.DeclarationReferencedIntrinsic.IsPresent || value.FunctionCallSignature.IsPresent || value.MemberMethodTypeParams.IsPresent || value.MemberOwnerTypeParams.IsPresent || value.MemberReturnType.IsPresent || value.MemberSignature.IsPresent || value.MemberVisibility.IsPresent || value.NativeMethodKey.IsPresent || value.NullablePendingWitnesses.IsPresent || value.NullableWitnessCount.IsPresent || value.ProjectedAddressOperands.IsPresent || value.ProjectedMethodWitnesses.IsPresent || value.Prop.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyName.IsPresent || value.ReflectedArguments.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.ShapeTypes.IsPresent || value.Sty.IsPresent || value.Super.IsPresent || value.SuspendCall.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirConstrainedCall");
+        if (value.Target.Kind.OrDefault() switch {
+            "local" => !value.LocalMethodDefinitionSlot.HasValue,
+            "external" => value.LocalMethodDefinitionSlot.IsPresent || !value.MemberRef.HasValue,
+            _ => true,
+        }) throw new InvalidOperationException("Constrained call lacks a selected physical method");
         return new CirConstrainedCall
         {
             Method = Require(value.Method),
-            Iface = Require(value.Iface),
+            Iface = value.Target.PhysicalOwner(),
             RecvType = Require(value.RecvType),
             LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),

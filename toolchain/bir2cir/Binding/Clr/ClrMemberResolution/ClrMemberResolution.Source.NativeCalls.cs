@@ -330,8 +330,7 @@ static partial class ClrMemberResolution
     static void ResolveConstrainedNativeCallSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirConstrainedCall call)
     {
         call.Super = default;
-        // ContainsKey in the original input includes explicit null.
-        if (call.MemberRef.IsPresent) { call.NativeMethodKey = default; return; }
+        if (call.Target.Kind.OrDefault() is "local" or "external" or "kotlin") return;
         if (call.Iface.OrDefault() is not TypeNode.Fqn owner || !call.Method.HasValue) return;
         var name = call.Method.Value;
         if (!call.Args.HasValue) throw new InvalidOperationException(
@@ -348,7 +347,6 @@ static partial class ClrMemberResolution
         WriteNativeMethodSelection(call, NativeMethodSelection(bindingLocalTypes, bindingReferences, selected, open, owner.Args ?? Array.Empty<TypeNode>(), null), bindingReferences);
         StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, call.Args.Value, call.TypeArgs.OrEmpty(), selected, owner.Args ?? Array.Empty<TypeNode>());
         MarkFunctionParameters(call, call.ResolvedMemberParams.OrDefault() ?? call.Sig.OrDefault());
-        call.NativeMethodKey = default;
         call.ResolvedMemberParams = default;
     }
 
@@ -383,7 +381,7 @@ static partial class ClrMemberResolution
             case BirClrStaticDelegate call:
                 call.MemberRef = selected.Reference; call._resolvedMethodTypeParams = parameters; call.ResolvedMemberReturn = selected.Return; break;
             case BirConstrainedCall call:
-                call.MemberRef = selected.Reference; call._resolvedMethodTypeParams = parameters; call.ResolvedMemberReturn = selected.Return; break;
+                call.Target = call.Target.BindExternal(selected.Reference); call._resolvedMethodTypeParams = parameters; call.ResolvedMemberReturn = selected.Return; break;
         }
     }
 }

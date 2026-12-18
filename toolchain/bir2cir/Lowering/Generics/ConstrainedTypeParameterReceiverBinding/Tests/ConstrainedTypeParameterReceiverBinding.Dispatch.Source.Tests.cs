@@ -140,7 +140,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var erasedReceiver = Receiver();
         var erased = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "read", Recv = erasedReceiver, Args = Array.Empty<IBirExpression>() };
         var constrainedReceiver = Receiver();
-        var constrained = new BirConstrainedCall { Iface = contract, RecvType = variable, Method = "already",
+        var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Lowered(contract), RecvType = variable, Method = "already",
             Recv = constrainedReceiver, Args = Array.Empty<IBirExpression>(), Ret = OptionalField<TypeNode>.Null };
         var property = new BirPropertyGet { Type = contract, Name = "value", Recv = Receiver() };
         var fieldReceiver = Receiver();
@@ -169,7 +169,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         // The allocated carrier is selected only when the SAME current frame
         // actually declares that physical obligation; a map alone is not proof.
         var receiver = Receiver();
-        var allocated = new BirConstrainedCall { Iface = contract, RecvType = variable, Method = "allocated",
+        var allocated = new BirConstrainedCall { Target = BirConstrainedTarget.Lowered(contract), RecvType = variable, Method = "allocated",
             Recv = receiver, Args = Array.Empty<IBirExpression>(), TypeArgs = OptionalField<TypeNode[]>.Null };
         method.TypeParams.Value[0].Constraints = new TypeNode[] { carrier };
         method.Body = new IBirStatement[] { new BirExpressionStatement { Expr = allocated } };

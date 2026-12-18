@@ -80,7 +80,8 @@ static partial class ClrMemberResolution
         BirCallInstance call when !call.MemberRef.HasValue && !call.ExternalMember.HasValue && !call.NativeMethodKey.HasValue
             && IsLocalOwner(call.OwnerType.OrDefault())
             => new(call.OwnerType.OrDefault(), call.TypeArgs.OrEmpty(), call.Args.OrDefault()),
-        BirConstrainedCall call when !call.MemberRef.HasValue && !call.NativeMethodKey.HasValue && IsLocalOwner(call.Iface.OrDefault())
+        BirConstrainedCall call when (call.Target.SelectsKotlin || call.Target.LocalDefinition != null)
+            && IsLocalOwner(call.Iface.OrDefault())
             => new(call.Iface.OrDefault(), call.TypeArgs.OrEmpty(), call.Args.OrDefault()),
         // Initial binding deliberately excludes newClosure; physical delegate
         // adaptation runs later, after Unit/void and native slots are final.

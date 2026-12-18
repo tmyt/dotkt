@@ -33,8 +33,7 @@ static partial class ForeignStarProjectionBinding
             var key = RawSignatureTypeProvider<object>.MethodKey(metadata.GetMetadataReader(),
                 (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
             var propertyReceiver = new BirLocal { Name = "list", Sty = projectedList };
-            var property = new BirConstrainedCall { Iface = projectedList, Method = "Item", Prop = access,
-                NativeMethodKey = key, Ret = access == "get" ? AnyN : new TypeNode.Fqn("kotlin.Unit"),
+            var property = new BirConstrainedCall { Target = BirConstrainedTarget.Native(projectedList, key), Method = "Item", Prop = access, Ret = access == "get" ? AnyN : new TypeNode.Fqn("kotlin.Unit"),
                 Recv = propertyReceiver, Sig = signature, Args = signature.Select((type, index) =>
                     (IBirExpression)new BirLocal { Name = "argument" + index, Sty = type }).ToArray() };
             projectedAccessors.Add((SourceStatement(property), RuntimeMethodDefinitions.SelectExternal(method, refs).MemberRef.Value));

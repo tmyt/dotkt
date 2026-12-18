@@ -484,12 +484,11 @@ static partial class MemberCallSubstitution
             slot => (context.Constraints.GetValueOrDefault(slot.Scope + ":" + slot.I), null));
         if (ConstrainedReceiverPolicy.SelectOwner(declarations, sourceOwner, refs).Application is not { } application) return built;
         return new BirConstrainedCall {
-            RecvType = CopyCallType(receiver), Iface = CopyCallType(ProjectAliasApplication(refs, application)),
+            Target = BirConstrainedTarget.Native(CopyCallType(ProjectAliasApplication(refs, application)), call.NativeMethodKey),
+            RecvType = CopyCallType(receiver),
             Method = call.Method, Recv = CopyCallExpression(call.Recv.OrDefault()), Args = CloneCallExpressions(call.Args.OrEmpty()),
             ArgTypes = call.ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(call.ArgTypes.Value.Select(CopyCallType).ToArray()) : call.ArgTypes,
             Ret = CopyCallType(call.Ret),
-            // The interface method the intrinsic selected is the constrained target.
-            NativeMethodKey = call.NativeMethodKey,
         };
     }
 

@@ -68,7 +68,7 @@ static partial class ClrMemberResolution
             Reference: linked, Declaration: declaration, StampReturn: call.Kind == "constrainedCall");
     }
 
-    static void CheckNativeWitness(ReferenceMetadataIndex refs, MethodInfo declaration, string witness)
+    internal static void CheckNativeWitness(ReferenceMetadataIndex refs, MethodInfo declaration, string witness)
     {
         if (witness == null || refs.MatchesNativeMethod(declaration, witness)) return;
         var physical = refs.EmittedMethodOf(declaration, requireCounterpart: false);

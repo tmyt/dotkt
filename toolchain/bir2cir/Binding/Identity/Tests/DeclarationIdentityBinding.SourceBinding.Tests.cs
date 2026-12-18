@@ -70,7 +70,7 @@ static partial class DeclarationIdentityBinding
         nativeStatic.NativeMethodKey = default;
         foreach (var request in new BirGraphValue[] { nativeStatic,
             new BirNativeInstance { Type = nativeOwner }, new BirGenericStatic { Type = nativeOwner },
-            new BirGenericInstance { Type = nativeOwner }, new BirConstrainedCall { Iface = nativeOwner } })
+            new BirGenericInstance { Type = nativeOwner }, new BirConstrainedCall { Target = BirConstrainedTarget.Lowered(nativeOwner) } })
             Require(MissingSelectionRejected(request), $"scoped {((BirGraphNode)request).Tag} cannot enter with only a signature");
         var eventOwner = new TypeNode.Fqn("Local");
         var read = new BirEventGet { Type = eventOwner, Name = "DisplayOnly", EventDeclarationId = "local-event" };

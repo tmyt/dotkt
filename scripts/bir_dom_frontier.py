@@ -40,6 +40,7 @@ def outputs(root, definitions):
     nodes = []
     for shape in shapes.values():
         info = shape["x-dotkt-model"]
+        target = info["domain"] in {"birTarget", "birLoweringTarget"}
         name = info["name"]
         node = info["domain"] == "birCore"
         fields = [(key, field) for key, field in shape["properties"].items() if key != "k" or not node]
@@ -53,7 +54,7 @@ def outputs(root, definitions):
             lines += [f'                case "k": if (field.Value?.GetValue<string>() != {json.dumps(tag)}) throw new FormatException(); break;']
         lines += [f"                case {json.dumps(key)}: break;" for key, _ in fields]
         lines += [f'                default: throw new FormatException($"Unprojected {{field.Key}} on {name} at {{source.GetPath()}}");', "            }",
-                  *([f"        return {name}.FromGraph("] if info["domain"] == "birTarget" else [f"        return new {name}", "        {"])]
+                  *([f"        return {name}.FromGraph("] if target else [f"        return new {name}", "        {"])]
         for key, field in fields:
             prop = key[:1].upper() + key[1:]
             if refkey(field) in source_records or refkey(field.get("items", {})) in source_records:
@@ -63,13 +64,13 @@ def outputs(root, definitions):
             else:
                 literal = ", semanticNull: true" if refkey(field) == "literalValue" else ""
                 expression = f"Field<{cs(field)}>(fields, {json.dumps(key)}, value => {read(field)}{literal})"
-            if info["domain"] == "birTarget":
+            if target:
                 lines += [f"            {expression},"]
             elif refkey(field) in CALL_TARGETS.values():
                 lines += [f'            Target = Read{cs(field)}(fields["target"]!),']
             else:
                 lines += [f"            {prop} = {expression},"]
-        if info["domain"] == "birTarget":
+        if target:
             lines[-1] = lines[-1][:-1] + ");"
         else:
             lines += ["        };"]

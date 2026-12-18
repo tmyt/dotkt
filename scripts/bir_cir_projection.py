@@ -102,9 +102,18 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
             if target == "CirEnumValue":
                 lines += ["        if (value.Underlying.IsPresent != value.PhysicalValue.IsPresent)",
                           '            throw new InvalidOperationException("Executable enum value must carry both its physical value and underlying type");']
+            if info.get("loweringCallTarget") == "birConstrainedTarget":
+                lines += ["        if (value.Target.Kind.OrDefault() switch {",
+                          '            "local" => !value.LocalMethodDefinitionSlot.HasValue,',
+                          '            "external" => value.LocalMethodDefinitionSlot.IsPresent || !value.MemberRef.HasValue,',
+                          "            _ => true,",
+                          "        }) throw new InvalidOperationException(\"Constrained call lacks a selected physical method\");"]
             lines += [f"        return new {target}", "        {"]
             for name, field in shape["properties"].items():
                 if name == "k" and info.get("domain") == "cirExecutable": continue
+                if name == "iface" and info.get("loweringCallTarget") == "birConstrainedTarget":
+                    lines += ["            Iface = value.Target.PhysicalOwner(),"]
+                    continue
                 if field.get("x-dotkt-local-delegate-link"):
                     ref = field["x-dotkt-local-delegate-link"]
                     owner = field["x-dotkt-local-delegate-owner"]

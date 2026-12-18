@@ -88,7 +88,7 @@ static partial class PhysicalValueCoercion
           {"name":"localReceiver","typeParams":[{"name":"P"}],
            "params":[{"name":"value","type":{"t":"tv","scope":"method","i":0}}],
            "ret":{"t":"fqn","name":"System.Int32"},"body":[{"k":"return","value":{
-             "k":"constrainedCall","iface":{"t":"fqn","name":"PlainOwner"},
+             "k":"constrainedCall","target":{"iface":{"t":"fqn","name":"PlainOwner"}},
              "recvType":{"t":"tv","scope":"method","i":0},"method":"Read",
              "recv":{"k":"local","name":"value"},"sig":[],"args":[],
              "ret":{"t":"fqn","name":"System.Int32"}}}]}
@@ -98,7 +98,8 @@ static partial class PhysicalValueCoercion
         {
             var method = localReceiver.DeepClone().AsObject();
             method["name"] = label;
-            method["body"][0]["value"]["memberRef"] = new JsonObject {
+            method["body"][0]["value"]["target"]["kind"] = "external";
+            method["body"][0]["value"]["target"]["memberRef"] = new JsonObject {
                 ["kind"] = "method", ["assembly"] = assembly, ["declaringType"] = TypeJson.Fqn("PlainOwner"),
                 ["name"] = "Read", ["returnType"] = TypeJson.Fqn("System.Int32"), ["parameterTypes"] = new JsonArray(),
             };

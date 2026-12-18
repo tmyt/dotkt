@@ -14,7 +14,7 @@
             "k": "constrainedCall",
             "recv": { "k": "local", "name": "receiver" },
             "recvType": { "t": "fqn", "name": "System.Object" },
-            "iface": { "t": "fqn", "name": "System.IComparable" },
+            "target": { "kind": "native", "iface": { "t": "fqn", "name": "System.IComparable", "assembly": "System.Runtime" }, "nativeMethodKey": "selected" },
             "method": "CompareTo",
             "sig": [{ "t": "fqn", "name": "System.Object" }],
             "ret": { "t": "fqn", "name": "System.Int32" },

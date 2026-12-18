@@ -133,8 +133,14 @@ static partial class DeclarationSelectionCustody
                             false, InstanceRole(call));
                     break;
                 case BirConstrainedCall call:
-                    Require("constrained call", call.Iface.OrDefault(), call.Method.OrDefault(),
-                        call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue || LocalCarrier(node));
+                    if (call.Target.LocalDefinition == null || portable)
+                    {
+                        try { call.Target.Checked(); }
+                        catch (FormatException invalid)
+                        {
+                            throw new InvalidOperationException($"bir2cir: {path}: {invalid.Message} on constrained call '{call.Method.OrDefault()}'", invalid);
+                        }
+                    }
                     break;
                 case BirNativeStatic call:
                     Require("CLR call", call.Type.OrDefault(), call.Method.OrDefault(), call.NativeMethodKey.HasValue || call.MemberRef.HasValue);
@@ -228,7 +234,6 @@ static partial class DeclarationSelectionCustody
         bool LocalCarrier(BirGraphValue node) => !portable
             && (node.LocalMethodDefinition != null || node is BirCallStatic { LocalMethodDefinitionSlot.HasValue: true }
                 or BirCallInstance { LocalMethodDefinitionSlot.HasValue: true }
-                or BirConstrainedCall { LocalMethodDefinitionSlot.HasValue: true }
                 or BirNewDelegate { LocalMethodDefinitionSlot.HasValue: true }
                 or BirNewBoundDelegate { LocalMethodDefinitionSlot.HasValue: true });
 

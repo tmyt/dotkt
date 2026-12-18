@@ -25,9 +25,9 @@ static partial class ErasedElementValues
         }, Result = Local("inner") };
         var cast = new BirCast { Type = variable, ReifiedTypeOperand = false, E = Local("alias"), Sty = variable };
         var declaration = SourceTypeVector.Create(Array.Empty<TypeNode>());
-        var constrained = new BirConstrainedCall { Method = "use", Iface = new TypeNode.Fqn("Contract"),
+        var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "selected"), Method = "use",
             RecvType = variable, Recv = Local("value"), Ret = ObjectType, Args = Array.Empty<IBirExpression>(),
-            Sig = Array.Empty<TypeNode>(), TypeArgs = Array.Empty<TypeNode>(), DeclarationId = "selected", SuspendCall = false,
+            Sig = Array.Empty<TypeNode>(), TypeArgs = Array.Empty<TypeNode>(), SuspendCall = false,
             NullableWitnessCount = 0, MemberVisibility = "protected", _foreignDeclarationSignature = declaration,
         };
         var closure = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",

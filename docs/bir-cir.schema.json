@@ -2632,8 +2632,23 @@
       }, "required": ["k", "method", "ownerType", "recv", "args"],
       "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }], "additionalProperties": false
     },
+    "birConstrainedTarget": {
+      "type": "object", "x-dotkt-model": { "name": "BirConstrainedTarget", "domain": "birLoweringTarget" },
+      "properties": {
+        "kind": { "type": "string" },
+        "iface": { "$ref": "#/$defs/type" },
+        "declarationId": { "type": "string", "minLength": 1 },
+        "nativeMethodKey": { "type": "string", "minLength": 1 },
+        "memberRef": { "$ref": "#/$defs/memberRef" }
+      }, "required": ["kind", "iface"], "additionalProperties": false,
+      "oneOf": [
+        { "properties": { "kind": { "const": "kotlin" }, "memberRef": false }, "required": ["declarationId"] },
+        { "properties": { "kind": { "const": "native" }, "declarationId": false, "memberRef": false }, "required": ["nativeMethodKey"] },
+        { "properties": { "kind": { "const": "external" }, "declarationId": false, "nativeMethodKey": false }, "required": ["memberRef"] }
+      ]
+    },
     "cirConstrainedCallNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirConstrainedCall", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["virtual", "argTypes"], "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } },
+      "type": "object", "x-dotkt-model": { "name": "CirConstrainedCall", "domain": "cirExecutable", "roles": ["expression"], "loweringCallTarget": "birConstrainedTarget", "sourceConsumed": ["virtual", "argTypes"], "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } },
         "nativeMethodKey": { "type": "string" },
         "super": { "type": "boolean" },
         "memberVisibility": { "type": "string" },

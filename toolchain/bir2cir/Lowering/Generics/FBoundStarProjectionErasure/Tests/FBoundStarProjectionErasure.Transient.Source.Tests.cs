@@ -33,7 +33,8 @@ static partial class FBoundStarProjectionErasure
             new BirInlineCapture { Outer = true }, new BirNullableValue { _physicalDeclarationSignature = true },
             new BirSetField { Outer = true }, new BirVariable { Outer = true },
             new BirLocal { Outer = true }, new BirThis { Outer = true },
-            new BirConstrainedCall { _exactExistentialBridgeOwnerCall = true },
+            new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "selected"),
+                _exactExistentialBridgeOwnerCall = true },
         };
         var modeledFacts = typeof(BirGraphValue).Assembly.GetTypes().Where(type => !type.IsAbstract
             && typeof(BirGraphValue).IsAssignableFrom(type)).Select(type => (type, facts: type.GetProperties()

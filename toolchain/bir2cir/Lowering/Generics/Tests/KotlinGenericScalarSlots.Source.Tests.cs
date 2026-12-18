@@ -34,7 +34,7 @@ static partial class KotlinGenericScalarSlots
         var property = new BirPropertyDeclaration { Name = "value", Type = ownerPhysical };
         var inherited = new BirInheritedClassMethod { Member = "inherited", Params = new[] { new BirParameter { Name = "value", Type = ownerPhysical } }, Ret = ownerPhysical };
         var call = new BirCallStatic { Method = "scalar", Target = BirStaticTarget.Kotlin("scalar"), Sig = new TypeNode[] { source }, Sty = integer };
-        var constrained = new BirConstrainedCall { Method = "scalar", DeclarationId = "scalar", Sig = new TypeNode[] { source }, Sty = integer };
+        var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(default, "scalar"), Method = "scalar", Sig = new TypeNode[] { source }, Sty = integer };
         var root = new BirFileDeclaration { FileClass = "ScalarCalls", Methods = new[] { new BirFunctionDeclaration {
                 Name = "use", Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"),
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = constrained } },
@@ -86,7 +86,7 @@ static partial class KotlinGenericScalarSlots
             || projection.Result(new BirCallStatic { Method = "scalar", Sty = source }, refs) != null
             || projection.Result(new BirCallStatic {
                 Target = BirStaticTarget.Kotlin("not-recorded"), Sty = source }, refs) != null
-            || projection.Result(new BirConstrainedCall { DeclarationId = "scalar", Sty = source }, refs) != null)
+            || projection.Result(new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(default, "scalar"), Sty = source }, refs) != null)
             throw new InvalidOperationException("Owning scalar results lost exact identity, live projection authority, bare-variable or Sty/DynRet precedence");
         Console.WriteLine("[source generic scalar slots] self-test OK (method/property frames, native/query/suspend, call result, one late authority)");
     }
