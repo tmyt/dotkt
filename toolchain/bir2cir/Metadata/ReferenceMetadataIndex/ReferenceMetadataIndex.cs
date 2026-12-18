@@ -659,6 +659,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner.IsConstructedGenericType && !owner.IsGenericTypeDefinition)
             owner = owner.GetGenericTypeDefinition();
 
+        // The receiver may use an inherited declaration, but a globally
+        // unique ID is not evidence that its owner belongs to this hierarchy.
+        // Check even zero-argument and non-generic calls, which otherwise
+        // need no projection of the declaring frame.
+        if (callOwner != null && callOwner != owner
+            && ClrMemberReferences.BaseDeclarationEdge(callOwner, owner) == null
+            && !(owner.IsInterface && callOwner.GetInterfaces().Any(face => ClrDeclarationMatching.SafeDef(face) == owner)))
+        {
+            failure = $"selects '{owner.AssemblyQualifiedName}' outside the selected owner '{callOwner.AssemblyQualifiedName}'";
+            return false;
+        }
+
         List<MethodInfo> matches;
         try
         {
@@ -2740,6 +2752,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal TypeNode.Fqn SelectedReferenceMemberOwner(string id) =>
         id != null && TryReadSourceMethod(id, out var binding) && binding.DeclaringReference is { } source
             ? new TypeNode.Fqn(source.MetadataName) { KotlinAssembly = source.AssemblyName } : null;
+
+    // Check the source view before replacing it with its (possibly lifted)
+    // physical owner. An unqualified top-level call can carry just the ID.
+    internal TypeNode.Fqn SelectedStaticOwner(string id, TypeNode use)
+    {
+        var selected = SelectedReferenceMemberOwner(id);
+        if (selected != null && use is TypeNode.Fqn { DeclarationAssembly: not null } owner
+            && SelectedCallOwner(id, owner) == null)
+        {
+            var physical = TryGenericStaticCarrier(owner, out var carrier) ? carrier : owner;
+            if (!SameRecordedOwner(physical, selected))
+                throw new InvalidOperationException($"static declaration '{id}' is outside the selected owner '[{owner.DeclarationAssembly}]{owner.Name}'");
+        }
+        return selected;
+    }
 
     Type ResolveDeclarationOwner(MemberBinding declaration)
     {

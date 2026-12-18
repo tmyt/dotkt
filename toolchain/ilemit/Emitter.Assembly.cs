@@ -12,8 +12,9 @@ using DotKt.Cir;
 // EmitAssembly passes 1-6 (DefineType/bases/signatures/bodies/.cctor/entry/bake), bridges, and Save.
 sealed partial class Emitter
 {
-    public void EmitAssembly(List<CirFileDeclaration> files)
+    public void EmitAssembly(List<CirFileDeclaration> documents)
     {
+        var files = IlEmit.MergeByFileClass(documents);
         // #84 Phase 4: run the in-process CIR SANITY gate at the CIR boundary, BEFORE any emit — malformed CIR
         // (undeclared local, dangling goto, missing owner) fails LOUD with a precise `sanity: <invariant>` message
         // (routed through Phase 1's diagnostic) instead of a cryptic Reflection.Emit crash / silent BadImageFormat.
@@ -22,7 +23,8 @@ sealed partial class Emitter
         // An empty source set has no body/signature operation that can consume a fixed member. Keep empty-library
         // emission independent of the stdlib binding table so deleting the final source can replace the previous
         // assembly with a valid metadata-only shell instead of retaining stale declarations.
-        if (files.Count != 0) LoadWellKnown(files);
+        // Fixed references belong to each input document, not the combined facade.
+        if (documents.Count != 0) LoadWellKnown(documents);
         // #370: how many references these documents carry, so the parity check below can be held to all of them.
         // #336: PersistedAssemblyBuilder and every external type/member below share one target
         // MetadataLoadContext. The compiler host still supplies Reflection.Emit's implementation, never an emitted

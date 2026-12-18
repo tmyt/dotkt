@@ -52,6 +52,24 @@ static partial class InheritedMemberOwnerBinding
         } };
         var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
         ProjectOwners(new[] { consumer, definitions }, references, (_, _) => false);
+        BirCallInstance ProjectPublic(TypeNode owner)
+        {
+            var edge = new BirOverride { Owner = owner, Member = "read", Kind = "method",
+                DeclarationId = "read-id", SelectedPublicDeclaration = true };
+            var call = direct with { Target = BirInstanceTarget.Inherited(receiverOwner, new[] { edge }) };
+            var body = new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(),
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } };
+            ProjectOwners([consumer with { Methods = new[] { body } }, definitions], references, (_, _) => true);
+            return call;
+        }
+        if (ProjectPublic(expectedOwner).DeclarationId.OrDefault() != "read-id")
+            throw new InvalidOperationException("Lost a selected Kotlin ancestor");
+        try
+        {
+            ProjectPublic(new TypeNode.Fqn("probe.Unrelated"));
+            throw new InvalidOperationException("Accepted an unrelated selected Kotlin ancestor");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("outside its receiver hierarchy")) { }
         if (direct.OwnerType.Value != expectedOwner || bound.OwnerType.Value != expectedOwner || bound.CalleeOwner.Value != expectedOwner
             || native.Type.Value != expectedOwner || property.Type.Value != expectedOwner || setter.Type.Value != expectedOwner
             || add.Type.Value != expectedOwner || remove.Type.Value != expectedOwner || clrDelegate.ClrType.Value != expectedOwner
