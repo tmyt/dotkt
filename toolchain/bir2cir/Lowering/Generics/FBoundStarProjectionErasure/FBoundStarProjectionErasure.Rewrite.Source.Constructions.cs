@@ -172,7 +172,7 @@ static partial class FBoundStarProjectionErasure
             var call = referencedFactory != null
                 ? ProjectedCallableEntries.CallReferencedFactory(construction, referencedFactory, physicalArguments, state.References)
                 : new BirCallStatic {
-                Owner = new TypeNode.Fqn(factory.Owner), Method = factory.Name, DeclarationId = factoryId,
+                Target = BirStaticTarget.Kotlin(factoryId, owner: new TypeNode.Fqn(factory.Owner)), Method = factory.Name,
                     LocalMethodDefinition = factory.Definition,
                 Sig = signature.Select(type => SupertypeGraph.SubstOwnerTvs(type, methodArgs)).ToArray(),
                 Args = construction.Args, TypeArgs = physicalArguments, Ret = new TypeNode.Fqn(factory.Owner),

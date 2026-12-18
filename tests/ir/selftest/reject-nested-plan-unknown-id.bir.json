@@ -18,12 +18,16 @@
                 "stable": false,
                 "type": { "t": "fqn", "name": "kotlin.Int" },
                 "role": "receiver of 'outer'",
-                "expr": { "k": "callStatic", "owner": null, "method": "mk", "sig": [], "args": [] }
+                "expr": { "k": "callStatic", "target": { "kind": "kotlin", "owner": null, "declarationId": "fixture:mk" }, "method": "mk", "sig": [], "args": [] }
               }
             ],
             "expr": {
               "k": "callStatic",
-              "owner": null,
+              "target": {
+                "kind": "kotlin",
+                "owner": null,
+                "declarationId": "fixture:outer"
+              },
               "method": "outer",
               "sig": [
                 { "t": "fqn", "name": "kotlin.Int" },
@@ -47,7 +51,11 @@
                   ],
                   "expr": {
                     "k": "callStatic",
-                    "owner": null,
+                    "target": {
+                      "kind": "kotlin",
+                      "owner": null,
+                      "declarationId": "fixture:inner"
+                    },
                     "method": "inner",
                     "sig": [{ "t": "fqn", "name": "kotlin.Int" }],
                     "args": [{ "k": "bindRef", "id": "cir$b7", "sty": { "t": "fqn", "name": "kotlin.Int" } }]

@@ -9,8 +9,12 @@
         "k": "return",
         "value": {
           "k": "callStatic",
-          "ownerType": { "t": "fqn", "name": "LocalGenericStaticIntrinsicProbe" },
-          "method": "sqrt", "declarationId": "fixture:local-generic-static-intrinsic-collision:sqrt",
+          "target": {
+            "kind": "kotlin",
+            "ownerType": { "t": "fqn", "name": "LocalGenericStaticIntrinsicProbe" },
+            "declarationId": "fixture:local-generic-static-intrinsic-collision:sqrt"
+          },
+          "method": "sqrt",
           "sig": [{ "t": "fqn", "name": "kotlin.Double" }],
           "args": [{ "k": "const", "type": { "t": "fqn", "name": "kotlin.Double" }, "value": 4.0 }]
         }

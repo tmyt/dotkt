@@ -15,8 +15,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:genericRead"
+            },
             "method": "genericRead",
             "sig": [],
             "sty": { "t": "fqn", "name": "kotlin.sequences.Sequence", "args": [{ "t": "tv", "scope": "type", "i": 1 }] },
@@ -28,8 +32,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:erasedGenericRead"
+            },
             "method": "erasedGenericRead",
             "sig": [],
             "sty": { "t": "tv", "scope": "method", "i": 0 },
@@ -51,8 +59,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:predicate"
+            },
             "method": "predicate",
             "sig": [],
             "sty": { "t": "fqn", "name": "kotlin.Boolean" },
@@ -64,8 +76,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:discarded"
+            },
             "method": "discarded",
             "sig": [],
             "sty": { "t": "fqn", "name": "kotlin.Unit" },
@@ -87,8 +103,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:alwaysThrows"
+            },
             "method": "alwaysThrows",
             "sig": [],
             "sty": { "t": "fqn", "name": "kotlin.Nothing" },
@@ -110,8 +130,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:maybeText"
+            },
             "method": "maybeText",
             "sig": [],
             "sty": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.String" } },
@@ -133,8 +157,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:numbers"
+            },
             "method": "numbers",
             "sig": [],
             "sty": { "t": "fqn", "name": "kotlin.Array", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
@@ -156,8 +184,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:rawened"
+            },
             "method": "rawened",
             "sig": [],
             "sty": { "t": "fqn", "name": "kotlin.collections.List", "args": [{ "t": "fqn", "name": "kotlin.String" }] },
@@ -169,8 +201,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:reshaped"
+            },
             "method": "reshaped",
             "sig": [],
             "sty": { "t": "fn", "suspend": false, "ret": { "t": "fqn", "name": "int" }, "params": [] },
@@ -192,8 +228,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:stampDropped"
+            },
             "method": "stampDropped",
             "sig": [],
             "ret": { "t": "fqn", "name": "int" },

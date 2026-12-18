@@ -91,6 +91,9 @@ PHYSICAL_DECLARATIONS = {
 }
 
 
+CALL_TARGETS = {"BirCallInstance": "birInstanceTarget", "BirCallStatic": "birStaticTarget"}
+
+
 def compose_shapes(definitions):
     aliases = PHYSICAL_ALIASES
 
@@ -117,10 +120,12 @@ def compose_shapes(definitions):
     # A selection belongs to the call: its type and child roles participate
     # in the call's own frame walks, not a new lexical scope. CIR projects
     # only the physical owner after the source selection has been consumed.
-    call = shapes["birCallInstance"]["properties"]
-    del call["target"]
-    shapes["birCallInstance"]["properties"] = {
-        **{k: v for k, v in shapes["birInstanceTarget"]["properties"].items() if k != "kind"}, **call}
+    for name, target in CALL_TARGETS.items():
+        shape = shapes[name[0].lower() + name[1:]]
+        call = shape["properties"]
+        del call["target"]
+        shape["properties"] = {
+            **{k: v for k, v in shapes[target]["properties"].items() if k != "kind"}, **call}
     source_tags = {shape["properties"]["k"]["const"]: key for key, shape in shapes.items()
                    if shape["x-dotkt-model"]["domain"] == "birCore"}
     for key, shape in definitions.items():
@@ -224,18 +229,18 @@ def compose_shapes(definitions):
 
 
 def graph_fields(shapes, name, fields):
-    if name != "BirCallInstance":
+    if name not in CALL_TARGETS:
         return fields
-    selection = shapes["birInstanceTarget"]["properties"]
-    return [("target", {"$ref": "#/$defs/birInstanceTarget"})] + [
+    selection = shapes[CALL_TARGETS[name]]["properties"]
+    return [("target", {"$ref": "#/$defs/" + CALL_TARGETS[name]})] + [
         (k, v) for k, v in fields if k not in selection]
 
 
 def wire_fields(shapes, name, fields):
     fields = graph_fields(shapes, name, fields)
-    if name == "BirCallInstance":
-        # Physical links exist in the continuing graph only. A serialized
-        # instance operand always selects through its portable target.
+    if name in CALL_TARGETS:
+        # Never write a local slot or a second selector next to the target.
+        # Embedded static helper references travel inside the bound target.
         return [(k, v) for k, v in fields if k not in {"localMethodDefinitionSlot", "memberRef"}]
     return fields
 
@@ -286,7 +291,7 @@ def outputs(root, definitions):
         key = refkey(field)
         if key:
             if key == "type": expr = f"TypeNode.WriteJson(writer, {value});"
-            elif key == "birInstanceTarget": expr = f"{value}.WriteJson(writer);"
+            elif key in CALL_TARGETS.values(): expr = f"{value}.WriteJson(writer);"
             elif key == "literalValue": expr = f"BirLiteral.WriteJson(writer, {value});"
             elif key in source_records: expr = f"SourceMetadataJson.Write(writer, {value});"
             else: expr = f"((BirGraphValue){value}).WriteJson(writer);"
@@ -506,7 +511,7 @@ def outputs(root, definitions):
         if info.get("executablePayload"): bases += ["IBirExecutablePayload"]
         if key in {"birClassDefinition", "birInterfaceDefinition", "birEnumDefinition"}: bases += ["IBirTypeDeclaration"]
         target = info["domain"] == "birTarget"
-        selection = shapes["birInstanceTarget"]["properties"] if name == "BirCallInstance" else {}
+        selection = shapes[CALL_TARGETS[name]]["properties"] if name in CALL_TARGETS else {}
         if target:
             model += [f"internal sealed partial record {name}", "{", f"    private {name}() {{ }}"]
         else:
@@ -576,7 +581,8 @@ def outputs(root, definitions):
             model += [f'    public override string Tag => {json.dumps(tag)};']
             nodes += [(tag, name, roles)]
         if selection:
-            model += ["    internal BirInstanceTarget Target { get; set; } = BirInstanceTarget.Lowered();"]
+            typ = shapes[CALL_TARGETS[name]]["x-dotkt-model"]["name"]
+            model += [f"    internal {typ} Target {{ get; set; }} = {typ}.Lowered();"]
         for field, value in fields:
             prop = member(field)
             if field in selection:
@@ -605,7 +611,7 @@ def outputs(root, definitions):
                         tests.append(f"!{prop}.IsPresent")
                     elif field in case["required"]:
                         tests.append(f"{prop}.HasValue")
-                    else:
+                    elif not is_nullable(value):
                         tests.append(f"!{prop}.IsNull")
                 model += [f"        {label} => " + " && ".join(tests) + ","]
             model += ["        _ => false,", "    };"]
@@ -1070,7 +1076,7 @@ def outputs(root, definitions):
     model += ["}", ""]
     source_call = shapes["birCallInstance"]["properties"]
     target_call = shapes["birCallStatic"]["properties"]
-    consumed = {"k", "recv", "ownerType", "virtual", "super", "memberRef", "memberOwnerTypeParams",
+    consumed = {"nativeMethodKey", "awaitProtocol", "awaitResult", "anySlot", "k", "recv", "ownerType", "virtual", "super", "memberRef", "memberOwnerTypeParams",
                 "memberVisibility", "shapeTypes", "declarationId", "localMethodDefinitionSlot",
                 # These selected-instance declaration/dispatch facts have no
                 # static-call field. The producer authors the new target; they

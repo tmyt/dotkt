@@ -23,7 +23,7 @@ static partial class PhysicalValueCoercion
            "ret":{"t":"tv","scope":"method","i":0},"body":[]},
           {"name":"read","typeParams":[{"name":"T"},{"name":"P"}],"params":[{"name":"value","type":{"t":"tv","scope":"method","i":0}}],
            "ret":{"t":"tv","scope":"method","i":1},"body":[{"k":"return","value":{
-             "k":"callStatic","owner":{"t":"fqn","name":"ValueEdges"},"method":"nativeSlot",
+             "k":"callStatic","target":{"owner":{"t":"fqn","name":"ValueEdges"}},"method":"nativeSlot",
              "sig":[{"t":"tv","scope":"method","i":0}],"typeArgs":[{"t":"tv","scope":"method","i":0}],
              "args":[{"k":"local","name":"value"}],"ret":{"t":"tv","scope":"method","i":1}}}]},
           {"name":"view","params":[{"name":"value","type":{"t":"fqn","name":"System.Object"}}],
@@ -125,9 +125,9 @@ static partial class PhysicalValueCoercion
             {"name":"nativeResult","params":[],"ret":{"t":"fqn","name":"NativeView"},"body":[]},
             {"name":"opaqueResult","params":[],"ret":{"t":"fqn","name":"System.Object"},"body":[]},
             {"name":"probe","params":[],"ret":{"t":"fqn","name":"void"},"body":[
-              {"k":"var","name":"nativeAsObject","type":{"t":"fqn","name":"System.Object"},"init":{"k":"callStatic","owner":{"t":"fqn","name":"OpaqueResults"},
+              {"k":"var","name":"nativeAsObject","type":{"t":"fqn","name":"System.Object"},"init":{"k":"callStatic","target":{"owner":{"t":"fqn","name":"OpaqueResults"}},
                 "method":"nativeResult","sig":[],"args":[],"ret":{"t":"fqn","name":"System.Object"}}},
-              {"k":"var","name":"opaqueAsNative","type":{"t":"fqn","name":"NativeView"},"init":{"k":"callStatic","owner":{"t":"fqn","name":"OpaqueResults"},
+              {"k":"var","name":"opaqueAsNative","type":{"t":"fqn","name":"NativeView"},"init":{"k":"callStatic","target":{"owner":{"t":"fqn","name":"OpaqueResults"}},
                 "method":"opaqueResult","sig":[],"args":[],"ret":{"t":"fqn","name":"NativeView"}}},
               {"k":"var","name":"propertyAsObject","type":{"t":"fqn","name":"System.Object"},"init":{"k":"clrPropGet","type":{"t":"fqn","name":"NativeOwner"},
                 "name":"Value","static":false,"recv":{"k":"const","type":{"t":"fqn","name":"NativeOwner"},"value":null},
@@ -150,7 +150,7 @@ static partial class PhysicalValueCoercion
             {"name":"read","typeParams":[{"name":"T"}],"params":[],"ret":{"t":"tv","scope":"method","i":0},"body":[]},
             {"name":"probe","typeParams":[{"name":"T"}],"params":[],"ret":{"t":"fqn","name":"void"},"body":[
               {"k":"var","name":"value","type":{"t":"fqn","name":"object"},"init":
-                {"k":"callStatic","owner":{"t":"fqn","name":"GenericResults"},"method":"read",
+                {"k":"callStatic","target":{"owner":{"t":"fqn","name":"GenericResults"}},"method":"read",
                  "typeArgs":[{"t":"tv","scope":"method","i":0}],"sig":[],"args":[],"ret":{"t":"fqn","name":"object"}}}]}]}
           """).AsObject();
         ApplyFixtureForSelfTest(new JsonNode[] { genericResults }, () => throw new InvalidOperationException("Unexpected Unit conversion"), _ => false,
@@ -167,7 +167,7 @@ static partial class PhysicalValueCoercion
           """).AsObject();
         var valueBody = valueResults["methods"][1]["body"].AsArray();
         JsonObject ReadAs(TypeNode type) => new() {
-            ["k"] = "callStatic", ["owner"] = TypeJson.Fqn("ValueResults"), ["method"] = "read",
+            ["k"] = "callStatic", ["target"] = new JsonObject { ["owner"] = TypeJson.Fqn("ValueResults") }, ["method"] = "read",
             ["sig"] = new JsonArray(), ["args"] = new JsonArray(), ["dynRet"] = TypeJson.Write(type),
         };
         var integer = new TypeNode.Fqn("System.Int32");

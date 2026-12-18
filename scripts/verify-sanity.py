@@ -265,7 +265,8 @@ class Sanity:
                 if o.get("value") is None and o.get("ownerType") is None:
                     self.err(_f, _dl, "'lateinitGet' is missing a non-null 'ownerType'")
             elif k == "callStatic":
-                if "owner" in o and o.get("owner") is None and o.get("calleeOwner") is None:
+                target = o["target"] if f.endswith(".bir.json") else o
+                if "owner" in target and target.get("owner") is None and target.get("calleeOwner") is None:
                     self.err(_f, _dl, "'callStatic' with owner:null is missing required 'calleeOwner'")
             elif k in ("newDelegate", "newBoundDelegate"):
                 if o.get("calleeOwner") is None:

@@ -66,7 +66,7 @@ static class InnerRepresentationFrameTests
             || TypeParameterFrame.Count(carrier) != 0)
             throw new InvalidOperationException("Static nesting changed Kotlin frames or captured implementation ownership");
         var constructedOwner = new TypeNode.Fqn("Owner", new TypeNode[] { new TypeNode.Tv("type", 0) });
-        var helperCall = new BirCallStatic { Owner = constructedOwner };
+        var helperCall = new BirCallStatic { Target = BirStaticTarget.Lowered(constructedOwner) };
         root.Methods = new[] { new BirFunctionDeclaration { Name = "probe", Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = helperCall } } } };
         GenericStaticOwnerBinding.ApplyAll(new[] { root }, null);

@@ -18,7 +18,7 @@ jq -es 'any(.[] | .. | objects | .memberRef?;
 # MapsKt exists both in ProducerA and the stdlib. The imported call and
 # the regular map operators must keep their separate selected declarations.
 jq -e 'any(.. | objects; .k? == "callStatic" and .method? == "iterator"
-    and .ownerType.kotlinAssembly == "ProducerA" and (.declarationId | type) == "string")' \
+    and .target.ownerType.kotlinAssembly == "ProducerA" and (.target.declarationId | type) == "string")' \
     "$OUT/obj/app/Release/net10.0/bir/SelectedMapIterator.bir.json" >/dev/null
 jq -es '[.[] | .. | objects | .memberRef? | select(.declaringType.name? == "kotlin.collections.MapsKt")
     | [.assembly, .name]] | sort == [

@@ -22,11 +22,11 @@ static partial class MemberCallSubstitution
         internal OptionalField<TypeNode> Ret { get => Static != null ? Static.Ret : Instance.Ret; set { if (Static != null) Static.Ret = value; else Instance.Ret = value; } }
         internal OptionalField<TypeNode> DynRet { get => Static != null ? Static.DynRet : Instance.DynRet; set { if (Static != null) Static.DynRet = value; else Instance.DynRet = value; } }
         internal OptionalField<TypeNode> Sty { get => Static != null ? Static.Sty : Instance.Sty; set { if (Static != null) Static.Sty = value; else Instance.Sty = value; } }
-        internal OptionalField<string> DeclarationId { get => Static != null ? Static.DeclarationId : Instance.DeclarationId; set { if (Static != null) Static.DeclarationId = value; else Instance.Target = Instance.Target.WithDeclarationId(value); } }
+        internal OptionalField<string> DeclarationId { get => Static != null ? Static.DeclarationId : Instance.DeclarationId; set { if (Static != null) Static.Target = Static.Target.WithDeclarationId(value); else Instance.Target = Instance.Target.WithDeclarationId(value); } }
         internal OptionalField<string> PropertyName { get => Static != null ? Static.PropertyName : Instance.PropertyName; set { if (Static != null) Static.PropertyName = value; else Instance.PropertyName = value; } }
         internal OptionalField<string> PropertyAccessor { get => Static != null ? Static.PropertyAccessor : Instance.PropertyAccessor; set { if (Static != null) Static.PropertyAccessor = value; else Instance.PropertyAccessor = value; } }
         internal OptionalField<bool> Virtual { get => Static != null ? Static.Virtual : Instance.Virtual; set { if (Static != null) Static.Virtual = value; else Instance.Virtual = value; } }
-        internal OptionalField<TypeNode> Owner { get => Static != null ? Static.Owner : Instance.OwnerType; set { if (Static != null) Static.Owner = value; else Instance.Target = Instance.Target.WithOwnerType(value); } }
+        internal OptionalField<TypeNode> Owner { get => Static != null ? Static.Owner : Instance.OwnerType; set { if (Static != null) Static.Target = Static.Target.WithOwner(value); else Instance.Target = Instance.Target.WithOwnerType(value); } }
         internal OptionalField<IBirExpression> Receiver { get => Instance?.Recv ?? default; set { if (Instance != null) Instance.Recv = value; } }
         internal OptionalField<IBirExpression[]> Args => Static != null ? Static.Args : Instance.Args;
         internal BirOverride[] Overrides => Instance?.Overrides.OrEmpty() ?? Array.Empty<BirOverride>();
@@ -552,9 +552,10 @@ static partial class MemberCallSubstitution
     internal static BirCallStatic RenderRule3HelperCall(Rule3HelperPlan plan, IBirExpression[] operands, ReferenceMetadataIndex refs)
     {
         var call = new BirCallStatic {
-            Owner = CopyCallType(plan.Owner), Method = plan.Method, Args = operands,
-            MemberRef = plan.MemberRef == null ? default : OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(plan.MemberRef)),
-            DeclarationId = plan.DeclarationId == null ? default : OptionalField<string>.Of(plan.DeclarationId),
+            Target = plan.MemberRef != null
+                ? BirStaticTarget.Lowered(CopyCallType(plan.Owner)).Bound(BirMemberReference.FromPhysical(plan.MemberRef))
+                : BirStaticTarget.Kotlin(plan.DeclarationId, owner: CopyCallType(plan.Owner)),
+            Method = plan.Method, Args = operands,
             TypeArgs = plan.TypeArgs == null ? default : OptionalField<TypeNode[]>.Of(plan.TypeArgs.Select(CopyCallType).ToArray()),
             Sig = plan.Signature == null ? default : OptionalField<TypeNode[]>.Of(plan.Signature.Select(CopyCallType).ToArray()),
             CalleeParams = plan.CalleeParams == null ? default : OptionalField<TypeNode[]>.Of(plan.CalleeParams.Select(CopyCallType).ToArray()),

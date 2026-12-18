@@ -21,15 +21,14 @@ static partial class ContinuationErasure
                 Type = new TypeNode.Nullable(original), Value = new BirLiteral.NullLiteral() } } },
         });
         BirCallStatic ResultCall(string method, string receiver = "outcome", string selected = null) => new() {
-            Owner = new TypeNode.Fqn("kotlin.ResultKt"), Method = method, TypeArgs = new TypeNode[] { integer },
-            Args = new IBirExpression[] { new BirLocal { Name = receiver } }, Ret = unit, Sty = unit,
-            DeclarationId = selected ?? method switch {
+            Target = BirStaticTarget.Kotlin(selected ?? method switch {
                 "getOrThrow" => "kotlin.ResultKt.getOrThrow/1/True",
                 "getOrDefault" => "kotlin.ResultKt.getOrDefault/2/True",
                 "getOrNull" => "kotlin.Result.getOrNull/0/False",
                 "exceptionOrNull" => "kotlin.Result.exceptionOrNull/0/False",
                 _ => "user." + method,
-            },
+            }, owner: new TypeNode.Fqn("kotlin.ResultKt")), Method = method, TypeArgs = new TypeNode[] { integer },
+            Args = new IBirExpression[] { new BirLocal { Name = receiver } }, Ret = unit, Sty = unit,
         };
         var callbackRead = ResultCall("getOrThrow"); var notResult = ResultCall("getOrThrow", "result");
         // The receiver representation is not permission to change the method application.
@@ -74,12 +73,15 @@ static partial class ContinuationErasure
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = ordinaryResumeCall } } };
         var property = new BirPropertyDeclaration { Name = "property", Type = original };
         BirCallStatic FactoryHomonym(string name) => new() {
-            Owner = new TypeNode.Fqn(ResultFqn) { Assembly = "ForeignProtocol" }, Method = name,
-            DeclarationId = "user." + name, TypeArgs = new TypeNode[] { integer }, Args = Array.Empty<IBirExpression>(),
+            Target = BirStaticTarget.Kotlin("user." + name, owner: new TypeNode.Fqn(ResultFqn) { Assembly = "ForeignProtocol" }),
+            Method = name,
+            TypeArgs = new TypeNode[] { integer }, Args = Array.Empty<IBirExpression>(),
         };
         var success = FactoryHomonym("success");
         var failure = FactoryHomonym("failure");
-        var staticContainer = new BirCallStatic { Owner = original, Method = "identity", TypeArgs = Array.Empty<TypeNode>() };
+        var staticContainer = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(original),
+            Method = "identity", TypeArgs = Array.Empty<TypeNode>() };
         var plain = new BirFunctionDeclaration { Name = "ordinary", Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = success }, new BirExpressionStatement { Expr = failure }, new BirExpressionStatement { Expr = staticContainer } } };
         var file = new BirFileDeclaration { Methods = new[] { method, resume, ordinaryResume, retainedReturn, plain },

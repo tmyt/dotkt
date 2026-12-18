@@ -11,7 +11,9 @@ static partial class ForeignStarProjectionBinding
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var list = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { new TypeNode.Star() });
         var exactList = new TypeNode.Fqn(list.Name, new[] { String });
-        var actualReceiver = new BirCallStatic { Owner = new TypeNode.Fqn("probe.Calls"), Method = "receiver",
+        var actualReceiver = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("probe.Calls")),
+            Method = "receiver",
             Sig = Array.Empty<TypeNode>(), Ret = AnyN, Args = Array.Empty<IBirExpression>() };
         var classifier = new BirIsInstance { Type = new TypeNode.Nullable(list), E = Expr(actualReceiver) };
         var countKey = refs.NativeMethodKeyOf(refs.PlatformDefinition("System.Collections.Generic.List`1").GetProperty("Count")!.GetMethod!);

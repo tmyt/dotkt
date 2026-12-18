@@ -62,12 +62,13 @@ static partial class CompanionExtensionBinding
             if (parameter.Type.HasValue) parameter.Type = RemapWrapperType(parameter.Type.Value, blockArity);
         wrapper.Ret = RemapWrapperType(wrapper.Ret.Value, blockArity);
         var call = new BirCallStatic {
-            Owner = new TypeNode.Fqn(containerName), OwnerType = new TypeNode.Fqn(containerName), Method = coreName,
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn(containerName), ownerType: new TypeNode.Fqn(containerName)),
+            Method = coreName,
             Sig = wrapper.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()).ToArray(),
             Args = wrapper.Params.OrEmpty().Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
             Ret = BirGraphValue.CopyType(wrapper.Ret.Value),
         };
-        if (core.DeclarationId.HasValue) { call.DeclarationId = core.DeclarationId; wrapper.ExtensionCoreDeclarationId = core.DeclarationId; }
+        if (core.DeclarationId.HasValue) { call.Target = call.Target.WithDeclarationId(core.DeclarationId); wrapper.ExtensionCoreDeclarationId = core.DeclarationId; }
         else RoundtripMetadata.StampExtensionCore(wrapper, coreName);
         if (own.Length != 0) call.TypeArgs = Enumerable.Range(0, own.Length).Select(index => (TypeNode)new TypeNode.Tv("method", blockArity + index)).ToArray();
         wrapper.Body = wrapper.Ret.Value is TypeNode.Fqn { Name: "kotlin.Unit" or "void" }

@@ -61,8 +61,7 @@
         {
           "k": "exprStmt",
           "expr": {
-            "k": "callStatic", "method": "selected", "prop": "get", "declarationId": "selected-int-get",
-            "calleeOwner": { "t": "fqn", "name": "NullableTvPropertyOverloadSignatureKt" },
+            "k": "callStatic", "target": { "kind": "kotlin", "declarationId": "selected-int-get", "calleeOwner": { "t": "fqn", "name": "NullableTvPropertyOverloadSignatureKt" }, "owner": null }, "method": "selected", "prop": "get",
             "typeArgs": [{ "t": "fqn", "name": "kotlin.Int" }],
             "shapeTypes": [{ "t": "fqn", "name": "kotlin.Int" }],
             "ret": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } },
@@ -78,8 +77,8 @@
         {
           "k": "exprStmt",
           "expr": {
-            "k": "callStatic", "ownerType": { "t": "fqn", "name": "StaticPropertyOwner" },
-            "method": "selected", "prop": "get", "declarationId": "owned-selected-get",
+            "k": "callStatic", "target": { "kind": "kotlin", "ownerType": { "t": "fqn", "name": "StaticPropertyOwner" }, "declarationId": "owned-selected-get" },
+            "method": "selected", "prop": "get",
             "typeArgs": [{ "t": "fqn", "name": "kotlin.Int" }],
             "shapeTypes": [{ "t": "fqn", "name": "kotlin.Int" }],
             "ret": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } },

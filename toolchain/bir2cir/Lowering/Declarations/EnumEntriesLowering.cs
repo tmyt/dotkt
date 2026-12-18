@@ -53,9 +53,9 @@ static class EnumEntriesLowering
     {
         var parameter = new TypeNode.Tv("method", 0);
         BirCallStatic Call(string id) => new() {
-            Owner = OptionalField<TypeNode>.Null, Method = "enumEntries", Sig = Array.Empty<TypeNode>(),
+            Target = BirStaticTarget.Kotlin(id, owner: OptionalField<TypeNode>.Null, calleeOwner: new TypeNode.Fqn("kotlin.enums.EnumEntriesKt")),
+            Method = "enumEntries", Sig = Array.Empty<TypeNode>(),
             TypeArgs = new TypeNode[] { parameter }, Args = Array.Empty<IBirExpression>(),
-            DeclarationId = id, CalleeOwner = new TypeNode.Fqn("kotlin.enums.EnumEntriesKt"),
         };
         SourceModuleIndex.Declaration? Select(string id) => id switch {
             "selected" => new("kotlin.enums.EnumEntriesKt", "enumEntries", 0, true),
@@ -86,9 +86,10 @@ static class EnumEntriesLowering
         if (!ReferenceEquals(Apply(overload, Select, _ => throw new InvalidOperationException("The enumEntries provider overload was rewritten")), overload))
             throw new InvalidOperationException("The selected enum entries provider was replaced");
         var enumType = new TypeNode.Fqn("probe.Enum") { Assembly = "Probe" };
-        var property = new BirCallStatic { OwnerType = enumType, Method = "entries", Prop = "get",
-            Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn("kotlin.enums.EnumEntries", [enumType]),
-            DeclarationId = "ordinary-property" };
+        var property = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("ordinary-property", ownerType: enumType),
+            Method = "entries", Prop = "get",
+            Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn("kotlin.enums.EnumEntries", [enumType]) };
         if (!ReferenceEquals(Apply(property, Select, Bind), property)
             || Apply(new BirEnumEntries { Type = enumType }, Select, Bind) is not BirValueBlock)
             throw new InvalidOperationException("Enum entries must follow the selected synthetic declaration, not the call shape");

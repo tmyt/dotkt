@@ -16,7 +16,9 @@ static partial class LocalRuntimeStaticCalls
         bool? external, params IBirExpression[] operands)
     {
         var owner = new TypeNode.Fqn(declaringType);
-        var call = new BirCallStatic { Owner = owner, Method = name, Sig = signature, Ret = result, Args = operands };
+        var call = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(owner),
+            Method = name, Sig = signature, Ret = result, Args = operands };
         call.RuntimeStaticSlot = new(owner, name, signature.ToArray(), result, external);
         return call;
     }
@@ -46,10 +48,10 @@ static partial class LocalRuntimeStaticCalls
     static void PublishContract(BirCallStatic call)
     {
         var slot = RequireUnbound(call);
-        call.MemberRef = new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method", DeclaringType = slot.Owner,
+        call.Target = call.Target.Bound(new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method", DeclaringType = slot.Owner,
             Name = slot.Name, GenericArity = slot.GenericArity, CallingConvention = "static",
             ParameterTypes = slot.Parameters.Select(type => BindSignatureScope(type, "DotKt.Stdlib")).ToArray(),
-            ReturnType = BindSignatureScope(slot.Return, "DotKt.Stdlib") };
+            ReturnType = BindSignatureScope(slot.Return, "DotKt.Stdlib") });
         call.RuntimeStaticSlot = null;
     }
 
@@ -79,7 +81,7 @@ static partial class LocalRuntimeStaticCalls
         if (Key(selected.ReturnType.Value) != Key(signature.Ret) ||
             !selected.ParameterTypes.Value.Select(Key).SequenceEqual(signature.Params.Select(Key)))
             throw new InvalidOperationException($"bir2cir: selected runtime helper '{owner.Name}.{slot.Name}' has a different physical signature");
-        call.MemberRef = selected;
+        call.Target = call.Target.Bound(selected);
         call.RuntimeStaticSlot = null;
     }
 

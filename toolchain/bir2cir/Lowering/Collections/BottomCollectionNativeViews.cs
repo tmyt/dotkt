@@ -85,8 +85,7 @@ static partial class BottomCollectionNativeViews
             var owner = Face(Runtime);
             if (node is BirCallStatic local)
             {
-                local.MemberRef = default;
-                local.Owner = owner;
+                local.Target = BirStaticTarget.Lowered(owner);
                 local.LocalMethodDefinitionSlot = methodSlot;
                 return;
             }
@@ -95,7 +94,9 @@ static partial class BottomCollectionNativeViews
                 BirGenericStatic call => (call.Args, call.TypeArgs, call.Ret),
                 _ => throw new InvalidOperationException("Unaccounted native-view call"),
             };
-            slot.Replace(new BirCallStatic { Owner = owner, Method = selected.Name, Args = args, TypeArgs = typeArgs,
+            slot.Replace(new BirCallStatic {
+                Target = BirStaticTarget.Lowered(owner),
+                Method = selected.Name, Args = args, TypeArgs = typeArgs,
                 LocalMethodDefinitionSlot = methodSlot,
                 Ret = result, Sig = reference.ParameterTypes, CalleeParams = reference.ParameterTypes,
                 CalleeRet = reference.ReturnType });

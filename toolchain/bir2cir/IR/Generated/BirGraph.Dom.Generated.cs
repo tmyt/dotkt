@@ -1106,6 +1106,39 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirStaticTarget ReadBirStaticTarget(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "kind": break;
+                case "owner": break;
+                case "ownerType": break;
+                case "calleeOwner": break;
+                case "declarationId": break;
+                case "nativeMethodKey": break;
+                case "externalMember": break;
+                case "awaitProtocol": break;
+                case "awaitResult": break;
+                case "anySlot": break;
+                case "memberRef": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirStaticTarget at {source.GetPath()}");
+            }
+        return BirStaticTarget.FromGraph(
+            Field<string>(fields, "kind", value => value!.GetValue<string>()),
+            Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Field<TypeNode>(fields, "calleeOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!)),
+            Field<string>(fields, "awaitProtocol", value => value!.GetValue<string>()),
+            Field<TypeNode>(fields, "awaitResult", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Field<bool>(fields, "anySlot", value => value!.GetValue<bool>()),
+            Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)));
+    }
+
     internal static BirCallStatic ReadBirCallStatic(JsonNode source)
     {
         var fields = source.AsObject();
@@ -1113,9 +1146,8 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "callStatic") throw new FormatException(); break;
+                case "target": break;
                 case "companionCall": break;
-                case "owner": break;
-                case "ownerType": break;
                 case "method": break;
                 case "prop": break;
                 case "sig": break;
@@ -1125,20 +1157,13 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "args": break;
                 case "suspendCall": break;
-                case "awaitProtocol": break;
-                case "awaitResult": break;
-                case "calleeOwner": break;
                 case "companionReceiver": break;
-                case "declarationId": break;
-                case "anySlot": break;
                 case "sty": break;
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
                 case "memberMethodTypeParams": break;
                 case "memberSignature": break;
                 case "memberReturnType": break;
-                case "externalMember": break;
-                case "nativeMethodKey": break;
                 case "projectedMethodWitnesses": break;
                 case "_erasedValueVariable": break;
                 case "retSuspendFnTypePre": break;
@@ -1162,7 +1187,6 @@ internal static class BirGraphDom
                 case "localMethodDefinitionSlot": break;
                 case "calleeRet": break;
                 case "calleeParams": break;
-                case "memberRef": break;
                 case "dynRet": break;
                 case "virtual": break;
                 case "resolvedMemberParams": break;
@@ -1171,9 +1195,8 @@ internal static class BirGraphDom
             }
         return new BirCallStatic
         {
+            Target = ReadBirStaticTarget(fields["target"]!),
             CompanionCall = Field<bool>(fields, "companionCall", value => value!.GetValue<bool>()),
-            Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
-            OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Prop = Field<string>(fields, "prop", value => value!.GetValue<string>()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -1183,20 +1206,13 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
-            AwaitProtocol = Field<string>(fields, "awaitProtocol", value => value!.GetValue<string>()),
-            AwaitResult = Field<TypeNode>(fields, "awaitResult", value => TypeNode.Read(value) ?? throw new FormatException()),
-            CalleeOwner = Field<TypeNode>(fields, "calleeOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
-            DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
-            AnySlot = Field<bool>(fields, "anySlot", value => value!.GetValue<bool>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            ExternalMember = Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!)),
-            NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -1220,7 +1236,6 @@ internal static class BirGraphDom
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             DynRet = Field<TypeNode>(fields, "dynRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             Virtual = Field<bool>(fields, "virtual", value => value!.GetValue<bool>()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),

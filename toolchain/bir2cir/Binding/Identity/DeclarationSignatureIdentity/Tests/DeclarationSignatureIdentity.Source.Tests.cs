@@ -91,7 +91,9 @@ static partial class DeclarationSignatureIdentity
         Require(plan.Parameters.Count == 4 && plan.Parameters.Values.All(types => types[0] is TypeNode.Mod), "nominal/constructor allocation missing");
         var receiver = new BirLocal { Name = "receiver" };
         var argument = new BirLocal { Name = "argument" };
-        var call = new BirCallStatic { DeclarationId = "first", Method = "keep", Args = new IBirExpression[] { argument } };
+        var call = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("first"),
+            Method = "keep", Args = new IBirExpression[] { argument } };
         var instance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, "first"), Method = "keep", Recv = receiver };
         var constrained = new BirConstrainedCall { DeclarationId = "first", Method = "keep" };
         var openDelegate = new BirNewDelegate { DeclarationId = "first", Method = "keep" };

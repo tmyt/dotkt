@@ -99,8 +99,9 @@ static partial class ReadOnlyCollectionStorageSynthesis
         TypeNode result, IBirExpression receiver)
     {
         var plan = PlanStorageHelper(refs, name, sourceCollection, element, projectReferencedValueType);
-        return new() { Owner = new TypeNode.Fqn("kotlin.collections.ClrCollectionDefaultsKt"), Method = name,
-            DeclarationId = plan.DeclarationId, TypeArgs = plan.TypeArguments.Select(SourceType).ToArray(),
+        return new() { Target = BirStaticTarget.Kotlin(plan.DeclarationId, owner: new TypeNode.Fqn("kotlin.collections.ClrCollectionDefaultsKt")),
+        Method = name,
+            TypeArgs = plan.TypeArguments.Select(SourceType).ToArray(),
             Sig = plan.Signature.Select(SourceType).ToArray(), Ret = SourceType(result),
             Args = new IBirExpression[] { receiver, SourceLocal("element") } };
     }

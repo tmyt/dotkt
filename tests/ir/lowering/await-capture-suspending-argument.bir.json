@@ -353,10 +353,17 @@
                   }
                 ]
               },
+              "target": {
+                "kind": "kotlin",
+                "owner": null,
+                "declarationId": "await-capture-suspending-argument:receiver",
+                "calleeOwner": {
+                  "t": "fqn",
+                  "name": "AwaitCaptureSuspendingArgumentKt"
+                }
+              },
               "k": "callStatic",
-              "owner": null,
               "method": "awaitCaptureReceiver",
-              "declarationId": "await-capture-suspending-argument:receiver",
               "sig": [
                 {
                   "t": "fqn",
@@ -384,11 +391,7 @@
                   "k": "local",
                   "name": "t"
                 }
-              ],
-              "calleeOwner": {
-                "t": "fqn",
-                "name": "AwaitCaptureSuspendingArgumentKt"
-              }
+              ]
             },
             "args": [
               {
@@ -396,17 +399,20 @@
                   "t": "fqn",
                   "name": "kotlin.Boolean"
                 },
-                "k": "callStatic",
-                "owner": null,
-                "method": "awaitCaptureFlag",
+                "target": {
+                  "kind": "kotlin",
+                  "owner": null,
                   "declarationId": "await-capture-suspending-argument:flag",
+                  "calleeOwner": {
+                    "t": "fqn",
+                    "name": "AwaitCaptureSuspendingArgumentKt"
+                  }
+                },
+                "k": "callStatic",
+                "method": "awaitCaptureFlag",
                 "sig": [],
                 "args": [],
-                "suspendCall": true,
-                "calleeOwner": {
-                  "t": "fqn",
-                  "name": "AwaitCaptureSuspendingArgumentKt"
-                }
+                "suspendCall": true
               }
             ],
             "suspendCall": true

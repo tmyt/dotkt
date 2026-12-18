@@ -110,7 +110,7 @@ static partial class NullableTvErasureCallRealign
             PropertyName = "value", PropertyAccessor = "set", Sig = new TypeNode[] { physical },
             Recv = new BirLocal { Name = "receiver", Sty = owner }, Args = new IBirExpression[] { local }, Ret = none };
         var staticLocal = new BirLocal { Name = "value", Sty = semanticObject };
-        var call = new BirCallStatic { Method = "set_value", OwnerType = facade, DeclarationId = staticSetter.DeclarationId,
+        var call = new BirCallStatic { Method = "set_value", Target = BirStaticTarget.Kotlin(staticSetter.DeclarationId, ownerType: facade),
             PropertyName = "value", PropertyAccessor = "set", Sig = new TypeNode[] { currentCarrier },
             Args = new IBirExpression[] { staticLocal }, Ret = none };
         var host = new BirClassDefinition { Name = owner.Name, Kind = "class", Methods = new[] { instanceSetter } };

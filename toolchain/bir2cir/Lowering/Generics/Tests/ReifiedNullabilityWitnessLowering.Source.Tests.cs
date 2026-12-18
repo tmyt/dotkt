@@ -45,7 +45,7 @@ static partial class ReifiedNullabilityWitnessLowering
         var method = SourceMethod("test", "witness:test", new[] { SourceParameter("T") }, SourceReturn(test));
         method.Params = new[] { declared };
         var call = new BirCallStatic {
-            Owner = new TypeNode.Fqn("WitnessProbe"), Method = "test", DeclarationId = "witness:test",
+            Target = BirStaticTarget.Kotlin("witness:test", owner: new TypeNode.Fqn("WitnessProbe")), Method = "test",
             TypeArgs = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String")) },
             Args = new IBirExpression[] { KotlinTypeWitness.ConstantValue(0) }, Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Int") },
             Ret = new TypeNode.Fqn("kotlin.Boolean"),
@@ -177,7 +177,7 @@ static partial class ReifiedNullabilityWitnessLowering
             && others.All(method => demand.Indices(method.DeclarationId.Value).Length == 0), "generated delegate demand follows exact local uses only");
 
         BirCallStatic Direct(string name, string id) => new() {
-            Method = name, DeclarationId = id, Owner = new TypeNode.Fqn("WitnessProbe"),
+            Method = name, Target = BirStaticTarget.Kotlin(id, owner: new TypeNode.Fqn("WitnessProbe")),
             TypeArgs = new TypeNode[] { new TypeNode.Fqn("kotlin.String") }, Args = Array.Empty<IBirExpression>(),
             Ret = new TypeNode.Fqn("kotlin.Boolean"),
         };

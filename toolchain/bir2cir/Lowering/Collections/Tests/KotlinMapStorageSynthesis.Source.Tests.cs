@@ -92,7 +92,7 @@ static partial class KotlinMapStorageSynthesis
         var bindings = new CurrentDeclarationBindings(new[] { file });
         selected.DeclarationId = default;
         selected.Name = "allocated";
-        var call = new BirCallStatic { Owner = F(Helpers), Method = "helper", DeclarationId = "from-twin",
+        var call = new BirCallStatic { Target = BirStaticTarget.Kotlin("from-twin", owner: F(Helpers)), Method = "helper",
             Args = Array.Empty<IBirExpression>() };
         bindings.LinkAuthoredStdlibCalls(call, _ => false);
         Check(call.DeclarationId.HasValue && call.LocalMethodDefinition == null, "a namesake application took ownership of the helper");

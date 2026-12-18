@@ -205,7 +205,7 @@ static partial class SuspendColdLowering
         // operand vectors and optional null/absence untouched.
         var literal = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(4) };
         var unchanged = Call("unchanged", integer, literal);
-        unchanged.Owner = OptionalField<TypeNode>.Null;
+        unchanged.Target = unchanged.Target.WithOwner(OptionalField<TypeNode>.Null);
         var arguments = unchanged.Args.Value;
         statement = Statement(unchanged);
         Plan(File(statement));

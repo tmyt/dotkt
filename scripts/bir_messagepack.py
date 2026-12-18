@@ -1,6 +1,6 @@
 """Direct typed BIR transport over the existing owning phase composition."""
 import json
-from bir_lowering_models import wire_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records, source_readers
+from bir_lowering_models import CALL_TARGETS, wire_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records, source_readers
 
 
 def outputs(root, definitions):
@@ -94,22 +94,23 @@ def outputs(root, definitions):
             args = ", ".join(f"field{i}" for i in range(len(fields)))
             lines += [f"        return {name}.Decode({args});"]
         else:
-            if name == "BirCallInstance":
+            if name in CALL_TARGETS:
                 lines += ["        if (!field0.HasValue) throw new FormatException();"]
             lines += [f"        return new {name}", "        {"]
             for index, (key, field) in enumerate(fields):
-                suffix = ".Value" if refkey(field) == "birInstanceTarget" else ""
+                suffix = ".Value" if refkey(field) in CALL_TARGETS.values() else ""
                 lines += [f"            {key[:1].upper() + key[1:]} = field{index}{suffix},"]
             lines += ["        };"]
         lines += ["    }", "",
                   f"    internal static void Write{name}(ref MessagePackWriter writer, {name} value, int depth)", "    {", "        CheckDepth(depth);"]
-        if name == "BirCallInstance":
+        if name in CALL_TARGETS:
             fields = fields[1:]
-        size = str(int(node) + int(name == "BirCallInstance")) + "".join(f" + (value.{key[:1].upper() + key[1:]}.IsPresent ? 1 : 0)" for key, _ in fields)
+        size = str(int(node) + int(name in CALL_TARGETS)) + "".join(f" + (value.{key[:1].upper() + key[1:]}.IsPresent ? 1 : 0)" for key, _ in fields)
         lines += [f"        writer.WriteMapHeader({size});"]
         if node: lines += ['        writer.Write("k");', f"        writer.Write({json.dumps(tag)});"]
-        if name == "BirCallInstance":
-            lines += ['        writer.Write("target");', '        WriteBirInstanceTarget(ref writer, value.Target.Checked(), depth + 1);']
+        if name in CALL_TARGETS:
+            target_type = shapes[CALL_TARGETS[name]]["x-dotkt-model"]["name"]
+            lines += ['        writer.Write("target");', f'        Write{target_type}(ref writer, value.Target.Checked(), depth + 1);']
         for key, field in fields:
             prop = "value." + key[:1].upper() + key[1:]
             lines += [f"        if ({prop}.IsPresent)", "        {", f"            writer.Write({json.dumps(key)});",

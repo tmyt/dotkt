@@ -48,7 +48,9 @@ static partial class ExternalGenericConstraintValidation
         var declarations = method.GetGenericArguments().Select(parameter => ReferenceMetadataReader.GenericParamSourceDeclaration(parameter, refs)).ToArray();
         void Validate(string name, bool accepted)
         {
-            var call = new BirCallStatic { Owner = member.DeclaringType, Method = method.Name, MemberRef = member,
+            var call = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(member.DeclaringType).Bound(member),
+                Method = method.Name,
                 Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn("void"), TypeArgs = new TypeNode[] { new TypeNode.Fqn(name) },
                 _resolvedMethodTypeParams = declarations };
             try { prepared.ApplyResolvedMembers(call); }

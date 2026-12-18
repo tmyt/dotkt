@@ -1188,8 +1188,10 @@ sealed partial class ProjectedCallableEntries
         var signature = target.ParameterTypes.Select(t =>
             FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(t, [], arguments)).ToArray();
         // The MemberRef's declaring head is spelled in its own reference; the call's owner is that selected TypeDef.
-        return new BirCallStatic { Owner = references.ScopedTypeNode(factory.Declaration.DeclaringType), Method = target.Name, TypeArgs = arguments,
-            Args = creation.Args, Sig = signature, Ret = target.ReturnType, MemberRef = BirMemberReference.FromPhysical(target) };
+        return new BirCallStatic {
+            Target = BirStaticTarget.Lowered(references.ScopedTypeNode(factory.Declaration.DeclaringType)).Bound(BirMemberReference.FromPhysical(target)),
+            Method = target.Name, TypeArgs = arguments,
+            Args = creation.Args, Sig = signature, Ret = target.ReturnType };
     }
 
     void ProjectClosureCreation(BirGraphValue node, Scope owner, Scope method, Func<string,string> allocate,
@@ -1427,7 +1429,7 @@ sealed partial class ProjectedCallableEntries
                 references, null, selected, selected.DeclaringType, ownerArgs)));
         node.LocalMethodDefinition = reference.HasValue ? null : LocalEntryOnOwner(target, ownerType);
         switch (node) {
-            case BirCallStatic s: s.Method = target.Name; if (reference.HasValue) s.MemberRef = reference; break;
+            case BirCallStatic s: s.Method = target.Name; if (reference.HasValue) s.Target = s.Target.Bound(reference.Value); break;
             case BirCallInstance c: c.Method = target.Name; if (reference.HasValue) c.MemberRef = reference; break;
             case BirConstrainedCall c: c.Method = target.Name; if (reference.HasValue) c.MemberRef = reference; break;
             case BirNewDelegate d: d.Method = target.Name; if (reference.HasValue) d.MemberRef = reference; break;

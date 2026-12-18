@@ -10,7 +10,8 @@ static partial class ErasedElementValues
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
         var projection = new KotlinGenericScalarSlots.Projection(new(), new(StringComparer.Ordinal) { "scalar" },
             null, new(StringComparer.Ordinal), refs);
-        BirCallStatic Read() => new() { Owner = new TypeNode.Fqn("Source"), Method = "scalar", DeclarationId = "scalar",
+        BirCallStatic Read() => new() { Target = BirStaticTarget.Kotlin("scalar", owner: new TypeNode.Fqn("Source")),
+        Method = "scalar",
             Ret = ObjectType, DynRet = variable, Sty = variable, Args = Array.Empty<IBirExpression>() };
         BirLocal Local(string name) => new() { Name = name, Sty = variable };
         var read = Read();

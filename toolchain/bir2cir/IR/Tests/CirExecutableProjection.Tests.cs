@@ -58,7 +58,7 @@ static partial class CirDeclarationProjection
             || sourceLocal["sty"] is null)
             throw new InvalidOperationException("A consumed bir2cir binding marker reached physical CIR");
         var staticSource = new JsonObject {
-            ["k"] = "callStatic", ["method"] = "Read", ["owner"] = TypeJson.Fqn("Consumer"),
+            ["k"] = "callStatic", ["method"] = "Read", ["target"] = new JsonObject { ["owner"] = TypeJson.Fqn("Consumer") },
             ["sig"] = new JsonArray(TypeJson.Fqn("System.UInt64")),
             ["argTypes"] = new JsonArray(TypeJson.Fqn("System.UInt64")),
             ["dynRet"] = TypeJson.Fqn("System.UInt64"), ["virtual"] = false,
@@ -132,9 +132,9 @@ static partial class CirDeclarationProjection
         foreach (var expression in new JsonObject[] {
             new() { ["k"] = "cond", ["type"] = suspendType.DeepClone(), ["cond"] = Local("condition"),
                 ["then"] = Local("first"), ["else"] = Local("second") },
-            new() { ["k"] = "callStatic", ["method"] = "keep", ["ret"] = suspendType.DeepClone(),
+            new() { ["k"] = "callStatic", ["target"] = new JsonObject(), ["method"] = "keep", ["ret"] = suspendType.DeepClone(),
                 ["args"] = new JsonArray(Local("value")) },
-            new() { ["k"] = "callStatic", ["method"] = "fail", ["ret"] = TypeJson.Fqn("kotlin.Nothing"),
+            new() { ["k"] = "callStatic", ["target"] = new JsonObject(), ["method"] = "fail", ["ret"] = TypeJson.Fqn("kotlin.Nothing"),
                 ["args"] = new JsonArray() },
             new() { ["k"] = "var", ["name"] = "block", ["type"] = suspendType.DeepClone(), ["init"] = Local("value") },
             new() { ["k"] = "cast", ["type"] = suspendType.DeepClone(), ["e"] = Local("value") },
@@ -217,7 +217,8 @@ static partial class CirDeclarationProjection
         {
             var generic = result == "System.Text.StringBuilder";
             IBirExpression expression = generic ? new BirCallStatic {
-                OwnerType = new TypeNode.Fqn("System.Activator"), Method = "CreateInstance", NativeMethodKey = createKey,
+                Target = BirStaticTarget.Native(createKey, ownerType: new TypeNode.Fqn("System.Activator")),
+                Method = "CreateInstance",
                 Ret = new TypeNode.Fqn(result), TypeArgs = new TypeNode[] { new TypeNode.Fqn(result) },
                 Args = Array.Empty<IBirExpression>(),
             } : new BirFieldGet {

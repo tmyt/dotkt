@@ -118,13 +118,12 @@ static partial class NetInteropBinding
             (MethodDefinitionHandle)MetadataTokens.Handle(definition.GetMethod(name, [definition, definition])!.MetadataToken))).ToArray();
         var source = new BirFileDeclaration { FileClass = "SelectedComparison", Methods = new[] { new BirFunctionDeclaration {
             Name = "test", Body = new IBirStatement[] { new BirReturn { Value = new BirCallStatic {
-                OwnerType = owner, Method = "compareTo", NativeMethodKey = keys[0],
+                Target = BirStaticTarget.Native(keys[0], ownerType: owner, externalMember: new BirExternalMemberBinding {
+                    Owner = SourceDeclarationType.Create(owner), Member = names[0], PairedMethodKey = keys[1],
+                }), Method = "compareTo",
                 Ret = new TypeNode.Fqn("kotlin.Int"),
                 Args = new IBirExpression[] { new BirLocal { Name = "left" }, new BirLocal { Name = "right" } },
                 ArgTypes = new TypeNode[] { owner, owner }, Sig = new TypeNode[] { owner, owner },
-                ExternalMember = new BirExternalMemberBinding {
-                    Owner = SourceDeclarationType.Create(owner), Member = names[0], PairedMethodKey = keys[1],
-                },
             } } },
         } } };
         var file = BirFileCodec.Decode(BirFileCodec.Encode(source));

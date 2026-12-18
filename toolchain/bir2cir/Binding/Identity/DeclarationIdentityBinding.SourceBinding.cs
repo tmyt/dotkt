@@ -81,9 +81,9 @@ static partial class DeclarationIdentityBinding
             {
                 case BirCallStatic call:
                     var selectedOwner = refs.SelectedReferenceMemberOwner(id);
-                    call.Method = plan.Name; call.Owner = selectedOwner; call.CalleeOwner = selectedOwner;
+                    call.Method = plan.Name; call.Target = call.Target.WithOwner(selectedOwner).WithCalleeOwner(selectedOwner);
                     call.Prop = default; call.DeclarationReferencedFactory = default;
-                    if (consumeIdentity) call.DeclarationId = default;
+                    if (consumeIdentity) call.Target = call.Target.ConsumeDeclaration();
                     break;
                 case BirCallInstance call:
                     call.Method = plan.Name; call.Prop = default;

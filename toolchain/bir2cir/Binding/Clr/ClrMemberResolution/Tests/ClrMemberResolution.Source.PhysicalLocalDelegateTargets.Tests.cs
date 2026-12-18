@@ -60,7 +60,7 @@ static partial class ClrMemberResolution
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
                 Captures = captures, FuncType = new TypeNode.Fn(false, none, new TypeNode[] { erased }, Clr: "System.Action") };
             var bound = new BirNewBoundDelegate { Method = "not-a-late-target", FuncType = unitFunction };
-            var ordinary = new BirCallStatic { Method = "not-a-late-target", Owner = Named("Functions"), Sig = new TypeNode[] { text } };
+            var ordinary = new BirCallStatic { Method = "not-a-late-target", Target = BirStaticTarget.Lowered(Named("Functions")), Sig = new TypeNode[] { text } };
             var use = Method("use", none);
             var body = new IBirStatement[] { Evaluate(fromVoid), Evaluate(fromGeneric), Evaluate(nullDestination), Evaluate(exactDestination),
                 Evaluate(unchangedValue), Evaluate(indexed), Evaluate(merged), Evaluate(discriminated), Evaluate(closure), Evaluate(bound), Evaluate(ordinary) };

@@ -32,7 +32,11 @@
             ],
             "expr": {
               "k": "callStatic",
-              "owner": null,
+              "target": {
+                "kind": "kotlin",
+                "owner": null,
+                "declarationId": "fixture:f"
+              },
               "method": "f",
               "sig": [
                 { "t": "fqn", "name": "kotlin.Int" },

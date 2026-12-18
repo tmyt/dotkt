@@ -360,7 +360,7 @@ sealed partial class GenericRepresentationPolicy
                      "attrs":[{"attr":{"t":"fqn","name":"kotlin.clr.ClrField"},"args":[]}]},
                     {"name":"ordinary","type":{"t":"tv","scope":"type","i":0}}],
           "methods":[{"name":"pass","params":[],"ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
-            {"k":"exprStmt","expr":{"k":"callStatic","sig":[{"t":"byRef","of":{"t":"tv","scope":"method","i":0}}],
+            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"probe"},"sig":[{"t":"byRef","of":{"t":"tv","scope":"method","i":0}}],
              "typeArgs":[{"t":"tv","scope":"type","i":0}],"args":[
               {"k":"field","ownerType":{"t":"fqn","name":"FieldFrame","args":[{"t":"tv","scope":"type","i":0}]},
                "recv":{"k":"this"},"name":"native","sourceFieldId":"native-storage","memberType":{"t":"tv","scope":"type","i":0},
@@ -384,7 +384,7 @@ sealed partial class GenericRepresentationPolicy
             throw new InvalidOperationException("Native field allocation changed an unrelated field or lost declaration correspondence");
         var importedAddressRoot = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
           {"fileClass":"ImportedFieldAddresses","methods":[{"name":"pass","typeParams":[{"name":"T"}],"params":[],"body":[
-            {"k":"exprStmt","expr":{"k":"callStatic","shapeTypes":[{"t":"byRef","of":{"t":"tv","scope":"method","i":0}}],"args":[
+            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"probe"},"shapeTypes":[{"t":"byRef","of":{"t":"tv","scope":"method","i":0}}],"args":[
               {"k":"field","ownerType":{"t":"fqn","name":"System.Runtime.CompilerServices.StrongBox`1","args":[{"t":"tv","scope":"method","i":0}]},
                "name":"Value","recv":{"k":"local","name":"box"},"ret":{"t":"tv","scope":"method","i":0}}]}},
             {"k":"exprStmt","expr":{"k":"field","ownerType":{"t":"fqn","name":"System.Runtime.CompilerServices.StrongBox`1","args":[{"t":"tv","scope":"method","i":0}]},
@@ -434,7 +434,7 @@ sealed partial class GenericRepresentationPolicy
           {"name":"slot","static":true,"type":{"t":"fqn","name":"kotlin.String"},
            "companionReceiver":"{\"t\":\"fqn\",\"name\":\"Third\"}"},
           {"name":"slot","static":true,"type":{"t":"fqn","name":"kotlin.String"}}],
-         "methods":[{"body":[{"k":"exprStmt","expr":{"k":"callStatic","sig":[{"t":"byRef","of":{"t":"fqn","name":"kotlin.String"}}],
+         "methods":[{"body":[{"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"probe"},"sig":[{"t":"byRef","of":{"t":"fqn","name":"kotlin.String"}}],
           "args":[{"k":"byrefOf","inner":{"k":"staticField","ownerType":{"t":"fqn","name":"CompanionFieldFrames"},
            "name":"slot","sourceFieldId":"second-storage","companionReceiver":"{\"t\":\"fqn\",\"name\":\"Second\"}"}}]}}]}]}
         """));
@@ -505,7 +505,7 @@ sealed partial class GenericRepresentationPolicy
              {"k":"arrayGet","array":{"k":"local","name":"array"},"index":{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":0},
               "elem":{"t":"tv","scope":"method","i":0}}}]},
           {"name":"use","params":[],"ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
-            {"k":"exprStmt","expr":{"k":"callStatic","declarationId":"choose","typeArgs":[
+            {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"choose"},"typeArgs":[
               {"t":"fqn","name":"kotlin.collections.Collection","args":[{"t":"fqn","name":"kotlin.String"}]}],"args":[]}}]}]}
         """));
         NullableRepresentationMaterialization.Apply(new[] { root }, _ => false, policy: policy);

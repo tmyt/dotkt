@@ -287,8 +287,10 @@ static partial class ClrMemberResolution
         var declaring = ExactDeclaringOwner(reference);
         var signature = reference.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(
             SignatureValueTypes.Of(type), declaring.Args ?? Array.Empty<TypeNode>())).ToArray();
-        if (isStatic) return new BirCallStatic { OwnerType = declaring, Method = reference.Name,
-            MemberRef = BirMemberReference.FromPhysical(reference), Sig = signature,
+        if (isStatic) return new BirCallStatic {
+            Target = BirStaticTarget.Lowered(ownerType: declaring).Bound(BirMemberReference.FromPhysical(reference)),
+            Method = reference.Name,
+             Sig = signature,
             Args = new[] { handler }, Virtual = plan.Virtual,
             Ret = new TypeNode.Fqn("void"), Sty = new TypeNode.Fqn("void"), MemberVisibility = plan.Visibility };
         return SelectedPhysicalInstanceCall(reference, receiver, [handler], new TypeNode.Fqn("void")) with {

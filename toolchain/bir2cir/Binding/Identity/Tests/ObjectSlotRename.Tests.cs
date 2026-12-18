@@ -35,8 +35,8 @@ static partial class ObjectSlotRename
                 || declaration.Pos.Value.L.OrDefault() != 7 || declaration.TypeParams.Value[0].Name.OrDefault() != "T")
                 throw new InvalidOperationException("Object override normalization changed declaration facts");
             Idempotent(declaration);
-            var staticCall = (BirCallStatic)Apply(new BirCallStatic { Method = source, AnySlot = true,
-                DeclarationId = "source-static", Args = Array.Empty<IBirExpression>() });
+            var staticCall = (BirCallStatic)Apply(new BirCallStatic { Method = source, Target = BirStaticTarget.Kotlin("source-static", anySlot: true),
+                Args = Array.Empty<IBirExpression>() });
             var bound = (BirNewBoundDelegate)Apply(new BirNewBoundDelegate { Method = source, AnySlot = true,
                 DeclarationId = "source-delegate", Recv = new BirLocal { Name = "receiver" },
                 TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) } });

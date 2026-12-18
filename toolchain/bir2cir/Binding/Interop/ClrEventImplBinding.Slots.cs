@@ -63,8 +63,10 @@ static partial class ClrEventImplBinding
         // and let the ordinary method pipeline carry the selected operand.
         var arguments = new IBirExpression[] { cast };
         var result = new TypeNode.Fqn("kotlin.Unit");
-        if (selected.Static.OrDefault()) return new BirCallStatic { Owner = Copy(owner), Method = accessor,
-            DeclarationId = identity, Sig = signature, Args = arguments, Virtual = false, Ret = result, Sty = Copy(result) };
+        if (selected.Static.OrDefault()) return new BirCallStatic {
+            Target = BirStaticTarget.Kotlin(identity, owner: Copy(owner)),
+            Method = accessor,
+            Sig = signature, Args = arguments, Virtual = false, Ret = result, Sty = Copy(result) };
         // Keep ordinary dispatch until the receiver's physical constraints are
         // available; its selected declaration can move to an existential slot.
         return new SelectedKotlinInstance(owner, identity, accessor).Call(
@@ -154,8 +156,10 @@ static partial class ClrEventImplBinding
                 throw new InvalidOperationException($"bir2cir: selected Kotlin event '{owner.Name}.{name}' has no local raise accessor");
             var arguments = Arguments(local.Signature.Length);
             call = local.IsStatic
-                ? new BirCallStatic { Owner = Copy(owner), Method = local.Name, Sig = local.Signature.Select(Copy).ToArray(),
-                    DeclarationId = local.DeclarationId, Virtual = false, Args = arguments }
+                ? new BirCallStatic {
+                    Target = BirStaticTarget.Kotlin(local.DeclarationId, owner: Copy(owner)),
+                    Method = local.Name, Sig = local.Signature.Select(Copy).ToArray(),
+                    Virtual = false, Args = arguments }
                 : new SelectedKotlinInstance(owner, local.DeclarationId, local.Name).Call(
                     receiver.IsPresent ? receiver : OptionalField<IBirExpression>.Null,
                     local.Signature.Select(Copy).ToArray(), arguments);
@@ -192,7 +196,7 @@ static partial class ClrEventImplBinding
                 switch (call)
                 {
                     case BirCallInstance exact: exact.Target = exact.Target.WithDeclarationId(selectedRaise); break;
-                    case BirCallStatic invocation: invocation.DeclarationId = selectedRaise; break;
+                    case BirCallStatic invocation: invocation.Target = invocation.Target.WithDeclarationId(selectedRaise); break;
                 }
         }
         // Kotlin super access is an instance declaration access. Restore the

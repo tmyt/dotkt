@@ -13,14 +13,16 @@ static partial class LexicalDeclarationIds
                 new BirLocalFunction { Id = "local", Decl = new BirFunctionDeclaration {
                     Name = "lambda", Generated = true, Static = true, DeclarationId = id, Params = Array.Empty<BirParameter>(),
                     Body = new IBirStatement[] {
-                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id } },
-                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id, Owner = foreign } },
+                        new BirExpressionStatement { Expr = new BirCallStatic { Target = BirStaticTarget.Kotlin(id) } },
+                        new BirExpressionStatement { Expr = new BirCallStatic {
+                            Target = BirStaticTarget.Kotlin(id, owner: foreign) } },
                         new BirExpressionStatement { Expr = new BirLocalFunctionReference { Id = "local" } },
                         new BirExpressionStatement { Expr = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, id) } },
                         new BirExpressionStatement { Expr = new BirNewBoundDelegate { DeclarationId = id } },
-                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id, NativeMethodKey = "selected-native" } },
-                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id,
-                            ExternalMember = new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(foreign), Member = "External" } } },
+                        new BirExpressionStatement { Expr = new BirCallStatic {
+                            Target = BirStaticTarget.Kotlin(id, nativeMethodKey: "selected-native") } },
+                        new BirExpressionStatement { Expr = new BirCallStatic {
+                            Target = BirStaticTarget.Kotlin(id, externalMember: new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(foreign), Member = "External" }) } },
                     },
                 } },
                 new BirExpressionStatement { Expr = new BirCallLocal { Id = "local" } },

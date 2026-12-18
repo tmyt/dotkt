@@ -53,7 +53,7 @@ static partial class FBoundStarProjectionErasure
         var donor = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(),
             TypeParams = new[] { Parameter("Tag"), Parameter("T", markerMethod) },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = new BirCallStatic {
-                Owner = new TypeNode.Fqn("ProofTests"), Method = "construct", DeclarationId = "construct",
+                Target = BirStaticTarget.Kotlin("construct", owner: new TypeNode.Fqn("ProofTests")), Method = "construct",
                 TypeArgs = new TypeNode[] { methodTag, methodValue }, Args = Array.Empty<IBirExpression>() } } } };
         var constructor = new BirConstructor { Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() };
         var declaration = new BirClassDefinition { Name = "Owner", Kind = "class",

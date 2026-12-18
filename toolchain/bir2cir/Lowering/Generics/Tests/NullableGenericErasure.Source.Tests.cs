@@ -31,13 +31,13 @@ static partial class NullableGenericErasure
         var erasedList = SourceType("Box", SourceType("object"));
         var nullableSlot = new BirParameter { Name = "optional", Type = nullableVariable };
         var concreteSlot = new BirParameter { Name = "number", Type = nullableInteger };
-        var signature = new BirCallStatic { Owner = SourceType("Target"), Method = "Use",
+        var signature = new BirCallStatic { Target = BirStaticTarget.Lowered(SourceType("Target")), Method = "Use",
             Sig = new TypeNode[] { nullableInteger, nullableVariable }, TypeArgs = new TypeNode[] { nullableInteger },
             Args = Array.Empty<IBirExpression>(), Ret = list };
         var physicalArray = TypeNode.ArrayFromWire(SourceType("System.Int32"), 2, [], [0, 0]);
-        signature.MemberRef = new BirMemberReference { Kind = "method", Name = "Use", Assembly = "Native",
+        signature.Target = signature.Target.Bound(new BirMemberReference { Kind = "method", Name = "Use", Assembly = "Native",
             DeclaringType = SourceType("Target", nullableInteger), GenericArity = 0, CallingConvention = "static",
-            ParameterTypes = new TypeNode[] { physicalArray }, ReturnType = physicalArray };
+            ParameterTypes = new TypeNode[] { physicalArray }, ReturnType = physicalArray });
         var foreign = new BirNativeStatic { Type = SourceType("Foreign"), Method = "Use",
             ArgTypes = new TypeNode[] { list, nullableVariable }, ResolvedMemberParams = new TypeNode[] { list },
             Sig = new TypeNode[] { list }, Args = Array.Empty<IBirExpression>() };
@@ -110,14 +110,20 @@ static partial class NullableGenericErasure
     {
         var variable = new TypeNode.Tv("method", 0);
         var result = SourceType("Box", new TypeNode.Nullable(variable));
-        var stale = new BirCallStatic { Owner = SourceType("Target"), Method = "Read", Ret = result,
+        var stale = new BirCallStatic { Target = BirStaticTarget.Lowered(SourceType("Target")), Method = "Read", Ret = result,
             Sty = SourceType("Box", SourceType("kotlin.String")) };
-        var agrees = new BirCallStatic { Owner = SourceType("Target"), Method = "Read", Ret = result, Sty = result };
-        var dynamic = new BirCallStatic { Owner = SourceType("Target"), Method = "Read",
+        var agrees = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(SourceType("Target")),
+            Method = "Read", Ret = result, Sty = result };
+        var dynamic = new BirCallStatic { Target = BirStaticTarget.Lowered(SourceType("Target")), Method = "Read",
             DynRet = result, Sty = SourceType("Box", SourceType("kotlin.String")) };
-        var noChange = new BirCallStatic { Owner = SourceType("Target"), Method = "Read", Ret = SourceType("kotlin.String"),
+        var noChange = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(SourceType("Target")),
+            Method = "Read", Ret = SourceType("kotlin.String"),
             Sty = SourceType("kotlin.Int") };
-        var explicitNull = new BirCallStatic { Owner = SourceType("Target"), Method = "Read", Ret = result,
+        var explicitNull = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(SourceType("Target")),
+            Method = "Read", Ret = result,
             Sty = OptionalField<TypeNode>.Null };
         var method = new BirFunctionDeclaration { Name = "stamps", Body = new IBirStatement[] {
             SourceStatement(stale), SourceStatement(agrees), SourceStatement(dynamic), SourceStatement(noChange), SourceStatement(explicitNull) } };

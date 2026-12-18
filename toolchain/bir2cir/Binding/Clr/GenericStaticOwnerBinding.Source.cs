@@ -63,24 +63,11 @@ static partial class GenericStaticOwnerBinding
                 if (Select(value.Type.OrDefault()) is { } raiseOwner) value.Type = raiseOwner;
                 break;
             case BirCallStatic call:
-                TypeNode.Fqn selected = null;
-                // Preserve the two selected axes' original priority. Only a
-                // successful selection consumes ownerType into physical owner.
-                if (Select(call.OwnerType.OrDefault()) is { } logical)
-                {
-                    call.OwnerType = logical;
-                    selected = logical;
-                }
-                if (Select(call.Owner.OrDefault()) is { } physical)
-                {
-                    call.Owner = physical;
-                    selected = physical;
-                }
+                var selected = Select(call.Owner.OrDefault()) ?? Select(call.OwnerType.OrDefault());
                 if (selected != null)
                 {
                     if (call.MemberOwnerTypeParams.IsPresent) call.MemberOwnerTypeParams = Array.Empty<BirTypeParameter>();
-                    call.Owner = selected;
-                    call.OwnerType = default;
+                    call.Target = call.Target.Placed(selected);
                 }
                 break;
         }

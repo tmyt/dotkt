@@ -28,14 +28,16 @@ static partial class FaithfulHintRecognition
                     new BirCast { Type = any, E = Local("value") }, Local("nullable"),
                 } }),
                 Statement(new BirObjectMethod { Method = "ToString", Recv = Local("map") }),
-                Statement(new BirCallStatic { Method = "println", DeclarationId = "console-print", Args = new IBirExpression[] {
+                Statement(new BirCallStatic { Method = "println", Target = BirStaticTarget.Kotlin("console-print"),
+                Args = new IBirExpression[] {
                     new BirCast { Type = star, E = Local("opaque") },
                 } }),
                 Statement(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Double"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"),
                     Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
                     Recv = new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(-0.0) },
                     Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(0.0) } } }),
-                Statement(new BirCallStatic { Method = "println", DeclarationId = "console-print", Args = new IBirExpression[] { Local("value") } }),
+                Statement(new BirCallStatic { Method = "println", Target = BirStaticTarget.Kotlin("console-print"),
+                Args = new IBirExpression[] { Local("value") } }),
             },
         };
         var originalVariable = source.Body.Value[0];
@@ -128,7 +130,8 @@ static partial class FaithfulHintRecognition
             || !ReferenceEquals(renderer.Args.Value[0], boxedNullable))
             throw new InvalidOperationException("Result rendering lost its local's nullable type or stripped the required Any cast");
         var payloadOperand = new BirLocal { Name = "payloadObject", Sty = any };
-        var payloadPrint = new BirCallStatic { Method = "println", DeclarationId = "console-print", Args = new IBirExpression[] { payloadOperand } };
+        var payloadPrint = new BirCallStatic { Method = "println", Target = BirStaticTarget.Kotlin("console-print"),
+        Args = new IBirExpression[] { payloadOperand } };
         var payload = new BirInlinePayload { Body = new IBirStatement[] { Statement(payloadPrint) } };
         if (!ReferenceEquals(Apply(payload, Bind, refs, selectsConsolePrint: call => call.DeclarationId.OrDefault() == "console-print"), payload)
             || !ReferenceEquals(payloadPrint.Args.Value[0], payloadOperand))

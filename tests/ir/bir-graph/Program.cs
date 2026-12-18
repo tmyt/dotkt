@@ -147,7 +147,7 @@ Same("{\"fileClass\":\"Probe\",\"fields\":null,\"methods\":[]}", present);
 
 // Frozen TypeNode facts retain their structure, not a particular JSON string
 // escape spelling. Ordinary user string literals still compare byte-for-byte.
-const string frozenTypeJson = """{"k":"callStatic","companionReceiver":"{\"t\":\"fqn\",\"name\":\"probe.箱`1\"}"}""";
+const string frozenTypeJson = """{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"selected"},"companionReceiver":"{\"t\":\"fqn\",\"name\":\"probe.箱`1\"}"}""";
 var frozenTypeReader = Reader(frozenTypeJson);
 Same(frozenTypeJson, BirGraphJson.ReadNode(ref frozenTypeReader));
 if (LogicalBirValue.Equal(JsonNode.Parse(frozenTypeJson), JsonNode.Parse(frozenTypeJson.Replace("箱", "箱違い")))
@@ -354,7 +354,7 @@ var phaseFacts = new BirFileDeclaration {
             Sty = frame, _capturedGenericResult = frame,
             _capturedGenericArgument = new[] { new CapturedGenericArgument { Argument = 0, OwnerPositions = new[] { 1 } } },
         } },
-        new BirExpressionStatement { Expr = new BirCallStatic { NullableWitnessCount = 2 } },
+        new BirExpressionStatement { Expr = new BirCallStatic { Target = BirStaticTarget.Kotlin("witness", owner: frame), NullableWitnessCount = 2 } },
         new BirExpressionStatement { Expr = new BirNewClr { MemberSignature = new TypeNode[] { frame } } },
         new BirExpressionStatement { Expr = new BirValueBlock { Sty = frame } },
         new BirExpressionStatement { Expr = new BirLocal { Name = "logical", Sty = frame } },

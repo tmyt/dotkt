@@ -42,7 +42,9 @@ static partial class NetInteropBinding
         var operatorKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(decimalPe.GetMetadataReader(),
             (MethodDefinitionHandle)MetadataTokens.EntityHandle(addition.MetadataToken));
         var assigned = new BirConstant { Type = floating, Value = new BirLiteral.RealLiteral(1.0) };
-        var opaqueCall = new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Math"), Method = "Abs",
+        var opaqueCall = new BirCallStatic {
+            Target = BirStaticTarget.Native(CoreKey(typeof(Math).GetMethod("Abs", [typeof(int)])), ownerType: new TypeNode.Fqn("System.Math")),
+            Method = "Abs",
             Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { index } };
         var opaque = new BirInlinePayload { V = 1, Fqn = "NativeProbeKt.carrier", FileClass = "NativeProbeKt", Static = true,
             Recv = "none", Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"),
@@ -65,8 +67,10 @@ static partial class NetInteropBinding
         var preboundRead = new BirCallInstance { Target = BirInstanceTarget.Lowered(selectedString), MemberRef = preboundRef,
             Method = "get", Recv = Local("source"), Sig = new TypeNode[] { integer },
             Args = new IBirExpression[] { index }, Ret = new TypeNode.Fqn("kotlin.Char") };
-        var call = new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Activator"), Method = "CreateInstance",
-            NativeMethodKey = createKey, TypeArgs = new TypeNode[] { builder }, ShapeTypes = Array.Empty<TypeNode>(),
+        var call = new BirCallStatic {
+            Target = BirStaticTarget.Native(createKey, ownerType: new TypeNode.Fqn("System.Activator")),
+            Method = "CreateInstance",
+            TypeArgs = new TypeNode[] { builder }, ShapeTypes = Array.Empty<TypeNode>(),
             Args = Array.Empty<IBirExpression>(), Ret = builder, Sty = builder };
         var eventHandle = new TypeNode.Fqn("kotlin.clr.ClrEvent", new TypeNode[] {
             new TypeNode.Fqn("System.ConsoleCancelEventHandler"),
@@ -171,7 +175,9 @@ static partial class NetInteropBinding
             catch (InvalidOperationException failure) when (failure.Message.Contains("carries no selected native method")) { return; }
             throw new InvalidOperationException("Native binding selected a CLR overload by name for a call without a recorded selection");
         }
-        RequireSelection(new BirCallStatic { OwnerType = new TypeNode.Fqn("System.Math"), Method = "Abs",
+        RequireSelection(new BirCallStatic {
+            Target = BirStaticTarget.Lowered(ownerType: new TypeNode.Fqn("System.Math")),
+            Method = "Abs",
             Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { index } });
         RequireSelection(new BirCallInstance { Target = BirInstanceTarget.Lowered(wrappedBuilder), Method = "Length", Prop = "get",
             Recv = memberReceiver, Args = Array.Empty<IBirExpression>() });

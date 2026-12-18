@@ -45,7 +45,8 @@ static partial class CapturedGenericInvocation
             "selected constraints must move frames without remapping erased constraints");
 
         var key = new TypeNode.Fqn("Key", new TypeNode[] { variable });
-        BirCallStatic Call() => new() { Owner = new TypeNode.Fqn("Local"), Method = "selected", DeclarationId = "selected-id",
+        BirCallStatic Call() => new() { Target = BirStaticTarget.Kotlin("selected-id", owner: new TypeNode.Fqn("Local")),
+        Method = "selected",
             TypeArgs = new TypeNode[] { Object }, Sig = new TypeNode[] { key }, Ret = Object,
             Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("Key", new TypeNode[] { new TypeNode.Star() }),
                 Value = new BirLiteral.NullLiteral() } } };
@@ -107,7 +108,7 @@ static partial class CapturedGenericInvocation
             var call = (BirCallStatic)((BirReturn)root.Methods.Value[0].Body.Value[0]).Value.Value;
             call.LocalMethodDefinition = selectedDefinition;
             call.SelectedGenericCallable = call.DeclarationId.Value;
-            call.DeclarationId = default;
+            call.Target = call.Target.ConsumeDeclaration();
         }
         prepared.Apply(physical[0], references, emitted);
         prepared.Apply(physical[1], references, emitted);

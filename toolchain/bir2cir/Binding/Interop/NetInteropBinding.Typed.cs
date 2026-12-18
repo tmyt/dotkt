@@ -101,7 +101,7 @@ static partial class NetInteropBinding
                 case BirCallStatic call:
                     call.Method = plan.Method;
                     if (plan.ClearProperty) call.Prop = default;
-                    if (plan.Static) call.OwnerType = plan.Owner;
+                    if (plan.Static) call.Target = call.Target.WithOwnerType(plan.Owner);
                     break;
                 case BirCallInstance call:
                     call.Method = plan.Method;

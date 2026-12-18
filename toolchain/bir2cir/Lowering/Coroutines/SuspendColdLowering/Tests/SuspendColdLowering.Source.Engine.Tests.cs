@@ -85,9 +85,14 @@ static partial class SuspendColdLowering
                 && generator.RewriteNoSpill((BirGraphValue)new BirThis()) is BirFieldGet { Name.Value: ThisField },
                 "authored state-machine self and the enclosing receiver were conflated");
 
-            var from = new BirCallStatic { Owner = new TypeNode.Fqn("EngineFile"), Method = "from", Ret = IntTn, Args = Array.Empty<IBirExpression>() };
-            var to = new BirCallStatic { Owner = new TypeNode.Fqn("EngineFile"), Method = "to", Ret = IntTn, Args = Array.Empty<IBirExpression>() };
-            static BirCallStatic Pause() => new() { Owner = new TypeNode.Fqn("EngineFile"), Method = "pause", Ret = IntTn,
+            var from = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("EngineFile")),
+                Method = "from", Ret = IntTn, Args = Array.Empty<IBirExpression>() };
+            var to = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("EngineFile")),
+                Method = "to", Ret = IntTn, Args = Array.Empty<IBirExpression>() };
+            static BirCallStatic Pause() => new() { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("EngineFile")),
+            Method = "pause", Ret = IntTn,
                 SuspendCall = true, Args = Array.Empty<IBirExpression>() };
             var evaluation = new BirExpressionStatement { Expr = Pause() };
             var loop = new BirFor { Var = "index", From = from, To = to, Step = 1, Cmp = "<",
@@ -198,8 +203,9 @@ static partial class SuspendColdLowering
                 ParameterTypes = new TypeNode[] { calleeVariable }, ReturnType = calleeVariable,
             };
             var linked = new BirCallStatic {
-                Owner = declaring with { Assembly = "Producer" }, Method = "Read", MemberRef = reference,
-                TypeArgs = new TypeNode[] { methodVariable }, Ret = methodVariable, AwaitResult = calleeVariable,
+                Target = BirStaticTarget.Lowered(declaring with { Assembly = "Producer" }).WithAwaitResult(calleeVariable).WithMemberRef(reference),
+                Method = "Read",
+                TypeArgs = new TypeNode[] { methodVariable }, Ret = methodVariable,
             };
             RebindMethodTypeVariablesToSm(linked, 2);
             var stored = new TypeNode.Tv("type", 3);
@@ -210,7 +216,7 @@ static partial class SuspendColdLowering
 
             var parameter = new BirLambdaParameter { Name = "native", Type = AnyTn };
             var use = Local("native");
-            var native = new BirCallStatic { Owner = new TypeNode.Fqn("Native"), Method = "Write",
+            var native = new BirCallStatic { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Native")), Method = "Write",
                 Sig = new TypeNode[] { new TypeNode.ByRef(IntTn) }, Args = new IBirExpression[] { new BirByRefOf { Inner = use } } };
             var nativeBody = new List<IBirStatement> { new BirExpressionStatement { Expr = native } };
             TypedPhysicalValueCoercion.AllocateNativeLocals(nativeBody.Cast<BirGraphValue>(),

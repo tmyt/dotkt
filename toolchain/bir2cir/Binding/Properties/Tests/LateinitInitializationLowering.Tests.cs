@@ -10,7 +10,9 @@ static class LateinitInitializationLoweringTests
         var owner = new TypeNode.Fqn("State", new TypeNode[] { logical });
         var field = new BirFieldDeclaration { Name = "value", Type = logical, LateinitDeclarationId = "getter-id",
             SourceFieldId = "state-storage", Vis = "public" };
-        var receiver = new BirCallStatic { OwnerType = new TypeNode.Fqn("Factory"), Method = "get", Ret = owner, Args = Array.Empty<IBirExpression>() };
+        var receiver = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(ownerType: new TypeNode.Fqn("Factory")),
+            Method = "get", Ret = owner, Args = Array.Empty<IBirExpression>() };
         var getter = new BirFunctionDeclaration { Name = "value", DeclarationId = "getter-id", Params = Array.Empty<BirParameter>(), Ret = logical,
             Body = new IBirStatement[] { new BirReturn { Value = LocalFieldDefinitions.Select(new BirLateinitGet {
                 Name = "logicalValue", OwnerType = owner, Recv = receiver, Sty = logical,

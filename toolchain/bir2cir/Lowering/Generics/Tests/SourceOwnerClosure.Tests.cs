@@ -32,7 +32,8 @@ static class SourceOwnerClosureTests
                 new BirParameter { Name = "platform", Type = new TypeNode.Oblivious(variable) } },
             Body = new IBirStatement[] {
                 Return(Call(new BirLocal { Name = "item", Sty = text })),
-                Return(Call(new BirCallStatic { Ret = variable, Owner = new TypeNode.Fqn("Factory"), Method = "get" })),
+                Return(Call(new BirCallStatic { Ret = variable, Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Factory")),
+                Method = "get" })),
                 Return(Call(new BirLocal { Name = "item" }, Bound(text))),
                 Return(lambda),
                 Return(Call(new BirLocal { Name = "nullable" })), Return(Call(new BirLocal { Name = "platform" })),

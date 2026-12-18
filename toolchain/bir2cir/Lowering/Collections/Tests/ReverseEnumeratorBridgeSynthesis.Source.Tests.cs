@@ -162,7 +162,9 @@ static partial class ReverseEnumeratorBridgeSynthesis
             && !roots.SelectMany(root => root.Types.OrEmpty()).Any(type => ReferenceEquals(type, independent)),
             "AdapterSource reused an attached declaration/template instead of returning fresh unattached output");
 
-        var receiver = new BirCallStatic { Owner = new TypeNode.Fqn("Producer"), Method = "NextReceiver",
+        var receiver = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Producer")),
+            Method = "NextReceiver",
             Ret = carrier, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() };
         var projected = (BirCast)protocol.Value.Next(receiver, text);
         Need(ReferenceEquals(((BirCallInstance)projected.E.Value).Recv.Value, receiver)

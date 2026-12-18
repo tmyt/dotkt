@@ -21,7 +21,7 @@ static partial class KotlinPropertyAccessors
         var constrained = new BirConstrainedCall { Method = "bound", Prop = "get",
             Iface = new TypeNode.Fqn("Bound", new TypeNode[] { text }),
             Args = new IBirExpression[] { new BirLocal { Name = "bound" } }, Sig = new TypeNode[] { text }, DeclarationId = "bound-call" };
-        var ordinaryStatic = new BirCallStatic { Method = "value", Prop = "get", Owner = new TypeNode.Fqn("Own"),
+        var ordinaryStatic = new BirCallStatic { Method = "value", Prop = "get", Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Own")),
             Args = new IBirExpression[] { new BirLocal { Name = "static" } }, Sig = new TypeNode[] { text } };
         var foreignOwner = new TypeNode.Fqn("Property.Ref") { KotlinAssembly = "External" };
         var selectedAccessor = new BirMemberReference { Name = "linked-get" };

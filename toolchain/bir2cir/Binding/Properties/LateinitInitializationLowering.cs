@@ -62,11 +62,12 @@ static class LateinitInitializationLowering
                     : refs.LateinitStateForDeclaration(id, ownerArguments);
                 var boolean = new TypeNode.Fqn("kotlin.Boolean");
                 if (target.Static) return new BirCallStatic {
-                    OwnerType = target.Owner, Method = target.Name, Args = Array.Empty<IBirExpression>(),
+                    Target = local != null ? BirStaticTarget.Lowered(ownerType: target.Owner)
+                        : BirStaticTarget.Kotlin(target.Declaration, ownerType: target.Owner),
+                    Method = target.Name, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = boolean, MemberVisibility = "private",
                     MemberSignature = Array.Empty<TypeNode>(), MemberReturnType = boolean,
                     LocalMethodDefinition = local == null ? null : RuntimeMethodDefinitions.IdentityOf(local.QueryMethod),
-                    DeclarationId = target.Declaration == null ? default : OptionalField<string>.Of(target.Declaration),
                 };
                 var call = local != null
                     ? ClrMemberResolution.SelectedPhysicalInstanceCall(target.Owner, local.QueryMethod, query.Recv.Value, [], [], boolean)

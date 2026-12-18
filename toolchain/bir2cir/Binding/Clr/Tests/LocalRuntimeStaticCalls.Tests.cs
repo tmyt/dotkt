@@ -38,11 +38,17 @@ static partial class LocalRuntimeStaticCalls
             Body = new[] { new BirReturn { Value = deferred } } };
         var outgoing = (BirInlinePayload)payload.DeepClone();
         PublishReferences(outgoing);
-        var restored = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, outgoing));
-        if (deferred.RuntimeStaticSlot == null || deferred.MemberRef.IsPresent ||
-            ((BirReturn)restored.Body.Value.Single()).Value.Value is not BirCallStatic {
-                MemberRef.Value.Assembly.Value: "DotKt.Stdlib", LocalMethodDefinitionSlot.IsPresent: false })
-            throw new InvalidOperationException("Published runtime use lost its exact authority or changed the live payload");
+        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+        {
+            var restored = ExecutableBirCodec.ReadInline(codec, ExecutableBirCodec.EncodeInline(codec, outgoing));
+            if (deferred.RuntimeStaticSlot == null || deferred.MemberRef.IsPresent ||
+                ((BirReturn)restored.Body.Value.Single()).Value.Value is not BirCallStatic {
+                    Target.Kind.Value: "bound", MemberRef.Value.Assembly.Value: "DotKt.Stdlib", LocalMethodDefinitionSlot.IsPresent: false } linked)
+                throw new InvalidOperationException("Published runtime use lost its exact authority or changed the live payload");
+            try { DeclarationSelectionCustody.Validate(linked, DeclarationSelectionCustody.Boundary.Input, "source", null); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("bound static target")) { continue; }
+            throw new InvalidOperationException("A published runtime use was accepted as a source selection");
+        }
 
         caller.Body = new[] { new BirExpressionStatement { Expr = deferred } };
         using var app = ReferenceMetadataIndex.Build([]);

@@ -855,12 +855,108 @@ data class BirOverride(
     }
 }
 
+sealed interface BirStaticTarget : BirValue {
+    val kind: String
+    val owner: BirField<TypeNode> get() = BirField.Absent
+    val ownerType: TypeNode? get() = null
+    val calleeOwner: TypeNode? get() = null
+    val declarationId: String? get() = null
+    val nativeMethodKey: String? get() = null
+    val externalMember: BirExternalMemberBinding? get() = null
+    val awaitProtocol: String? get() = null
+    val awaitResult: TypeNode? get() = null
+    val anySlot: Boolean? get() = null
+    data class Kotlin(
+        override val declarationId: String,
+        override val owner: BirField<TypeNode> = BirField.Absent,
+        override val ownerType: TypeNode? = null,
+        override val calleeOwner: TypeNode? = null,
+        override val nativeMethodKey: String? = null,
+        override val externalMember: BirExternalMemberBinding? = null,
+        override val anySlot: Boolean? = null,
+    ) : BirStaticTarget {
+        override val kind get() = "kotlin"
+        init { validateSelection() }
+    }
+    data class Native(
+        override val nativeMethodKey: String,
+        override val owner: BirField<TypeNode> = BirField.Absent,
+        override val ownerType: TypeNode? = null,
+        override val calleeOwner: TypeNode? = null,
+        override val externalMember: BirExternalMemberBinding? = null,
+        override val anySlot: Boolean? = null,
+    ) : BirStaticTarget {
+        override val kind get() = "native"
+        init { validateSelection() }
+    }
+    data class Await(
+        override val awaitProtocol: String,
+        override val awaitResult: TypeNode,
+        override val owner: BirField<TypeNode> = BirField.Absent,
+        override val ownerType: TypeNode? = null,
+        override val calleeOwner: TypeNode? = null,
+        override val declarationId: String? = null,
+    ) : BirStaticTarget {
+        override val kind get() = "await"
+        init { validateSelection() }
+    }
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
+        TypeNodeJson.writeString(kind, output)
+        when (val present = owner) {
+            BirField.Absent -> {}
+            BirField.Null -> {
+                if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
+                output.append("null")
+            }
+            is BirField.Value -> {
+                if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
+                present.value.writeJson(output)
+            }
+        }
+        ownerType?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"ownerType\":")
+            value.writeJson(output)
+        }
+        calleeOwner?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"calleeOwner\":")
+            value.writeJson(output)
+        }
+        declarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeMethodKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        externalMember?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"externalMember\":")
+            value.writeJson(output)
+        }
+        awaitProtocol?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitProtocol\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        awaitResult?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitResult\":")
+            value.writeJson(output)
+        }
+        anySlot?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"anySlot\":")
+            output.append(value)
+        }
+        output.append('}')
+    }
+}
+
 data class BirCallStatic(
+    val target: BirStaticTarget,
     val method: String,
     val args: List<BirExpression>,
     val companionCall: Boolean? = null,
-    val owner: BirField<TypeNode> = BirField.Absent,
-    val ownerType: TypeNode? = null,
     val prop: String? = null,
     val sig: List<TypeNode>? = null,
     val typeArgs: List<TypeNode>? = null,
@@ -868,41 +964,30 @@ data class BirCallStatic(
     val argTypes: List<TypeNode>? = null,
     val ret: TypeNode? = null,
     val suspendCall: Boolean? = null,
-    val awaitProtocol: String? = null,
-    val awaitResult: TypeNode? = null,
-    val calleeOwner: TypeNode? = null,
     val companionReceiver: TypeNode? = null,
-    val declarationId: String? = null,
-    val anySlot: Boolean? = null,
     val sty: TypeNode? = null,
     val memberVisibility: String? = null,
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberMethodTypeParams: List<TypeParameterDeclaration>? = null,
     val memberSignature: List<TypeNode>? = null,
-    val memberReturnType: TypeNode? = null,
-    val externalMember: BirExternalMemberBinding? = null,
-    val nativeMethodKey: String? = null
+    val memberReturnType: TypeNode? = null
 ) : BirExpression() {
+    val owner get() = target.owner
+    val ownerType get() = target.ownerType
+    val calleeOwner get() = target.calleeOwner
+    val declarationId get() = target.declarationId
+    val nativeMethodKey get() = target.nativeMethodKey
+    val externalMember get() = target.externalMember
+    val awaitProtocol get() = target.awaitProtocol
+    val awaitResult get() = target.awaitResult
+    val anySlot get() = target.anySlot
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"callStatic\"")
+        output.append(",\"target\":")
+        target.writeJson(output)
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)
-        }
-        when (val present = owner) {
-            BirField.Absent -> {}
-            BirField.Null -> {
-                output.append(",\"owner\":")
-                output.append("null")
-            }
-            is BirField.Value -> {
-                output.append(",\"owner\":")
-                present.value.writeJson(output)
-            }
-        }
-        ownerType?.let { value ->
-            output.append(",\"ownerType\":")
-            value.writeJson(output)
         }
         output.append(",\"method\":")
         TypeNodeJson.writeString(method, output)
@@ -961,29 +1046,9 @@ data class BirCallStatic(
             output.append(",\"suspendCall\":")
             output.append(value)
         }
-        awaitProtocol?.let { value ->
-            output.append(",\"awaitProtocol\":")
-            TypeNodeJson.writeString(value, output)
-        }
-        awaitResult?.let { value ->
-            output.append(",\"awaitResult\":")
-            value.writeJson(output)
-        }
-        calleeOwner?.let { value ->
-            output.append(",\"calleeOwner\":")
-            value.writeJson(output)
-        }
         companionReceiver?.let { value ->
             output.append(",\"companionReceiver\":")
             TypeNodeJson.writeString(value.toJson(), output)
-        }
-        declarationId?.let { value ->
-            output.append(",\"declarationId\":")
-            TypeNodeJson.writeString(value, output)
-        }
-        anySlot?.let { value ->
-            output.append(",\"anySlot\":")
-            output.append(value)
         }
         sty?.let { value ->
             output.append(",\"sty\":")
@@ -1023,14 +1088,6 @@ data class BirCallStatic(
         memberReturnType?.let { value ->
             output.append(",\"memberReturnType\":")
             value.writeJson(output)
-        }
-        externalMember?.let { value ->
-            output.append(",\"externalMember\":")
-            value.writeJson(output)
-        }
-        nativeMethodKey?.let { value ->
-            output.append(",\"nativeMethodKey\":")
-            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }

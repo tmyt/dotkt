@@ -67,7 +67,7 @@ static class ComparableRepresentationLowering
                 if (argument is TypeNode.Star) argument = Object;
                 used = true;
                 return new BirCallStatic {
-                    Owner = new TypeNode.Fqn(owner), Method = helperName, DeclarationId = identity,
+                    Target = BirStaticTarget.Kotlin(identity, owner: new TypeNode.Fqn(owner)), Method = helperName,
                     TypeArgs = new[] { argument }, Sig = new[] { Object, Parameter },
                     Args = new[] { new BirCast { Type = Object, E = call.Recv }, args[0] }, Ret = Result, Sty = Result,
                 };
@@ -266,8 +266,8 @@ static class ComparableRepresentationLowering
          "params":[],"ret":{"t":"fqn","name":"kotlin.Int"},"body":[{"k":"return","value":{
           "k":"callInstance","method":"compareTo","target":{"kind":"kotlin","ownerType":{"t":"fqn","name":"kotlin.Comparable",
            "args":[{"t":"tv","scope":"method","i":0}]},"declarationId":"fixture-comparable-compare"},
-          "recv":{"k":"callStatic","method":"ReadLeft"},
-          "args":[{"k":"callStatic","method":"ReadRight"}]}}]}]}
+          "recv":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"ReadLeft"},"method":"ReadLeft"},
+          "args":[{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"ReadRight"},"method":"ReadRight"}]}}]}]}
         """).AsObject();
         var second = first.DeepClone().AsObject();
         second["methods"][0]["name"] = "second";
@@ -315,7 +315,7 @@ static class ComparableRepresentationLowering
             || Text(branch["then"]["nativeMethodKey"]) == null
             || TypeJson.Read(branch["else"]["cond"]["type"]) != ClrMemberResolution.CoreOwner(FixtureReferences.Value, "System.Enum")
             || Text(branch["else"]["then"]["method"]) != "kotlinEnumCompareTo"
-            || TypeJson.OwnerName(branch["else"]["else"]["owner"]) != "kotlin.comparisons.ComparisonsKt"
+            || TypeJson.OwnerName(branch["else"]["else"]["target"]["owner"]) != "kotlin.comparisons.ComparisonsKt"
             || Text(branch["else"]["else"]["method"]) != "clrErasedCompareTo")
             throw new InvalidOperationException("Comparable dispatch lost generic-first/erased dispatch order");
         var inherited = new BirCallInstance {

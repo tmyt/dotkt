@@ -118,7 +118,9 @@ static partial class FBoundStarProjectionErasure
                 && state.ProjectedType(projected)?.Name == "BodyBox"
                 && ReferenceEquals(BindProjectedArrayReadSource(read, state), read),
                 "projected array read did not retain its single actual operand and semantic projection");
-            var generic = new BirCallStatic { Owner = new TypeNode.Fqn("BodySourceTest"), Method = "arrayIdentity",
+            var generic = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("BodySourceTest")),
+                Method = "arrayIdentity",
                 Sig = new TypeNode[] { new TypeNode.Array(new TypeNode.Tv("method", 0)) },
                 TypeArgs = new TypeNode[] { arraySemantic }, Args = new IBirExpression[] { array },
                 Ret = new TypeNode.Array(arraySemantic), DynRet = OptionalField<TypeNode>.Null };

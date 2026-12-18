@@ -137,8 +137,9 @@ static partial class SuspendColdLowering
                     break;
                 case BirCallStatic call:
                     var entry = NamedColdTarget();
-                    var plain = new BirCallStatic { Owner = ExplicitCallType(call.Owner), CalleeOwner = call.CalleeOwner,
-                        Method = entry.Method, DeclarationId = entry.Id, LocalMethodDefinition = entry.Definition,
+                    var plain = new BirCallStatic {
+                        Target = BirStaticTarget.Kotlin(entry.Id, owner: ExplicitCallType(call.Owner), calleeOwner: call.CalleeOwner),
+                        Method = entry.Method, LocalMethodDefinition = entry.Definition,
                         Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
                     _module.ProjectCallSignature(call, plain, ContStar());
                     var staticSignature = SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes,

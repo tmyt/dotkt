@@ -17,7 +17,7 @@ static class InlineBirStashTests
             FuncType = new TypeNode.Fn(false, integer, Array.Empty<TypeNode>()),
         };
         BirCallStatic Invoke(string id, TypeNode owner) => new() {
-            Method = "old-spelling", DeclarationId = id, Owner = owner, OwnerType = owner, CalleeOwner = owner,
+            Method = "old-spelling", Target = BirStaticTarget.Kotlin(id, owner: owner),
         };
         BirExpressionStatement Run(IBirExpression target) => new() { Expr = OptionalField<IBirExpression>.Of(target) };
         BirFunctionDeclaration Generated(string name, params IBirStatement[] body) => new() {
@@ -130,7 +130,7 @@ static class InlineBirStashTests
             || Use(5).DeclarationId.Value != "unrelated" || Use(5).Method.Value != "third"
             || Use(6).CalleeOwner.Value != foreignOwner || Use(6).DeclarationId.Value != "first" || Use(6).Method.Value != "first"
             || innerCall.Method.Value != secondMoved.Name.Value || innerCall.DeclarationId.Value != secondMoved.DeclarationId.Value
-            || innerCall.Owner.Value != destination || innerCall.OwnerType.Value != destination || innerCall.CalleeOwner.Value != destination
+            || innerCall.Owner.Value != destination || innerCall.OwnerType.IsPresent || innerCall.CalleeOwner.IsPresent
             || assemblyCall.DeclarationId.Value != "assembly" || assemblyCall.Method.Value != "old-spelling")
             throw new InvalidOperationException("Inline carrier changed a foreign or unrelated lift identity");
 

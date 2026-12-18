@@ -32,7 +32,7 @@ static partial class ClrMemberResolution
             }
             throw new InvalidOperationException("A resolved foreign declaration lost its required authored return stamp");
         }
-        var local = new BirCallStatic { Method = "local", MemberRef = Reference() };
+        var local = new BirCallStatic { Method = "local", Target = BirStaticTarget.Lowered().Bound(Reference()) };
         var nullParameterStamp = new BirFieldGet { Name = "local", ResolvedMemberParams = OptionalField<TypeNode[]>.Null };
         var localEvent = new BirEventAdd();
         var resolvedEvent = new BirEventRemove { MemberRef = Reference(), ResolvedMemberReturn = unit };

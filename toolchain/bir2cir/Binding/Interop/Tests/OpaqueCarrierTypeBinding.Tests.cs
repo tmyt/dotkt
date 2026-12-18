@@ -62,10 +62,11 @@ static partial class OpaqueCarrierTypeBinding
                     Name = "nested", Params = new[] { parameter }, Body = Array.Empty<IBirStatement>(),
                 } },
                 new BirExpressionStatement { Expr = new BirCallStatic {
-                    Owner = externalOwner, Method = "read", Args = Array.Empty<IBirExpression>(),
-                    MemberRef = new BirMemberReference { Assembly = "Native", Kind = "method",
+                    Target = BirStaticTarget.Lowered(externalOwner).Bound(
+                        new BirMemberReference { Assembly = "Native", Kind = "method",
                         DeclaringType = externalOwner, Name = "read", GenericArity = 0, CallingConvention = "static",
-                        ParameterTypes = Array.Empty<TypeNode>(), ReturnType = externalDeclaration },
+                        ParameterTypes = Array.Empty<TypeNode>(), ReturnType = externalDeclaration }),
+                    Method = "read", Args = Array.Empty<IBirExpression>(),
                 } },
             },
             Lifted = Array.Empty<BirFunctionDeclaration>(),

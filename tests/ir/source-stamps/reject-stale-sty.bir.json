@@ -19,8 +19,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:nullableGenericRead"
+            },
             "method": "nullableGenericRead",
             "sig": [],
             "sty": {

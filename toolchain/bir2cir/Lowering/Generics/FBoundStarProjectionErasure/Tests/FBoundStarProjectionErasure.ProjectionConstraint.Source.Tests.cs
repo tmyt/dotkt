@@ -69,8 +69,10 @@ static partial class FBoundStarProjectionErasure
             TypeParams = new[] { rootBound, new TypeNode.Fqn("Both") }.Select(b =>
                 new BirTypeParameter { Constraints = new TypeNode[] { b } }).ToArray() };
         leaf.Methods = new[] { methodBounds };
-        var methodCall = new BirCallStatic { Owner = new TypeNode.Fqn("DirectLeaf", [rootBound]), Method = "choose",
-            DeclarationId = "choose", TypeArgs = new TypeNode[] {
+        var methodCall = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("choose", owner: new TypeNode.Fqn("DirectLeaf", [rootBound])),
+            Method = "choose",
+            TypeArgs = new TypeNode[] {
                 new TypeNode.Fqn("DirectLeaf", [new TypeNode.Star()]), new TypeNode.Fqn("CommonLeaf", [new TypeNode.Star()]) } };
         use.Body = use.Body.Value.Append(Evaluate(methodCall)).ToArray();
         var interfaceOnly = Generic("FBounded");

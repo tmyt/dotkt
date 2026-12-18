@@ -157,7 +157,9 @@ static partial class CapturedGenericInvocation
         BirGraphValue forward = lexical == null ? site.Forward(adapterOwner, authored.Length, selectedSignature, forwardResult, site.Member == null) :
             site.Instance ? ClrMemberResolution.SelectedPhysicalInstanceCall(adapterOwner, lexical.Method, forwarded[0],
                 actualArgs, selectedSignature, forwardResult) with { Virtual = false, CalleeRet = nativeResult } :
-            new BirCallStatic { Owner = adapterOwner, Method = lexical.Method.Name, Sig = selectedSignature,
+            new BirCallStatic {
+                Target = BirStaticTarget.Lowered(adapterOwner),
+                Method = lexical.Method.Name, Sig = selectedSignature,
                 CalleeRet = nativeResult, Ret = forwardResult, LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(lexical.Method) };
         var concreteArgs = Frame(ownerParameters.Length, authored.Length);
         if (access != null)
@@ -166,9 +168,10 @@ static partial class CapturedGenericInvocation
             // that closed frame, call the original accessibility wrapper with
             // the actual receiver, not the object enclosing the Kotlin call.
             var host = (TypeNode.Fqn)(access.OwnerType.OrDefault() ?? access.Owner.Value);
-            forward = new BirCallStatic { Owner = host with { Args = adapterOwner.Args },
+            forward = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(host with { Args = adapterOwner.Args }).WithMemberRef(access.MemberRef),
                 Method = access.Method, Sig = access.Sig, CalleeRet = nativeResult, Ret = forwardResult,
-                MemberRef = access.MemberRef, LocalMethodDefinition = access.LocalMethodDefinition };
+                 LocalMethodDefinition = access.LocalMethodDefinition };
             actualArgs = site.Instance ? forwarded.ToArray() :
                 new IBirExpression[] { new BirDefaultValue { Type = adapterOwner } }.Concat(actualArgs).ToArray();
         }

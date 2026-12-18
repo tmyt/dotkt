@@ -12,7 +12,8 @@ static partial class SuspendLiveness
         static BirConstant Number() => new() { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(1) };
         static BirConstant Boolean() => new() { Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(true) };
         static BirVariable Declare(string name) => new() { Name = name, Type = new TypeNode.Fqn("kotlin.Int"), Init = Number() };
-        static BirCallStatic Suspend(string name) => new() { Owner = new TypeNode.Fqn("Tests.Suspend"), Method = name,
+        static BirCallStatic Suspend(string name) => new() { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Tests.Suspend")),
+        Method = name,
             SuspendCall = true, Ret = new TypeNode.Fqn("kotlin.Int"), Args = Array.Empty<IBirExpression>() };
         static BirExpressionStatement Eval(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
         static BirSetLocal Set(string name, IBirExpression value) => new() { Name = name, Value = OptionalField<IBirExpression>.Of(value) };
@@ -43,7 +44,8 @@ static partial class SuspendLiveness
             Eval(new BirBinaryOperation { Op = "+", Lhs = Read("operand"), Rhs = Suspend("rhs") }) });
         Check(deferred.FirstSuspensionAcross("operand") == "rhs", "the residual post-resume expression lost its local read");
         var nested = Analyze(new IBirStatement[] { Declare("argument"), Eval(new BirCallStatic {
-            Owner = new TypeNode.Fqn("Tests.Suspend"), Method = "outer", Ret = new TypeNode.Fqn("kotlin.Int"), SuspendCall = true,
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Tests.Suspend")),
+            Method = "outer", Ret = new TypeNode.Fqn("kotlin.Int"), SuspendCall = true,
             Args = new IBirExpression[] { Read("argument"), Suspend("inner") } }) });
         Check(nested.FirstSuspensionAcross("argument") == "inner", "nested suspension operands were consumed on the wrong side of resume");
 
@@ -69,7 +71,8 @@ static partial class SuspendLiveness
         Check(exceptional.FirstSuspensionAcross("assignment") == "assign"
             && exceptional.FirstSuspensionAcross("finallyValue") == "assign", "an exceptional predecessor was killed by a write or colliding catch binder");
         var eventless = Analyze(new IBirStatement[] { Declare("handlerValue"), Eval(Suspend("beforeTry")),
-            new BirTry { Body = new IBirStatement[] { Eval(new BirCallStatic { Owner = new TypeNode.Fqn("Tests.Ordinary"),
+            new BirTry { Body = new IBirStatement[] { Eval(new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Tests.Ordinary")),
                 Method = "eventless", Ret = new TypeNode.Fqn("kotlin.Unit"), Args = Array.Empty<IBirExpression>() }) },
                 Catches = new[] { new BirCatch { Var = "error", ExcType = new TypeNode.Fqn("kotlin.Throwable"),
                     Body = new IBirStatement[] { Eval(Read("handlerValue")) } } } } });

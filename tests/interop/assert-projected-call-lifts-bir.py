@@ -29,7 +29,7 @@ for argument in sys.argv[1:]:
     assert references == declarations, f"{argument}: orphaned lifts {declarations - references}; missing targets {references - declarations}"
     if Path(argument).name == "ExtensionMethodTests.bir.json":
         # One direct call and one reference per receiver (bound Foo, unbound Bar).
-        calls = [node for node in objects(document)
+        calls = [node["target"] for node in objects(document)
                  if node.get("k") == "callStatic" and node["method"] == "Mix"]
         selections = Counter((call["ownerType"]["assembly"], call["ownerType"]["name"],
                               call["nativeMethodKey"]) for call in calls)

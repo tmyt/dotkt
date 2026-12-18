@@ -10,8 +10,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:h"
+            },
             "method": "h",
             "sig": [
               { "t": "fqn", "name": "kotlin.Int" },
@@ -21,8 +25,12 @@
             "args": [
               {
                 "k": "callStatic",
-                "owner": null,
-                "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+                "target": {
+                  "kind": "kotlin",
+                  "owner": null,
+                  "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+                  "declarationId": "fixture:f"
+                },
                 "method": "f",
                 "sig": [],
                 "ret": { "t": "fqn", "name": "kotlin.Int" },

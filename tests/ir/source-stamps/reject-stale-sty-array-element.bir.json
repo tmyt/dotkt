@@ -15,8 +15,12 @@
           "k": "return",
           "value": {
             "k": "callStatic",
-            "owner": null,
-            "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": null,
+              "calleeOwner": { "t": "fqn", "name": "SelftestKt" },
+              "declarationId": "fixture:retypedAcrossTheArraySpellings"
+            },
             "method": "retypedAcrossTheArraySpellings",
             "sig": [],
             "sty": { "t": "fqn", "name": "kotlin.Array", "args": [{ "t": "fqn", "name": "kotlin.String" }] },

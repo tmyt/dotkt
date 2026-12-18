@@ -72,7 +72,9 @@ static partial class ArrayConstructionLowering
         // an initializer accepting Any is a valid argument to an Int-input slot.
         var declared = new TypeNode.Fn(false, integer, new TypeNode[] { integer });
         var wider = new TypeNode.Fn(false, integer, new TypeNode[] { new TypeNode.Fqn("kotlin.Any") });
-        var size = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "size", Args = Array.Empty<IBirExpression>() };
+        var size = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(OptionalField<TypeNode>.Null),
+            Method = "size", Args = Array.Empty<IBirExpression>() };
         var initializer = new BirLocal { Name = "initializer", Sty = wider };
         var construction = new BirExpressionStatement { Expr = new BirNew {
             Type = new TypeNode.Fqn("kotlin.IntArray"), Args = new IBirExpression[] { size, initializer },

@@ -14,6 +14,13 @@ sealed class BirExpression : BirNode()
 sealed interface BirBranch : BirValue
 sealed interface BirTypeDeclaration : BirValue
 
+internal fun BirStaticTarget.validateSelection() {
+    require((owner === BirField.Absent) == (ownerType != null))
+    require(calleeOwner == null || owner === BirField.Null)
+    require(declarationId != "" && nativeMethodKey != "" && awaitProtocol != "")
+    require(anySlot != false && externalMember?.iteratorProtocol == null)
+}
+
 // Run from each generated alternative, including data-class copies. A
 // projection's spelling is not evidence of a selected protocol or member.
 internal fun BirInstanceTarget.validateSelection() {

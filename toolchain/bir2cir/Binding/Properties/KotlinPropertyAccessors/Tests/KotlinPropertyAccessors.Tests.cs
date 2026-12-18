@@ -44,7 +44,9 @@ static partial class KotlinPropertyAccessors
         var lateGetter = new BirFunctionDeclaration { Name = "late", PropertyName = "late", PropertyAccessor = "get",
             PropertyAssociation = "late-p", Params = Array.Empty<BirParameter>(), Ret = physical };
         var lateProperty = new BirPropertyDeclaration { Name = "late", PropertyAssociation = "late-p", KotlinAccessors = new[] { "get" }, Type = physical };
-        var untouchedCall = new BirCallStatic { Owner = new TypeNode.Fqn("PropertyTests"), Method = "late", Prop = "get" };
+        var untouchedCall = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("PropertyTests")),
+            Method = "late", Prop = "get" };
         lateGetter.Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(untouchedCall) } };
         var saved = new byte[] { 1, 2, 3 }; lateGetter.InlineBir = saved;
         root.Methods = root.Methods.Value.Append(lateGetter).ToArray();

@@ -25,7 +25,9 @@ static partial class GenericDelegateInstantiation
         var member = Call(field);
         var topField = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("DelegateFile"), Name = "topDelegate" };
         var top = Call(topField, "setValue");
-        var effect = new BirCallStatic { Owner = new TypeNode.Fqn("DelegateFile"), Method = "effect",
+        var effect = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("DelegateFile")),
+            Method = "effect",
             Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = Number() };
         top.Args = new IBirExpression[] { effect };
         var topArguments = top.Args.Value;

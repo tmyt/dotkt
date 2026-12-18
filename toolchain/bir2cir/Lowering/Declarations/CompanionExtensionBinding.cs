@@ -1,10 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 
 // Placement decisions are allocated once over the owning typed declarations.
-// The remaining DOM use binders consume these same scalar identities.
 static partial class CompanionExtensionBinding
 {
     internal sealed record Binding(string PhysicalName, TypeNode.Fqn PhysicalOwner, string ValueType = null,
@@ -14,9 +12,6 @@ static partial class CompanionExtensionBinding
         internal LocalIndex(IReadOnlyDictionary<string, Binding> bindings) => Bindings = bindings;
         internal IReadOnlyDictionary<string, Binding> Bindings { get; }
     }
-
-    public static void BindMaterializedUses(JsonNode root, LocalIndex local, ReferenceMetadataIndex refs)
-        => RewriteUses(root, local.Bindings, refs);
 
     static TypeNode RemapWrapperType(TypeNode type, int methodShift) => type switch
     {
@@ -73,8 +68,6 @@ static partial class CompanionExtensionBinding
 
     // A classifier imported from an ordinary C# assembly is commonly a platform type (`oblivious(fqn)`). The
     // companion association is the bare classifier and is independent of NRT flexibility/nullability.
-    static string ReceiverClassifier(JsonNode node) => ReceiverClassifier(TypeJson.Read(node));
-
     internal static string ReceiverClassifier(TypeNode type) => ReceiverHead(type)?.Name;
 
     static TypeNode.Fqn ReceiverHead(TypeNode type)
@@ -82,25 +75,6 @@ static partial class CompanionExtensionBinding
         while (type is TypeNode.Oblivious oblivious) type = oblivious.Of;
         while (type is TypeNode.Nullable nullable) type = nullable.Of;
         return type as TypeNode.Fqn;
-    }
-
-    static void RewriteUses(
-        JsonNode node,
-        IReadOnlyDictionary<string, Binding> bindings,
-        ReferenceMetadataIndex refs)
-    {
-        switch (node)
-        {
-            case JsonObject obj:
-                RewriteUse(obj, bindings, refs);
-                foreach (var child in obj.Select(pair => pair.Value).Where(value => value != null).ToList())
-                    RewriteUses(child, bindings, refs);
-                break;
-            case JsonArray array:
-                foreach (var child in array.Where(value => value != null).ToList())
-                    RewriteUses(child, bindings, refs);
-                break;
-        }
     }
 
     readonly record struct UseFacts(string NodeKind, string DeclarationId, string SourceFieldId, string Receiver,
@@ -137,71 +111,9 @@ static partial class CompanionExtensionBinding
 
     static string StorageKeyOf(string sourceFieldId, string role) => sourceFieldId == null ? null : StorageKey(sourceFieldId, role);
 
-    static void RewriteUse(JsonObject node, IReadOnlyDictionary<string, Binding> bindings, ReferenceMetadataIndex refs)
-    {
-        if (Str(node["companionReceiver"]) is not string receiver
-            || node["companionSourceName"] != null || node["companionMemberKind"] != null) return;
-        var nodeKind = Str(node["k"]);
-        static TypeNode.Fqn OwnerOf(JsonNode value) => value == null ? null : TypeJson.Read(value) as TypeNode.Fqn;
-        var owner = nodeKind switch {
-            "callInline" => OwnerOf(node["owner"]),
-            "callStatic" => OwnerOf(node["calleeOwner"]) ?? OwnerOf(node["owner"]) ?? OwnerOf(node["ownerType"]),
-            "newDelegate" => OwnerOf(node["calleeOwner"]),
-            _ => OwnerOf(node["ownerType"]),
-        };
-        var name = nodeKind == "callInline" ? TypeJson.OwnerName(node["callee"])
-            : Str(node[nodeKind is "staticField" or "staticFieldSet" or "lateinitGet" ? "name" : "method"]);
-        var plan = PlanUse(new(nodeKind, Str(node[DeclarationIdentityBinding.Key]), Str(node["sourceFieldId"]), receiver, owner,
-            name, Str(node["prop"])), bindings, refs);
-        var target = plan.Target;
-        switch (nodeKind)
-        {
-            case "callInline":
-                node["owner"] = TypeJson.Write(target.PhysicalOwner);
-                node["callee"] = TypeJson.Fqn(target.PhysicalOwner.Name + "." + target.PhysicalName);
-                break;
-            case "callStatic":
-                if (!plan.Identified && plan.Kind is "get" or "set") KotlinPropertyAccessors.PreserveCallIdentity(node, plan.SourceName, plan.Kind);
-                node["method"] = target.PhysicalName;
-                RewriteStaticOwner(node, target.PhysicalOwner);
-                if (node[DeclarationIdentityBinding.Key] == null && target.AccessorDeclarationId is { } accessor)
-                    node[DeclarationIdentityBinding.Key] = accessor;
-                node.Remove("prop");
-                break;
-            case "newDelegate":
-                node["method"] = target.PhysicalName;
-                node["calleeOwner"] = TypeJson.Write(target.PhysicalOwner);
-                break;
-            default:
-                var value = nodeKind == "staticFieldSet" ? node["value"]?.DeepClone() : null;
-                var style = node["sty"]?.DeepClone();
-                node.Clear();
-                if (style != null) node["sty"] = style;
-                node["k"] = "callStatic";
-                node["ownerType"] = TypeJson.Write(target.PhysicalOwner);
-                node["method"] = target.PhysicalName;
-                KotlinPropertyAccessors.PreserveCallIdentity(node, plan.SourceName, plan.Kind);
-                if (target.AccessorDeclarationId is { } selected) node[DeclarationIdentityBinding.Key] = selected;
-                node["sig"] = plan.Kind == "set" && target.ValueType != null ? new JsonArray(JsonNode.Parse(target.ValueType)) : new JsonArray();
-                node["args"] = value == null ? new JsonArray() : new JsonArray(value);
-                break;
-        }
-        node.Remove("companionReceiver");
-    }
-
-    static void RewriteStaticOwner(JsonObject node, TypeNode.Fqn physicalOwner)
-    {
-        if (node["calleeOwner"] is not null) node["calleeOwner"] = TypeJson.Write(physicalOwner);
-        else if (node["owner"] is not null) node["owner"] = TypeJson.Write(physicalOwner);
-        else if (node["ownerType"] is not null) node["ownerType"] = TypeJson.Write(physicalOwner);
-        else node["calleeOwner"] = TypeJson.Write(physicalOwner);
-    }
-
     static InvalidOperationException Missing(UseFacts facts, string kind, string sourceName) =>
         new($"no companion-extension declaration selected by {(facts.NodeKind is "staticField" or "staticFieldSet" or "lateinitGet"
                 ? $"source field '{facts.SourceFieldId ?? "<missing>"}'" : $"declaration '{facts.DeclarationId ?? "<missing>"}'")} " +
             $"for '{facts.Owner?.Name ?? "<missing>"}.{sourceName ?? "<missing>"}' (receiver {facts.Receiver}, kind {kind}, BIR node {facts.NodeKind})");
 
-    static string Str(JsonNode node) =>
-        node is JsonValue value && value.TryGetValue<string>(out var result) ? result : null;
 }

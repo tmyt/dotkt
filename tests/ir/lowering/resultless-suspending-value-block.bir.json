@@ -21,9 +21,12 @@
                 "k": "exprStmt",
                 "expr": {
                   "k": "callStatic",
-                  "owner": { "t": "fqn", "name": "ResultlessSuspendingValueBlockKt" },
+                  "target": {
+                    "kind": "kotlin",
+                    "owner": { "t": "fqn", "name": "ResultlessSuspendingValueBlockKt" },
+                    "declarationId": "resultless-suspending-value-block:anchor"
+                  },
                   "method": "anchor",
-                  "declarationId": "resultless-suspending-value-block:anchor",
                   "sig": [],
                   "args": [],
                   "suspendCall": true,
@@ -62,9 +65,12 @@
                 "k": "exprStmt",
                 "expr": {
                   "k": "callStatic",
-                  "owner": { "t": "fqn", "name": "ResultlessSuspendingValueBlockKt" },
+                  "target": {
+                    "kind": "kotlin",
+                    "owner": { "t": "fqn", "name": "ResultlessSuspendingValueBlockKt" },
+                    "declarationId": "resultless-suspending-value-block:anchor"
+                  },
                   "method": "anchor",
-                  "declarationId": "resultless-suspending-value-block:anchor",
                   "sig": [],
                   "args": [],
                   "suspendCall": true,

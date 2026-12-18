@@ -41,7 +41,7 @@ sealed partial class GenericRepresentationPolicy
             Fields = new[] { first, second, third }, RefTypes = new[] { cell }, Methods = new[] {
                 new BirFunctionDeclaration { Name = "pass", Params = Array.Empty<BirParameter>(),
                     Ret = new TypeNode.Fqn("kotlin.Unit"), Body = new IBirStatement[] { new BirExpressionStatement {
-                        Expr = new BirCallStatic { Method = "consume", OwnerType = new TypeNode.Fqn("Native"),
+                        Expr = new BirCallStatic { Method = "consume", Target = BirStaticTarget.Lowered(ownerType: new TypeNode.Fqn("Native")),
                             ShapeTypes = new TypeNode[] { new TypeNode.ByRef(variable), new TypeNode.ByRef(text), new TypeNode.ByRef(text) },
                             Args = new IBirExpression[] { fieldUse, new BirByRefOf { Inner = companionUse }, cellUse } },
                     } } },

@@ -64,7 +64,7 @@ static partial class UnsafeAccessorLowering
         if (selectedOwner != null)
         {
             if (node is BirCallInstance instance) instance.Target = instance.Target.WithOwnerType(CopySourceType(selectedOwner));
-            else if (node is BirCallStatic statik) statik.OwnerType = CopySourceType(selectedOwner);
+            else if (node is BirCallStatic statik) statik.Target = statik.Target.WithOwnerType(CopySourceType(selectedOwner));
             if (node is not BirConstrainedCall) edge = edge with { Owner = selectedOwner };
         }
         if (edge.Super)

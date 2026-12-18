@@ -55,7 +55,7 @@ static partial class MemberCallSubstitution
             };
             BirConstant Number(int value) => new() { Type = integer, Value = new BirLiteral.IntegerLiteral(value) };
             BirCallStatic Factory(string id, IBirExpression[] args, TypeNode[] typeArgs = null) => new() {
-                Method = "sameName", DeclarationId = id, Args = args,
+                Method = "sameName", Target = BirStaticTarget.Kotlin(id), Args = args,
                 TypeArgs = typeArgs == null ? default : OptionalField<TypeNode[]>.Of(typeArgs),
             };
 

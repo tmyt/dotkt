@@ -39,10 +39,14 @@ static partial class EnumIntrinsicLowering
             Methods = new[] { new BirFunctionDeclaration { Name = "valueOf", DeclarationId = "enum:namesake" }, valuesApi, parseApi },
             RichEnum = new BirRichEnumDeclaration { Values = "enum:values", ValueOf = "enum:parse" } };
         var localApis = CollectRichEnums([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { richOwner } }]);
-        var valueOfArgument = new BirCallStatic { Owner = new TypeNode.Fqn("Probe"), Method = "name", Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn("kotlin.String") };
-        var framedCall = new BirCallStatic { Method = "allocatedName", DeclarationId = "enum-values-frame", TypeArgs = arguments, Args = Array.Empty<IBirExpression>() };
+        var valueOfArgument = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Probe")),
+            Method = "name", Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn("kotlin.String") };
+        var framedCall = new BirCallStatic { Method = "allocatedName", Target = BirStaticTarget.Kotlin("enum-values-frame"), TypeArgs = arguments, Args = Array.Empty<IBirExpression>() };
         var richParse = new BirEnumParse { Type = rich, Arg = valueOfArgument };
-        var explicitOwner = new BirCallStatic { Owner = new TypeNode.Fqn("User"), Method = "enumValues", TypeArgs = new TypeNode[] { rich }, Args = Array.Empty<IBirExpression>() };
+        var explicitOwner = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(new TypeNode.Fqn("User")),
+            Method = "enumValues", TypeArgs = new TypeNode[] { rich }, Args = Array.Empty<IBirExpression>() };
         var sourceMethod = new BirFunctionDeclaration { Name = "source", DeclarationId = "enum:source", Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = framedCall }, new BirExpressionStatement { Expr = richParse }, new BirExpressionStatement { Expr = explicitOwner } } };
         var sources = new[] { sourceMethod };
@@ -58,7 +62,7 @@ static partial class EnumIntrinsicLowering
             || richCall.Sig.Value is not [TypeNode.Fqn { Name: "kotlin.String" }] || ReferenceEquals(richCall.Args.Value[0], valueOfArgument)
             || !ReferenceEquals(((BirExpressionStatement)sourceMethod.Body.Value[2]).Expr.Value, explicitOwner))
             throw new InvalidOperationException("Typed enum intrinsic changed owning declarations, selected frame, rich descriptor or explicit owner");
-        var shadow = new BirCallStatic { Method = "enumValues", DeclarationId = "user-namesake", TypeArgs = new TypeNode[] { rich }, Args = Array.Empty<IBirExpression>() };
+        var shadow = new BirCallStatic { Method = "enumValues", Target = BirStaticTarget.Kotlin("user-namesake"), TypeArgs = new TypeNode[] { rich }, Args = Array.Empty<IBirExpression>() };
         var shadowFile = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "shadow", Init = shadow } } };
         Apply(shadowFile, localApis, Select, refs,
             new Dictionary<string, NullableRepresentationFrame>());

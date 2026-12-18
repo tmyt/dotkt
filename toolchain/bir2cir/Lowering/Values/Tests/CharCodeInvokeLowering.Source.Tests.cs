@@ -13,17 +13,17 @@ static partial class CharCodeInvokeLowering
         var integer = new TypeNode.Fqn("kotlin.Int") { Classifier = new("kotlin", Array.Empty<string>(), "Int") };
         var characterRead = new BirLocal { Name = "character", Sty = character };
         BirCallStatic Code() => new() {
-            Owner = OptionalField<TypeNode>.Null, DeclarationId = "std-code", Method = "code", Prop = "get",
+            Target = BirStaticTarget.Kotlin("std-code", owner: OptionalField<TypeNode>.Null), Method = "code", Prop = "get",
             Sig = new TypeNode[] { character }, Ret = integer,
             Args = new IBirExpression[] { characterRead },
         };
         var code = Code();
-        var absentOwner = Code(); absentOwner.Owner = default;
-        var nullOwnerType = Code(); nullOwnerType.OwnerType = OptionalField<TypeNode>.Null;
-        var memberOwner = Code(); memberOwner.Owner = new TypeNode.Fqn("UserCharOperations");
+        var absentOwner = Code(); absentOwner.Target = absentOwner.Target.WithOwner(default);
+        var nullOwnerType = Code(); nullOwnerType.Target = nullOwnerType.Target.WithOwnerType(OptionalField<TypeNode>.Null);
+        var memberOwner = Code(); memberOwner.Target = memberOwner.Target.WithOwner(new TypeNode.Fqn("UserCharOperations"));
         var differentGetter = Code(); differentGetter.Prop = "set";
         var otherExtension = Code(); otherExtension.Sig = new TypeNode[] { integer };
-        var shadow = Code(); shadow.DeclarationId = "user-code";
+        var shadow = Code(); shadow.Target = shadow.Target.WithDeclarationId("user-code");
         var statements = new[] { code, absentOwner, nullOwnerType, memberOwner, differentGetter, otherExtension, shadow }
             .Select(value => new BirExpressionStatement { Expr = value }).ToArray();
         var file = File(statements);

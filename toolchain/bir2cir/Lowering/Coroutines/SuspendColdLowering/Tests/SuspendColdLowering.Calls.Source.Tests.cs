@@ -154,7 +154,7 @@ static partial class SuspendColdLowering
         var awaitMarker = new BirCallInstance { Target = BirInstanceTarget.Await(task, protocol.Encode(), new TypeNode.Tv("type", 0)), Method = "await", SuspendCall = true,
             Sty = integer, Ret = integer,
             Recv = new BirLocal { Name = "task", Sty = task }, Args = new IBirExpression[] {
-                new BirCallStatic { Method = "captureContext", DeclarationId = "capture-context", SuspendCall = true,
+                new BirCallStatic { Method = "captureContext", Target = BirStaticTarget.Kotlin("capture-context"), SuspendCall = true,
                     Ret = BoolTn, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() },
             } };
         caller = Caller(awaitMarker); caller.SuspendRet = integer; caller.SuspendResult = integer; caller.Ret = integer;
@@ -233,7 +233,9 @@ static partial class SuspendColdLowering
         var literal = new BirNewClosure { LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invoke), ClosureType = new TypeNode.Fqn("IntrinsicBlock"), Captures = new IBirExpression[] { captured },
             TypeArgs = new TypeNode[] { integer }, FuncType = new TypeNode.Fn(false, any,
                 new TypeNode[] { new TypeNode.Fqn(ContinuationFqn, new TypeNode[] { integer }) }) };
-        var intrinsic = new BirCallStatic { DeclarationId = "stdlib-intrinsic", Owner = new TypeNode.Fqn(IntrinsicsKtFqn), Method = "suspendCoroutineUninterceptedOrReturn",
+        var intrinsic = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("stdlib-intrinsic", owner: new TypeNode.Fqn(IntrinsicsKtFqn)),
+            Method = "suspendCoroutineUninterceptedOrReturn",
             SuspendCall = true, Ret = integer, Sty = integer, Args = new IBirExpression[] { literal } };
         caller = Caller(intrinsic); caller.SuspendRet = integer; caller.SuspendResult = integer; caller.Ret = integer;
         owner = new BirClassDefinition { Name = "Caller", Kind = "class", Methods = new[] { caller } };

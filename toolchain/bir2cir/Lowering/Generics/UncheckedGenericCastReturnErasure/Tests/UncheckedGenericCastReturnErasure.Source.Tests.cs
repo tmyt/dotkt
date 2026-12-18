@@ -45,8 +45,8 @@ static partial class UncheckedGenericCastReturnErasure
             first.Methods = first.Methods.Value.Append(new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(),
                 Body = new IBirStatement[] { new BirVariable { Name = "deferred", Type = Tv(),
                     Init = OptionalField<IBirExpression>.Of(new BirCallStatic {
-                        Method = "read", DeclarationId = second.Methods.Value[0].DeclarationId,
-                        Owner = new TypeNode.Fqn(second.FileClass.Value), TypeArgs = new TypeNode[] { Tv() },
+                        Method = "read", Target = BirStaticTarget.Kotlin(second.Methods.Value[0].DeclarationId, owner: new TypeNode.Fqn(second.FileClass.Value)),
+                        TypeArgs = new TypeNode[] { Tv() },
                         Args = Array.Empty<IBirExpression>(),
                     }) } },
             }).ToArray();

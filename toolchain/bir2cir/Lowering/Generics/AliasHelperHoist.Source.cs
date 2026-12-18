@@ -191,7 +191,7 @@ static partial class AliasHelperHoist
                     case BirNewDelegate edge when SelectsLocalLift(edge, edge.CalleeOwner, edge.MemberRef, identity):
                         edge.CalleeOwner = new TypeNode.Fqn(root.FileClass.Value); break;
                     case BirCallStatic edge when SelectsLocalLift(edge, edge.CalleeOwner, edge.MemberRef, identity):
-                        edge.CalleeOwner = new TypeNode.Fqn(root.FileClass.Value); break;
+                        edge.Target = edge.Target.WithCalleeOwner(new TypeNode.Fqn(root.FileClass.Value)); break;
                     case BirNewBoundDelegate edge when SelectsLocalLift(edge, edge.CalleeOwner, edge.MemberRef, identity):
                         edge.CalleeOwner = new TypeNode.Fqn(root.FileClass.Value); break;
                 }

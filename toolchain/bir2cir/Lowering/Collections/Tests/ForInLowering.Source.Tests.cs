@@ -68,7 +68,9 @@ static partial class ForInLowering
             || !stdlibRange.StepSlot.HasValue || stdlibRange.StepSlot.Value != step.LocalMethodDefinitionSlot.Value
             || decoyGetter.LocalMethodDefinitionSlot.IsPresent || !stdlibRange.Label.IsNull)
             throw new InvalidOperationException("Stdlib range realization lost accessor roles or field presence");
-        var source = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "makeRange", Args = Array.Empty<IBirExpression>() };
+        var source = new BirCallStatic {
+            Target = BirStaticTarget.Lowered(OptionalField<TypeNode>.Null),
+            Method = "makeRange", Args = Array.Empty<IBirExpression>() };
         var appRange = Loop("kotlin.ranges.IntRange");
         appRange.Src = source;
         appRange.Label = "loop";
@@ -91,8 +93,9 @@ static partial class ForInLowering
         // Classification is preorder, including the shared deterministic allocator.
         BirForIn DownTo(string variable, string declaration = "stdlib-range-overload") => new() {
             SrcType = new TypeNode.Fqn("kotlin.ranges.IntProgression"), Var = variable,
-            Src = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "downTo",
-                DeclarationId = declaration,
+            Src = new BirCallStatic {
+                Target = BirStaticTarget.Kotlin(declaration, owner: OptionalField<TypeNode>.Null),
+                Method = "downTo",
                 Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int") },
                 Args = new IBirExpression[] { Read("from"), Read("to") } },
             Body = Array.Empty<IBirStatement>(), Fallback = new BirBlock { Body = Array.Empty<IBirStatement>() },
@@ -147,9 +150,12 @@ static partial class ForInLowering
             Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn(rangeName), "stdlib-member:" + rangeName + ".contains/1"), Method = "contains", Sig = new[] { primitive },
             Recv = OptionalField<IBirExpression>.Of(range), Args = new[] { subject },
         };
-        var lo = new BirCallStatic { Method = "lo", Owner = OptionalField<TypeNode>.Null, Args = Array.Empty<IBirExpression>() };
-        var hi = new BirCallStatic { Method = "hi", Owner = OptionalField<TypeNode>.Null, Args = Array.Empty<IBirExpression>() };
-        var subject = new BirCallStatic { Method = "subject", Owner = OptionalField<TypeNode>.Null, Args = Array.Empty<IBirExpression>() };
+        var lo = new BirCallStatic { Method = "lo", Target = BirStaticTarget.Lowered(OptionalField<TypeNode>.Null),
+        Args = Array.Empty<IBirExpression>() };
+        var hi = new BirCallStatic { Method = "hi", Target = BirStaticTarget.Lowered(OptionalField<TypeNode>.Null),
+        Args = Array.Empty<IBirExpression>() };
+        var subject = new BirCallStatic { Method = "subject", Target = BirStaticTarget.Lowered(OptionalField<TypeNode>.Null),
+        Args = Array.Empty<IBirExpression>() };
         var contains = Membership(Bounds("rangeUntil", longType, lo, hi), subject, longType, "kotlin.ranges.LongRange");
         var statement = new BirExpressionStatement { Expr = contains };
         var file = File(statement);
@@ -179,15 +185,16 @@ static partial class ForInLowering
         RangeMembershipLowering.Apply(File(declaredStatement), SelectsMember, SelectsType);
         if (declaredStatement.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<=" } })
             throw new InvalidOperationException("A rangeTo with its stdlib source declaration ID did not expand");
-        var until = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "until",
-            DeclarationId = "not-stdlib",
+        var until = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("not-stdlib", owner: OptionalField<TypeNode>.Null),
+            Method = "until",
             Sig = new TypeNode[] { integer, integer }, Args = new IBirExpression[] { Integer(1), Integer(3) } };
         var shadowedContains = Membership(until, Integer(2), integer, "kotlin.ranges.IntRange");
         var shadowedStatement = new BirExpressionStatement { Expr = shadowedContains };
         RangeMembershipLowering.Apply(File(shadowedStatement), SelectsMember, SelectsType);
         if (!ReferenceEquals(shadowedStatement.Expr.Value, shadowedContains))
             throw new InvalidOperationException("A different selected until was treated as a range intrinsic");
-        until.DeclarationId = "stdlib-member:" + RangesFacade + ".until/2s";
+        until.Target = until.Target.WithDeclarationId("stdlib-member:" + RangesFacade + ".until/2s");
         var selectedUntil = new BirExpressionStatement { Expr = shadowedContains };
         RangeMembershipLowering.Apply(File(selectedUntil), SelectsMember, SelectsType);
         if (selectedUntil.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<" } })

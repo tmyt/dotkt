@@ -131,9 +131,9 @@ static partial class MemberCallSubstitution
         var arguments = request.TypeArguments ?? [];
         var helper = refs.AuthoredKotlinHelper(request.Owner, request.Method, arguments.Length, request.Signature);
         return new BirCallStatic {
-            Owner = new TypeNode.Fqn(request.Owner) {
-                KotlinAssembly = refs.OwnsStdlibRuntimeDeclaration(request.Owner) ? null : helper.DeclaringReference.AssemblyName },
-            Method = request.Method, DeclarationId = helper.DeclarationId, Args = request.Arguments,
+            Target = BirStaticTarget.Kotlin(helper.DeclarationId, owner: new TypeNode.Fqn(request.Owner) {
+                KotlinAssembly = refs.OwnsStdlibRuntimeDeclaration(request.Owner) ? null : helper.DeclaringReference.AssemblyName }),
+            Method = request.Method, Args = request.Arguments,
             TypeArgs = CloseAuthoredHelperArguments(arguments, helper.NullableFrame, context.OwnerFrame,
                 context.MethodFrame, isValue ?? _isValue, request.Owner, request.Method),
             Sig = helper.ParamTypeNodes.Select(BirTypeLowering.CanonicalPhysicalSlotType).ToArray(),

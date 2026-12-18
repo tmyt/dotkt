@@ -155,7 +155,7 @@ sealed class CurrentDeclarationBindings
             call.Method = selected.Name;
             call.CalleeParams = selected.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
             call.CalleeRet = selected.Ret;
-            call.DeclarationId = default;
+            call.Target = call.Target.ConsumeDeclaration();
         });
     }
 

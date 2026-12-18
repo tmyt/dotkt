@@ -76,9 +76,7 @@ static partial class LexicalDeclarationIds
                         case BirNewDelegate call: call.Method = name; call.CalleeOwner = destination; break;
                         case BirCallStatic call:
                             call.Method = name;
-                            call.CalleeOwner = destination;
-                            if (call.Owner.HasValue) call.Owner = destination;
-                            if (call.OwnerType.HasValue) call.OwnerType = destination;
+                            call.Target = call.Target.Relocated(destination);
                             break;
                     }
                 }
@@ -87,7 +85,7 @@ static partial class LexicalDeclarationIds
                     case BirFunctionDeclaration { Params.HasValue: true, Body.HasValue: true, DeclarationId.HasValue: true } value
                         when value.Generated.OrDefault():
                         value.DeclarationId = Rename(value.DeclarationId.Value, value.Static.OrDefault()); break;
-                    case BirCallStatic value when lift != null: value.DeclarationId = Rename(lift, isStatic: true); break;
+                    case BirCallStatic value when lift != null: value.Target = value.Target.WithDeclarationId(Rename(lift, isStatic: true)); break;
                     case BirNewDelegate value when lift != null: value.DeclarationId = Rename(lift, isStatic: true); break;
                     case BirNewBoundDelegate value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
                         && Local(value.CalleeOwner.OrDefault()) && Local(value.OwnerType.OrDefault()):

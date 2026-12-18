@@ -57,7 +57,7 @@ static partial class ObjectSlotRename
                 break;
             case BirCallStatic value when value.AnySlot.OrDefault():
                 Call(value.Tag, value.Method, next => value.Method = next,
-                    () => value.AnySlot = default);
+                    () => value.Target = value.Target.ConsumeObjectSlot());
                 break;
             case BirNewBoundDelegate value when value.AnySlot.OrDefault():
                 Call(value.Tag, value.Method, next => value.Method = next,

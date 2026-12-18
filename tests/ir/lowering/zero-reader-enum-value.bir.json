@@ -62,12 +62,15 @@
             ],
             "expr": {
               "k": "callStatic",
-              "owner": {
-                "t": "fqn",
-                "name": "LoweringProbeKt"
+              "target": {
+                "kind": "kotlin",
+                "owner": {
+                  "t": "fqn",
+                  "name": "LoweringProbeKt"
+                },
+                "declarationId": "zero-reader-enum-value:sink"
               },
               "method": "sink",
-              "declarationId": "zero-reader-enum-value:sink",
               "sig": [
                 {
                   "t": "fqn",

@@ -33,7 +33,7 @@ static partial class KotlinGenericScalarSlots
         var alias = Method("alias", source);
         var property = new BirPropertyDeclaration { Name = "value", Type = ownerPhysical };
         var inherited = new BirInheritedClassMethod { Member = "inherited", Params = new[] { new BirParameter { Name = "value", Type = ownerPhysical } }, Ret = ownerPhysical };
-        var call = new BirCallStatic { Method = "scalar", DeclarationId = "scalar", Sig = new TypeNode[] { source }, Sty = integer };
+        var call = new BirCallStatic { Method = "scalar", Target = BirStaticTarget.Kotlin("scalar"), Sig = new TypeNode[] { source }, Sty = integer };
         var constrained = new BirConstrainedCall { Method = "scalar", DeclarationId = "scalar", Sig = new TypeNode[] { source }, Sty = integer };
         var root = new BirFileDeclaration { FileClass = "ScalarCalls", Methods = new[] { new BirFunctionDeclaration {
                 Name = "use", Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"),
@@ -75,13 +75,17 @@ static partial class KotlinGenericScalarSlots
         if (!projection.Parameters.ContainsKey("late") || !projection.Returns.Contains("late")
             || !projection.Parameters.ContainsKey("scalar") || !projection.Returns.Contains("scalar"))
             throw new InvalidOperationException("Late scalar projection replaced the source projection authority");
-        if (projection.Result(new BirCallStatic { DeclarationId = "scalar", Sty = source, DynRet = physical, Ret = integer }, refs) != source
+        if (projection.Result(new BirCallStatic {
+            Target = BirStaticTarget.Kotlin("scalar"), Sty = source, DynRet = physical, Ret = integer }, refs) != source
             || projection.Result(new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, "late"), Sty = OptionalField<TypeNode>.Null, DynRet = physical }, refs) != physical
-            || projection.Result(new BirCallStatic { DeclarationId = "scalar", Ret = source }, refs) != null
-            || projection.Result(new BirCallStatic { DeclarationId = "scalar", Sty = integer, DynRet = source }, refs) != null
-            || projection.Result(new BirCallStatic { DeclarationId = "scalar", Sty = new TypeNode.Nullable(source) }, refs) != null
+            || projection.Result(new BirCallStatic { Target = BirStaticTarget.Kotlin("scalar"), Ret = source }, refs) != null
+            || projection.Result(new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("scalar"), Sty = integer, DynRet = source }, refs) != null
+            || projection.Result(new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("scalar"), Sty = new TypeNode.Nullable(source) }, refs) != null
             || projection.Result(new BirCallStatic { Method = "scalar", Sty = source }, refs) != null
-            || projection.Result(new BirCallStatic { DeclarationId = "not-recorded", Sty = source }, refs) != null
+            || projection.Result(new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("not-recorded"), Sty = source }, refs) != null
             || projection.Result(new BirConstrainedCall { DeclarationId = "scalar", Sty = source }, refs) != null)
             throw new InvalidOperationException("Owning scalar results lost exact identity, live projection authority, bare-variable or Sty/DynRet precedence");
         Console.WriteLine("[source generic scalar slots] self-test OK (method/property frames, native/query/suspend, call result, one late authority)");

@@ -593,9 +593,12 @@
           "k": "exprStmt",
           "expr": {
             "k": "callStatic",
-            "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+              "declarationId": "fixture:collection-view-value-flow:takeReadonly"
+            },
             "method": "takeReadonly",
-            "declarationId": "fixture:collection-view-value-flow:takeReadonly",
             "sig": [
               {
                 "t": "fqn",
@@ -610,9 +613,12 @@
           "k": "exprStmt",
           "expr": {
             "k": "callStatic",
-            "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+              "declarationId": "fixture:collection-view-value-flow:takeMutable"
+            },
             "method": "takeMutable",
-            "declarationId": "fixture:collection-view-value-flow:takeMutable",
             "sig": [
               {
                 "t": "fqn",
@@ -633,9 +639,12 @@
           },
           "init": {
             "k": "callStatic",
-            "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+              "declarationId": "fixture:collection-view-value-flow:mutableSource"
+            },
             "method": "mutableSource",
-            "declarationId": "fixture:collection-view-value-flow:mutableSource",
             "sig": [
               {
                 "t": "fqn",
@@ -661,9 +670,12 @@
           },
           "init": {
             "k": "callStatic",
-            "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+            "target": {
+              "kind": "kotlin",
+              "owner": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
+              "declarationId": "fixture:collection-view-value-flow:readonlySource"
+            },
             "method": "readonlySource",
-            "declarationId": "fixture:collection-view-value-flow:readonlySource",
             "sig": [
               {
                 "t": "fqn",

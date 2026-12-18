@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 
@@ -10,8 +9,9 @@ static partial class CompanionExtensionBinding
         var own = new TypeNode.Tv("method", 0);
         var integer = new TypeNode.Fqn("kotlin.Int");
         var defaultUse = new BirCallStatic {
-            Owner = new TypeNode.Fqn("ExtensionProbe.File"), Method = "echo", CompanionReceiver = receiver,
-            Args = Array.Empty<IBirExpression>(), DeclarationId = "echo-id",
+            Target = BirStaticTarget.Kotlin("echo-id", owner: new TypeNode.Fqn("ExtensionProbe.File")),
+            Method = "echo", CompanionReceiver = receiver,
+            Args = Array.Empty<IBirExpression>(),
         };
         var parameter = new BirParameter { Name = "p", Type = own,
             Attrs = new[] { DefaultBirCarrier.Create(0, defaultUse) } };
@@ -78,28 +78,23 @@ static partial class CompanionExtensionBinding
 
             // Late materialized payloads use the same scalar index after the one
             // module frontier; declaration placement is not run a second time.
-            var materialized = new JsonObject {
-                ["k"] = "callStatic", ["owner"] = TypeJson.Fqn("ExtensionProbe.File"), ["method"] = "echo",
-                ["companionReceiver"] = TypeNode.ToJson(receiver), [DeclarationIdentityBinding.Key] = "echo-id",
-            };
-            BindMaterializedUses(materialized, index, refs);
-            if (materialized["method"].GetValue<string>() != binding.PhysicalName
-                || TypeJson.Read(materialized["owner"]) != binding.PhysicalOwner)
+            var materialized = (BirCallStatic)defaultUse.DeepClone();
+            RewriteUses(materialized, index.Bindings, refs);
+            if (materialized.Method.Value != binding.PhysicalName
+                || materialized.Owner.Value != binding.PhysicalOwner)
                 throw new InvalidOperationException("Late companion extension use lost the original scalar placement decision");
 
             // Owner, receiver and source name describe a use; without the selected declaration or source field
             // they select nothing.
-            foreach (var unselected in new JsonObject[] {
-                new() { ["k"] = "callStatic", ["owner"] = TypeJson.Fqn("ExtensionProbe.File"), ["method"] = "echo",
-                    ["companionReceiver"] = TypeNode.ToJson(receiver) },
-                new() { ["k"] = "callStatic", ["owner"] = TypeJson.Fqn("ExtensionProbe.File"), ["method"] = "echo",
-                    ["companionReceiver"] = TypeNode.ToJson(receiver), [DeclarationIdentityBinding.Key] = "other-echo" },
-                new() { ["k"] = "staticField", ["ownerType"] = TypeJson.Fqn("ExtensionProbe.File"), ["name"] = "state",
-                    ["companionReceiver"] = TypeNode.ToJson(receiver) },
+            foreach (var unselected in new BirGraphValue[] {
+                defaultUse with { Target = defaultUse.Target.ConsumeDeclaration() },
+                defaultUse with { Target = defaultUse.Target.WithDeclarationId("other-echo") },
+                new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("ExtensionProbe.File"), Name = "state",
+                    CompanionReceiver = receiver },
             })
                 try
                 {
-                    BindMaterializedUses(unselected, index, refs);
+                    RewriteUses(unselected, index.Bindings, refs);
                     throw new InvalidOperationException("A companion extension use was bound without its selected declaration");
                 }
                 catch (InvalidOperationException error) when (error.Message.StartsWith("no companion-extension declaration selected")) { }

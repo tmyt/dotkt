@@ -42,11 +42,17 @@ static partial class ClrMemberResolution
             var textOverload = Method("choose", "text-overload", unit, erased);
             textOverload.Params.Value[0].FunctionSignatureType = textFunction;
             var discriminator = new TypeNode[] { intFunction };
-            var selected = new BirCallStatic { Owner = new TypeNode.Fqn("Functions"), Method = "choose", Sig = new TypeNode[] { erased },
+            var selected = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Functions")),
+                Method = "choose", Sig = new TypeNode[] { erased },
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(intOverload), FunctionCallSignature = discriminator, Args = new IBirExpression[] { new BirLocal { Name = "function", Sty = erased } } };
-            var ambiguous = new BirCallStatic { Owner = new TypeNode.Fqn("Functions"), Method = "choose", Sig = new TypeNode[] { erased },
+            var ambiguous = new BirCallStatic {
+                Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Functions")),
+                Method = "choose", Sig = new TypeNode[] { erased },
                 FunctionCallSignature = discriminator, Args = new IBirExpression[] { new BirLocal { Name = "unselected", Sty = erased } } };
-            var byIdentity = new BirCallStatic { Owner = new TypeNode.Fqn("Functions"), Method = "old-selected-name", DeclarationId = "text-overload",
+            var byIdentity = new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("text-overload", owner: new TypeNode.Fqn("Functions")),
+                Method = "old-selected-name",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "selected", Sty = erased } } };
             var action = new TypeNode.Fqn("System.Action");
             var originalDelegateSlot = new TypeNode.Fqn("System.Func`1", new TypeNode[] { text });
@@ -55,10 +61,11 @@ static partial class ClrMemberResolution
                 Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()),
                 DotktDelegateSlot = originalDelegateSlot };
             var accept = Method("accept", "accept-id", unit, action);
-            var caller = new BirCallStatic { CalleeOwner = new TypeNode.Fqn("Functions"), Owner = new TypeNode.Fqn("WrongOwner"),
-                Method = "accept", DeclarationId = "accept-id", Sig = new TypeNode[] { action }, Args = new IBirExpression[] { actualDelegate } };
+            var caller = new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("accept-id", calleeOwner: new TypeNode.Fqn("Functions"), owner: new TypeNode.Fqn("WrongOwner")),
+                Method = "accept", Sig = new TypeNode[] { action }, Args = new IBirExpression[] { actualDelegate } };
             var unselectedDelegate = (BirNewDelegate)actualDelegate.DeepClone();
-            var unselectedCaller = caller with { DeclarationId = default, Args = new IBirExpression[] { unselectedDelegate } };
+            var unselectedCaller = caller with { Target = caller.Target.ConsumeDeclaration(), Args = new IBirExpression[] { unselectedDelegate } };
             var closure = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",
                 FuncType = new TypeNode.Fn(false, unit, new TypeNode[] { erased }), Captures = Array.Empty<IBirExpression>() };
             var closureMethod = Method("invoke", "invoke-id", unit, erased); closureMethod.Params.Value[0].FunctionSignatureType = intFunction;
@@ -108,9 +115,9 @@ static partial class ClrMemberResolution
                 OwnerType = new TypeNode.Fqn("Owner", new TypeNode[] { text }) { ProducerRelative = true },
                 Sig = new TypeNode[] { text } };
             var linked = foreign with { CalleeOwner = new TypeNode.Fqn("Functions"), MemberRef = externalReference };
-            var scopedStatic = byIdentity with { Owner = new TypeNode.Fqn("Functions") { Assembly = "Producer" },
-                CalleeOwner = new TypeNode.Fqn("Functions"), CalleeParams = default };
-            var nativeStatic = byIdentity with { NativeMethodKey = "native-method-key", CalleeParams = default };
+            var scopedStatic = byIdentity with { Target = byIdentity.Target.WithOwner(new TypeNode.Fqn("Functions") { Assembly = "Producer" }).WithCalleeOwner(new TypeNode.Fqn("Functions")),
+                CalleeParams = default };
+            var nativeStatic = byIdentity with { Target = byIdentity.Target.WithNativeKey("native-method-key"), CalleeParams = default };
             var linkedInstance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Functions"), "int-overload"), Method = "choose",
                 Sig = new TypeNode[] { erased }, MemberRef = externalReference };
             var linkedConstrained = new BirConstrainedCall { Iface = new TypeNode.Fqn("Functions"), Method = "choose",

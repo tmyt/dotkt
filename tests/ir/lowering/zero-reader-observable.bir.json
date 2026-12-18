@@ -46,9 +46,12 @@
             ],
             "expr": {
               "k": "callStatic",
-              "owner": { "t": "fqn", "name": "LoweringProbeKt" },
+              "target": {
+                "kind": "kotlin",
+                "owner": { "t": "fqn", "name": "LoweringProbeKt" },
+                "declarationId": "zero-reader-observable:sink"
+              },
               "method": "sink",
-              "declarationId": "zero-reader-observable:sink",
               "sig": [{ "t": "fqn", "name": "kotlin.Int" }],
               "args": [{ "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 1 }]
             }

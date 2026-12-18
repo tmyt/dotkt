@@ -73,7 +73,7 @@ static partial class EnumIntrinsicLowering
     {
         IBirExpression[] operands = valueOfArgument is null ? [] : [(IBirExpression)((BirGraphValue)valueOfArgument).DeepClone()];
         return new BirCallStatic {
-            Owner = BirGraphValue.CopyType(owner), Method = method.Name, DeclarationId = method.DeclarationId,
+            Target = BirStaticTarget.Kotlin(method.DeclarationId, owner: BirGraphValue.CopyType(owner)), Method = method.Name,
             Ret = BirGraphValue.CopyType(method.Ret.Value),
             Args = operands,
             Sig = method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
