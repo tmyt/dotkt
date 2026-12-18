@@ -21,7 +21,7 @@ static partial class ExistentialReceiverBinding
         internal readonly Dictionary<string, List<Member>> Members = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, TypeNode.Fqn> SemanticOwnerByPhysical = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, TypeNode.Fqn[]> Bases = new(StringComparer.Ordinal);
-        internal readonly Dictionary<(string Owner, string Name), TypeNode> Fields = new();
+        internal readonly Dictionary<FieldDefinitionIdentity, TypeNode> Fields = new();
         internal IReadOnlyDictionary<string, string> SourceDeclarations = new Dictionary<string, string>();
         internal IReadOnlyDictionary<string, SupertypeGraph.Def> SourceHierarchy;
     }
