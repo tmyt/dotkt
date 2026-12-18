@@ -8,7 +8,6 @@ static partial class NullableGenericErasure
     internal static void Apply(BirFileDeclaration root, ValueTypeOracle isValue,
         SupertypeGraph.NullableEdgeProjections edgeProjections = null)
     {
-        BottomCollectionNativeViews.CaptureNullableTargets(root, isValue);
         PreserveSourceFacts(root, isValue);
         EraseSourceTypes(root, isValue, edgeProjections);
     }

@@ -222,14 +222,16 @@ static partial class SuspendColdLowering
             "await callback bypassed the shared selected authored-helper authority");
 
         var captured = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(9) };
-        var originalReturn = new BirReturn { Value = new BirFieldGet { OwnerType = new TypeNode.Fqn("IntrinsicBlock"),
-            Recv = new BirThis(), Name = "captured", Ret = new TypeNode.Tv("type", 0) } };
+        var storage = new BirFieldDeclaration { Name = "captured", Type = new TypeNode.Tv("type", 0) };
+        var originalReturn = new BirReturn { Value = LocalFieldDefinitions.Select(new BirFieldGet {
+            OwnerType = new TypeNode.Fqn("IntrinsicBlock"), Recv = new BirThis(), Name = "beforeRename",
+            Ret = new TypeNode.Tv("type", 0) }, storage) };
         var invoke = new BirFunctionDeclaration { Name = "invoke", Static = false, Ret = any,
             Params = new[] { new BirParameter { Name = "continuation", Type = new TypeNode.Fqn(ContinuationFqn, new TypeNode[] { integer }) } },
             Body = new IBirStatement[] { originalReturn } };
         var closure = new BirClassDefinition { Name = "IntrinsicBlock", Kind = "class", TypeParams = new[] {
             new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { any } },
-        }, Fields = new[] { new BirFieldDeclaration { Name = "captured", Type = new TypeNode.Tv("type", 0) } }, Methods = new[] { invoke } };
+        }, Fields = new[] { storage }, Methods = new[] { invoke } };
         var literal = new BirNewClosure { LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invoke), ClosureType = new TypeNode.Fqn("IntrinsicBlock"), Captures = new IBirExpression[] { captured },
             TypeArgs = new TypeNode[] { integer }, FuncType = new TypeNode.Fn(false, any,
                 new TypeNode[] { new TypeNode.Fqn(ContinuationFqn, new TypeNode[] { integer }) }) };

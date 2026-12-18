@@ -6,7 +6,7 @@ static partial class BottomCollectionNativeViews
 {
     // Closed nullable value elements are a native representation choice at an
     // explicit view, not a new erasure rule for Kotlin generic declarations.
-    internal static void CaptureNullableTargets(BirGraphValue root, ValueTypeOracle isValue)
+    internal static void CaptureNullableTargets(ReferenceMetadataIndex refs, BirGraphValue root, ValueTypeOracle isValue)
     {
         if (root is IBirExecutablePayload) return;
         TypeNode target = root switch {
@@ -14,7 +14,7 @@ static partial class BottomCollectionNativeViews
             BirInstanceOrNull safe => safe.Type.OrDefault(),
             _ => null,
         };
-        if (TryTarget(target, out _, out var element)
+        if (TryTarget(refs, target, out _, out var element)
             && element is TypeNode.Nullable { Of: TypeNode.Fqn value } && isValue(value)
             && Closed(value))
         {
@@ -23,7 +23,7 @@ static partial class BottomCollectionNativeViews
             if (root is BirCast cast) cast.ExactNativeCollectionTarget = exact;
             else ((BirInstanceOrNull)root).ExactNativeCollectionTarget = exact;
         }
-        root.VisitChildren(child => CaptureNullableTargets(child, isValue));
+        root.VisitChildren(child => CaptureNullableTargets(refs, child, isValue));
     }
 
     static bool Closed(TypeNode type) => type switch {
@@ -35,10 +35,10 @@ static partial class BottomCollectionNativeViews
         TypeNode.Nullable n => Unwrap(n.Of), TypeNode.Oblivious o => Unwrap(o.Of), _ => type,
     };
 
-    internal static bool TryNullableTarget(TypeNode type, out TypeNode.Fqn target)
+    static bool TryNullableTarget(ReferenceMetadataIndex refs, TypeNode type, out TypeNode.Fqn target)
     {
         target = null;
-        if (!TryTarget(type, out _, out var element)) return false;
+        if (!TryTarget(refs, type, out _, out var element)) return false;
         var value = element switch {
             TypeNode.Fqn { Name: "System.Nullable" or "System.Nullable`1", Args.Length: 1 } f => f.Args[0],
             TypeNode.Nullable n => n.Of,
@@ -55,7 +55,7 @@ static partial class BottomCollectionNativeViews
     internal readonly record struct ViewTarget(TypeNode Type, string Helper, TypeNode Element);
 
     internal static ViewTarget? SelectView(ReferenceMetadataIndex refs, IBirExpression value, TypeNode target) =>
-        value != null && refs != null && TryTarget(target, out var helper, out var element)
+        value != null && refs != null && TryTarget(refs, target, out var helper, out var element)
             && refs.HasDotKtOwner("kotlin.collections.Collection") ? new(target, helper, element) : null;
 
     internal static BirGenericStatic ViewCall(ReferenceMetadataIndex refs, IBirExpression value,
@@ -78,7 +78,7 @@ static partial class BottomCollectionNativeViews
         var selected = BirMemberReference.FromPhysical(reference);
         return new BirGenericStatic { Type = ClrMemberResolution.ExactDeclaringOwner(reference), Method = reference.Name,
             TypeArgs = new[] { element }, Ret = result, Args = new[] { value },
-            ExportedCollectionView = sourceStorage ? null : target,
+            ExportedCollectionView = crossingCheck ? target : null,
             MemberRef = selected, ResolvedMemberReturn = crossingCheck ? selected.ReturnType : default };
     }
 
@@ -95,13 +95,13 @@ static partial class BottomCollectionNativeViews
             node.VisitChildren(Walk);
             if (KotlinCollectionClassifierLowering.IsSourceRecoveryCall(node)
                 && TypedPhysicalValueCoercion.Arguments(node) is { Length: > 0 } recovered)
-                PlanOpaqueCollectionOperand((BirGraphValue)recovered[0]);
+                PlanOpaqueCollectionOperand(refs, (BirGraphValue)recovered[0]);
             var declaration = ForeignDeclarationFacts.Read(node);
             var args = TypedPhysicalValueCoercion.Arguments(node);
             if (args != null && declaration?.MemberRef?.ParameterTypes.OrDefault() is { } parameters
                 && args.Length == parameters.Length)
                 for (var index = 0; index < args.Length; index++)
-                    if (TryNullableTarget(parameters[index], out var target)
+                    if (TryNullableTarget(refs, parameters[index], out var target)
                         && SelectView(refs, args[index], target) is {} view)
                         args[index] = ViewCall(refs, args[index], view, crossingCheck: true);
         }

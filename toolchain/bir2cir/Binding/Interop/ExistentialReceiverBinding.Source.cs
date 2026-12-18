@@ -16,8 +16,8 @@ static partial class ExistentialReceiverBinding
             {
                 if (owner.Name.OrDefault() is not string name) continue;
                 foreach (var field in owner.Fields.OrEmpty())
-                    if (field.Name.HasValue && field.Type.HasValue)
-                        index.Fields[(name, field.Name.Value)] = BirGraphValue.CopyType(field.Type.Value);
+                    if (field.LocalFieldDefinition is { } storage && field.Type.HasValue)
+                        index.Fields.Add(storage, BirGraphValue.CopyType(field.Type.Value));
                 var source = owner switch {
                     BirInterfaceDefinition declaration => declaration.KotlinType.OrDefault(),
                     _ => null,
@@ -229,8 +229,8 @@ static partial class ExistentialReceiverBinding
     {
         if (receiver is BirCast cast) return cast.Type.OrDefault();
         if (receiver is BirLocal { Name.HasValue: true } local && locals.TryGetValue(local.Name.Value, out var type)) return type;
-        if (receiver is BirFieldGet { OwnerType.Value: TypeNode.Fqn owner, Name.HasValue: true } field
-            && index.Fields.TryGetValue((owner.Name, field.Name.Value), out var declaration))
+        if (receiver is BirFieldGet { LocalFieldDefinition: { } selected } field
+            && field.OwnerType.OrDefault() is TypeNode.Fqn owner && index.Fields.TryGetValue(selected, out var declaration))
             return SupertypeGraph.SubstOwnerTvs(declaration, owner.Args ?? Array.Empty<TypeNode>());
         TypeNode result = null, own = null, stamp = null;
         receiver?.VisitOwnTypeFields((slot, leaf) => {
