@@ -2759,8 +2759,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var selected = SelectedReferenceMemberOwner(id);
         if (selected != null && use is TypeNode.Fqn { DeclarationAssembly: not null } owner
-            && SelectedCallOwner(id, owner) == null && (DefinitionOf(owner) is not { } type || type != DefinitionOf(selected)))
-            throw new InvalidOperationException($"bir2cir: static declaration '{id}' is outside the selected owner '{owner}'");
+            && SelectedCallOwner(id, owner) == null)
+        {
+            var physical = TryGenericStaticCarrier(owner, out var carrier) ? carrier : owner;
+            if (!SameRecordedOwner(physical, selected))
+                throw new InvalidOperationException($"static declaration '{id}' is outside the selected owner '[{owner.DeclarationAssembly}]{owner.Name}'");
+        }
         return selected;
     }
 

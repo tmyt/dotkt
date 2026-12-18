@@ -65,6 +65,10 @@ verify_scoped_owner_identity() (
         grep -Fq 'outside the selected owner' "$out/wrong-owner.log" || die "unexpected owner failure for $method"
     done
 
+    # Mutated inputs are not compiler output for the corpus schema gate.
+    local invalid
+    invalid="$(mktemp -d)"
+    trap 'rm -f -- "$invalid/wrong-scope.cir.json" "$invalid/source-owner.cir.json" "$invalid/conflict.cir.json"; rmdir "$invalid"' EXIT
     reject_cir() {
         local reason="$1"
         shift
@@ -75,19 +79,19 @@ verify_scoped_owner_identity() (
         grep -Fq "$reason" "$out/inconsistent.log" || die "unexpected CIR failure: $reason"
     }
     jq 'walk(if type == "object" and .memberRef?.name? == "call" and .memberRef.declaringType.name == "scoped.owner.Item"
-            then .memberRef.declaringType.assembly = "ScopedOwnerNamesake" else . end)' "$cir" > "$out/wrong-scope.cir.json"
+            then .memberRef.declaringType.assembly = "ScopedOwnerNamesake" else . end)' "$cir" > "$invalid/wrong-scope.cir.json"
     local attrs="$out/ScopedOwnerConsumer-cir/000-dotkt-roundtrip-attrs.cir.json"
-    reject_cir 'conflicting declaring type scopes' "$attrs" "$out/wrong-scope.cir.json"
+    reject_cir 'conflicting declaring type scopes' "$attrs" "$invalid/wrong-scope.cir.json"
 
     jq 'walk(if type == "object" and .memberRef?.name? == "call" and .memberRef.declaringType.name == "scoped.owner.Item"
-            then .memberRef.declaringType.kotlinAssembly = "ScopedOwnerSelected" else . end)' "$cir" > "$out/source-owner.cir.json"
-    reject_cir 'without a physical owner' "$attrs" "$out/source-owner.cir.json"
+            then .memberRef.declaringType.kotlinAssembly = "ScopedOwnerSelected" else . end)' "$cir" > "$invalid/source-owner.cir.json"
+    reject_cir 'without a physical owner' "$attrs" "$invalid/source-owner.cir.json"
 
     # Both documents contribute to the same facade. Neither table can be discarded.
     jq '{fileClass, methods:[], fields:[], types:[], properties:[], wellKnownRefs}
-        | .wellKnownRefs["Object.ToString"] = .wellKnownRefs["Object.GetHashCode"]' "$cir" > "$out/conflict.cir.json"
-    reject_cir 'two documents name different members' "$cir" "$out/conflict.cir.json"
-    reject_cir 'two documents name different members' "$out/conflict.cir.json" "$cir"
+        | .wellKnownRefs["Object.ToString"] = .wellKnownRefs["Object.GetHashCode"]' "$cir" > "$invalid/conflict.cir.json"
+    reject_cir 'two documents name different members' "$cir" "$invalid/conflict.cir.json"
+    reject_cir 'two documents name different members' "$invalid/conflict.cir.json" "$cir"
 
     # A referenced type that arrives without its assembly is a producer drop: bir2cir fails instead of choosing.
     jq 'walk(if type == "object" and .t? == "fqn" and .name? == "scoped.owner.Item"
