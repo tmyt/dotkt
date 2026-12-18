@@ -115,6 +115,10 @@ static partial class ClrMemberResolution
             Need(valueCall.Dispatch.Value == "call" && valueCall.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Name: "System.TimeSpan" }
                 && valueCall.ResolvedMemberReturn.Value == text && ReferenceEquals(valueCall.Recv.Value, valueReceiver),
                 "concrete value dispatch lost the selected override or its receiver");
+            Need(Dispatch(typeof(object).GetMethod("GetType"), typeof(TimeSpan), false) == "constrained"
+                && Dispatch(typeof(Enum).GetMethod("HasFlag"), typeof(DayOfWeek), false) == "constrained"
+                && Dispatch(typeof(IComparable).GetMethod("CompareTo"), typeof(TimeSpan), false) == "constrained",
+                "a selected base or interface member needs the concrete receiver constraint");
             Need(arrayCall.Type.Value == references.ArrayStorageType && arrayCall.MemberRef.Value.Name.Value == "Clone"
                 && arrayCall.MemberRef.Value.Assembly.Value == references.ArrayStorageType.Assembly
                 && ReferenceEquals(arrayCall.Recv.Value, arrayReceiver), "array instance call lost the selected declaring scope or receiver");

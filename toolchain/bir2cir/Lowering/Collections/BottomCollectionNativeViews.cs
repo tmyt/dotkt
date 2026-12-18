@@ -60,7 +60,7 @@ static partial class BottomCollectionNativeViews
         // The spelling only identifies a possible adapter. A local or external
         // namesake cannot consume its result, even with identical arguments.
         var name = face.Name.Contains('`') ? face.Name : face.Name + "`1";
-        if (refs.CoreType(name) is not { } core || refs.DefinitionOf(face with { Name = name }) != core)
+        if (refs.CoreType(name) is not { } core || refs.DefinitionOf(face) != core)
             return false;
         element = face.Args[0];
         return true;
