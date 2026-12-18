@@ -105,6 +105,8 @@ static partial class BirFileCodec
         foreach (var target in new[] {
             """{"kind":"kotlin","owner":null,"ownerType":{"t":"fqn","name":"Owner"},"declarationId":"selected"}""",
             """{"kind":"bound","owner":null,"declarationId":"other","memberRef":{}}""",
+            """{"kind":"bound","owner":{"t":"fqn","name":"Helpers"},"memberRef":{}}""",
+            """{"kind":"bound","owner":{"t":"fqn","name":"Helpers"},"memberRef":{"assembly":"Lib","kind":"method","name":"read","declaringType":{"t":"fqn","name":"Helpers"},"genericArity":0,"returnType":{"t":"fqn","name":"Result"},"parameterTypes":[],"callingConvention":"instance"}}""",
             """{"kind":"kotlin","ownerType":{"t":"fqn","name":"Owner"}}""",
             """{"kind":"native","ownerType":{"t":"fqn","name":"Owner"},"nativeMethodKey":"key","declarationId":"other"}""",
             """{"kind":"inherited","ownerType":{"t":"fqn","name":"Owner"},"overrides":[]}""",

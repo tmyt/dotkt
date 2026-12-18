@@ -54,6 +54,9 @@ static_call = {"k": "callStatic", "method": "op_Equality", "args": [],
                "target": {"kind": "native", "ownerType": static_owner, "nativeMethodKey": "key",
                           "externalMember": {"owner": json.dumps(static_owner), "member": "op_Equality"}}}
 assert not errors(static_call), errors(static_call)
+for fields in ({"owner": {}}, {"ownerType": {}}, {"owner": None, "calleeOwner": {}},
+               {"owner": None, "kind": "await", "awaitProtocol": "task", "awaitResult": {}}):
+    assert errors(dict(static_call, target={"kind": "kotlin", "declarationId": "id", **fields})), fields
 for invalid in ({"kind": "kotlin"}, {"kind": "native", "nativeMethodKey": "key", "declarationId": "id"},
                 {"kind": "await", "awaitProtocol": "task"}, {"kind": "kotlin", "declarationId": "id", "owner": owner}):
     assert errors(dict(static_call, target=dict(invalid, ownerType=owner))), invalid

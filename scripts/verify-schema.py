@@ -986,6 +986,10 @@ class V:
                                    for k in ("declarationId", "nativeMethodKey", "awaitProtocol") if k in target)
                             or target.get("anySlot", True) is not True):
                         self.err(f, path, "invalid call target")
+                    for key in ("owner", "ownerType", "calleeOwner", "awaitResult"):
+                        value = target.get(key)
+                        if value is not None and (not isinstance(value, dict) or not isinstance(value.get("t"), str)):
+                            self.err(f, path + "/target/" + key, "expected a structured Type node")
                     external = target.get("externalMember")
                     iterator = external.get("iteratorProtocol") if isinstance(external, dict) else None
                     if (target.get("kind") == "iterator" and not (isinstance(iterator, str) and iterator)

@@ -58,6 +58,9 @@ internal sealed partial record BirStaticTarget
             || DeclarationId.OrDefault() == "" || NativeMethodKey.OrDefault() == ""
             || AwaitProtocol.OrDefault() == "" || AnySlot.HasValue && !AnySlot.Value)
             throw new FormatException("Invalid static selection");
+        if (MemberRef.HasValue && TypedCirProjection.ProjectMemberReference(MemberRef.Value).CallingConvention
+                is not (MemberRefNode.Static or MemberRefNode.VarargStatic))
+            throw new FormatException("A bound static target requires a static method reference");
         return this;
     }
 }

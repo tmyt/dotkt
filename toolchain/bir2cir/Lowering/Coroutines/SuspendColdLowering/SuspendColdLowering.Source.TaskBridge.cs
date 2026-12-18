@@ -188,7 +188,7 @@ static partial class SuspendColdLowering
                 };
             return new BirCallStatic {
                 Target = _staticMember && _ownerClass != null
-                    ? BirStaticTarget.Kotlin(cold.DeclarationId, ownerType: _selfType)
+                    ? BirStaticTarget.Kotlin(cold.DeclarationId, owner: _selfType)
                     : BirStaticTarget.Kotlin(cold.DeclarationId, owner: OptionalField<TypeNode>.Null,
                         calleeOwner: new TypeNode.Fqn(_fileClass)),
                 Method = cold.Name, Sig = signature, Args = args, Ret = AnyTn, TypeArgs = typeArguments,

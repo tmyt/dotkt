@@ -34,7 +34,8 @@ static partial class LexicalDeclarationIds
 
     internal static string LocalLiftTarget(BirGraphValue node) => node switch {
         BirNewDelegate value when !value.MemberRef.HasValue && Local(value.CalleeOwner.OrDefault()) => value.DeclarationId.OrDefault(),
-        BirCallStatic value when !value.MemberRef.HasValue && !value.ExternalMember.HasValue && !value.NativeMethodKey.HasValue
+        BirCallStatic value when value.Target.Kind.OrDefault() == "kotlin"
+            && !value.MemberRef.HasValue && !value.ExternalMember.HasValue && !value.NativeMethodKey.HasValue
             && Local(value.CalleeOwner.OrDefault())
             && Local(value.Owner.OrDefault()) && Local(value.OwnerType.OrDefault()) => value.DeclarationId.OrDefault(),
         _ => null,
