@@ -76,7 +76,7 @@ static class ProjectedNativeIterator
             var reference = BirMemberReference.FromPhysical(Reference);
             if (refs.IsValueType(receiverType) && Definition.DeclaringType.IsInterface)
                 return new BirConstrainedCall {
-                    Target = BirConstrainedTarget.External(Owner, reference), RecvType = receiverType, Method = Reference.Name, Recv = E(receiver),
+                    Target = BirConstrainedTarget.External(reference), RecvType = receiverType, Method = Reference.Name, Recv = E(receiver),
                     Args = Array.Empty<IBirExpression>(),
                     Ret = Result, Sty = Result, Sig = Reference.ParameterTypes,
                     CalleeParams = Reference.ParameterTypes, CalleeRet = Reference.ReturnType,

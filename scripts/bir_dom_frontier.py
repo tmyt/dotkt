@@ -65,6 +65,8 @@ def outputs(root, definitions):
                 literal = ", semanticNull: true" if refkey(field) == "literalValue" else ""
                 expression = f"Field<{cs(field)}>(fields, {json.dumps(key)}, value => {read(field)}{literal})"
             if target:
+                # The DOM frontier serves physical inspection/test fixtures.
+                # Executable JSON and MessagePack use the checked Decode path.
                 lines += [f"            {expression},"]
             elif refkey(field) in CALL_TARGETS.values():
                 lines += [f'            Target = Read{cs(field)}(fields["target"]!),']

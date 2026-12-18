@@ -31,7 +31,7 @@ static partial class ExternalGenericConstraintValidation
             new BirNewBoundDelegate { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },
             new BirBoundClrDelegate { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },
             new BirClrStaticDelegate { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },
-            new BirConstrainedCall { Target = BirConstrainedTarget.External(default, reference), TypeArgs = arguments, _resolvedMethodTypeParams = declarations },
+            new BirConstrainedCall { Target = BirConstrainedTarget.External(reference), TypeArgs = arguments, _resolvedMethodTypeParams = declarations },
             new BirGenericStatic { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },
             new BirGenericInstance { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },
             new BirNativeStatic { TypeArgs = arguments, MemberRef = reference, _resolvedMethodTypeParams = declarations },

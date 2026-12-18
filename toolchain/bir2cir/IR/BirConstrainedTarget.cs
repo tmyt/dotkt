@@ -17,22 +17,29 @@ internal sealed partial record BirConstrainedTarget
     internal static BirConstrainedTarget Native(OptionalField<TypeNode> iface, OptionalField<string> key) =>
         new() { Kind = "native", Iface = iface, NativeMethodKey = key };
 
-    internal static BirConstrainedTarget External(OptionalField<TypeNode> iface, OptionalField<BirMemberReference> reference) =>
-        new() { Kind = "external", Iface = iface, MemberRef = reference };
+    internal static BirConstrainedTarget External(BirMemberReference reference) =>
+        new() { Kind = "external", Iface = RuntimeMethodDefinitions.ExternalOwner(reference), MemberRef = reference };
 
     internal static BirConstrainedTarget Local(OptionalField<TypeNode> iface, MethodDefinitionIdentity definition) =>
         new() { Kind = "local", Iface = iface, LocalDefinition = definition };
 
-    internal BirConstrainedTarget WithLocalDefinition(MethodDefinitionIdentity? definition) =>
-        definition != null ? Local(Iface, definition) : LocalDefinition != null ? Lowered(Iface) : this;
+    internal BirConstrainedTarget BindExternal(BirMemberReference reference) =>
+        Kind.OrDefault() is "kotlin" or "native"
+            ? External(reference)
+            : throw new InvalidOperationException("Only a source selection can bind a constrained external method");
 
-    internal BirConstrainedTarget BindExternal(BirMemberReference reference) => External(Iface, reference);
+    internal BirConstrainedTarget AuthorNative(string key) =>
+        Kind.IsPresent
+            ? throw new InvalidOperationException("Cannot author a native key over an existing constrained target")
+            : Native(Iface, key);
 
-    internal TypeNode PhysicalOwner() => MemberRef.OrDefault() is { } reference
-        ? (reference.DeclaringType.OrDefault() as TypeNode.Fqn
-            ?? throw new InvalidOperationException("Constrained method reference has no declaring type"))
-            with { Assembly = reference.Assembly.Value, KotlinAssembly = null }
-        : Iface.Value;
+    internal BirConstrainedTarget WithLocalDefinition(MethodDefinitionIdentity? definition)
+    {
+        if (definition == null) return LocalDefinition != null ? Lowered(Iface) : this;
+        if (MemberRef.IsPresent || NativeMethodKey.IsPresent)
+            throw new InvalidOperationException("A constrained local declaration cannot consume a native method selection");
+        return Local(Iface, definition);
+    }
 
     // Transfer an operation already carrying its declaration selection. The
     // receiver frame is not a selector and never enters this translation.
@@ -60,7 +67,7 @@ internal sealed partial record BirConstrainedTarget
                     ?? throw new InvalidOperationException("A constrained call's link disagrees with its declaration selection");
                 ClrMemberResolution.CheckNativeWitness(references!, selected, key.OrDefault());
             }
-            return External(iface, reference.Value);
+            return External(reference.Value);
         }
         return id.HasValue ? Kotlin(iface, id, key)
             : key.HasValue ? Native(iface, key)
@@ -78,7 +85,7 @@ internal sealed partial record BirConstrainedTarget
             if (reference.Kind is not (MemberRefNode.Kinds.Method or MemberRefNode.Kinds.PropertyAccessor or MemberRefNode.Kinds.EventAccessor)
                 || reference.CallingConvention is not (MemberRefNode.Instance or MemberRefNode.VarargInstance))
                 throw new FormatException("A constrained target requires an instance method reference");
-            if (!TypeNodeDataEquality.Equal(Iface.Value, PhysicalOwner()))
+            if (!TypeNodeDataEquality.Equal(Iface.Value, RuntimeMethodDefinitions.ExternalOwner(MemberRef.Value)))
                 throw new FormatException("Constrained target owner disagrees with its external declaration");
         }
         return this;

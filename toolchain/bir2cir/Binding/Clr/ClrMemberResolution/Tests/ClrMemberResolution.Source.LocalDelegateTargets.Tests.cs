@@ -108,7 +108,7 @@ static partial class ClrMemberResolution
             var once = first.DeepClone(); ResolveLocalDelegateTargetsSource(new[] { first, second }, references);
             Need(first.StructurallyEquals(once), "initial local target binding is not stable on an already-open delegate signature");
 
-            var externalReference = new BirMemberReference { Assembly = "Producer" };
+            var externalReference = new BirMemberReference { Assembly = "Producer", DeclaringType = new TypeNode.Fqn("Functions") };
             var foreign = direct with { CalleeOwner = new TypeNode.Fqn("Functions") { KotlinAssembly = "Producer" },
                 DeclarationId = "foreign-lift", Sig = new TypeNode[] { text } };
             var relative = bound with { CalleeOwner = receiver.Sty.Value,
@@ -120,7 +120,7 @@ static partial class ClrMemberResolution
             var nativeStatic = byIdentity with { Target = byIdentity.Target.WithNativeKey("native-method-key"), CalleeParams = default };
             var linkedInstance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Functions"), "int-overload"), Method = "choose",
                 Sig = new TypeNode[] { erased }, MemberRef = externalReference };
-            var linkedConstrained = new BirConstrainedCall { Target = BirConstrainedTarget.External(new TypeNode.Fqn("Functions"), externalReference),
+            var linkedConstrained = new BirConstrainedCall { Target = BirConstrainedTarget.External(externalReference),
                 Method = "choose", Sig = new TypeNode[] { erased } };
             IBirExpression[] externalUses = [foreign, relative, linked, scopedStatic, nativeStatic, linkedInstance, linkedConstrained];
             var externalCaller = Method("external", "external-id", unit);

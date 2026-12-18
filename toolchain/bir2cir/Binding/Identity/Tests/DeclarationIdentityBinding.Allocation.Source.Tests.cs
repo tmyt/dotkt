@@ -174,6 +174,14 @@ static partial class DeclarationIdentityBinding
         var projected = RuntimeMethodDefinitions.CloneForNewDefinitions(selected, out var copies);
         Require(!ReferenceEquals(RuntimeMethodDefinitions.IdentityOf(projected), definition),
             "an additional physical MethodDef was born with the original declaration's identity");
+        var relocatedConstrained = (BirConstrainedCall)prelinked.DeepClone();
+        var relocatedIface = RuntimeMethodDefinitions.RelocateExecutableOwner(relocatedConstrained,
+            "iface", prelinked.Iface.Value, Named("ProjectedOwner"), copies);
+        relocatedConstrained.Target = relocatedConstrained.Target.WithIface(relocatedIface);
+        Require(ReferenceEquals(relocatedConstrained.LocalMethodDefinition, projected.LocalMethodDefinition)
+            && ReferenceEquals(prelinked.LocalMethodDefinition, definition)
+            && relocatedConstrained.Iface.Value == Named("ProjectedOwner"),
+            "a constrained use did not relocate with the selected local definition");
         var relocatedCall = (BirCallInstance)instance.DeepClone();
         relocatedCall.Target = relocatedCall.Target.WithOwnerType(RuntimeMethodDefinitions.RelocateExecutableOwner(relocatedCall, "ownerType",
             Named("Owner"), Named("ProjectedOwner"), copies));

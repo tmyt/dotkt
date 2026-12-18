@@ -1153,7 +1153,7 @@ sealed partial class TypedCirProjection
         return new CirConstrainedCall
         {
             Method = Require(value.Method),
-            Iface = value.Target.PhysicalOwner(),
+            Iface = Require(value.Iface),
             RecvType = Require(value.RecvType),
             LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),

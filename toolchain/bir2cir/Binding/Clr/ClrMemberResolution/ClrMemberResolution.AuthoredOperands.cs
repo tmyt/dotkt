@@ -57,7 +57,7 @@ static partial class ClrMemberResolution
                     call.TypeArgs.OrEmpty().Length, call.ResolvedMemberParams.OrDefault());
                 break;
             case BirConstrainedCall call:
-                call.Target = BirConstrainedTarget.Native(call.Iface,
+                call.Target = call.Target.AuthorNative(
                     AuthoredMethodKey(refs, call.Iface.OrDefault(), call.Method.Value, true,
                         call.TypeArgs.OrEmpty().Length, call.ResolvedMemberParams.OrDefault() ?? call.Sig.OrDefault()));
                 break;

@@ -135,10 +135,20 @@ static partial class BirFileCodec
         var reference = BirMemberReference.FromPhysical(new MemberRefNode("method", "Library",
             contractApplication with { Assembly = null }, "Pick", 1, new TypeNode.Tv("method", 0),
             MemberRefNode.Instance, [new TypeNode.Tv("type", 0)]));
+        var linkedTarget = BirConstrainedTarget.Kotlin(contractApplication, "selected").BindExternal(reference);
+        bool RefusesRetarget(Func<BirConstrainedTarget> attempt)
+        {
+            try { _ = attempt(); return false; }
+            catch (InvalidOperationException) { return true; }
+        }
+        if (!RefusesRetarget(() => linkedTarget.BindExternal(reference))
+            || !RefusesRetarget(() => linkedTarget.AuthorNative("other"))
+            || !RefusesRetarget(() => linkedTarget.WithLocalDefinition(new MethodDefinitionIdentity())))
+            throw new InvalidOperationException("A linked constrained target can be silently rebound");
         foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
         {
             foreach (var target in new[] { BirConstrainedTarget.Kotlin(contractApplication, "selected", "witness"),
-                         BirConstrainedTarget.Native(contractApplication, "key"), BirConstrainedTarget.External(contractApplication, reference) })
+                         BirConstrainedTarget.Native(contractApplication, "key"), BirConstrainedTarget.External(reference) })
             {
                 var invocation = new BirConstrainedCall { Target = target, Method = "Pick", Recv = new BirLocal { Name = "r" },
                     RecvType = new TypeNode.Tv("method", 1), TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 2) },
@@ -168,6 +178,12 @@ static partial class BirFileCodec
             try { ExecutableBirCodec.EncodeExpression(codec, local); }
             catch (FormatException) { refused = true; }
             if (!refused) throw new InvalidOperationException("An embedded body exported a live local target");
+            var witnessed = local with { Target = BirConstrainedTarget.Kotlin(contractApplication, "selected", "unrelated-native-method") };
+            var restoredWitness = (BirConstrainedCall)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, witnessed));
+            bool rejectedWitness = false;
+            try { restoredWitness.LocalMethodDefinition = new MethodDefinitionIdentity(); }
+            catch (InvalidOperationException) { rejectedWitness = true; }
+            if (!rejectedWitness) throw new InvalidOperationException("A local constrained call discarded a conflicting native selection");
         }
 
         var valid = Encode(input);

@@ -78,7 +78,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             && result.MemberVisibility.Value == "protected" && ReferenceEquals(result.MemberOwnerTypeParams.Value, descriptor)
             && result.MemberMethodTypeParams.IsNull && ReferenceEquals(result.MemberSignature.Value, signature)
             && result.MemberReturnType.Value == new TypeNode.Tv("type", 0)
-            && !result.Super.Value && result.Prop.Value == "get" && result.PropertyName.Value == "read"
+            && !result.Super.IsPresent && result.Prop.Value == "get" && result.PropertyName.Value == "read"
             && result.PropertyAccessor.Value == "get" && ReferenceEquals(result.ShapeTypes.Value, signature)
             && result._exactExistentialBridgeOwnerCall.IsPresent && !result._exactExistentialBridgeOwnerCall.Value
             && ReferenceEquals(result._foreignDeclarationSignature.Value, foreignSignature),
