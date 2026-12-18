@@ -98,7 +98,7 @@ static partial class LexicalDeclarationIds
                         value.DeclarationId = Rename(value.DeclarationId.Value, isStatic: value.Recvs.OrDefault()?.Dispatch.HasValue != true); break;
                     case BirConstrainedCall value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
                         && !value.NativeMethodKey.HasValue && Local(value.Iface.OrDefault()):
-                        value.DeclarationId = Rename(value.DeclarationId.Value, isStatic: false); break;
+                        value.Target = BirConstrainedTarget.Kotlin(value.Iface, Rename(value.DeclarationId.Value, isStatic: false)); break;
                     case BirOverride value when value.DeclarationId.HasValue && Local(value.Owner.OrDefault()):
                         value.DeclarationId = Rename(value.DeclarationId.Value, isStatic: false); break;
                     case BirPropertyGet value when value.DeclarationId.HasValue && !value.MemberRef.HasValue

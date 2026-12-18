@@ -54,7 +54,7 @@ static partial class ClrMemberResolution
         Func<BirCallStatic, TypeNode[]> readSourceSignature, IReadOnlySet<string> localIds)
     {
         // Purely native constrained operations are owned by ResolveConstrainedNativeCallSource.
-        if (node is not (BirCallStatic or BirCallInstance or BirConstrainedCall { DeclarationId.HasValue: true }
+        if (node is not (BirCallStatic or BirCallInstance or BirConstrainedCall { Target.SelectsKotlin: true }
             or BirNewDelegate or BirNewBoundDelegate))
             return null;
         var (linked, witness) = node switch {
@@ -120,7 +120,7 @@ static partial class ClrMemberResolution
         {
             case BirCallStatic c: c.Target = c.Target.Bound(reference); break;
             case BirCallInstance c: c.MemberRef = reference; c.Target = BirInstanceTarget.Lowered(c.OwnerType); break;
-            case BirConstrainedCall c: c.MemberRef = reference; c.DeclarationId = default; c.NativeMethodKey = default; break;
+            case BirConstrainedCall c: c.Target = c.Target.BindExternal(reference); break;
             case BirNewDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;
             case BirNewBoundDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;
             default: throw new InvalidOperationException("Expected a referenced method operand");

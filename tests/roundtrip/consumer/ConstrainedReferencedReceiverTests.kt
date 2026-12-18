@@ -13,6 +13,9 @@ private fun <T : ReferencedReceiverLeaf<Int>> useReferencedReceiver(t: T): Int {
     return t.slot.length + t.leaf()
 }
 
+private fun <T : ReferencedReceiverLeaf<Int>, R> mapReferencedSlot(t: T, transform: (String) -> R): R =
+    t.mapSlot("prefix:", transform)
+
 private class ClrPropertyValue(initial: Int) : IPropertySlot {
     override var value: Int = initial
 }
@@ -29,6 +32,9 @@ class ConstrainedReferencedReceiverTests {
     @TestAttribute
     fun referencedMethodAndPropertyDispatchThroughTypeParameterReceiver() {
         ClassicAssert.AreEqual(16, useReferencedReceiver(ReferencedReceiverIntLeaf(10)))
+        val receiver = ReferencedReceiverIntLeaf(10)
+        ClassicAssert.AreEqual(14, mapReferencedSlot(receiver) { it.length })
+        ClassicAssert.AreEqual("prefix:slot:10!", mapReferencedSlot(receiver) { "$it!" })
         ClassicAssert.AreEqual(18, useClrPropertyReceiver(ClrPropertyValue(11)))
         ClassicAssert.AreEqual(4, useMappedPropertyReceiver("four"))
     }

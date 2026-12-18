@@ -97,7 +97,7 @@ static partial class ClrMemberResolution
                 new BirConstant { Type = obj, Value = new BirLiteral.NullLiteral() },
                 new BirConstant { Type = obj, Value = new BirLiteral.NullLiteral() } });
             var exactMember = exact.MemberRef.Value; var exactSignature = exact.Sig.Value;
-            var unselected = new BirConstrainedCall { Iface = interfaceType, RecvType = new TypeNode.Tv("method", 0),
+            var unselected = new BirConstrainedCall { Target = BirConstrainedTarget.Lowered(interfaceType), RecvType = new TypeNode.Tv("method", 0),
                 Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "subject", Sty = new TypeNode.Tv("method", 0) }),
                 Method = "get_Item", Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
@@ -181,9 +181,9 @@ static partial class ClrMemberResolution
 
             var constrainedReceiver = new BirLocal { Name = "subject", Sty = new TypeNode.Tv("method", 0) };
             var constrainedIndex = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
-            var selectedConstrained = new BirConstrainedCall { Iface = interfaceType,
+            var selectedConstrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(interfaceType, selectedPropertyId),
                 RecvType = new TypeNode.Tv("method", 0), Recv = OptionalField<IBirExpression>.Of(constrainedReceiver),
-                Method = "element", Prop = "get", DeclarationId = selectedPropertyId,
+                Method = "element", Prop = "get",
                 Sig = new TypeNode[] { integer }, ArgTypes = new TypeNode[] { integer }, Args = new IBirExpression[] { constrainedIndex } };
             var selectedReceiver = new BirLocal { Name = "list", Sty = listType };
             var selectedIndex = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
@@ -256,6 +256,14 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(selectedConstrained.Recv.Value, constrainedReceiver)
                 && ReferenceEquals(selectedConstrained.Args.Value[0], constrainedIndex),
                 "constrained identity selection reinterpreted a physical getter name, changed its frame or copied an operand");
+            var selectedTarget = selectedConstrained.Target;
+            var restoredInstance = ConstrainedTypeParameterReceiverBinding.RestoreInstance(selectedConstrained,
+                selectedConstrained.Iface.Value, selectedConstrained.Recv);
+            ResolveReferencedStaticCalls(File(selectedConstrained, restoredInstance), refs, locals, ids,
+                signatures.Read, signatures.ReleaseMarkers, "SecondPass.kt");
+            Require(ReferenceEquals(selectedConstrained.Target, selectedTarget)
+                && ReferenceEquals(restoredInstance.MemberRef.Value, selectedTarget.MemberRef.Value),
+                "converting or rebinding a linked constrained call changed its selected MethodDef");
             Require(inheritedSelection.MemberRef.Value.DeclaringType.Value == interfaceType
                 && inheritedSelection.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
                 && !inheritedSelection.DeclarationId.IsPresent

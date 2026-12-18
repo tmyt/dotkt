@@ -106,9 +106,8 @@ static partial class NetInteropBinding
             return null;
         }
         return new BirConstrainedCall {
-            Iface = owner, RecvType = sourceOwner,
-            Method = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(call.NativeMethodKey.Value),
-            NativeMethodKey = call.NativeMethodKey, TypeArgs = call.TypeArguments,
+            Target = BirConstrainedTarget.Native(owner, call.NativeMethodKey), RecvType = sourceOwner,
+            Method = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKeyName(call.NativeMethodKey.Value), TypeArgs = call.TypeArguments,
             Recv = call.Receiver, Args = call.Arguments, Ret = call.Ret, Sty = call.Sty,
             ResolvedMemberParams = call.Shapes.HasValue ? call.Shapes : call.Signature,
             SuspendCall = call.Suspend, _capturedGenericArgument = call.CapturedArguments,

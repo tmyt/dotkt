@@ -329,7 +329,9 @@ static partial class ClrMemberResolution
             var declaration = open.GetMethod(nameof(NativeStorageValueOwner.Read));
             var selectedReference = ClrMemberReferences.MemberRefOf(eventRefs, localTypes, declaration,
                 MemberRefNode.Kinds.Method, open, Array.Empty<TypeNode>());
-            var constrained = new BirConstrainedCall { Ret = text };
+            var constrained = new BirConstrainedCall {
+                Target = BirConstrainedTarget.Kotlin(valueOwner, "selected-read"), Ret = text,
+            };
             WriteSourceReferencedCall(localTypes, eventRefs, constrained, new ReferencedCallPlan(
                 declaration, selectedReference, StampReturn: true));
             Need(constrained.ResolvedMemberReturn.Value == constrained.MemberRef.Value.ReturnType.Value

@@ -91,7 +91,7 @@ static partial class DeclarationIdentityBinding
                     break;
                 case BirConstrainedCall call:
                     call.Method = plan.Name; call.Prop = default;
-                    if (consumeIdentity) call.DeclarationId = default;
+                    // Keep the key until the exact reference binder installs the operand.
                     break;
                 case BirNewDelegate call:
                     call.Method = plan.Name; call.CalleeOwner = refs.SelectedReferenceMemberOwner(id);

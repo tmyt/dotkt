@@ -320,6 +320,7 @@ fun <T : Described> genericMemberOnTypeParam(t: T): String = t.firstOf("a", "b")
 // name — the constructed owner comes from the hierarchy substitution, not from the constraint.
 interface RootProducer<X> {
     fun produceRoot(): X
+    fun <Y> selectRoot(expected: X, onMatch: Y, otherwise: Y): Y
 }
 
 interface LeafProducer<X> : RootProducer<X> {
@@ -328,10 +329,14 @@ interface LeafProducer<X> : RootProducer<X> {
 
 class IntLeaf : LeafProducer<Int> {
     override fun produceRoot(): Int = 55
+    override fun <Y> selectRoot(expected: Int, onMatch: Y, otherwise: Y): Y =
+        if (expected == produceRoot()) onMatch else otherwise
     override fun leaf(): Int = 5
 }
 
 fun <T : LeafProducer<Int>> rootThroughBase(t: T): Int = t.produceRoot() + t.leaf()
+
+fun <T : LeafProducer<Int>, Y> selectThroughBase(t: T, yes: Y, no: Y): Y = t.selectRoot(55, yes, no)
 
 // An open CLASS bound rather than an interface: a virtual and a non-virtual member on the same receiver.
 open class TagBase {
@@ -839,6 +844,8 @@ class GenericsTests {
         assertEquals("a", genericMemberOnTypeParam(d))
         assertEquals("int:4", DescribedHolder(d).accessorDescription)
         assertEquals(60, rootThroughBase(IntLeaf()))        // 55 (declared on the generic BASE) + 5
+        assertEquals("base", selectThroughBase(IntLeaf(), "base", "other"))
+        assertEquals(7, selectThroughBase(IntLeaf(), 7, 0))
         assertEquals(126, classBoundReceiver(TagDerived())) // 66 (virtual) + 60 (non-virtual)
     }
 }

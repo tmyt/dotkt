@@ -56,6 +56,7 @@ static partial class NetInteropBinding
             if (!ReferenceEquals(result, after) || result is BirNativeInstance native &&
                 (!ReferenceEquals(native.MemberRef.Value, member) || native.ArgTypes.IsPresent || native.ResolvedMemberParams.IsPresent))
                 throw new InvalidOperationException("Native resolution reselected an authored external target");
+            DeclarationSelectionCustody.Validate(result, DeclarationSelectionCustody.Boundary.Binder, "ProjectedReceiver", null);
             return result;
         }
         foreach (var argument in new[] { stringType, intType })
@@ -73,7 +74,8 @@ static partial class NetInteropBinding
             {
                 var result = Lower(copy);
                 var selectedOwner = result switch {
-                    BirConstrainedCall value when argument == intType => value.Iface.Value,
+                    BirConstrainedCall value when argument == intType && value.Iface.OrDefault() is TypeNode.Fqn { Assembly: not null } applied
+                        && applied.Assembly == value.MemberRef.Value.Assembly.Value => applied with { Assembly = null },
                     BirNativeInstance value when argument == stringType => value.Type.Value,
                     _ => throw new InvalidOperationException("Reference/value receiver dispatch changed"),
                 };

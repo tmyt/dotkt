@@ -4883,6 +4883,27 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirConstrainedTarget ReadBirConstrainedTarget(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "kind": break;
+                case "iface": break;
+                case "declarationId": break;
+                case "nativeMethodKey": break;
+                case "memberRef": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirConstrainedTarget at {source.GetPath()}");
+            }
+        return BirConstrainedTarget.FromGraph(
+            Field<string>(fields, "kind", value => value!.GetValue<string>()),
+            Field<TypeNode>(fields, "iface", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)));
+    }
+
     internal static BirBasicEnumCarrier ReadBirBasicEnumCarrier(JsonNode source)
     {
         var fields = source.AsObject();
@@ -5195,23 +5216,20 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "constrainedCall") throw new FormatException(); break;
+                case "target": break;
                 case "method": break;
-                case "iface": break;
                 case "recvType": break;
                 case "localMethodDefinitionSlot": break;
                 case "calleeRet": break;
                 case "calleeParams": break;
                 case "sig": break;
                 case "typeArgs": break;
-                case "memberRef": break;
                 case "ret": break;
                 case "recv": break;
                 case "args": break;
-                case "declarationId": break;
                 case "virtual": break;
                 case "argTypes": break;
                 case "projectedMethodWitnesses": break;
-                case "nativeMethodKey": break;
                 case "super": break;
                 case "memberVisibility": break;
                 case "memberOwnerTypeParams": break;
@@ -5241,23 +5259,20 @@ internal static class BirGraphDom
             }
         return new BirConstrainedCall
         {
+            Target = ReadBirConstrainedTarget(fields["target"]!),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
-            Iface = Field<TypeNode>(fields, "iface", value => TypeNode.Read(value) ?? throw new FormatException()),
             RecvType = Field<TypeNode>(fields, "recvType", value => TypeNode.Read(value) ?? throw new FormatException()),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             Virtual = Field<bool>(fields, "virtual", value => value!.GetValue<bool>()),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
-            NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
             MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),

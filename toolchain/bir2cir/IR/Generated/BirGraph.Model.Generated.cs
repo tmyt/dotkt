@@ -31676,6 +31676,55 @@ internal sealed record BirLabel : BirGraphNode, IBirStatement
     }
 }
 
+internal sealed partial record BirConstrainedTarget
+{
+    private BirConstrainedTarget() { }
+    public OptionalField<string> Kind { get; private init; }
+    public OptionalField<TypeNode> Iface { get; private init; }
+    internal BirConstrainedTarget WithIface(OptionalField<TypeNode> value) => this with { Iface = value };
+    public OptionalField<string> DeclarationId { get; private init; }
+    public OptionalField<string> NativeMethodKey { get; private init; }
+    public OptionalField<BirMemberReference> MemberRef { get; private init; }
+    internal BirConstrainedTarget WithMemberRef(OptionalField<BirMemberReference> value) => this with { MemberRef = value };
+    internal static BirConstrainedTarget Decode(OptionalField<string> kind, OptionalField<TypeNode> iface, OptionalField<string> declarationId, OptionalField<string> nativeMethodKey, OptionalField<BirMemberReference> memberRef) =>
+        FromGraph(kind, iface, declarationId, nativeMethodKey, memberRef).Checked();
+    internal static BirConstrainedTarget FromGraph(OptionalField<string> kind, OptionalField<TypeNode> iface, OptionalField<string> declarationId, OptionalField<string> nativeMethodKey, OptionalField<BirMemberReference> memberRef) => new()
+    {
+        Kind = kind,
+        Iface = iface,
+        DeclarationId = declarationId,
+        NativeMethodKey = nativeMethodKey,
+        MemberRef = memberRef,
+    };
+    private bool ValidShape => Kind.OrDefault() switch
+    {
+        "kotlin" => !Iface.IsNull && DeclarationId.HasValue && !NativeMethodKey.IsNull && !MemberRef.IsPresent,
+        "native" => !Iface.IsNull && !DeclarationId.IsPresent && NativeMethodKey.HasValue && !MemberRef.IsPresent,
+        "external" => !Iface.IsNull && !DeclarationId.IsPresent && !NativeMethodKey.IsPresent && MemberRef.HasValue,
+        _ => false,
+    };
+    public void WriteJson(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+        WriteOptional(writer, "kind", Kind, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "iface", Iface, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "nativeMethodKey", NativeMethodKey, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
+        writer.WriteEndObject();
+    }
+    public JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
+    {
+        var result = new JsonObject();
+        if (Kind.IsPresent) result["kind"] = Kind.IsNull ? null : JsonValue.Create(Kind.Value);
+        if (Iface.IsPresent) result["iface"] = Iface.IsNull ? null : TypeNode.Write(Iface.Value);
+        if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
+        if (NativeMethodKey.IsPresent) result["nativeMethodKey"] = NativeMethodKey.IsNull ? null : JsonValue.Create(NativeMethodKey.Value);
+        if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
+        return result;
+    }
+}
+
 internal sealed record BirBasicEnumCarrier : BirGraphValue
 {
     public OptionalField<string> Underlying { get; set; }
@@ -33609,23 +33658,24 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
     internal override string? SelectedGenericCallable { get; set; }
     internal override IReadOnlyDictionary<int, TypeNode>? MaterialMethodArguments { get; set; }
     public override string Tag => "constrainedCall";
+    internal BirConstrainedTarget Target { get; set; } = BirConstrainedTarget.Lowered();
+    internal override MethodDefinitionIdentity? LocalMethodDefinition
+    { get => Target.LocalDefinition; set => Target = Target.WithLocalDefinition(value); }
     public OptionalField<string> Method { get; set; }
-    public OptionalField<TypeNode> Iface { get; set; }
+    public OptionalField<TypeNode> Iface { get => Target.Iface; private set => Target = Target.WithIface(value); }
     public OptionalField<TypeNode> RecvType { get; set; }
     public OptionalField<int> LocalMethodDefinitionSlot { get; set; }
     public OptionalField<TypeNode> CalleeRet { get; set; }
     public OptionalField<TypeNode[]> CalleeParams { get; set; }
     public OptionalField<TypeNode[]> Sig { get; set; }
     public OptionalField<TypeNode[]> TypeArgs { get; set; }
-    public OptionalField<BirMemberReference> MemberRef { get; set; }
+    public OptionalField<BirMemberReference> MemberRef { get => Target.MemberRef; private set => Target = Target.WithMemberRef(value); }
     public OptionalField<TypeNode> Ret { get; set; }
     public OptionalField<IBirExpression> Recv { get; set; }
     public OptionalField<IBirExpression[]> Args { get; set; }
-    public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<bool> Virtual { get; set; }
     public OptionalField<TypeNode[]> ArgTypes { get; set; }
     public OptionalField<BirMethodWitness[]> ProjectedMethodWitnesses { get; set; }
-    public OptionalField<string> NativeMethodKey { get; set; }
     public OptionalField<bool> Super { get; set; }
     public OptionalField<string> MemberVisibility { get; set; }
     public OptionalField<BirTypeParameter[]> MemberOwnerTypeParams { get; set; }
@@ -33651,6 +33701,8 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
     public OptionalField<TypeNode> ResolvedMemberReturn { get; set; }
     public OptionalField<BirTypeParameter[]> _resolvedMethodTypeParams { get; set; }
     public OptionalField<int[]> ProjectedAddressOperands { get; set; }
+    public OptionalField<string> DeclarationId { get => Target.DeclarationId; }
+    public OptionalField<string> NativeMethodKey { get => Target.NativeMethodKey; }
     public override TypeNode? ResultTypeStamp => Sty.OrDefault() ?? Ret.OrDefault();
     public override TypeNode? FunctionTypeStamp => Sty.OrDefault();
     public override TypeNode? CallBindingTypeHint => Sty.OrDefault();
@@ -33783,9 +33835,7 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
         if (Sig.HasValue) { foreach (var item0 in Sig.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (TypeArgs.HasValue) { foreach (var item0 in TypeArgs.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (Ret.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Ret.Value, visit); }
-        if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
         if (ArgTypes.HasValue) { foreach (var item0 in ArgTypes.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
-        if (NativeMethodKey.HasValue) { visit((string)NativeMethodKey.Value); }
         if (MemberVisibility.HasValue) { visit((string)MemberVisibility.Value); }
         if (MemberSignature.HasValue) { foreach (var item0 in MemberSignature.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (MemberReturnType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)MemberReturnType.Value, visit); }
@@ -33798,6 +33848,8 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
         if (Sty.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Sty.Value, visit); }
         if (_capturedGenericResult.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)_capturedGenericResult.Value, visit); }
         if (ResolvedMemberReturn.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)ResolvedMemberReturn.Value, visit); }
+        if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
+        if (NativeMethodKey.HasValue) { visit((string)NativeMethodKey.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -34137,6 +34189,7 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirConstrainedCall value
+            && Target.Kind == value.Target.Kind
             && EqualField(Method, value.Method, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Iface, value.Iface, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RecvType, value.RecvType, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -34149,11 +34202,9 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
             && EqualField(Ret, value.Ret, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Recv, value.Recv, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Args, value.Args, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Virtual, value.Virtual, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ArgTypes, value.ArgTypes, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(ProjectedMethodWitnesses, value.ProjectedMethodWitnesses, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(NativeMethodKey, value.NativeMethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Super, value.Super, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(MemberVisibility, value.MemberVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(MemberOwnerTypeParams, value.MemberOwnerTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -34178,28 +34229,27 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
             && EqualField(_foreignDeclarationSignature, value._foreignDeclarationSignature, (left, right) => left.FrozenText == right.FrozenText)
             && EqualField(ResolvedMemberReturn, value.ResolvedMemberReturn, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(_resolvedMethodTypeParams, value._resolvedMethodTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(ProjectedAddressOperands, value.ProjectedAddressOperands, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)));
+            && EqualField(ProjectedAddressOperands, value.ProjectedAddressOperands, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)))
+            && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(NativeMethodKey, value.NativeMethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         writer.WriteString("k", "constrainedCall");
+        writer.WritePropertyName("target");
+        Target.Checked().WriteJson(writer);
         WriteOptional(writer, "method", Method, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "iface", Iface, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "recvType", RecvType, (writer, value) => { TypeNode.WriteJson(writer, value); });
-        WriteOptional(writer, "localMethodDefinitionSlot", LocalMethodDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "calleeRet", CalleeRet, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "calleeParams", CalleeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "sig", Sig, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "typeArgs", TypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
-        WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "ret", Ret, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "recv", Recv, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "args", Args, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
-        WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "virtual", Virtual, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "argTypes", ArgTypes, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "projectedMethodWitnesses", ProjectedMethodWitnesses, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
-        WriteOptional(writer, "nativeMethodKey", NativeMethodKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "super", Super, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "memberVisibility", MemberVisibility, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "memberOwnerTypeParams", MemberOwnerTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
@@ -34231,23 +34281,20 @@ internal sealed record BirConstrainedCall : BirGraphNode, IBirExpression, IBirAt
     {
         var result = new JsonObject();
         result["k"] = "constrainedCall";
+        result["target"] = Target.ToDom(projected);
         if (Method.IsPresent) result["method"] = Method.IsNull ? null : JsonValue.Create(Method.Value);
-        if (Iface.IsPresent) result["iface"] = Iface.IsNull ? null : TypeNode.Write(Iface.Value);
         if (RecvType.IsPresent) result["recvType"] = RecvType.IsNull ? null : TypeNode.Write(RecvType.Value);
         if (LocalMethodDefinitionSlot.IsPresent) result["localMethodDefinitionSlot"] = LocalMethodDefinitionSlot.IsNull ? null : JsonValue.Create(LocalMethodDefinitionSlot.Value);
         if (CalleeRet.IsPresent) result["calleeRet"] = CalleeRet.IsNull ? null : TypeNode.Write(CalleeRet.Value);
         if (CalleeParams.IsPresent) result["calleeParams"] = CalleeParams.IsNull ? null : new JsonArray(CalleeParams.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (Sig.IsPresent) result["sig"] = Sig.IsNull ? null : new JsonArray(Sig.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (TypeArgs.IsPresent) result["typeArgs"] = TypeArgs.IsNull ? null : new JsonArray(TypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
-        if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
         if (Ret.IsPresent) result["ret"] = Ret.IsNull ? null : TypeNode.Write(Ret.Value);
         if (Recv.IsPresent) result["recv"] = Recv.IsNull ? null : ((BirGraphValue)Recv.Value).ToDom(projected);
         if (Args.IsPresent) result["args"] = Args.IsNull ? null : new JsonArray(Args.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
-        if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (Virtual.IsPresent) result["virtual"] = Virtual.IsNull ? null : JsonValue.Create(Virtual.Value);
         if (ArgTypes.IsPresent) result["argTypes"] = ArgTypes.IsNull ? null : new JsonArray(ArgTypes.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (ProjectedMethodWitnesses.IsPresent) result["projectedMethodWitnesses"] = ProjectedMethodWitnesses.IsNull ? null : new JsonArray(ProjectedMethodWitnesses.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
-        if (NativeMethodKey.IsPresent) result["nativeMethodKey"] = NativeMethodKey.IsNull ? null : JsonValue.Create(NativeMethodKey.Value);
         if (Super.IsPresent) result["super"] = Super.IsNull ? null : JsonValue.Create(Super.Value);
         if (MemberVisibility.IsPresent) result["memberVisibility"] = MemberVisibility.IsNull ? null : JsonValue.Create(MemberVisibility.Value);
         if (MemberOwnerTypeParams.IsPresent) result["memberOwnerTypeParams"] = MemberOwnerTypeParams.IsNull ? null : new JsonArray(MemberOwnerTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());

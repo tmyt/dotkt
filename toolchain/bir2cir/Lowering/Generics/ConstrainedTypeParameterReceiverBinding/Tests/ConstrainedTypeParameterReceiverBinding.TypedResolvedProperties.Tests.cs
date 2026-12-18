@@ -14,14 +14,14 @@ static partial class ConstrainedTypeParameterReceiverBinding
             Type = contract, Member = "accessor", Accessor = "get_Value", Dispatch = dispatch,
             Recv = new BirLocal { Name = "receiver", Sty = new TypeNode.Fqn("System.Object") },
             Ret = integer, Sty = integer,
-            MemberRef = new BirMemberReference { ParameterTypes = Array.Empty<TypeNode>() },
+            MemberRef = new BirMemberReference { DeclaringType = new TypeNode.Fqn(contract.Name), Assembly = "Provider", ParameterTypes = Array.Empty<TypeNode>() },
         };
         var getter = Getter();
         var value = new BirLocal { Name = "argument", Sty = integer };
         var setter = new BirPropertySet {
             Type = contract, Member = "accessor", Accessor = "set_Item", Dispatch = "callvirt",
             Recv = new BirLocal { Name = "receiver" }, Value = value,
-            MemberRef = new BirMemberReference { ParameterTypes = new TypeNode[] { contract, integer } },
+            MemberRef = new BirMemberReference { DeclaringType = new TypeNode.Fqn(contract.Name), Assembly = "Provider", ParameterTypes = new TypeNode[] { contract, integer } },
         };
         var nonvirtual = Getter("call");
         var erased = Getter(); erased._erasedConstraintDispatch = true;

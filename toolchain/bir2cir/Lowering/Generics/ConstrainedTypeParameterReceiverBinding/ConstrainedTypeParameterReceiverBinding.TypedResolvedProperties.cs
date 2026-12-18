@@ -98,7 +98,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
                 && Receiver(receiver) is { } variable && ClosedOwner(named, arities) is { } closed)
             {
                 var routeErased = erased ?? ConstraintDispatchWasErased(variable, closed, owner, method, refs);
-                if (!routeErased && dispatch == "callvirt") node = ConstrainSourceProperty(node, variable, closed);
+                if (!routeErased && dispatch == "callvirt") node = ConstrainSourceProperty(node, variable, closed, refs);
                 else
                 {
                     var cast = new BirCast { Type = BirGraphValue.CopyType(closed), E = OptionalField<IBirExpression>.Of(receiver) };
@@ -116,20 +116,22 @@ static partial class ConstrainedTypeParameterReceiverBinding
         for (var index = 0; index < body.Length; index++) body[index] = (IBirStatement)Bind((BirGraphValue)body[index]);
     }
 
-    static BirConstrainedCall ConstrainSourceProperty(BirGraphValue node, TypeNode.Tv receiverType, TypeNode.Fqn owner)
+    static BirConstrainedCall ConstrainSourceProperty(BirGraphValue node, TypeNode.Tv receiverType, TypeNode.Fqn owner, ReferenceMetadataIndex refs)
     {
         var result = node switch {
             BirPropertyGet get => new BirConstrainedCall {
-                Method = get.Accessor, Ret = get.Ret, Recv = get.Recv, MemberRef = get.MemberRef,
-                CalleeParams = get.CalleeParams, DeclarationId = get.DeclarationId,
+                Target = BirConstrainedTarget.Transfer(BirGraphValue.CopyType(owner), get.DeclarationId, default, get.MemberRef, references: refs),
+                Method = get.Accessor, Ret = get.Ret, Recv = get.Recv,
+                CalleeParams = get.CalleeParams,
                 _capturedGenericArgument = get._capturedGenericArgument, _capturedGenericResult = get._capturedGenericResult,
                 _foreignDeclarationSignature = get._foreignDeclarationSignature,
                 ResolvedMemberParams = get.ResolvedMemberParams, ResolvedMemberReturn = get.ResolvedMemberReturn,
                 Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
             },
             BirPropertySet set => new BirConstrainedCall {
-                Method = set.Accessor, Recv = set.Recv, MemberRef = set.MemberRef,
-                CalleeParams = set.CalleeParams, DeclarationId = set.DeclarationId,
+                Target = BirConstrainedTarget.Transfer(BirGraphValue.CopyType(owner), set.DeclarationId, default, set.MemberRef, references: refs),
+                Method = set.Accessor, Recv = set.Recv,
+                CalleeParams = set.CalleeParams,
                 _capturedGenericArgument = set._capturedGenericArgument, _capturedGenericResult = set._capturedGenericResult,
                 _foreignDeclarationSignature = set._foreignDeclarationSignature,
                 ResolvedMemberParams = set.ResolvedMemberParams, ResolvedMemberReturn = set.ResolvedMemberReturn,
@@ -150,7 +152,6 @@ static partial class ConstrainedTypeParameterReceiverBinding
         };
         if (unmapped) throw new InvalidOperationException("Resolved property retains a fact with no constrained-call projection");
         result.RecvType = BirGraphValue.CopyType(receiverType);
-        result.Iface = BirGraphValue.CopyType(owner);
         return result;
     }
 

@@ -61,6 +61,14 @@ for invalid in ({"kind": "kotlin"}, {"kind": "native", "nativeMethodKey": "key",
                 {"kind": "await", "awaitProtocol": "task"}, {"kind": "kotlin", "declarationId": "id", "owner": owner}):
     assert errors(dict(static_call, target=dict(invalid, ownerType=owner))), invalid
 assert errors(static_call, "cir"), "static binding must also be consumed before CIR"
+constrained_call = {"k": "constrainedCall", "method": "CompareTo", "args": [],
+                    "recv": {"k": "local", "name": "receiver"},
+                    "recvType": {"t": "tv", "scope": "method", "i": 0},
+                    "target": {"kind": "native", "iface": owner, "nativeMethodKey": "selected"}}
+assert not errors(constrained_call), errors(constrained_call)
+assert errors(dict(constrained_call, target=dict(constrained_call["target"], iface={})))
+assert errors(dict(constrained_call, target=dict(constrained_call["target"], declarationId="second")))
+assert errors(dict(constrained_call, localMethodDefinitionSlot=0)), "local slots must stay out of embedded calls"
 assert errors({"k": "local", "name": "x", "externalMember": call["target"]["externalMember"]}), "binding requires a member call"
 ordinary = copy.deepcopy(call)
 del ordinary["target"]["externalMember"]
