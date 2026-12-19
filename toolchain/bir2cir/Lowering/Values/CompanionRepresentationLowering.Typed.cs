@@ -16,7 +16,8 @@ static partial class CompanionRepresentationLowering
         });
     }
 
-    public static LocalIndex Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references, bool publishRuntimeAliases = false)
+    public static LocalIndex Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references,
+        bool publishRuntimeAliases = false, LocalClassifierNames classifiers = null)
     {
         var types = roots.SelectMany(root => root.Types.OrEmpty()).ToArray();
         var byName = types.ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
@@ -39,13 +40,14 @@ static partial class CompanionRepresentationLowering
             var visibility = Required(fact.Visibility.OrDefault(), "visibility");
             var suffixStart = semanticName.LastIndexOf(".<companion:", StringComparison.Ordinal);
             if (suffixStart < 0) throw new InvalidOperationException($"semantic companion '{semanticName}' has no declaration owner identity");
-            var declarationOwnerName = semanticName[..suffixStart];
+            var sourceOwner = semanticName[..suffixStart];
+            var declarationOwnerName = classifiers?.Binding(sourceOwner) ?? sourceOwner;
             if (!byName.TryGetValue(declarationOwnerName, out var owner))
                 throw new InvalidOperationException($"semantic companion '{ownerName}.{sourceName}' has no owner declaration");
             var physicalOwner = PhysicalMetadataName(owner, ResolveOwner);
             var hoisted = owner.CapturedTypeParams.OrEmpty().Length + owner.TypeParams.OrEmpty().Length != 0;
             var physicalName = hoisted ? physicalOwner.Replace('+', '$') + HoistedMarker + sourceName
-                : declarationOwnerName + ".$" + sourceName;
+                : sourceOwner + ".$" + sourceName;
             if (!byName.TryAdd(physicalName, companion))
                 throw new InvalidOperationException($"reserved physical companion type identity '{physicalName}' is already declared");
             var constructor = companion.Ctors.OrEmpty().Single(ctor => ctor.Primary.OrDefault());

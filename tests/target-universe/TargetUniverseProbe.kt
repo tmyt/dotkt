@@ -1,5 +1,20 @@
 import System.Collections.Generic.List
 
+class string {
+    companion object { fun create() = string() }
+}
+class void
+class `object`
+class int
+fun echo(x: string): string = x
+fun echo(x: String): String = x
+fun echo(x: void): void = x
+fun echo(x: `object`): `object` = x
+fun echo(x: int): int = x
+fun echo(x: Int): Int = x
+fun make(): string = string.create()
+fun consume(f: () -> void): void = f()
+
 enum class TargetEnum { FIRST, SECOND }
 
 class TargetList<T> : List<T>()
@@ -40,6 +55,14 @@ fun carry(
 }
 
 fun main() {
+    val local = make()
+    if (echo(local) !== local || echo("text") != "text") error("local classifier")
+    val v = void()
+    check(consume { v } === v)
+    check(string::class.simpleName == "string" && string::class.qualifiedName == "string")
+    val o = `object`()
+    val number = int()
+    if (echo(v) !== v || echo(o) !== o || echo(number) !== number || echo(42) != 42) error("local vs primitive")
     val values = TargetList<String>()
     if (TargetEnum.FIRST.ordinal != 0 || values.Count != 0) error("target shape")
     TargetResource().close()

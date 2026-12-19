@@ -27,7 +27,7 @@ sealed partial class InlineExpansion
     internal static T CopyGraph<T>(T value) where T : BirGraphValue => value == null ? null : (T)value.DeepClone();
     static readonly IReadOnlyDictionary<string, TypeNode> EmptyTypes = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
 
-    internal static bool IsUnit(TypeNode type) => type == null || type is TypeNode.Fqn { Name: "kotlin.Unit" or "void" };
+    internal static bool IsUnit(TypeNode type) => type == null || SignatureValueTypes.IsUnitOrVoid(type);
     internal static BirConstant UnitConst() => new() { Type = new TypeNode.Fqn("kotlin.Unit"), Value = new BirLiteral.NullLiteral() };
     internal bool IsAppLocalDelegate(BirNewDelegate target) => target.DeclarationId.OrDefault() is string id
         && !target.MemberRef.HasValue

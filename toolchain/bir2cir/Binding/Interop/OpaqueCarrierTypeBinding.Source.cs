@@ -45,23 +45,29 @@ static partial class OpaqueCarrierTypeBinding
         SourceDeclarationSignatures semanticSignatures = null, IReadOnlySet<string> externalCanonicalTypes = null,
         IReadOnlyDictionary<string, string> sourceAliases = null,
         IReadOnlyList<CompanionRepresentationLowering.Association> localCompanions = null,
-        Action<BirGraphValue> publishField = null)
+        Action<BirGraphValue> publishField = null, LocalClassifierNames classifiers = null)
     {
+        string Published(string name) => name == null ? null : classifiers?.Source(name) ?? name;
         var facades = roots.Where(root => root.FileClass.HasValue).Select(root => root.FileClass.Value)
             .ToHashSet(StringComparer.Ordinal);
         var declarations = roots.SelectMany(root => root.Types.OrEmpty())
             .Where(type => type.Name.HasValue)
             .Select(type => new PhysicalDeclaration(type.Name.Value, type.NestedIn.OrDefault(), type.TypeParams.OrEmpty().Length)).ToArray();
-        var placement = PlanPhysicalNames(declarations, facades);
-        var nested = declarations.Where(declaration => declaration.NestedIn != null).Select(declaration => declaration.Name)
-            .ToHashSet(StringComparer.Ordinal);
-        var physical = placement.Where(pair => nested.Contains(pair.Key))
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        var placement = PlanPhysicalNames(declarations.Select(d => d with {
+            Name = Published(d.Name), NestedIn = Published(d.NestedIn),
+        }), facades);
+        var physical = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var declaration in declarations)
+        {
+            var name = Published(declaration.Name);
+            if (declaration.NestedIn != null || name != declaration.Name)
+                physical[declaration.Name] = placement[name];
+        }
         // An alias normally needs only its CLR representation. An enum with a producer-authored value map also
         // needs its semantic declaration: the alias target's fields and values are not that map. The compiler's
         // reference assembly retains the enum TypeDef even if the runtime assembly substitutes a CLR type.
         var enumDeclarations = roots.SelectMany(root => root.Types.OrEmpty()).OfType<BirEnumDefinition>()
-            .Where(type => type.BasicEnum.HasValue).Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal);
+            .Where(type => type.BasicEnum.HasValue).Select(type => Published(type.Name.Value)).ToHashSet(StringComparer.Ordinal);
         var payloadTypes = placement.Where(pair => (enumDeclarations.Contains(pair.Key)
                 || !refs.TryResolveClrOwner(pair.Key, out _, out _) && sourceAliases?.ContainsKey(pair.Key) != true)
                 && externalCanonicalTypes?.Contains(pair.Key) != true)
@@ -85,6 +91,7 @@ static partial class OpaqueCarrierTypeBinding
                 if (payloadTypes.Count > 0 && method.InlineBir.HasValue && method.InlineBir.Value.Length > 0)
                 {
                     var payload = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, method.InlineBir.Value);
+                    classifiers?.Publish(payload);
                     BindExecutablePayload(payload, payloadTypes, publishField: publishField);
                     DeclarationSelectionCustody.Publish(payload, $"inline payload of {method.Name.OrDefault()}");
                     method.InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, payload);

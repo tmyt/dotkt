@@ -9,13 +9,15 @@ public static partial class IrSanity
     public static void Check(IEnumerable<CirFileDeclaration> files)
     {
         var definitions = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var file in files)
+        var module = files.ToArray();
+        foreach (var type in module.SelectMany(file => file.Types))
+            if (!definitions.Add(type.Name)) throw new IrSanityException(type.Name, "duplicate CIR type declaration");
+        foreach (var file in module)
         {
             CheckCirContainer(file.FileClass, file, false);
             foreach (var type in file.Types)
             {
-                if (!definitions.Add(type.Name)) throw new IrSanityException(type.Name, "duplicate CIR type declaration");
-                CheckCollectionViewFaces(type.Name, type.Interfaces.OrEmpty());
+                CheckCollectionViewFaces(type.Name, type.Interfaces.OrEmpty(), definitions);
                 CheckCirContainer(type.Name, type, type.Kind == CirTypeKind.Interface);
             }
         }

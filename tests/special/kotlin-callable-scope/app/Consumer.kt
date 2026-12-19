@@ -51,7 +51,12 @@ private suspend fun otherImportedInline(): Int {
     return suspendCoroutineUninterceptedOrReturn(110) { return it + 1 }
 }
 
+private inline fun <T> retain(x: () -> T): T = x()
+
 fun main() {
+    val value = defaultValue()
+    check(retain { value } === value && inlineValue { 41 }.value == 41)
+    check(value.value == 23 && readItem(long(value)) === value && long.Nested(value).item === value)
     val resource = Resource()
     callableScope.releaseInProducer(resource)
     val local: LocalResource = resource

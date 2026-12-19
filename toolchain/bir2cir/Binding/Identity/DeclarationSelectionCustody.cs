@@ -24,7 +24,7 @@ static partial class DeclarationSelectionCustody
     internal enum Boundary { Input, Materialized, Outgoing, Binder }
 
     // A lifted declaration may be serialized through more than one source root.
-    // Share only identical generated graphs, before binding attaches local handles.
+    // Share only equivalent generated declarations, before binding attaches local handles.
     internal static void CanonicalizeInputTypes(IEnumerable<BirFileDeclaration> files)
     {
         var definitions = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
@@ -35,13 +35,44 @@ static partial class DeclarationSelectionCustody
             for (var i = 0; i < types.Length; i++)
             {
                 var type = types[i];
-                var name = type.Name.Value;
-                if (definitions.TryAdd(name, type)) { kept?.Add(type); continue; }
-                if (!type.Generated.OrDefault() || !((BirGraphValue)type).StructurallyEquals((BirGraphValue)definitions[name]))
-                    throw new InvalidOperationException($"bir2cir: conflicting type declarations for '{name}'");
+                if (TryAddType(definitions, type)) { kept?.Add(type); continue; }
                 kept ??= [.. types[..i]];
             }
             if (kept != null) file.Types = kept.ToArray();
+        }
+    }
+
+    internal static bool TryAddType(Dictionary<string, IBirTypeDeclaration> definitions, IBirTypeDeclaration type)
+    {
+        var name = type.Name.Value;
+        if (definitions.TryAdd(name, type)) return true;
+        if (!type.Generated.OrDefault() || !Equivalent((BirGraphValue)type, (BirGraphValue)definitions[name]))
+            throw new InvalidOperationException($"bir2cir: conflicting type declarations for '{name}'");
+        return false;
+    }
+
+    // Independently expanded copies allocate fresh locals. Compare their binding
+    // slots on detached graphs; captures, free names and declaration keys stay exact.
+    static bool Equivalent(BirGraphValue left, BirGraphValue right)
+    {
+        if (left.StructurallyEquals(right)) return true;
+        if (left is not BirClassDefinition a || right is not BirClassDefinition b) return false;
+        return Normalized(a).StructurallyEquals(Normalized(b));
+
+        static BirClassDefinition Normalized(BirClassDefinition definition)
+        {
+            var copy = (BirClassDefinition)definition.DeepClone();
+            foreach (var method in copy.Methods.OrEmpty())
+            {
+                var slots = new Dictionary<string, string>(StringComparer.Ordinal);
+                string Slot(string name)
+                {
+                    if (!slots.TryGetValue(name, out var slot)) slots[name] = slot = "\0" + slots.Count;
+                    return slot;
+                }
+                InlineExpansion.RenameLocalsJoint(Slot, method.Body.OrEmpty().Cast<BirGraphValue>().ToArray());
+            }
+            return copy;
         }
     }
 

@@ -11,6 +11,9 @@ static class SignatureValueTypes
         Name: "void" or "System.Void", Args: null, DeclarationAssembly: null, ProducerRelative: not true,
     };
 
+    internal static bool IsUnitOrVoid(TypeNode type) =>
+        IsVoid(type) || BirTypeLowering.IsKotlinUnitToken(type);
+
     internal static TypeNode Of(TypeNode type) => type switch
     {
         TypeNode.Mod modifier => Of(modifier.Of),

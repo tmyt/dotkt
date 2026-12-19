@@ -6,6 +6,28 @@ namespace DotKt.Toolchain;
 
 internal static class ExactReferenceTypeName
 {
+    // Compiler-authored physical shorthand. A nominal classifier with this
+    // spelling must be kept distinct until the physical graph is published.
+    internal static string? PrimitiveShorthand(string name) => name switch
+    {
+        "void" => "System.Void",
+        "int" => "System.Int32",
+        "long" => "System.Int64",
+        "short" => "System.Int16",
+        "sbyte" => "System.SByte",
+        "double" => "System.Double",
+        "float" => "System.Single",
+        "bool" => "System.Boolean",
+        "char" => "System.Char",
+        "string" => "System.String",
+        "object" => "System.Object",
+        "uint" => "System.UInt32",
+        "ulong" => "System.UInt64",
+        "byte" => "System.Byte",
+        "ushort" => "System.UInt16",
+        _ => null,
+    };
+
     // An ECMA primitive signature token is not a nominal TypeRef by name.
     internal static bool IsPrimitiveName(string name) => name is
         "System.Void" or "System.Boolean" or "System.Char" or "System.SByte" or "System.Byte" or

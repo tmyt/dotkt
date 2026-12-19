@@ -511,7 +511,7 @@ static partial class ForeignStarProjectionBinding
             Recv = Expr(new BirThis()), Name = "source" };
         var invoke = SourceCall("starProjectionInvokeDelegate", new TypeNode[] { AnyN, new TypeNode.Array(AnyN) }, AnyN,
             read, SourceArray(AnyN, parameters.Select(parameter => (IBirExpression)SourceLocal(parameter.Name.Value))));
-        var body = target.Ret is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" or "void" }
+        var body = SignatureValueTypes.IsUnitOrVoid(target.Ret)
             ? new IBirStatement[] { SourceStatement(invoke), new BirReturn() }
             : new IBirStatement[] { new BirReturn { Value = Expr(IsObjectish(target.Ret) ? invoke : SourceCast(target.Ret, invoke)) } };
         var arguments = new List<TypeNode.Tv>();
