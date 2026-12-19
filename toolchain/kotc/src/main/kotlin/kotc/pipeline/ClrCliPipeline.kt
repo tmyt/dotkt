@@ -147,15 +147,14 @@ private class ClrPlatformLanguageVersionSettings(
 class ClrFir2IrPipelineArtifact internal constructor(
 	override val result: Fir2IrActualizedResult,
 	override val configuration: org.jetbrains.kotlin.config.CompilerConfiguration,
-	internal val headers: kotc.backend.TypeAliasDeclarations.Headers = kotc.backend.TypeAliasDeclarations.Headers(),
 	val pluginSources: kotc.backend.PluginCallableSources? = null,
 ) : Fir2IrPipelineArtifact() {
 	@OptIn(PipelineArtifact.CliPipelineInternals::class)
 	override fun withCompilerConfiguration(newConfiguration: org.jetbrains.kotlin.config.CompilerConfiguration): ClrFir2IrPipelineArtifact =
-		ClrFir2IrPipelineArtifact(result, newConfiguration, headers, pluginSources)
+		ClrFir2IrPipelineArtifact(result, newConfiguration, pluginSources)
 }
 
-class ClrCommonFir2IrPipelinePhase(private val captureDeclarationAnnotations: Boolean) :
+class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
 	PipelinePhase<MetadataFrontendPipelineArtifact, ClrFir2IrPipelineArtifact>(
 	name = "ClrCommonFir2IrPipelinePhase",
 	preActions = setOf(PerformanceNotifications.TranslationToIrStarted),
@@ -163,7 +162,7 @@ class ClrCommonFir2IrPipelinePhase(private val captureDeclarationAnnotations: Bo
 ) {
 	override fun executePhase(input: MetadataFrontendPipelineArtifact): ClrFir2IrPipelineArtifact {
 		val extensions = input.configuration.getCompilerExtensions(IrGenerationExtension)
-		val sourceCapture = if (captureDeclarationAnnotations || extensions.isNotEmpty()) kotc.backend.PluginCallableSources(input) else null
+		val sourceCapture = if (publishDeclarations) kotc.backend.PluginCallableSources(input) else null
 		val fir2IrResult = input.frontendOutput.convertToIrAndActualize(
 			Fir2IrExtensions.Default,
 			Fir2IrConfiguration.forKlibCompilation(input.configuration, input.configuration.diagnosticsCollector),
@@ -187,8 +186,7 @@ class ClrCommonFir2IrPipelinePhase(private val captureDeclarationAnnotations: Bo
 			with(fir2IrResult.components.typeConverter) { type.toIrType() }
 		}
 		kotc.frontend.SelectedCallDeclarations.convertDeclarations(fir2IrResult)
-		return ClrFir2IrPipelineArtifact(fir2IrResult, input.configuration,
-			kotc.backend.TypeAliasDeclarations.collect(input, fir2IrResult, captureDeclarationAnnotations), sourceCapture)
+		return ClrFir2IrPipelineArtifact(fir2IrResult, input.configuration, sourceCapture)
 	}
 }
 
@@ -222,12 +220,12 @@ class ClrCliPipeline(
 			arguments.stdlibCompilation ->
 				ClrMetadataConfigurationPipelinePhase then
 					ClrStdlibFrontendPipelinePhase then
-					ClrCommonFir2IrPipelinePhase(captureDeclarationAnnotations = false) then
+					ClrCommonFir2IrPipelinePhase(publishDeclarations = false) then
 					ClrBackendPhase
 			else ->
 				ClrMetadataConfigurationPipelinePhase then
 					ClrAppFrontendPipelinePhase then
-					ClrCommonFir2IrPipelinePhase(captureDeclarationAnnotations = true) then
+					ClrCommonFir2IrPipelinePhase(publishDeclarations = true) then
 					ClrBackendPhase
 		}
 }

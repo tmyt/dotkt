@@ -58,9 +58,8 @@ static class DataIdentityMetadataInspector
                 continue;
             }
             Require(facts?.Role == KotlinTypeRole.Authored &&
-                facts.HasFlag(KotlinTypeFlags.Data) == DataTypes.Contains(name) &&
                 facts.HasFlag(KotlinTypeFlags.Object) == (!runtimeMode && name == "Token"),
-                $"{dllPath}: incorrect source role, data or object flag on {name}");
+                $"{dllPath}: incorrect source role or object flag on {name}");
         }
         Require(seen.SetEquals(expected), $"{dllPath}: missing expected data-identity fixture types");
     }
@@ -72,7 +71,7 @@ static class DataIdentityMetadataInspector
         var classes = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal)).SelectMany(entry =>
         {
             using var input = entry.Open();
-            var fragment = PackageFragment.Parser.ParseFrom(input);
+            var fragment = KlibFixture.Read(input);
             string Name(int index)
             {
                 var row = fragment.QualifiedNames.QualifiedName[index];

@@ -308,9 +308,7 @@ internal static class BirGraphDom
                 case "properties": break;
                 case "types": break;
                 case "refTypes": break;
-                case "typeAliases": break;
-                case "sourceCallables": break;
-                case "declarationAnnotations": break;
+                case "kotlinMetadata": break;
                 case "declarationAssembly": break;
                 case "roundtripMetadataPending": break;
                 case "assemblyAttrs": break;
@@ -327,9 +325,7 @@ internal static class BirGraphDom
             Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!)).ToArray()),
             Types = Field<IBirTypeDeclaration[]>(fields, "types", value => ((JsonArray)value!).Select(item0 => ReadBirTypeDeclaration(item0!)).ToArray()),
             RefTypes = Field<BirRefTypeDeclaration[]>(fields, "refTypes", value => ((JsonArray)value!).Select(item0 => ReadBirRefTypeDeclaration(item0!)).ToArray()),
-            TypeAliases = fields.ContainsKey("typeAliases") ? throw new FormatException() : default,
-            SourceCallables = fields.ContainsKey("sourceCallables") ? throw new FormatException() : default,
-            DeclarationAnnotations = fields.ContainsKey("declarationAnnotations") ? throw new FormatException() : default,
+            KotlinMetadata = Field<string>(fields, "kotlinMetadata", value => value!.GetValue<string>()),
             DeclarationAssembly = Field<string>(fields, "declarationAssembly", value => value!.GetValue<string>()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             AssemblyAttrs = Field<BirAttribute[]>(fields, "assemblyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),

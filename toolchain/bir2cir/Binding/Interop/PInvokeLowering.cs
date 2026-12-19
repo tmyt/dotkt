@@ -21,24 +21,9 @@ static partial class PInvokeLowering
         "System.IntPtr", "System.UIntPtr",
     };
 
-    internal static Dictionary<BirFunctionDeclaration, string> CaptureSourceOwners(IEnumerable<BirFileDeclaration> files)
+    public static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, IReadOnlySet<string> localEnums)
     {
-        var result = new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance);
-        foreach (var method in files.SelectMany(Methods))
-            if (method.Mods.OrDefault()?.External.OrDefault() == true &&
-                method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } id)
-                result.Add(method, id);
-        return result;
-    }
-
-    public static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, IReadOnlySet<string> localEnums,
-        Action<BirFunctionDeclaration> onImport = null)
-    {
-        foreach (var method in Methods(root))
-        {
-            ApplyMethod(method, refs, localEnums);
-            if (method.Pinvoke.HasValue) onImport?.Invoke(method);
-        }
+        foreach (var method in Methods(root)) ApplyMethod(method, refs, localEnums);
     }
 
     static IEnumerable<BirFunctionDeclaration> Methods(BirFileDeclaration file) =>

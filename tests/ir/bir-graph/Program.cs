@@ -32,15 +32,6 @@ static void Same(string json, BirGraphValue graph, string? context = null)
         JsonNode.Parse(Write(snapshot), documentOptions: BirJson.DocOptions)))
         throw new Exception($"Owning BIR snapshot changed a logical value: {context ?? "inline sample"}");
     // Exercise the actual production seam too, not only the debug JSON writer.
-    if (graph is BirFileDeclaration file)
-    {
-        // Source metadata was checked above; only executable BIR crosses this boundary.
-        var root = source.AsObject();
-        root.Remove("typeAliases");
-        root.Remove("sourceCallables");
-        root.Remove("declarationAnnotations");
-        graph = file with { TypeAliases = default, SourceCallables = default, DeclarationAnnotations = default };
-    }
     var dom = graph.ToDom();
     if (!LogicalBirValue.Equal(source, dom))
         throw new Exception($"The temporary owning-pass frontier changed a logical value: {context ?? "inline sample"}");

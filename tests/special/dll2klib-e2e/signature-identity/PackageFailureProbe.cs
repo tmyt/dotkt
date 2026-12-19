@@ -127,7 +127,7 @@ internal static class PackageFailureProbe
             typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!,
             ["DotKt.Compiler", "metadata-v1"]));
         var module = assembly.DefineDynamicModule(name);
-        var carrier = module.DefineType("DotKt.Runtime.CompilerServices.KotlinMemberMetadataAttribute",
+        var carrier = module.DefineType("DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute",
             TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
         carrier.SetCustomAttribute(new CustomAttributeBuilder(
             typeof(CompilerGeneratedAttribute).GetConstructor(Type.EmptyTypes)!, []));

@@ -68,8 +68,6 @@ static class ReferenceMetadataReader
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
     }
 
-    const string KotlinInlineAttr = CompilerCarrierCatalog.Inline;
-    const string KotlinConstructorAdapterAttr = CompilerCarrierCatalog.ConstructorAdapter;
     const string DotKtAssemblyMarkerAttr = "System.Reflection.AssemblyMetadataAttribute";
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
@@ -641,7 +639,7 @@ static class ReferenceMetadataReader
                         metadata.MemberBindings.Add(binding);
                         // Index the imported inline body by the declaration that owns it.
                         if (declarationIdentity?.Id is string declarationId
-                            && ExecutableCarrier(method.Module, method.MetadataToken, KotlinInlineAttr) is { } inline)
+                            && ExecutableCarrier(method.Module, method.MetadataToken, CompilerCarrierCatalog.Body) is { } inline)
                         {
                             var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!);
                             OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!);
@@ -988,7 +986,7 @@ static class ReferenceMetadataReader
 
     internal static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor)
     {
-        var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken, KotlinConstructorAdapterAttr);
+        var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken, CompilerCarrierCatalog.Body);
         if (carrier == null) return null;
         try
         {
@@ -1665,7 +1663,7 @@ static class ReferenceMetadataReader
         Dictionary<int, IBirExpression> map = null;
         foreach (var p in method.GetParameters())
         {
-            var a = ExecutableCarrier(method.Module, p.MetadataToken, DefaultBirCarrier.AttributeName);
+            var a = ExecutableCarrier(method.Module, p.MetadataToken, CompilerCarrierCatalog.Body);
             if (a == null) continue;
             var bir = DefaultBirCarrier.Import(a.StringValue!, a.BytesValue!, method.Module.Assembly.GetName().Name!,
                 $"default payload of {method.DeclaringType!.FullName}.{method.Name} parameter {p.Position}");

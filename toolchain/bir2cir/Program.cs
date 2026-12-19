@@ -281,7 +281,6 @@ static class Bir2Cir
                 SlotMetadataCodecTests.Run();
                 MemberMetadataCodecTests.Run();
                 RoundtripMetadata.TypeHeaderSelfTest();
-                RoundtripMetadata.SourceTypeAliasSelfTest();
                 SuspendLiveness.SourceSelfTest();
                 SuspendColdLowering.OperandPlanSourceSelfTest();
                 SuspendColdLowering.DeclarationSourceSelfTest();
@@ -1504,8 +1503,6 @@ sealed class Pipeline
         // Only declarations marked at the original metadata phase own a header
         // obligation. Later synthesized types do not acquire source metadata;
         // pending source facts are opaque to the intervening physical binders.
-        var importSources = PInvokeLowering.CaptureSourceOwners(physicalDocuments);
-        var annotationFrames = RoundtripMetadata.CaptureAnnotationFrames(physicalDocuments);
         var typeVariance = new RoundtripMetadata.PendingTypeVariance();
         var facadeHeaders = physicalRoots.Where(file => file.Root.RoundtripMetadataPending.OrDefault())
             .GroupBy(file => file.Root.FileClass.OrDefault(), StringComparer.Ordinal)
@@ -1551,11 +1548,8 @@ sealed class Pipeline
         }
         // Native import lowering owns the MethodDef/ImplMap descriptor. Attribute
         // identity and generic-crossing validation remain authoritative.
-        var nativeImports = new HashSet<string>(StringComparer.Ordinal);
         foreach (var root in physicalDocuments)
-            PInvokeLowering.Apply(root, refs, localBasicEnums, method => {
-                if (importSources.TryGetValue(method, out var id)) nativeImports.Add(id);
-            });
+            PInvokeLowering.Apply(root, refs, localBasicEnums);
         // BirTypeLowering's mutable/read-only collection faces are sibling CLR interfaces. Materialize every cast
         // required by the final value-flow graph only now, after every synthetic declaration and exact memberRef is
         // stable. ilemit then emits those ordinary CIR casts without recognizing the collection ABI. A metadata/ref
@@ -1607,12 +1601,11 @@ sealed class Pipeline
                 root.Types = root.Types.Value.Where(type => !externalCanonicalTypes.Contains(TypedCirProjection.TypeName(type))).ToArray();
 
         // Compare against the attributes and declarations that will actually be emitted.
-        RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames, refs);
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         foreach (var root in physicalDocuments)
         {
             RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs);
-            RoundtripMetadata.FreezeSourceDeclarations(root, nativeImports);
+            RoundtripMetadata.FreezeSourceDeclarations(root);
         }
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
         var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments);
@@ -1625,7 +1618,7 @@ sealed class Pipeline
                 externalCanonicalTypes, publishedCompanions,
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
-                publishPhysicalFieldIdentities: _options.StdlibMode != BuildStdlibMode.App);
+                publishPhysicalFieldIdentities: true);
         }
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each

@@ -35,12 +35,7 @@ static partial class RoundtripMetadata
             else StampTypeHeader(type, typeVariance);
             if (!type.Generated.OrDefault())
                 type.RoundtripTypeFacts = TypeRecord(type) with { Role = KotlinTypeRole.Authored };
-            // Source data identity survives both DLL views; physical members do
-            // not establish that a declaration was authored as data.
-            var modifiers = type.Mods.OrDefault();
-            if (modifiers?.Data.OrDefault() == true)
-                AddTypeFlags(type, KotlinTypeFlags.Data);
-            if (modifiers != null) modifiers.Data = default;
+            if (type.Mods.OrDefault() is { } modifiers) modifiers.Data = default;
         }
     }
 
@@ -103,7 +98,7 @@ static partial class RoundtripMetadata
         type.RoundtripTypeFacts = null;
         if (runtimeMode)
             value = new TypeMetadata(value.Role == KotlinTypeRole.Authored ? value.Role : KotlinTypeRole.None,
-                value.Flags & KotlinTypeFlags.Data, Representation: value.Representation, RichEntries: value.RichEntries,
+                Representation: value.Representation, RichEntries: value.RichEntries,
                 SingletonFieldId: value.SingletonFieldId);
         if (!value.IsEmpty) AppendHeader(type, TypeMetadataAttribute(value));
     }
@@ -141,8 +136,6 @@ static partial class RoundtripMetadata
         type.Attrs = new[] { context }.Concat(type.Attrs.OrEmpty()).ToArray();
         var mods = type.Mods.OrDefault();
         var flags = KotlinTypeFlags.None;
-        if (mods?.Fun.OrDefault() == true) flags |= KotlinTypeFlags.FunInterface;
-        if (mods?.Sealed.OrDefault() == true) flags |= KotlinTypeFlags.Sealed;
         if (mods?.Value.OrDefault() == true)
         {
             flags |= KotlinTypeFlags.Value;

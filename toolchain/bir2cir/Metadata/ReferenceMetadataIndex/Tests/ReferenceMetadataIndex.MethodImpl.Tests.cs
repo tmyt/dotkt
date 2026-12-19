@@ -266,7 +266,7 @@ sealed partial class ReferenceMetadataIndex
                 entryIl.Emit(OpCodes.Ldnull);
                 entryIl.Emit(OpCodes.Ret);
             }
-            body.SetCustomAttribute(new CustomAttributeBuilder(Carrier("KotlinMemberMetadataAttribute"),
+            body.SetCustomAttribute(new CustomAttributeBuilder(Carrier("KotlinClrBindingAttribute"),
                 [BirCarrier.MessagePackV1, MemberMetadataCodec.Encode(new(Origin: new(SourceDeclaration: sourceId)), MemberMetadataTarget.Method)]));
             var shadowApplication = foreign.MakeGenericType(argument.MakeArrayType(2));
             provider.AddInterfaceImplementation(shadowApplication);

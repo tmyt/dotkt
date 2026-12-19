@@ -113,7 +113,7 @@ static partial class RoundtripMetadata
     }
 
     static bool IsCarrier(BirAttribute attribute) =>
-        attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName };
+        DefaultBirCarrier.IsDefault(attribute);
 
     static long CarrierIndex(BirAttribute attribute) => attribute.Args.OrEmpty().FirstOrDefault() is
         BirConstant { Value.Value: BirLiteral.IntegerLiteral index } ? index.Value : -1;
@@ -163,4 +163,22 @@ static partial class RoundtripMetadata
             { IsLiteral: true } field && field.GetRawConstantValue() is IFormattable value
             ? value.ToString(null, CultureInfo.InvariantCulture) : null;
     }
+
+    static object ScalarAttributeValue(A value) => value switch
+    {
+        A.BooleanValue item => item.Value,
+        A.CharValue item => (char)item.Value,
+        A.Int8Value item => item.Value,
+        A.UInt8Value item => item.Value,
+        A.Int16Value item => item.Value,
+        A.UInt16Value item => item.Value,
+        A.Int32Value item => item.Value,
+        A.UInt32Value item => item.Value,
+        A.Int64Value item => item.Value,
+        A.UInt64Value item => item.Value,
+        A.Float32Value item => BitConverter.Int32BitsToSingle(item.Bits),
+        A.Float64Value item => BitConverter.Int64BitsToDouble(item.Bits),
+        A.TextValue item => item.Value,
+        _ => null,
+    };
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 // ROUNDTRIP-METADATA GENERATION (#71 S2). bir2cir GENERATES every Kotlin round-trip metadata attribute — as ordinary
@@ -30,7 +31,6 @@ static partial class RoundtripMetadata
     const string Ns = CompilerCarrierCatalog.Namespace;
     const string ClrNs = "System.Runtime.CompilerServices.";
     const string SourceLowPriority = "kotlin.internal.LowPriorityInOverloadResolution";
-    const string AKInline = CompilerCarrierCatalog.Inline;
     const string AKEnumRuntimeApi = CompilerCarrierCatalog.EnumRuntimeApi;
     internal const string RuntimeClassifierAttribute = CompilerCarrierCatalog.ClassifierIdentity;
     internal const string RuntimeCompanionAttribute = CompilerCarrierCatalog.CompanionInstance;
@@ -38,10 +38,20 @@ static partial class RoundtripMetadata
     const string AKBasicEnum = CompilerCarrierCatalog.BasicEnum;
     const string AKBasicEnumOrdinal = CompilerCarrierCatalog.BasicEnumOrdinal;
     const string AKDeclarationIdentity = DeclarationIdentityCodec.AttributeName;
-    const string AKConstructorAdapter = CompilerCarrierCatalog.ConstructorAdapter;
-    const string AKTypeAlias = CompilerCarrierCatalog.TypeAlias;
-    const string AKSourceCallable = CompilerCarrierCatalog.SourceCallable;
-    const string AKSourceAnnotations = CompilerCarrierCatalog.SourceAnnotations;
+    internal static void FreezeSourceDeclarations(BirFileDeclaration file)
+    {
+        foreach (var field in file.Fields.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(type => type.Fields.OrEmpty())))
+        {
+            field.AnnotationBackingGetter = default;
+            field.AnnotationBackingRole = default;
+        }
+        file.DeclarationAssembly = default;
+        if (!file.KotlinMetadata.HasValue) return;
+        var payload = Convert.FromBase64String(file.KotlinMetadata.Value);
+        file.AssemblyAttrs = Add(file.AssemblyAttrs, PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, payload));
+        file.KotlinMetadata = default;
+    }
+
     const string ANullable      = ClrNs + "NullableAttribute";
     const string ANullableCtx   = ClrNs + "NullableContextAttribute";
 

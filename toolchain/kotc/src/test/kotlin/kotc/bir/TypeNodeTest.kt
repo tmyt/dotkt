@@ -33,25 +33,17 @@ class TypeNodeTest {
         val body = if (node is BirStatement) listOf(node) else listOf(BirExpressionStatement(node as BirExpression))
         reportBinaryFile(BirFileDeclaration("BinarySampleKt", emptyList(),
             listOf(BirFunctionDeclaration(emptyList(), TypeNode.Fqn("kotlin.Unit"), body, name = "sample")),
-            emptyList(), emptyList(), emptyList(), emptyList()))
+            emptyList(), emptyList(), emptyList(), null))
     }
 
     @Test
-    fun binaryFileKeepsSourceAliasMetadataAndGenericFrames() {
-        val parameter = SourceType.ParameterType(0, false, false, false, emptyList(), emptyList())
-        val alias = SourceTypeAlias("sample", emptyList(), "Alias", "public",
-            listOf(SourceTypeParameter(0, "T", "invariant", emptyList(), emptyList())), parameter, parameter,
-            listOf(SourceAnnotation(SourceClassifier("sample", emptyList(), "Tag"),
-                listOf(SourceAnnotationArgument("text", SourceAnnotationValue.StringValue(false, "日本\u0000\uD800"))))))
+    fun binaryFileKeepsFirMetadataAndGenericFrames() {
         val frame = TypeNode.Tv("method", 0)
         val method = BirFunctionDeclaration(listOf(BirParameter("value", frame)), frame,
             listOf(BirReturn(BirLocal("value", sty = frame))), name = "identity", declarationId = "selected-id",
             typeParams = listOf(TypeParameterDeclaration("T", constraints = listOf(TypeNode.Fqn("kotlin.Any")))))
         reportBinaryFile(BirFileDeclaration("BinaryMetadataKt", emptyList(), listOf(method),
-            emptyList(), emptyList(), emptyList(), listOf(alias)))
-        org.msgpack.core.MessagePack.newDefaultBufferPacker().use { packer ->
-            assertFailsWith<IllegalArgumentException> { BirMessagePack.write(alias, packer, 1023) }
-        }
+            emptyList(), emptyList(), emptyList(), kotlinMetadata = "kQ=="))
     }
 
     @Test

@@ -235,22 +235,8 @@ internal static class BirGraphMutationTests
             "function absent versus empty context");
         Different(Typed(new TypeNode.Array(target, 1, true)),
             Typed(new TypeNode.Array(target, 1, false)), "SZ versus rank-one MD array");
-        SourceTypeAlias Alias(string value)
-        {
-            var classifier = new SourceClassifier("sample", new[] { "Outer" }, "A");
-            var type = new SourceType.ClassType(classifier, false, false, false,
-                Array.Empty<SourceTypeArgument>(), Array.Empty<SourceAnnotation>());
-            return new SourceTypeAlias("sample", new[] { "Outer" }, "Alias", "public",
-                Array.Empty<SourceTypeParameter>(), type, type,
-                new[] { new SourceAnnotation(classifier, new[] {
-                    new SourceAnnotationArgument("values", new SourceAnnotationValue.ArrayValue(false,
-                        new SourceAnnotationValue[] { new SourceAnnotationValue.StringValue(false, value) })) }) });
-        }
-        var metadata = new BirFileDeclaration { TypeAliases = new[] { Alias("one") } };
-        Require(metadata.StructurallyEquals(new BirFileDeclaration { TypeAliases = new[] { Alias("one") } }),
-            "independently allocated nested metadata equality");
-        Different(metadata, new BirFileDeclaration { TypeAliases = new[] { Alias("two") } },
-            "nested annotation metadata content");
+        Different(new BirFileDeclaration { KotlinMetadata = "AQ==" },
+            new BirFileDeclaration { KotlinMetadata = "Ag==" }, "upstream declaration metadata content");
     }
 
     static BirLocal Typed(TypeNode type) => new() { Name = "value", Sty = type };

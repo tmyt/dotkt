@@ -40,13 +40,13 @@ object ClrBackendPhase : PipelinePhase<kotc.pipeline.ClrFir2IrPipelineArtifact, 
 	postActions = setOf(CheckCompilationErrors.CheckDiagnosticCollector),
 ) {
 	override fun executePhase(input: kotc.pipeline.ClrFir2IrPipelineArtifact): ClrBackendArtifact {
-		return emit(input.result, input.configuration, input.headers, input.pluginSources)
+		return emit(input.result, input.configuration, input.pluginSources)
 	}
 }
 
 @OptIn(org.jetbrains.kotlin.config.MessageCollectorAccess::class)
 private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfiguration,
-    headers: TypeAliasDeclarations.Headers, pluginSources: PluginCallableSources?): ClrBackendArtifact {
+    pluginSources: PluginCallableSources?): ClrBackendArtifact {
 		val moduleFragment = result.irModuleFragment
 		val outputDir = configuration?.get(JVMConfigurationKeys.OUTPUT_DIRECTORY)
 			?: configuration?.get(CLIConfigurationKeys.METADATA_DESTINATION_DIRECTORY)
@@ -60,11 +60,11 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 			configuration.get(declarationModuleKey), configuration.get(kotc.pipeline.compilerStdlibKlibKey) == true)
 		bir.classifierIds = configuration.get(kotc.pipeline.clrFirClassifierIdsKey)
 		bir.constructedOverrides = kotc.frontend.FirOverrideConstructions(result.components)
-		val sourceDeclarations = pluginSources?.select(result)
 		// Which local `var`s need a heap ref-cell is a property of the variable, not of the emission frame, and one
 		// declaration's expression can be emitted in another file's frame (an omitted default argument is inlined at
 		// the caller). Decide it ONCE over the whole module, before any file is emitted, so every emission root agrees.
 		bir.initRefCells(moduleFragment)
+		var metadata = pluginSources?.metadata(result, bir)
 		// MSBuild treats artifact paths case-insensitively even on Linux. Reserve each emitted stem,
 		// including generated suffixes: another source can itself be named Foo__2.kt.
 		val usedNames = TreeMap<String, Int>(String.CASE_INSENSITIVE_ORDER)
@@ -87,15 +87,12 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 		var crashed = false
 		for (irFile in moduleFragment.files) {
 			try {
-				val path = File(irFile.fileEntry.name).canonicalPath
-				val birFile = bir.emitFile(irFile, headers.aliases[path].orEmpty())
+				val birFile = bir.emitFile(irFile, includeMetadata = metadata != null)
 				if (birFile != null) {
 					val baseName = artifactStem(File(irFile.fileEntry.name).name.removeSuffix(".kt"))
-					val sources = sourceDeclarations?.invoke(irFile, bir)
-					val annotations = headers.annotations[path].orEmpty() + sources?.annotations.orEmpty()
 					kotc.bir.BirFileCodec.write(File(outputDir, "$baseName.bir.${format.extension}"),
-						birFile.copy(sourceCallables = sources?.callables?.takeIf { it.isNotEmpty() },
-							declarationAnnotations = annotations.takeIf { it.isNotEmpty() }), format)
+						birFile.copy(kotlinMetadata = metadata), format)
+					metadata = null
 				}
 			} catch (e: Throwable) {
 				crashed = true

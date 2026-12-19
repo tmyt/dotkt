@@ -13,8 +13,7 @@ internal enum KotlinTypeRole { None = 0, Authored = 1, Implementation = 2, FileF
 [Flags]
 internal enum KotlinTypeFlags
 {
-    None = 0, Data = 1, Object = 2, Sealed = 4, Value = 8,
-    FunInterface = 16, ConstructedDispatch = 32,
+    None = 0, Object = 2, Value = 8, ConstructedDispatch = 32,
 }
 
 internal sealed record TypeMetadata(
@@ -73,13 +72,13 @@ internal sealed record RichEnumEntryMetadata(string Name, string? Field = null)
 
 internal static class TypeMetadataCodec
 {
-    internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinTypeMetadataAttribute";
+    internal const string AttributeName = CompilerCarrierCatalog.Binding;
     private const int Role = 0, Flags = 1, Visibility = 2, InnerCaptured = 3, Representation = 4, Hierarchy = 5;
     private const int Companion = 6, Statics = 7, ManagedReference = 8, RichEntries = 9;
     private const int SingletonField = 10, ValueStorage = 11;
     private static readonly char[] ForbiddenCompanionNameCharacters = ['.', '/', '\\', '<', '>', ':', '[', ']', '$'];
-    private const KotlinTypeFlags SupportedFlags = KotlinTypeFlags.Data | KotlinTypeFlags.Object |
-        KotlinTypeFlags.Sealed | KotlinTypeFlags.Value | KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch;
+    private const KotlinTypeFlags SupportedFlags = KotlinTypeFlags.Object |
+        KotlinTypeFlags.Value | KotlinTypeFlags.ConstructedDispatch;
 
     internal static byte[] Encode(TypeMetadata value)
     {

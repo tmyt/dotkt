@@ -63,7 +63,7 @@ internal static class NumberMetadataInspector
 
         using var archive = ZipFile.OpenRead(klibPath);
         var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); })
+            .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); })
             .Single(fragment => Name(fragment, fragment.Package.PackageFqName) == Package);
         Function Function(string name) => fragment.Package.Function.Single(function => fragment.Strings.String[function.Name] == name);
         bool IsNumber(DotKt.Klib.Metadata.Type type) => type.HasClassName && Name(fragment, type.ClassName) == "kotlin.Number";

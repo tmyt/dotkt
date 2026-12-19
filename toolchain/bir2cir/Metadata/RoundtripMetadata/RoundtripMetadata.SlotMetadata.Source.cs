@@ -127,21 +127,16 @@ static partial class RoundtripMetadata
 
     static void FinalizeNonMethodSlotMetadata(BirFileDeclaration file)
     {
-        Storage(file.Fields.OrEmpty(), file.Properties.OrEmpty());
+        Storage(file.Properties.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
-            Storage(type.Fields.OrEmpty(), type.Properties.OrEmpty());
+            Storage(type.Properties.OrEmpty());
             foreach (var constructor in type.Ctors.OrEmpty())
                 foreach (var parameter in constructor.Params.OrEmpty()) FinalizeParameterSlot(parameter, null);
         }
 
-        static void Storage(BirFieldDeclaration[] fields, BirPropertyDeclaration[] properties)
+        static void Storage(BirPropertyDeclaration[] properties)
         {
-            foreach (var field in fields)
-            {
-                field.Attrs = StampSlot(field.Attrs, field.RoundtripSlot, SlotMetadataTarget.Field);
-                field.RoundtripSlot = default;
-            }
             foreach (var property in properties)
             {
                 property.Attrs = StampSlot(property.Attrs, property.RoundtripSlot, SlotMetadataTarget.Property);
@@ -161,7 +156,14 @@ static partial class RoundtripMetadata
     static OptionalField<BirAttribute[]> StampSlot(OptionalField<BirAttribute[]> attrs,
         OptionalField<BirPendingSlotMetadata> pending, SlotMetadataTarget target, SlotSignatureNode source = null)
     {
-        if (!pending.HasValue) return attrs;
+        var value = SlotFacts(pending);
+        return value == null ? attrs : Add(attrs, PlacementCarrier(
+            SlotMetadataCodec.AttributeName, SlotMetadataCodec.Encode(value, target, source)));
+    }
+
+    static SlotMetadata SlotFacts(OptionalField<BirPendingSlotMetadata> pending)
+    {
+        if (!pending.HasValue) return null;
         var facts = pending.Value;
         var exact = facts.Exact.OrDefault();
         var suspend = facts.SuspendFunction.OrDefault();
@@ -180,8 +182,7 @@ static partial class RoundtripMetadata
         }
         var value = new SlotMetadata(exact, suspend, erased, (DeclarationSlotRole)facts.Role.OrDefault(),
             contextCount, selected is null && facts.Bottom.OrDefault(), receiver);
-        return value.IsEmpty ? attrs : Add(attrs, PlacementCarrier(
-            SlotMetadataCodec.AttributeName, SlotMetadataCodec.Encode(value, target, source)));
+        return value.IsEmpty ? null : value;
     }
 
     static TypeNode UnwrapSlotType(TypeNode type)

@@ -48,7 +48,7 @@ internal static class OverloadPriorityInspector
 
         using var archive = ZipFile.OpenRead(klibPath);
         var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
             .Where(fragment => Name(fragment, fragment.Package.PackageFqName) == Package).ToArray();
         var projected = 0;
         var controls = 0;

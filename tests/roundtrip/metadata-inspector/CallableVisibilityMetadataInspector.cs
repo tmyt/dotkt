@@ -249,7 +249,7 @@ internal static class CallableVisibilityMetadataInspector
         Require(md.GetString(exception.Namespace) == "System" && md.GetString(exception.Name) == "NotImplementedException",
             "reference throw still contains the original implementation");
         var inline = type.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "metadataInline");
-        Require(HasCarrier(md, inline, "DotKt.Runtime.CompilerServices.KotlinInlineAttribute"),
+        Require(HasCarrier(md, inline, "DotKt.Runtime.CompilerServices.KotlinBodyAttribute"),
             "reference body stripping lost inline metadata");
         var fragment = Fragment(klibPath, "roundtrip.callablemetadata");
         var function = fragment.Package.Function.Single(function => Name(fragment, function.Name) == "metadataHelper");
@@ -302,7 +302,7 @@ internal static class CallableVisibilityMetadataInspector
     {
         using var archive = ZipFile.OpenRead(path);
         return archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); })
+            .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); })
             .Single(fragment => QualifiedName(fragment, fragment.Package.PackageFqName) == package);
     }
 
