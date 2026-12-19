@@ -88,6 +88,10 @@ private fun <T> arrCheckIntersection(item: T) where T : ArrBoundedNode, T : ArrO
 }
 
 @Suppress("UNCHECKED_CAST")
+private fun <T> arrReversedBounds(value: Any): Boolean where T : Comparable<T>, T : ArrBoundedNode? =
+    value as? Array<T?> != null
+
+@Suppress("UNCHECKED_CAST")
 private fun <T> arrCheckComparableBound(item: T) where T : ArrBoundedNode, T : Comparable<T> {
     val values = arrayOfNulls<ArrBoundedNode>(1) as Array<T?>
     values[0] = item
@@ -198,6 +202,7 @@ class ArrayTests {
         arrCheckGenericCasts(ArrBoundedItem())
         arrCheckIntersection(ArrIntersectionItem())
         arrCheckComparableBound(ArrComparableItem())
+        check(arrReversedBounds<ArrComparableItem>(arrayOf("text")))
         arrCheckTransitive<ArrBoundedNode, ArrBoundedItem>(ArrBoundedItem())
         check(arrRejectMatrix<String>())
         check(arrReifiedSafeCast<String>(arrayOf("ok")) != null)

@@ -8,12 +8,12 @@ class ModifierGate {
     fun release() { pending!!.resume(Unit) }
 }
 
-class Reply<out T>(val value: T)
-interface Request<out T> { suspend fun fetch(): Reply<T> }
+class Envelope { class Reply<out T>(val value: T) }
+interface Request<out T> { suspend fun fetch(): Envelope.Reply<T> }
 class DelayedRequest<T>(private val gate: ModifierGate, private val value: T) : Request<T> {
-    override suspend fun fetch(): Reply<T> {
+    override suspend fun fetch(): Envelope.Reply<T> {
         gate.pause()
-        return Reply(value)
+        return Envelope.Reply(value)
     }
 }
 
