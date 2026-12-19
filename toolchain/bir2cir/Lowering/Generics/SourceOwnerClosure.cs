@@ -72,7 +72,7 @@ static class SourceOwnerClosure
             if (Peel(receiverType) is not TypeNode.Tv variable) return null;
             var matches = ConstraintDeclarations(variable, owner, method, static p =>
                 (p.Constraints.OrEmpty(), p.ErasedInnerConstraints.OrEmpty()))
-                .Where(bound => bound.Constraint.Name == named.Name).ToArray();
+                .Where(bound => (bound.Constraint with { Args = named.Args }) == named).ToArray();
             if (matches.Length != 1) return null;
             var selected = matches[0];
             return (named.Args == null || selected.Erased) && selected.Constraint.Args != null

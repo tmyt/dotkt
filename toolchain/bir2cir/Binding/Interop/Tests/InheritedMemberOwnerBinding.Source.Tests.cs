@@ -92,6 +92,11 @@ static partial class InheritedMemberOwnerBinding
             || ProjectUseOwner(new TypeNode.Fqn("probe.Contract"), new TypeNode.Fqn("probe.Inner", new TypeNode[] { text, variable }),
                 false, false, null, shape, references, true) != new TypeNode.Fqn("probe.Contract", new TypeNode[] { text }))
             throw new InvalidOperationException("Source owner projection guessed an ambiguous owner or permuted own-first source arguments");
+        var fixedOwner = new TypeNode.Fqn("probe.Contract", [new TypeNode.Fqn("kotlin.Int")]);
+        foreach (var sourceFrames in new[] { true, false })
+            if (ProjectUseOwner(fixedOwner, new TypeNode.Fqn("probe.Inner", [text, variable]), false, false, null,
+                    shape, references, sourceFrames) != null)
+                throw new InvalidOperationException("Receiver replaced an already constructed declaring owner");
         var nativeReceiver = new TypeNode.Fqn("probe.Receiver`2", [variable, text]) { Assembly = "Native" };
         var openAncestor = new TypeNode.Fqn("probe.Contract`1", [new TypeNode.Tv("type", 1)]) { Assembly = "Contract" };
         var ancestor = new BirOverride { Owner = openAncestor, Member = "unusedEdgeLabel", Kind = "method", NativeMethodKey = "exact" };

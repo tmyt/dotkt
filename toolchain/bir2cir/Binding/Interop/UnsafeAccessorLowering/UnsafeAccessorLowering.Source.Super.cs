@@ -100,6 +100,8 @@ static partial class UnsafeAccessorLowering
     }
     static TypeNode.Fqn SourceConstructedAncestor(SourceHost start, TypeNode.Fqn target, SourceAccessContext context)
     {
+        if (!InheritedMemberOwnerBinding.NeedsOwnerFrame(target)) return target;
+        TypeNode.Fqn selected = null;
         var queue = new Queue<TypeNode.Fqn>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         queue.Enqueue(SourceSelfType(start));
@@ -110,14 +112,19 @@ static partial class UnsafeAccessorLowering
                 ? current.DeclarationAssembly == null && current.Name == target.Name
                 : current.DeclarationAssembly != null && (context.References?.SameNominalTypeDefinition(current, target)
                     ?? (current.Name == target.Name && current.DeclarationAssembly == target.DeclarationAssembly)))
-                return current;
+            {
+                if (selected != null && !(selected.Args ?? []).SequenceEqual(current.Args ?? []))
+                    throw new InvalidOperationException($"Multiple declaring applications for super target '{target.Name}'");
+                selected = target with { Args = current.Args };
+                continue;
+            }
             if (current.DeclarationAssembly != null || !context.Hosts.TryGetValue(current.Name, out var host) || host.Type == null) continue;
             var arguments = current.Args ?? Array.Empty<TypeNode>();
             void Enqueue(TypeNode type) { if (type is TypeNode.Fqn ancestor) queue.Enqueue((TypeNode.Fqn)SubstituteOwnerSlots(ancestor, arguments)); }
             Enqueue(host.Type.Base.OrDefault());
             foreach (var edge in host.Type.Interfaces.OrEmpty()) Enqueue(edge);
         }
-        return null;
+        return selected;
     }
     static BirGraphValue RewriteSourceSuper(BirGraphValue node, SourceMethodEdge edge, SourceHost caller, SourceAccessContext context)
     {
@@ -139,8 +146,8 @@ static partial class UnsafeAccessorLowering
         // declaring it. Use the override row selected by the frontend, not
         // another class or interface that happens to declare the same name.
         if (nativeTarget == null && nativeKey == null && publishedIdentity != null && node is BirCallInstance inherited && edge.Identity != null
-            && inherited.Overrides.OrEmpty().FirstOrDefault(row => row.DeclarationId.OrDefault() == edge.Identity)
-                ?.Owner.OrDefault() is TypeNode.Fqn selectedOwner)
+            && inherited.Overrides.OrEmpty().Where(row => row.DeclarationId.OrDefault() == edge.Identity)
+                .Select(row => row.Owner.OrDefault()).Distinct().SingleOrDefault() is TypeNode.Fqn selectedOwner)
             targetOwner = selectedOwner;
         var suspends = publishedIdentity != null && (node is BirCallInstance c && c.SuspendCall.OrDefault()
             || node is BirNativeInstance n && n.SuspendCall.OrDefault() || node is BirGenericInstance g && g.SuspendCall.OrDefault());

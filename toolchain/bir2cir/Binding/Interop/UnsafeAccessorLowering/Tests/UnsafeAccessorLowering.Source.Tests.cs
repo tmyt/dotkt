@@ -312,6 +312,19 @@ static partial class UnsafeAccessorLowering
             && decoded.LocalMethodDefinition == null && decoded.DeclarationId.Value == entry.DeclarationId.Value
             && decoded.OwnerType.Value is TypeNode.Fqn { Name: "Child" }, "inline super lost its portable target");
         ScopedOpenSuperSignaturesSelfTest();
+        var open = new TypeNode.Fqn("Face");
+        var exact = open with { Args = [integer] };
+        child.Interfaces = new TypeNode[] { open with { Args = [new TypeNode.Fqn("kotlin.String")] }, exact };
+        CollectSourceHosts([root], out var hosts);
+        var context = new SourceAccessContext([root], hosts, SourceTestReferences.Value, transitions);
+        RequireSourceAccess(SourceConstructedAncestor(hosts["Child"], exact, context) == exact,
+            "super forwarder replaced a selected constructed interface with an earlier edge");
+        try
+        {
+            SourceConstructedAncestor(hosts["Child"], open, context);
+            throw new Exception("super forwarder selected an ambiguous application by traversal order");
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("Multiple declaring applications")) { }
         Console.WriteLine("[super forwarder] self-test OK (owning receiver, selected base identity and distinct open CLR signatures)");
     }
 

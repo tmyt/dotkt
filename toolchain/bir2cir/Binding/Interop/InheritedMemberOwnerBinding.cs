@@ -33,6 +33,11 @@ static partial class InheritedMemberOwnerBinding
 
     readonly record struct Reachable(TypeNode.Fqn Type, int Depth);
 
+    // The receiver can close a declaration frame, not replace a selected
+    // application (which can be a valid variant view of the receiver).
+    internal static bool NeedsOwnerFrame(TypeNode.Fqn owner) =>
+        owner.Args == null || FBoundStarProjectionErasure.ContainsOwnerTv(owner);
+
     // Reference hierarchy edges can use the index's semantic spelling while the selected declaration names
     // an exact CLR TypeDef. Match only through the recorded arity-aware identity map, never by stripping names
     // or borrowing argument types. Keep the selected owner spelling and the hierarchy's constructed arguments.
@@ -40,7 +45,7 @@ static partial class InheritedMemberOwnerBinding
         TypeNode.Fqn enclosing, IReadOnlyDictionary<string, T> types, ReferenceMetadataIndex refs, bool sourceFrames) where T : TypeShape
     {
         var start = receiver ?? (bareThis || super ? enclosing : null);
-        if (start == null || SameOwnerDeclaration(start, owner, types, refs)
+        if (start == null || !NeedsOwnerFrame(owner) || SameOwnerDeclaration(start, owner, types, refs)
             && !(owner.Args == null && start.Args != null)) return null;
         var candidates = ConstructedOwners(start, owner, types, refs, sourceFrames);
         return candidates.Count == 1 ? candidates[0] : null;

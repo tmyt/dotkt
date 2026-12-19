@@ -68,6 +68,13 @@ static partial class GenericDelegateInstantiation
         var file = new BirFileDeclaration { FileClass = "DelegateFile", Methods = new[] { method }, Types = new IBirTypeDeclaration[] { type },
             Fields = new[] { new BirFieldDeclaration { Name = "topDelegate", Type = Delegate(Number()), Static = true } } };
         var body = method.Body.Value; var types = file.Types.Value;
+        var selectedField = type.Fields.Value[0];
+        LocalFieldDefinitions.Select(field, selectedField);
+        LocalFieldDefinitions.Select((BirFieldGet)unstampedField.Recv.Value, selectedField);
+        LocalFieldDefinitions.Select(topField, file.Fields.Value[0]);
+        var homonym = new BirFieldDeclaration { Name = "delegate", Type = Delegate(Number()) };
+        LocalFieldDefinitions.IdentityOf(homonym);
+        type.Fields = new[] { selectedField, homonym };
         ApplyAll(new[] { file });
         Require(member.OwnerType.Value.Equals(Delegate(Text())) && field.OwnerType.Value.Equals(ownerApplication)
             && top.OwnerType.Value.Equals(Delegate(Number())) && fromParameter.OwnerType.Value.Equals(Delegate(Text())),
@@ -87,11 +94,12 @@ static partial class GenericDelegateInstantiation
         Require(!ReferenceEquals(((TypeNode.Fqn)member.OwnerType.Value).Args, ((TypeNode.Fqn)sourceFieldType).Args)
             && sourceFieldType.Equals(Delegate(new TypeNode.Tv("type", 0))), "constructed owner mutated or borrowed declared field arguments");
 
-        // The declaration table's explicit last writer is independent of source-method selection catalogs.
-        var fields = new FieldTypes();
-        fields.Add("Shared", "delegate", Delegate(Number()));
-        fields.Add("Shared", "delegate", Delegate(Text()));
-        Require(fields.Lookup("Shared", "delegate").Equals(Delegate(Text())), "declared field table lost last-writer precedence");
+        var scoped = new TypeNode.Fqn("D") { Assembly = "Other" };
+        var foreign = Call(Local("parameter"), owner: scoped);
+        method.Body = new IBirStatement[] { Expr(foreign) };
+        ApplyAll([file]);
+        Require(foreign.OwnerType.Value == scoped, "a local name supplied arguments for a foreign delegate");
+        method.Body = body;
         var exact = member.OwnerType.Value;
         ApplyAll(new[] { file });
         Require(ReferenceEquals(member.OwnerType.Value, exact), "already instantiated delegate owner was replaced");

@@ -40,7 +40,7 @@ static partial class GenericSelfInstantiation
     static void Walk(BirGraphValue node, string self, TypeNode.Fqn inst)
     {
         if (node == null || node is IBirExecutablePayload) return;
-        bool Bare(TypeNode type) => type is TypeNode.Fqn { Args: null } owner && owner.Name == self;
+        bool Bare(TypeNode type) => type is TypeNode.Fqn { Args: null, DeclarationAssembly: null } owner && owner.Name == self;
         // Only the three original instance access shapes; never static, base/interface, or an existing application.
         switch (node) {
             case BirCallInstance call when Bare(call.OwnerType.OrDefault()):

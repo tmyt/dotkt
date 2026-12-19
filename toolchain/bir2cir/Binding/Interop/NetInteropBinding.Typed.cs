@@ -13,6 +13,10 @@ static partial class NetInteropBinding
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             if (BindProjectedField(node, references) || preserveKotlinAbi) return node;
             var result = node switch {
+                // A key on a Kotlin selection is a witness, not a native target.
+                // Keep both for the referenced-call binder's owner and MethodDef checks.
+                BirCallStatic { DeclarationId.HasValue: true, NativeMethodKey.HasValue: true }
+                    or BirCallInstance { DeclarationId.HasValue: true, NativeMethodKey.HasValue: true } => node,
                 BirCallStatic call when call.ExternalMember.OrDefault()?.ConversionTarget.OrDefault() == true
                     => LowerProjectedConversion(call, references),
                 BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMethodKey.HasValue == true
