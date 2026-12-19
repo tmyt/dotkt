@@ -65,9 +65,9 @@ sealed partial class Emitter
             // bir2cir has already resolved the Kotlin delegation onto its physical CLR constructor and carried the
             // declaration as baseCtorRef. Reuse the same exact-link path as newClr; this layer does not form or rank
             // a constructor candidate set from the argument expressions.
-            if (c.LocalCtorIndex.IsPresent)
-                throw new InvalidOperationException("an external base cannot use a local constructor ordinal");
             var ctor = RequiredRef<ConstructorInfo>(c.BaseCtorRef.OrDefault(), "constructor delegation");
+            if (!SameEmittedType(ti.TB.BaseType, ctor.DeclaringType))
+                throw new InvalidOperationException("constructor delegation does not target the constructed direct base");
             if (c.BaseArgs.HasValue) EmitArgs(c.BaseArgs.Value, ParametersOf(ctor));
             EmitConstructor(_il, OpCodes.Call, ctor);
         }
@@ -95,6 +95,8 @@ sealed partial class Emitter
         }
         else
         {
+            if (c.BaseCtorRef.IsPresent || c.LocalCtorIndex.IsPresent || c.BaseArgs.OrEmpty().Length != 0)
+                throw new InvalidOperationException("constructor delegation has no declared base");
             EmitConstructor(_il, OpCodes.Call, WellKnown<ConstructorInfo>("Object.ctor"));
         }
         foreach (var s in c.Body) EmitStmt(s);

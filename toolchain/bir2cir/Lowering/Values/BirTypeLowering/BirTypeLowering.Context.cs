@@ -62,7 +62,7 @@ static partial class BirTypeLowering
 
     internal enum PhysicalSlotRole { Value, Return, Owner, Delegate, GenericArgument }
 
-    static bool UsesCompilerVocabulary(TypeNode.Fqn type) => type.Assembly == null
+    internal static bool UsesCompilerVocabulary(TypeNode.Fqn type) => type.Assembly == null
         && (type.KotlinAssembly == null || DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(type.KotlinAssembly)
             == DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false));
 

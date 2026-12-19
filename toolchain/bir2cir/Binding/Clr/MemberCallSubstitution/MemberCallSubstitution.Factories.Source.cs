@@ -14,6 +14,7 @@ static partial class MemberCallSubstitution
     internal static IBirExpression TransformStorageField(BirFieldGet node)
     {
         if (node.Name.OrDefault() != "storage" || node.OwnerType.OrDefault() is not TypeNode.Fqn owner
+            || !BirTypeLowering.UsesCompilerVocabulary(owner)
             || !UnsignedArraySignedElem.TryGetValue(owner.Name, out var signedElement)) return null;
         return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(signedElement)),
             E = FactoryExpression(FactoryClone(node.Recv.OrDefault())) };
@@ -32,9 +33,9 @@ static partial class MemberCallSubstitution
         var arguments = node.Args.OrEmpty();
         // The sized form has already been consumed by ArrayConstructionLowering.
         // A surviving unsigned-array one-argument construction is its storage wrap.
-        if (UnsignedArraySignedElem.ContainsKey(owner.Name)
-            && BirTypeLowering.PrimArrayElem.TryGetValue(owner.Name, out var unsignedElement) && arguments.Length == 1)
-            return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(unsignedElement)),
+        if (arguments.Length == 1 && UnsignedArraySignedElem.ContainsKey(owner.Name)
+            && ArrayConstructionLowering.ArrayElementOf(owner) is { } unsignedElement)
+            return new BirCast { Type = new TypeNode.Array(unsignedElement),
                 E = FactoryExpression(FactoryClone(arguments[0])) };
         var viaAlias = refs.TryResolveClrOwner(owner, out _, out var kind);
         if (!viaAlias)
@@ -81,7 +82,7 @@ static partial class MemberCallSubstitution
         var count = construction.Args.Value.Length;
         if (!refs.TryResolveClrOwner(owner, out _, out var kind) || kind is "struct" or "enum"
             || count == 1 && (refs.IsInlineValueClass(owner)
-                || UnsignedArraySignedElem.ContainsKey(owner.Name) && BirTypeLowering.PrimArrayElem.ContainsKey(owner.Name)))
+                || UnsignedArraySignedElem.ContainsKey(owner.Name) && ArrayConstructionLowering.ArrayElementOf(owner) != null))
             return null;
         var signature = CtorArgTypes(construction.ArgTypes.OrDefault(), count);
         if (MapsAwayLoadFactor(signature, count)) signature = [signature[0]];

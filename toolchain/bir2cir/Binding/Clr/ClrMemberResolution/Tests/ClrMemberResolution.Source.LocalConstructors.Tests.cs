@@ -108,11 +108,12 @@ static partial class ClrMemberResolution
             var first = new BirFileDeclaration { FileClass = "Fixture", Methods = new[] { method },
                 AssemblyAttrs = new[] { label, importedLabel },
                 Types = new IBirTypeDeclaration[] { box, functions, baseType, derived, listType, callbacks, leaf, parent, attributeType } };
-            // Genuine shared declaration copies have identical ordered ctor
-            // vectors. Pin which actual record supplies the first-wins index.
+            box.Generated = true;
             var second = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { (BirClassDefinition)box.DeepClone() } };
             var roots = new[] { first, second };
-            Need(ReferenceEquals(LocalConstructorDefinitions(roots)["Box"], box), "shared type index is not first-wins");
+            DeclarationSelectionCustody.CanonicalizeInputTypes(roots);
+            Need(second.Types.Value.Length == 0 && ReferenceEquals(LocalConstructorDefinitions(roots)["Box"], box),
+                "identical generated input did not share a single constructor vector");
             var types = first.Types.Value; var constructors = box.Ctors.Value; var methods = first.Methods.Value;
             ResolveLocalConstructors(localTypes, references, roots);
             Need(label.LocalCtorIndex.Value == 1 && !label.ConstructorDeclarationId.IsPresent

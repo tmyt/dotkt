@@ -380,6 +380,7 @@ sealed class Pipeline
             var path = Path.GetFullPath(input);
             inputsWithSources.Add((path, BirFileCodec.Read(path), null));
         }
+        DeclarationSelectionCustody.CanonicalizeInputTypes(inputsWithSources.Select(input => input.Source));
         var inputOwners = DeclarationSelectionCustody.LocalOwners.OfModule(inputsWithSources.Select(input => input.Source));
         for (var input = 0; input < inputsWithSources.Count; input++)
         {
@@ -1501,8 +1502,14 @@ sealed class Pipeline
         var importSources = PInvokeLowering.CaptureSourceOwners(physicalDocuments);
         var annotationFrames = RoundtripMetadata.CaptureAnnotationFrames(physicalDocuments);
         var typeVariance = new RoundtripMetadata.PendingTypeVariance();
+        var stampedFacades = new HashSet<string>(StringComparer.Ordinal);
         foreach (var root in physicalDocuments)
         {
+            // The CLR facade has one compiler header. Each contributing file
+            // still owns all of its applied attributes and member metadata.
+            if (!_options.SubstituteStdlibBuild && root.RoundtripMetadataPending.OrDefault()
+                && root.FileClass.OrDefault() is { Length: > 0 } facade && !stampedFacades.Add(facade))
+                root.RoundtripMetadataPending = default;
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild, typeVariance);
             if (_options.SubstituteStdlibBuild)
                 runtimeRepresentationTypes |= RoundtripMetadata.HasRepresentationTypeAssociations(root);

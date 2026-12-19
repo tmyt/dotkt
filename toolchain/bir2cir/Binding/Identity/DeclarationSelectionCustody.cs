@@ -23,6 +23,35 @@ static partial class DeclarationSelectionCustody
 {
     internal enum Boundary { Input, Materialized, Outgoing, Binder }
 
+    // A lifted declaration may be serialized through more than one source root.
+    // Share only identical generated graphs, before binding attaches local handles.
+    internal static void CanonicalizeInputTypes(IEnumerable<BirFileDeclaration> files)
+    {
+        var definitions = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            var types = file.Types.OrEmpty();
+            List<IBirTypeDeclaration> kept = null;
+            for (var i = 0; i < types.Length; i++)
+            {
+                var type = types[i];
+                var name = type.Name.Value;
+                if (definitions.TryAdd(name, type)) { kept?.Add(type); continue; }
+                if (!type.Generated.OrDefault() || !((BirGraphValue)type).StructurallyEquals((BirGraphValue)definitions[name]))
+                    throw new InvalidOperationException($"bir2cir: conflicting type declarations for '{name}'");
+                kept ??= [.. types[..i]];
+            }
+            if (kept != null) file.Types = kept.ToArray();
+        }
+    }
+
+    // A local ordinal can witness an ID (checked by SelectedLocalConstructorIndex).
+    // A physical external link instead replaces its source selection.
+    static bool Conflicting(OptionalField<string> id, OptionalField<string> key,
+        OptionalField<BirMemberReference> link, OptionalField<int> ordinal) =>
+        link.HasValue && (id.HasValue || key.HasValue || ordinal.HasValue)
+        || key.HasValue && (id.HasValue || ordinal.HasValue);
+
     // An imported body does not acquire any of the consumer's local declarations.
     internal static void Admit(BirGraphValue payload, string path, LocalOwners sourceOwners = null) =>
         Validate(payload, Boundary.Materialized, path, sourceOwners);
@@ -156,9 +185,11 @@ static partial class DeclarationSelectionCustody
                     break;
                 // Kotlin declaration IDs and CLR keys are alternative selections,
                 // not an ordered list of candidates for the same constructor.
-                case BirNew { ConstructorDeclarationId.HasValue: true, ConstructorNativeKey.HasValue: true }:
-                case BirConstructor { DelegationDeclarationId.HasValue: true, DelegationNativeKey.HasValue: true }:
-                case BirAttribute { ConstructorDeclarationId.HasValue: true, ConstructorNativeKey.HasValue: true }:
+                case BirNew n when Conflicting(n.ConstructorDeclarationId, n.ConstructorNativeKey, n.MemberRef, n.LocalCtorIndex):
+                case BirNewClr { MemberRef.HasValue: true, ConstructorNativeKey.HasValue: true }:
+                case BirConstructor c when Conflicting(c.DelegationDeclarationId, c.DelegationNativeKey, c.BaseCtorRef, c.LocalCtorIndex)
+                    || c.ThisArgs.HasValue && (c.BaseCtorRef.HasValue || c.BaseArgs.HasValue || c.DelegationNativeKey.HasValue):
+                case BirAttribute a when Conflicting(a.ConstructorDeclarationId, a.ConstructorNativeKey, a.MemberRef, a.LocalCtorIndex):
                     throw new InvalidOperationException($"bir2cir: {path}: conflicting constructor selections");
                 case BirNew construction:
                     Require("construction", construction.Type.OrDefault(), "<init>",

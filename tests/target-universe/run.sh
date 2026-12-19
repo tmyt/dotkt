@@ -149,6 +149,30 @@ dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureEmission --compile-refs "$FRAMEW
     "$OUT/signatures.cir.json"
 dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
+# A constructor token is not sufficient without its exact constructed parent.
+# Conflicting TypeDefs must not be silently collapsed before this check.
+for fault in wrong-frame dual duplicate; do
+    case "$fault" in
+        wrong-frame) expected="does not target the constructed direct base" ;;
+        dual) expected="inconsistent constructor delegation links" ;;
+        duplicate) expected="duplicate CIR type declaration" ;;
+    esac
+    jq --arg fault "$fault" '
+        (.types[] | select(.name == "ModifiedConstructors")) as $source |
+        {t:"fqn",name:"System.Collections.Generic.List`1",assembly:"System.Collections",
+            args:[{t:"fqn",name:"System.String"}]} as $parent |
+        ($source | .generated=true | .base=$parent | .ctors=[{params:[],body:[],baseCtorRef:
+            (.ctors[0].baseCtorRef | .assembly=$parent.assembly | .declaringType=$parent)}]) as $g |
+        .types = (if $fault == "duplicate" then [$g, ($g | .final=true)]
+            elif $fault == "dual" then [$g | .ctors[0] += {thisArgs:[],localCtorIndex:0}]
+            else [$g | .ctors[0].baseCtorRef.declaringType.args[0].name="System.Object"] end) |
+        {fileClass:"ProbeKt",methods:[],fields:[],types,wellKnownRefs}' "$OUT/signatures.cir.json" > "$OUT/ctor-$fault.cir.json"
+    if result="$(dotnet "$ILEMIT_DLL" "$OUT/ctor-$fault" Probe --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+            "$OUT/ctor-$fault.cir.json" 2>&1)"; then
+        die "ilemit accepted $fault constructor linkage"
+    fi
+    grep -qF "$expected" <<<"$result" || die "unexpected $fault failure: $result"
+done
 jq '(.types[].methods[]? | select(.name=="NestedOverride") | .params[0].type.elem) |= .of' \
     "$OUT/signatures.cir.json" > "$OUT/wrong-methodimpl.cir.json"
 if result="$(dotnet "$ILEMIT_DLL" "$OUT/wrong-methodimpl" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \

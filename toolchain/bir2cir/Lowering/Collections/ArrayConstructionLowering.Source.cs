@@ -68,9 +68,8 @@ static partial class ArrayConstructionLowering
             && InitializerType(existing.Init.OrDefault()) is { } existingInitializer)
             existing.FuncType = OptionalField<TypeNode>.Of(existingInitializer);
         if (node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn { Args: null } owner
-            && BirTypeLowering.PrimArrayElem.TryGetValue(owner.Name, out var elementName))
+            && ArrayElementOf(owner) is { } element)
         {
-            var element = new TypeNode.Fqn(elementName);
             var args = construction.Args.OrEmpty();
             if (args.Length == 2)
             {

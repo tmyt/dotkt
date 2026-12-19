@@ -10,9 +10,7 @@ static partial class ClrMemberResolution
         var definitions = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
         foreach (var root in roots)
             foreach (var type in root.Types.OrEmpty())
-                // Shared generated declarations can occur in multiple files.
-                // Preserve the FIRST actual vector and its constructor ordinals.
-                if (type.Name.HasValue) definitions.TryAdd(type.Name.Value, type);
+                if (type.Name.HasValue) definitions.Add(type.Name.Value, type);
         return definitions;
     }
 

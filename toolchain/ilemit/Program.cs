@@ -163,7 +163,7 @@ static class IlEmit
                     Methods = [.. first.Methods, .. file.Methods], Fields = [.. first.Fields, .. file.Fields],
                     Properties = Append(first.Properties, file.Properties), Types = [.. first.Types, .. file.Types],
                     AssemblyAttrs = Append(first.AssemblyAttrs, file.AssemblyAttrs),
-                    Attrs = first.Attrs.HasValue ? first.Attrs : file.Attrs,
+                    Attrs = Append(first.Attrs, file.Attrs),
                 };
             }
             else

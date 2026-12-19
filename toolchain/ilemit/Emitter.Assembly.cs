@@ -124,7 +124,8 @@ sealed partial class Emitter
                 progressed = true;
                 var name = type.Name;
                 var generated = type.Generated.OrDefault();
-                if (generated && _types.ContainsKey(name)) continue;
+                if (_types.ContainsKey(name))
+                    throw new InvalidOperationException($"CIR type '{name}' conflicts with a materialized file class");
 
                 if (type.Kind == CirTypeKind.Delegate)
                 {
@@ -231,7 +232,8 @@ sealed partial class Emitter
                 // bir2cir's ReadOnlyCollectionViewInterfaces states — is already in this array.
                 foreach (var i in implementingDeclaration.Interfaces.OrEmpty())
                 {
-                    if (i is not DotKt.Bir.TypeNode.Fqn iFqn) continue;
+                    if (i is not DotKt.Bir.TypeNode.Fqn iFqn)
+                        throw new FormatException("CIR interface must be an fqn Type node");
                     var application = InterfaceOwnerType(iFqn, out var localInterface);
                     ti.TB.AddInterfaceImplementation(application);
                     if (!_interfaceApplications.TryGetValue(ti.TB, out var applications))
