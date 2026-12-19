@@ -45,7 +45,7 @@ static partial class OpaqueCarrierTypeBinding
         SourceDeclarationSignatures semanticSignatures = null, IReadOnlySet<string> externalCanonicalTypes = null,
         IReadOnlyDictionary<string, string> sourceAliases = null,
         IReadOnlyList<CompanionRepresentationLowering.Association> localCompanions = null,
-        Action<BirGraphValue> publishField = null, LocalClassifierNames classifiers = null)
+        Action<BirGraphValue> publishField = null, LocalClassifierNames classifiers = null, bool appBuild = false)
     {
         string Published(string name) => name == null ? null : classifiers?.Source(name) ?? name;
         var facades = roots.Where(root => root.FileClass.HasValue).Select(root => root.FileClass.Value)
@@ -80,8 +80,13 @@ static partial class OpaqueCarrierTypeBinding
                 payloadTypes.Add(companion.SemanticName, carrier);
         TypeNode Source(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
             classifier => BindSourceClassifier(classifier, physical, refs));
-        TypeNode Local(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
-            classifier => physical.TryGetValue(classifier.Name, out var exact) ? classifier with { Name = exact } : classifier);
+        // Preserve local ownership at placement: after a nested TypeDef is
+        // renamed, the declaration inventory no longer uses its new spelling.
+        TypeNode Local(TypeNode type) => SourceDeclarationSignature.RewriteType(type, classifier =>
+            classifier.DeclarationAssembly == null && physical.TryGetValue(classifier.Name, out var exact)
+                ? classifier with { Name = exact, ProducerRelative = appBuild && payloadTypes.ContainsKey(Published(classifier.Name))
+                    ? true : classifier.ProducerRelative }
+                : classifier);
 
         void Walk(BirGraphValue node)
         {
