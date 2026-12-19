@@ -29,7 +29,7 @@ static partial class RoundtripMetadata
                 : type;
         }
         TypeNode BindType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, Bind);
-        // A projected plan's bounds are physical constraints. Every TypeDef an application module emits, a
+        // Projected bounds and synthesized suspend results can name physical types. Every TypeDef an application module emits, a
         // synthesized star-projection carrier as much as a source class, is named relative to the producer there.
         // The stdlib's own TypeDefs are the compiler vocabulary and stay unscoped.
         TypeNode.Fqn BindPhysical(TypeNode.Fqn type)
@@ -59,7 +59,7 @@ static partial class RoundtripMetadata
             {
                 if (method.RoundtripMethodBounds.HasValue)
                     method.RoundtripMethodBounds = method.RoundtripMethodBounds.Value.RewriteTypes(BindType);
-                if (method.SuspendResult.HasValue) method.SuspendResult = BindType(method.SuspendResult.Value);
+                if (method.SuspendResult.HasValue) method.SuspendResult = BindPhysicalType(method.SuspendResult.Value);
                 if (method.RoundtripInvocationPlan is { Publish: true, Plan: MemberInvocationPlan.Method plan } placement)
                     method.RoundtripInvocationPlan = placement with { Plan = plan.RewriteBoundTypes(BindPhysicalType) };
             }

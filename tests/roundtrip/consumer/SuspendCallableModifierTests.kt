@@ -32,6 +32,14 @@ private fun verifySuspensions(count: Int, expected: String, block: suspend (Modi
 
 class SuspendCallableModifierTests {
     @TestAttribute
+    fun importedProjectedResultKeepsItsDeclaringAssemblyAcrossSuspension() {
+        verifySuspensions(1, "answer") { gate ->
+            val request: Request<*> = DelayedRequest(gate, "answer")
+            request.fetch().value as String
+        }
+    }
+
+    @TestAttribute
     fun importedConcreteAndAbstractModifiersSurviveSuspension() {
         verifySuspensions(5, "abcde") { gate ->
             val concrete = ConcreteOperations(gate)
