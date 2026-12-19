@@ -106,6 +106,10 @@ class NullableOverloadSlotTests {
         check(remoteOverloadSlot<Int>(EmptyCoroutineContext[OverloadSlotMarker]).marker == null)
         check(remoteOverloadSlot<String>("text").selected == "value")
         check(remoteOverloadSlot<Int>(23).selected == "value")
+        check(remoteTextResult<Int> { "ok" } == "ok")
+        check(remoteTextResult<Int> { null } == "absent")
+        check(remoteIntResult<Int> { 42 } == 42)
+        check(remoteIntResult<Int> { null } == -1)
     }
 
     @TestAttribute
