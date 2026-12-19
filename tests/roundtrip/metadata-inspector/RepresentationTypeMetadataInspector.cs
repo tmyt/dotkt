@@ -143,7 +143,7 @@ internal static class RepresentationTypeMetadataInspector
 
         using var archive = ZipFile.OpenRead(klibPath);
         var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); })
+            .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); })
             .Single(fragment => QualifiedName(fragment, fragment.Package.PackageFqName) == Package);
         Function Function(string name) => fragment.Package.Function.Single(function => fragment.Strings.String[function.Name] == name);
         bool IsSource(DotKt.Klib.Metadata.Type type) => type.HasClassName && QualifiedName(fragment, type.ClassName) == Source;

@@ -25,6 +25,24 @@ internal static class KlibStringTables
         return true;
     }
 
+    internal static void RestoreIndexedTable(StringTable table)
+    {
+        var strings = table.String;
+        var indices = strings[^1];
+        strings.RemoveAt(strings.Count - 1);
+        if (indices.Length == 0) return;
+        foreach (var position in indices.Split(','))
+        {
+            int index = int.Parse(position, System.Globalization.CultureInfo.InvariantCulture);
+            var bytes = Convert.FromBase64String(strings[index]);
+            strings[index] = string.Create(bytes.Length / 2, bytes, (chars, source) =>
+            {
+                for (int i = 0; i < chars.Length; i++)
+                    chars[i] = (char)(source[2 * i] | (source[2 * i + 1] << 8));
+            });
+        }
+    }
+
     internal static string Encode(string text)
     {
         var bytes = new byte[checked(text.Length * 2)];

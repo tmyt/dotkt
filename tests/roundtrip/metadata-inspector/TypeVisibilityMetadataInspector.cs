@@ -16,7 +16,7 @@ internal static class TypeVisibilityMetadataInspector
         var metadata = new MetadataAttributes(md);
         using var archive = ZipFile.OpenRead(klibPath);
         var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); })
+            .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); })
             .Single(fragment => fragment.Package != null && QualifiedName(fragment, fragment.Package.PackageFqName) == scope);
         foreach (var (name, access, carrier) in new[] {
             ("Host.Nested", TypeAttributes.NestedAssembly, false),
@@ -53,7 +53,7 @@ internal static class TypeVisibilityMetadataInspector
         var metadata = new MetadataAttributes(md);
         using var archive = ZipFile.OpenRead(klibPath);
         var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); }).ToArray();
+            .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); }).ToArray();
         var fragment = fragments.Single(fragment => QualifiedName(fragment, fragment.Package.PackageFqName) == Package);
         foreach (var name in new[] { "PublishedCell", "PublishedContract", "PublishedImplementation",
             "PublishedObject", "PublicPublishedVisibilityControl.Nested", "PublishedEnum" })

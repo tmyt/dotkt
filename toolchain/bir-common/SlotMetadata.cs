@@ -51,7 +51,7 @@ internal sealed record SlotMetadata(
 
 internal static class SlotMetadataCodec
 {
-    internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute";
+    internal const string AttributeName = CompilerCarrierCatalog.Binding;
     internal const int CodecArgument = 0;
     private const int Role = 0, Nodes = 1, Exact = 2, SuspendFunction = 3, Erased = 4,
         ContextCount = 5, Bottom = 6, ReceiverFunction = 7;
@@ -71,6 +71,12 @@ internal static class SlotMetadataCodec
         Validate(value, target);
         if (source is not null) ValidateOccurrence(source.Occurrence, target);
         return BirCarrier.EncodeMetadata((value, source), Write);
+    }
+
+    internal static void WriteField(ref MessagePackWriter writer, SlotMetadata value)
+    {
+        Validate(value, SlotMetadataTarget.Field);
+        Write(ref writer, (value, null));
     }
 
     private static void Write(ref MessagePackWriter writer, (SlotMetadata Value, SlotSignatureNode? Source) input)

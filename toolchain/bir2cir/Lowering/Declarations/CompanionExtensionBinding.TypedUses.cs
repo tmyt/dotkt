@@ -11,7 +11,7 @@ static partial class CompanionExtensionBinding
             if (node is IBirExecutablePayload) return node;
             if (node is BirAttribute attribute)
             {
-                if (attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
+                if (DefaultBirCarrier.IsDefault(attribute))
                     DefaultBirCarrier.Rewrite(attribute, expression => (IBirExpression)Walk((BirGraphValue)expression));
                 return node;
             }

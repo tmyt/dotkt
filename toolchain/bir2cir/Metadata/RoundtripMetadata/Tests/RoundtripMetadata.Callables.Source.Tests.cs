@@ -19,7 +19,7 @@ static partial class RoundtripMetadata
                 SemanticReifiedIndices = Array.Empty<int>(),
             },
             Attrs = new[] { user },
-            RoundtripMemberFlags = (int)MemberFlags.Infix,
+            RoundtripMemberFlags = (int)MemberFlags.FacadeOpen,
             Params = new[] { new BirParameter { Name = "value", RoundtripMetadataPending = true,
                 Type = new TypeNode.Mod(false, new TypeNode.Fqn(modifier), new TypeNode.Fqn("System.Object")),
                 NullableGeneric = new TypeNode.Nullable(new TypeNode.Tv("method", 0)),
@@ -186,9 +186,9 @@ static partial class RoundtripMetadata
         ExpectNames(method.Attrs.Value, "Probe.User", AKDeclarationIdentity, MemberMetadataCodec.AttributeName);
         ExpectNames(parameter.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
         ExpectNames(property.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
-        ExpectNames(field.Attrs.Value, ANullable, "Probe.User", MemberMetadataCodec.AttributeName, SlotMetadataCodec.AttributeName);
-        if (MemberPayload(field.Attrs.Value[2], target: MemberMetadataTarget.Field).Flags != MemberFlags.ReadOnly)
-            throw new InvalidOperationException("Projected writable val lost its source readonly fact");
+        ExpectNames(field.Attrs.Value, ANullable, "Probe.User", MemberMetadataCodec.AttributeName);
+        if (MemberPayload(field.Attrs.Value[2], target: MemberMetadataTarget.Field).Flags != MemberFlags.None)
+            throw new InvalidOperationException("Projected field repeated FIR mutability");
         if (initOnlyField.Attrs.OrEmpty().Length != 0 || literalField.Attrs.OrEmpty().Length != 0)
             throw new InvalidOperationException("CLR readonly fields must not duplicate their flags with a Kotlin carrier");
         ExpectNames(method.RetAttrs.Value, "Probe.User", ANullable, SlotMetadataCodec.AttributeName);
@@ -199,7 +199,8 @@ static partial class RoundtripMetadata
             (field.Attrs.Value, SlotMetadataTarget.Field), (method.RetAttrs.Value, SlotMetadataTarget.Return),
         })
         {
-            var slot = SlotPayload(attributes[^1], target);
+            var slot = target == SlotMetadataTarget.Field
+                ? MemberPayload(attributes[^1], target: MemberMetadataTarget.Field).FieldSlot : SlotPayload(attributes[^1], target);
             if (!TypeNodeDataEquality.Equal(slot.Exact, sourceType) || !ReferenceEquals(slot.Exact, slot.SuspendFunction)
                 || !ReferenceEquals(slot.Exact, slot.Erased) || slot.ContextCount != (target == SlotMetadataTarget.Parameter ? 2
                     : target == SlotMetadataTarget.Return ? 1 : 0)
@@ -223,7 +224,7 @@ static partial class RoundtripMetadata
         var member = MemberPayload(method.Attrs.Value[^1], arity: 1, physical: new(1, 1, 0, true));
         if (member.InnerFactory is not { Inner: "Probe.Inner", Declaration: "ctor-id", TypeArguments: [-1, 0] })
             throw new InvalidOperationException("Typed callable metadata lost its exact inner constructor link");
-        if (member.Flags != (MemberFlags.Infix | MemberFlags.Operator | MemberFlags.Suspend | MemberFlags.LowPriority | MemberFlags.Lateinit)
+        if (member.Flags != MemberFlags.Suspend
             || member.Bounds?[0].SingleOrDefault() != sourceType)
             throw new InvalidOperationException("Typed callable metadata lost source function flags or method bounds");
         if (member.Storage != new MemberPropertyStorage("Probe", "storage")

@@ -52,7 +52,6 @@ var coreMethod = MetadataTokens.MethodDefinitionHandle(1 + implementationCount);
 var declarationMethod = MetadataTokens.MethodDefinitionHandle(1 + implementationCount + coreCount);
 var markerMethod = MetadataTokens.MethodDefinitionHandle(2 + implementationCount + coreCount);
 var fileAttributeCtor = MetadataTokens.MethodDefinitionHandle(3 + implementationCount + coreCount);
-var coreAttributeCtor = MetadataTokens.MethodDefinitionHandle(4 + implementationCount + coreCount);
 var firstParameter = MetadataTokens.ParameterHandle(1);
 
 md.AddTypeDefinition(TypeAttributes.NotPublic, default, S("<Module>"), default, firstField, implementationMethod);
@@ -69,17 +68,12 @@ md.AddTypeDefinition(
 md.AddNestedType(groupType, containerType);
 md.AddNestedType(markerType, groupType);
 TypeDefinitionHandle fileAttributeType = default;
-TypeDefinitionHandle coreAttributeType = default;
 if (mode is "core-visibility" or "forged-core")
 {
     fileAttributeType = md.AddTypeDefinition(
         TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
-        S("DotKt.Runtime.CompilerServices"), S("KotlinTypeMetadataAttribute"), attributeType,
+        S("DotKt.Runtime.CompilerServices"), S("KotlinClrBindingAttribute"), attributeType,
         firstField, fileAttributeCtor);
-    coreAttributeType = md.AddTypeDefinition(
-        TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
-        S("DotKt.Runtime.CompilerServices"), S("KotlinMemberMetadataAttribute"), attributeType,
-        firstField, coreAttributeCtor);
 }
 
 var implementationSignature = mode == "signature-mismatch"
@@ -130,13 +124,6 @@ if (mode is "core-visibility" or "forged-core")
         Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05),
         0,
         firstParameter);
-    md.AddMethodDefinition(
-        MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
-        MethodImplAttributes.Runtime,
-        S(".ctor"),
-        Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05),
-        0,
-        firstParameter);
 }
 
 md.AddCustomAttribute(containerType, extensionCtor, Attr());
@@ -150,8 +137,7 @@ if (mode is "core-visibility" or "forged-core")
         md.AddCustomAttribute(MetadataTokens.EntityHandle(TableIndex.Assembly, 1), assemblyMetadataCtor,
             StructuredAttr(blob => { SerString(blob, "DotKt.Compiler"); SerString(blob, "metadata-v1"); }));
     md.AddCustomAttribute(fileAttributeType, generatedCtor, Attr());
-    md.AddCustomAttribute(coreAttributeType, generatedCtor, Attr());
-    md.AddCustomAttribute(implementationMethod, coreAttributeCtor,
+    md.AddCustomAttribute(implementationMethod, fileAttributeCtor,
         StructuredAttr(blob =>
         {
             SerString(blob, "bir-msgpack/1");

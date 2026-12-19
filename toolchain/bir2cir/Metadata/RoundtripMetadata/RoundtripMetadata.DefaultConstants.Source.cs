@@ -113,7 +113,7 @@ static partial class RoundtripMetadata
     }
 
     static bool IsCarrier(BirAttribute attribute) =>
-        attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName };
+        DefaultBirCarrier.IsDefault(attribute);
 
     static long CarrierIndex(BirAttribute attribute) => attribute.Args.OrEmpty().FirstOrDefault() is
         BirConstant { Value.Value: BirLiteral.IntegerLiteral index } ? index.Value : -1;

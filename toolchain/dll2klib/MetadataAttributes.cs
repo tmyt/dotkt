@@ -384,7 +384,7 @@ internal sealed class MetadataAttributes
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
-            if (!IsExactTrustedCarrier(row, name)) continue;
+            if (row.Parent.Kind != HandleKind.TypeDefinition || !IsExactTrustedCarrier(row, name)) continue;
             _ = TypeFacts((TypeDefinitionHandle)row.Parent);
         }
     }
@@ -661,7 +661,8 @@ internal sealed class MetadataAttributes
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
-            if (IsExactTrustedCarrier(row, MemberMetadataCodec.AttributeName)) _ = Member(row.Parent);
+            if (row.Parent.Kind is HandleKind.MethodDefinition or HandleKind.FieldDefinition &&
+                IsExactTrustedCarrier(row, MemberMetadataCodec.AttributeName)) _ = Member(row.Parent);
         }
     }
 
@@ -771,7 +772,8 @@ internal sealed class MetadataAttributes
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
-            if (!IsExactTrustedCarrier(row, SlotMetadataCodec.AttributeName)) continue;
+            if (row.Parent.Kind is not (HandleKind.Parameter or HandleKind.PropertyDefinition or HandleKind.FieldDefinition)
+                || !IsExactTrustedCarrier(row, SlotMetadataCodec.AttributeName)) continue;
             _ = Slot(row.Parent);
         }
     }
@@ -785,6 +787,7 @@ internal sealed class MetadataAttributes
 
     private SlotMetadata? ReadSlot(EntityHandle owner)
     {
+        if (owner.Kind == HandleKind.FieldDefinition) return Member(owner)?.FieldSlot;
         const string name = SlotMetadataCodec.AttributeName;
         try
         {
@@ -921,13 +924,12 @@ internal sealed class MetadataAttributes
     {
         ValidateCompilerCarriers();
         var result = new Dictionary<(int, string), Attr>();
-        if (!DefinesTrustedCarrier(CompilerCarrierCatalog.Inline) && !DefinesTrustedCarrier(CompilerCarrierCatalog.Default)
-            && !DefinesTrustedCarrier(CompilerCarrierCatalog.ConstructorAdapter)) return result;
+        if (!DefinesTrustedCarrier(CompilerCarrierCatalog.Body)) return result;
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
             var name = CarrierConstructor(row.Constructor)?.Name;
-            if (name is CompilerCarrierCatalog.Inline or CompilerCarrierCatalog.Default or CompilerCarrierCatalog.ConstructorAdapter)
+            if (name == CompilerCarrierCatalog.Body)
             {
                 try { result.Add((MetadataTokens.GetToken(row.Parent), name), Decode(name, row.Value)); }
                 catch (BadImageFormatException ex)

@@ -2,7 +2,6 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
@@ -10,22 +9,18 @@ using DotKt.Klib.Metadata;
 // malformed saved PE, missing declaration information, or an accidentally materialized CLR alias class.
 internal static class TypeAliasMetadataInspector
 {
-    const string Carrier = "DotKt.Runtime.CompilerServices.KotlinTypeAliasAttribute";
-
     public static void Verify(string dllPath, string klibPath, string? consumerPath = null)
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
         var md = pe.GetMetadataReader();
-        var declarations = new List<JsonDocument>();
-        try
+        var declarations = AssemblyScanner.ReadDeclarations(new MetadataAttributes(md)).Parts;
+        VerifyCarrierDefinition(md, md.TypeDefinitions.Select(md.GetTypeDefinition).Single(type =>
+            md.GetString(type.Namespace) + "." + md.GetString(type.Name) == CompilerCarrierCatalog.KotlinMetadata));
         {
-            foreach (var source in ReadDeclarations(md))
-                declarations.Add(JsonDocument.Parse(BirCarrier.EncodeBody(BirCarrier.JsonV1, source, SourceMetadataJson.Write)));
-
             using var archive = ZipFile.OpenRead(klibPath);
             var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-                .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); })
+                .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); })
                 .ToArray();
             using (var manifest = new StreamReader(archive.GetEntry("default/manifest")!.Open()))
             {
@@ -43,29 +38,28 @@ internal static class TypeAliasMetadataInspector
                         }
                     }
             }
-            var aliases = declarations.Select(document => document.RootElement).ToArray();
-            Require(aliases.Length > 0, "missing assembly typealias declarations");
-            foreach (var declaration in aliases)
+            static IEnumerable<(string Name, TypeAlias Alias)> Aliases(PackageFragment fragment)
             {
-                var package = declaration.GetProperty("packageName").GetString()!;
-                var owners = declaration.GetProperty("ownerPath").EnumerateArray().Select(owner => owner.GetString()!).ToArray();
-                var name = declaration.GetProperty("name").GetString()!;
-                var fragment = fragments.Single(fragment => QualifiedName(fragment, fragment.Package.PackageFqName) == package);
-                var rows = owners.Length == 0 ? fragment.Package.TypeAlias : fragment.Class.Single(klass =>
-                    QualifiedName(fragment, klass.FqName) == string.Join('.', owners.Prepend(package))).TypeAlias;
-                var alias = rows.Single(row => fragment.Strings.String[row.Name] == name);
-                var visibility = declaration.GetProperty("visibility").GetString();
-                Require((alias.Flags & 14) == (visibility switch { "public" => 6, "internal" => 0, "private" => 2,
-                    _ => throw new InvalidDataException("unexpected fixture visibility") }), "alias visibility changed");
-                Require(alias.TypeParameter.Count == declaration.GetProperty("typeParameters").GetArrayLength(),
-                    "alias generic parameters were lost");
-                var clrName = string.Join('.', owners.Prepend(package).Append(name));
-                Require(!md.TypeDefinitions.Any(handle => TypeName(md, handle) == clrName), "alias acquired a CLR TypeDef");
-                Require(!fragment.Class.Any(klass => QualifiedName(fragment, klass.FqName) == clrName),
+                foreach (var alias in fragment.Package.TypeAlias)
+                    yield return (fragment.FqName + "." + fragment.Strings.String[alias.Name], alias);
+                foreach (var klass in fragment.Class)
+                    foreach (var alias in klass.TypeAlias)
+                        yield return (QualifiedName(fragment, klass.FqName) + "." + fragment.Strings.String[alias.Name], alias);
+            }
+            var aliases = fragments.SelectMany(Aliases).ToDictionary(pair => pair.Name, pair => pair.Alias);
+            Require(aliases.Count != 0, "missing assembly typealias declarations");
+            var source = declarations.SelectMany(part => Aliases(KlibFixture.Expand(part.Message))).ToArray();
+            Require(source.Length == aliases.Count, "FIR and projected alias counts differ");
+            foreach (var (name, declaration) in source)
+            {
+                Require(declaration.Equals(aliases[name]), $"FIR alias changed in projection: {name}");
+                Require(!md.TypeDefinitions.Any(handle => TypeName(md, handle) == name), "alias acquired a CLR TypeDef");
+                Require(!fragments.Any(fragment => fragment.Class.Any(klass => QualifiedName(fragment, klass.FqName) == name)),
                     "alias acquired a KLIB class declaration");
             }
 
-            var regular = fragments.SingleOrDefault(fragment => QualifiedName(fragment, fragment.Package.PackageFqName) == "roundtrip.aliases");
+            var regular = fragments.SingleOrDefault(fragment => fragment.FqName == "roundtrip.aliases"
+                && fragment.Package.TypeAlias.Any(alias => fragment.Strings.String[alias.Name] == "Text"));
             if (regular != null)
             {
                 TypeAlias Alias(string name) => regular.Package.TypeAlias.Single(alias => regular.Strings.String[alias.Name] == name);
@@ -103,12 +97,13 @@ internal static class TypeAliasMetadataInspector
                 {
                     using var consumerStream = File.OpenRead(consumerPath);
                     using var consumer = new PEReader(consumerStream);
-                    var imported = ReadDeclarations(consumer.GetMetadataReader()).Single(alias =>
-                        alias.PackageName == "roundtriptests.aliases" && alias.Name == "ImportedUtf16Text");
-                    var importedValue = imported.ExpandedType.Annotations.Single(annotation =>
-                        annotation.Classifier.PackageName == "roundtrip.aliases" && annotation.Classifier.Name == "AliasTextMark")
-                        .Arguments.Single(argument => argument.Name == "value").Value;
-                    Require(importedValue is SourceAnnotationValue.StringValue { Value: "\ud800" },
+                    var imported = AssemblyScanner.ReadDeclarations(new MetadataAttributes(consumer.GetMetadataReader())).Parts
+                        .Select(part => KlibFixture.Expand(part.Message)).Single(part => part.FqName == "roundtriptests.aliases"
+                            && part.Package.TypeAlias.Any(alias => part.Strings.String[alias.Name] == "ImportedUtf16Text"));
+                    var row = imported.Package.TypeAlias.Single(alias => imported.Strings.String[alias.Name] == "ImportedUtf16Text");
+                    var application = row.ExpandedType.TypeAnnotation.Single(annotation =>
+                        QualifiedName(imported, annotation.Id) == "roundtrip.aliases.AliasTextMark");
+                    Require(imported.Strings.String[application.Argument.Single().Value.StringValue] == "\ud800",
                         "consumer metadata lost the imported annotation's original UTF-16 unit");
                 }
                 Require(!md.TypeDefinitions.Select(md.GetTypeDefinition).Any(type =>
@@ -116,7 +111,7 @@ internal static class TypeAliasMetadataInspector
                     "alias-only file acquired a CLR facade");
                 Require(!md.TypeDefinitions.Any(handle => TypeName(md, handle) == "roundtrip.aliases.only.OnlyAliasKt"),
                     "alias-only package acquired a CLR facade");
-                Require(regular.Class.Single(klass => QualifiedName(regular, klass.FqName) == "roundtrip.aliases.AliasOwner")
+                Require(fragments.SelectMany(part => part.Class.Where(klass => QualifiedName(part, klass.FqName) == "roundtrip.aliases.AliasOwner")).Single()
                     .TypeAlias.Count == 2, "nested-only file lost aliases");
             }
             var actual = fragments.SingleOrDefault(fragment => QualifiedName(fragment, fragment.Package.PackageFqName) == "roundtrip.actualalias");
@@ -129,29 +124,6 @@ internal static class TypeAliasMetadataInspector
                         "actualized alias no longer expands to the canonical exception");
                 }
             }
-        }
-        finally { foreach (var declaration in declarations) declaration.Dispose(); }
-    }
-
-    static IEnumerable<SourceTypeAlias> ReadDeclarations(MetadataReader md)
-    {
-        foreach (var handle in md.GetAssemblyDefinition().GetCustomAttributes())
-        {
-            var attribute = md.GetCustomAttribute(handle);
-            if (attribute.Constructor.Kind != HandleKind.MethodDefinition) continue;
-            var ctor = md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor);
-            var owner = md.GetTypeDefinition(ctor.GetDeclaringType());
-            if (md.GetString(owner.Namespace) + "." + md.GetString(owner.Name) != Carrier) continue;
-            VerifyCarrierDefinition(md, owner);
-            Require(md.GetString(ctor.Name) == ".ctor", "carrier constructor is not a .ctor");
-            var blob = md.GetBlobReader(attribute.Value);
-            Require(blob.ReadUInt16() == 1 && blob.ReadSerializedString() == BirCarrier.MessagePackV1, "wrong carrier envelope");
-            var length = blob.ReadInt32();
-            Require(length >= 0 && length <= blob.RemainingBytes - 2, "invalid carrier byte[] length");
-            var source = BirCarrier.DecodeBody(BirCarrier.MessagePackV1, blob.ReadBytes(length),
-                SourceMetadataJson.Read, SourceMetadataMessagePack.Read);
-            Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "unexpected carrier named arguments");
-            yield return source;
         }
     }
 
@@ -172,8 +144,8 @@ internal static class TypeAliasMetadataInspector
             Require(blob.ReadByte() == 0x54 && blob.ReadByte() == 0x02, "AttributeUsage named property must be Boolean");
             values.Add(blob.ReadSerializedString()!, blob.ReadByte() != 0);
         }
-        Require(values.GetValueOrDefault("AllowMultiple") && values.TryGetValue("Inherited", out var inherited) && !inherited &&
-            blob.RemainingBytes == 0, "carrier AttributeUsage must allow repetition without inheritance");
+        Require(!values.GetValueOrDefault("AllowMultiple") && values.TryGetValue("Inherited", out var inherited) && !inherited &&
+            blob.RemainingBytes == 0, "carrier AttributeUsage must not allow repetition or inheritance");
     }
 
     static string AttributeName(MetadataReader md, CustomAttribute attribute) => TypeName(md,

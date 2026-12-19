@@ -63,7 +63,22 @@ internal fun serializeDeclarations(
         val fragment = serializeSingleFirFile(file, components.session, components.scopeSession,
             actualized, extension, settings, produceHeaderKlib = true)
         val selection = TypeAliasDeclarations.classifierIdentity(frontend, file.moduleData.session)
-        parts += ClrKlibScopeCodec.encode(fragment, authority, selection).toByteArray()
+        val scoped = ClrKlibScopeCodec.encode(fragment, authority, selection)
+        // Preserve UTF-16 code units before protobuf's UTF-8 writer can replace
+        // lone surrogates. Use the same indexed string-table transport as KLIB.
+        val strings = scoped.strings.toBuilder()
+        val utf8 = Charsets.UTF_8.newEncoder()
+        val escaped = mutableListOf<Int>()
+        for (index in 0 until strings.stringCount) {
+            val text = strings.getString(index)
+            if (utf8.canEncode(text)) continue
+            val units = java.nio.ByteBuffer.allocate(text.length * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            units.asCharBuffer().put(text)
+            strings.setString(index, Base64.getEncoder().encodeToString(units.array()))
+            escaped += index
+        }
+        strings.addString(escaped.joinToString(","))
+        parts += scoped.toBuilder().setStrings(strings).build().toByteArray()
         packages += packageName.asString()
     }
     val header = KlibMetadataProtoBuf.Header.newBuilder()

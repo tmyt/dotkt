@@ -10,127 +10,47 @@ have **no native .NET representation** must travel with the assembly and be rest
 the foundation for shipping compiled Kotlin libraries (kotlinx-coroutines, serialization, …) for the CLR and
 consuming them as Kotlin. See [design-dll2klib.md](design-dll2klib.md) for reference projection.
 
-## What needs an attribute (and what doesn't)
+## When is a separate attribute justified?
 
-Only Kotlin facts that plain .NET metadata cannot express or cannot express with Kotlin semantics:
+Start at the consumer. Check the FIR declaration, then the selected CLI row and
+its native relationships, then the existing binding and executable payloads.
+Do not add a carrier for a new lowering pass, flag, or syntactic feature. A new
+attribute needs a reader that cannot use those facts, and a reason that the
+existing attribute's site, multiplicity or runtime contract cannot serve it.
+Document the reader and test the observable result across a DLL boundary.
 
-| Kotlin construct | .NET emission | Recoverable from plain metadata? | Carrier |
-|---|---|---|---|
-| `infix fun` | ordinary method | no (pure call-syntax modifier) | `Infix` flag in `[KotlinMemberMetadata]` |
-| `operator fun` | CLR `op_*` when the operator has a CLR ABI equivalent; otherwise ordinary method | no for ordinary methods; CLR `op_*` names are recoverable but still need Kotlin operator status for Kotlin re-consumption | `Operator` flag in `[KotlinMemberMetadata]` |
-| `suspend fun` | `Task<T>`-returning method | no (the Task ABI hides the suspend-ness) | `Suspend` flag and logical result in `[KotlinMemberMetadata]` |
-| `data class` / `data object` | ordinary CLR class with generated members | no; member names and shapes do not establish source data identity | `Data` in `[KotlinTypeMetadata]`, retained in runtime and reference DLLs; `Object` is a separate flag in the compile-time view |
-| source `@LowPriorityInOverloadResolution` on a function | ordinary source-function MethodDef, including a public suspend Task bridge | no | `LowPriority` flag in `[KotlinMemberMetadata]`, restored as the standard Kotlin function annotation |
-| top-level `fun` | static method of a `<File>Kt` class | no (.NET has no top-level functions) | file-facade role in `[KotlinTypeMetadata]` on the materialized file class |
-| extension receiver (`fun T.f()`) | ordinary leading positional parameter | no | declaration receiver role in `[KotlinSlotMetadata]` on that parameter; restores a receiver for top-level/member functions and property accessors |
-| context parameter | ordinary positional parameter after an extension receiver, before regular parameters | no | context-parameter role in `[KotlinSlotMetadata]` on each context parameter |
-| ordinary function-containing declaration slot | identity-preserving delegate carrier, possibly nested inside a generic type | no | exact type role in `[KotlinSlotMetadata]` preserves the source slot before representation changes |
-| suspend function type | object state-machine carrier | no | suspend-function role in `[KotlinSlotMetadata]` preserves the source type |
-| `typealias` | no CLR TypeDef | no | assembly-level `[KotlinTypeAlias(version, bytes)]` preserves the actualized declaration, source visibility, parameters, types, and annotations |
-| Kotlin declaration annotation | a CLR custom attribute at the corresponding site when the application is representable | yes when the source application and target can be recovered exactly | `[KotlinSourceAnnotations(version, bytes)]` preserves source-only sites or facts; plugin callable source records preserve their own source signatures |
-| plugin-transformed function | transformed MethodDef | no | assembly-level `[KotlinSourceCallable(version, bytes)]` carries the source signature for Kotlin callers, keyed by the transformed declaration ID |
-| plugin-transformed property getter | getter MethodDef on the CLR property | no | the same assembly attribute carries the Kotlin property signature, keyed by the transformed getter ID; accessor annotations use normal declaration annotation sites |
-| named/default `companion object` | compiler-reserved singleton carrier, nested in a non-generic owner and hoisted beside a generic one | physical owner: yes, from the existing companion-instance link; source identity and visibility: no | `KotlinTypeMetadata` key 6 carries `{owner,name,visibility}` on the physical carrier |
-| ordinary Kotlin `object` value | a synthetic static field of the selected object type | no; another field can have the expected name | `KotlinTypeMetadata` key 10 links to the exact FieldDef's `KotlinDeclarationIdentity`, including in the runtime DLL |
-| Kotlin value class | underlying instance field and, when accessor-routed, its getter | no; CLR does not identify the field as the source value representation | `KotlinTypeMetadata` key 11 carries the source property, exact FieldDef ID, and the storage role; the accessor role also requires the selected MethodDef ID |
-| `class C { companion { … } }` member | a real static member of `C` | **yes** — a CLR static member IS the shape (`IS_STATIC_FUNCTION`/`IS_STATIC_PROPERTY`) | (none) |
-| `companion fun C.foo()` / ordinary `companion val C.bar` | released C# 14 static extension-member graph; a generic receiver additionally uses a source-named CLR wrapper plus an unspeakable receiverless Kotlin core | receiver/name/kind: **yes**, from `ExtensionAttribute` + `ExtensionMarkerAttribute`; the Kotlin core link is not in that graph | `KotlinMemberMetadata` key 9 on the generic wrapper names the selected core |
-| suspend companion extensions and context-parameter properties (staged migration) | receiverless, collision-free static of the `<File>Kt` class | no; this physical member does not preserve its association or role | `KotlinMemberMetadata` key 8 carries `{receiver,name,kind}` |
-| C# 14 companion extension property that needs private storage for const or field annotations | standard extension Property graph plus private file-facade storage | the receiver, name and accessors are recoverable; the storage link is not | `KotlinMemberMetadata` key 6 on the implementation getter carries `{owner,field}`; the field still owns CLR `Literal` and native annotations |
-| `lateinit var` | typed CLR property plus private object storage and checked getter | no; CLR metadata has no `lateinit` modifier | `Lateinit` flag on the selected getter, including an extension core, not on the field |
-| lexical lateinit initialization query transported by a producer-owned default argument | a private boolean state accessor, independent of the checked getter | no; a consuming compiler cannot infer private storage from a getter body or layout | `KotlinMemberMetadata` key 7 on the selected getter carries `{owner,method,static}` |
-| companion-block statics on generic `G<T>` | members of one compiler-generated, public, non-generic CLR carrier | CLR statics on `G<T>` would be duplicated per closed type and a bare generic owner is not a legal MemberRef parent | `KotlinTypeMetadata` key 7 carries `{owner,protectedNested?}`; `dll2klib` merges the declarations back into `G` |
-| enum with class semantics | reference class with singleton entry fields | fields alone do not determine the source enum or its order | `KotlinTypeMetadata` key 9 is the ordered `[{name,field?}]` vector; empty is significant and absent `field` means the same exact name. `KotlinEnumRuntimeApi` alone names the two instance fields and two static methods |
-| basic Kotlin enum | CLR enum | the underlying type and values are native; the Kotlin classification and ordinals are not | `KotlinBasicEnum` plus `KotlinBasicEnumOrdinal` on each enum literal; ordinal is not the CLR Constant or FieldDef position |
-| a generic owner's member or inner-constructor factory with an owner-dependent managed-reference parameter | a dedicated invariant interface retaining the pointee's required owner frame | no; the ordinary erased carrier cannot transport a managed pointer as `object` | `KotlinTypeMetadata` key 8 carries `{owner, declaration?, slots, invoke}`; `declaration` identifies the source member or constructor when present, `slots` maps generic positions to the source owner's physical positions, and `invoke` names the static forwarding MethodDef. Factory slots retain their explicit selection in `KotlinMemberMetadata` key 10. This is not a Kotlin supertype and is omitted by `dll2klib` |
-| inner constructor reached through an existential outer | generated factory slot on an erased or managed-reference operational interface | no; closing generic arguments or lowering function types can collapse distinct declaration descriptors | `KotlinMemberMetadata` key 10 carries `{inner, declaration, typeArgs}`. `declaration` is the exact frontend-selected constructor ID; `typeArgs` maps inner-owned arguments to the factory method frame. Consumers do not reselect from erased or closed parameter types. |
-| inline function body needed for cross-module lambda/non-local-return splicing | ordinary method | no | `[KotlinInline("bir-msgpack/1", content)]` |
-| `@ClrTypeAlias` constructor whose Kotlin delegation ends at a different physical signature | the selected physical CLR constructor | no; the alias TypeDef/body is absent from the runtime twin | `[KotlinConstructorAdapter(version, bytes)]` on the reference constructor, carrying the declaration parameter vector, terminal arguments, and terminal signature |
-| Kotlin `val` backed by a **`@ClrField` public field** | public field | yes if the field is CLI `initonly` or `literal`; no if it remains CLR-writable | `ReadOnly` flag on the writable field only (see [design-clr-property-model.md](design-clr-property-model.md)) |
-| reference-type nullability (`String?`) | .NET nullable reference metadata | yes for NRT-aware tools; must be emitted | `[Nullable]` / `[NullableContext]` |
-| a nullable GENERIC `T?` on an unconstrained `T` (`fun <T> f(x: T?): T?`, `Holder<T?>`, `Array<T?>`, `(T) -> T?`) | `System.Object` at that position — the one CLR slot that carries a real null for a value AND a reference instantiation (#86) | no; `object` names neither `T` nor the `?` | erased type role in `[KotlinSlotMetadata]` **plus** the slot's own `[Nullable(2)]` byte |
-| imported CLR event endpoint (`ClrEvent<T>`) | real CLR event metadata + add/remove accessors | yes for the event itself; Kotlin endpoint syntax must be synthesized | plain CLR event metadata, no DotKt attribute by default |
-| `final`/`open`/`abstract` (modality) | non-virtual / virtual / abstract | **yes** — rides .NET virtual-ness | (none) |
-| visibility | public/assembly/family, potentially widened for the inline ABI | recoverable when native access gives the same Kotlin visibility; CLR top-level NotPublic alone is ambiguous | TypeMetadata key 2 for an ambiguous or widened type; a visibility delta in `[KotlinMemberMetadata]` for a differing method, accessor or field |
-| generics, including `reified` | real CLR generic method `<T>`; demanded classifier/nullability-sensitive operations add hidden type witnesses | runtime type: yes; Kotlin nullability/classifier/reified indices: no | `[KotlinDeclarationIdentity]` separately carries semantic `reified` indices and physical witness indices |
+The [carrier catalog](../toolchain/bir-common/CompilerCarrierCatalog.cs) is the
+wire contract. Nine kinds are available to ordinary producers. One more exists
+only for the runtime standard library. Only definitions actually used are emitted.
+Names below omit the CLR `Attribute` suffix.
 
-The callable identity record always carries the exact declaration ID. Its source-name field is a
-delta: absent means the owning `MethodDef.Name` is already the Kotlin name; present means Kotlin
-uses a different spelling. It is not inferred from a mangled name.
+| Carrier | Owner and reason |
+|---|---|
+| KotlinMetadata | One assembly record. The upstream FIR serializer owns Kotlin declarations, annotations, contracts, type aliases, modifiers and plugin data. These describe the source API, not the transformed IR. |
+| KotlinClrBinding | The selected TypeDef, member, property, parameter or return row determines the record schema. A field's slot belongs inside its member record. These describe how to use the physical representation, not a second Kotlin API. |
+| KotlinBody | The executable BIR needed across modules, not present in FIR metadata. On methods and constructors, index -1 denotes the whole body; on a parameter the index selects the source default. |
+| KotlinDeclarationIdentity | Currently joins FIR links to selected definitions and retains physical generic invocation facts. This is a transitional join, not a reason to add new source facts here. |
+| KotlinClassifierIdentity | Runtime KClass token, declaration, name and interface retention for erased or substituted classifiers. The declaration token has a trimming contract. |
+| KotlinCompanionInstance | The declaring type points to its companion carrier. The runtime can inspect the type directly. |
+| KotlinAliasedCompanionInstance | Repeated runtime assembly registrations for types owned by another assembly. Those types cannot carry the preceding local link. |
+| KotlinBasicEnum | Runtime classification on an enum TypeDef, including enums with no literals. |
+| KotlinBasicEnumOrdinal | A literal's Kotlin ordinal is neither its CLR Constant nor a FieldDef position. |
+| KotlinEnumRuntimeApi | A class-backed enum has no native enum table. Its runtime entry points are independent of the compiler's source enum table. |
+
+The last six records are read by the standard library using CLR reflection, not
+by a KLIB reader. They must remain usable without a compiler, protobuf or
+MessagePack decoder. Combining them into one tagged bag would lose typed
+constructor arguments, target restrictions or trimming information.
 
 ### Native facts are authoritative
 
-The compiler uses one [carrier catalog](../toolchain/bir-common/CompilerCarrierCatalog.cs)
-for definitions, transport selection and PE admission: 15 ordinary/reference carrier
-kinds and one additional runtime-only alias kind. Runtime mode retains ten of the
-ordinary kinds plus the alias. An individual image defines only the carriers
-it uses. Admission binds exact local constructors and their valid sites; neither
-named lookalikes nor carrier existence establishes Kotlin ABI ownership.
+FIR supplies the source surface. Native CLI rows supply actual layout, event
+accessors, constants and external interop attributes. Do not infer Kotlin
+modifiers from CLR flags or duplicate those modifiers in a binding record.
+The selected declaration joins these views even when a plugin rewrites a
+signature. Reference assemblies keep both views when bodies are stripped.
 
-Both reference consumers pair rich enum key 9 with the API record and validate
-the selected FieldDefs and MethodDefs. The runtime uses the API record alone:
-it does not read compiler MessagePack metadata. Stripping bodies does not change
-the selected declarations or their Kotlin source entry order.
-
-- Read an unrenamed callable name from its owning MethodDef, and field mutability from
-  `FieldAttributes.InitOnly` / `Literal` when those flags already express the Kotlin contract.
-  A method whose physical name differs and a source-read-only field that is physically writable
-  still need their source facts.
-- Read a native import's settings from `ImplMap` and its owning MethodDef. After P/Invoke binding,
-  neither source-annotation records nor pre-plugin callable records repeat the raw `DllImport`
-  application for that selected declaration.
-- Read a default from the owning Param's CLR Constant when it reconstructs the same value
-  in the same argument slot. Keep the Kotlin expression when it needs evaluation or when the
-  CLR representation does not identify the same default.
-- Preserve source facts that cannot be obtained from a native metadata row. An empty
-  field/property association, a changed callable signature, a generic storage substitution, or a
-  different source visibility is not evidence that a carrier can be removed.
-
-Ordinary annotations with scalar, vector, unambiguous native enum, or resolvable
-class-literal arguments can be recovered from CLR constructor and CustomAttribute rows. Class
-literals use the serialized CLR type token, including its declaring type and array nesting.
-A matching type declaration site with only local native applications has no sideband;
-member sites use their declaration ID and native row associations. The sparse
-source record refers to the native applications it can recover and stores only residual
-applications in their original Kotlin order. Generic and value parameters use the owning
-declaration's slot correspondence, not an assumption that every physical row is a Kotlin slot.
-External applications select scoped CustomAttribute occurrences explicitly; unrelated external
-MemberRefs are not projected as Kotlin annotations. Fixed argument names come from the selected
-constructor's Param rows, and supported named arguments come from the attribute blob.
-When an ordinary application differs only by the source argument order, its source site stores
-just a permutation of those native arguments, not a second copy of their values.
-For pseudo-attributes an explicit source selection instead reads the CLR flag, FieldLayout,
-or FieldMarshal data. Source choices that the physical row cannot identify, such as an
-omitted constructor argument or an offset that was not emitted, must not be inferred from
-an unrelated flag or layout. When a named pseudo-attribute operand is encoded exactly,
-the sideband records only which operands were explicitly supplied and their order.
-Descriptor placeholders and defaulted operands do not become source arguments.
-Native nesting is read from DeclaringType. Field-only properties use their existing FieldDef
-for field annotations, but have no matching Property row for property annotations. A backed or
-delegated property keeps only the explicit field association where CLR alone cannot express it.
-When that field is relocated to a companion extension's file facade, the source site uses the
-getter's existing storage association instead of recording a second field name.
-An explicit source site remains authoritative, including an empty site when a plugin only
-adds physical applications. Unmapped sites and unrepresentable arguments retain source
-metadata. Pre-plugin callables use this same representation for their declaration
-annotation sites; the signature record retains type-use annotations, not a separate
-copy of declaration annotations. `SOURCE`-retained applications belong in neither representation.
-
-The attributes are **compiler-EMBEDDED per-assembly** as internal `DotKt.Runtime.CompilerServices.*` types (like csc's
-own `NullableAttribute`/`IsReadOnlyAttribute`) — there is **no referenced `DotKt.Runtime` DLL** (that runtime is
-ELIMINATED; the real CLR stdlib superseded it). They are metadata-only, never executed. The shipping runtime implementation is `DotKt.Stdlib.dll`.
-
-`KotlinMemberMetadata` combines source-only flags, visibility deltas, source method links,
-source generic bounds, logical suspend results, and property and extension edges on their owning
-physical member. Its flags include `Infix=1`, `Operator=2`, `Suspend=4`, `LowPriority=8`,
-`Lateinit=128` and `ReadOnly=256`.
-`bir2cir` consumes the source priority annotation into that flag; `ilemit` emits the authored carrier unchanged.
-`dll2klib` restores the standard `kotlin.internal.LowPriorityInOverloadResolution` annotation and
-`HAS_ANNOTATIONS` on each projected source function, without interpreting names or repeating overload resolution.
-Physical cold entries and state-machine helpers are not additional source declarations. This source fact is
-independent of the projection policy that assigns low priority to synthetic foreign-CLR overload views.
-
-Key 5 records only the Kotlin accessor facts missing from a unique Property/MethodSemantics
+Member binding key 5 records only the Kotlin accessor facts missing from a unique Property/MethodSemantics
 relationship on the actual declaring type. Without that relationship it carries name, role and an
 opaque association; with it a different source spelling needs only the name. Keep an association
 referenced by a bridge or required to select the Kotlin declaration behind an interface
@@ -163,7 +83,7 @@ assembly attributes, type-token operands and dependencies of retained attribute 
 a materialized CLR facade does not get facade attributes.
 
 Provenance says which carriers may be trusted, not which signatures use the
-Kotlin ABI. A normal Kotlin TypeDef carries the authored role in `[KotlinTypeMetadata]`
+Kotlin ABI. A normal Kotlin TypeDef carries the authored role in `[KotlinClrBinding]`
 in both the reference and implementation DLL. Generated implementation
 TypeDefs carry a distinct role so their internal ABI is not inferred from an
 ordinary user-visible CLR attribute. The flags are independent of the role:
@@ -178,8 +98,7 @@ because another class in the same DLL needs that restoration.
 ## Pipeline
 
 ```text
-  kotc:     records Kotlin declaration identities, modifiers, types, receivers,
-            contexts, source visibility, inline/default bodies, and nullability in BIR
+  kotc:     serializes FIR and selected declaration links; projects executable IR into BIR
   bir2cir:  selects physical CLR declarations and signatures, constructs carrier attributes,
             and preserves source facts before representation changes
   ilemit:   emits the authored CIR declarations, attributes, provenance, and NRT metadata
@@ -225,7 +144,7 @@ A basic CLR enum still owns the nested carrier and round-trips as an enum, but h
 ECMA-335 enum types cannot own the `.cctor` needed to initialize that reference-valued accessor. Degrading the enum to
 a class would lose enum-entry semantics, so the C# accessor is explicitly deferred for this owner kind.
 The physical owner carries `KotlinCompanionInstance(System.Type)`, naming the exact carrier TypeDef in its module.
-`KotlinTypeMetadata` key 6 on that carrier retains only the semantic owner, name and visibility. Neither physical
+`KotlinClrBinding` key 6 on that carrier retains only the semantic owner, name and visibility. Neither physical
 owner identity, placement nor generic arity is serialized a second time. `ilemit` emits the authored CIR attributes 1:1.
 
 `dll2klib` and reference indexing share the PE association check before projecting types. It requires a unique
@@ -247,7 +166,7 @@ projection indexes or hiding are populated, so it cannot abort assembly conversi
 
 `bir2cir` erases a possibly-value `X?` to `object` in every reified ARGUMENT and an open `Nullable(Tv)` everywhere
 (carrier-argument erasure, `docs/dotkt-semantics.md` §9c-bis), and records the pre-erasure type node on the same
-slot in `[KotlinSlotMetadata]`. The position set is the full declaration surface, not a subset:
+slot in `[KotlinClrBinding]`. The position set is the full declaration surface, not a subset:
 
 | slot | carrier rides |
 |---|---|
@@ -263,7 +182,7 @@ carrier when it has an open `Nullable(Tv)` anywhere, or a possibly-value `X?` in
 and restores `List<Any?>`, a DIFFERENT Kotlin type a consumer's own `List<Int?>` cannot bind to. A direct `Int?`
 HEAD is deliberately not eligible: it keeps its `System.Nullable<int32>` and reads back without help.
 
-### `KotlinTypeMetadata` hierarchy — the edge a per-slot carrier cannot reach
+### `KotlinClrBinding` hierarchy — the edge a per-slot carrier cannot reach
 
 A SUPERTYPE ARGUMENT erases like any other reified argument, and it is the one erased position with no declaration
 slot to hang a carrier on. Left unrestored it is a **Kotlin SOURCE break**, not an internal one: a consumer that
@@ -274,8 +193,8 @@ TYPE-LEVEL carrier:
 
 | carrier | rides | payload |
 |---|---|---|
-| `KotlinTypeMetadata` key 4 | TypeDef | the exact Kotlin TypeNode represented by a physical declaration |
-| `KotlinTypeMetadata` key 5 | TypeDef | `{base?, interfaces?, interfaceAliasTargets?, bounds?, variances?, nullableFrame?}`; source edges and generic deltas |
+| `KotlinClrBinding` key 4 | TypeDef | the exact Kotlin TypeNode represented by a physical declaration |
+| `KotlinClrBinding` key 5 | TypeDef | `{base?, interfaces?, interfaceAliasTargets?, bounds?, variances?, nullableFrame?}`; source edges and generic deltas |
 
 The payload is the same opaque TypeNode encoding every other carrier uses, so no new format is introduced; `bounds`
 maps a TYPE parameter's index to the pre-erasure list of that parameter's upper bounds, which erase for the same
@@ -290,7 +209,7 @@ source slot with the final physical flag using the declaration frame. `variances
 Kotlin class covariance or an interface whose physical signatures require a CLR-invariant parameter.
 
 The static factory for a projected Kotlin constructor carries a `factory` invocation plan in
-`KotlinMemberMetadata` key 11. It records the number of primary CLR slots, the captured outer prefix, and, in factory
+`KotlinClrBinding` key 11. It records the number of primary CLR slots, the captured outer prefix, and, in factory
 slot order, the primary slot, required interface bound (in the owner's binder), and native-argument
 requirement of each extra slot. The reference assembly retains this relation. The consumer selects
 the factory by declaration identity and matches the named bound against its shipped MethodDef's
@@ -365,7 +284,7 @@ not a reconstructed CLR classifier, without teaching dll2klib which transform pr
 
 ### Declaration-owned generic representation frames
 
-`nullableFrame` records the source/physical generic correspondence in `KotlinTypeMetadata` key 5
+`nullableFrame` records the source/physical generic correspondence in `KotlinClrBinding` key 5
 or a method's `KotlinDeclarationIdentity` payload. Its current fields are `sourceArity`, `nullable`, `storage`,
 `nullableStorage`, and `order`, with `element` and `nullableElement` when a Kotlin list construction needs
 those witnesses. The companion arrays contain sorted, distinct source indices. Canonical slots are ordinary
@@ -498,13 +417,13 @@ From the **consumer surface**, an imported inline body and a reified type parame
   lifted into a closure, SAM shim, suspend state machine, or generated object captures the witness using the lift's
   explicit type-argument correspondence. Physical call arguments are materialized only after Kotlin factory and
   intrinsic recognition, so those semantic passes continue to see exactly the source-visible arity.
-- No full frontend body is needed merely for reification. `[KotlinInline]` carries raw BIR only when lambda/non-local
+- No full frontend body is needed merely for reification. `[KotlinBody]` carries raw BIR only when lambda/non-local
   return splicing requires the body.
 - The **only** thing true inlining buys that a generic-method call can't: a **non-local return through a lambda
   parameter**. Without the body we can't inline, so such a call simply won't compile on the consumer (a normal
   "return not allowed here") — not silent breakage.
 
-`[KotlinDeclarationIdentity]` and `[KotlinInline]` carry these separate facts. The inline matrix is:
+`[KotlinDeclarationIdentity]` and `[KotlinBody]` carry these separate facts. The inline matrix is:
 
 | case | result |
 |---|---|
@@ -515,9 +434,9 @@ From the **consumer surface**, an imported inline body and a reified type parame
 
 **Where inlining happens.** DotKt does NOT run the standard JVM IR `FunctionInlining` lowering — its pipeline is the
 four layers `dll2klib` / `kotc` / `bir2cir` / `ilemit` (the frontend is
-`…Fir2Ir then ClrBackendPhase`, no JVM lowerings). **Inlining (the `[KotlinInline]` splice) is a `bir2cir` (BIR→CIR)
+`…Fir2Ir then ClrBackendPhase`, no JVM lowerings). **Inlining (the `[KotlinBody]` splice) is a `bir2cir` (BIR→CIR)
 responsibility.** kotc projects the call and caller-lambda body to a `callInline` BIR node; bir2cir resolves either
-the same-module raw stash or the referenced `[KotlinInline]` payload and performs the splice. Lambda-less inline funs
+the same-module raw stash or the referenced `[KotlinBody]` payload and performs the splice. Lambda-less inline funs
 are left as ordinary calls for the JIT. `inline` is decoration unless a lambda literal is passed; `reified` remains
 a Kotlin semantic declaration fact, independent of the structurally derived nullability-witness ABI.
 Because inlining is over raw BIR, the
@@ -525,14 +444,14 @@ cross-module fix is **lighter than JVM's `@Metadata`** (no frontend IR deseriali
 
 1. **emit** — `bir2cir` freezes the raw inline payload
    `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}` before lowering; `ilemit` stamps those
-   bytes verbatim as `[KotlinInline("bir-msgpack/1", content)]`. `lifted` closes the body transitively over every
+   bytes verbatim as `[KotlinBody(-1, "bir-msgpack/1", content)]`. `lifted` closes the body transitively over every
    `generated:true` file-class method reached by a `newDelegate`.
 2. **project** — `dll2klib` preserves the inline modifier in KLIB metadata; the body stays in the assembly
    and is read at splice time.
 3. **resolve** — the ordinary KLIB frontend sees the function as inline, so the consumer frontend accepts a
    non-local `return` through the lambda.
 4. **splice** — the consumer's `bir2cir` emits an `inlineSplice` node (the call's value/lambda bindings), reads
-   `[KotlinInline].Body` from the `--ref`'d library, parses it, re-hoists carried generated methods into the
+   `[KotlinBody].Body` from the `--ref`'d library, parses it, re-hoists carried generated methods into the
    consumer file class under fresh names, and splices the callee body HERE with substitution: a
    callee param `local` → its bound value; a `delegateInvoke` of a lambda param → the caller's lambda body (binding its
    param). A `return` in that spliced lambda body emits a `ret` from the caller → non-local return works. CFG labels are

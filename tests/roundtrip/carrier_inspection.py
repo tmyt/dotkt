@@ -11,7 +11,7 @@ def slot_payloads(sites, inspector, role="exact"):
     for owner, key, target, *declaring in sites:
         matches = [attribute for attribute in owner.get(key, [])
                    if attribute.get("attr", {}).get("name") ==
-                   "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute"]
+                   "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
         assert len(matches) <= 1, f"duplicate slot metadata on {target} {owner.get('name')!r}"
         method = owner if target == "Return" else declaring[0] if declaring else None
         attributes.extend((attribute, target, method, owner) for attribute in matches)
@@ -53,7 +53,7 @@ def type_payloads(declarations, inspector=None, facet="representation"):
     requests = []
     for declaration in declarations:
         matches = [a for a in declaration.get("attrs", []) if a.get("attr", {}).get("name") ==
-                   "DotKt.Runtime.CompilerServices.KotlinTypeMetadataAttribute"]
+                   "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
         assert len(matches) <= 1, f"duplicate type metadata on {declaration.get('name')!r}"
         if matches:
             codec, content = matches[0]["args"]
@@ -86,7 +86,7 @@ def _member_payloads(sites, inspector):
     prefix = "DotKt.Runtime.CompilerServices."
     for method, owner in sites:
         attributes = method.get("attrs", [])
-        members = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinMemberMetadataAttribute"]
+        members = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinClrBindingAttribute"]
         if not members:
             continue
         assert len(members) == 1, f"duplicate member record for {method['name']}"
@@ -134,10 +134,11 @@ def property_accessors(owner, inspector=None):
 
 
 def executable_payload(attribute, inspector):
-    codec = attribute["args"][0]["value"]
+    assert attribute["args"][0]["value"] == -1
+    codec = attribute["args"][1]["value"]
     assert codec == "bir-msgpack/1", "missing selected executable codec"
     return json.loads(subprocess.check_output([
-        "dotnet", inspector, "--decode-carrier", codec, attribute["args"][1]["bytes"],
+        "dotnet", inspector, "--decode-carrier", codec, attribute["args"][2]["bytes"],
     ], text=True))
 
 _record_reader = None

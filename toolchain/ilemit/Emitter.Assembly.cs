@@ -722,7 +722,7 @@ sealed partial class Emitter
 
     // Define a type's constructors from its CIR (idempotent). Normally runs in pass 3, but BuildAttribute pulls it EARLY when
     // stamping a param/method attribute whose attribute type is emitted in THIS assembly (e.g. the generated
-    // `KotlinDefaultAttribute(int,string,byte[])` on a defaulted parameter). Pass 3 declares members type-by-type,
+    // `KotlinBodyAttribute(int,string,byte[])` on a defaulted parameter). Pass 3 declares members type-by-type,
     // so an attribute on an earlier type may need a constructor declared by a later type. Defining constructors
     // on demand makes that exact constructor available at its first use. Interfaces/enums/file classes have no CIR ctors.
     void EnsureCtorsDefined(TypeInfo ti)

@@ -10,7 +10,7 @@ static class MemberMetadataCodecTests
             Signature: new DeclarationIdentitySignature([], variable));
         const MemberMetadataTarget method = MemberMetadataTarget.Method;
         const string codec = TypeNodeCarrier.Codec;
-        var value = new MemberMetadata(MemberFlags.Suspend | MemberFlags.Operator, "protected",
+        var value = new MemberMetadata(MemberFlags.Suspend, "protected",
             new MemberOrigin(id, UseOwnName: true),
             new Dictionary<int, TypeNode[]> { [1] = [variable], [0] = [] },
             new MemberSuspendResult.SourceReturn());
@@ -41,7 +41,7 @@ static class MemberMetadataCodecTests
         RequireReject(() => decoded.Origin.ResolveName("physical", null), "missing own name");
 
         var receiver = new TypeNode.Fqn("Probe.Receiver");
-        var property = new MemberMetadata(MemberFlags.Lateinit,
+        var property = new MemberMetadata(
             Accessor: new("current", "get", "p1", "p0", "Changed", Inherited: true),
             Storage: new("Holder", "storage"), LateinitState: new("Holder", "state-declaration-id"),
             CompanionExtension: new(receiver, "current", "get"), ExtensionCore: "get_source");
@@ -59,10 +59,8 @@ static class MemberMetadataCodecTests
             "only the distinct source name is carried");
         RequireReject(() => partial.Accessor.Resolve(null, null), "missing exact edge for partial accessor");
         RequireReject(() => new MemberPropertyAccessor(EventAdderId: "adder-id").Resolve("clr", "set"), "event on native setter");
-        var noStorage = new MemberMetadata(MemberFlags.Lateinit);
-        Require(Roundtrip(noStorage, method) == noStorage, "lateinit flag independent of storage and query");
-        var field = new MemberMetadata(MemberFlags.ReadOnly, CompanionExtension: new(receiver, "value", "field"));
-        Require(Roundtrip(field, MemberMetadataTarget.Field) == field, "read-only extension field");
+        var field = new MemberMetadata(CompanionExtension: new(receiver, "value", "field"));
+        Require(Roundtrip(field, MemberMetadataTarget.Field) == field, "extension field");
         Reject(MemberMetadataCodec.Encode(field, MemberMetadataTarget.Field), method);
         Reject(MemberMetadataCodec.Encode(property, method), MemberMetadataTarget.Field);
         RequireReject(() => MemberMetadataCodec.Encode(property with { Accessor = new(Kind: "set", EventAdderId: "adder-id") },

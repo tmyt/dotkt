@@ -25,7 +25,7 @@ static partial class RoundtripMetadata
                     throw new InvalidOperationException("Source data identity was not consumed");
                 foreach (var type in restored.Types.Value) FinalizeTypeMetadata(type, runtime);
                 ExpectTypeMetadata(restored.Types.Value[0], new(KotlinTypeRole.Authored,
-                    runtime ? KotlinTypeFlags.Data : KotlinTypeFlags.Data | KotlinTypeFlags.Object));
+                    runtime ? KotlinTypeFlags.None : KotlinTypeFlags.Object));
                 ExpectTypeMetadata(restored.Types.Value[1], new(KotlinTypeRole.Authored));
                 var attributes = restored.Types.Value[0].Attrs.Value;
                 StampTypeHeaders(restored, runtime);

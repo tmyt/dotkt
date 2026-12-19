@@ -31,7 +31,6 @@ static partial class RoundtripMetadata
     const string Ns = CompilerCarrierCatalog.Namespace;
     const string ClrNs = "System.Runtime.CompilerServices.";
     const string SourceLowPriority = "kotlin.internal.LowPriorityInOverloadResolution";
-    const string AKInline = CompilerCarrierCatalog.Inline;
     const string AKEnumRuntimeApi = CompilerCarrierCatalog.EnumRuntimeApi;
     internal const string RuntimeClassifierAttribute = CompilerCarrierCatalog.ClassifierIdentity;
     internal const string RuntimeCompanionAttribute = CompilerCarrierCatalog.CompanionInstance;
@@ -53,7 +52,6 @@ static partial class RoundtripMetadata
         file.KotlinMetadata = default;
     }
 
-    const string AKConstructorAdapter = CompilerCarrierCatalog.ConstructorAdapter;
     const string ANullable      = ClrNs + "NullableAttribute";
     const string ANullableCtx   = ClrNs + "NullableContextAttribute";
 

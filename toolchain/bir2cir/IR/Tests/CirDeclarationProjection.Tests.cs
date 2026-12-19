@@ -38,7 +38,7 @@ static partial class CirDeclarationProjection
             Types = Array.Empty<IBirTypeDeclaration>() };
         RoundtripMetadata.PrepareMetadata(source, runtimeMode: false, (_, _, _, _) =>
             throw new InvalidOperationException("Exact slot fixture has no raw method identity to transfer"));
-        AddCarrierDefinition(source, "KotlinSlotMetadataAttribute");
+        AddCarrierDefinition(source, "KotlinClrBindingAttribute");
         var declarations = ReadCirFileDeclaration(source);
         if (declarations.Properties.Value[0].GetSlot.Value != declarations.Methods[0].LocalMethodDefinitionSlot.Value)
             throw new Exception("Property projection did not preserve the exact accessor slot");
@@ -52,7 +52,9 @@ static partial class CirDeclarationProjection
             var attribute = site.Single(a => a.Attr is TypeNode.Fqn { Name: SlotMetadataCodec.AttributeName });
             if (attribute.Args[0] is not AttributeArgument.TextValue { Value: TypeNodeCarrier.Codec } codec
                 || attribute.Args[1] is not AttributeArgument.BytesValue bytes
-                || !TypeNodeDataEquality.Equal(SlotMetadataCodec.Decode(codec.Value, bytes.Bytes, target).Exact, nested))
+                || !TypeNodeDataEquality.Equal((target == SlotMetadataTarget.Field
+                    ? MemberMetadataCodec.Decode(codec.Value, bytes.Bytes, MemberMetadataTarget.Field).FieldSlot
+                    : SlotMetadataCodec.Decode(codec.Value, bytes.Bytes, target)).Exact, nested))
                 throw new Exception("Slot handoff lost its exact source metadata payload");
         }
 

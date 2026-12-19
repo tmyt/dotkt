@@ -105,7 +105,7 @@ static partial class OpaqueCarrierTypeBinding
             }
             if (node is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn attributeType)
             {
-                if (attributeType.Name == DefaultBirCarrier.AttributeName)
+                if (DefaultBirCarrier.IsDefault(attribute))
                     DefaultBirCarrier.Rewrite(attribute, expression => {
                         if (payloadTypes.Count > 0) BindExecutablePayload((BirGraphValue)expression, payloadTypes, publishField: publishField);
                         MaterializedBirPayload.HideSourceSpans((BirGraphValue)expression);
