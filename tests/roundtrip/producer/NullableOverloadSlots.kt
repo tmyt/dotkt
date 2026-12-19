@@ -7,6 +7,11 @@ interface OverloadSlotMarker : CoroutineContext.Element {
 class OverloadSlotElement : AbstractCoroutineContextElement(OverloadSlotMarker), OverloadSlotMarker
 class OverloadSlotResult<T>(val marker: OverloadSlotMarker?, val selected: String)
 
+fun <T> remoteTextResult(text: String) = "direct"
+fun <T> remoteTextResult(read: () -> String?) = read() ?: "absent"
+fun <T> remoteIntResult(number: Int) = 0
+fun <T> remoteIntResult(read: () -> Int?) = read() ?: -1
+
 fun <T> remoteOverloadSlot(value: T): OverloadSlotResult<T> = OverloadSlotResult(null, "value")
 fun <T> remoteOverloadSlot(marker: OverloadSlotMarker? = null): OverloadSlotResult<T> =
     OverloadSlotResult(marker, "marker")

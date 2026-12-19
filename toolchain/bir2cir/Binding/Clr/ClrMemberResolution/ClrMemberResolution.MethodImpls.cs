@@ -123,6 +123,10 @@ static partial class ClrMemberResolution
         {
             TypeNode.Fqn f => Nominal(f),
             TypeNode.Array array => array with { Elem = Compare(array.Elem) },
+            // A value descriptor can retain Kotlin nullability inside a delegate
+            // or generic argument. It does not construct Nullable<T> for a reference.
+            TypeNode.Nullable { Of: TypeNode.Fqn underlying } when valueShape
+                && ownerIndex?.LinkedSlotDefinition(underlying) is { IsValueType: false } => Compare(underlying),
             // Compare the document's physical nullable wrapper with metadata's constructed Nullable`1<V>.
             TypeNode.Nullable nullable => linkScopes ? new TypeNode.Nullable(Compare(nullable.Of))
                 : Nominal(new TypeNode.Fqn("System.Nullable", [nullable.Of])),
