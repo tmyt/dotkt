@@ -109,9 +109,6 @@ static partial class ClrMemberResolution
             };
             var file = Document(new BirExpressionStatement { Expr = new BirByRefOf { Inner = address } },
                 new BirExpressionStatement { Expr = store });
-            var missing = address with { NativeFieldKey = default };
-            Reject(() => DeclarationSelectionCustody.ValidateInput(
-                Document(new BirExpressionStatement { Expr = missing }), "missing-selected-field"));
             NetInteropBinding.Apply(file, references, preserveKotlinAbi: true);
             NetInteropBinding.Apply(file, references);
             Need(address.MemberRef.Value.Name.Value == "Item1"

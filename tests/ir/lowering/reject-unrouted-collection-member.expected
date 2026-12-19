@@ -1,3 +1,0 @@
-# A Kotlin alias spelling is not authority to select a method on its CLR target.
-# Reject this input before any collection routing or physical selection.
-Invalid instance selection

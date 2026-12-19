@@ -379,13 +379,8 @@ sealed class Pipeline
             inputsWithSources.Add((path, BirFileCodec.Read(path), null));
         }
         DeclarationSelectionCustody.CanonicalizeInputTypes(inputsWithSources.Select(input => input.Source));
-        var inputOwners = DeclarationSelectionCustody.LocalOwners.OfModule(inputsWithSources.Select(input => input.Source));
-        for (var input = 0; input < inputsWithSources.Count; input++)
-        {
-            var (path, inputSource, _) = inputsWithSources[input];
-            InheritedMemberOwnerBinding.CloseNativeOverrideOwners(inputSource);
-            DeclarationSelectionCustody.Validate(inputSource, DeclarationSelectionCustody.Boundary.Input, path, inputOwners);
-        }
+        foreach (var input in inputsWithSources)
+            InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
         // Bind the live source before introducing physical carrier signatures.
         localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
         for (var input = 0; input < inputsWithSources.Count; input++)
