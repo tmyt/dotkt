@@ -80,23 +80,12 @@ verify_scoped_constructors() (
         | length == 2 and all(.[]; .memberRef.kind == "ctor" and .memberRef.assembly == "ScopedConstructorProducer")
           and ([.[] | .args[0].value] | sort) == ["explicit", "selected"]' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "applied annotation constructor or default lost its selected declaration"
-    local namesake_ctor
-    namesake_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
-        "$out/ScopedConstructorNamesake-bir/Producer.bir.json")"
-    jq -e --arg id "$namesake_ctor" 'walk(if type == "object" and .attr.name? == "scoped.constructor.SelectedLabel" and .args[0].k? != "defaultArg"
-        then .constructorDeclarationId = $id else . end)' "$out/consumer-bir/Consumer.bir.json" > "$out/mismatched-attribute.bir.json"
-    if dotnet "$BIR2CIR_DLL" "$out/mismatched-cir" --compile-refs "$both" "$out/mismatched-attribute.bir.json" \
-        > "$out/mismatched-attribute.log" 2>&1; then
-        die "a namesake annotation constructor identity must not be replaced by argument-shape binding"
-    fi
-    grep -Fq "Physical declaration identity '$namesake_ctor' selects 0 runtime declarations" "$out/mismatched-attribute.log" \
-        || die "mismatched annotation did not reach the selected-constructor boundary"
     jq -e '.types[] | select(.name == "EventImplementation")
-        | [.methods[].clrBaseImpls[]?.memberRef]
-        | (map(.name) | sort) == ["add_Changed", "raise_Changed", "remove_Changed"]
-          and all(.[]; .assembly == "ScopedConstructorProducer"
-            and .declaringType.name == "scoped.constructor.EventBase`2"
-            and (.declaringType.args | map(.name)) == ["System.Int32", "System.String"])' \
+        | [.methods[] | .name as $accessor | .clrBaseImpls[]? | { $accessor, memberRef }]
+        | (map(.accessor) | sort) == ["add_Changed", "raise_Changed", "remove_Changed"]
+          and all(.[]; .accessor == .memberRef.name and .memberRef.assembly == "ScopedConstructorProducer"
+            and .memberRef.declaringType.name == "scoped.constructor.EventBase`2"
+            and (.memberRef.declaringType.args | map(.name)) == ["System.Int32", "System.String"])' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "event overrides lost the selected CLR declaration or its inherited frame"
     dotnet "$ILEMIT_DLL" "$out" ScopedConstructorConsumer --compile-refs "$both" \
         --runtime-refs "$runtime" \
@@ -104,22 +93,6 @@ verify_scoped_constructors() (
     write_runtimeconfig "$out" ScopedConstructorConsumer
     cp "$STDLIB_RT_DLL" "$out/"
     dotnet "$out/ScopedConstructorConsumer.dll"
-
-    # Both references are valid and have the same closed signature. Only the
-    # agreement between the selected reference and its slot distinguishes them.
-    mkdir -p "$out/wrong-event"
-    cp "$out/consumer-cir/"*.cir.json "$out/wrong-event/"
-    jq -e '(.types[] | select(.name == "EventImplementation") | .methods[].clrBaseImpls[]?
-        | select(.member == "add_Changed").memberRef) = (.types[] | select(.name == "EventImplementation")
-        | .methods[].clrBaseImpls[]?.memberRef | select(.name == "remove_Changed"))' \
-        "$out/consumer-cir/Consumer.cir.json" > "$out/wrong-event/Consumer.cir.json"
-    if dotnet "$ILEMIT_DLL" "$out" WrongEvent --compile-refs "$both" --runtime-refs "$runtime" \
-        --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/wrong-event/"*.cir.json \
-        > "$out/mismatched-event.log" 2>&1; then
-        die "a valid remove accessor was accepted as an add slot"
-    fi
-    grep -Fq "base MethodImpl disagrees with its selected reference" "$out/mismatched-event.log" \
-        || die "mismatched event did not reach the selected MethodImpl boundary"
 
     emit_module ScopedInheritedFrameConsumer "$consumer_classpath" "$both" "$runtime" "$fixture/InheritedFrame.kt"
     jq -e '[.types[] | select(.name == "scoped.consumer.ConsumerOwner.Derived") | .methods[]

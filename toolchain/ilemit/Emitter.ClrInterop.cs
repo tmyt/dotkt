@@ -30,7 +30,7 @@ sealed partial class Emitter
         _il.Emit(OpCodes.Br, done);
         _il.MarkLabel(has);
         _il.Emit(OpCodes.Unbox_Any, elem);
-        EmitConstructor(_il, OpCodes.Newobj, LinkClrCtor(nt, e.CtorRef));
+        EmitConstructor(_il, OpCodes.Newobj, LinkClrCtor(e.CtorRef));
         _il.MarkLabel(done);
         return nt;
     }
@@ -52,7 +52,7 @@ sealed partial class Emitter
         var elem = NativeType(e.Elem);
         var nt = ConstructedType(Bcl("System.Nullable`1"), elem);
         EmitExpr(e.E);
-        EmitConstructor(_il, OpCodes.Newobj, LinkClrCtor(nt, e.CtorRef));
+        EmitConstructor(_il, OpCodes.Newobj, LinkClrCtor(e.CtorRef));
         return nt;
     }
 
@@ -64,8 +64,7 @@ sealed partial class Emitter
         var loc = _il.DeclareLocal(nt);
         _il.Emit(OpCodes.Stloc, loc);
         _il.Emit(OpCodes.Ldloca, loc);
-        EmitMethod(_il, OpCodes.Call, RequireDeclaringType(RequiredRef<MethodInfo>(e.HasValueRef,
-            "a nullable conversion"), nt, "nullableHasValue"));
+        EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.HasValueRef, "a nullable conversion"));
         return Bcl("System.Boolean");
     }
 
@@ -79,7 +78,7 @@ sealed partial class Emitter
         // node lands on an already-unwrapped value. `stloc` of a raw `elem` into a `Nullable<elem>` local would
         // REINTERPRET its bytes as the {HasValue,value} struct layout -> `.Value` reads garbage (a Char 'x' -> 0).
         // The stack already holds `elem` -- nothing to do.
-        var getter = RequireDeclaringType(RequiredRef<MethodInfo>(e.ValueRef, "a nullable conversion"), nt, "nullableValue");
+        var getter = RequiredRef<MethodInfo>(e.ValueRef, "a nullable conversion");
         if (SameEmittedType(src, elem)) return elem;
         // Any source that is neither the unwrapped `elem` nor the `Nullable<elem>` we expect would be
         // silently byte-reinterpreted by the `stloc` below. Fail loud so a future frontend shape surfaces
@@ -118,9 +117,6 @@ sealed partial class Emitter
         return Bcl("System.Type");
     }
 
-    Type HandleInfrastructureType(string name) =>
-        _target.CoreAssembly.GetType(name, throwOnError: true, ignoreCase: false);
-
     Type EmitClrMethodDefinition(CirMethodDefinition e)
     {
         if (e.LocalMethodDefinitionSlot.IsNull || e.MemberRef.IsNull
@@ -140,18 +136,11 @@ sealed partial class Emitter
                 ?? throw new InvalidOperationException("ilemit: methodDefinition does not name a method");
             RequireDefinitionFrame(reference, method.DeclaringType, "methodDefinition");
         }
-        var convert = RequiredRef<MethodInfo>(e.FromHandleRef, "method handle conversion");
-        var inputs = convert.GetParameters();
-        if (!convert.IsStatic || convert.IsGenericMethod || inputs.Length != 2
-            || inputs[0].ParameterType != HandleInfrastructureType("System.RuntimeMethodHandle")
-            || inputs[1].ParameterType != HandleInfrastructureType("System.RuntimeTypeHandle")
-            || convert.ReturnType != HandleInfrastructureType("System.Reflection.MethodBase"))
-            throw new InvalidOperationException("ilemit: invalid method-definition handle conversion");
         // This operand names the MethodDef, not a TypeSpec in the current call frame.
         Sanction(method);
         EmitMethod(_il, OpCodes.Ldtoken, method);
         _il.Emit(OpCodes.Ldtoken, method.DeclaringType);
-        EmitMethod(_il, OpCodes.Call, convert);
+        EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "method handle conversion"));
         var result = MapType(e.Ret);
         _il.Emit(OpCodes.Castclass, result);
         return result;
@@ -364,16 +353,14 @@ sealed partial class Emitter
         var args = e.Args;
         // bir2cir already resolved the constructor and carried its complete scalar memberRef. Link that exact
         // declaration; there is no argument-applicability or arity fallback here.
-        var ctor = LinkClrCtor(type, e.MemberRef);
+        var ctor = LinkClrCtor(e.MemberRef);
         EmitArgs(args, ParametersOf(ctor));
         EmitConstructor(_il, OpCodes.Newobj, ctor);
         return type;
     }
 
     // PrimaryFromRef already anchors the declaration onto the exact use-site owner from the scalar reference.
-    /// <summary>The constructor a `newClr` or a base delegation names. A lookup, not a choice.</summary>
-    ConstructorInfo LinkClrCtor(Type type, MemberRefNode reference)
-        => RequireDeclaringType(RequiredRef<ConstructorInfo>(reference, MemberRefNode.Kinds.Ctor), type, "construction");
+    ConstructorInfo LinkClrCtor(MemberRefNode reference) => RequiredRef<ConstructorInfo>(reference, "construction");
 
     // The scalar reference supplies the complete declaration identity. This helper only projects that identity into
     // the target metadata universe; it does not construct or rank a candidate set from the call node.
@@ -500,7 +487,7 @@ sealed partial class Emitter
         // The reference first: a field is a member like any other, and re-finding it by name is the selection
         // this change exists to remove — a derived type's static field can hide a base instance field of the
         // same name, and a name lookup cannot tell which one bir2cir resolved.
-        var fld = LinkExternalField(e.MemberRef.OrDefault(), isStatic, "an external field access", type);
+        var fld = LinkExternalField(e.MemberRef.OrDefault(), isStatic, "an external field access");
         if (fld.IsLiteral) return EmitLiteralValue(fld.GetRawConstantValue(), FieldTypeOf(fld));
         if (!isStatic) { if (IsValueType(type)) EmitAddr(e.Recv.Value); else EmitExpr(e.Recv.Value); }
         MaybeVolatile(fld, e.Volatile.OrDefault());
@@ -526,7 +513,7 @@ sealed partial class Emitter
         // The reference first: a field is a member like any other, and re-finding it by name is the selection
         // this change exists to remove — a derived type's static field can hide a base instance field of the
         // same name, and a name lookup cannot tell which one bir2cir resolved.
-        var fld = LinkExternalField(e.MemberRef.OrDefault(), isStatic, "an external field access", type);
+        var fld = LinkExternalField(e.MemberRef.OrDefault(), isStatic, "an external field access");
         if (!isStatic) { if (IsValueType(type)) EmitAddr(e.Recv.Value); else EmitExpr(e.Recv.Value); }
         EmitNullableCoerced(e.Value, FieldTypeOf(fld));
         MaybeVolatile(fld, e.Volatile.OrDefault());

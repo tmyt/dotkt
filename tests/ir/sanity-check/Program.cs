@@ -1,11 +1,7 @@
-extern alias source;
-
 using DotKt.Bir;
 using DotKt.Cir;
 
-// These are validator fixtures, not complete emit-ready assemblies. Call the normative checker in the
-// built ilemit (CIR) and bir2cir (source stamps) directly: an unrelated failure
-// later in emission must not count as sanity acceptance.
+// Exercise the two checkpoints in the producer; these fixtures are not emit-ready assemblies.
 if (args.Length == 0)
 {
     Console.Error.WriteLine("usage: SanityCheck [--source-stamps] <fixture>...");
@@ -21,8 +17,8 @@ try
         {
             // The actual owning bir2cir checkpoint owns current BIR stamps.
             // Never pass a source tree through the physical CIR decoder.
-            var declaration = source::DotKt.Bir.Lowering.BirGraphJson.ReadFile(File.ReadAllBytes(file));
-            source::SourceStampSanity.Check(declaration);
+            var declaration = DotKt.Bir.Lowering.BirGraphJson.ReadFile(File.ReadAllBytes(file));
+            SourceStampSanity.Check(declaration);
         }
         else
         {
@@ -34,11 +30,6 @@ try
     return 0;
 }
 catch (IrSanityException ex)
-{
-    Console.Error.WriteLine($"{ex.Decl}: sanity: {ex.Message}");
-    return 1;
-}
-catch (source::DotKt.Bir.IrSanityException ex)
 {
     Console.Error.WriteLine($"{ex.Decl}: sanity: {ex.Message}");
     return 1;

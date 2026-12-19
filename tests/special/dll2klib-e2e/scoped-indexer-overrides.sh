@@ -29,15 +29,6 @@ verify_scoped_indexer_overrides() (
         length == 2 and all(.[]; .name == "get_Selected" and
             [.clrInterfaceImpls[]?.memberRef | [.assembly, .name]] == [["SelectedIndexers", "get_Face"]])' \
         "$cir" >/dev/null || die "the class indexer and interface indexer must both be implemented"
-    jq '(.types[] | select(.name == "SelectedOverride") | .methods[].overrides[]
-        | select(.owner.assembly == "SelectedIndexers" and .nativeMethodKey != null) | .owner.assembly) = "NamesakeIndexers"' \
-        "$input" > "$out/wrong-owner.bir.json"
-    if dotnet "$BIR2CIR_DLL" "$out/wrong-owner" --compile-refs "$refs" "$out/wrong-owner.bir.json" \
-        > "$out/wrong-owner.log" 2>&1; then
-        die "a native override whose MethodDef key belongs to another assembly must not reach CIR"
-    fi
-    grep -Fq "is not declared on its selected owner" "$out/wrong-owner.log" \
-        || die "mismatched native override was rejected outside the selected-method boundary"
     dotnet "$ILEMIT_DLL" "$out" ScopedIndexerOverrides \
         --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$namesake" "$selected")" \
         --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$selected")" \

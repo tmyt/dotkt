@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # CIR IR-SANITY validator — the OFFLINE mirror of the in-process bir-common IrSanity gate
-# (toolchain/bir-common/IrSanity.cs, run by BOTH bir2cir and ilemit). Where verify-schema.py checks
+# (toolchain/bir-common/IrSanity.cs, run by bir2cir). Where verify-schema.py checks
 # document SHAPE (canonical kinds, enums, types-are-nodes), THIS checks MEANING — the same semantic
 # invariants the codegen relies on — over a json file or corpus, build-free, for CI/dev.
 #

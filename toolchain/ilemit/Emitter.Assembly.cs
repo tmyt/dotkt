@@ -17,11 +17,6 @@ sealed partial class Emitter
     public void EmitAssembly(List<CirFileDeclaration> documents, bool library = false)
     {
         var files = IlEmit.MergeByFileClass(documents);
-        // #84 Phase 4: run the in-process CIR SANITY gate at the CIR boundary, BEFORE any emit — malformed CIR
-        // (undeclared local, dangling goto, missing owner) fails LOUD with a precise `sanity: <invariant>` message
-        // (routed through Phase 1's diagnostic) instead of a cryptic Reflection.Emit crash / silent BadImageFormat.
-        // See Emitter.Sanity.cs. Pure fail-fast validation: a valid CIR reaches emission unchanged.
-        CheckCir(files);
         // A library can contain unrelated main functions. Only a PE startup
         // request consumes the compiler's entry markers.
         if (!library)

@@ -360,10 +360,7 @@ sealed class Pipeline
             Console.Error.WriteLine(
                 "bir2cir: warning DOTKTENUM001: a generic enum operation uses reflection; "
                 + "NativeAOT/trimming must preserve the enum declaration and its generated API metadata");
-        // #112 Phase 4: run the SHARED IR sanity gate on the CIR we just produced — the EARLIEST catch, at the
-        // bir2cir/CIR boundary (ilemit re-runs the SAME bir-common IrSanity at the head of EmitAssembly). A malformed
-        // CIR (undeclared local, dangling goto, missing owner) fails LOUD here with a precise invariant message
-        // instead of surfacing two stages downstream. Pure fail-fast validation — no effect on a valid CIR.
+        // Validate the physical graph once, at its producer.
         CheckCirSanity(cirFiles);
         WriteCirFiles(cirFiles);
 

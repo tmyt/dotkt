@@ -196,40 +196,6 @@ sealed partial class Emitter
     bool IsMethodScoped(Type t) =>
         t.IsGenericParameter && (t.DeclaringMethod != null || _emittedMethodTps.Contains(t));
 
-    static bool DescriptorTypeParamsMatch(CirMethodImpl descriptor, CirMethod declaration,
-        DotKt.Bir.TypeNode[] ownerArgs = null)
-    {
-        if (!descriptor.TypeParams.IsPresent) return true;
-        if (!declaration.TypeParams.IsPresent) return descriptor.TypeParams.HasValue && descriptor.TypeParams.Value.Length == 0;
-        if (!descriptor.TypeParams.HasValue || !declaration.TypeParams.HasValue
-            || descriptor.TypeParams.Value.Length != declaration.TypeParams.Value.Length) return false;
-        var describedParams = descriptor.TypeParams.Value;
-        var declaredParams = declaration.TypeParams.Value;
-        for (var i = 0; i < describedParams.Length; i++)
-        {
-            if (!TypeParameterSpecialConstraints(describedParams[i])
-                    .SetEquals(TypeParameterSpecialConstraints(declaredParams[i])))
-                return false;
-            var describedConstraints = TypeParameterConstraints(describedParams[i]).ToList();
-            var declaredConstraints = TypeParameterConstraints(declaredParams[i])
-                .Select(constraint => SubstTv(constraint, ownerArgs)).ToList();
-            if (describedConstraints.Count != declaredConstraints.Count) return false;
-            foreach (var constraint in describedConstraints)
-            {
-                var match = declaredConstraints.FindIndex(candidate => candidate.Equals(constraint));
-                if (match < 0) return false;
-                declaredConstraints.RemoveAt(match);
-            }
-        }
-        return true;
-    }
-
-    static IEnumerable<DotKt.Bir.TypeNode> TypeParameterConstraints(CirTypeParameter parameter) => parameter.Constraints.OrEmpty();
-
-    static HashSet<string> TypeParameterSpecialConstraints(CirTypeParameter parameter)
-        => parameter.SpecialConstraints.OrEmpty().ToHashSet(StringComparer.Ordinal);
-
-
     // The generic arity of the method DEFINITION a CIR operand selected. A local MethodBuilder answers from the
     // parameters it was declared with (its own IsGenericMethodDefinition is not answerable before bake); a member
     // anchored on a constructed owner answers from the open definition it was anchored from. An operand that is

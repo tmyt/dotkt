@@ -5,6 +5,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="UnsupportedTargetGenerator.cs" />
+    <Compile Remove="ForeignAttribute.cs" />
   </ItemGroup>
 </Project>

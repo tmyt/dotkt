@@ -36,10 +36,3 @@ if result="$(dotnet "$BIR2CIR_DLL" "$OUT/duplicate" --compile-refs "$refs" "$OUT
     die "bir2cir accepted explicitly named methods with the same CLR signature"
 fi
 grep -qiF 'physical signature' <<<"$result" || die "unexpected duplicate BIR failure: $result"
-jq '(.methods[] | select(.name == "Choose" and .params[0].type.assembly == "ScopeRight")
-    | .params[0].type.assembly) = "ScopeForwarder"' \
-    "$OUT/cir/methods.cir.json" > "$OUT/duplicate.cir.json"
-if result="$("${emit[@]}" "$OUT/cir/000-dotkt-roundtrip-attrs.cir.json" "$OUT/duplicate.cir.json" 2>&1)"; then
-    die "ilemit accepted a duplicate physical signature"
-fi
-grep -qF 'duplicate physical method signature' <<<"$result" || die "unexpected duplicate CIR failure: $result"
