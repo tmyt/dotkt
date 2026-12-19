@@ -1,6 +1,8 @@
 import System.Collections.Generic.List
 
-class string
+class string {
+    companion object { fun create() = string() }
+}
 class void
 class `object`
 class int
@@ -10,7 +12,8 @@ fun echo(x: void): void = x
 fun echo(x: `object`): `object` = x
 fun echo(x: int): int = x
 fun echo(x: Int): Int = x
-fun make(): string = string()
+fun make(): string = string.create()
+fun consume(f: () -> void): void = f()
 
 enum class TargetEnum { FIRST, SECOND }
 
@@ -55,6 +58,8 @@ fun main() {
     val local = make()
     if (echo(local) !== local || echo("text") != "text") error("local classifier")
     val v = void()
+    check(consume { v } === v)
+    check(string::class.simpleName == "string" && string::class.qualifiedName == "string")
     val o = `object`()
     val number = int()
     if (echo(v) !== v || echo(o) !== o || echo(number) !== number || echo(42) != 42) error("local vs primitive")

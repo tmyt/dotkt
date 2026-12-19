@@ -71,7 +71,7 @@ static partial class CompanionExtensionBinding
         if (core.DeclarationId.HasValue) { call.Target = call.Target.WithDeclarationId(core.DeclarationId); wrapper.ExtensionCoreDeclarationId = core.DeclarationId; }
         else RoundtripMetadata.StampExtensionCore(wrapper, coreName);
         if (own.Length != 0) call.TypeArgs = Enumerable.Range(0, own.Length).Select(index => (TypeNode)new TypeNode.Tv("method", blockArity + index)).ToArray();
-        wrapper.Body = wrapper.Ret.Value is TypeNode.Fqn { Name: "kotlin.Unit" or "void" }
+        wrapper.Body = SignatureValueTypes.IsUnitOrVoid(wrapper.Ret.Value)
             ? new IBirStatement[] { new BirExpressionStatement { Expr = call }, new BirReturn() }
             : new IBirStatement[] { new BirReturn { Value = call } };
         return wrapper;

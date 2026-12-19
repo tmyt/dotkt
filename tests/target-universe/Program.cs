@@ -97,13 +97,24 @@ static Snapshot Read(string path)
         var method = md.GetMethodDefinition(handle);
         methods[md.GetString(method.Name)] = md.GetBlobBytes(method.Signature);
     }
+    TypeDefinitionHandle LocalType(string name) => md.TypeDefinitions.Single(h => {
+        var definition = md.GetTypeDefinition(h);
+        return FullTypeName(md, definition.Namespace, definition.Name) == name;
+    });
+    var child = md.GetTypeDefinition(LocalType("System.Collections.Generic.Child"));
+    var face = md.GetInterfaceImplementation(child.GetInterfaceImplementations().Single()).Interface;
+    var signature = md.GetBlobReader(md.GetTypeSpecification((TypeSpecificationHandle)face).Signature);
+    if (signature.ReadSignatureTypeCode() != SignatureTypeCode.GenericTypeInstance
+        || signature.ReadSignatureTypeCode() != SignatureTypeCode.TypeHandle
+        || signature.ReadTypeHandle() != LocalType("System.Collections.Generic.IList`1")
+        || signature.ReadCompressedInteger() != 1 || signature.ReadSignatureTypeCode() != SignatureTypeCode.String
+        || signature.RemainingBytes != 0)
+        throw new InvalidOperationException("Child must implement exactly the local IList<string>");
     var types = new Dictionary<string, TypeShape>(StringComparer.Ordinal);
     foreach (var handle in md.TypeDefinitions)
     {
         var type = md.GetTypeDefinition(handle);
         var name = FullTypeName(md, type.Namespace, type.Name);
-        if (name == "System.Collections.Generic.Child" && type.GetInterfaceImplementations().Count != 1)
-            throw new InvalidOperationException("A local IList acquired an unrelated read-only collection interface");
         types[name] = new TypeShape(
             type.GetMethods().Select(h => md.GetString(md.GetMethodDefinition(h).Name)).ToArray(),
             type.BaseType.Kind,

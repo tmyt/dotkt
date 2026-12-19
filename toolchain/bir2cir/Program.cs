@@ -529,7 +529,8 @@ sealed class Pipeline
         // decisions; late consumers receive the resulting scalar associations.
         GenericStaticOwnerBinding.Materialize(captured);
         GenericStaticOwnerBinding.ApplyEventOwnersAll(captured, refs);
-        var companionRepresentations = CompanionRepresentationLowering.Apply(captured, refs, publishRuntimeAliases: substituteStdlibBuild);
+        var companionRepresentations = CompanionRepresentationLowering.Apply(captured, refs,
+            publishRuntimeAliases: substituteStdlibBuild, classifiers: localClassifiers);
         var companionExtensionBindings = CompanionExtensionBinding.Apply(captured, refs);
         LateinitInitializationLowering.ApplyAll(captured, refs);
         KotlinPropertyAccessors.AllocateDeclarationsAndProperties(captured);
@@ -603,7 +604,7 @@ sealed class Pipeline
         // actual post-inline graph before closure ingredients become TypeDefs.
         foreach (var source in captured)
         {
-            if (!referenceBuild) KClassMemberBinding.Apply(source, SelectsStdlibDeclaration, refs);
+            if (!referenceBuild) KClassMemberBinding.Apply(source, SelectsStdlibDeclaration, refs, localClassifiers);
             valueRepresentations.BindOperations(source);
         }
         ReifiedNullabilityWitnessLowering.Apply(captured, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration, collectionInputs.Helpers, declarationParameters);
@@ -1069,7 +1070,7 @@ sealed class Pipeline
                 && refs.SelectSharedRuntimeType(name) != null) : Enumerable.Empty<string>())
             .ToHashSet(StringComparer.Ordinal);
         OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures, externalCanonicalTypes, sourceIndex.CollisionAliases,
-            companionRepresentations.Associations, publishExecutableField);
+            companionRepresentations.Associations, publishExecutableField, localClassifiers);
         // Intrinsic reconstruction may have pruned a refused class completely.
         // Consume its existing synthesis verdict, never classify its fields again.
         ClosureSynthesis.AssertSurvivingCapturesLegal(captured);
@@ -1708,8 +1709,13 @@ sealed class Pipeline
         LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
         // Publish the selected CLR TypeDef in physical slots. Kotlin shapes in
         // declaration/inline payloads were frozen before this projection.
-        TypeNode ProjectPhysicalType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, localClassifiers.Physical,
-            delegateCarrier: function => BirTypeLowering.SelectedDelegateCarrier(function, refs));
+        TypeNode ProjectPhysicalType(TypeNode type)
+        {
+            // Select the delegate while a nominal return is still distinct from the void atom.
+            var selected = SourceDeclarationSignature.RewriteType(type, head => head,
+                delegateCarrier: function => BirTypeLowering.SelectedDelegateCarrier(function, refs));
+            return localClassifiers.Active ? SourceDeclarationSignature.RewriteType(selected, localClassifiers.Physical) : selected;
+        }
         foreach (var file in pendingOutput)
             file.Root.Visit(node => {
                 localClassifiers.Restore(node);

@@ -80,7 +80,7 @@ static partial class FunctionValueRepresentation
                 var args = slots.Select((s, i) => (IBirExpression)new BirCast { Type = declared[i],
                     E = new BirLocal { Name = "p" + i, Sty = s } }).ToArray();
                 var invoke = target.SourceCall(declared, args, ret);
-                var unit = ret is TypeNode.Fqn { Name: "kotlin.Unit" or "void" };
+                var unit = SignatureValueTypes.IsUnitOrVoid(ret);
                 var body = new List<IBirStatement>();
                 if (unit) body.Add(new BirExpressionStatement { Expr = invoke });
                 body.Add(new BirReturn { Value = OptionalField<IBirExpression>.Of(unit

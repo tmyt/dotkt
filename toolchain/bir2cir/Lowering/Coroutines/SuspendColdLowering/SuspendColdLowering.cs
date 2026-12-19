@@ -12,7 +12,7 @@ static partial class SuspendColdLowering
     static readonly TypeNode VoidTn = new TypeNode.Fqn("void");
     static readonly TypeNode UnitTn = new TypeNode.Fqn("kotlin.Unit");
 
-    static bool IsUnitTn(TypeNode t) => t is TypeNode.Fqn { Args: null, Name: "void" or "kotlin.Unit" };
+    static bool IsUnitTn(TypeNode t) => SignatureValueTypes.IsUnitOrVoid(t);
     static bool IsAnyTn(TypeNode t) => t is TypeNode.Fqn { Args: null, Name: "kotlin.Any" };
     static bool IsNothingTn(TypeNode t) => t is TypeNode.Fqn { Args: null, Name: "kotlin.Nothing" };
 

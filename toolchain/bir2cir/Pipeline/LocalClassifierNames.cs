@@ -12,10 +12,13 @@ sealed class LocalClassifierNames
 
     internal void Bind(IEnumerable<BirFileDeclaration> roots)
     {
-        var declared = roots.SelectMany(file => file.Types.OrEmpty()).Select(type => type.Name.Value)
-            .ToHashSet(StringComparer.Ordinal);
-        foreach (var name in declared)
+        var types = roots.SelectMany(file => file.Types.OrEmpty()).ToArray();
+        var declared = types.Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal);
+        foreach (var type in types)
         {
+            // Shorthand is a leaf, never a generic definition or application.
+            if (type.TypeParams.OrEmpty().Length != 0) continue;
+            var name = type.Name.Value;
             if (DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(name) == null) continue;
             var key = "dotkt$local$" + name;
             while (declared.Contains(key)) key += "$";
@@ -25,6 +28,10 @@ sealed class LocalClassifierNames
         if (keys.Count == 0) return;
         foreach (var root in roots) BindNode(root);
     }
+
+    internal string Binding(string name) => keys.GetValueOrDefault(name, name);
+    internal string Source(string name) => names.GetValueOrDefault(name, name);
+    internal bool Active => keys.Count != 0;
 
     void BindNode(BirGraphValue node)
     {
@@ -41,6 +48,23 @@ sealed class LocalClassifierNames
         if (keys.Count == 0 || head.DeclarationAssembly != null) return head;
         if (names.TryGetValue(head.Name, out var name)) return head with { Name = name };
         return keys.ContainsKey(head.Name) ? (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(head) : head;
+    }
+
+    // The inline stash also serves local expansion, so translate only its outgoing copy.
+    // Defaults were already frozen in source vocabulary before binding.
+    internal void Publish(BirInlinePayload payload)
+    {
+        if (!Active) return;
+        if (payload.Owner.OrDefault() is string owner && names.TryGetValue(owner, out var source))
+        {
+            payload.Owner = source;
+            payload.Fqn = source + payload.Fqn.Value[owner.Length..];
+        }
+        payload.Visit(node => {
+            Restore(node);
+            node.RewriteTypeFieldsInPlace(type => SourceDeclarationSignature.RewriteType(type,
+                head => head.DeclarationAssembly == null ? head with { Name = Source(head.Name) } : head));
+        });
     }
 
     internal void Restore(BirGraphValue node)
@@ -65,7 +89,6 @@ sealed class LocalClassifierNames
             case BirCallEvaluation call: call.SemanticOwner = Key(call.SemanticOwner); break;
             case BirStaticCarrier carrier: carrier.Owner = Key(carrier.Owner); break;
             case BirCompanionCarrier carrier: carrier.Owner = Key(carrier.Owner); break;
-            case BirKotlinCompanion companion: companion.Owner = Key(companion.Owner); break;
         }
     }
 }

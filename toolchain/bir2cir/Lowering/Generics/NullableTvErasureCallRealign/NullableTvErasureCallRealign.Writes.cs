@@ -185,7 +185,7 @@ static partial class NullableTvErasureCallRealign
         => kind is "new" or "newArray" or "newArrayInit" or "newArraySized" && !IsBareObject(element);
 
     // `Unit`/`void` is the absence of a value, not a type to convert into.
-    static bool IsVoidish(TypeNode t) => t is TypeNode.Fqn { Name: "void" or "kotlin.Unit" or "kotlin.Nothing", Args: null };
+    static bool IsVoidish(TypeNode t) => SignatureValueTypes.IsUnitOrVoid(t) || t is TypeNode.Fqn { Name: "kotlin.Nothing", Args: null };
 
     // Whether widening this type into `object` needs a real IL conversion. A `Tv` does (it may be instantiated with a
     // struct, and `box` on a type variable is the verifier-clean form for both instantiations); a structural
