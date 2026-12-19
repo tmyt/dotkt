@@ -328,6 +328,7 @@ static class Bir2Cir
 sealed class Pipeline
 {
     readonly DriverOptions _options;
+    readonly LocalClassifierNames localClassifiers = new();
     bool _enumRuntimeLookup;
 
     public Pipeline(DriverOptions options) => _options = options;
@@ -371,7 +372,7 @@ sealed class Pipeline
             $"bir2cir: lowered {birFiles.Count} BIR file(s) -> {_options.OutDir} ({refs.Count} ref(s), build: {(_options.RefBuild ? "reference" : "substitute/app")}, suspend: {suspend.FunctionCount} fn)");
     }
 
-    static LoadedBirModule LoadBirFiles(IReadOnlyList<string> inputs, bool referenceBuild, bool substituteStdlibBuild, bool appBuild,
+    LoadedBirModule LoadBirFiles(IReadOnlyList<string> inputs, bool referenceBuild, bool substituteStdlibBuild, bool appBuild,
         ReferenceMetadataIndex refs)
     {
         var inputsWithSources = new List<(string Path, DotKt.Bir.Lowering.BirFileDeclaration Source, SuspendShapeAnalysis Suspend)>();
@@ -402,6 +403,7 @@ sealed class Pipeline
             inputsWithSources[input] = (path, source, suspend);
         }
         FileFacadePlacement.Apply(inputsWithSources.Select(input => input.Source).ToArray());
+        localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
 
         IEnumerable<DotKt.Bir.Lowering.BirFileDeclaration> TakeSources()
         {
@@ -1706,15 +1708,23 @@ sealed class Pipeline
         LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
         // Publish the selected CLR TypeDef in physical slots. Kotlin shapes in
         // declaration/inline payloads were frozen before this projection.
-        TypeNode ProjectPhysicalType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, name => name,
+        TypeNode ProjectPhysicalType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, localClassifiers.Physical,
             delegateCarrier: function => BirTypeLowering.SelectedDelegateCarrier(function, refs));
+        foreach (var file in pendingOutput)
+            file.Root.Visit(node => {
+                localClassifiers.Restore(node);
+                // A constructor reference's void is a protocol marker, not a type use.
+                if (node is BirMemberReference { Kind.Value: MemberRefNode.Kinds.Ctor } ctor)
+                    ctor.RewritePhysicalFieldsInPlace(
+                        (field, _, type) => field == "returnType" ? type : ProjectPhysicalType(type),
+                        (_, _, types) => types.Select(ProjectPhysicalType).ToArray(), (_, _, _) => { });
+                else node.RewriteTypeFieldsInPlace(ProjectPhysicalType);
+            });
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);
         // The owning lowering already selected the nominal TypeDefs. CIR
         // projection does not attach a scope by inspecting a bare spelling.
-        foreach (var file in pendingOutput)
-            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(ProjectPhysicalType));
         var projectionContexts = pendingOutput.Select(file => new BirTypeLowering.PhysicalTypeContext(refs,
             refBuild: _options.RefBuild,
             isValue: isValueFqn,

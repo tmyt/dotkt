@@ -627,25 +627,7 @@ static partial class BirTypeLowering
 
     internal static TypeNode CanonicalPhysicalSlotType(TypeNode type) => type switch
     {
-        TypeNode.Fqn { Args: null, DeclarationAssembly: null } f => f with { Name = f.Name switch
-        {
-            "void" => "System.Void",
-            "int" => "System.Int32",
-            "long" => "System.Int64",
-            "short" => "System.Int16",
-            "sbyte" => "System.SByte",
-            "double" => "System.Double",
-            "float" => "System.Single",
-            "bool" => "System.Boolean",
-            "char" => "System.Char",
-            "string" => "System.String",
-            "object" => "System.Object",
-            "uint" => "System.UInt32",
-            "ulong" => "System.UInt64",
-            "byte" => "System.Byte",
-            "ushort" => "System.UInt16",
-            _ => f.Name,
-        } },
+        TypeNode.Fqn { Args: null, DeclarationAssembly: null } f => f with { Name = DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(f.Name) ?? f.Name },
         TypeNode.Fqn { DeclarationAssembly: null, Name: "System.Nullable" or "System.Nullable`1", Args: [var value] } =>
             new TypeNode.Nullable(CanonicalPhysicalSlotType(value)),
         TypeNode.Fqn { Args: { } args } f => f with { Args = args.Select(CanonicalPhysicalSlotType).ToArray() },

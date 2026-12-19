@@ -372,10 +372,10 @@ sealed partial class Emitter
     /// <summary>The constructor a `newClr` or a base delegation names. A lookup, not a choice.</summary>
     ConstructorInfo LinkClrCtor(Type type, MemberRefNode reference)
     {
-        if (PrimaryFromRef(reference) is ConstructorInfo referenced) return referenced;
-        throw new InvalidOperationException(
-            $"ilemit: construction of {type?.FullName} carries no resolved constructor reference. Every external member "
-            + "arrives named; a node without one is an earlier-layer drop");
+        var constructor = RequiredRef<ConstructorInfo>(reference, MemberRefNode.Kinds.Ctor);
+        if (!SameEmittedType(type, constructor.DeclaringType))
+            throw new InvalidOperationException("construction does not target the selected constructed type");
+        return constructor;
     }
 
     // The scalar reference supplies the complete declaration identity. This helper only projects that identity into

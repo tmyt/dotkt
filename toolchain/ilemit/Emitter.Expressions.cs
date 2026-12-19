@@ -128,7 +128,7 @@ sealed partial class Emitter
                 var nargs = e.Args;
                 if (e.MemberRef.HasValue)
                 {
-                    var ctorE = RequiredRef<ConstructorInfo>(e.MemberRef.Value, MemberRefNode.Kinds.Ctor);
+                    var ctorE = LinkClrCtor(MapType(e.Type), e.MemberRef.Value);
                     EmitArgs(nargs, ParametersOf(ctorE));
                     EmitConstructor(_il, OpCodes.Newobj, ctorE);
                     return ctorE.DeclaringType;
@@ -138,6 +138,7 @@ sealed partial class Emitter
                     throw new InvalidOperationException("External construction has no selected constructor reference");
                 var (_, constructed) = ParseOwnerT(local);
                 var ctor = LinkLocalCtor(ti, e.LocalCtorIndex);
+                RequireArgCount(nargs.Length, ti.CtorDefs[e.LocalCtorIndex.Value].Params.Length, "local constructor");
                 EmitNewArgs(e.ArgTypes, nargs);
                 // Constructed user generic `Box<int>` -> resolve the ctor onto the instantiation (static helper).
                 EmitConstructor(_il, OpCodes.Newobj, constructed != null ? AnchorConstructor(constructed, ctor) : (ConstructorInfo)ctor);

@@ -60,11 +60,12 @@ public static partial class IrSanity
     // view exists in Kotlin and not on the CLR, and the failure would surface as an InvalidCastException in an
     // unrelated caller. Refuse it at the boundary instead.
 
-    static void CheckCollectionViewFaces(string owner, IEnumerable<TypeNode> interfaces)
+    static void CheckCollectionViewFaces(string owner, IEnumerable<TypeNode> interfaces, IReadOnlySet<string> definitions)
     {
         var stated = interfaces.OfType<TypeNode.Fqn>().ToList();
         foreach (var face in stated)
         {
+            if (face.DeclarationAssembly != null || definitions.Contains(face.Name)) continue;
             var sibling = CollectionViewFaces.ReadOnlySibling(face);
             if (sibling == null || stated.Contains(sibling)) continue;
             throw new IrSanityException(owner,

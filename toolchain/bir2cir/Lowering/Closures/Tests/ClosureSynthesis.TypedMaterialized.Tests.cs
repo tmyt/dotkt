@@ -58,6 +58,7 @@ static partial class ClosureSynthesis
         };
         var roots = new[] { new MaterializedOccurrence(new BirGraphSlot(() => (BirGraphValue)statement.Expr.Value,
             value => statement.Expr = OptionalField<IBirExpression>.Of((IBirExpression)value)), ContextFor(method, new CaptureContext("<file>", null, null))) };
+        var duplicate = (BirNewClosure)outer.DeepClone();
         var result = ApplyMaterialized(file, roots, null);
         if (!result.AppendedTypes.Select(type => type.Name.Value).SequenceEqual(new[] {
                 "TypedMaterialized.Capture", "TypedMaterialized.Inner", "TypedMaterialized.Outer" })
@@ -86,7 +87,6 @@ static partial class ClosureSynthesis
             || ((BirNewClosure)((BirExpressionStatement)snapshot.Body.Value[0]).Expr.Value).SynthClass.IsPresent != true)
             throw new InvalidOperationException("Typed closure synthesis lost generic ownership, capture stamps or independent provenance");
 
-        var duplicate = Closure("TypedMaterialized.Outer");
         var duplicateStatement = new BirExpressionStatement { Expr = duplicate };
         var duplicateResult = ApplyMaterialized(file, new[] { new MaterializedOccurrence(
             new BirGraphSlot(() => (BirGraphValue)duplicateStatement.Expr.Value,
@@ -95,6 +95,17 @@ static partial class ClosureSynthesis
         if (duplicateResult.AppendedTypes.Count != 0 || duplicate.SynthClass.IsPresent
             || !ReferenceEquals(outer.LocalMethodDefinition, selected) || !ReferenceEquals(duplicate.LocalMethodDefinition, selected))
             throw new InvalidOperationException("Duplicate closure occurrence did not retain the admitted invoke declaration");
+
+        var conflict = Closure("TypedMaterialized.Inner");
+        conflict.SynthClass.Value.Body = new IBirStatement[] { new BirExpressionStatement { Expr = new BirLocal { Name = "different" } } };
+        statement.Expr = conflict;
+        try
+        {
+            ApplyMaterialized(file, roots, null);
+            throw new InvalidOperationException("A different closure body reused an admitted invoke declaration");
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("conflicting type declarations")) { }
+        statement.Expr = outer;
 
         IBirExpression[] liveCaptures = [new BirLocal { Name = "effectfulCapture" }];
         var link = new BirExpressionStatement { Expr = outer with { Captures = liveCaptures } };

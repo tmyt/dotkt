@@ -292,9 +292,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type VocabularyDefinition(string spelling, int arity)
     {
         if (string.IsNullOrEmpty(spelling)) return null;
+        if (IsLocalEmittedType(spelling) && !CompilesStdlib && !ExactReferenceTypeName.IsPrimitiveName(spelling)) return null;
         var canonical = ((TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(new TypeNode.Fqn(spelling))).Name;
         if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(canonical)) return _universe.CoreType(canonical);
-        if (IsLocalEmittedType(spelling) && !CompilesStdlib) return null;
         var key = Vocabulary.Type(spelling, HasExactOwnerPunctuation(spelling) ? null : arity);
         return key is { } row ? ResolveRefTypeIn(row.MetadataName, row.Assembly) : null;
     }

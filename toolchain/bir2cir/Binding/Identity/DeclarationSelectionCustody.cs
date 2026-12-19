@@ -35,14 +35,20 @@ static partial class DeclarationSelectionCustody
             for (var i = 0; i < types.Length; i++)
             {
                 var type = types[i];
-                var name = type.Name.Value;
-                if (definitions.TryAdd(name, type)) { kept?.Add(type); continue; }
-                if (!type.Generated.OrDefault() || !((BirGraphValue)type).StructurallyEquals((BirGraphValue)definitions[name]))
-                    throw new InvalidOperationException($"bir2cir: conflicting type declarations for '{name}'");
+                if (TryAddType(definitions, type)) { kept?.Add(type); continue; }
                 kept ??= [.. types[..i]];
             }
             if (kept != null) file.Types = kept.ToArray();
         }
+    }
+
+    internal static bool TryAddType(Dictionary<string, IBirTypeDeclaration> definitions, IBirTypeDeclaration type)
+    {
+        var name = type.Name.Value;
+        if (definitions.TryAdd(name, type)) return true;
+        if (!type.Generated.OrDefault() || !((BirGraphValue)type).StructurallyEquals((BirGraphValue)definitions[name]))
+            throw new InvalidOperationException($"bir2cir: conflicting type declarations for '{name}'");
+        return false;
     }
 
     // A local ordinal can witness an ID (checked by SelectedLocalConstructorIndex).

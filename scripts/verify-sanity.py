@@ -199,6 +199,8 @@ def _pos_prefix(decl):
 class Sanity:
     def __init__(self):
         self.viol = []   # (file, decl, msg)
+        self.definitions = set()
+        self.missing_views = []
 
     def err(self, f, decl, msg):
         self.viol.append((f, decl, msg))
@@ -378,7 +380,13 @@ class Sanity:
         stated = {_type_key(i) for i in ifaces if isinstance(i, dict)}
         for i in ifaces:
             sibling = _readonly_sibling(i)
-            if sibling is None or _type_key(sibling) in stated:
+            if sibling is None or i.get("assembly") or _type_key(sibling) in stated:
+                continue
+            self.missing_views.append((f, owner, i, sibling))
+
+    def check_module(self):
+        for f, owner, i, sibling in self.missing_views:
+            if i["name"] in self.definitions:
                 continue
             self.err(f, owner,
                      f"type states the mutable collection face '{_type_key(i)}' without its read-only view "
@@ -394,6 +402,7 @@ class Sanity:
             if not isinstance(t, dict):
                 continue
             tn = t.get("name") if isinstance(t.get("name"), str) else "?"
+            self.definitions.add(tn)
             self.check_collection_view_faces(f, tn, t)
             self.check_container(f, tn, t, is_interface=(t.get("kind") == "interface"))
 
@@ -413,6 +422,7 @@ def main(argv):
             s.err(f, "", f"JSON parse failure: {e}")
             continue
         s.check_file(f, d)
+    s.check_module()
     if s.viol:
         print(f"SANITY VIOLATIONS: {len(s.viol)} across {len(files)} files")
         for f, decl, m in s.viol[:40]:

@@ -102,6 +102,8 @@ static Snapshot Read(string path)
     {
         var type = md.GetTypeDefinition(handle);
         var name = FullTypeName(md, type.Namespace, type.Name);
+        if (name == "System.Collections.Generic.Child" && type.GetInterfaceImplementations().Count != 1)
+            throw new InvalidOperationException("A local IList acquired an unrelated read-only collection interface");
         types[name] = new TypeShape(
             type.GetMethods().Select(h => md.GetString(md.GetMethodDefinition(h).Name)).ToArray(),
             type.BaseType.Kind,

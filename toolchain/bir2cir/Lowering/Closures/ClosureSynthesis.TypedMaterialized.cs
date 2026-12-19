@@ -54,7 +54,7 @@ static partial class ClosureSynthesis
         var admitted = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
         foreach (var type in file.Types.OrEmpty())
             if (type is BirClassDefinition or BirInterfaceDefinition or BirEnumDefinition && type.Name.HasValue)
-                admitted.TryAdd(type.Name.Value, type);
+                DeclarationSelectionCustody.TryAddType(admitted, type);
         var appended = new List<BirClassDefinition>();
         foreach (var input in inputs) Walk(input.Slot, input.Context);
         if (appended.Count != 0) file.Types = file.Types.OrEmpty().Concat(appended).ToArray();
@@ -62,7 +62,7 @@ static partial class ClosureSynthesis
 
         BirGraphValue Admit(BirClassDefinition type)
         {
-            if (type.Name.HasValue && !admitted.TryAdd(type.Name.Value, type))
+            if (!DeclarationSelectionCustody.TryAddType(admitted, type))
                 return (BirGraphValue)admitted[type.Name.Value];
             appended.Add(type);
             return type;

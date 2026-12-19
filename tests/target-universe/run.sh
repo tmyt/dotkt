@@ -151,12 +151,13 @@ dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
 # A constructor token is not sufficient without its exact constructed parent.
 # Conflicting TypeDefs must not be silently collapsed before this check.
-for fault in wrong-frame dual duplicate sibling-arity base-arity; do
+for fault in wrong-frame dual duplicate sibling-arity base-arity new-arity new-owner newClr-owner; do
     case "$fault" in
         wrong-frame) expected="does not target the constructed direct base" ;;
         dual) expected="inconsistent constructor delegation links" ;;
         duplicate) expected="duplicate CIR type declaration" ;;
-        sibling-arity|base-arity) expected="argument count mismatch" ;;
+        sibling-arity|base-arity|new-arity) expected="argument count mismatch" ;;
+        new-owner|newClr-owner) expected="construction does not target the selected constructed type" ;;
     esac
     jq --arg fault "$fault" '
         (.types[] | select(.name == "ModifiedConstructors")) as $source |
@@ -164,12 +165,20 @@ for fault in wrong-frame dual duplicate sibling-arity base-arity; do
             args:[{t:"fqn",name:"System.String"}]} as $parent |
         ($source | .generated=true | .base=$parent | .ctors=[{params:[],body:[],baseCtorRef:
             (.ctors[0].baseCtorRef | .assembly=$parent.assembly | .declaringType=$parent)}]) as $g |
-        .types = (if $fault == "duplicate" then [$g, ($g | .final=true)]
+        .types = (if $fault == "new-arity" then [$source]
+            elif ($fault | endswith("-owner")) then []
+            elif $fault == "duplicate" then [$g, ($g | .final=true)]
             elif $fault == "dual" then [$g | .ctors[0] += {thisArgs:[],localCtorIndex:0}]
             elif $fault == "sibling-arity" then [$source | .ctors += [{params:[],body:[],thisArgs:[],localCtorIndex:0}]]
             elif $fault == "base-arity" then [$g | .ctors[0].baseCtorRef.parameterTypes=[{t:"fqn",name:"System.Int32"}]]
             else [$g | .ctors[0].baseCtorRef.declaringType.args[0].name="System.Object"] end) |
-        {fileClass:"ProbeKt",methods:[],fields:[],types,wellKnownRefs}' "$OUT/signatures.cir.json" > "$OUT/ctor-$fault.cir.json"
+        (if $fault == "new-arity" then {k:"new",type:{t:"fqn",name:$source.name},args:[],localCtorIndex:0}
+            elif ($fault | endswith("-owner")) then {k:($fault | split("-")[0]),type:$parent,args:[],
+                memberRef:($g.ctors[0].baseCtorRef | .declaringType.args[0].name="System.Object")}
+            else null end) as $new |
+        {fileClass:"ProbeKt",methods:(if $new then [{name:"create",static:true,override:false,virtual:false,
+            params:[],ret:$new.type,body:[{k:"return",value:$new}]}] else [] end),fields:[],types,wellKnownRefs}' \
+        "$OUT/signatures.cir.json" > "$OUT/ctor-$fault.cir.json"
     if result="$(dotnet "$ILEMIT_DLL" "$OUT/ctor-$fault" Probe --compile-refs "$FRAMEWORK_COMPILE_REFS" \
             "$OUT/ctor-$fault.cir.json" 2>&1)"; then
         die "ilemit accepted $fault constructor linkage"
