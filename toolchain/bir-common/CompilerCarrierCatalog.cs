@@ -26,6 +26,7 @@ internal sealed record CompilerCarrier(string Name, ImmutableArray<CarrierArgume
 internal static class CompilerCarrierCatalog
 {
     internal const string Namespace = "DotKt.Runtime.CompilerServices.";
+    internal const string KotlinMetadata = Namespace + "KotlinMetadataAttribute";
     internal const string TypeAlias = Namespace + "KotlinTypeAliasAttribute";
     internal const string SourceCallable = Namespace + "KotlinSourceCallableAttribute";
     internal const string SourceAnnotations = Namespace + "KotlinSourceAnnotationsAttribute";
@@ -41,6 +42,7 @@ internal static class CompilerCarrierCatalog
 
     private static readonly ImmutableArray<CarrierArgument> Payload = [CarrierArgument.String, CarrierArgument.Bytes];
     internal static readonly ImmutableArray<CompilerCarrier> Definitions = [
+        new(KotlinMetadata, Payload, CarrierSite.Assembly, CarrierMode.Ordinary, CodecSlot: 0),
         new(TypeAlias, Payload, CarrierSite.Assembly, CarrierMode.Both, CodecSlot: 0, Repeated: true),
         new(SourceCallable, Payload, CarrierSite.Assembly, CarrierMode.Both, CodecSlot: 0, Repeated: true),
         new(SourceAnnotations, Payload, CarrierSite.Assembly, CarrierMode.Both, CodecSlot: 0, Repeated: true),

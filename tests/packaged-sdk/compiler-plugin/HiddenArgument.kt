@@ -22,6 +22,9 @@ import org.jetbrains.kotlin.ir.visitors.*
 @OptIn(org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI::class)
 fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
     val marker = FqName("pluginprobe.api.Marker")
+    val registrar = context.metadataDeclarationRegistrar
+    val pluginId = "fixture.opaque"
+    val payload = byteArrayOf(0, 127, -1, 42)
     fun target(fn: IrSimpleFunction) = fn.hasAnnotation(marker)
     fun addToken(fn: IrSimpleFunction) = fn.addValueParameter("extraToken", context.irBuiltIns.intType)
     fun lower(fn: IrSimpleFunction) {
@@ -36,6 +39,8 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
             }
         }
         if (target(fn)) {
+            if (fn.name.asString() == "render" && fn.parent is IrFile)
+                registrar.addCustomMetadataExtension(fn, pluginId, payload)
             val token = addToken(fn)
             fn.body = DeclarationIrBuilder(context, fn.symbol).irBlockBody { +irReturn(irGet(token)) }
             // The original declaration can survive even when a plugin drops its metadata.
@@ -64,6 +69,8 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
                         }
                     }
                     if (!target(callee)) return expression
+                    if (callee.name.asString() == "render" && callee.parent !is IrClass)
+                        check(registrar.getCustomMetadataExtension(callee, pluginId).contentEquals(payload))
                     if (callee.correspondingPropertySymbol == null)
                         check(callee.parameters.single { it.name.asString() == "content" }.type.hasAnnotation(marker))
                     val args = expression.arguments.toList()

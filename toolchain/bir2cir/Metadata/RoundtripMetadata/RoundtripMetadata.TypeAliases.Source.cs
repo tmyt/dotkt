@@ -10,10 +10,12 @@ static partial class RoundtripMetadata
         var aliases = file.TypeAliases.OrEmpty();
         var callables = file.SourceCallables.OrEmpty();
         var annotations = file.DeclarationAnnotations.OrEmpty();
-        if (aliases.Length != 0 || callables.Length != 0 || annotations.Length != 0)
+        if (file.KotlinMetadata.IsPresent || aliases.Length != 0 || callables.Length != 0 || annotations.Length != 0)
         {
             var attributes = file.AssemblyAttrs.OrEmpty().ToList();
             void Add(string name, byte[] payload) => attributes.Add(PlacementCarrier(name, payload));
+            if (file.KotlinMetadata.IsPresent)
+                Add(CompilerCarrierCatalog.KotlinMetadata, Convert.FromBase64String(file.KotlinMetadata.Value));
             foreach (var alias in aliases)
                 Add(AKTypeAlias, BirCarrier.EncodeBody(BirCarrier.MessagePackV1, alias,
                     SourceMetadataJson.Write, SourceMetadataMessagePack.Write));
@@ -38,6 +40,7 @@ static partial class RoundtripMetadata
             if (attributes.Count != file.AssemblyAttrs.OrEmpty().Length) file.AssemblyAttrs = attributes.ToArray();
         }
         file.TypeAliases = default;
+        file.KotlinMetadata = default;
         file.SourceCallables = default;
         file.DeclarationAnnotations = default;
     }

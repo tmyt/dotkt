@@ -33,6 +33,11 @@ import org.jetbrains.kotlin.util.metadataVersion
 class PluginCallableSources internal constructor(private val frontend: MetadataFrontendPipelineArtifact) : IrGenerationExtension {
     private data class Original(val function: IrSimpleFunction, val property: IrProperty?, val owners: List<FirClass>)
     private val originals = mutableMapOf<FirCallableDeclaration, Original>()
+    private val bindings = mutableMapOf<FirCallableDeclaration, IrFunction>()
+
+    internal fun metadata(result: Fir2IrActualizedResult, emitter: BirEmitter): String? =
+        if (frontend.configuration.get(declarationModuleKey) == null) null
+        else serializeDeclarations(frontend, result, bindings, emitter)
 
     private fun IrFunction.fir(): FirCallableDeclaration? {
         val property = (this as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
@@ -96,6 +101,8 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
         val preservedSources = selected.mapTo(hashSetOf()) { it.second }
         val ordinary = postPlugin.filter { it.second !in preservedSources }.groupBy { live.getValue(it.first) }
         val transformed = selected.groupBy { live.getValue(it.first) }
+        for ((function, source) in ordinary.values.flatten() + selected)
+            bindings[source] = function
 
         // A plugin can change a type-use annotation without changing IrType equality. FIR (including
         // registered metadata annotations), not a comparison of IR shapes, owns the projected signature.

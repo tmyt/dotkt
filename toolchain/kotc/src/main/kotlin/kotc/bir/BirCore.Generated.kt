@@ -26,6 +26,7 @@ data class BirFileDeclaration(
     val types: List<BirTypeDeclaration>,
     val refTypes: List<BirRefTypeDeclaration>,
     val typeAliases: List<SourceTypeAlias>,
+    val kotlinMetadata: String? = null,
     val sourceCallables: List<SourceCallable>? = null,
     val declarationAnnotations: List<SourceDeclarationAnnotations>? = null,
     val declarationAssembly: String? = null
@@ -77,6 +78,10 @@ data class BirFileDeclaration(
             item0.writeJson(output)
         }
         output.append(']')
+        kotlinMetadata?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"kotlinMetadata\":")
+            TypeNodeJson.writeString(value, output)
+        }
         sourceCallables?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"sourceCallables\":")
             output.append('[')

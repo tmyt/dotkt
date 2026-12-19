@@ -182,7 +182,7 @@ internal object BirMessagePack {
 
     private fun writeBirFileDeclaration(value: BirFileDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(7 + (if (value.sourceCallables == null) 0 else 1) + (if (value.declarationAnnotations == null) 0 else 1) + (if (value.declarationAssembly == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.kotlinMetadata == null) 0 else 1) + (if (value.sourceCallables == null) 0 else 1) + (if (value.declarationAnnotations == null) 0 else 1) + (if (value.declarationAssembly == null) 0 else 1))
         packer.packString("fileClass")
         MessagePackText.write(packer, value.fileClass)
         packer.packString("fields")
@@ -220,6 +220,10 @@ internal object BirMessagePack {
         packer.packArrayHeader(value.typeAliases.size)
         for (item0 in value.typeAliases) {
             SourceMetadataMessagePack.write(item0, packer, depth + 1 + 1)
+        }
+        value.kotlinMetadata?.let { child ->
+            packer.packString("kotlinMetadata")
+            MessagePackText.write(packer, child)
         }
         value.sourceCallables?.let { child ->
             packer.packString("sourceCallables")

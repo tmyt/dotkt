@@ -65,6 +65,7 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 		// declaration's expression can be emitted in another file's frame (an omitted default argument is inlined at
 		// the caller). Decide it ONCE over the whole module, before any file is emitted, so every emission root agrees.
 		bir.initRefCells(moduleFragment)
+		var metadata = pluginSources?.metadata(result, bir)
 		// MSBuild treats artifact paths case-insensitively even on Linux. Reserve each emitted stem,
 		// including generated suffixes: another source can itself be named Foo__2.kt.
 		val usedNames = TreeMap<String, Int>(String.CASE_INSENSITIVE_ORDER)
@@ -94,8 +95,9 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 					val sources = sourceDeclarations?.invoke(irFile, bir)
 					val annotations = headers.annotations[path].orEmpty() + sources?.annotations.orEmpty()
 					kotc.bir.BirFileCodec.write(File(outputDir, "$baseName.bir.${format.extension}"),
-						birFile.copy(sourceCallables = sources?.callables?.takeIf { it.isNotEmpty() },
+						birFile.copy(kotlinMetadata = metadata, sourceCallables = sources?.callables?.takeIf { it.isNotEmpty() },
 							declarationAnnotations = annotations.takeIf { it.isNotEmpty() }), format)
+					metadata = null
 				}
 			} catch (e: Throwable) {
 				crashed = true

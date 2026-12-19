@@ -317,7 +317,8 @@ internal static class Program
         using var scanner = new AssemblyScanner(
             input, pe, md, arityNames, inheritedArityClashes,
             delegateCatalog, companionCatalog, innerCatalog, publicTypeCatalog, sourceViews);
-        var fragments = scanner.Scan(workers);
+        var source = scanner.KotlinModule();
+        var fragments = source?.Parts ?? scanner.Scan(workers);
         var hasEncodedStringTables = KlibStringTables.EncodeIfNeeded(fragments);
 
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
@@ -330,9 +331,10 @@ internal static class Program
                 Write(zip, "default/manifest", Manifest(uniqueName, hasEncodedStringTables, publicTypeCatalog.DefinesCoreLibrary(md)));
                 // The manifest owns the ordinary unique name. KlibMetadataProtoBuf.Header carries Kotlin's Name
                 // spelling instead, and the standard loader requires a special name (`<...>`) for a module.
-                var header = new Header { ModuleName = $"<{uniqueName}>" };
-                header.PackageFragmentName.Add(fragments.Select(x => x.PackageName));
+                var header = source?.Header ?? new Header { ModuleName = $"<{uniqueName}>" };
+                if (source == null) header.PackageFragmentName.Add(fragments.Select(x => x.PackageName));
                 Write(zip, "default/linkdata/module", header.ToByteArray());
+                var partIndices = new Dictionary<string, int>(StringComparer.Ordinal);
                 foreach (var fragment in fragments)
                 {
                     fragment.Message.DeclaringAssembly = assemblyName;
@@ -340,7 +342,9 @@ internal static class Program
                         ? "default/linkdata/root_package"
                         : "default/linkdata/package_" + fragment.PackageName;
                     var shortName = fragment.PackageName.Split('.').LastOrDefault() ?? "";
-                    Write(zip, $"{dir}/0_{shortName}.knm", fragment.Message.ToByteArray());
+                    var index = partIndices.GetValueOrDefault(fragment.PackageName);
+                    partIndices[fragment.PackageName] = index + 1;
+                    Write(zip, $"{dir}/{index}_{shortName}.knm", fragment.Message.ToByteArray());
                 }
             }
             File.Move(temp, output, overwrite: true);
@@ -7505,6 +7509,16 @@ internal static class Flags
 
 internal sealed class NameTable
 {
+    public NameTable() { }
+
+    // FIR tables are append-only: plugin payloads can reference any of their original rows.
+    public NameTable(PackageFragment fragment)
+    {
+        Strings = fragment.Strings;
+        QualifiedNames = fragment.QualifiedNames;
+        for (var i = 0; i < Strings.String.Count; ++i) _strings.TryAdd(Strings.String[i], i);
+    }
+
     private readonly Dictionary<string, int> _strings = new(StringComparer.Ordinal);
     private readonly Dictionary<(int Parent, int Short, QualifiedNameTable.Types.QualifiedName.Types.Kind Kind, string? Assembly), int> _qualified = new();
     private readonly Dictionary<int, string> _classNames = new();

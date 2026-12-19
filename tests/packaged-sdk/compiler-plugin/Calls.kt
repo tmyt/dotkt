@@ -29,7 +29,9 @@ fun main() {
     withCompositeLocal()
     var evaluations = 0
     check(compositeDiscard(++evaluations) === Unit && evaluations == 1)
-    check(pluginprobe.api.render(content = { "source" }) == 73)
+    val result: Int
+    pluginprobe.api.once { result = pluginprobe.api.render(content = { "source" }) }
+    check(result == 73)
     check(pluginprobe.api.render(content = 19) == 19)
     check(pluginprobe.api.Sample().number == 73)
     val writable = pluginprobe.api.Writable()

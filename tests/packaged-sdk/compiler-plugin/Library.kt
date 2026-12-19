@@ -1,10 +1,19 @@
 package pluginprobe.api
 
+import kotlin.contracts.*
+
+@OptIn(ExperimentalContracts::class)
+inline fun once(block: () -> Unit) {
+    contract { callsInPlace(block, InvocationKind.EXACTLY_ONCE) }
+    block()
+}
+
 @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
 @Retention(AnnotationRetention.BINARY)
 annotation class Marker
 
 @Marker
+@kotlin.clr.ClrName("TransformedRender")
 fun <T> render(content: @Marker () -> T): Int = -1
 
 fun render(content: Int): Int = content

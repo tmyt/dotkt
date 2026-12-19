@@ -1625,7 +1625,7 @@ sealed class Pipeline
                 externalCanonicalTypes, publishedCompanions,
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
-                publishPhysicalFieldIdentities: _options.StdlibMode != BuildStdlibMode.App);
+                publishPhysicalFieldIdentities: true);
         }
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each

@@ -309,6 +309,7 @@ internal static class BirGraphDom
                 case "types": break;
                 case "refTypes": break;
                 case "typeAliases": break;
+                case "kotlinMetadata": break;
                 case "sourceCallables": break;
                 case "declarationAnnotations": break;
                 case "declarationAssembly": break;
@@ -328,6 +329,7 @@ internal static class BirGraphDom
             Types = Field<IBirTypeDeclaration[]>(fields, "types", value => ((JsonArray)value!).Select(item0 => ReadBirTypeDeclaration(item0!)).ToArray()),
             RefTypes = Field<BirRefTypeDeclaration[]>(fields, "refTypes", value => ((JsonArray)value!).Select(item0 => ReadBirRefTypeDeclaration(item0!)).ToArray()),
             TypeAliases = fields.ContainsKey("typeAliases") ? throw new FormatException() : default,
+            KotlinMetadata = Field<string>(fields, "kotlinMetadata", value => value!.GetValue<string>()),
             SourceCallables = fields.ContainsKey("sourceCallables") ? throw new FormatException() : default,
             DeclarationAnnotations = fields.ContainsKey("declarationAnnotations") ? throw new FormatException() : default,
             DeclarationAssembly = Field<string>(fields, "declarationAssembly", value => value!.GetValue<string>()),
