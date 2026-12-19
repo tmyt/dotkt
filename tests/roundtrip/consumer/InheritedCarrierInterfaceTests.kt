@@ -4,6 +4,7 @@ import inheritedcarrier.Middle
 import inheritedcarrier.BaseAction
 import inheritedcarrier.ChildAction
 import inheritedcarrier.IntAction
+import inheritedcarrier.localAction
 import inheritedcarrier.TaggedLeaf
 import inheritedcarrier.RunnableContract
 import inheritedcarrier.NameContract
@@ -41,6 +42,7 @@ class InheritedCarrierRoundtripTests {
         val parent: BaseAction<Int> = child
         assertEquals(42, parent.perform())
         assertEquals(42, child.perform())
+        assertEquals(42, localAction(child))
     }
 
     @TestAttribute
