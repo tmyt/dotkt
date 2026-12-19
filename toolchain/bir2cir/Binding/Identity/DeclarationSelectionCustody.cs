@@ -2,17 +2,10 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// Declaration selection custody: every operand that names a declaration it
-// does not own carries the exact selection its producer made, at every point
-// such an operand enters bir2cir or is created by it. The selection is a
-// frontend DeclarationId, a native MethodDef/FieldDef key, a member reference,
-// a source override lineage that will be projected, or a role that names no declaration at all (a
-// primitive IL operation, an IR intrinsic, an Object slot,
-// the await protocol). A spelled owner and member name is never a selection,
-// so no consumer downstream of these checks searches for one.
+// Check selections where bir2cir changes their scope or representation.
+// The frontend owns the original selection; a spelled owner and member name
+// never substitute for it.
 //
-// Boundaries:
-//   Input        the module's input BIR, once all files are loaded.
 //   Materialized an inline or default payload materialized into the module.
 //   Outgoing     a payload encoded for consumers. Its operands lose every
 //                in-memory, module-local carrier, so even a local declaration
@@ -21,7 +14,7 @@ using DotKt.Cir;
 //                including every operand a bir2cir lowering authored or rewrote.
 static partial class DeclarationSelectionCustody
 {
-    internal enum Boundary { Input, Materialized, Outgoing, Binder }
+    internal enum Boundary { Materialized, Outgoing, Binder }
 
     // A lifted declaration may be serialized through more than one source root.
     // Share only equivalent generated declarations, before binding attaches local handles.
@@ -121,10 +114,6 @@ static partial class DeclarationSelectionCustody
     internal static void Admit(BirGraphValue payload, string path, LocalOwners sourceOwners = null) =>
         Validate(payload, Boundary.Materialized, path, sourceOwners);
 
-    // An input operand of a module that declares nothing itself (self-tests).
-    internal static void ValidateInput(BirGraphValue root, string path) =>
-        Validate(root, Boundary.Input, path, null);
-
     // A payload about to be encoded for consumers.
     internal static void Publish(BirGraphValue payload, string path) =>
         Validate(payload, Boundary.Outgoing, path, null);
@@ -192,8 +181,6 @@ static partial class DeclarationSelectionCustody
             switch (node)
             {
                 case BirCallStatic call:
-                    if (boundary == Boundary.Input && call.MemberRef.IsPresent)
-                        throw new InvalidOperationException($"bir2cir: {path}: bound static target in source BIR");
                     RequireCall("call", StaticOwner(call), call.Method.OrDefault(), call.Args.OrEmpty().Length,
                         call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue
                             || LocalCarrier(node) || call.RuntimeStaticSlot != null && !portable,
@@ -420,7 +407,7 @@ static partial class DeclarationSelectionCustody
     static TypeNode StaticOwner(BirCallStatic call) =>
         call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault();
 
-    // Source/payload boundaries can carry inherited dispatch as a lineage. On
+    // Payloads can carry inherited dispatch as a lineage. On
     // entry to the physical binder it must already be an exact operand.
     static bool CanDeferLineage(BirCallInstance call, Boundary boundary)
     {
@@ -435,7 +422,6 @@ static partial class DeclarationSelectionCustody
 
     static string Describe(Boundary boundary) => boundary switch
     {
-        Boundary.Input => "input",
         Boundary.Materialized => "materialized payload",
         Boundary.Outgoing => "outgoing payload",
         _ => "bound",

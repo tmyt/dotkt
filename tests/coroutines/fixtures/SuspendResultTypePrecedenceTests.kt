@@ -12,8 +12,7 @@
 //      lowering carries a conditional's value in a temporary, and typed that temporary `kotlin.Any` whenever the
 //      stamp was absent — so every value-type safe call across a suspension went through a box and an unbox, and a
 //      nullable value type lost the distinction between "absent" and "boxed zero". The temporary is now derived
-//      from the LIVE arm, and a conditional whose arms cannot be typed either is a REFUSAL rather than a box
-//      (witnessed by tests/ir/lowering/reject-untyped-cond-slot.bir.json — no Kotlin source can produce it).
+//      from the live arm.
 //
 //   2. THE SAME SHAPE NESTED IN AN OPERAND LIST, so the value crosses a suspension in a plan binding rather than
 //      in the conditional's own temporary — the two type their slots through the same deriver and must agree.

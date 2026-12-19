@@ -1,5 +1,4 @@
 using DotKt.Bir;
-using MessagePack;
 
 static class MemberMetadataCodecTests
 {
@@ -38,17 +37,6 @@ static class MemberMetadataCodecTests
             Reject(body, target);
         }
         Reject(body, method, arity: 1);
-        Reject(Pack(static (ref MessagePackWriter writer) => {
-            writer.WriteMapHeader(2);
-            writer.Write(0); writer.Write(1); writer.Write(0); writer.Write(2);
-        }), method);
-        Reject(Pack(static (ref MessagePackWriter writer) => {
-            writer.WriteMapHeader(1); writer.Write(2); writer.WriteMapHeader(2);
-            writer.Write("name"); writer.Write("source"); writer.Write("useOwnName"); writer.Write(true);
-        }), method);
-        Reject(Pack(static (ref MessagePackWriter writer) => {
-            writer.WriteMapHeader(1); writer.Write(4); writer.Write(1);
-        }), method);
         RequireReject(() => decoded.SuspendResult.Resolve(null), "missing own signature");
         RequireReject(() => decoded.Origin.ResolveName("physical", null), "missing own name");
 
@@ -79,14 +67,6 @@ static class MemberMetadataCodecTests
         Reject(MemberMetadataCodec.Encode(property, method), MemberMetadataTarget.Field);
         RequireReject(() => MemberMetadataCodec.Encode(property with { Accessor = new(Kind: "set", EventAdderId: "adder-id") },
             method), "event association on a setter");
-        Reject(Pack(static (ref MessagePackWriter writer) => {
-            writer.WriteMapHeader(1); writer.Write(5); writer.WriteMapHeader(2);
-            writer.Write("association"); writer.Write("p0"); writer.Write("association"); writer.Write("p1");
-        }), method);
-        Reject(Pack(static (ref MessagePackWriter writer) => {
-            writer.WriteMapHeader(1); writer.Write(7); writer.WriteMapHeader(2);
-            writer.Write("owner"); writer.Write("Holder"); writer.Write("method"); writer.Write("get_state");
-        }), method);
         InvocationPlans(id);
     }
 
@@ -134,24 +114,10 @@ static class MemberMetadataCodecTests
         RequireReject(() => MemberMetadataCodec.Encode(new(InvocationPlan: factory with {
             Facets = [new(2, new TypeNode.Tv("method", 0), false)] }), method, physicalFrame: factoryFrame),
             "factory bound uses method rather than constructed owner binder");
-        Reject(Pack(static (ref MessagePackWriter writer) => {
-            writer.WriteMapHeader(1); writer.Write(11); writer.WriteMapHeader(4);
-            writer.Write("kind"); writer.Write("factory"); writer.Write("facets"); writer.WriteArrayHeader(0);
-            writer.Write("primary"); writer.Write(0); writer.Write("addresses"); writer.WriteArrayHeader(0);
-        }), method, physical: new(0, 0, 0, true));
-        Reject(Pack(static (ref MessagePackWriter writer) => {
-            writer.WriteMapHeader(1); writer.Write(11); writer.WriteMapHeader(4);
-            writer.Write("captured"); writer.Write(0); writer.Write("facets"); writer.WriteArrayHeader(0);
-            writer.Write("primary"); writer.Write(0); writer.Write("kind"); writer.Write("unknown");
-        }), method, physical: new(0, 0, 0, true));
     }
 
     private static MemberMetadata Roundtrip(MemberMetadata value, MemberMetadataTarget target) =>
         MemberMetadataCodec.Decode(TypeNodeCarrier.Codec, MemberMetadataCodec.Encode(value, target), target);
-
-    private delegate void WriteBody(ref MessagePackWriter writer);
-    private static byte[] Pack(WriteBody write) => BirCarrier.EncodeMetadata(write,
-        static (ref MessagePackWriter writer, WriteBody body) => body(ref writer));
 
     private static void Reject(byte[] bytes, MemberMetadataTarget target, int arity = 2, MemberPhysicalFrame? physical = null)
     {

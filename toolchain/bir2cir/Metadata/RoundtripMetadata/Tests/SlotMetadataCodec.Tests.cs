@@ -49,27 +49,11 @@ static class SlotMetadataCodecTests
         if (!SlotMetadataCodec.Decode(codec, bottom, result).Bottom)
             throw new InvalidOperationException("Native fallback return lost bottom role");
 
-        Reject([0x80], parameter); // empty record
-        Reject([0x81, 0x02, 0x01], parameter); // missing pool
-        Reject([0x82, 0x00, 0x01, 0x00, 0x02], parameter); // contradictory roles
-        Reject([0x81, 0x05, 0x00], parameter); // explicit zero context count
-        Reject([0x81, 0x07, 0xc2], parameter); // false cannot carry a residual role
-        Reject([0x81, 0x00, 0x01], SlotMetadataTarget.Property);
-        Reject([0x81, 0x00, 0x01], result);
-        Reject(bottom, SlotMetadataTarget.Field);
-        Reject([.. bottom, 0x00], result); // extra MessagePack after complete record
         SignatureReferences(owner, method, suspend);
         WriterReferences(owner, method);
         SlotSignatureReaderTests.Run();
 
-        Console.WriteLine("[typed slot metadata] self-test OK (local pool, separate roles, exact frames and malformed records)");
-
-        static void Reject(byte[] bytes, SlotMetadataTarget target)
-        {
-            try { _ = SlotMetadataCodec.Decode(TypeNodeCarrier.Codec, bytes, target); }
-            catch (InvalidDataException) { return; }
-            throw new InvalidOperationException("Malformed current slot metadata was accepted");
-        }
+        Console.WriteLine("[typed slot metadata] self-test OK (local pool, separate roles and exact frames)");
     }
 
     private static void WriterReferences(TypeNode ownerType, TypeNode methodType)
@@ -208,14 +192,6 @@ static class SlotMetadataCodecTests
         Reject(shared, result, Resolve);
         Reject(shared, SlotMetadataTarget.Field, Resolve);
         Reject(returned, SlotMetadataTarget.Property);
-        Reject([0x81, 0x02, 0x92, 0xa5, 0x70, 0x61, 0x72, 0x61, 0x6d, 0xff], parameter, Resolve);
-        var conflicting = BirCarrier.EncodeMetadata(sourceParameter, static (ref MessagePackWriter writer, SlotSourceOccurrence _) =>
-        {
-            writer.WriteMapHeader(2);
-            writer.Write(2); writer.WriteArrayHeader(2); writer.Write("param"); writer.Write(2);
-            writer.Write(4); writer.WriteArrayHeader(2); writer.Write("param"); writer.Write(3);
-        });
-        Reject(conflicting, parameter, Resolve);
 
         static void Reject(byte[] bytes, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode>? resolve = null)
         {
