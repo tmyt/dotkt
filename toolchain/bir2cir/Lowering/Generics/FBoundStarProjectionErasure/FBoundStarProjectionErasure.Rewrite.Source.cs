@@ -271,7 +271,7 @@ static partial class FBoundStarProjectionErasure
                     ? carrier : state.Projection.Rewrite(type),
                 // Erasure selects a Kotlin upper bound before projection. An interface
                 // need not have a corresponding TypeDef in the shipped image.
-                type => type is TypeNode.Fqn named && (named.DeclarationAssembly == null
+                type => StripSourceNullability(type) is TypeNode.Fqn named && (named.DeclarationAssembly == null
                     && state.Definition(named.Name) is { } definition
                         ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)),
                 state.Projection.RequiresOpaqueVariantAlias, names, state.ComponentPredicate);
