@@ -57,42 +57,57 @@ static partial class DeclarationSelectionCustody
     {
         if (left.StructurallyEquals(right)) return true;
         if (left is not BirClassDefinition a || right is not BirClassDefinition b) return false;
-        var first = (BirClassDefinition)a.DeepClone();
-        var second = (BirClassDefinition)b.DeepClone();
-        foreach (var (x, y) in first.Methods.OrEmpty().Zip(second.Methods.OrEmpty()))
+        return Normalized(a).StructurallyEquals(Normalized(b));
+
+        static BirClassDefinition Normalized(BirClassDefinition definition)
         {
-            // Only a name used exclusively as a local may be freshened.
-            // A later declaration does not bind an earlier read (including
-            // its own initializer). Keep such names exact on both sides.
-            var reserved = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var method in new[] { x, y })
-                SourceGraphRewrite.Rewrite(method, (node, scope) => {
-                    node.VisitSourceParameters((name, _) => reserved.Add(name));
-                    var read = node switch {
-                        BirLocal value => value.Name.OrDefault(),
-                        BirSetLocal value => value.Name.OrDefault(),
-                        BirByRefLoad value => value.Local.OrDefault(),
-                        BirByRefStore value => value.Local.OrDefault(),
-                        _ => null,
-                    };
-                    if (read != null && !scope.ContainsKey(read)) reserved.Add(read);
-                    return node;
-                });
-            foreach (var method in new[] { x, y })
+            var copy = (BirClassDefinition)definition.DeepClone();
+            var empty = System.Collections.Immutable.ImmutableDictionary<string, string>.Empty;
+            int next = 0;
+            foreach (var method in copy.Methods.OrEmpty()) Visit(method, empty);
+            return copy;
+
+            void Visit(BirGraphValue node, System.Collections.Immutable.ImmutableDictionary<string, string> scope)
             {
-                var slots = new Dictionary<string, string>(StringComparer.Ordinal);
-                int next = 0;
-                string Slot(string name)
+                if (node == null || node is IBirExecutablePayload) return;
+                if (node is IBirTypeDeclaration or BirClosureDefinition) scope = empty;
+                string Read(string name) => scope.GetValueOrDefault(name) ?? "free:" + name;
+                switch (node)
                 {
-                    if (reserved.Contains(name)) return name;
-                    if (slots.TryGetValue(name, out var slot)) return slot;
-                    do slot = "\0" + next++; while (reserved.Contains(slot));
-                    return slots[name] = slot;
+                    case BirLocal { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
+                    case BirSetLocal { Name.HasValue: true } n: n.Name = Read(n.Name.Value); break;
+                    case BirByRefLoad { Local.HasValue: true } n: n.Local = Read(n.Local.Value); break;
+                    case BirByRefStore { Local.HasValue: true } n: n.Local = Read(n.Local.Value); break;
+                    case BirInlineCapture { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
+                    case BirCaptureDescriptor { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
                 }
-                InlineExpansion.RenameLocalsJoint(Slot, method.Body.OrEmpty().Cast<BirGraphValue>().ToArray());
+
+                // Captures, initializers and loop inputs see the enclosing
+                // scope. Only the statement region introduces its binders.
+                node.VisitSourceChildren(child => Visit(child.Value, scope), region => {
+                    var current = scope;
+                    string Bind(string name)
+                    {
+                        var slot = "slot:" + next++;
+                        current = current.SetItem(name, slot);
+                        return slot;
+                    }
+                    node.VisitSourceParameters((name, _) => current = current.Remove(name));
+                    switch (node)
+                    {
+                        case BirForArray { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
+                        case BirForIn { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
+                        case BirCatch { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
+                    }
+                    foreach (var statement in region.Statements)
+                    {
+                        Visit((BirGraphValue)statement, current);
+                        if (statement is BirVariable { Name.HasValue: true } local) local.Name = Bind(local.Name.Value);
+                    }
+                    if (region.Result is { } result) Visit(result.Value, current);
+                });
             }
         }
-        return first.StructurallyEquals(second);
     }
 
     // A local ordinal can witness an ID (checked by SelectedLocalConstructorIndex).

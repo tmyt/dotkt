@@ -33,12 +33,8 @@ sealed partial class InlineExpansion
     }
 
     internal static void PrefixLocalsJoint(string prefix, params BirGraphValue[] roots)
-        => RenameLocalsJoint(name => prefix + name, roots);
-
-    // Use the same lexical boundaries for comparing independently expanded
-    // copies as for freshening their binders. Never rename a free reference.
-    internal static void RenameLocalsJoint(Func<string, string> rename, params BirGraphValue[] roots)
     {
+        string rename(string name) => prefix + name;
         var declared = new HashSet<string>(StringComparer.Ordinal);
         void Collect(BirGraphValue node)
         {
