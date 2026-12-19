@@ -1924,7 +1924,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var modalityForMethod = isClrDelegate ? 2
                     : (method.Attributes & MethodAttributes.Abstract) != 0 ? 2
                     : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
-                var kotlinFlags = isClrDelegate ? 2
+                var kotlinFlags = isClrDelegate ? 0
                     : _attrs.KotlinMemberFlags(methodHandle);
                 if ((kotlinFlags & (int)MemberFlags.InheritedPublicDeclaration) != 0) continue;
                 var suspendResult = (kotlinFlags & (int)MemberFlags.Suspend) != 0
@@ -1937,11 +1937,10 @@ internal sealed partial class AssemblyScanner : IDisposable
                     name == "CompareTo" &&
                     sig.ParameterTypes.Length == 1 &&
                     IsSelfType(sig.ParameterTypes[0], result.FqName);
-                if (isComparableSlot) kotlinFlags |= 2;
                 var function = new Function
                 {
                     Name = names.String(sourceMethodName ?? (isComparableSlot ? "compareTo" : name)),
-                    Flags = Flags.Callable(method.Attributes, modalityForMethod,
+                    Flags = (isClrDelegate || isComparableSlot ? Flags.Operator : 0) | Flags.Callable(method.Attributes, modalityForMethod,
                         kotlinFlags,
                         isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Body)),
                     ReturnType = suspendResult is TypeNode logicalSuspendReturn
@@ -2025,7 +2024,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var function = new Function
             {
                 Name = names.String(operatorName),
-                Flags = Flags.Callable(method.Attributes, modality: 0, kotlinFlags: 2) & ~(1 << 18),
+                Flags = Flags.Operator | (Flags.Callable(method.Attributes, modality: 0) & ~(1 << 18)),
                 ReturnType = ProjectReturn(methodHandle, method, signature.ReturnType, names, signatures, context),
                 ValueParameter = { parameters.Skip(1) },
             };
@@ -2370,7 +2369,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (pair.Getter is { } indexerGetter)
                 {
                     var function = InheritedFunction(indexerGetter, isOperator ? "get" : indexerGetter.Name,
-                        kotlinFlags: isOperator ? 2 : 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
+                        isOperator: isOperator, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
                     AttachInheritedMethodKey(function, names, handle, indexerGetter);
                     if (indexerGetter.IsExplicit)
                     {
@@ -2386,7 +2385,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (pair.Setter is { } indexerSetter)
                 {
                     var function = InheritedFunction(indexerSetter, isOperator ? "set" : indexerSetter.Name,
-                        kotlinFlags: isOperator ? 2 : 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
+                        isOperator: isOperator, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
                     AttachInheritedMethodKey(function, names, handle, indexerSetter);
                     if (indexerSetter.IsExplicit)
                     {
@@ -2631,7 +2630,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         foreach (var inherited in surfacedImplementations.Where(item => item.AccessorKind == 0))
         {
-            var function = InheritedFunction(inherited, inherited.Name, kotlinFlags: 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
+            var function = InheritedFunction(inherited, inherited.Name, isOperator: false, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
             AttachInheritedMethodKey(function, names, handle, inherited);
             if (inherited.IsExplicit)
             {
@@ -3600,7 +3599,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private Function InheritedFunction(
         InheritedDefaultImplementation inherited,
         string name,
-        int kotlinFlags,
+        bool isOperator,
         NameTable names,
         ImmutableArray<SignatureDecoder> argumentSignatures = default, IReadOnlySet<int>? valueOwnerParameters = null)
     {
@@ -3611,7 +3610,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var signature = declaration.DecodeProjectedSignature(inherited.Signatures, context);
         var returnType = SubstituteTypeParameters(signature.ReturnType, inherited.InterfaceArguments);
         var attrs = inherited.Signatures.Attributes;
-        kotlinFlags |= attrs.KotlinMemberFlags(declarationHandle);
+        var kotlinFlags = attrs.KotlinMemberFlags(declarationHandle);
         var logicalSuspendReturn = (kotlinFlags & (int)MemberFlags.Suspend) != 0
             ? attrs.KotlinSuspendResult(declarationHandle)
                 ?? throw new InvalidDataException(
@@ -3623,7 +3622,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var function = new Function
         {
             Name = names.String(name),
-            Flags = Flags.Callable(
+            Flags = (isOperator ? Flags.Operator : 0) | Flags.Callable(
                 MethodAttributes.Public,
                 modality: inherited.IsAbstract ? 2 : inherited.IsExplicit ? 1 : 0,
                 kotlinFlags,
@@ -4239,7 +4238,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             Flags = Flags.Callable(
                 MethodAttributes.Public,
                 modality: 0,
-                kotlinFlags: 4),
+                kotlinFlags: (int)MemberFlags.Suspend),
             ReturnType = resultType.Clone(),
             ReceiverType = receiver is null ? null : signatures.AsNonNull(receiver),
         };
@@ -4321,15 +4320,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         var function = new Function
         {
             Name = names.String("iterator"),
-            Flags = Flags.Callable(
+            Flags = Flags.Operator | Flags.Callable(
                 MethodAttributes.Public |
                     ((def.Attributes & TypeAttributes.Interface) != 0
                         ? MethodAttributes.Abstract
                         : 0),
                 modality: (def.Attributes & TypeAttributes.Interface) != 0
                     ? 2
-                    : (def.Attributes & TypeAttributes.Sealed) == 0 ? 1 : 0,
-                kotlinFlags: 2),
+                    : (def.Attributes & TypeAttributes.Sealed) == 0 ? 1 : 0),
             ReturnType = iterator,
         };
         if (selection is not null)
@@ -6680,7 +6678,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var function = new Function
                 {
                     Name = names.String(isOperator ? "get" : _md.GetString(getter.Name)),
-                    Flags = Flags.Callable(getter.Attributes, CallableModality(getter.Attributes), kotlinFlags: isOperator ? 2 : 0),
+                    Flags = (isOperator ? Flags.Operator : 0) | Flags.Callable(getter.Attributes, CallableModality(getter.Attributes)),
                     ReturnType = ProjectReturn(
                         accessors.Getter,
                         getter,
@@ -6703,7 +6701,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var function = new Function
             {
                 Name = names.String(isOperator ? "set" : _md.GetString(setter.Name)),
-                Flags = Flags.Callable(setter.Attributes, CallableModality(setter.Attributes), kotlinFlags: isOperator ? 2 : 0),
+                Flags = (isOperator ? Flags.Operator : 0) | Flags.Callable(setter.Attributes, CallableModality(setter.Attributes)),
                 ReturnType = signatures.NamedType("kotlin.Unit"),
                 ValueParameter = { Parameters(accessors.Setter, setter, sig.ParameterTypes, names, signatures, setterContext) },
             };
@@ -7265,7 +7263,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Type = new KType { TypeParameter = parameter.Id },
             });
 
-        void Add(string name, string role, int kotlinFlags, bool takesArgument, bool returnsBoolean)
+        void Add(string name, string role, int modifiers, bool takesArgument, bool returnsBoolean)
         {
             var nameId = names.String(name);
             var parameters = takesArgument
@@ -7292,7 +7290,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var function = new Function
             {
                 Name = nameId,
-                Flags = Flags.Callable(MethodAttributes.Public, modality: 0, kotlinFlags: kotlinFlags),
+                Flags = Flags.Callable(MethodAttributes.Public, modality: 0) | modifiers,
                 ReturnType = returnsBoolean
                     ? new KType { ClassName = names.Class("kotlin.Boolean") }
                     : self.Clone(),
@@ -7302,11 +7300,11 @@ internal sealed partial class AssemblyScanner : IDisposable
             result.Function.Add(function);
         }
 
-        Add("or", "or", kotlinFlags: 1, takesArgument: true, returnsBoolean: false);
-        Add("and", "and", kotlinFlags: 1, takesArgument: true, returnsBoolean: false);
-        Add("xor", "xor", kotlinFlags: 1, takesArgument: true, returnsBoolean: false);
-        Add("inv", "inv", kotlinFlags: 0, takesArgument: false, returnsBoolean: false);
-        Add("contains", "contains", kotlinFlags: 2, takesArgument: true, returnsBoolean: true);
+        Add("or", "or", modifiers: Flags.Infix, takesArgument: true, returnsBoolean: false);
+        Add("and", "and", modifiers: Flags.Infix, takesArgument: true, returnsBoolean: false);
+        Add("xor", "xor", modifiers: Flags.Infix, takesArgument: true, returnsBoolean: false);
+        Add("inv", "inv", modifiers: 0, takesArgument: false, returnsBoolean: false);
+        Add("contains", "contains", modifiers: Flags.Operator, takesArgument: true, returnsBoolean: true);
     }
 
     // System.ValueType and System.Enum are physical CLR roots, not classifiers in Kotlin's nominal subtype lattice.
@@ -7348,6 +7346,8 @@ internal sealed partial class AssemblyScanner : IDisposable
 
 internal static class Flags
 {
+    public const int Operator = 1 << 8;
+    public const int Infix = 1 << 9;
     public const int DeclarationMember = 0;
     public const int FakeOverride = 1;
     public const int NotDefaultAccessor = 1 << 6;
