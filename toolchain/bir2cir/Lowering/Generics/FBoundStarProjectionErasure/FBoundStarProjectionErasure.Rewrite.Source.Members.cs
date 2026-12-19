@@ -106,9 +106,7 @@ static partial class FBoundStarProjectionErasure
         var property = call.Property(out var sourceProperty, out var accessor);
         var sourceMember = property ? sourceProperty : call.Name;
         // Every existential member use rebinds the declaration its producer selected. Nothing below may choose one.
-        var selectedIdentity = call.NativeIdentity == null
-            ? SelectedSourceDeclaration(node) : node.DeclarationIdentityFact.OrDefault();
-        var inheritedClosure = call.NativeIdentity == null ? InheritedSelectionClosure(node) : null;
+        var selectedIdentity = SelectedSourceDeclaration(node, out var inheritedClosure);
         if (selectedIdentity == null && inheritedClosure is not { Length: > 0 } && call.NativeIdentity == null
             && node.LocalMethodDefinition == null)
             throw new InvalidOperationException($"bir2cir: existential member use '{owner.Name}.{sourceMember}' has no selected declaration");
@@ -284,30 +282,27 @@ static partial class FBoundStarProjectionErasure
         => declaration.ExistentialSourceMember.OrDefault() ?? declaration.KotlinSourceMember.OrDefault()
             ?? declaration.Name.OrDefault();
 
-    // The declaration a source member use selected. A fake-override view of an inherited abstract member is not
-    // emitted, so the producer records the use's override closure on its edges instead of a declaration id. The
-    // selection is the edge the producer marked as the selected public declaration, or the closure's only
-    // declaration. A closure of several declarations selects none of them by itself: the view's inherited
-    // projection of that closure (InheritedSelectionClosure) is then the only possible target.
-    internal static string SelectedSourceDeclaration(BirGraphValue node)
+    internal static string SelectedSourceDeclaration(BirGraphValue node) => SelectedSourceDeclaration(node, out _);
+
+    // Once abstract-obligation binding selects a local MethodDef, the override edges
+    // describe its ancestry, not another selection for the carrier projection.
+    static string SelectedSourceDeclaration(BirGraphValue node, out string[] inheritedClosure)
     {
+        inheritedClosure = null;
         if (node.DeclarationIdentityFact.OrDefault() is { } id) return id;
-        if (node is not BirCallInstance { Overrides.HasValue: true } call || call.NativeMethodKey.HasValue) return null;
+        if (node is not BirCallInstance { LocalMethodDefinition: null, Overrides.HasValue: true } call
+            || call.NativeMethodKey.HasValue) return null;
         var edges = call.Overrides.Value;
+        inheritedClosure = edges.Where(edge => edge.DeclarationId.HasValue).Select(edge => edge.DeclarationId.Value)
+            .Distinct(StringComparer.Ordinal).ToArray();
         var marked = edges.Where(edge => edge.SelectedPublicDeclaration.OrDefault()).ToArray();
         if (marked.Length > 1)
             throw new InvalidOperationException($"bir2cir: member use '{call.Method.OrDefault()}' marks {marked.Length} selected declarations");
         if (marked.Length == 1)
             return marked[0].DeclarationId.OrDefault()
                 ?? throw new InvalidOperationException($"bir2cir: member use '{call.Method.OrDefault()}' marks a selected edge without a declaration");
-        return InheritedSelectionClosure(node) is [var single] ? single : null;
+        return inheritedClosure is [var single] ? single : null;
     }
-
-    // The override closure an id-less use inherits through a view that redeclares nothing.
-    static string[] InheritedSelectionClosure(BirGraphValue node) =>
-        node.DeclarationIdentityFact.HasValue || node is not BirCallInstance { Overrides.HasValue: true } call ? null
-            : call.Overrides.Value.Where(edge => edge.DeclarationId.HasValue).Select(edge => edge.DeclarationId.Value)
-                .Distinct(StringComparer.Ordinal).ToArray();
 
     // Exactly one key is the selection: the declaration id, the selected CLR MethodDef or the local MethodDef.
     // The nearest source level that declares it owns the slot; two rows at that level are an ambiguity, not an absence.

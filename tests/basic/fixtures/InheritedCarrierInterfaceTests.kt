@@ -32,7 +32,20 @@ private interface InheritedRight { fun shared(): String }
 private open class InheritedSharedBase { fun shared(): String = "shared" }
 private class InheritedShared : InheritedSharedBase(), InheritedLeft, InheritedRight
 
+private interface InheritedContract { val label: String; fun start(): Boolean }
+private interface InheritedView<T> : InheritedContract
+private class InheritedValue : InheritedView<Int> {
+    override val label = "ready"
+    override fun start() = true
+}
+private fun <T> readInherited(value: InheritedView<T>) = if (value.start()) value.label else "stopped"
+
 class InheritedCarrierInterfaceTests {
+    @TestAttribute
+    fun projectedAbstractMembersUseTheSelectedView() {
+        assertEquals("ready", readInherited(InheritedValue()))
+    }
+
     @TestAttribute
     fun genericBasesPreserveClosedInterfacesAndAncestorCarriers() {
         val direct: InheritedCarrierDirect<Any> = InheritedCarrierDirect(7)
