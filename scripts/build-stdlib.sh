@@ -79,6 +79,7 @@ if (( do_emit )); then
 	run_stdlib_stage "$RT_OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$RT_DLL" DotKt.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=runtime "$RT_CIR"/*.cir.json | tail -2
 	grep -vE '^\s+at ' "$RT_OUT/ilemit.err" | grep -iE 'exception|error|unresolved|no matching|not found|cannot' | head -3 || true
 	[[ -f "$RT_DLL/DotKt.Stdlib.dll" ]] || die "DotKt.Stdlib.dll was not emitted (see $RT_OUT/ilemit.err)"
+	dotnet "$BIR2CIR_DLL" --link-stdlib "$STDLIB_REF_DLL" "$STDLIB_RT_DLL"
 	info "*** DotKt.Stdlib.dll emitted ***"
 	info "*** unified stdlib build complete (ONE kotc run -> ref + rt) ***"
 fi

@@ -16,7 +16,7 @@ BUILDS = {
     "ref": ("build-stdlib-ref.sh", "need_stdlib_ref", "clr-stdlib/dll/DotKt.Private.Stdlib.dll"),
     "rt": ("build-stdlib-rt.sh", "need_stdlib_rt", "clr-stdlib-rt/dll/DotKt.Stdlib.dll"),
 }
-STAGES = ("klib:kotc", "ref:kotc", "ref:bir2cir", "ref:ilemit", "rt:kotc", "rt:bir2cir", "rt:ilemit")
+STAGES = ("klib:kotc", "ref:kotc", "ref:bir2cir", "ref:ilemit", "rt:kotc", "rt:bir2cir", "rt:ilemit", "rt:link")
 
 # Only compiler processes are replaced; script control flow, fingerprints and packaging remain real.
 COMPILER = r'''#!/usr/bin/env python3
@@ -47,6 +47,9 @@ elif args[0] in ("build", "pack"):
             # the backend DLL fingerprint even though its C# implementation sources are unchanged.
             dll.write_text(dll.name + " " + os.environ["DOTKT_TEST_SOURCE_REVISION"])
     sys.exit(0)
+elif args[1] == "--link-stdlib":
+    stage, kind = "link", "rt"
+    output = Path(args[2] + ".links")
 elif Path(args[0]).stem == "dll2klib":
     stage, kind = "dll2klib", "refs"
     output = Path(args[args.index("--out") + 1]) / "Framework.klib"
