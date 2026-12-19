@@ -23,7 +23,6 @@
 import json, re, sys, glob, os
 from pathlib import Path
 from cir_operand_links import has_selected_operand
-from typealias_schema import validate_source_declarations
 
 with (Path(__file__).resolve().parents[1] / "docs/bir-cir.schema.json").open() as source:
     _definitions = json.load(source)["$defs"]
@@ -1487,11 +1486,6 @@ class V:
                         self.err(f, p, "defaultBir must be a source default with an argument index and body")
                 if key == "classifier" and o.get("t") == "fqn":
                     continue  # type_node validated the complete Kotlin ClassId object
-                if key in ("typeAliases", "sourceCallables", "declarationAnnotations"):
-                    if path != "" or not f.endswith(".bir.json"):
-                        self.err(f, p, f"{key} are a BIR root declaration fact and must be consumed before CIR")
-                    validate_source_declarations(key, val, p, lambda where, message: self.err(f, where, message))
-                    continue
                 if key in ("declarationAssembly", "kotlinMetadata"):
                     if path != "" or not f.endswith(".bir.json") or not isinstance(val, str) or not val:
                         self.err(f, p, f"{key} must be a nonempty string on the BIR root")

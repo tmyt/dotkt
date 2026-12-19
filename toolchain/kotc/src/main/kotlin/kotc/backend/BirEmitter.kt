@@ -1204,7 +1204,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// (driven by the ref.dll @ClrTypeAlias index) DROPS the alias type def (hoisting a class's rule-3 members into the
 	// dotkt$ClrH_* helper; an interface/object alias is dropped with no helper). The drop is a no-op in the REFERENCE
 	// build (AliasHelperHoist is skipped there), so the ref assembly keeps the pure-Kotlin @ClrTypeAlias shapes verbatim.
-	fun emitFile(file: IrFile, typeAliases: List<kotc.bir.SourceTypeAlias> = emptyList()): kotc.bir.BirFileDeclaration? {
+	fun emitFile(file: IrFile, includeMetadata: Boolean = false): kotc.bir.BirFileDeclaration? {
 		fileEntry = file.fileEntry
 		validateLateinitAnnotations(file)
 		validateClrClassDeclarations(file)
@@ -1268,7 +1268,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 					"declare the event on an instance or companion object", locationOf(property))
 		}
 		// A source file containing only Kotlin alias declarations still owns a metadata surface.
-		if (functions.isEmpty() && classes.isEmpty() && objects.isEmpty() && interfaces.isEmpty() && enums.isEmpty() && annClasses.isEmpty() && topProps.isEmpty() && typeAliases.isEmpty())
+		if (functions.isEmpty() && classes.isEmpty() && objects.isEmpty() && interfaces.isEmpty() && enums.isEmpty() && annClasses.isEmpty() && topProps.isEmpty() && !includeMetadata)
 			return null
 		val className = fileClassName(file)
 		fileClass = className
@@ -1397,7 +1397,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		// downstream collision.
 		val types = (typeDefs + liftedTypes).distinct()
 		return kotc.bir.BirFileDeclaration(className, statFields, methods, topPropRecords, types,
-			refTypeDeclarations(), typeAliases.toList(), declarationAssembly = declarationModule)
+			refTypeDeclarations(), declarationAssembly = declarationModule)
 	}
 
 	/** Emit a flattened `inner class`: it captures the enclosing instance as a leading `__outer` ctor param/field. */

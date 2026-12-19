@@ -8,9 +8,6 @@
   "$comment": "A BIR/CIR file is a compilation unit. All structured BIR metadata attributes use bir-msgpack/1 or Release-selected bir-msgpack+deflate/1. KotlinInline's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
   "properties": {
     "kotlinMetadata": { "type": "string", "description": "Base64 of the module's MessagePack envelope containing the FIR module header and complete KLIB fragments." },
-    "declarationAnnotations": { "type": "array", "items": { "$ref": "kotlin-typealias.schema.json#/$defs/declarationAnnotations" }, "description": "Kotlin declaration annotations independent of CLR attribute placement" },
-    "typeAliases": { "type": "array", "items": { "$ref": "kotlin-typealias.schema.json" }, "description": "BIR-only actualized Kotlin alias declarations, encoded opaquely into CIR assemblyAttrs before physical lowering" },
-    "sourceCallables": { "type": "array", "items": { "$ref": "kotlin-typealias.schema.json#/$defs/callable" }, "description": "Source-facing Kotlin signatures for IR-transformed callables, linked by declaration identity" },
     "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" }, "description": "CIR assembly attribute applications, emitted literally after local constructors receive metadata tokens" },
     "types":    { "type": "array", "items": { "$ref": "#/$defs/typeDecl" } },
     "topLevel": { "type": "array", "items": { "$ref": "#/$defs/decl" }, "description": "top-level funs/props (the file-class members)" },
@@ -215,13 +212,10 @@
         "properties": { "type": "array", "items": { "$ref": "#/$defs/birPropertyDeclaration" } },
         "types": { "type": "array", "items": { "$ref": "#/$defs/birTypeDeclaration" } },
         "refTypes": { "type": "array", "items": { "$ref": "#/$defs/birRefTypeDeclaration" } },
-        "typeAliases": { "type": "array", "items": { "$ref": "#/$defs/birSourceTypeAlias" } },
         "kotlinMetadata": { "type": "string" },
-        "sourceCallables": { "type": "array", "items": { "$ref": "#/$defs/birSourceCallable" } },
-        "declarationAnnotations": { "type": "array", "items": { "$ref": "#/$defs/birSourceDeclarationAnnotations" } },
         "declarationAssembly": { "type": "string", "description": "Assembly authority of declarations owned by this source module, used to compare selected classifiers with the native rows emitted for them." }
       },
-      "required": ["fileClass", "fields", "methods", "properties", "types", "refTypes", "typeAliases"], "additionalProperties": false
+      "required": ["fileClass", "fields", "methods", "properties", "types", "refTypes"], "additionalProperties": false
     },
 
     "birExpressionNode": {

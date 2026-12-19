@@ -1735,10 +1735,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
     public OptionalField<BirPropertyDeclaration[]> Properties { get; set; }
     public OptionalField<IBirTypeDeclaration[]> Types { get; set; }
     public OptionalField<BirRefTypeDeclaration[]> RefTypes { get; set; }
-    public OptionalField<SourceTypeAlias[]> TypeAliases { get; set; }
     public OptionalField<string> KotlinMetadata { get; set; }
-    public OptionalField<SourceCallable[]> SourceCallables { get; set; }
-    public OptionalField<SourceDeclarationAnnotations[]> DeclarationAnnotations { get; set; }
     public OptionalField<string> DeclarationAssembly { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
     public OptionalField<BirAttribute[]> AssemblyAttrs { get; set; }
@@ -1840,9 +1837,6 @@ internal sealed record BirFileDeclaration : BirGraphValue
         Properties = Properties.HasValue ? OptionalField<BirPropertyDeclaration[]>.Of(Properties.Value.Select(item0 => (BirPropertyDeclaration)((BirGraphValue)item0).DeepClone()).ToArray()) : Properties,
         Types = Types.HasValue ? OptionalField<IBirTypeDeclaration[]>.Of(Types.Value.Select(item0 => (IBirTypeDeclaration)((BirGraphValue)item0).DeepClone()).ToArray()) : Types,
         RefTypes = RefTypes.HasValue ? OptionalField<BirRefTypeDeclaration[]>.Of(RefTypes.Value.Select(item0 => (BirRefTypeDeclaration)((BirGraphValue)item0).DeepClone()).ToArray()) : RefTypes,
-        TypeAliases = TypeAliases.HasValue ? OptionalField<SourceTypeAlias[]>.Of(TypeAliases.Value.Select(item0 => item0).ToArray()) : TypeAliases,
-        SourceCallables = SourceCallables.HasValue ? OptionalField<SourceCallable[]>.Of(SourceCallables.Value.Select(item0 => item0).ToArray()) : SourceCallables,
-        DeclarationAnnotations = DeclarationAnnotations.HasValue ? OptionalField<SourceDeclarationAnnotations[]>.Of(DeclarationAnnotations.Value.Select(item0 => item0).ToArray()) : DeclarationAnnotations,
         AssemblyAttrs = AssemblyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(AssemblyAttrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : AssemblyAttrs,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : Attrs,
         Pos = Pos.HasValue ? OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)((BirGraphValue)Pos.Value).DeepClone()) : Pos,
@@ -1856,9 +1850,6 @@ internal sealed record BirFileDeclaration : BirGraphValue
             Properties = Properties.HasValue ? OptionalField<BirPropertyDeclaration[]>.Of(Properties.Value.Select(item0 => (BirPropertyDeclaration)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Properties,
             Types = Types.HasValue ? OptionalField<IBirTypeDeclaration[]>.Of(Types.Value.Select(item0 => (IBirTypeDeclaration)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Types,
             RefTypes = RefTypes.HasValue ? OptionalField<BirRefTypeDeclaration[]>.Of(RefTypes.Value.Select(item0 => (BirRefTypeDeclaration)((BirGraphValue)item0).DeepClone(born)).ToArray()) : RefTypes,
-            TypeAliases = TypeAliases.HasValue ? OptionalField<SourceTypeAlias[]>.Of(TypeAliases.Value.Select(item0 => item0).ToArray()) : TypeAliases,
-            SourceCallables = SourceCallables.HasValue ? OptionalField<SourceCallable[]>.Of(SourceCallables.Value.Select(item0 => item0).ToArray()) : SourceCallables,
-            DeclarationAnnotations = DeclarationAnnotations.HasValue ? OptionalField<SourceDeclarationAnnotations[]>.Of(DeclarationAnnotations.Value.Select(item0 => item0).ToArray()) : DeclarationAnnotations,
             AssemblyAttrs = AssemblyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(AssemblyAttrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : AssemblyAttrs,
             Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Attrs,
             Pos = Pos.HasValue ? OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)((BirGraphValue)Pos.Value).DeepClone(born)) : Pos,
@@ -1945,10 +1936,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
             && EqualField(Properties, value.Properties, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Types, value.Types, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(RefTypes, value.RefTypes, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(TypeAliases, value.TypeAliases, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
             && EqualField(KotlinMetadata, value.KotlinMetadata, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(SourceCallables, value.SourceCallables, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
-            && EqualField(DeclarationAnnotations, value.DeclarationAnnotations, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
             && EqualField(DeclarationAssembly, value.DeclarationAssembly, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AssemblyAttrs, value.AssemblyAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -1964,10 +1952,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         WriteOptional(writer, "properties", Properties, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "types", Types, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "refTypes", RefTypes, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
-        WriteOptional(writer, "typeAliases", TypeAliases, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "kotlinMetadata", KotlinMetadata, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "sourceCallables", SourceCallables, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
-        WriteOptional(writer, "declarationAnnotations", DeclarationAnnotations, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "declarationAssembly", DeclarationAssembly, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "assemblyAttrs", AssemblyAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
@@ -1985,10 +1970,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         if (Properties.IsPresent) result["properties"] = Properties.IsNull ? null : new JsonArray(Properties.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Types.IsPresent) result["types"] = Types.IsNull ? null : new JsonArray(Types.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (RefTypes.IsPresent) result["refTypes"] = RefTypes.IsNull ? null : new JsonArray(RefTypes.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
-        if (TypeAliases.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
         if (KotlinMetadata.IsPresent) result["kotlinMetadata"] = KotlinMetadata.IsNull ? null : JsonValue.Create(KotlinMetadata.Value);
-        if (SourceCallables.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
-        if (DeclarationAnnotations.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
         if (DeclarationAssembly.IsPresent) result["declarationAssembly"] = DeclarationAssembly.IsNull ? null : JsonValue.Create(DeclarationAssembly.Value);
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
         if (AssemblyAttrs.IsPresent) result["assemblyAttrs"] = AssemblyAttrs.IsNull ? null : new JsonArray(AssemblyAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());

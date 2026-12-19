@@ -40,9 +40,6 @@ import kotc.pipeline.clrFirClassifierIdsKey
  * Its resolved declarations become typed source metadata; JSON is written only at the file boundary.
  * No protobuf or KLIB is transported. */
 internal object TypeAliasDeclarations {
-    data class Headers(val aliases: Map<String, List<SourceTypeAlias>> = emptyMap(),
-                       val annotations: Map<String, List<SourceDeclarationAnnotations>> = emptyMap())
-
     fun classifierIdentity(frontend: MetadataFrontendPipelineArtifact, session: org.jetbrains.kotlin.fir.FirSession):
         (ClassId) -> kotc.pipeline.ClrFirClassifierIds.Identity? = resolve@{ id ->
         val ids = frontend.configuration.get(clrFirClassifierIdsKey) ?: return@resolve null
@@ -59,72 +56,7 @@ internal object TypeAliasDeclarations {
             ?.let { kotc.pipeline.ClrFirClassifierIds.Identity(id, it) }
     }
 
-    fun collect(frontend: MetadataFrontendPipelineArtifact, result: Fir2IrActualizedResult, captureAnnotations: Boolean): Headers {
-
-        // Nested aliases need not survive Fir2Ir as IrTypeAlias children. Their resolved FIR declaration, rather
-        // than executable IR containment, is the authority for whether a file owns declaration metadata.
-        val sources = result.irModuleFragment.files.map { File(it.fileEntry.name).canonicalPath }.toSet()
-        if (sources.isEmpty()) return Headers()
-        val serializer = Fir2KlibMetadataSerializer(
-            frontend.configuration, frontend.frontendOutput.outputs, result, produceHeaderKlib = false,
-        )
-        val declarations = linkedMapOf<String, List<SourceTypeAlias>>()
-        val annotations = linkedMapOf<String, List<SourceDeclarationAnnotations>>()
-        val additional = if (captureAnnotations) result.components.annotationsFromPluginRegistrar.createAdditionalMetadataProvider() else null
-        serializer.forEachFile { _, source, firFile, _, packageName ->
-            val path = source.canonicalPath
-            if (path !in sources) return@forEachFile
-            val annotationDependencies = mutableSetOf<ClassId>()
-            var hasAliases = false
-            var hasClassifierAnnotations = false
-            fun visit(declarations: List<FirDeclaration>) {
-                for (klass in declarations) {
-                    if (klass is FirTypeAlias) hasAliases = true
-                    if (klass !is FirRegularClass) continue
-                    if (captureAnnotations) {
-                        if (klass.annotations.isNotEmpty() || additional?.hasGeneratedAnnotationsFor(klass) == true ||
-                            klass.typeParameters.any { it.symbol.fir.annotations.isNotEmpty() } ||
-                            klass.declarations.any { it is FirEnumEntry && it.annotations.isNotEmpty() }) hasClassifierAnnotations = true
-                        if (klass.classKind == ClassKind.ANNOTATION_CLASS) {
-                            // An annotation's type and its enclosing classifiers must resolve even when non-public.
-                            generateSequence(klass.symbol.classId) { it.outerClassId }.forEach(annotationDependencies::add)
-                        }
-                    }
-                    visit(klass.declarations)
-                }
-            }
-            visit(firFile.declarations)
-            if (hasClassifierAnnotations || annotationDependencies.isNotEmpty() || hasAliases) {
-                val fragment = serializer.serializeSingleFileMetadata(firFile)
-                val resolver = NameResolverImpl(fragment.strings, fragment.qualifiedNames)
-                val projection = Projection(resolver, classifierIdentity(frontend, firFile.moduleData.session))
-                val fileAnnotations = mutableListOf<SourceDeclarationAnnotations>()
-                val aliases = mutableListOf<SourceTypeAlias>()
-                val packageTypes = TypeTable(fragment.`package`.typeTable)
-                for (alias in fragment.`package`.typeAliasList)
-                    aliases += projection.declaration(packageName.asString(), emptyList<String>(), alias, packageTypes)
-                for (owner in fragment.class_List) {
-                    val identity = projection.classifier(owner.fqName, reference = false)
-                    val classId = ClassId.fromString(resolver.getQualifiedClassName(owner.fqName))
-                    // A public nested annotation is not effectively public under a hidden enclosing classifier.
-                    val dependency = classId in annotationDependencies
-                    val sites = if (captureAnnotations) projection.classSites(owner) else emptyList()
-                    if (sites.isNotEmpty() || dependency) fileAnnotations += SourceDeclarationAnnotations(
-                        classifier = identity, sites = sites,
-                        annotationDependencyVisibility = if (dependency) Flags.VISIBILITY.get(owner.flags).name.lowercase() else null)
-                    val ownerPath = identity.ownerPath + identity.name
-                    val types = TypeTable(owner.typeTable)
-                    for (alias in owner.typeAliasList)
-                        aliases += projection.declaration(packageName.asString(), ownerPath, alias, types)
-                }
-                if (aliases.isNotEmpty()) declarations[path] = aliases
-                if (fileAnnotations.isNotEmpty()) annotations[path] = fileAnnotations
-            }
-        }
-        return Headers(declarations, annotations)
-    }
-
-    internal class Projection(private val names: NameResolverImpl,
+    class Projection(private val names: NameResolverImpl,
         private val classifierIdentity: (ClassId) -> kotc.pipeline.ClrFirClassifierIds.Identity? = { null },
     ) {
         private fun MutableList<SourceAnnotationSite>.addSite(site: String, annotations: List<ProtoBuf.Annotation>,

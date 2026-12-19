@@ -1178,16 +1178,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<BirPropertyDeclaration[]> field3 = default;
         OptionalField<IBirTypeDeclaration[]> field4 = default;
         OptionalField<BirRefTypeDeclaration[]> field5 = default;
-        OptionalField<SourceTypeAlias[]> field6 = default;
+        OptionalField<string> field6 = default;
         OptionalField<string> field7 = default;
-        OptionalField<SourceCallable[]> field8 = default;
-        OptionalField<SourceDeclarationAnnotations[]> field9 = default;
-        OptionalField<string> field10 = default;
-        OptionalField<bool> field11 = default;
-        OptionalField<BirAttribute[]> field12 = default;
-        OptionalField<BirAttribute[]> field13 = default;
-        OptionalField<PhysicalMemberTable> field14 = default;
-        OptionalField<BirDeclarationPosition> field15 = default;
+        OptionalField<bool> field8 = default;
+        OptionalField<BirAttribute[]> field9 = default;
+        OptionalField<BirAttribute[]> field10 = default;
+        OptionalField<PhysicalMemberTable> field11 = default;
+        OptionalField<BirDeclarationPosition> field12 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -1216,45 +1213,33 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 5);
                     field5 = reader.TryReadNil() ? OptionalField<BirRefTypeDeclaration[]>.Null : OptionalField<BirRefTypeDeclaration[]>.Of(ReadArray<BirRefTypeDeclaration>(ref reader, (ref MessagePackReader reader) => ReadBirRefTypeDeclaration(ref reader)));
                     break;
-                case "typeAliases":
-                    Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<SourceTypeAlias[]>.Null : OptionalField<SourceTypeAlias[]>.Of(ReadArray<SourceTypeAlias>(ref reader, (ref MessagePackReader reader) => SourceMetadataMessagePack.Read(ref reader)));
-                    break;
                 case "kotlinMetadata":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "declarationAssembly":
                     Seen(ref seen, 1UL << 7);
                     field7 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "sourceCallables":
-                    Seen(ref seen, 1UL << 8);
-                    field8 = reader.TryReadNil() ? OptionalField<SourceCallable[]>.Null : OptionalField<SourceCallable[]>.Of(ReadArray<SourceCallable>(ref reader, (ref MessagePackReader reader) => SourceMetadataMessagePack.ReadCallable(ref reader)));
-                    break;
-                case "declarationAnnotations":
-                    Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<SourceDeclarationAnnotations[]>.Null : OptionalField<SourceDeclarationAnnotations[]>.Of(ReadArray<SourceDeclarationAnnotations>(ref reader, (ref MessagePackReader reader) => SourceMetadataMessagePack.ReadDeclarationAnnotations(ref reader)));
-                    break;
-                case "declarationAssembly":
-                    Seen(ref seen, 1UL << 10);
-                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
                 case "roundtripMetadataPending":
-                    Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "assemblyAttrs":
-                    Seen(ref seen, 1UL << 12);
-                    field12 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader)));
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader)));
                     break;
                 case "attrs":
-                    Seen(ref seen, 1UL << 13);
-                    field13 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader)));
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader)));
                     break;
                 case "wellKnownRefs":
-                    Seen(ref seen, 1UL << 14);
-                    field14 = reader.TryReadNil() ? OptionalField<PhysicalMemberTable>.Null : OptionalField<PhysicalMemberTable>.Of(PhysicalMemberTable.ReadMessagePack(ref reader));
+                    Seen(ref seen, 1UL << 11);
+                    field11 = reader.TryReadNil() ? OptionalField<PhysicalMemberTable>.Null : OptionalField<PhysicalMemberTable>.Of(PhysicalMemberTable.ReadMessagePack(ref reader));
                     break;
                 case "pos":
-                    Seen(ref seen, 1UL << 15);
-                    field15 = reader.TryReadNil() ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
+                    Seen(ref seen, 1UL << 12);
+                    field12 = reader.TryReadNil() ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -1268,23 +1253,20 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             Properties = field3,
             Types = field4,
             RefTypes = field5,
-            TypeAliases = field6,
-            KotlinMetadata = field7,
-            SourceCallables = field8,
-            DeclarationAnnotations = field9,
-            DeclarationAssembly = field10,
-            RoundtripMetadataPending = field11,
-            AssemblyAttrs = field12,
-            Attrs = field13,
-            WellKnownRefs = field14,
-            Pos = field15,
+            KotlinMetadata = field6,
+            DeclarationAssembly = field7,
+            RoundtripMetadataPending = field8,
+            AssemblyAttrs = field9,
+            Attrs = field10,
+            WellKnownRefs = field11,
+            Pos = field12,
         };
     }
 
     internal static void WriteBirFileDeclaration(ref MessagePackWriter writer, BirFileDeclaration value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.FileClass.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Types.IsPresent ? 1 : 0) + (value.RefTypes.IsPresent ? 1 : 0) + (value.TypeAliases.IsPresent ? 1 : 0) + (value.KotlinMetadata.IsPresent ? 1 : 0) + (value.SourceCallables.IsPresent ? 1 : 0) + (value.DeclarationAnnotations.IsPresent ? 1 : 0) + (value.DeclarationAssembly.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.AssemblyAttrs.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.WellKnownRefs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.FileClass.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Types.IsPresent ? 1 : 0) + (value.RefTypes.IsPresent ? 1 : 0) + (value.KotlinMetadata.IsPresent ? 1 : 0) + (value.DeclarationAssembly.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.AssemblyAttrs.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.WellKnownRefs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0));
         if (value.FileClass.IsPresent)
         {
             writer.Write("fileClass");
@@ -1364,20 +1346,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 }
             }
         }
-        if (value.TypeAliases.IsPresent)
-        {
-            writer.Write("typeAliases");
-            if (value.TypeAliases.IsNull) writer.WriteNil();
-            else
-            {
-                CheckDepth(depth + 1);
-                writer.WriteArrayHeader(value.TypeAliases.Value.Length);
-                foreach (var item0 in value.TypeAliases.Value)
-                {
-                    SourceMetadataMessagePack.Write(ref writer, item0, depth + 1 + 1);
-                }
-            }
-        }
         if (value.KotlinMetadata.IsPresent)
         {
             writer.Write("kotlinMetadata");
@@ -1385,34 +1353,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 IrMessagePack.WriteString(ref writer, value.KotlinMetadata.Value);
-            }
-        }
-        if (value.SourceCallables.IsPresent)
-        {
-            writer.Write("sourceCallables");
-            if (value.SourceCallables.IsNull) writer.WriteNil();
-            else
-            {
-                CheckDepth(depth + 1);
-                writer.WriteArrayHeader(value.SourceCallables.Value.Length);
-                foreach (var item0 in value.SourceCallables.Value)
-                {
-                    SourceMetadataMessagePack.Write(ref writer, item0, depth + 1 + 1);
-                }
-            }
-        }
-        if (value.DeclarationAnnotations.IsPresent)
-        {
-            writer.Write("declarationAnnotations");
-            if (value.DeclarationAnnotations.IsNull) writer.WriteNil();
-            else
-            {
-                CheckDepth(depth + 1);
-                writer.WriteArrayHeader(value.DeclarationAnnotations.Value.Length);
-                foreach (var item0 in value.DeclarationAnnotations.Value)
-                {
-                    SourceMetadataMessagePack.Write(ref writer, item0, depth + 1 + 1);
-                }
             }
         }
         if (value.DeclarationAssembly.IsPresent)

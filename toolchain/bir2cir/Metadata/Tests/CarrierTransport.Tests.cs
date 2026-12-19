@@ -83,10 +83,10 @@ static class CarrierTransportTests
         var core = typeof(object).Assembly.Location;
         var refs = ReferenceMetadataIndex.Build([core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")]);
         var common = new[] {
-            "TypeMetadata", "DeclarationIdentity", "TypeAlias", "SourceCallable", "SourceAnnotations",
+            "TypeMetadata", "DeclarationIdentity",
             "ClassifierIdentity", "CompanionInstance", "BasicEnum", "BasicEnumOrdinal", "EnumRuntimeApi",
         };
-        var ordinary = new[] { "MemberMetadata", "SlotMetadata", "Inline", "Default", "ConstructorAdapter" };
+        var ordinary = new[] { "Metadata", "MemberMetadata", "SlotMetadata", "Inline", "Default", "ConstructorAdapter" };
         foreach (var runtimeOnly in new[] { false, true })
         {
             var definitions = RoundtripMetadata.SynthDefsFile(refs, runtimeOnly).Types;
