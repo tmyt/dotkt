@@ -1,10 +1,11 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 // Source classifiers are nominal, including in the root package. Give classifiers that
-// overlap physical shorthand a disjoint module-local key before any lowering can create
-// a shorthand. Only the live graph participates; saved Kotlin bodies retain source names.
+// overlap physical tokens a disjoint module-local key before lowering can create
+// those tokens. Only the live graph participates; saved Kotlin bodies retain source names.
 sealed class LocalClassifierNames
 {
     readonly Dictionary<string, string> keys = new(StringComparer.Ordinal);
@@ -16,10 +17,10 @@ sealed class LocalClassifierNames
         var declared = types.Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal);
         foreach (var type in types)
         {
-            // Shorthand is a leaf, never a generic definition or application.
+            // A primitive is a leaf, never a generic definition or application.
             if (type.TypeParams.OrEmpty().Length != 0) continue;
             var name = type.Name.Value;
-            if (DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(name) == null) continue;
+            if (ExactReferenceTypeName.PrimitiveShorthand(name) == null && !ExactReferenceTypeName.IsPrimitiveName(name)) continue;
             var key = "dotkt$local$" + name;
             while (declared.Contains(key)) key += "$";
             keys.Add(name, key);
@@ -46,8 +47,7 @@ sealed class LocalClassifierNames
     internal TypeNode.Fqn Physical(TypeNode.Fqn head)
     {
         if (keys.Count == 0 || head.DeclarationAssembly != null) return head;
-        if (names.TryGetValue(head.Name, out var name)) return head with { Name = name };
-        return keys.ContainsKey(head.Name) ? (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(head) : head;
+        return names.TryGetValue(head.Name, out var name) ? head with { Name = name, LocalDefinition = true } : head;
     }
 
     // The inline stash also serves local expansion, so translate only its outgoing copy.

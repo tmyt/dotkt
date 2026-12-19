@@ -8,7 +8,7 @@ static class SignatureValueTypes
     // The ECMA void signature atom has no declaring assembly. A scoped
     // nominal declaration with the same spelling still carries a value.
     internal static bool IsVoid(TypeNode type) => type is TypeNode.Fqn {
-        Name: "void" or "System.Void", Args: null, DeclarationAssembly: null, ProducerRelative: not true,
+        Name: "void" or "System.Void", Args: null, DeclarationAssembly: null, ProducerRelative: not true, LocalDefinition: not true,
     };
 
     internal static bool IsUnitOrVoid(TypeNode type) =>

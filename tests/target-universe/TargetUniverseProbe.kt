@@ -55,6 +55,7 @@ fun carry(
 }
 
 fun main() {
+    System.checkPrimitiveNames()
     val local = make()
     if (echo(local) !== local || echo("text") != "text") error("local classifier")
     val v = void()

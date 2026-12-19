@@ -80,6 +80,11 @@ public abstract partial record TypeNode
                     writer.WritePropertyName("producerRelative");
                     writer.WriteBooleanValue(value_producerRelative);
                 }
+                if ((node.LocalDefinition) is { } value_localDefinition)
+                {
+                    writer.WritePropertyName("localDefinition");
+                    writer.WriteBooleanValue(value_localDefinition);
+                }
                 writer.WriteEndObject();
                 break;
             }
@@ -285,6 +290,7 @@ public abstract partial record TypeNode
         string? value_assembly = null;
         string? value_kotlinAssembly = null;
         bool? value_producerRelative = null;
+        bool? value_localDefinition = null;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             RequireToken(reader, JsonTokenType.PropertyName);
@@ -310,11 +316,14 @@ public abstract partial record TypeNode
                 case "producerRelative":
                     value_producerRelative = reader.GetBoolean();
                     break;
+                case "localDefinition":
+                    value_localDefinition = reader.GetBoolean();
+                    break;
                 default: reader.Skip(); break;
             }
         }
         RequireToken(reader, JsonTokenType.EndObject);
-        return new Fqn(value_name ?? throw new FormatException(), value_args) { Classifier = value_classifier, Assembly = value_assembly, KotlinAssembly = value_kotlinAssembly, ProducerRelative = value_producerRelative };
+        return new Fqn(value_name ?? throw new FormatException(), value_args) { Classifier = value_classifier, Assembly = value_assembly, KotlinAssembly = value_kotlinAssembly, ProducerRelative = value_producerRelative, LocalDefinition = value_localDefinition };
     }
 
     private static Tv ReadTvJson(ref Utf8JsonReader reader)

@@ -32,8 +32,9 @@ public abstract partial record TypeNode
     {
         public string? DeclarationAssembly => Assembly ?? KotlinAssembly;
         public bool Equals(Fqn? o) => o is not null && Name == o.Name
-            && DeclarationAssembly == o.DeclarationAssembly && ProducerRelative == o.ProducerRelative && SeqEq(Args, o.Args);
-        public override int GetHashCode() => System.HashCode.Combine(Name, DeclarationAssembly, ProducerRelative, Args?.Length ?? -1);
+            && DeclarationAssembly == o.DeclarationAssembly && ProducerRelative == o.ProducerRelative
+            && LocalDefinition == o.LocalDefinition && SeqEq(Args, o.Args);
+        public override int GetHashCode() => System.HashCode.Combine(Name, DeclarationAssembly, ProducerRelative, LocalDefinition, Args?.Length ?? -1);
     }
 
     /// <summary>
@@ -141,6 +142,7 @@ public abstract partial record TypeNode
                     Assembly = e.TryGetProperty("assembly", out var asm) ? asm.GetString() : null,
                     KotlinAssembly = e.TryGetProperty("kotlinAssembly", out var origin) ? origin.GetString() : null,
                     ProducerRelative = e.TryGetProperty("producerRelative", out var relative) ? relative.GetBoolean() : null,
+                    LocalDefinition = e.TryGetProperty("localDefinition", out var local) ? local.GetBoolean() : null,
                     Classifier = e.TryGetProperty("classifier", out var source)
                         ? new SourceClassifier(source.GetProperty("packageName").GetString()!,
                             source.GetProperty("ownerPath").EnumerateArray().Select(p => p.GetString()!).ToArray(),
@@ -227,6 +229,7 @@ public abstract partial record TypeNode
                     Assembly = TryProperty(e, "assembly", out var asm) ? ReadString(asm) : null,
                     KotlinAssembly = TryProperty(e, "kotlinAssembly", out var origin) ? ReadString(origin) : null,
                     ProducerRelative = TryProperty(e, "producerRelative", out var relative) ? ReadBoolean(relative) : null,
+                    LocalDefinition = TryProperty(e, "localDefinition", out var local) ? ReadBoolean(local) : null,
                     Classifier = TryProperty(e, "classifier", out var source)
                         ? ReadClassifier(source) : null,
                 };
@@ -391,6 +394,7 @@ public abstract partial record TypeNode
                 if (f.Assembly != null) o["assembly"] = f.Assembly;
                 if (f.KotlinAssembly != null) o["kotlinAssembly"] = f.KotlinAssembly;
                 if (f.ProducerRelative is bool relative) o["producerRelative"] = relative;
+                if (f.LocalDefinition is bool local) o["localDefinition"] = local;
                 return o;
             }
             case Tv v:
@@ -556,6 +560,8 @@ public static class TypeNodeSelfTest
                 """{"t":"fqn","name":"example.Imported","kotlinAssembly":"Library"}"""),
             (new TypeNode.Fqn("example.ProducerOwned") { ProducerRelative = true },
                 """{"t":"fqn","name":"example.ProducerOwned","producerRelative":true}"""),
+            (new TypeNode.Fqn("System.String") { LocalDefinition = true },
+                """{"t":"fqn","name":"System.String","localDefinition":true}"""),
             (new TypeNode.Fqn("example.Outer.Nested") {
                     Classifier = new TypeNode.SourceClassifier("example", ["Outer"], "Nested") },
                 "{\"t\":\"fqn\",\"name\":\"example.Outer.Nested\",\"classifier\":{\"packageName\":\"example\",\"ownerPath\":[\"Outer\"],\"name\":\"Nested\"}}"),

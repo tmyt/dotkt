@@ -1723,7 +1723,7 @@
     },
     "tFqn": {
       "type": "object",
-      "x-dotkt-model": { "name": "Fqn", "csharpInit": ["classifier", "assembly", "kotlinAssembly", "producerRelative"] },
+      "x-dotkt-model": { "name": "Fqn", "csharpInit": ["classifier", "assembly", "kotlinAssembly", "producerRelative", "localDefinition"] },
       "description": "A named type — a PURE Kotlin/CLR FQN identity. kotc emits identity ONLY; bir2cir DERIVES the CLR form (primitive opcode / generic construction / referenced-type resolution). Replaces plain-FQN, clr:, clrg:Name[..], @Name, and the primitive shorthand (int/string/void/object/…).",
       "properties": {
         "t":    { "const": "fqn" },
@@ -1732,10 +1732,14 @@
         "classifier": { "$ref": "#/$defs/sourceClassifier", "description": "Kotlin classifier identity, including a top-level declaration whose binding name differs from its Kotlin name. It does not occur in a physical member signature." },
         "assembly": { "type": "string", "minLength": 1, "description": "Explicit reference scope for the exact metadata name, including arity. BIR carries the selected native declaration scope; CIR carries the physical link scope. Neither is a preference among global matches." },
         "kotlinAssembly": { "type": "string", "minLength": 1, "description": "BIR only: assembly that supplied an imported Kotlin declaration under this exact metadata name. This is an origin, not a physical representation decision, and must be consumed before CIR." },
-        "producerRelative": { "type": "boolean", "const": true, "x-dotkt-kotlin": false, "description": "Carrier metadata only: this classifier belongs to the assembly that owns the carrier. The reference reader binds the producer's scope before exposing the type to lowering or to the frontend." }
+        "producerRelative": { "type": "boolean", "const": true, "x-dotkt-kotlin": false, "description": "Carrier metadata only: this classifier belongs to the assembly that owns the carrier. The reference reader binds the producer's scope before exposing the type to lowering or to the frontend." },
+        "localDefinition": { "type": "boolean", "const": true, "x-dotkt-kotlin": false, "description": "CIR: an explicit link to a local non-generic TypeDef, even when its name is a primitive token." }
       },
       "required": ["t", "name"],
-      "not": { "required": ["producerRelative"], "anyOf": [{ "required": ["assembly"] }, { "required": ["kotlinAssembly"] }] },
+      "not": { "anyOf": [
+        { "required": ["producerRelative"], "anyOf": [{ "required": ["assembly"] }, { "required": ["kotlinAssembly"] }] },
+        { "required": ["localDefinition"], "anyOf": [{ "required": ["assembly"] }, { "required": ["kotlinAssembly"] }, { "required": ["producerRelative"] }, { "required": ["args"] }] }
+      ] },
       "additionalProperties": false
     },
     "sourceClassifier": {

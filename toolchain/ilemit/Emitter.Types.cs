@@ -74,11 +74,13 @@ sealed partial class Emitter
         DotKt.Bir.TypeNode.Tv tv => ResolveTv(tv),
         DotKt.Bir.TypeNode.Fqn f when f.KotlinAssembly != null || f.ProducerRelative != null =>
             throw new InvalidOperationException($"Kotlin declaration '{f.Name}' reached CIR without a physical owner"),
+        DotKt.Bir.TypeNode.Fqn { LocalDefinition: true } f =>
+            (f.Assembly == null && f.Args == null ? EmittedDefinition(f.Name, 0)?.AsType : null)
+                ?? throw new InvalidOperationException($"Invalid local TypeDef link '{f.Name}'"),
         DotKt.Bir.TypeNode.Fqn { Assembly: not null } f => f.Args is { Length: > 0 }
             ? ConstructedType(ResolveScopedType(f), f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray())
             : ResolveScopedType(f),
-        DotKt.Bir.TypeNode.Fqn { Args: null } f => DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(f.Name) is { } primitive
-            ? EmittedDefinition(f.Name, 0)?.AsType ?? Bcl(primitive) : MapType(f.Name),
+        DotKt.Bir.TypeNode.Fqn { Args: null } f => MapType(f.Name),
         DotKt.Bir.TypeNode.Fqn f => ConstructGeneric(f.Name, f.Args),
         _ => throw new NotSupportedException($"unencodable CIR type node `{t.GetType().Name}`"),
     };
@@ -146,7 +148,8 @@ sealed partial class Emitter
 
     // A System.Type token, unlike a value signature, may denote an open generic TypeDef.
     Type MapTypeToken(DotKt.Bir.TypeNode type) =>
-        type is DotKt.Bir.TypeNode.Fqn { Args: null, DeclarationAssembly: null } f && _types.TryGetValue(f.Name, out var local)
+        type is DotKt.Bir.TypeNode.Fqn { Args: null, DeclarationAssembly: null } f &&
+            _types.TryGetValue(f.Name, out var local) && local.TypeParams.Count != 0
             ? local.AsType : MapType(type);
 
     // A `tv` (scope + flattened index) -> the CLR generic-parameter builder: scope "method" -> the method's own params
