@@ -25,23 +25,29 @@ sealed partial class PhysicalDelegateDeclarations
         CirParameter[] parameters, TypeNode result, bool shared = false, bool release = false,
         OptionalField<int> methodSlot = default)
     {
-        OptionalField<AttributeApplication[]> Identity(string role) => shared
-            ? OptionalField<AttributeApplication[]>.Of([
-                RoundtripMetadata.PhysicalDeclarationIdentity(DeclarationIdentityBinding.PhysicalOnlyId(name, role), release),
-            ])
-            : default;
+        (OptionalField<string> Key, OptionalField<AttributeApplication[]> Attrs) Identity(string role)
+        {
+            if (!shared) return default;
+            var key = DeclarationIdentityBinding.PhysicalOnlyId(name, role);
+            return (key, new[] { RoundtripMetadata.PhysicalDeclarationIdentity(key, release) });
+        }
+        var type = Identity("delegate-type");
+        var constructor = Identity("delegate-constructor");
+        var invoke = Identity("delegate-invoke");
         return new CirTypeDeclaration {
             Name = name, Kind = CirTypeKind.Delegate, Vis = visibility, Generated = true, TypeParams = generics,
-            Attrs = Identity("delegate-type"),
+            DefinitionKey = type.Key, Attrs = type.Attrs,
             Ctors = new[] { new CirConstructor {
-                Vis = "public", Body = [], Attrs = Identity("delegate-constructor"), Params = [
+                Vis = "public", Body = [], DefinitionKey = constructor.Key, Attrs = constructor.Attrs,
+                Params = [
                     new CirParameter { Type = new TypeNode.Fqn("System.Object") },
                     new CirParameter { Type = new TypeNode.Fqn("System.IntPtr") },
                 ],
             } },
             Methods = new[] { new CirMethod {
                 Name = "Invoke", Vis = "public", Static = false, Override = false, Virtual = true,
-                Params = parameters, Ret = result, Attrs = Identity("delegate-invoke"), LocalMethodDefinitionSlot = methodSlot,
+                Params = parameters, Ret = result, DefinitionKey = invoke.Key, Attrs = invoke.Attrs,
+                LocalMethodDefinitionSlot = methodSlot,
             } },
         };
     }

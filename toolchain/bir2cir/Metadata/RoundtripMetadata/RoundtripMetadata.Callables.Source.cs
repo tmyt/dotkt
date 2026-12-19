@@ -194,7 +194,8 @@ static partial class RoundtripMetadata
 
     internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode,
         IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null,
-        PendingTypeVariance typeVariance = null, bool publishPhysicalFieldIdentities = false)
+        PendingTypeVariance typeVariance = null, bool publishPhysicalFieldIdentities = false,
+        bool reportDefinitionRows = false)
     {
         Methods(file.Methods.OrEmpty(), [], 0);
         Fields(file.Fields.OrEmpty());
@@ -209,6 +210,7 @@ static partial class RoundtripMetadata
             {
                 var record = BuildIdentity(constructor.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
+                if (reportDefinitionRows && record != null) constructor.DefinitionKey = record.Id;
                 constructor.Attrs = Add(constructor.Attrs, IdentityAttribute(record));
                 if (!runtimeMode)
                     constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
@@ -225,6 +227,7 @@ static partial class RoundtripMetadata
             {
                 var record = BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault());
+                if (reportDefinitionRows && record != null) method.DefinitionKey = record.Id;
                 method.Attrs = Add(method.Attrs, IdentityAttribute(record));
                 var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
                     ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
@@ -241,7 +244,10 @@ static partial class RoundtripMetadata
                 var identity = field.ObjectSingleton.OrDefault() ? SingletonStorageId(field) : field.LocalFieldDefinition?.PublishedExecutableId
                     ?? (publishPhysicalFieldIdentities ? field.DeclarationId.OrDefault() : null);
                 if (identity != null)
+                {
+                    if (reportDefinitionRows) field.DefinitionKey = identity;
                     field.Attrs = Add(field.Attrs, IdentityAttribute(new(identity, PhysicalOnly: true)));
+                }
                 field.DeclarationId = default;
                 if (!runtimeMode)
                     field.Attrs = Add(field.Attrs, MemberAttribute(MemberMetadataTarget.Field,

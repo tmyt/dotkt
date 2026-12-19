@@ -90,7 +90,11 @@ static partial class RoundtripMetadata
         .Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: AKDeclarationIdentity });
 
     internal static void PublishTypeDefinitionIdentity(IBirTypeDeclaration type, string sourceDeclaration, string role)
-        => AppendHeader(type, IdentityAttribute(new(DeclarationIdentityBinding.PhysicalOnlyId(sourceDeclaration, role), PhysicalOnly: true)));
+    {
+        var key = DeclarationIdentityBinding.PhysicalOnlyId(sourceDeclaration, role);
+        type.DefinitionKey = key;
+        AppendHeader(type, IdentityAttribute(new(key, PhysicalOnly: true)));
+    }
 
     static void FinalizeTypeMetadata(IBirTypeDeclaration type, bool runtimeMode)
     {

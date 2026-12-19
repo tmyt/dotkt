@@ -888,7 +888,26 @@ sealed partial class Emitter
         // so a reader always sees either the whole old file or the whole new one — never a torn write.
         var dllPath = _referenceAssemblyPath ?? Path.Combine(_outDir, _asmName + ".dll");
         AtomicFile.Write(dllPath, writeImage);
+        if (_stdlibAssembly)
+            AtomicFile.Write(dllPath + ".definitions", stream => DefinitionRows.Write(stream, dllPath, EmittedRows()));
         Console.WriteLine(_referenceAssemblyPath == null ? $"emitted {_asmName}.dll" : $"emitted reference assembly {dllPath}");
     }
 
+    IEnumerable<(int Token, string Key)> EmittedRows()
+    {
+        foreach (var type in _types.Values)
+        {
+            if (type.TypeDeclaration?.DefinitionKey.OrDefault() is { } classifier)
+                yield return (type.AsType.MetadataToken, classifier);
+            foreach (var (field, builder) in type.DeclaredFields)
+                if (field.DefinitionKey.OrDefault() is { } storage)
+                    yield return (builder.MetadataToken, storage);
+            foreach (var (method, builder) in type.DeclaredMethods)
+                if (method.DefinitionKey.OrDefault() is { } callable)
+                    yield return (builder.MetadataToken, callable);
+            for (int i = 0; i < type.CtorDefs.Count; i++)
+                if (type.CtorDefs[i].DefinitionKey.OrDefault() is { } constructor)
+                    yield return (type.Ctors[i].MetadataToken, constructor);
+        }
+    }
 }

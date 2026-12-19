@@ -176,6 +176,7 @@ MEMBER_REF_CONDITIONAL_KEYS = {
 # strings (spec §2.2.1 — a type IDENTITY used as a resolution key, not a document value-type
 # slot). A bare string at any OTHER key = a type node that regressed to a string.
 STR_OK = {
+    "definitionKey",                            # opaque build-time association between CIR declarations and PE rows
     "lateinitDeclarationId",                    # BIR-only exact property declaration identity for initialization queries.
     "awaitProtocol",                            # BIR-only opaque @ClrAwaitBridge protocol (base64 MessagePack of the
                                                 # dll2klib-selected GetAwaiter/ConfigureAwait/awaiter member keys);

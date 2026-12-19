@@ -42,6 +42,14 @@ by a KLIB reader. They must remain usable without a compiler, protobuf or
 MessagePack decoder. Combining them into one tagged bag would lose typed
 constructor arguments, target restrictions or trimming information.
 
+The SDK does not use a distributed identity attribute to generate its stdlib
+link map. During the build, `bir2cir` assigns opaque CIR definition keys and
+`ilemit` reports their actual TypeDef, MethodDef and FieldDef tokens after
+metadata allocation. Each temporary `.definitions` file is tied to one MVID.
+The SDK joins the two reports once; only the row map (`.links`) accompanies
+the reference assembly in the package. This does not yet retire the separate
+identity dependency of ordinary DLL projection or executable body references.
+
 ### Native facts are authoritative
 
 FIR supplies the source surface. Native CLI rows supply actual layout, event

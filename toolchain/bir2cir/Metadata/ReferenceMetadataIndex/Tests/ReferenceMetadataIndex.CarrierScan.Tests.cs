@@ -12,6 +12,18 @@ using MessagePack;
 
 sealed partial class ReferenceMetadataIndex
 {
+    static void GenerateTestMap(string reference, string runtime)
+    {
+        foreach (var image in new[] { reference, runtime })
+        {
+            using var pe = new PEReader(File.OpenRead(image), PEStreamOptions.PrefetchMetadata);
+            var definitions = new MetadataAttributes(pe.GetMetadataReader()).ReadIdentityTable();
+            using var output = File.Create(image + ".definitions");
+            DotKt.Cir.DefinitionRows.Write(output, image, definitions.Select(pair => (pair.Key, pair.Value.Id)));
+        }
+        StdlibLinkMap.Generate(reference, runtime);
+    }
+
     // Exercise the actual Build -> per-type scan -> carrier reader -> outer scan
     // boundaries. A direct decoder test cannot detect permissive scan catches.
     internal static void CarrierScanSelfTest()
@@ -950,9 +962,20 @@ sealed partial class ReferenceMetadataIndex
             File.WriteAllBytes(runtimeTwin, CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
                 typeMetadata: new(), subjectNamespace: "kotlin", subjectName: "Boolean"));
+            // Neither PE has identity attributes. Only the classifier was paired by the producer.
+            foreach (var image in new[] { referenceTwin, runtimeTwin })
+            {
+                using var pe = new PEReader(File.OpenRead(image), PEStreamOptions.PrefetchMetadata);
+                var md = pe.GetMetadataReader();
+                var row = md.TypeDefinitions.Single(h => md.GetString(md.GetTypeDefinition(h).Name) == "Boolean");
+                using var output = File.Create(image + ".definitions");
+                DotKt.Cir.DefinitionRows.Write(output, image, [(MetadataTokens.GetToken(row), "classifier")]);
+            }
             StdlibLinkMap.Generate(referenceTwin, runtimeTwin);
             using var twins = Build([typeof(object).Assembly.Location, referenceTwin, runtimeTwin]);
             var declaration = twins.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
+            if (twins.PhysicalOwnerOf(declaration)?.Assembly != twins._universe.PhysicalStdlib)
+                throw new InvalidOperationException("A build-only classifier link required a distributed identity");
             try
             {
                 twins.PhysicalTwinOf(declaration.GetMethod("Read"));
@@ -984,7 +1007,7 @@ sealed partial class ReferenceMetadataIndex
             var runtime = Emit("DotKt.Stdlib", "ShippedSubject", "ReadImplementation",
                 [("CarrierScanSubject", "different-type"), ("ReferenceOnly", "runtime-namesake")],
                 ("Original", 0x0d, "namesake-storage"), ("Shipped", 0x0e, identity));
-            StdlibLinkMap.Generate(reference, runtime);
+            GenerateTestMap(reference, runtime);
             using var index = Build([typeof(object).Assembly.Location, reference, runtime]);
             var owner = index.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
             var referenceOnly = index.ResolveRefTypeIn("ReferenceOnly", "DotKt.Private.Stdlib");
@@ -1058,7 +1081,7 @@ sealed partial class ReferenceMetadataIndex
             }
             var slotRef = EmitSlot("DotKt.Private.Stdlib", "Read", false);
             var slotRuntime = EmitSlot("DotKt.Stdlib", "ReadImplementation", true);
-            StdlibLinkMap.Generate(slotRef, slotRuntime);
+            GenerateTestMap(slotRef, slotRuntime);
             using (var slots = Build([typeof(object).Assembly.Location, slotRef, slotRuntime]))
             {
                 var declaring = slots.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
@@ -1086,7 +1109,7 @@ sealed partial class ReferenceMetadataIndex
             var constrained = new[] { typeof(object).Assembly.Location,
                 EmitConstrainedSlot("DotKt.Private.Stdlib", GenericParameterAttributes.None),
                 EmitConstrainedSlot("DotKt.Stdlib", GenericParameterAttributes.ReferenceTypeConstraint) };
-            StdlibLinkMap.Generate(constrained[1], constrained[2]);
+            GenerateTestMap(constrained[1], constrained[2]);
             foreach (var metadataBuild in new[] { false, true })
             {
                 using var slots = Build(constrained, metadataBuild: metadataBuild);
@@ -1186,7 +1209,7 @@ sealed partial class ReferenceMetadataIndex
             File.WriteAllBytes(namesakePath, CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1, [],
                 marked: true, generated: true, subjectName: "ReferenceOnly", fields: [],
                 physicalMethod: ("ReadNamesake", "namesake-callable"), physicalType: "runtime-namesake"));
-            StdlibLinkMap.Generate(reference, namesakePath);
+            GenerateTestMap(reference, namesakePath);
             using var namesake = Build([typeof(object).Assembly.Location, reference, namesakePath]);
             var referenceProvider = new TypeNode.Fqn("ReferenceOnly") { Assembly = "DotKt.Private.Stdlib" };
             if (namesake.FindSelectedType(referenceProvider) == null
@@ -1213,7 +1236,7 @@ sealed partial class ReferenceMetadataIndex
             var reference = Write(referenceAssembly, "OriginalArgument", ("OriginalArgument", "argument"));
             var shipped = Write(shippedAssembly, "MovedArgument",
                 ("OriginalArgument", "unrelated"), ("MovedArgument", "argument"));
-            StdlibLinkMap.Generate(reference, shipped);
+            GenerateTestMap(reference, shipped);
             using var index = Build([typeof(object).Assembly.Location, reference, shipped]);
             var provider = new TypeNode.Fqn("CarrierScanSubject") { Assembly = referenceAssembly };
             bool Select(string assembly, string argument, out MethodInfo method) =>

@@ -226,6 +226,7 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
+            DefinitionKey = ProjectOptional(value.DefinitionKey, item => item, allowNull: false),
         };
     }
 
@@ -258,6 +259,7 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
+            DefinitionKey = ProjectOptional(value.DefinitionKey, item => item, allowNull: false),
         };
     }
 
@@ -290,6 +292,7 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
+            DefinitionKey = ProjectOptional(value.DefinitionKey, item => item, allowNull: false),
         };
     }
 
@@ -367,6 +370,7 @@ sealed partial class TypedCirProjection
             EntryPoint = ProjectOptional(value.EntryPoint, item => item, allowNull: false),
             EntryPointAttrs = ProjectOptional(value.EntryPointAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
+            DefinitionKey = ProjectOptional(value.DefinitionKey, item => item, allowNull: false),
         };
     }
 
@@ -387,6 +391,7 @@ sealed partial class TypedCirProjection
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             PreStmts = ProjectOptional(value.PreStmts, item => item.Select(item0 => ProjectStatement(item0)).ToArray(), allowNull: false),
             Pos = ProjectOptional(value.Pos, item => ProjectCirSourcePosition(item), allowNull: false),
+            DefinitionKey = ProjectOptional(value.DefinitionKey, item => item, allowNull: false),
         };
     }
 
@@ -412,6 +417,7 @@ sealed partial class TypedCirProjection
             NullableFlags = ProjectOptional(value.NullableFlags, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             SuspendFnType = ProjectOptional(value.SuspendFnType, item => item, allowNull: false),
             Pos = ProjectOptional(value.Pos, item => ProjectCirSourcePosition(item), allowNull: false),
+            DefinitionKey = ProjectOptional(value.DefinitionKey, item => item, allowNull: false),
         };
     }
 

@@ -321,7 +321,8 @@ static partial class BottomCollectionNativeViews
                     throw new InvalidOperationException($"bir2cir: collection-view identity '{id}' is not owned by the compiler stdlib");
                 links.Add(reference, slot);
             }
-            return method with { LocalMethodDefinitionSlot = slot, Attrs = new[] { RoundtripMetadata.PhysicalDeclarationIdentity(id, release) } };
+            return method with { LocalMethodDefinitionSlot = slot, DefinitionKey = id,
+                Attrs = new[] { RoundtripMetadata.PhysicalDeclarationIdentity(id, release) } };
         }
         types.Add(new CirTypeDeclaration { Name = Runtime, Kind = CirTypeKind.Class, Vis = "public", Generated = true,
             Abstract = true, Final = true, Base = Obj, Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(),

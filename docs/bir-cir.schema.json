@@ -2062,7 +2062,8 @@
         "clrEvents": { "type": "array", "items": { "$ref": "#/$defs/cirEvent" } },
         "underlying": { "$ref": "#/$defs/type" },
         "entries": { "type": "array", "items": { "$ref": "#/$defs/cirEnumEntry" } },
-        "implementationOnly": { "type": "boolean", "x-dotkt-cir-only": true }
+        "implementationOnly": { "type": "boolean", "x-dotkt-cir-only": true },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
       }, "required": ["name", "kind"], "additionalProperties": false
     },
     "cirTypeParameter": {
@@ -2109,7 +2110,8 @@
         "retSuspendFnType": { "$ref": "#/$defs/type" }, "suspendRet": { "$ref": "#/$defs/type" }, "retCtxFnType": { "type": "integer" },
         "entryPoint": { "type": "boolean", "description": "Exact static method targeted by the executable startup wrapper." },
         "entryPointAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
-        "localMethodDefinitionSlot": { "type": "integer" }
+        "localMethodDefinitionSlot": { "type": "integer" },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
       }, "required": ["name", "static", "override", "virtual", "params", "ret"], "additionalProperties": false
     },
     "cirConstructor": {
@@ -2120,7 +2122,8 @@
         "delegationSig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "body": { "$ref": "#/$defs/cirStatementList" },
         "baseCtorRef": { "$ref": "#/$defs/memberRef" }, "localCtorIndex": { "type": "integer" },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
-        "preStmts": { "$ref": "#/$defs/cirStatementList" }, "pos": { "$ref": "#/$defs/pos" }
+        "preStmts": { "$ref": "#/$defs/cirStatementList" }, "pos": { "$ref": "#/$defs/pos" },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
       }, "required": ["params", "body"], "additionalProperties": false
     },
     "cirField": {
@@ -2133,7 +2136,8 @@
         "volatile": { "type": "boolean" }, "const": { "type": "boolean" }, "lateinit": { "type": "boolean" },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "nullableFlags": { "type": "array", "items": { "type": "integer" } }, "suspendFnType": { "$ref": "#/$defs/type" },
-        "pos": { "$ref": "#/$defs/pos" }
+        "pos": { "$ref": "#/$defs/pos" },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
       }, "required": ["name", "type"], "additionalProperties": false
     },
     "cirProperty": {
