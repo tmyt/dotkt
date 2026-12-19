@@ -74,6 +74,7 @@ sealed partial class Emitter
         if (localSlot.HasValue)
             return LinkLocalField(owner, name, localSlot.Value, isStatic, out fieldType, position);
         var field = LinkExternalField(reference.Value, isStatic, position);
+        if (owner != null) RequireDeclaringType(field, MapType(owner), position, allowBase: true);
         fieldType = FieldTypeOf(field);
         return field;
     }
@@ -242,6 +243,16 @@ sealed partial class Emitter
     T RequiredRef<T>(MemberRefNode reference, string operation) where T : MemberInfo
         => PrimaryFromRef(reference) as T
             ?? throw new InvalidOperationException($"ilemit: {operation} has no resolved member reference");
+
+    // A physical owner is the complete application, not just the open
+    // declaration. Compare after linking so forwarded TypeRefs agree.
+    T RequireDeclaringType<T>(T member, Type owner, string operation, bool allowBase = false) where T : MemberInfo
+    {
+        if (!SameEmittedType(owner, member.DeclaringType) &&
+            !(allowBase && Reaches(owner, member.DeclaringType, interfaces: false)))
+            throw new InvalidOperationException($"ilemit: {operation} does not target the selected constructed type");
+        return member;
+    }
 
     /// <summary>The member a reference names, resolved exactly. Never a search.</summary>
     MemberInfo ResolveMemberRef(MemberRefNode reference)

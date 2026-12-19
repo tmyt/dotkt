@@ -15,6 +15,7 @@ public class FieldLinkProbeOwner
 
 public class FieldLinkProbeExternal<T>
 {
+    public static int Shared;
     public T Value = default!;
 }
 
@@ -152,6 +153,15 @@ static class FieldLinkProbe
         RequireOpenFieldTokens(artifact, openField, scope, readOpenField, readOpenFieldGeneric);
 
         Reject(Method("UnboundRead", Ret(Read(Type(owner, scope)))));
+        var applied = Type(typeof(FieldLinkProbeExternal<>).FullName!, scope);
+        applied["args"] = new JsonArray(integer.DeepClone());
+        var conflict = Read(applied, selected: true);
+        var other = Type(typeof(FieldLinkProbeExternal<>).FullName!);
+        other["args"] = new JsonArray(Type("System.String"));
+        conflict["name"] = "Shared";
+        conflict["fieldRef"]!["name"] = "Shared";
+        conflict["fieldRef"]!["declaringType"] = other;
+        Reject(Method("WrongExternalApplication", Ret(conflict)), "does not target the selected constructed type");
         Reject(Method("UnboundBase", Ret(Read(Type(derived)))));
         Reject(Method("UnboundLocal", Ret(Read(Type("LocalFieldDerived")))));
         Reject(Method("ConflictingSelection", Ret(Read(Type(owner), selected: true, localSlot: localSlot))));

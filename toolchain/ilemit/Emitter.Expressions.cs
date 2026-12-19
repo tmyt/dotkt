@@ -201,7 +201,8 @@ sealed partial class Emitter
                 }
                 else
                 {
-                    mi0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "the selected constrainedCall method");
+                    mi0 = RequireDeclaringType(RequiredRef<MethodInfo>(e.MemberRef.OrDefault(),
+                        "the selected constrainedCall method"), MapType(ifaceNode), "constrainedCall");
                     declaredReturn = ReturnTypeOf(mi0);
                 }
                 // The receiver being a type variable changes the DISPATCH, not the member: a generic member still

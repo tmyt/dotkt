@@ -61,8 +61,10 @@ sealed partial class Emitter
             if (a.LocalCtorIndex != null)
                 throw new InvalidOperationException($"ilemit: applied attribute [{attr}] has two selected constructors");
             var argTypes = a.ArgTypes.Select(MapType).ToArray();
-            if (PrimaryFromRef(a.MemberRef) is not ConstructorInfo constructor)
-                throw new InvalidOperationException($"Applied attribute [{attr}] has no resolved constructor");
+            var applied = (TypeNode.Fqn)a.Attr;
+            var constructor = LinkClrCtor(MapType(applied with { Assembly = applied.Assembly ?? a.AttrAssembly }), a.MemberRef);
+            if (a.AttrAssembly != null && applied.Assembly != null && a.AttrAssembly != applied.Assembly)
+                RequireDeclaringType(constructor, MapType(applied with { Assembly = a.AttrAssembly }), "attribute");
             var encoded = TryAttribute(constructor, argTypes, args, namedArgs, attr);
             return encoded == null || !HasOrderedSlots(a.MemberRef)
                 ? encoded : encoded with { Constructor = OrderedAttributeConstructor(encoded.Constructor) };
