@@ -152,6 +152,7 @@ static partial class SuspendColdLowering
 
         void CarryKotlinDeclarationMetadata(BirFunctionDeclaration method)
         {
+            method.FacadeModalityFlags = _m.FacadeModalityFlags;
             if (_m.NullableRepresentationFrame.IsPresent) method.NullableRepresentationFrame = _m.NullableRepresentationFrame;
             CallableVisibilityLowering.Copy(_m, method);
             RoundtripMetadata.CopySourceOverloadPriority(_m, method);

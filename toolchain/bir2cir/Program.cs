@@ -1072,7 +1072,7 @@ sealed class Pipeline
                 && refs.SelectSharedRuntimeType(name) != null) : Enumerable.Empty<string>())
             .ToHashSet(StringComparer.Ordinal);
         OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures, externalCanonicalTypes, sourceIndex.CollisionAliases,
-            companionRepresentations.Associations, publishExecutableField, localClassifiers);
+            companionRepresentations.Associations, publishExecutableField, localClassifiers, appBuild);
         // Intrinsic reconstruction may have pruned a refused class completely.
         // Consume its existing synthesis verdict, never classify its fields again.
         ClosureSynthesis.AssertSurvivingCapturesLegal(captured);
