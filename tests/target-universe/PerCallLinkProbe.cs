@@ -11,7 +11,9 @@ public static class PerCallProbeOverloads<T>
     public static int Pick(string value) => 22;
 }
 
-public sealed class PerCallProbeOwner
+public interface IPerCallReader<T> { int Read(); }
+
+public sealed class PerCallProbeOwner : Attribute
 {
     public int Read() => 44;
 }
@@ -148,6 +150,55 @@ static class PerCallLinkProbe
             || ((Func<int>)linked.GetMethod("BindLocal")!.Invoke(null, null)!)() != 34
             || Activator.CreateInstance(linked.Assembly.GetType(nameof(PerCallProbeOwner))!)!.ToString() != "selected slot")
             throw new Exception("The external overloads and local namesakes did not keep their selected definitions");
+
+        const string conflict = "does not target the selected constructed type";
+        var entries = root["methods"]!.AsArray();
+        var variable = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 };
+        var nullable = Fqn("System.Nullable`1");
+        nullable["args"] = new JsonArray(Fqn("System.Int64"));
+        var wrap = new JsonObject {
+            ["k"] = "nullableWrap", ["elem"] = intType.DeepClone(),
+            ["e"] = localRead["body"]![0]!["value"]!.DeepClone(),
+            ["ctorRef"] = new JsonObject {
+                ["kind"] = "ctor", ["name"] = ".ctor", ["assembly"] = "System.Runtime",
+                ["declaringType"] = nullable, ["genericArity"] = 0, ["callingConvention"] = "instance",
+                ["returnType"] = Fqn("System.Void"), ["parameterTypes"] = new JsonArray(variable),
+            },
+        };
+        entries.Add(Method("WrongWrap", wrap));
+        RequireRejection("WrongWrap", "WrongWrap", conflict);
+        wrap["k"] = "safeCastValue";
+        RequireRejection("WrongCast", "WrongWrap", conflict);
+        entries.RemoveAt(entries.Count - 1);
+
+        var reader = Fqn(typeof(IPerCallReader<>).FullName!);
+        reader["args"] = new JsonArray(stringType.DeepClone());
+        var iface = reader.DeepClone();
+        iface["assembly"] = assembly.GetName().Name;
+        iface["args"]![0] = intType.DeepClone();
+        entries.Add(Method("Dispatch", new JsonObject {
+            ["k"] = "constrainedCall", ["iface"] = iface, ["method"] = "Read",
+            ["recvType"] = intType.DeepClone(), ["recv"] = wrap["e"]!.DeepClone(), ["args"] = new JsonArray(),
+            ["memberRef"] = new JsonObject {
+                ["kind"] = "method", ["name"] = "Read", ["assembly"] = assembly.GetName().Name,
+                ["declaringType"] = reader, ["genericArity"] = 0, ["callingConvention"] = "instance",
+                ["returnType"] = intType.DeepClone(), ["parameterTypes"] = new JsonArray(),
+            },
+        }));
+        RequireRejection("WrongInterface", "Dispatch", conflict);
+        entries.RemoveAt(entries.Count - 1);
+
+        // Local and imported TypeDefs deliberately share a name.
+        var attr = Fqn(nameof(PerCallProbeOwner));
+        var ctor = known["Object.ctor"]!.DeepClone();
+        ctor["assembly"] = assembly.GetName().Name;
+        ctor["declaringType"] = attr.DeepClone();
+        root["types"]![0]!["attrs"] = new JsonArray(new JsonObject {
+            ["attr"] = attr, ["args"] = new JsonArray(), ["argTypes"] = new JsonArray(),
+            ["attrExternal"] = true, ["memberRef"] = ctor,
+        });
+        RequireRejection("WrongAttribute", null, conflict);
+        root["types"]![0]!.AsObject().Remove("attrs");
 
         objectBody["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" });
         RequireRejection("GenericOverrideBody", null, "MethodImpl body PerCallProbeOwner.PlacedToString declares generic arity 1");

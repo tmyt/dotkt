@@ -87,6 +87,16 @@ static class ScopedMethodImplProbe
             }
         }
 
+        foreach (var wrongScope in new[] { false, true })
+        {
+            var invalidAttribute = root.DeepClone().AsObject();
+            var choiceUse = invalidAttribute["types"]!.AsArray().Last()!["attrs"]![0]!;
+            if (wrongScope) choiceUse["attrAssembly"] = scopes[0];
+            else choiceUse["attr"]!["args"] = new JsonArray(Named("System.Int32"));
+            var result = Emit(invalidAttribute, wrongScope ? "WrongAttributeScope" : "WrongAttributeArity");
+            if (result.ExitCode == 0 || !result.Diagnostic.Contains("no selected local constructor", StringComparison.Ordinal))
+                throw new Exception("Local attribute application disagrees with its constructor: " + result.Diagnostic);
+        }
         var invalid = root.DeepClone().AsObject();
         invalid["types"]![0]!["methods"]![0]!["clrInterfaceImpls"]![0]!.AsObject().Remove("memberRef");
         var rejected = Emit(invalid, "MissingMethodImplTarget");
