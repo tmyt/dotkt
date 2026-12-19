@@ -33,5 +33,5 @@ if (Key(1, 1, "N", "T", "A") == Key(1, 1, "N", "T", "B")) throw new Exception("N
 if (Key(1, 1, "A/B", "C") == Key(1, 1, "A", "B/C")) throw new Exception("Metadata name boundaries collapsed");
 Console.WriteLine("Scoped TypeRef identity: PASS");
 MetadataProjectionProbe.Run(tool);
-PackageFailureProbe.Run(tool);
+NativeInterfacePropertyProbe.Run(tool);
 ConversionProjectionProbe.Run(tool, args.Length > 1 ? args[1] : null);
