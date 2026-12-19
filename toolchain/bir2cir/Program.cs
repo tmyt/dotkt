@@ -18,6 +18,11 @@ static class Bir2Cir
         try
         {
             args = ResponseFileArguments.Expand(args);
+            if (args is ["--link-stdlib", var referenceImage, var runtimeImage])
+            {
+                StdlibLinkMap.Generate(referenceImage, runtimeImage);
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--selftest-carrier-transport")
             {
                 CarrierTransportTests.Run();

@@ -60,5 +60,6 @@ if (( do_emit )); then
 	# Diagnostic filtering is informational; process status above determines stage success.
 	grep -vE '^\s+at ' "$OUT/ilemit.err" | grep -iE 'exception|error|unresolved|no matching|not found|cannot' | head -3 || true
 	[[ -f "$DLL/DotKt.Stdlib.dll" ]] || die "DotKt.Stdlib.dll was not emitted (see $OUT/ilemit.err)"
+	dotnet "$BIR2CIR_DLL" --link-stdlib "$STDLIB_REF_DLL" "$STDLIB_RT_DLL"
 	info "*** DotKt.Stdlib.dll emitted ***"
 fi

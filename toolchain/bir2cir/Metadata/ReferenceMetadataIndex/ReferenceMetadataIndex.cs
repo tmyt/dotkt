@@ -199,7 +199,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var module = assembly == producer ? source.Module : _universe.PhysicalStdlib?.ManifestModule;
         if (module?.Assembly.GetName().Name != assembly)
             throw new InvalidOperationException($"Alias helper source '{id}' has no physical module in '{assembly}'");
-        var helper = ReadPhysicalMember(module, source, AliasHelperHoist.DeclarationIdentity(id));
+        var helper = source.Module == module
+            ? (MethodInfo)ReadIdentifiedMember(module, source.MemberType, AliasHelperHoist.DeclarationIdentity(id), true)
+            : PhysicalTwinOf(source);
         return helper.IsStatic ? helper : throw new InvalidOperationException($"Alias helper source '{id}' has a non-static shipped definition");
     }
 
@@ -2328,10 +2330,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// collapses, and a value type's nullability, which the surface cannot express at all because `kotlin.Float`
     /// is a class there and `Nullable&lt;class&gt;` is not a type. Each of those was found by a build failing on it.
     ///
-    /// So read the shipped declaration instead of reconstructing it. Authored declarations and generated
-    /// storage or slots retain their trusted IDs in both twins: exactly one row of the same kind must carry the
-    /// selected ID, regardless of its owner, name or signature. A BCL declaration has no separate owner and remains its
-    /// own physical form.
+    /// Select the shipped row through the SDK's module-pair map. The runtime row owns its
+    /// name, owner, signature and constraints. BCL declarations have no separate shipped form.
     /// </remarks>
     readonly Dictionary<MemberInfo, MemberInfo> _shippedCache = new();
     readonly Dictionary<Module, ILookup<(HandleKind Kind, string Id), int>> _physicalDefinitions = new();
@@ -2383,15 +2383,26 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return null; // No separate image, or this is a producer building one of the stdlib images.
         var image = _universe.PhysicalStdlib
             ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' requires the shipped stdlib image");
-        var identity = ReadMemberDefinitionId(member)
-            ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' has no shipped declaration identity");
-        var physical = ReadPhysicalMember(image.ManifestModule, member, identity, requireCounterpart);
-        if (physical != null) _shippedCache[member] = physical;
+        var token = ShippedToken(member, image.ManifestModule);
+        if (token == 0)
+        {
+            if (!requireCounterpart) return null;
+            throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' has no shipped counterpart");
+        }
+        var physical = (T)ReadSelectedMember(image.ManifestModule, member.MemberType, token);
+        _shippedCache[member] = physical;
         return physical;
     }
 
-    T ReadPhysicalMember<T>(Module module, T member, string identity, bool requireCounterpart = true) where T : MemberInfo =>
-        (T)ReadIdentifiedMember(module, member.MemberType, identity, requireCounterpart);
+    StdlibLinkMap _stdlibLinks;
+
+    int ShippedToken(MemberInfo member, Module runtime)
+    {
+        var reference = member.Module;
+        _stdlibLinks ??= StdlibLinkMap.Load(StdlibLinkMap.PathFor(reference.FullyQualifiedName),
+            _universe.ModuleMetadata(reference), _universe.ModuleMetadata(runtime));
+        return _stdlibLinks.Lookup(member.MetadataToken);
+    }
 
     MemberInfo ReadIdentifiedMember(Module module, MemberTypes memberType, string identity, bool requireCounterpart)
     {
@@ -2400,13 +2411,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (matches.Length == 0 && !requireCounterpart) return null;
         if (matches.Length != 1)
             throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} declarations in '{module.Name}'");
+        return ReadSelectedMember(module, memberType, matches[0]);
+    }
+
+    MemberInfo ReadSelectedMember(Module module, MemberTypes memberType, int token)
+    {
         // The physical declaration has already been selected. Reflection needs a
         // Type to expose it; read its actual TypeDef from that row, not the
         // reference image's owner name.
         var reader = _universe.ModuleMetadata(module);
-        var token = matches[0];
         var handle = MetadataTokens.EntityHandle(token);
-        var ownerHandle = kind == HandleKind.FieldDefinition
+        var ownerHandle = handle.Kind == HandleKind.FieldDefinition
             ? reader.GetFieldDefinition((FieldDefinitionHandle)handle).GetDeclaringType()
             : reader.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType();
         var owner = PhysicalTypeDefinition(module, reader, ownerHandle);
@@ -2457,16 +2472,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return null;
         var def = declaringDef.IsGenericType && !declaringDef.IsGenericTypeDefinition
             ? declaringDef.GetGenericTypeDefinition() : declaringDef;
-        var identity = ReadMemberDefinitionId(def)
-            ?? throw new InvalidOperationException($"The selected reference type '{def}' has no shipped declaration identity");
         var module = asm.ManifestModule;
-        var matches = PhysicalDefinitionTokens(module, HandleKind.TypeDefinition, identity);
-        // A source-only type can have no shipped TypeDef (for instance an alias).
-        // It supplies no physical proof; looking up its spelling is not a replacement.
-        if (matches.Length == 0) return null;
-        if (matches.Length != 1)
-            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} runtime TypeDefs");
-        return PhysicalTypeDefinition(module, _universe.ModuleMetadata(module), (TypeDefinitionHandle)MetadataTokens.EntityHandle(matches[0]));
+        var token = ShippedToken(def, module);
+        return token == 0 ? null : PhysicalTypeDefinition(module, _universe.ModuleMetadata(module),
+            (TypeDefinitionHandle)MetadataTokens.EntityHandle(token));
     }
 
     // First selection of a compiler-owned, runtime-only declaration by its synthesis recipe.
