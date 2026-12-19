@@ -45,9 +45,14 @@ static partial class InheritedMemberOwnerBinding
         TypeNode.Fqn enclosing, IReadOnlyDictionary<string, T> types, ReferenceMetadataIndex refs, bool sourceFrames) where T : TypeShape
     {
         var start = receiver ?? (bareThis || super ? enclosing : null);
-        if (start == null || !NeedsOwnerFrame(owner) || SameOwnerDeclaration(start, owner, types, refs)
-            && !(owner.Args == null && start.Args != null)) return null;
+        // An inherited CLR slot may already prescribe the physical spelling
+        // of a source argument. Prove equivalence before generic erasure;
+        // after erasure even an object argument is a fixed selection.
+        var nativeFrame = sourceFrames && owner.Assembly != null;
+        if (start == null || !nativeFrame && !NeedsOwnerFrame(owner)
+            || SameOwnerDeclaration(start, owner, types, refs) && !(owner.Args == null && start.Args != null)) return null;
         var candidates = ConstructedOwners(start, owner, types, refs, sourceFrames);
+        candidates.RemoveAll(candidate => !FitsSelectedFrame(owner, candidate, nativeFrame ? refs : null));
         return candidates.Count == 1 ? candidates[0] : null;
     }
 
@@ -135,33 +140,40 @@ static partial class InheritedMemberOwnerBinding
         return type.Args is { } args && args.Length == count ? args : null;
     }
 
-    static bool IsNestedObjectErasureOf(TypeNode candidate, TypeNode source)
+    // The hierarchy supplies an application of the selected TypeDef. It can
+    // fill owner variables, but cannot change a fixed part of the application
+    // or give two occurrences of the same variable different arguments.
+    internal static bool FitsSelectedFrame(TypeNode.Fqn selected, TypeNode.Fqn reached, ReferenceMetadataIndex references = null)
     {
-        if (candidate == null || source == null || candidate.Equals(source)) return candidate != null;
-        return (candidate, source) switch
+        if (selected.Args == null) return true;
+        var slots = new Dictionary<int, TypeNode>();
+        bool MatchAll(TypeNode[] pattern, TypeNode[] actual) =>
+            pattern == null || actual == null ? pattern == actual
+                : pattern.Length == actual.Length && pattern.Zip(actual, Match).All(ok => ok);
+        bool Match(TypeNode pattern, TypeNode actual) => (pattern, actual) switch
         {
-            (TypeNode.Fqn { Args: { } ca } cf, TypeNode.Fqn { Args: { } sa } sf)
-                when (cf with { Args = null }) == (sf with { Args = null }) && ca.Length == sa.Length
-                => ca.Zip(sa, IsObjectErasureOf).All(x => x),
-            (TypeNode.Array c, TypeNode.Array s) when c.Rank == s.Rank && c.SzArray == s.SzArray => IsObjectErasureOf(c.Elem, s.Elem),
-            (TypeNode.Nullable c, TypeNode.Nullable s) => IsObjectErasureOf(c.Of, s.Of),
-            (TypeNode.Oblivious c, TypeNode.Oblivious s) => IsObjectErasureOf(c.Of, s.Of),
-            (TypeNode.ByRef c, TypeNode.ByRef s) => IsObjectErasureOf(c.Of, s.Of),
-            (TypeNode.Fn c, TypeNode.Fn s)
-                when c.Params.Length == s.Params.Length && c.Suspend == s.Suspend
-                     && (c.Recv == null) == (s.Recv == null)
-                => IsObjectErasureOf(c.Ret, s.Ret)
-                   && c.Params.Zip(s.Params, IsObjectErasureOf).All(x => x)
-                   && (c.Recv == null || IsObjectErasureOf(c.Recv, s.Recv)),
-            _ => false,
+            (TypeNode.Tv { Scope: "type" } slot, not null) =>
+                slots.TryAdd(slot.I, actual) || slots[slot.I] == actual,
+            (TypeNode.Nullable p, TypeNode.Fqn { Args: [var value] } a) when references != null
+                && references.DenotesCoreType(a, "System.Nullable`1") => Match(p.Of, value),
+            (TypeNode.Fqn { Args: null } p, TypeNode.Fqn { Args: null } a) when references != null && p != a
+                && references.DefinitionOf(p) is { } source && references.DefinitionOf(a) is { } physical =>
+                    ClrDeclarationMatching.AliasResolve(references, source) == physical,
+            (TypeNode.Fqn p, TypeNode.Fqn a) => (p with { Args = a.Args }) == a && MatchAll(p.Args, a.Args),
+            (TypeNode.Array p, TypeNode.Array a) => p.Rank == a.Rank && p.SzArray == a.SzArray && Match(p.Elem, a.Elem),
+            (TypeNode.Nullable p, TypeNode.Nullable a) => Match(p.Of, a.Of),
+            (TypeNode.Oblivious p, TypeNode.Oblivious a) => Match(p.Of, a.Of),
+            (TypeNode.Projection p, TypeNode.Projection a) => p.Variance == a.Variance && Match(p.Of, a.Of),
+            (TypeNode.ByRef p, TypeNode.ByRef a) => Match(p.Of, a.Of),
+            (TypeNode.Ptr p, TypeNode.Ptr a) => Match(p.Of, a.Of),
+            (TypeNode.Mod p, TypeNode.Mod a) => p.Req == a.Req && Match(p.M, a.M) && Match(p.Of, a.Of),
+            (TypeNode.Fn p, TypeNode.Fn a) => p.Suspend == a.Suspend && p.Clr == a.Clr
+                && Match(p.Recv, a.Recv) && MatchAll(p.Ctx, a.Ctx) && Match(p.Ret, a.Ret) && MatchAll(p.Params, a.Params),
+            (TypeNode.FnPtr p, TypeNode.FnPtr a) => (p with { Ret = a.Ret, Params = a.Params }) == a
+                && Match(p.Ret, a.Ret) && MatchAll(p.Params, a.Params),
+            _ => pattern == actual,
         };
-    }
-
-    static bool IsObjectErasureOf(TypeNode candidate, TypeNode source)
-    {
-        if (candidate.Equals(source)) return true;
-        if (candidate is TypeNode.Fqn { Name: "object", Args: null }) return true;
-        return IsNestedObjectErasureOf(candidate, source);
+        return MatchAll(selected.Args, reached.Args);
     }
 
     static TypeNode SubstOwnerTvs(TypeNode type, TypeNode[] args) => type switch

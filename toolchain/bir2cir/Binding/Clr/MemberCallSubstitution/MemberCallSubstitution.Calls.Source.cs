@@ -112,7 +112,7 @@ static partial class MemberCallSubstitution
             var call = node.Static;
             var member = node.Method.OrDefault();
             if (instance || string.IsNullOrEmpty(member)) return null;
-            if (call.NativeMethodKey.HasValue && node.Prop.OrDefault() is ("get" or "set") and var injectedKind
+            if (!call.DeclarationId.HasValue && call.NativeMethodKey.HasValue && node.Prop.OrDefault() is ("get" or "set") and var injectedKind
                 && call.OwnerType.OrDefault() is TypeNode.Fqn injectedOwner
                 && !call.MemberRef.IsPresent)
             {

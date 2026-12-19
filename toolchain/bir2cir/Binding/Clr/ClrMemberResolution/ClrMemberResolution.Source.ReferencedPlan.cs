@@ -68,6 +68,17 @@ static partial class ClrMemberResolution
             Reference: linked, Declaration: declaration, StampReturn: call.Kind == "constrainedCall");
     }
 
+    // A native key accompanying a Kotlin selection is corroboration only.
+    // Discharge it before a rewrite can consume it as a standalone target.
+    internal static string NativeSelectionKey(ReferenceMetadataIndex refs, string id, string key)
+    {
+        if (id == null || key == null) return key;
+        var declaration = refs.SelectedReferenceMethod(id)
+            ?? throw new InvalidOperationException($"bir2cir: no referenced MethodDef for witnessed declaration '{id}'");
+        CheckNativeWitness(refs, declaration, key);
+        return null;
+    }
+
     internal static void CheckNativeWitness(ReferenceMetadataIndex refs, MethodInfo declaration, string witness)
     {
         if (witness == null || refs.MatchesNativeMethod(declaration, witness)) return;

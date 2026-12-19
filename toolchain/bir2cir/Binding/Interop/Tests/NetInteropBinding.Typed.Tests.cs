@@ -182,15 +182,21 @@ static partial class NetInteropBinding
         RequireSelection(new BirCallInstance { Target = BirInstanceTarget.Lowered(wrappedBuilder), Method = "Length", Prop = "get",
             Recv = memberReceiver, Args = Array.Empty<IBirExpression>() });
         var dateTime = ReferenceMetadataIndex.ClrDefinitionType(typeof(DateTime));
-        var dual = opaqueCall with { Target = BirStaticTarget.Kotlin("unrelated",
-            ownerType: ReferenceMetadataIndex.ClrDefinitionType(typeof(Math)), nativeMethodKey: opaqueCall.NativeMethodKey) };
-        var dualFile = new BirFileDeclaration { FileClass = "DualKt", Methods = new[] { new BirFunctionDeclaration {
-            Name = "probe", Body = new IBirStatement[] { Statement(dual) } } } };
-        Apply(dualFile, refs);
-        var refused = false;
-        try { ClrMemberResolution.ResolveReferencedStaticCalls(dualFile, refs, null, null, c => c.Sig.OrDefault(), _ => { }); }
-        catch (InvalidOperationException error) when (error.Message.Contains("unrelated")) { refused = true; }
-        if (!refused) throw new InvalidOperationException("A valid CLR key replaced a conflicting Kotlin selection");
+        var exitCodeProperty = typeof(Environment).GetProperty(nameof(Environment.ExitCode))!;
+        foreach (var accessor in exitCodeProperty.GetAccessors())
+        {
+            var write = accessor == exitCodeProperty.SetMethod;
+            var dual = new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("unrelated", ownerType: ReferenceMetadataIndex.ClrDefinitionType(typeof(Environment)),
+                    nativeMethodKey: CoreKey(accessor)), Method = exitCodeProperty.Name, Prop = write ? "set" : "get",
+                Sig = write ? new TypeNode[] { integer } : Array.Empty<TypeNode>(),
+                Args = write ? new IBirExpression[] { index } : Array.Empty<IBirExpression>() };
+            var dualFile = new BirFileDeclaration { FileClass = "DualKt", Methods = new[] { new BirFunctionDeclaration {
+                Name = "probe", Body = new IBirStatement[] { Statement(dual) } } } };
+            try { Apply(dualFile, refs); }
+            catch (InvalidOperationException error) when (error.Message.Contains("unrelated")) { continue; }
+            throw new InvalidOperationException("A valid CLR property key replaced a conflicting Kotlin selection");
+        }
         RequireSelection(new BirCallInstance { Target = BirInstanceTarget.Lowered(dateTime), Method = "compareTo", Recv = Local("left"),
             Sig = new TypeNode[] { dateTime }, Args = new IBirExpression[] { Local("right") } });
         var inlineBytes = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, opaque);

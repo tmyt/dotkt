@@ -100,7 +100,7 @@ static partial class UnsafeAccessorLowering
     }
     static TypeNode.Fqn SourceConstructedAncestor(SourceHost start, TypeNode.Fqn target, SourceAccessContext context)
     {
-        if (!InheritedMemberOwnerBinding.NeedsOwnerFrame(target)) return target;
+        var reachedDefinition = false;
         TypeNode.Fqn selected = null;
         var queue = new Queue<TypeNode.Fqn>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -113,6 +113,8 @@ static partial class UnsafeAccessorLowering
                 : current.DeclarationAssembly != null && (context.References?.SameNominalTypeDefinition(current, target)
                     ?? (current.Name == target.Name && current.DeclarationAssembly == target.DeclarationAssembly)))
             {
+                reachedDefinition = true;
+                if (!InheritedMemberOwnerBinding.FitsSelectedFrame(target, current)) continue;
                 if (selected != null && !(selected.Args ?? []).SequenceEqual(current.Args ?? []))
                     throw new InvalidOperationException($"Multiple declaring applications for super target '{target.Name}'");
                 selected = target with { Args = current.Args };
@@ -124,6 +126,8 @@ static partial class UnsafeAccessorLowering
             Enqueue(host.Type.Base.OrDefault());
             foreach (var edge in host.Type.Interfaces.OrEmpty()) Enqueue(edge);
         }
+        if (reachedDefinition && selected == null)
+            throw new InvalidOperationException($"Inconsistent declaring application for super target '{target.Name}'");
         return selected;
     }
     static BirGraphValue RewriteSourceSuper(BirGraphValue node, SourceMethodEdge edge, SourceHost caller, SourceAccessContext context)
@@ -139,16 +143,20 @@ static partial class UnsafeAccessorLowering
         TypeNode.Fqn receiverType, SourceAccessContext context, string publishedIdentity)
     {
         var nativeTarget = edge.Reference;
-        var nativeKey = edge.NativeKey;
+        var nativeKey = ClrMemberResolution.NativeSelectionKey(context.References, edge.Identity, edge.NativeKey);
         if ((ClrMemberResolution.ExactDeclaringOwner(nativeTarget) ?? edge.Owner) is not TypeNode.Fqn targetOwner || edge.Method == null)
             throw new InvalidOperationException("Kotlin super call is missing its target");
         // A super qualifier may inherit the selected declaration without
         // declaring it. Use the override row selected by the frontend, not
         // another class or interface that happens to declare the same name.
-        if (nativeTarget == null && nativeKey == null && publishedIdentity != null && node is BirCallInstance inherited && edge.Identity != null
-            && inherited.Overrides.OrEmpty().Where(row => row.DeclarationId.OrDefault() == edge.Identity)
-                .Select(row => row.Owner.OrDefault()).Distinct().SingleOrDefault() is TypeNode.Fqn selectedOwner)
-            targetOwner = selectedOwner;
+        if (nativeTarget == null && nativeKey == null && publishedIdentity != null && node is BirCallInstance inherited && edge.Identity != null)
+        {
+            var owners = inherited.Overrides.OrEmpty().Where(row => row.DeclarationId.OrDefault() == edge.Identity)
+                .Select(row => row.Owner.OrDefault()).Distinct().ToArray();
+            if (owners.Length > 1)
+                throw new InvalidOperationException($"Multiple declaring applications for super target '{edge.Identity}'");
+            if (owners is [TypeNode.Fqn selectedOwner]) targetOwner = selectedOwner;
+        }
         var suspends = publishedIdentity != null && (node is BirCallInstance c && c.SuspendCall.OrDefault()
             || node is BirNativeInstance n && n.SuspendCall.OrDefault() || node is BirGenericInstance g && g.SuspendCall.OrDefault());
         // An exact CLR operand already includes its declaring TypeSpec. Only a

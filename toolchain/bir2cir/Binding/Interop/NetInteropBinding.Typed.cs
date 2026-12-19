@@ -13,10 +13,8 @@ static partial class NetInteropBinding
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             if (BindProjectedField(node, references) || preserveKotlinAbi) return node;
             var result = node switch {
-                // A key on a Kotlin selection is a witness, not a native target.
-                // Keep both for the referenced-call binder's owner and MethodDef checks.
-                BirCallStatic { DeclarationId.HasValue: true, NativeMethodKey.HasValue: true }
-                    or BirCallInstance { DeclarationId.HasValue: true, NativeMethodKey.HasValue: true } => node,
+                BirCallStatic { DeclarationId.HasValue: true, NativeMethodKey.HasValue: true } call => LowerCall(new(call), references),
+                BirCallInstance { DeclarationId.HasValue: true, NativeMethodKey.HasValue: true } call => LowerCall(new(call), references),
                 BirCallStatic call when call.ExternalMember.OrDefault()?.ConversionTarget.OrDefault() == true
                     => LowerProjectedConversion(call, references),
                 BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMethodKey.HasValue == true
@@ -131,6 +129,13 @@ static partial class NetInteropBinding
     {
         if (call.Arguments.OrDefault() is { } operands && (call.Signature.OrDefault() ?? call.Shapes.OrDefault()) is { } signatureBeforeBinding)
             MarkSourceReferenceOperands(operands, signatureBeforeBinding);
+        if (call.DeclarationId.HasValue && call.NativeMethodKey.HasValue)
+        {
+            ClrMemberResolution.NativeSelectionKey(refs, call.DeclarationId.Value, call.NativeMethodKey.Value);
+            if (call.Node is BirCallStatic stat) stat.Target = stat.Target.ConsumeNativeKey();
+            else if (call.Node is BirCallInstance instance) instance.Target = instance.Target.ConsumeNativeKey();
+            return call.Node;
+        }
         // A producer can already have selected the physical declaration.
         // Its scoped owner does not turn that call into an unbound import.
         if (call.Node is BirCallStatic { MemberRef.HasValue: true } or BirCallInstance { MemberRef.HasValue: true })

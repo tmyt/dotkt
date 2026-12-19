@@ -96,8 +96,12 @@ static partial class GenericDelegateInstantiation
 
         var scoped = new TypeNode.Fqn("D") { Assembly = "Other" };
         var foreign = Call(Local("parameter"), owner: scoped);
-        method.Body = new IBirStatement[] { Expr(foreign) };
+        var imported = new TypeNode.Fqn("D") { KotlinAssembly = "Published" };
+        var closed = imported with { Args = [Text()] };
+        var witnessed = Call(new BirLocal { Name = "published", Sty = closed }, owner: imported);
+        method.Body = new IBirStatement[] { Expr(foreign), Expr(witnessed) };
         ApplyAll([file]);
+        Require(witnessed.OwnerType.Value == closed, "a matching imported delegate lost its constructed owner");
         Require(foreign.OwnerType.Value == scoped, "a local name supplied arguments for a foreign delegate");
         method.Body = body;
         var exact = member.OwnerType.Value;

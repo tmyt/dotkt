@@ -325,6 +325,12 @@ static partial class UnsafeAccessorLowering
             throw new Exception("super forwarder selected an ambiguous application by traversal order");
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("Multiple declaring applications")) { }
+        try
+        {
+            SourceConstructedAncestor(hosts["Child"], open with { Args = [new TypeNode.Fqn("kotlin.Long")] }, context);
+            throw new Exception("super forwarder accepted a conflicting closed application");
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("Inconsistent declaring application")) { }
         Console.WriteLine("[super forwarder] self-test OK (owning receiver, selected base identity and distinct open CLR signatures)");
     }
 

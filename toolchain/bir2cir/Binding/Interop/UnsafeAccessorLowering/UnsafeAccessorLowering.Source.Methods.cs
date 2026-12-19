@@ -101,7 +101,7 @@ static partial class UnsafeAccessorLowering
         if (target != null) id = target.DeclarationId.OrDefault();
         var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, targetName, arity, edge.Static,
             context.References);
-        var nativeKey = edge.NativeKey;
+        var nativeKey = ClrMemberResolution.NativeSelectionKey(context.References, edge.Identity, edge.NativeKey);
         BirMemberReference keyedReference = null;
         if (nativeKey != null && native == null && targetHost == null)
         {
