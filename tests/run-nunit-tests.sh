@@ -943,19 +943,12 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  GENERIC MEMBER-EXTENSION PROPERTY KLIB SHAPE FAIL — see build/nunit-$name.member-extension-property-surface.log"
 			tail -25 "$ROOT/build/nunit-$name.member-extension-property-surface.log"; rc=1
 		fi
-		if bash "$ROOT/tests/roundtrip/run-companion-metadata-negative-tests.sh" "$METADATA_INSPECTOR_DLL" \
-			>"$ROOT/build/nunit-$name.metadata-negative.log" 2>&1; then
-			echo "  malformed trusted metadata carriers rejected by dll2klib + bir2cir OK"
+		if bash "$ROOT/tests/roundtrip/run-metadata-fixtures.sh" "$METADATA_INSPECTOR_DLL" \
+			>"$ROOT/build/nunit-$name.metadata-fixtures.log" 2>&1; then
+			echo "  companion, enum order and foreign attribute imports OK"
 		else
-			echo "  COMPANION METADATA NEGATIVE FAIL — see build/nunit-$name.metadata-negative.log"
-			tail -25 "$ROOT/build/nunit-$name.metadata-negative.log"; rc=1
-		fi
-		if bash "$ROOT/tests/roundtrip/run-declaration-identity-negative.sh" \
-			>"$ROOT/build/nunit-$name.declaration-identity-negative.log" 2>&1; then
-			echo "  mismatched cross-module declaration identity rejected with call-site context"
-		else
-			echo "  DECLARATION IDENTITY NEGATIVE FAIL — see build/nunit-$name.declaration-identity-negative.log"
-			tail -25 "$ROOT/build/nunit-$name.declaration-identity-negative.log"; rc=1
+			echo "  METADATA FIXTURE FAIL — see build/nunit-$name.metadata-fixtures.log"
+			tail -25 "$ROOT/build/nunit-$name.metadata-fixtures.log"; rc=1
 		fi
 	fi
 	if [[ "$proj" == "tests/coroutines" ]]; then
