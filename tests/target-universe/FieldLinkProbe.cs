@@ -162,6 +162,11 @@ static class FieldLinkProbe
         conflict["fieldRef"]!["name"] = "Shared";
         conflict["fieldRef"]!["declaringType"] = other;
         Reject(Method("WrongExternalApplication", Ret(conflict)), "does not target the selected constructed type");
+        var projected = new JsonObject {
+            ["k"] = "clrPropGet", ["type"] = applied.DeepClone(), ["static"] = true, ["member"] = "field",
+            ["memberRef"] = conflict["fieldRef"]!.DeepClone(),
+        };
+        Reject(Method("WrongProjectedApplication", Ret(projected)), "does not target the selected constructed type");
         Reject(Method("UnboundBase", Ret(Read(Type(derived)))));
         Reject(Method("UnboundLocal", Ret(Read(Type("LocalFieldDerived")))));
         Reject(Method("ConflictingSelection", Ret(Read(Type(owner), selected: true, localSlot: localSlot))));

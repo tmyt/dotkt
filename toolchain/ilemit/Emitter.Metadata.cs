@@ -70,10 +70,13 @@ sealed partial class Emitter
                 ? encoded : encoded with { Constructor = OrderedAttributeConstructor(encoded.Constructor) };
         }
         if (a.MemberRef != null || a.LocalCtorIndex is not int index || a.Attr is not TypeNode.Fqn owner
-            || EmittedMemberOwner(owner) is not { } ti)
+            || EmittedMemberOwner(owner) is not { } ti
+            || a.AttrAssembly != null && !ReferenceEquals(ti, EmittedMemberOwner(owner with { Assembly = a.AttrAssembly }))
+            || (owner.Args?.Length ?? 0) != EffectiveTps(ti).Count)
             throw new InvalidOperationException($"ilemit: applied attribute [{attr}] has no selected local constructor");
         EnsureCtorsDefined(ti);
-        var selected = LinkLocalCtor(ti, index);
+        ConstructorInfo selected = LinkLocalCtor(ti, index);
+        if (owner.Args is { Length: > 0 }) selected = AnchorConstructor(MapType(owner), selected);
         return TryAttribute(selected, ti.CtorDefs[index].Params.Select(parameter => MapSignatureSlot(parameter.Type).Type).ToArray(),
             args, namedArgs, attr);
     }

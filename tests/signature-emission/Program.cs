@@ -46,6 +46,7 @@ if (args[0] == "consumer")
     var attribute = input["assemblyAttrs"]![0]!.DeepClone().AsObject();
     attribute.Remove("localCtorIndex");
     attribute["attrExternal"] = true;
+    attribute["attr"]!["assembly"] = "SignatureEmission";
     attribute["memberRef"] = new JsonObject {
         ["kind"] = "ctor", ["assembly"] = "SignatureEmission", ["declaringType"] = Named("SelectedAttribute"),
         ["name"] = ".ctor", ["genericArity"] = 0, ["callingConvention"] = "instance", ["returnType"] = Named("void"),
