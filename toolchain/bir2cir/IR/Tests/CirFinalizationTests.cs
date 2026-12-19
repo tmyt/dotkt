@@ -148,7 +148,7 @@ static class CirFinalizationTests
             Types = [
                 Type("AssemblyMarker") with { Attrs = new[] { Attribute("DefinitionDependency") } },
                 Type("DefinitionDependency"), Type("LiteralToken"), Type("FacadeMarker"),
-                Type("UnmaterializedFacadeMarker"), Type("ForeignMarker"), Type("SplitDiscardedMarker"),
+                Type("UnmaterializedFacadeMarker"), Type("ForeignMarker"), Type("SplitMarker"),
                 Type("PrivateFieldType"),
             ],
         });
@@ -171,15 +171,15 @@ static class CirFinalizationTests
         // A nested CLR owner found in a different file can require materializing a facade.
         var facade = declaration with { FileClass = "Facade", Types = [], Attrs = new[] { Attribute("FacadeMarker") } };
         var child = declaration with { FileClass = "Child", Types = [Type("ChildType") with { NestedIn = "Facade" }] };
-        var split = facade with { Attrs = new[] { Attribute("SplitDiscardedMarker") } };
+        var split = facade with { Attrs = new[] { Attribute("SplitMarker") } };
         List<CirFile> files = [definitions, new("declaration", declaration), new("facade-z", split), new("facade-a", facade), new("child", child)];
         RoundtripMetadata.PruneAttributeDefinitions(files, definitions);
         var implementation = files[0].Model;
         if (!implementation.Types.Select(type => type.Name).SequenceEqual(
-                new[] { "AssemblyMarker", "DefinitionDependency", "LiteralToken", "FacadeMarker", "PrivateFieldType" }) ||
+                new[] { "AssemblyMarker", "DefinitionDependency", "LiteralToken", "FacadeMarker", "SplitMarker", "PrivateFieldType" }) ||
             !implementation.ReferenceView().Types.Select(type => type.Name).SequenceEqual(
-                new[] { "AssemblyMarker", "DefinitionDependency", "FacadeMarker", "PrivateFieldType" }) ||
-            files[1].Model.Attrs.HasValue || files[2].Model.Attrs.HasValue || !files[3].Model.Attrs.HasValue)
+                new[] { "AssemblyMarker", "DefinitionDependency", "FacadeMarker", "SplitMarker", "PrivateFieldType" }) ||
+            files[1].Model.Attrs.HasValue || !files[2].Model.Attrs.HasValue || !files[3].Model.Attrs.HasValue)
             throw new InvalidOperationException("Compiler attribute definitions must follow local physical references only");
     }
 

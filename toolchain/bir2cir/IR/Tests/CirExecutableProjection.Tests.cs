@@ -77,11 +77,15 @@ static partial class CirDeclarationProjection
             || ReadCirNode(objectSource) is not CirObjectMethod { Method: "ToString" })
             throw new InvalidOperationException("Consuming source typing facts changed an established physical operation");
         var constrainedSource = new JsonObject {
-            ["k"] = "constrainedCall", ["method"] = "Read", ["iface"] = TypeJson.Fqn("ISlot"),
+            ["k"] = "constrainedCall", ["method"] = "Read", ["localMethodDefinitionSlot"] = 0,
+            ["target"] = new JsonObject { ["iface"] = TypeJson.Fqn("ISlot") },
             ["recvType"] = TypeJson.Write(new TypeNode.Tv("method", 0)), ["recv"] = Local("receiver"),
             ["args"] = new JsonArray(), ["argTypes"] = new JsonArray(), ["calleeParams"] = new JsonArray(),
         };
-        if (ReadCirNode(constrainedSource) is not CirConstrainedCall { Method: "Read", CalleeParams.Value.Length: 0 })
+        var linked = BirGraphDom.ReadBirConstrainedCall(constrainedSource);
+        linked.LocalMethodDefinition = new MethodDefinitionIdentity();
+        if (new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true))
+                .ProjectCirConstrainedCall(linked) is not { Method: "Read", CalleeParams.Value.Length: 0, LocalMethodDefinitionSlot.Value: 0 })
             throw new InvalidOperationException("Consuming argument source types changed a constrained call's physical signature");
         foreach (var method in new[] { "ToString", "GetHashCode", "Equals" })
         {

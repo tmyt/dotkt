@@ -5,6 +5,6 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="UnsupportedTargetGenerator.cs" />
+    <Compile Include="ForeignAttribute.cs" />
   </ItemGroup>
 </Project>

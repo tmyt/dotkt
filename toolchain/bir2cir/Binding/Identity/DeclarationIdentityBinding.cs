@@ -153,8 +153,9 @@ static partial class DeclarationIdentityBinding
                     _ => throw new InvalidOperationException("Unaccounted final physical declaration " + declaration.GetType().Name),
                 };
                 var owner = shape.Name.OrDefault() ?? "<anonymous>";
-                if (definedOwners.Add(owner))
-                    Collect(owner, shape.Generated.OrDefault(), shape.Ctors.OrEmpty(), shape.Methods.OrEmpty(), shape.Properties.OrEmpty());
+                if (!definedOwners.Add(owner))
+                    throw new InvalidOperationException($"bir2cir: duplicate TypeDef '{owner}'");
+                Collect(owner, shape.Generated.OrDefault(), shape.Ctors.OrEmpty(), shape.Methods.OrEmpty(), shape.Properties.OrEmpty());
             }
         CheckFinalPhysicalNames(declarations, properties);
     }
@@ -259,7 +260,7 @@ static partial class DeclarationIdentityBinding
         Check(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "Generated", Generated = true, Methods = new[] { method } },
             new BirClassDefinition { Name = "Generated", Generated = true, Methods = new[] { method } },
-        } } });
+        } } }, "duplicate TypeDef");
         var first = method with { Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 0) } },
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "S" } } };
         var second = first with { Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 1) } } };
@@ -316,7 +317,7 @@ static partial class DeclarationIdentityBinding
     static string PhysicalNominalSignature(TypeNode.Fqn type, ReferenceMetadataIndex refs)
     {
         var scope = type.DeclarationAssembly;
-        var name = scope == null ? PhysicalTypeName(type.Name) : type.Name;
+        var name = scope == null && refs?.IsLocalEmittedTypeName(type.Name) != true ? PhysicalTypeName(type.Name) : type.Name;
         if (scope == null && type.Args == null && name != type.Name) return name;
 
         // A TypeRef can reach a forwarded TypeDef. Normalize the actual
@@ -367,22 +368,21 @@ static partial class DeclarationIdentityBinding
 
     static string PhysicalTypeName(string name) => name switch
     {
-        "void" => "System.Void",
-        "int" or "kotlin.Int" => "System.Int32",
-        "long" or "kotlin.Long" => "System.Int64",
-        "short" or "kotlin.Short" => "System.Int16",
-        "sbyte" or "kotlin.Byte" => "System.SByte",
-        "double" or "kotlin.Double" => "System.Double",
-        "float" or "kotlin.Float" => "System.Single",
-        "bool" or "kotlin.Boolean" => "System.Boolean",
-        "char" or "kotlin.Char" => "System.Char",
-        "string" or "kotlin.String" => "System.String",
-        "object" or "kotlin.Any" or "kotlin.Nothing" => "System.Object",
-        "uint" or "kotlin.UInt" => "System.UInt32",
-        "ulong" or "kotlin.ULong" => "System.UInt64",
-        "byte" or "kotlin.UByte" => "System.Byte",
-        "ushort" or "kotlin.UShort" => "System.UInt16",
-        _ => name,
+        "kotlin.Int" => "System.Int32",
+        "kotlin.Long" => "System.Int64",
+        "kotlin.Short" => "System.Int16",
+        "kotlin.Byte" => "System.SByte",
+        "kotlin.Double" => "System.Double",
+        "kotlin.Float" => "System.Single",
+        "kotlin.Boolean" => "System.Boolean",
+        "kotlin.Char" => "System.Char",
+        "kotlin.String" => "System.String",
+        "kotlin.Any" or "kotlin.Nothing" => "System.Object",
+        "kotlin.UInt" => "System.UInt32",
+        "kotlin.ULong" => "System.UInt64",
+        "kotlin.UByte" => "System.Byte",
+        "kotlin.UShort" => "System.UInt16",
+        _ => ExactReferenceTypeName.PrimitiveShorthand(name) ?? name,
     };
 
     internal static string StableSuffix(string id)

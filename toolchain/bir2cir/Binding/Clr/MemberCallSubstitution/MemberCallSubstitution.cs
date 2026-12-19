@@ -79,7 +79,7 @@ static partial class MemberCallSubstitution
     };
     static string CollectionSlotHelper(string member, int argCount, string ownerFqn) => (member, argCount) switch
     {
-        ("add" or "Add", 1) => "clrCollAdd",
+        ("add", 1) => "clrCollAdd",
         ("addAll", 1) => "clrCollAddAll",
         ("removeAll", 1) => "clrCollRemoveAll",
         ("retainAll", 1) => "clrCollRetainAll",
@@ -248,9 +248,10 @@ static partial class MemberCallSubstitution
         var variable = new TypeNode.Tv("method", 1);
         var sequence = new TypeNode.Fqn("kotlin.sequences.Sequence", [variable]);
         var sequenceCall = CollectionCall(new SourceCall(new BirCallInstance {
-            Target = BirInstanceTarget.Lowered(sequence), Method = "iterator", Recv = new BirLocal { Name = "sequence", Sty = sequence },
+            Target = BirInstanceTarget.Kotlin(sequence, "sequence-iterator"), Method = "other", Recv = new BirLocal { Name = "sequence", Sty = sequence },
             Args = Array.Empty<IBirExpression>(),
-        }), sequence, refs, new CollectionHelperBinding.CollectionSourceContext(), CollectionCallKind.Default);
+        }), sequence, refs, new CollectionHelperBinding.CollectionSourceContext(id =>
+            id == "sequence-iterator" ? new(sequence.Name, "iterator", 0, false) : null), CollectionCallKind.Default);
         if (sequenceCall?.Method.OrDefault() != "iteratorOverEnumerable"
             || sequenceCall.DeclarationId.IsPresent || sequenceCall.MemberRef.IsPresent
             || sequenceCall.RuntimeStaticSlot is not { GenericArity: 1, Return: TypeNode.Fqn {

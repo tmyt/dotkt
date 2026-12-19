@@ -220,6 +220,8 @@ sealed partial class ReferenceMetadataIndex
         internal IEnumerable<ReferenceTypeKey> Candidates(string spelling, int? arity)
         {
             if (spelling == null) return Array.Empty<ReferenceTypeKey>();
+            if (arity is null or 0 && ExactReferenceTypeName.PrimitiveShorthand(spelling) is { } primitive)
+                spelling = primitive;
             if (arity is null or 0 && ExactReferenceTypeName.IsPrimitiveName(spelling))
                 return index.TypeKeyOf(index._universe.CoreType(spelling)) is { } core ? [core] : Array.Empty<ReferenceTypeKey>();
             if (!index._typeKeysBySpelling.TryGetValue(ReferenceDotKtMetadata.CanonicalSpelling(spelling), out var keys))

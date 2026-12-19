@@ -380,8 +380,14 @@ Notes:
   In an embedded body only, bir2cir may publish a `bound` target containing
   the exact external `memberRef` of a generated call instead of a source
   choice. A live local definition or slot is not a portable target.
-  This does not introduce a kotc constrained-call operation; see the
-  [constrained dispatch design](design-constrained-call-selection.md).
+  `bir2cir`-generated constrained calls keep the storage address type
+  (`recvType`) separate from the applied declaration in `target.iface`.
+  Their target is a Kotlin declaration ID, an open native method key, a
+  live local definition, or an exact external instance method reference.
+  Embedded bodies may carry the source selection or the reference but not a
+  live definition or allocated local slot. CIR retains the physical link
+  and exposes its applied owner. This does not introduce a kotc operation;
+  see the [constrained dispatch design](design-constrained-call-selection.md).
   The BIR expression `functionInvoke` selects the Kotlin built-in function
   operator. Its `invokedType` is the applied Kotlin `fn` (including its suspend
   kind), `recv` is the function value, and `args` supplies one argument per
@@ -1146,6 +1152,11 @@ The external `memberRef` form does not name an output MethodDef or FieldDef;
 those members use the compiler's local definition linkage.
 An unscoped ECMA primitive names the target core primitive. A scoped nominal
 TypeRef is distinct even if it uses the same spelling as a primitive.
+For a local non-generic TypeDef whose name collides with a primitive token
+(including a shorthand), bir2cir writes `localDefinition: true` on the CIR
+`fqn`. This is an exact link to the output TypeDef, without an assembly name
+or arguments. A primitive token without this link is never captured by an
+identically named output type.
 
 An unscoped `fqn` therefore means one of three things, and no layer re-resolves it by spelling:
 a declaration of the module being compiled, an ECMA primitive token (plus the document's canonical

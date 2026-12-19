@@ -11,7 +11,7 @@ static partial class SuspendColdLowering
             var call = (BirCallStatic)source;
             var wrapper = method == "suspendCoroutine";
             var argument = call.Args.OrEmpty().FirstOrDefault();
-            var (body, parameter, captures, closure) = ResolveBlockLambda(argument);
+            var (body, parameter, captures) = ResolveBlockLambda(argument);
             var blockType = TypedCallEvalLowering.StaticTypeOf(argument as BirGraphValue) as TypeNode.Fn
                 ?? (argument as BirGraphValue)?.FunctionTypeStamp as TypeNode.Fn
                 ?? call.Sig.OrDefault()?.FirstOrDefault() as TypeNode.Fn;
@@ -42,7 +42,7 @@ static partial class SuspendColdLowering
                 IBirExpression Continuation() => SmSelfField(safe, ContAny());
                 if (body != null)
                     foreach (var statement in body)
-                        EmitStmt((IBirStatement)SubstBlock((BirGraphValue)statement, captures, parameter, Continuation, closure), output);
+                        EmitStmt((IBirStatement)SubstBlock((BirGraphValue)statement, captures, parameter, Continuation), output);
                 else output.Add(new BirExpressionStatement { Expr = InvokeStoredBlock(argument, blockType, Continuation()) });
                 tail = CreateAuthoredStatic(new(ThrowOnFailureOwner, "safeGetOrThrow",
                     safeParameters, [SmSelfField(safe, ContAny())], AnyTn));
@@ -66,9 +66,9 @@ static partial class SuspendColdLowering
                             tail = returned.Value.OrDefault() ?? NullConst(AnyTn);
                             returned.Value = default;
                         }
-                        else EmitStmt((IBirStatement)SubstBlock((BirGraphValue)body[index], captures, parameter, StateMachineSelf, closure), output);
+                        else EmitStmt((IBirStatement)SubstBlock((BirGraphValue)body[index], captures, parameter, StateMachineSelf), output);
                     }
-                    tail = (IBirExpression)SubstBlock((BirGraphValue)tail, captures, parameter, StateMachineSelf, closure);
+                    tail = (IBirExpression)SubstBlock((BirGraphValue)tail, captures, parameter, StateMachineSelf);
                     tail = SourceScopeBinding.FinishLifted(scope, tail);
                 }
                 else tail = InvokeStoredBlock(argument, blockType, StateMachineSelf());
@@ -94,14 +94,14 @@ static partial class SuspendColdLowering
             Args = new IBirExpression[] { CallCast(type.DelegateParams[0], continuation) },
         };
 
-        (IBirStatement[] Body, string Parameter, Dictionary<string, IBirExpression> Captures, string Closure)
+        (IBirStatement[] Body, string Parameter, Dictionary<FieldDefinitionIdentity, IBirExpression> Captures)
             ResolveBlockLambda(IBirExpression argument)
         {
-            var captures = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
+            var captures = new Dictionary<FieldDefinitionIdentity, IBirExpression>();
             // Suspend-lambda bodies use the ordinary stored-block invocation.
             if (_isLambda || argument is BirNewDelegate { Sig.HasValue: true }
                 || _module.Transitions.LocalDelegateTarget(argument) is not ({ } invoke, var owner))
-                return (null, null, null, null);
+                return (null, null, null);
             IBirTypeDeclaration declaration = null;
             BirNewClosure construction = null;
             if (argument is BirNewClosure closure)
@@ -112,7 +112,7 @@ static partial class SuspendColdLowering
                 var fields = declaration.Fields.OrEmpty();
                 var values = closure.Captures.OrEmpty();
                 for (var index = 0; index < fields.Length && index < values.Length; index++)
-                    if (fields[index].Name.HasValue) captures[fields[index].Name.Value] = values[index];
+                    captures.Add(LocalFieldDefinitions.IdentityOf(fields[index]), values[index]);
             }
             // Each copied executable occurrence is born through the shared
             // declaration/proof observer before any in-place instantiation.
@@ -126,7 +126,7 @@ static partial class SuspendColdLowering
                 foreach (var statement in body)
                     TypedExecutableFrames.SubstituteInPlace((BirGraphValue)statement, arguments, arity);
             }
-            return (body, invoke.Params.OrEmpty().FirstOrDefault()?.Name.OrDefault(), captures, declaration?.Name.OrDefault());
+            return (body, invoke.Params.OrEmpty().FirstOrDefault()?.Name.OrDefault(), captures);
         }
 
         static void InstantiateClosureBody(IBirStatement[] body, IBirTypeDeclaration declaration, BirNewClosure construction)
@@ -140,13 +140,12 @@ static partial class SuspendColdLowering
                 TypedExecutableFrames.SubstituteInPlace((BirGraphValue)statement, Array.Empty<TypeNode>(), 0, construction.TypeArgs.Value);
         }
 
-        BirGraphValue SubstBlock(BirGraphValue node, IReadOnlyDictionary<string, IBirExpression> captures,
-            string parameter, Func<IBirExpression> continuation, string closure)
+        BirGraphValue SubstBlock(BirGraphValue node, IReadOnlyDictionary<FieldDefinitionIdentity, IBirExpression> captures,
+            string parameter, Func<IBirExpression> continuation)
         {
             if (node == null || node is IBirExecutablePayload) return node;
-            if (node is BirFieldGet field && closure != null
-                && field.OwnerType.OrDefault() is TypeNode.Fqn owner && owner.Name == closure
-                && field.Name.HasValue && captures.TryGetValue(field.Name.Value, out var value))
+            if (node is BirFieldGet { LocalFieldDefinition: { } selected } field
+                && field.Recv.OrDefault() is BirThis && captures.TryGetValue(selected, out var value))
             {
                 var replacement = _module.Transitions.CloneIndependent((BirGraphValue)value);
                 _module.Transitions.RetireDiscardedSubtree(field);
@@ -156,10 +155,10 @@ static partial class SuspendColdLowering
                 return (BirGraphValue)continuation();
             if (node is BirFunctionDeclaration or BirConstructor or BirClosureDefinition or IBirTypeDeclaration) return node;
             if (IsSourceOtherFrame(node))
-                node.VisitCurrentFrameSlots(slot => slot.Replace(SubstBlock(slot.Value, captures, parameter, continuation, closure)));
+                node.VisitCurrentFrameSlots(slot => slot.Replace(SubstBlock(slot.Value, captures, parameter, continuation)));
             else node.VisitOwnChildSlots((_, role, slot) => {
                 if (!SourceOperandForeign(role) && role != BirGenericFrameRole.SyntheticDeclaration)
-                    slot.Replace(SubstBlock(slot.Value, captures, parameter, continuation, closure));
+                    slot.Replace(SubstBlock(slot.Value, captures, parameter, continuation));
             });
             return node;
         }

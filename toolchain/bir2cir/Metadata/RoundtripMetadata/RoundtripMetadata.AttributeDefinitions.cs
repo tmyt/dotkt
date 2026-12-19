@@ -5,14 +5,10 @@ static partial class RoundtripMetadata
     internal static void PruneAttributeDefinitions(List<CirFile> files, CirFile definitions)
     {
         var fileClasses = CirFileDeclaration.MaterializedFileClasses(files.Select(file => file.Model).ToArray());
-        var facadeOwners = new HashSet<string>(StringComparer.Ordinal);
-        // Own facade metadata in exactly one fragment, independent of the
-        // order in which a driver passes the output paths to ilemit.
-        foreach (var index in Enumerable.Range(0, files.Count).OrderBy(index => files[index].OutputName, StringComparer.Ordinal))
+        for (var index = 0; index < files.Count; index++)
         {
             var file = files[index];
-            var ownsFacade = fileClasses.Contains(file.Model.FileClass) && facadeOwners.Add(file.Model.FileClass);
-            if (!ownsFacade && file.Model.Attrs.HasValue)
+            if (!fileClasses.Contains(file.Model.FileClass) && file.Model.Attrs.HasValue)
                 files[index] = file with { Model = file.Model with { Attrs = default } };
         }
 

@@ -4,6 +4,7 @@ package roundtrip.constrainedreceiver
 
 interface ReferencedReceiverRoot<X> {
     fun produce(): X
+    fun <R> mapSlot(value: X, transform: (X) -> R): R
     var slot: X
 }
 
@@ -15,6 +16,7 @@ class ReferencedReceiverIntLeaf(initial: Int) : ReferencedReceiverLeaf<Int> {
     private val seed: Int = initial
     private var current: String = "slot:$initial"
     override fun produce(): String = "produce:$seed"
+    override fun <R> mapSlot(value: String, transform: (String) -> R): R = transform(value + current)
     override var slot: String
         get() = current
         set(value) { current = value }

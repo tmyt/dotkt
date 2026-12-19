@@ -61,8 +61,7 @@ sealed partial class Emitter
             if (a.LocalCtorIndex != null)
                 throw new InvalidOperationException($"ilemit: applied attribute [{attr}] has two selected constructors");
             var argTypes = a.ArgTypes.Select(MapType).ToArray();
-            if (PrimaryFromRef(a.MemberRef) is not ConstructorInfo constructor)
-                throw new InvalidOperationException($"Applied attribute [{attr}] has no resolved constructor");
+            var constructor = LinkClrCtor(a.MemberRef);
             var encoded = TryAttribute(constructor, argTypes, args, namedArgs, attr);
             return encoded == null || !HasOrderedSlots(a.MemberRef)
                 ? encoded : encoded with { Constructor = OrderedAttributeConstructor(encoded.Constructor) };
@@ -71,7 +70,8 @@ sealed partial class Emitter
             || EmittedMemberOwner(owner) is not { } ti)
             throw new InvalidOperationException($"ilemit: applied attribute [{attr}] has no selected local constructor");
         EnsureCtorsDefined(ti);
-        var selected = LinkLocalCtor(ti, index);
+        ConstructorInfo selected = LinkLocalCtor(ti, index);
+        if (owner.Args is { Length: > 0 }) selected = AnchorConstructor(MapType(owner), selected);
         return TryAttribute(selected, ti.CtorDefs[index].Params.Select(parameter => MapSignatureSlot(parameter.Type).Type).ToArray(),
             args, namedArgs, attr);
     }

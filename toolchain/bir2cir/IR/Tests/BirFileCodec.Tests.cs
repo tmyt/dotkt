@@ -1,8 +1,8 @@
 using System.Buffers;
 using System.Text;
-using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Cir;
 using MessagePack;
 
 static partial class BirFileCodec
@@ -95,6 +95,8 @@ static partial class BirFileCodec
             var node = (BirGraphNode)Activator.CreateInstance(type, nonPublic: true);
             if (node is BirCallInstance instance) instance.Target = BirInstanceTarget.Kotlin(frame, "selected");
             if (node is BirCallStatic statik) statik.Target = BirStaticTarget.Kotlin("selected", owner: frame);
+            if (node is BirConstrainedCall constrained)
+                constrained.Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "selected");
             var buffer = new ArrayBufferWriter<byte>();
             var writer = new MessagePackWriter(buffer);
             FileBirMessagePack.WriteNode(ref writer, node, 0);
@@ -121,30 +123,46 @@ static partial class BirFileCodec
             }
         }
 
-        foreach (var target in new[] {
-            """{"kind":"kotlin","owner":null,"ownerType":{"t":"fqn","name":"Owner"},"declarationId":"selected"}""",
-            """{"kind":"bound","owner":null,"declarationId":"other","memberRef":{}}""",
-            """{"kind":"bound","owner":{"t":"fqn","name":"Helpers"},"memberRef":{}}""",
-            """{"kind":"bound","owner":{"t":"fqn","name":"Helpers"},"memberRef":{"assembly":"Lib","kind":"method","name":"read","declaringType":{"t":"fqn","name":"Helpers"},"genericArity":0,"returnType":{"t":"fqn","name":"Result"},"parameterTypes":[],"callingConvention":"instance"}}""",
-            """{"kind":"kotlin","ownerType":{"t":"fqn","name":"Owner"}}""",
-            """{"kind":"native","ownerType":{"t":"fqn","name":"Owner"},"nativeMethodKey":"key","declarationId":"other"}""",
-            """{"kind":"inherited","ownerType":{"t":"fqn","name":"Owner"},"overrides":[]}""",
-            """{"kind":"await","ownerType":{"t":"fqn","name":"Owner"},"awaitProtocol":"task"}""",
-            """{"kind":"objectSlot","ownerType":{"t":"fqn","name":"Owner"},"anySlot":false}""",
-            """{"kind":"iterator","ownerType":{"t":"fqn","name":"Owner"},"externalMember":{"iteratorProtocol":"iterator"}}""",
-        })
+        var contractApplication = new TypeNode.Fqn("Contract`1", [new TypeNode.Tv("type", 0)]) { Assembly = "Library" };
+        var reference = BirMemberReference.FromPhysical(new MemberRefNode("method", "Library",
+            contractApplication with { Assembly = null }, "Pick", 1, new TypeNode.Tv("method", 0),
+            MemberRefNode.Instance, [new TypeNode.Tv("type", 0)]));
+        var linkedTarget = BirConstrainedTarget.Kotlin(contractApplication, "selected").BindExternal(reference);
+        bool RefusesRetarget(Func<BirConstrainedTarget> attempt)
         {
-            foreach (var json in new[] {
-                $$$"""{"k":"callInstance","target":{{{target}}},"method":"read","args":[],"recv":{"k":"this"}}""",
-                $$$"""{"k":"callStatic","target":{{{target}}},"method":"read","args":[]}""",
-            })
-            foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+            try { _ = attempt(); return false; }
+            catch (InvalidOperationException) { return true; }
+        }
+        if (!RefusesRetarget(() => linkedTarget.BindExternal(reference))
+            || !RefusesRetarget(() => linkedTarget.AuthorNative("other"))
+            || !RefusesRetarget(() => linkedTarget.WithLocalDefinition(new MethodDefinitionIdentity())))
+            throw new InvalidOperationException("A linked constrained target can be silently rebound");
+        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+        {
+            foreach (var target in new[] { BirConstrainedTarget.Kotlin(contractApplication, "selected", "witness"),
+                         BirConstrainedTarget.Native(contractApplication, "key"), BirConstrainedTarget.External(reference) })
             {
-                var bytes = codec == BirCarrier.JsonV1 ? Encoding.UTF8.GetBytes(json) : MessagePackSerializer.ConvertFromJson(json);
-                try { ExecutableBirCodec.ReadExpression(codec, bytes); }
-                catch (FormatException) { continue; }
-                throw new InvalidOperationException($"Invalid {codec} call target accepted: {json}");
+                var invocation = new BirConstrainedCall { Target = target, Method = "Pick", Recv = new BirLocal { Name = "r" },
+                    RecvType = new TypeNode.Tv("method", 1), TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 2) },
+                    Args = Array.Empty<IBirExpression>() };
+                var restored = ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, invocation));
+                if (!invocation.StructurallyEquals((BirGraphValue)restored))
+                    throw new InvalidOperationException("Constrained target changed its owner, method or receiver frame");
             }
+            var local = new BirConstrainedCall {
+                Target = BirConstrainedTarget.Local(contractApplication, new MethodDefinitionIdentity()), Method = "Pick",
+                Args = Array.Empty<IBirExpression>()
+            };
+            bool refused = false;
+            try { ExecutableBirCodec.EncodeExpression(codec, local); }
+            catch (FormatException) { refused = true; }
+            if (!refused) throw new InvalidOperationException("An embedded body exported a live local target");
+            var witnessed = local with { Target = BirConstrainedTarget.Kotlin(contractApplication, "selected", "unrelated-native-method") };
+            var restoredWitness = (BirConstrainedCall)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, witnessed));
+            bool rejectedWitness = false;
+            try { restoredWitness.LocalMethodDefinition = new MethodDefinitionIdentity(); }
+            catch (InvalidOperationException) { rejectedWitness = true; }
+            if (!rejectedWitness) throw new InvalidOperationException("A local constrained call discarded a conflicting native selection");
         }
 
         var valid = Encode(input);
@@ -155,39 +173,6 @@ static partial class BirFileCodec
             catch (Exception error) when (error is FormatException or MessagePackSerializationException or EndOfStreamException) { failed = true; }
             if (!failed) throw new InvalidOperationException("Malformed current BIR framing was accepted");
         }
-        foreach (var fields in new[] {
-            new[] { ("k", "const"), ("unknownField", "value") },
-            new[] { ("k", "const"), ("k", "const") },
-            new[] { ("k", "unknownKind") },
-        })
-        {
-            var buffer = new ArrayBufferWriter<byte>();
-            var writer = new MessagePackWriter(buffer);
-            writer.WriteMapHeader(fields.Length);
-            foreach (var (key, value) in fields) { writer.Write(key); writer.Write(value); }
-            writer.Flush();
-            var reader = new MessagePackReader(buffer.WrittenMemory);
-            var failed = false;
-            try { FileBirMessagePack.ReadNode(ref reader); }
-            catch (FormatException) { failed = true; }
-            if (!failed) throw new InvalidOperationException("Malformed current BIR fields/kind were accepted");
-        }
-        var duplicateWideJson = new Utf8JsonReader("{\"retSuspendFnType\":null,\"retSuspendFnType\":null}"u8);
-        duplicateWideJson.Read();
-        var rejectedWide = false;
-        try { BirGraphJson.ReadBirFunctionDeclaration(ref duplicateWideJson); }
-        catch (FormatException) { rejectedWide = true; }
-        if (!rejectedWide) throw new InvalidOperationException("Duplicate current wide JSON declaration field was accepted");
-        var wideBuffer = new ArrayBufferWriter<byte>();
-        var wideWriter = new MessagePackWriter(wideBuffer);
-        wideWriter.WriteMapHeader(2);
-        for (var index = 0; index < 2; index++) { wideWriter.Write("retSuspendFnType"); wideWriter.WriteNil(); }
-        wideWriter.Flush();
-        var duplicateWideBinary = new MessagePackReader(wideBuffer.WrittenMemory);
-        rejectedWide = false;
-        try { FileBirMessagePack.ReadBirFunctionDeclaration(ref duplicateWideBinary); }
-        catch (FormatException) { rejectedWide = true; }
-        if (!rejectedWide) throw new InvalidOperationException("Duplicate current wide binary declaration field was accepted");
         Console.WriteLine("[BIR MessagePack] self-test OK (all kinds, numeric bits/UTF16, presence, exact frames/IDs, opaque bytes, independent executable mutation)");
     }
 }

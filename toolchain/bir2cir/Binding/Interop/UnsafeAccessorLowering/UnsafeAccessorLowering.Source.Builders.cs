@@ -18,7 +18,7 @@ static partial class UnsafeAccessorLowering
         }).ToArray();
     }
     static IBirStatement[] SourceReturningBody(IBirExpression expression, TypeNode type)
-        => type is TypeNode.Fqn { Name: "kotlin.Unit" or "void" }
+        => SignatureValueTypes.IsUnitOrVoid(type)
             ? new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) }, new BirReturn() }
             : new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(expression) } };
 

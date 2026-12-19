@@ -21,7 +21,8 @@ static partial class GenericSelfInstantiation
         var already = new BirCallInstance { Target = BirInstanceTarget.Lowered(constructed), Recv = new BirThis() };
         var empty = new TypeNode.Fqn("Outer.Inner", Array.Empty<TypeNode>());
         var emptyCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(empty), Recv = new BirThis() };
-        var foreign = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Other")), Recv = new BirThis() };
+        var namesake = new TypeNode.Fqn("Outer.Inner") { KotlinAssembly = "Other" };
+        var foreign = new BirCallInstance { Target = BirInstanceTarget.Lowered(namesake), Recv = new BirThis() };
         var staticRead = new BirStaticFieldGet { OwnerType = Bare(), Name = "staticValue" };
         var exprStore = new BirFieldSetExpression { OwnerType = Bare(), Recv = new BirThis(), Value = new BirLocal { Name = "input" } };
         var late = new BirLateinitGet { OwnerType = Bare(), Recv = new BirThis() };
@@ -50,7 +51,7 @@ static partial class GenericSelfInstantiation
         Require(ReferenceEquals(file.Types.Value, types) && ReferenceEquals(owner.Methods.Value, methods)
             && ReferenceEquals(method.Body.Value, body) && ReferenceEquals(call.Recv.Value, receiver)
             && ReferenceEquals(store.Value.Value, storeValue) && ReferenceEquals(already.OwnerType.Value, constructed)
-            && ReferenceEquals(emptyCall.OwnerType.Value, empty) && foreign.OwnerType.Value.Equals(new TypeNode.Fqn("Other"))
+            && ReferenceEquals(emptyCall.OwnerType.Value, empty) && foreign.OwnerType.Value.Equals(namesake)
             && staticRead.OwnerType.Value.Equals(Bare()) && exprStore.OwnerType.Value.Equals(Bare())
             && late.OwnerType.Value.Equals(Bare()) && owner.Base.Value.Equals(Bare()) && owner.Interfaces.Value[0].Equals(Bare())
             && ordinaryCall.OwnerType.Value.Equals(new TypeNode.Fqn("Plain")),

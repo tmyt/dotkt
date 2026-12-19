@@ -292,9 +292,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type VocabularyDefinition(string spelling, int arity)
     {
         if (string.IsNullOrEmpty(spelling)) return null;
+        if (IsLocalEmittedType(spelling) && !CompilesStdlib && !ExactReferenceTypeName.IsPrimitiveName(spelling)) return null;
         var canonical = ((TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(new TypeNode.Fqn(spelling))).Name;
         if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(canonical)) return _universe.CoreType(canonical);
-        if (IsLocalEmittedType(spelling) && !CompilesStdlib) return null;
         var key = Vocabulary.Type(spelling, HasExactOwnerPunctuation(spelling) ? null : arity);
         return key is { } row ? ResolveRefTypeIn(row.MetadataName, row.Assembly) : null;
     }
@@ -658,6 +658,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (owner.IsConstructedGenericType && !owner.IsGenericTypeDefinition)
             owner = owner.GetGenericTypeDefinition();
+
+        // The receiver may use an inherited declaration, but a globally
+        // unique ID is not evidence that its owner belongs to this hierarchy.
+        // Check even zero-argument and non-generic calls, which otherwise
+        // need no projection of the declaring frame.
+        if (callOwner != null && callOwner != owner
+            && ClrMemberReferences.BaseDeclarationEdge(callOwner, owner) == null
+            && !(owner.IsInterface && callOwner.GetInterfaces().Any(face => ClrDeclarationMatching.SafeDef(face) == owner)))
+        {
+            failure = $"selects '{owner.AssemblyQualifiedName}' outside the selected owner '{callOwner.AssemblyQualifiedName}'";
+            return false;
+        }
 
         List<MethodInfo> matches;
         try
@@ -2741,6 +2753,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         id != null && TryReadSourceMethod(id, out var binding) && binding.DeclaringReference is { } source
             ? new TypeNode.Fqn(source.MetadataName) { KotlinAssembly = source.AssemblyName } : null;
 
+    // Check the source view before replacing it with its (possibly lifted)
+    // physical owner. An unqualified top-level call can carry just the ID.
+    internal TypeNode.Fqn SelectedStaticOwner(string id, TypeNode use)
+    {
+        var selected = SelectedReferenceMemberOwner(id);
+        if (selected != null && use is TypeNode.Fqn { DeclarationAssembly: not null } owner
+            && SelectedCallOwner(id, owner) == null)
+        {
+            var physical = TryGenericStaticCarrier(owner, out var carrier) ? carrier : owner;
+            if (!SameRecordedOwner(physical, selected))
+                throw new InvalidOperationException($"static declaration '{id}' is outside the selected owner '[{owner.DeclarationAssembly}]{owner.Name}'");
+        }
+        return selected;
+    }
+
     Type ResolveDeclarationOwner(MemberBinding declaration)
     {
         if (declaration.DeclaringReference is not { } reference) return null;
@@ -4614,9 +4641,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         a.KotlinDefaultsByDeclarationId["default-conflict"] = new() { [0] = DefaultText("a") };
         b.KotlinDefaultsByDeclarationId["default-conflict"] = new() { [0] = DefaultText("b") };
         a.KotlinDefaultsByDeclarationId["unique-default"] = new() { [0] = DefaultText("retained") };
-        a.InlinePayloadsByDeclarationId["inline-conflict"] = new BirInlinePayload { Body = Array.Empty<IBirStatement>() };
-        b.InlinePayloadsByDeclarationId["inline-conflict"] = new BirInlinePayload { Body = new IBirStatement[] { new BirReturn() } };
-        a.InlinePayloadsByDeclarationId["unique-inline"] = new BirInlinePayload { Body = Array.Empty<IBirStatement>() };
+        var body = new BirInlinePayload { DeclarationId = "inline-conflict", Body = Array.Empty<IBirStatement>() };
+        a.InlinePayloadsByDeclarationId.Add("inline-conflict", body);
+        b.InlinePayloadsByDeclarationId.Add("inline-conflict", body with { Body = new IBirStatement[] { new BirReturn() } });
+        a.InlinePayloadsByDeclarationId.Add("unique-inline", body with { DeclarationId = "unique-inline" });
         var sharedDeclaration = new MemberBinding("CollisionRich", "read", 1, null, false, false,
             DeclarationId: "same-declaration", ReturnTypeNode: new TypeNode.Fqn("System.Int32"),
             MetadataToken: 0x06000001, ParamTypeNodes: new TypeNode[] { new TypeNode.Fqn("System.String") },

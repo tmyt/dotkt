@@ -380,6 +380,7 @@ public static class Bir2Cir
 sealed class Pipeline
 {
     readonly DriverOptions _options;
+    readonly LocalClassifierNames localClassifiers = new();
     bool _enumRuntimeLookup;
 
     public Pipeline(DriverOptions options) => _options = options;
@@ -424,26 +425,25 @@ sealed class Pipeline
             Console.Error.WriteLine(
                 "bir2cir: warning DOTKTENUM001: a generic enum operation uses reflection; "
                 + "NativeAOT/trimming must preserve the enum declaration and its generated API metadata");
-        // #112 Phase 4: run the SHARED IR sanity gate on the CIR we just produced — the EARLIEST catch, at the
-        // bir2cir/CIR boundary (ilemit re-runs the SAME bir-common IrSanity at the head of EmitAssembly). A malformed
-        // CIR (undeclared local, dangling goto, missing owner) fails LOUD here with a precise invariant message
-        // instead of surfacing two stages downstream. Pure fail-fast validation — no effect on a valid CIR.
+        // Validate the physical graph once, at its producer.
         CheckCirSanity(cirFiles);
         return (module.Files, cirFiles, refs.Count);
     }
 
-    static LoadedBirModule LoadBirFiles(IEnumerable<(string Path, BirFileDeclaration Source)> inputs,
+    LoadedBirModule LoadBirFiles(IEnumerable<(string Path, BirFileDeclaration Source)> inputs,
         bool referenceBuild, bool substituteStdlibBuild, bool appBuild, ReferenceMetadataIndex refs)
     {
         var inputsWithSources = new List<(string Path, BirFileDeclaration Source, SuspendShapeAnalysis Suspend)>();
         foreach (var (path, source) in inputs)
             inputsWithSources.Add((path, source, null));
-        var inputOwners = DeclarationSelectionCustody.LocalOwners.OfModule(inputsWithSources.Select(input => input.Source));
+        DeclarationSelectionCustody.CanonicalizeInputTypes(inputsWithSources.Select(input => input.Source));
+        foreach (var input in inputsWithSources)
+            InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
+        // Bind the live source before introducing physical carrier signatures.
+        localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
         for (var input = 0; input < inputsWithSources.Count; input++)
         {
             var (path, inputSource, _) = inputsWithSources[input];
-            InheritedMemberOwnerBinding.CloseNativeOverrideOwners(inputSource);
-            DeclarationSelectionCustody.Validate(inputSource, DeclarationSelectionCustody.Boundary.Input, path, inputOwners);
             SharedSyntheticSynthesis.SelectCellConstructions(inputSource);
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
@@ -546,7 +546,8 @@ sealed class Pipeline
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Create, refs,
                 selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint, selectsStdlib: SelectsStdlibDeclaration);
         }
-        CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds);
+        CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds,
+            SelectedStdlibDeclaration);
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters);
         foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers);
         RoundtripMetadata.FreezeSuspendResults(captured);
@@ -563,7 +564,10 @@ sealed class Pipeline
         // frames still exist. Representation rewrites those owning occurrences
         // in place; restoration keeps the transformed payload, not an old copy.
         var restoreDefaultFrames = DefaultArgSplice.PrepareInlineDefaults(captured, refs,
-            referenceBuild ? null : aliasConstructorDelegations.ApplyMaterialized, bindLocalDefaultFields);
+            referenceBuild ? null : aliasConstructorDelegations.ApplyMaterialized, node => {
+                localClassifiers.BindNode(node);
+                bindLocalDefaultFields(node);
+            });
         // Runtime bodies consume the paired reference declaration's ABI by its
         // exact source identity, independently of their own body-only demand.
         var declaredMethodFrames = substituteStdlibBuild
@@ -584,7 +588,8 @@ sealed class Pipeline
         // decisions; late consumers receive the resulting scalar associations.
         GenericStaticOwnerBinding.Materialize(captured);
         GenericStaticOwnerBinding.ApplyEventOwnersAll(captured, refs);
-        var companionRepresentations = CompanionRepresentationLowering.Apply(captured, refs, publishRuntimeAliases: substituteStdlibBuild);
+        var companionRepresentations = CompanionRepresentationLowering.Apply(captured, refs,
+            publishRuntimeAliases: substituteStdlibBuild, classifiers: localClassifiers);
         var companionExtensionBindings = CompanionExtensionBinding.Apply(captured, refs);
         LateinitInitializationLowering.ApplyAll(captured, refs);
         KotlinPropertyAccessors.AllocateDeclarationsAndProperties(captured);
@@ -658,7 +663,7 @@ sealed class Pipeline
         // actual post-inline graph before closure ingredients become TypeDefs.
         foreach (var source in captured)
         {
-            if (!referenceBuild) KClassMemberBinding.Apply(source, SelectsStdlibDeclaration, refs);
+            if (!referenceBuild) KClassMemberBinding.Apply(source, SelectsStdlibDeclaration, refs, localClassifiers);
             valueRepresentations.BindOperations(source);
         }
         ReifiedNullabilityWitnessLowering.Apply(captured, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration, collectionInputs.Helpers, declarationParameters);
@@ -765,6 +770,7 @@ sealed class Pipeline
             // before declaration erasure; function values consume erased slots.
             if (appBuild) callSignatures.Capture(source);
             RoundtripMetadata.FreezeSuspendResults(new[] { source });
+            BottomCollectionNativeViews.CaptureNullableTargets(refs, source, isValueFqn);
             NullableGenericErasure.Apply(source, isValueFqn, nullableHierarchyProjections);
             captured[sourceIndexInModule] = (BirFileDeclaration)FunctionValueRepresentation.Apply(source, refs.IsByRefLikeFqn);
             if (!referenceBuild)
@@ -837,7 +843,7 @@ sealed class Pipeline
                 KotlinCollectionClassifierLowering.Apply(source, refs,
                     externalRuntime: !refs.OwnsStdlibRuntimeDeclaration(KotlinCollectionClassifierLowering.RuntimeOwner));
             }
-            if (appBuild) StarProjectionLowering.Apply(source, refs);
+            if (appBuild) StarProjectionLowering.Apply(source, refs, SelectedStdlibDeclaration);
             // Event reads become ordinary handle constructions and callbacks.
             // Normalize only their newly authored, non-overlapping executable
             // roots; the owning file's original source-use flow stays untouched.
@@ -869,7 +875,8 @@ sealed class Pipeline
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
-                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics);
+                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics,
+                    SelectedStdlibDeclaration);
             charSeqReturnViews[index] = charSeqReturns;
         }
 
@@ -1123,7 +1130,7 @@ sealed class Pipeline
                 && refs.SelectSharedRuntimeType(name) != null) : Enumerable.Empty<string>())
             .ToHashSet(StringComparer.Ordinal);
         OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures, externalCanonicalTypes, sourceIndex.CollisionAliases,
-            companionRepresentations.Associations, publishExecutableField);
+            companionRepresentations.Associations, publishExecutableField, localClassifiers);
         // Intrinsic reconstruction may have pruned a refused class completely.
         // Consume its existing synthesis verdict, never classify its fields again.
         ClosureSynthesis.AssertSurvivingCapturesLegal(captured);
@@ -1558,8 +1565,17 @@ sealed class Pipeline
         var importSources = PInvokeLowering.CaptureSourceOwners(physicalDocuments);
         var annotationFrames = RoundtripMetadata.CaptureAnnotationFrames(physicalDocuments);
         var typeVariance = new RoundtripMetadata.PendingTypeVariance();
+        var facadeHeaders = physicalRoots.Where(file => file.Root.RoundtripMetadataPending.OrDefault())
+            .GroupBy(file => file.Root.FileClass.OrDefault(), StringComparer.Ordinal)
+            .Select(group => group.MinBy(file => file.File, StringComparer.Ordinal).Root)
+            .ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var root in physicalDocuments)
         {
+            // The CLR facade has one compiler header. Each contributing file
+            // still owns all of its applied attributes and member metadata.
+            if (!_options.SubstituteStdlibBuild && root.RoundtripMetadataPending.OrDefault()
+                && !facadeHeaders.Contains(root))
+                root.RoundtripMetadataPending = default;
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild, typeVariance);
             if (_options.SubstituteStdlibBuild)
                 runtimeRepresentationTypes |= RoundtripMetadata.HasRepresentationTypeAssociations(root);
@@ -1680,12 +1696,17 @@ sealed class Pipeline
         var fixedMemberSource = physicalRoots.Select(file => file.Root.WellKnownRefs.OrDefault())
             .FirstOrDefault(table => table != null);
         var fixedMemberTable = fixedMemberSource?.Members;
+        var survivingFacades = physicalDocuments.Where(root => !IsEmptyCir(root))
+            .Select(root => root.FileClass.OrDefault()).ToHashSet(StringComparer.Ordinal);
         foreach (var (lowered, outputName) in physicalRoots)
         {
             // A file whose ENTIRE content was @ClrTypeAlias types (e.g. Primitives.kt, Comparable.kt) is now empty after
             // AliasHelperHoist dropped them — emit no CIR file for it (an empty file-class would be a pointless empty
             // static type in the assembly). Assembly declaration metadata also keeps a root alive; never skip in ref.
-            if (!_options.RefBuild && IsEmptyCir(lowered)) continue;
+            // An otherwise empty fragment may still carry the shared header
+            // or applied attributes of a facade materialized by a sibling.
+            if (!_options.RefBuild && IsEmptyCir(lowered)
+                && (lowered.Attrs.OrEmpty().Length == 0 || !survivingFacades.Contains(lowered.FileClass.OrDefault()))) continue;
             pendingOutput.Add((lowered, outputName));
         }
 
@@ -1748,15 +1769,28 @@ sealed class Pipeline
         LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
         // Publish the selected CLR TypeDef in physical slots. Kotlin shapes in
         // declaration/inline payloads were frozen before this projection.
-        TypeNode ProjectPhysicalType(TypeNode type) => SourceDeclarationSignature.RewriteType(type, name => name,
-            delegateCarrier: function => BirTypeLowering.SelectedDelegateCarrier(function, refs));
+        TypeNode ProjectPhysicalType(TypeNode type)
+        {
+            // Select the delegate while a nominal return is still distinct from the void atom.
+            var selected = SourceDeclarationSignature.RewriteType(type, head => head,
+                delegateCarrier: function => BirTypeLowering.SelectedDelegateCarrier(function, refs));
+            return localClassifiers.Active ? SourceDeclarationSignature.RewriteType(selected, localClassifiers.Physical) : selected;
+        }
+        foreach (var file in pendingOutput)
+            file.Root.Visit(node => {
+                localClassifiers.Restore(node);
+                // A constructor reference's void is a protocol marker, not a type use.
+                if (node is BirMemberReference { Kind.Value: MemberRefNode.Kinds.Ctor } ctor)
+                    ctor.RewritePhysicalFieldsInPlace(
+                        (field, _, type) => field == "returnType" ? type : ProjectPhysicalType(type),
+                        (_, _, types) => types.Select(ProjectPhysicalType).ToArray(), (_, _, _) => { });
+                else node.RewriteTypeFieldsInPlace(ProjectPhysicalType);
+            });
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);
         // The owning lowering already selected the nominal TypeDefs. CIR
         // projection does not attach a scope by inspecting a bare spelling.
-        foreach (var file in pendingOutput)
-            file.Root.Visit(node => node.RewriteTypeFieldsInPlace(ProjectPhysicalType));
         var projectionContexts = pendingOutput.Select(file => new BirTypeLowering.PhysicalTypeContext(refs,
             refBuild: _options.RefBuild,
             isValue: isValueFqn,

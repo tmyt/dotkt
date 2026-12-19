@@ -20,7 +20,7 @@ static partial class ClosureSynthesis
         var outer = Closure("TypedFile.Outer");
         outer.Captures = new IBirExpression[] { capture };
         outer.SynthClass.Value.Body = new IBirStatement[] { Statement(inner) };
-        var duplicate = Closure("TypedFile.Outer");
+        var duplicate = (BirNewClosure)inner.DeepClone();
         var fieldClosure = Closure("TypedFile.Field");
         var memberClosure = Closure("TypedFile.Member");
         var samInner = Closure("TypedFile.SamInner");

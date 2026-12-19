@@ -77,10 +77,9 @@ static partial class ClrMemberResolution
                 NativeMethodKey = Method(typeof(List<>), "ConvertAll", typeof(Converter<,>)) };
             var index = new BirLocal { Name = "index", Sty = integer };
             var itemReceiver = new BirLocal { Name = "list", Sty = listOwner };
-            var item = new BirConstrainedCall { Iface = new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] { text }),
+            var item = new BirConstrainedCall { Target = BirConstrainedTarget.Native(new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] { text }), Method(typeof(IList<>), "get_Item", typeof(int))),
                 Method = "get_Item", Recv = itemReceiver, Args = new IBirExpression[] { index },
-                ResolvedMemberParams = new TypeNode[] { integer }, Sig = new TypeNode[] { integer }, Ret = text, Super = true,
-                NativeMethodKey = Method(typeof(IList<>), "get_Item", typeof(int)) };
+                ResolvedMemberParams = new TypeNode[] { integer }, Sig = new TypeNode[] { integer }, Ret = text, Super = true};
             var capacity = new BirLocal { Name = "capacity", Sty = integer };
             var builderArguments = new IBirExpression[] { capacity };
             var builder = new BirNew { Type = new TypeNode.Fqn("System.Text.StringBuilder"), Args = builderArguments,
@@ -113,9 +112,13 @@ static partial class ClrMemberResolution
                 "plain selected signature, declared-return/optional presence or actual argument ownership changed");
             Need(clone.MemberRef.Value.Name.Value == "MemberwiseClone" && clone.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Name: "System.Object" }
                 && clone.Dispatch.Value == "call" && ReferenceEquals(clone.Recv.Value, self), "protected instance slot or lexical receiver was lost");
-            Need(valueCall.Dispatch.Value == "constrained" && valueCall.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Name: "System.Object" }
+            Need(valueCall.Dispatch.Value == "call" && valueCall.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Name: "System.TimeSpan" }
                 && valueCall.ResolvedMemberReturn.Value == text && ReferenceEquals(valueCall.Recv.Value, valueReceiver),
-                "constrained dispatch named the value override body instead of its virtual root slot");
+                "concrete value dispatch lost the selected override or its receiver");
+            Need(Dispatch(typeof(object).GetMethod("GetType"), typeof(TimeSpan), false) == "constrained"
+                && Dispatch(typeof(Enum).GetMethod("HasFlag"), typeof(DayOfWeek), false) == "constrained"
+                && Dispatch(typeof(IComparable).GetMethod("CompareTo"), typeof(TimeSpan), false) == "constrained",
+                "a selected base or interface member needs the concrete receiver constraint");
             Need(arrayCall.Type.Value == references.ArrayStorageType && arrayCall.MemberRef.Value.Name.Value == "Clone"
                 && arrayCall.MemberRef.Value.Assembly.Value == references.ArrayStorageType.Assembly
                 && ReferenceEquals(arrayCall.Recv.Value, arrayReceiver), "array instance call lost the selected declaring scope or receiver");
@@ -222,11 +225,11 @@ static partial class ClrMemberResolution
                 && collection.MemberRef.Value.ParameterTypes.Value[0] is TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] },
                 "constructor collection view cloned the operand or prematurely closed its selected declaration");
 
-            var explicitNullReference = new BirConstrainedCall { MemberRef = OptionalField<BirMemberReference>.Null,
+            var alreadyLinked = new BirConstrainedCall { Target = item.Target,
                 Super = true, ResolvedMemberParams = Array.Empty<TypeNode>() };
-            ResolveNativeCallsSource(localTypes, references, explicitNullReference);
-            Need(explicitNullReference.MemberRef.IsNull && !explicitNullReference.Super.IsPresent && explicitNullReference.ResolvedMemberParams.HasValue,
-                "constrained ContainsKey short-circuit was weakened to HasValue");
+            ResolveNativeCallsSource(localTypes, references, alreadyLinked);
+            Need(ReferenceEquals(alreadyLinked.Target, item.Target) && !alreadyLinked.Super.IsPresent
+                && alreadyLinked.ResolvedMemberParams.HasValue, "rebound an already selected constrained operand");
             var alreadyResolved = new BirGenericStatic { MemberRef = empty.MemberRef, ResolvedMemberReturn = OptionalField<TypeNode>.Null,
                 ResolvedMemberParams = Array.Empty<TypeNode>() };
             ResolveNativeCallsSource(localTypes, references, alreadyResolved);
@@ -256,7 +259,7 @@ static partial class ClrMemberResolution
                 Args = new IBirExpression[] { new BirLocal { Name = "capacity", Sty = integer } },
                 ArgTypes = new TypeNode[] { integer }, MemberSignature = new TypeNode[] { integer } }),
                 "carries no selected constructor");
-            Refused(() => ResolveNativeCallsSource(localTypes, references, new BirConstrainedCall { Iface = item.Iface, Method = "get_Item" }), "requires an 'args' array");
+            Refused(() => ResolveNativeCallsSource(localTypes, references, new BirConstrainedCall { Target = BirConstrainedTarget.Lowered(item.Iface), Method = "get_Item" }), "requires an 'args' array");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirNew { Type = builder.Type,
                 Args = new IBirExpression[] { new BirLocal { Name = "capacity", Sty = integer } },
                 ArgTypes = new TypeNode[] { integer }, MemberSignature = new TypeNode[] { integer },

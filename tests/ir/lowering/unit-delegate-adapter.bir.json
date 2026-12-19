@@ -22,10 +22,10 @@
         "k": "return",
         "value": {
           "k": "constrainedCall",
-          "declarationId": "lowering:unit-delegate-adapter:Apply",
+          "target": { "kind": "kotlin", "declarationId": "lowering:unit-delegate-adapter:Apply",
+            "iface": { "t": "fqn", "name": "LocalUnitCallback", "args": [{ "t": "fqn", "name": "kotlin.Int" }] } },
           "recv": { "k": "local", "name": "engine" },
           "recvType": { "t": "tv", "scope": "method", "i": 0 },
-          "iface": { "t": "fqn", "name": "LocalUnitCallback", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
           "method": "Apply",
           "sig": [
             { "t": "fqn", "name": "kotlin.Int" },

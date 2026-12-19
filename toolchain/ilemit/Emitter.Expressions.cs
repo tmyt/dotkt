@@ -128,7 +128,7 @@ sealed partial class Emitter
                 var nargs = e.Args;
                 if (e.MemberRef.HasValue)
                 {
-                    var ctorE = RequiredRef<ConstructorInfo>(e.MemberRef.Value, MemberRefNode.Kinds.Ctor);
+                    var ctorE = LinkClrCtor(e.MemberRef.Value);
                     EmitArgs(nargs, ParametersOf(ctorE));
                     EmitConstructor(_il, OpCodes.Newobj, ctorE);
                     return ctorE.DeclaringType;
@@ -138,6 +138,7 @@ sealed partial class Emitter
                     throw new InvalidOperationException("External construction has no selected constructor reference");
                 var (_, constructed) = ParseOwnerT(local);
                 var ctor = LinkLocalCtor(ti, e.LocalCtorIndex);
+                RequireArgCount(nargs.Length, ti.CtorDefs[e.LocalCtorIndex.Value].Params.Length, "local constructor");
                 EmitNewArgs(e.ArgTypes, nargs);
                 // Constructed user generic `Box<int>` -> resolve the ctor onto the instantiation (static helper).
                 EmitConstructor(_il, OpCodes.Newobj, constructed != null ? AnchorConstructor(constructed, ctor) : (ConstructorInfo)ctor);
@@ -188,21 +189,11 @@ sealed partial class Emitter
                 // mechanics: a type emitted in this module must be linked through its TypeBuilder registry, while
                 // a referenced interface uses its reflected constructed MethodInfo. This does not re-select an
                 // owner or overload; bir2cir has already made both decisions.
-                var ifaceNode = e.Iface;
-                var ccArity = MethodTypeArguments(e.TypeArgs).Length;
-                Type declaredReturn;
-                MethodInfo mi0;
-                if (e.LocalMethodDefinitionSlot.IsPresent)
-                {
-                    mi0 = LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, ifaceNode, ccArity,
-                        isStatic: false, "constrainedCall");
-                    declaredReturn = ReturnTypeOf(mi0);
-                }
-                else
-                {
-                    mi0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "the selected constrainedCall method");
-                    declaredReturn = ReturnTypeOf(mi0);
-                }
+                var mi0 = e.LocalMethodDefinitionSlot.IsPresent
+                    ? LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, e.Iface,
+                        MethodTypeArguments(e.TypeArgs).Length, isStatic: false, "constrainedCall")
+                    : RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "the selected constrainedCall method");
+                var declaredReturn = ReturnTypeOf(mi0);
                 // The receiver being a type variable changes the DISPATCH, not the member: a generic member still
                 // needs its `typeArgs` instantiation, exactly as the callInstance arm applies it. Without this a
                 // `fun <R> pick(a: R, b: R): R` called on a `!!T` receiver emitted a callvirt on the generic
@@ -584,15 +575,10 @@ sealed partial class Emitter
             }
             case CirBoundDelegate e:
             {
-                // Match the full physical owner, not just the name: a local
-                // namesake cannot stand in for the selected external callee.
                 var ft = MapType(e.FuncType);
-                var boundName = e.Method;
-                if (e.CalleeOwner is not TypeNode.Fqn callee || callee != e.OwnerType)
-                    throw new NotSupportedException($"newBoundDelegate target '{SlotName(e.OwnerType)}.{boundName}' is missing or mismatches required calleeOwner");
                 var mb = e.MemberRef.HasValue && !e.LocalMethodDefinitionSlot.IsPresent
                     ? RequiredRef<MethodInfo>(e.MemberRef.Value, "method")
-                    : LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, callee,
+                    : LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, e.CalleeOwner,
                         MethodTypeArguments(e.TypeArgs).Length, isStatic: false, "newBoundDelegate");
                 var boundTarget = InstantiateSelected(mb, MethodTypeArguments(e.TypeArgs), "newBoundDelegate");
                 var recvT = EmitExpr(e.Recv);

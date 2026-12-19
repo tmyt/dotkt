@@ -141,7 +141,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
                 }
                 else
                 {
-                    var replacement = call.ToConstrained(variable, iface);
+                    var replacement = call.ToConstrained(variable, iface, refs);
                     AlignSourceArguments(replacement, iface, locals, isValue);
                     node = replacement;
                 }

@@ -34,6 +34,7 @@ sealed partial class InlineExpansion
 
     internal static void PrefixLocalsJoint(string prefix, params BirGraphValue[] roots)
     {
+        string rename(string name) => prefix + name;
         var declared = new HashSet<string>(StringComparer.Ordinal);
         void Collect(BirGraphValue node)
         {
@@ -81,7 +82,7 @@ sealed partial class InlineExpansion
                 var inner = SuspendLambdaInnerScope(suspend);
                 foreach (var capture in suspend.Captures.OrEmpty())
                     if (capture.Name.HasValue && names.Contains(capture.Name.Value) && !inner.Contains(capture.Name.Value)
-                        && !capture.Outer.OrDefault()) capture.Name = prefix + capture.Name.Value;
+                        && !capture.Outer.OrDefault()) capture.Name = rename(capture.Name.Value);
                 var bodyNames = new HashSet<string>(names, StringComparer.Ordinal);
                 bodyNames.ExceptWith(inner);
                 foreach (var statement in suspend.Body.OrEmpty()) Prefix((BirGraphValue)statement, bodyNames);
@@ -94,7 +95,7 @@ sealed partial class InlineExpansion
                 foreach (var capture in lambda.Captures.OrEmpty())
                 {
                     if (capture.Name.HasValue && names.Contains(capture.Name.Value) && !parameters.Contains(capture.Name.Value)
-                        && !capture.Outer.OrDefault()) capture.Name = prefix + capture.Name.Value;
+                        && !capture.Outer.OrDefault()) capture.Name = rename(capture.Name.Value);
                     if (capture.Value.HasValue) Prefix((BirGraphValue)capture.Value.Value, names);
                 }
                 var bodyNames = new HashSet<string>(names, StringComparer.Ordinal);
@@ -103,7 +104,7 @@ sealed partial class InlineExpansion
                 if (lambda.Result.HasValue) Prefix((BirGraphValue)lambda.Result.Value, bodyNames);
                 return;
             }
-            string Rename(string name) => name != null && names.Contains(name) ? prefix + name : name;
+            string Rename(string name) => name != null && names.Contains(name) ? rename(name) : name;
             switch (node)
             {
                 case BirVariable { Name.HasValue: true } value: value.Name = Rename(value.Name.Value); break;

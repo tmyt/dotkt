@@ -112,7 +112,7 @@ static partial class MemberCallSubstitution
             var call = node.Static;
             var member = node.Method.OrDefault();
             if (instance || string.IsNullOrEmpty(member)) return null;
-            if (call.NativeMethodKey.HasValue && node.Prop.OrDefault() is ("get" or "set") and var injectedKind
+            if (!call.DeclarationId.HasValue && call.NativeMethodKey.HasValue && node.Prop.OrDefault() is ("get" or "set") and var injectedKind
                 && call.OwnerType.OrDefault() is TypeNode.Fqn injectedOwner
                 && !call.MemberRef.IsPresent)
             {
@@ -193,7 +193,7 @@ static partial class MemberCallSubstitution
             owner = semanticOwner with { Args = owner.Args };
             instance = false;
         }
-        if (instance && IsSourceProperty(node, "storage", "get")
+        if (instance && IsSourceProperty(node, "storage", "get") && BirTypeLowering.UsesCompilerVocabulary(owner)
             && UnsignedArraySignedElem.TryGetValue(ownerToken, out var signedElement))
             return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(signedElement)), E = CopyCallExpression(node.Receiver.OrDefault()) };
         // The inherited interface's exact slot, closed in the direct owner's frame, owns this call.
@@ -315,7 +315,7 @@ static partial class MemberCallSubstitution
                         }
             }
         }
-        if (instance && AliasHelperHoist.IsNativeArrayOwner(owner.Name))
+        if (instance && BirTypeLowering.UsesCompilerVocabulary(owner) && AliasHelperHoist.IsNativeArrayOwner(owner.Name))
         {
             if (AliasHelperHoist.UsesNativeArrayObjectSlot(owner.Name, node.Instance.AnySlot.OrDefault()))
                 return new BirObjectMethod { Method = node.Method, Recv = CopyCallExpression(node.Receiver.OrDefault()),
@@ -411,7 +411,8 @@ static partial class MemberCallSubstitution
         }
         if (instance && ownerKind == "interface" && ownerName is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
         {
-            var helper = MapDefaultHelper(name, node.PropertyAccessor.OrDefault() ?? node.Prop.OrDefault(), arguments.Length,
+            var member = context.SelectedMember(node.Instance, owner);
+            var helper = member == null ? null : MapDefaultHelper(member, node.PropertyAccessor.OrDefault() ?? node.Prop.OrDefault(), arguments.Length,
                 ownerName == "kotlin.collections.MutableMap");
             if (helper != null) return MapDefaultCall(node, helper, owner, arguments, refs, context);
         }
@@ -484,12 +485,11 @@ static partial class MemberCallSubstitution
             slot => (context.Constraints.GetValueOrDefault(slot.Scope + ":" + slot.I), null));
         if (ConstrainedReceiverPolicy.SelectOwner(declarations, sourceOwner, refs).Application is not { } application) return built;
         return new BirConstrainedCall {
-            RecvType = CopyCallType(receiver), Iface = CopyCallType(ProjectAliasApplication(refs, application)),
+            Target = BirConstrainedTarget.Native(CopyCallType(ProjectAliasApplication(refs, application)), call.NativeMethodKey),
+            RecvType = CopyCallType(receiver),
             Method = call.Method, Recv = CopyCallExpression(call.Recv.OrDefault()), Args = CloneCallExpressions(call.Args.OrEmpty()),
             ArgTypes = call.ArgTypes.HasValue ? OptionalField<TypeNode[]>.Of(call.ArgTypes.Value.Select(CopyCallType).ToArray()) : call.ArgTypes,
             Ret = CopyCallType(call.Ret),
-            // The interface method the intrinsic selected is the constrained target.
-            NativeMethodKey = call.NativeMethodKey,
         };
     }
 
@@ -497,17 +497,19 @@ static partial class MemberCallSubstitution
     static BirCallStatic CollectionCall(SourceCall node, TypeNode.Fqn owner, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, CollectionCallKind kind)
     {
+        var member = context.SelectedMember(node.Instance, owner);
+        if (member == null) return null;
         var receiver = context?.Receiver(node.Receiver.OrDefault());
         var element = CollectionElement(owner, receiver, context?.Constraints, refs);
         var projectedLocal = node.Receiver.OrDefault() is BirLocal { Name.HasValue: true } local
             && context?.ProjectedCollectionVars.Contains(local.Name.Value) == true;
         var projected = ProjectedCollectionReceiver(owner, receiver, projectedLocal, context?.Constraints, refs);
         var plan = kind switch {
-            CollectionCallKind.Static => SelectStaticCollectionOperation(node.Method.OrDefault(), node.Prop.OrDefault(),
+            CollectionCallKind.Static => SelectStaticCollectionOperation(member, node.Prop.OrDefault(),
                 node.Args.OrEmpty().Length, node.Receiver.HasValue, owner, element, null),
-            CollectionCallKind.Mutation => SelectCollectionMutation(node.Method.OrDefault(), node.Args.OrEmpty().Length,
+            CollectionCallKind.Mutation => SelectCollectionMutation(member, node.Args.OrEmpty().Length,
                 owner, element, projected, null, RetToken(node)),
-            _ => SelectCollectionDefault(node.Method.OrDefault(), node.Prop.OrDefault(), node.Args.OrEmpty().Length,
+            _ => SelectCollectionDefault(member, node.Prop.OrDefault(), node.Args.OrEmpty().Length,
                 node.Receiver.HasValue, owner, element, projected, null),
         };
         return plan == null ? null : CollectionHelperBinding.CreatePhysicalCollectionOperation(plan, node.Instance, refs, context);

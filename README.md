@@ -1,5 +1,9 @@
 # DotKt — Kotlin → .NET (CLR) compiler
 
+> [!WARNING]
+> **DotKt is unstable.** Any release may introduce breaking changes to the
+> internal ABI or metadata format.
+
 A compiler that runs **Kotlin on .NET**. It reuses the official Kotlin frontend
 (`kotlin-compiler-embeddable` 2.4.21 — Configuration / FIR / Fir2Ir, so resolution and type
 checking are the real thing) and replaces only the backend, lowering **Kotlin IR → CIL** that
@@ -19,6 +23,16 @@ DotKt ships the Kotlin standard library compiled for the CLR (`DotKt.Stdlib`); y
   `CharSequence`=`string`, `suspend`=`Task<T>`, …).
 - **[Supported features](docs/user/supported-features.md)** — the scannable ✅/🚧/❌ matrix.
   Full doc index: [`docs/README.md`](docs/README.md).
+
+## Related Projects
+
+| Project | What it provides |
+| --- | --- |
+| [`dotktx.coroutines`](https://github.com/tmyt/dotktx.coroutines) | Structured concurrency, flows, and channels from `kotlinx.coroutines` on .NET |
+| [`dotktx.atomicfu`](https://github.com/tmyt/dotktx.atomicfu) | Atomic operations from `kotlinx.atomicfu` on .NET |
+| [`dotktx.compose`](https://github.com/tmyt/dotktx.compose) | Experimental port of the Compose runtime to .NET |
+| [`dotktx.compose.ui`](https://github.com/tmyt/dotktx.compose.ui) | Experimental Compose UI built with native WinUI 3 and AppKit controls |
+| [`dotktx.experimental.lspsupport`](https://github.com/tmyt/dotktx.experimental.lspsupport) | Experimental JetBrains Kotlin LSP support for DotKt projects |
 
 ## Backend
 
@@ -134,7 +148,7 @@ A DotKt project builds with `dotnet build` / `dotnet run`. Configure the
 [DotKt NuGet source](docs/user/getting-started.md#2-install) before restoring the SDK:
 
 ```xml
-<Project Sdk="DotKt.Sdk/0.9.37">
+<Project Sdk="DotKt.Sdk/0.9.38">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>

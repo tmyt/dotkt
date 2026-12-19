@@ -13,7 +13,7 @@ static partial class ClosureSynthesis
             .ToDictionary(type => type.ClosureInvokeDefinition!);
         var localTypes = new Dictionary<string, BirClassDefinition>(StringComparer.Ordinal);
         foreach (var type in classes)
-            if (type.Name.HasValue) localTypes.TryAdd(type.Name.Value, type);
+            if (type.Name.HasValue) localTypes.Add(type.Name.Value, type);
         foreach (var root in roots) Walk(root);
 
         void Walk(BirGraphValue node)

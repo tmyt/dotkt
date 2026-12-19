@@ -24,6 +24,8 @@ static partial class DeclarationIdentityBinding
         // original key during the remainder of this operation.
         var declarationsById = declarations.ToDictionary(row => row.Method.DeclarationId.Value,
             row => row.Method, StringComparer.Ordinal);
+        var idsByDefinition = declarationsById.Where(row => row.Value.LocalMethodDefinition != null)
+            .ToDictionary(row => row.Value.LocalMethodDefinition, row => row.Key);
         foreach (var (file, owner, method) in declarations)
         {
             var id = method.DeclarationId.Value;
@@ -92,6 +94,12 @@ static partial class DeclarationIdentityBinding
         {
             if (node is IBirExecutablePayload) return;
             node.VisitChildSlots(slot => Rewrite(slot.Value));
+            if (node is BirConstrainedCall { LocalMethodDefinition: { } definition } linked
+                && idsByDefinition.TryGetValue(definition, out var selectedId))
+            {
+                StampConstrained(linked, selectedId);
+                return;
+            }
             if (node is BirMethodImpl { LocalMethodDefinition: null, LocalOverrideTarget: { } target }
                 implementation && declarationsById.TryGetValue(target, out var selectedDefinition))
                 implementation.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedDefinition);
@@ -126,12 +134,8 @@ static partial class DeclarationIdentityBinding
                     call.Prop = default; call.Target = call.Target.ConsumeDeclaration(); break;
                 }
                 case BirConstrainedCall call:
-                {
-                    var selected = SelectCall(id, call.Sig);
-                    call.Method = selected.Name; call.CalleeRet = selected.Return;
-                    if (selected.Parameters != null) call.CalleeParams = selected.Parameters;
-                    call.Prop = default; call.DeclarationId = default; break;
-                }
+                    StampConstrained(call, id);
+                    break;
                 case BirNewDelegate call:
                 {
                     var selected = SelectCall(id, call.Sig);
@@ -147,6 +151,16 @@ static partial class DeclarationIdentityBinding
                     call.DeclarationId = default; break;
                 }
             }
+        }
+        void StampConstrained(BirConstrainedCall call, string id)
+        {
+            var selected = SelectCall(id, call.Sig);
+            call.Method = selected.Name;
+            call.CalleeRet = selected.Return;
+            if (selected.Parameters != null) call.CalleeParams = selected.Parameters;
+            call.Prop = default;
+            if (call.TypeArgs.OrEmpty().Length != 0 && call.SelectedGenericCallable == null)
+                call.SelectedGenericCallable = id;
         }
         foreach (var root in roots) Rewrite(root);
         void RejectUnboundUse(BirGraphValue node)

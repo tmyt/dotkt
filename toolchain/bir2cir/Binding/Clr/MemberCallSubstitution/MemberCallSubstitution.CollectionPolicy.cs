@@ -142,7 +142,7 @@ static partial class MemberCallSubstitution
         const string helpers = "kotlin.collections.ClrCollectionDefaultsKt";
         CollectionOperationPlan Plan(string method, bool preference = false, TypeNode result = null) => new(helpers, method, element,
             preference ? preferred ?? owner : null, preference ? "System.Collections.Generic.IList`1" : null, Result: result);
-        if (owner.Name == "kotlin.collections.MutableList" && member is "add" or "Add" && count == 1 && projected)
+        if (owner.Name == "kotlin.collections.MutableList" && member == "add" && count == 1 && projected)
             return Plan("clrProjectedListAdd", true);
         if (owner.Name.StartsWith("kotlin.collections.", StringComparison.Ordinal) && CollectionSlotHelper(member, count, owner.Name) is { } helper)
         {
@@ -153,12 +153,12 @@ static partial class MemberCallSubstitution
             };
             return Plan(helper, helper == "clrProjectedListAddAllAt");
         }
-        if (owner.Name == "kotlin.collections.MutableList" && member is "add" or "Insert" && count == 2 && projected)
+        if (owner.Name == "kotlin.collections.MutableList" && member == "add" && count == 2 && projected)
             return Plan("clrProjectedListAddAt", true);
         if (owner.Name == "kotlin.collections.MutableList"
-            && (member is "set" or "set_Item" && count == 2 || member is "removeAt" or "RemoveAt" && count == 1))
+            && (member == "set" && count == 2 || member == "removeAt" && count == 1))
         {
-            var indexedHelper = (member is "set" or "set_Item", projected) switch {
+            var indexedHelper = (member == "set", projected) switch {
                 (true, true) => "clrProjectedListSet", (false, true) => "clrProjectedListRemoveAt",
                 (true, false) => "clrListSet", _ => "clrListRemoveAt",
             };
@@ -187,7 +187,7 @@ static partial class MemberCallSubstitution
             ("contains", 1) when family != 2 => "clrProjectedViewContains",
             ("containsAll", 1) when family != 2 => "clrProjectedViewContainsAll",
             ("iterator", 0) => "clrProjectedViewIterator",
-            ("get" or "get_Item", 1) when family == 3 => "clrProjectedViewGet",
+            ("get", 1) when family == 3 => "clrProjectedViewGet",
             ("indexOf", 1) when family == 3 => "clrProjectedViewIndexOf",
             ("lastIndexOf", 1) when family == 3 => "clrProjectedViewLastIndexOf",
             ("listIterator", 0) when family == 3 => "clrProjectedViewListIterator",
@@ -205,7 +205,7 @@ static partial class MemberCallSubstitution
             "iterator" => new TypeNode.Fqn("kotlin.collections.Iterator", new[] { element }),
             "listIterator" => new TypeNode.Fqn("kotlin.collections.ListIterator", new[] { element }),
             "subList" => new TypeNode.Fqn("kotlin.collections.List", new[] { element }),
-            "get" or "get_Item" => element, "indexOf" or "lastIndexOf" or "size" => new TypeNode.Fqn("kotlin.Int"),
+            "get" => element, "indexOf" or "lastIndexOf" or "size" => new TypeNode.Fqn("kotlin.Int"),
             _ => new TypeNode.Fqn("kotlin.Boolean"),
         };
         return new(helper == "projectedViewCountErased" ? "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"

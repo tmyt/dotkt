@@ -266,15 +266,21 @@ sealed partial class Emitter
         if (string.Equals(reference.Assembly, _asmName, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
                 $"ilemit: {reference.Describe()} refers to the output assembly; its member must use a local definition link");
+        if (declaring.KotlinAssembly != null || declaring.ProducerRelative != null)
+            throw new InvalidOperationException($"Kotlin declaration '{declaring.Name}' reached CIR without a physical owner");
+        Type owner;
         try
         {
-            return _target.ResolveType(declaring.Name, reference.Assembly);
+            owner = _target.ResolveType(declaring.Name, reference.Assembly);
         }
         catch (Exception ex)
         {
             throw new InvalidOperationException(
                 $"ilemit: the declaring type of {reference.Describe()} is absent from the target reference set: {ex.Message}", ex);
         }
+        if (declaring.Assembly is { } scope && _target.ResolveType(declaring.Name, scope) != owner)
+            throw new InvalidOperationException($"conflicting declaring type scopes '{reference.Assembly}' and '{scope}'");
+        return owner;
     }
 
     // DeclaredOnly, always: the reference states which type DECLARES the member, so an inherited namesake on
@@ -376,11 +382,7 @@ sealed partial class Emitter
         // A declaration in a reference cannot name the current output by
         // an unscoped leaf. In particular primitive nodes from ECMA have
         // no assembly qualifier; they cannot pick a local namesake.
-        var name = type.Name switch
-        {
-            "void" => "System.Void",
-            var nominalName => nominalName,
-        };
+        var name = type.Name;
         if (type.Args is { Length: > 0 } args && !name.Contains('`')) name += "`" + args.Length;
         return type.Assembly is { } assembly ? _target.ResolveType(name, assembly) : UnscopedSignatureLeaf(name);
     }

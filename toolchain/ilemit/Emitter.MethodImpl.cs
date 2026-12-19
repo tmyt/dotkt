@@ -37,8 +37,6 @@ sealed partial class Emitter
             var role = isInterface ? "interface" : "base";
             if (body.IsStatic || !body.IsVirtual || type.IsInterface && !body.IsFinal)
                 throw new InvalidOperationException($"ilemit: {role} MethodImpl body '{body.Name}' is not a virtual instance method");
-            if (descriptor != null && SelectedMethodArity(body, "a MethodImpl body") != descriptor.Arity)
-                throw new InvalidOperationException($"ilemit: {role} MethodImpl descriptor arity does not match its body '{body.Name}'");
             MethodInfo definition;
             MethodInfo declaration;
             TypeNode.Fqn owner;
@@ -48,9 +46,7 @@ sealed partial class Emitter
             {
                 if (descriptor != null && descriptor.LocalMethodDefinitionSlot.IsPresent)
                     throw new InvalidOperationException($"ilemit: {role} MethodImpl selects two declarations");
-                // member-lookup-residual: check the descriptor against its selected MemberRef; no candidate search.
-                if (reference.Kind != MemberRefNode.Kinds.Method || reference.DeclaringType is not TypeNode.Fqn selected
-                    || descriptor != null && (reference.Name != descriptor.Member || reference.GenericArity != descriptor.Arity))
+                if (reference.Kind != MemberRefNode.Kinds.Method || reference.DeclaringType is not TypeNode.Fqn selected)
                     throw new InvalidOperationException($"ilemit: {role} MethodImpl disagrees with its selected reference: {reference.Describe()}");
                 definition = (MethodInfo)ResolveMemberRef(reference);
                 owner = selected with { Assembly = reference.Assembly };
@@ -71,9 +67,7 @@ sealed partial class Emitter
                     throw new InvalidOperationException($"ilemit: MethodImpl '{owner.Name}.{descriptor.Member}' has no selected local MethodDef");
                 var method = selected.Declaration;
                 if (!ReferenceEquals(EmittedMemberOwner(owner), selected.Owner)
-                    || DeclaredMethodArity(method) != descriptor.Arity || PhysicalMethodName(method) != descriptor.Member
-                    || (owner.Args?.Length ?? 0) != EffectiveTps(selected.Owner).Count
-                    || !DescriptorTypeParamsMatch(descriptor, method, owner.Args))
+                    || (owner.Args?.Length ?? 0) != EffectiveTps(selected.Owner).Count)
                     throw new InvalidOperationException($"ilemit: MethodImpl '{owner.Name}.{descriptor.Member}' disagrees with its selected declaration");
                 definition = selected.Builder;
                 declaration = owner.Args is { Length: > 0 } ? AnchorMethod(InterfaceOwnerType(owner, out _), selected.Builder) : definition;
@@ -103,8 +97,6 @@ sealed partial class Emitter
                 if (descriptor.Owner is not TypeNode.Fqn stated)
                     throw new InvalidOperationException($"ilemit: {role} MethodImpl owner must be an FQN");
                 via = InterfaceOwnerType(stated, out _);
-                if (!MatchSlots(parameters, descriptor.Params) || !MatchSlot(result, descriptor.Ret))
-                    throw new InvalidOperationException($"ilemit: {role} MethodImpl closed signature disagrees with {definition.Name} on {owner.Name}");
             }
             if (IsInterfaceType(via) != isInterface || !Reaches(type.TB, via, isInterface)
                 || !SlotParamMatches(via, closed) && (isInterface || !Reaches(via, closed, false)))

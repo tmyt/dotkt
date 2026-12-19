@@ -18,6 +18,9 @@ private class ScopedMutableList : AbstractMutableList<Int>() {
 }
 
 fun selectedCollection(): Any {
+    val other = ScopeCase.CollectionNamesake.Get() as? System.Collections.Generic.IReadOnlyCollection<String>
+    check(other?.Marker() == 42)
+
     // Its imported base projects MutableCollection to the framework's
     // ICollection<T>, not the unrelated interface declared by ScopePublic.
     val mutable: MutableList<Int> = ScopedMutableList()

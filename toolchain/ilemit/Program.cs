@@ -123,17 +123,17 @@ static class IlEmit
             foreach (var path in bir) files.Add(DotKt.Cir.CirFileCodec.Read(path));
             var assemblyOptions = assemblyOptionsPath == null ? null : SdkAssemblyOptions.Read(assemblyOptionsPath);
             var versions = assemblyOptions?.Versions();
+            var library = string.Equals(assemblyOptions?.OutputType, "Library", StringComparison.OrdinalIgnoreCase);
             var nativeResources = assemblyOptions == null ? null : SdkNativeResources.Create(assemblyOptions);
-            var declarations = MergeByFileClass(files);
             new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                 nativeResources, versions, jitDebugging, portablePdbPath: portablePdbPath,
                 deterministic: assemblyOptions?.Deterministic ?? false)
-                .EmitAssembly(declarations);
+                .EmitAssembly(files, library);
             // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
             if (referenceAssemblyPath != null)
                 new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                     versions: versions, referenceAssemblyPath: referenceAssemblyPath,
-                    deterministic: assemblyOptions?.Deterministic ?? false).EmitAssembly(declarations.Select(file => file.ReferenceView()).ToList());
+                    deterministic: assemblyOptions?.Deterministic ?? false).EmitAssembly(files.Select(file => file.ReferenceView()).ToList(), library);
             return 0;
         }
         catch (Exception ex)
@@ -151,7 +151,7 @@ static class IlEmit
     // Emitting them as separate files made the 2nd `DefineType` collide, silently dropping one file's methods (the
     // platform's inline primitive overloads `maxOf(int,int)` etc.). Merge same-file-class inputs into ONE so every
     // overload lands in the single emitted type. (Inline funcs are normal callable methods on CLR; metadata is stripped.)
-    static List<DotKt.Cir.CirFileDeclaration> MergeByFileClass(List<DotKt.Cir.CirFileDeclaration> files)
+    internal static List<DotKt.Cir.CirFileDeclaration> MergeByFileClass(List<DotKt.Cir.CirFileDeclaration> files)
     {
         var indices = new Dictionary<string, int>(StringComparer.Ordinal);
         var result = new List<DotKt.Cir.CirFileDeclaration>();
@@ -164,7 +164,7 @@ static class IlEmit
                     Methods = [.. first.Methods, .. file.Methods], Fields = [.. first.Fields, .. file.Fields],
                     Properties = Append(first.Properties, file.Properties), Types = [.. first.Types, .. file.Types],
                     AssemblyAttrs = Append(first.AssemblyAttrs, file.AssemblyAttrs),
-                    Attrs = first.Attrs.HasValue ? first.Attrs : file.Attrs,
+                    Attrs = Append(first.Attrs, file.Attrs),
                 };
             }
             else
@@ -184,9 +184,7 @@ static class IlEmit
 
 // #84 Phase 1: a failure during body emission, tagged with WHICH declaration (`Type.method [node]`) was being
 // emitted. Thrown per-method by EmitAssembly's body-emit guard; caught in IlEmit.Main for a clean one-line message.
-// Not sealed: #84 Phase 4's CirSanityException derives from it so the SAME `ilemit: <Decl>: <message>` catch in
-// Main handles both (a sanity violation bakes a `sanity: ` prefix into its message).
-class CirEmitException : Exception
+sealed class CirEmitException : Exception
 {
     public string Decl { get; }
     public CirEmitException(string decl, string message, Exception inner) : base(message, inner) { Decl = decl; }

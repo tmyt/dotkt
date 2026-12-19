@@ -21,8 +21,12 @@ static class EntryPointApartment
     // the exact target method: multiple CIR files may contribute methods to the same file facade.
     internal static void Bind(BirFileDeclaration file, ReferenceMetadataIndex refs)
     {
-        var main = Array.Find(file.Methods.OrEmpty(), m => m.EntryPoint.OrDefault());
-        if (main == null) return;
+        foreach (var main in file.Methods.OrEmpty().Where(m => m.EntryPoint.OrDefault()))
+            BindCandidate(main, refs);
+    }
+
+    static void BindCandidate(BirFunctionDeclaration main, ReferenceMetadataIndex refs)
+    {
         var attrs = main.Attrs.OrEmpty().Where(a => a.AttrExternal.OrDefault()
             && a.MemberRef.OrDefault() is {} ctor && ctor.Kind.OrDefault() == MemberRefNode.Kinds.Ctor
             && IsFrameworkMarker(refs, ctor.DeclaringType.OrDefault(), ctor.Assembly.OrDefault()))

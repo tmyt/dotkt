@@ -1723,7 +1723,7 @@
     },
     "tFqn": {
       "type": "object",
-      "x-dotkt-model": { "name": "Fqn", "csharpInit": ["classifier", "assembly", "kotlinAssembly", "producerRelative"] },
+      "x-dotkt-model": { "name": "Fqn", "csharpInit": ["classifier", "assembly", "kotlinAssembly", "producerRelative", "localDefinition"] },
       "description": "A named type — a PURE Kotlin/CLR FQN identity. kotc emits identity ONLY; bir2cir DERIVES the CLR form (primitive opcode / generic construction / referenced-type resolution). Replaces plain-FQN, clr:, clrg:Name[..], @Name, and the primitive shorthand (int/string/void/object/…).",
       "properties": {
         "t":    { "const": "fqn" },
@@ -1732,10 +1732,14 @@
         "classifier": { "$ref": "#/$defs/sourceClassifier", "description": "Kotlin classifier identity, including a top-level declaration whose binding name differs from its Kotlin name. It does not occur in a physical member signature." },
         "assembly": { "type": "string", "minLength": 1, "description": "Explicit reference scope for the exact metadata name, including arity. BIR carries the selected native declaration scope; CIR carries the physical link scope. Neither is a preference among global matches." },
         "kotlinAssembly": { "type": "string", "minLength": 1, "description": "BIR only: assembly that supplied an imported Kotlin declaration under this exact metadata name. This is an origin, not a physical representation decision, and must be consumed before CIR." },
-        "producerRelative": { "type": "boolean", "const": true, "x-dotkt-kotlin": false, "description": "Carrier metadata only: this classifier belongs to the assembly that owns the carrier. The reference reader binds the producer's scope before exposing the type to lowering or to the frontend." }
+        "producerRelative": { "type": "boolean", "const": true, "x-dotkt-kotlin": false, "description": "Carrier metadata only: this classifier belongs to the assembly that owns the carrier. The reference reader binds the producer's scope before exposing the type to lowering or to the frontend." },
+        "localDefinition": { "type": "boolean", "const": true, "x-dotkt-kotlin": false, "description": "CIR: an explicit link to a local non-generic TypeDef, even when its name is a primitive token." }
       },
       "required": ["t", "name"],
-      "not": { "required": ["producerRelative"], "anyOf": [{ "required": ["assembly"] }, { "required": ["kotlinAssembly"] }] },
+      "not": { "anyOf": [
+        { "required": ["producerRelative"], "anyOf": [{ "required": ["assembly"] }, { "required": ["kotlinAssembly"] }] },
+        { "required": ["localDefinition"], "anyOf": [{ "required": ["assembly"] }, { "required": ["kotlinAssembly"] }, { "required": ["producerRelative"] }, { "required": ["args"] }] }
+      ] },
       "additionalProperties": false
     },
     "sourceClassifier": {
@@ -2632,9 +2636,23 @@
       }, "required": ["k", "method", "ownerType", "recv", "args"],
       "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }], "additionalProperties": false
     },
+    "birConstrainedTarget": {
+      "type": "object", "x-dotkt-model": { "name": "BirConstrainedTarget", "domain": "birLoweringTarget" },
+      "properties": {
+        "kind": { "type": "string" },
+        "iface": { "$ref": "#/$defs/type" },
+        "declarationId": { "type": "string", "minLength": 1 },
+        "nativeMethodKey": { "type": "string", "minLength": 1 },
+        "memberRef": { "$ref": "#/$defs/memberRef" }
+      }, "required": ["kind", "iface"], "additionalProperties": false,
+      "oneOf": [
+        { "properties": { "kind": { "const": "kotlin" }, "memberRef": false }, "required": ["declarationId"] },
+        { "properties": { "kind": { "const": "native" }, "declarationId": false, "memberRef": false }, "required": ["nativeMethodKey"] },
+        { "properties": { "kind": { "const": "external" }, "declarationId": false, "nativeMethodKey": false }, "required": ["memberRef"] }
+      ]
+    },
     "cirConstrainedCallNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirConstrainedCall", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["virtual", "argTypes"], "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } },
-        "nativeMethodKey": { "type": "string" },
+      "type": "object", "x-dotkt-model": { "name": "CirConstrainedCall", "domain": "cirExecutable", "roles": ["expression"], "loweringCallTarget": "birConstrainedTarget", "sourceConsumed": ["virtual", "argTypes"], "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } },
         "super": { "type": "boolean" },
         "memberVisibility": { "type": "string" },
         "memberOwnerTypeParams": { "x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
@@ -2654,7 +2672,7 @@
         "_foreignDeclarationSignature": { "$ref": "#/$defs/sourceTypeVectorText" },
         "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" }, "_resolvedMethodTypeParams": { "x-dotkt-frame-role": "ResolvedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "projectedAddressOperands": { "type": "array", "items": { "type": "integer" } }
-      }, "sourceProperties": { "declarationId": { "type": "string" }, "virtual": { "type": "boolean" }, "argTypes": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } } } },
+      }, "sourceProperties": { "virtual": { "type": "boolean" }, "argTypes": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } } } },
       "properties": {
         "k": { "const": "constrainedCall" }, "method": { "type": "string" }, "iface": { "$ref": "#/$defs/type" }, "recvType": { "$ref": "#/$defs/type" },
         "localMethodDefinitionSlot": { "type": "integer", "minimum": 0 },

@@ -18,6 +18,7 @@ static class SourceOwnerClosureTests
             Recv = DotKt.Cir.OptionalField<IBirExpression>.Of(receiver), Args = Array.Empty<IBirExpression>(),
         };
         BirReturn Return(IBirExpression value) => new() { Value = DotKt.Cir.OptionalField<IBirExpression>.Of(value) };
+        var foreign = new TypeNode.Fqn("Owner") { Assembly = "Other" };
         var captureCall = Call(new BirLocal { Name = "item" });
         var suspendedCall = Call(new BirLocal { Name = "item" });
         var lambda = new BirNewSuspendLambda {
@@ -45,6 +46,7 @@ static class SourceOwnerClosureTests
                     Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Name = "item" } } },
                 new BirExpressionStatement { Expr = new BirPropertySet {
                     Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Name = "item" } } },
+                Return(Call(new BirLocal { Name = "item" }, foreign)),
             },
         };
         var captured = new BirClassDefinition {
@@ -74,7 +76,7 @@ static class SourceOwnerClosureTests
         if (Returned(0).OwnerType.Value != Bound(integer) || Returned(1).OwnerType.Value != Bound(integer)
             || Returned(2).OwnerType.Value != Bound(text) || !Returned(0)._erasedConstraintDispatch.HasValue
             || Returned(4).OwnerType.Value != Bound(integer) || Returned(5).OwnerType.Value != Bound(integer)
-            || Returned(0)._erasedConstraintDispatch.Value
+            || Returned(0)._erasedConstraintDispatch.Value || Returned(10).OwnerType.Value != foreign
             || ((BirCallInstance)((BirReturn)((BirClassDefinition)rewritten.Types.Value[0]).Methods.Value[0].Body.Value[0]).Value.Value)
                 .OwnerType.Value != Bound(text))
             throw new InvalidOperationException("Source closure lost declaration, result or captured/transitive frames");

@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # run-lowering.sh — LOWERING self-tests: synthetic BIR fed straight to bir2cir, asserted against the emitted CIR.
 #
-# The sibling gates check the corpus the compiler happens to produce. Some lowering RULES have no natural instance in
-# it — not because they are unimportant, but because the producer has been fixed so the shape they guard no longer
-# reaches them. A rule with no witness quietly stops being a rule; these documents are the witness.
-#
-# The rules below are covered today.
+# Exercise lowering decisions, CLR collisions and invariants of the transformed graph.
+# Hand-edited compiler inputs are not a diagnostic contract.
 #
 #   docs/bir-cir-spec.md §2.7 — a pass that changes a node's RESULT TYPE rewrites or deletes its `sty`. bir2cir
 #   checks this on the fully-passed BIR, just before BirTypeLowering strips the stamp, so the emitted CIR corpus
@@ -21,11 +18,6 @@
 #   oblivious wins. A position reached through both is `Oblivious(Nullable(T))`, which the FRONTEND cannot emit (its
 #   oblivious wrapper always wraps a made-not-null type) and which no input in the corpus has yet produced through a
 #   pass. `oblivious-over-nullable-byte` pins the bytes so the precedence cannot be re-decided arm by arm.
-#
-#   docs/dotkt-semantics.md §7b — a slot whose type cannot be derived is a REFUSAL, never `kotlin.Any`. Those
-#   refusals are invariant asserts: they cannot fire on the BIR the frontend produces, which is exactly why no
-#   Kotlin source can witness them. The `reject-*` documents below are the witness, so the asserts cannot be
-#   silently defeated by a later change that stops deriving (or stops checking).
 #
 #   Project principle (layer ownership) — Kotlin const-field reads are resolved to literal CIR nodes by bir2cir.
 #   `local-const-field-read` pins that decision boundary so ilemit never needs to reflect over fields and rediscover
@@ -145,8 +137,6 @@ run_fixture() {
 		while IFS= read -r line || [[ -n "$line" ]]; do
 			[[ "$line" =~ ^[[:space:]]*$ || "$line" == '#'* ]] && continue
 			(( ++checks ))
-			# Malformed current compiler input promises failure, not a diagnostic chosen by a particular pass.
-			[[ "$line" == '@nonzero' ]] && continue
 			if [[ "$log" != *"$line"* ]]; then
 				echo "  LOWERING FAIL  $name: the refusal is MISSING $line"
 				bad=1

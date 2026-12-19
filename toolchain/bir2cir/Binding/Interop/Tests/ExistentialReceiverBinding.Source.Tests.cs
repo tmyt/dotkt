@@ -63,10 +63,12 @@ static partial class ExistentialReceiverBinding
             Methods = new[] { method } };
         var sourceMap = new Dictionary<string, string> { [identity] = "source-id",
             [getter.DeclarationId.Value] = "item-get", [setter.DeclarationId.Value] = "item-set" };
+        var selectedField = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = fieldType, Name = "renamed" }, holderField);
+        var external = new BirFieldGet { OwnerType = fieldType with { Assembly = "Other" }, Name = "storage", Sty = text };
         var index = Collect(new[] { file }, sourceMap);
         Need(ReferenceEquals(index.SourceDeclarations, sourceMap) && index.Members["ParentCarrier"][0].SourceDeclarationId == "source-id"
-            && SourceReceiverType(new BirFieldGet { OwnerType = fieldType, Name = "storage" },
-                new Dictionary<string, TypeNode>(), index) == childType, "snapshot relation/closed field receiver changed");
+            && SourceReceiverType(selectedField, new Dictionary<string, TypeNode>(), index) == childType
+            && SourceReceiverType(external, new Dictionary<string, TypeNode>(), index) == text, "snapshot relation/closed field receiver changed");
         member.Params.Value[0].Type = text;
         Need(index.Members["ParentCarrier"][0].Parameters[0] == any, "current method mutation changed the earlier scalar slot snapshot");
         Apply(file, index, refs);

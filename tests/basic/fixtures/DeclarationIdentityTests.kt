@@ -188,6 +188,11 @@ class DeclarationIdentityTests {
 
     @TestAttribute
     fun callableReferencesKeepSelectedDeclaration() {
+        val items = mutableListOf("a", "b", "a")
+        val forward = MutableList<String>::indexOf
+        val reverse = MutableList<String>::lastIndexOf
+        assertEquals(0, forward(items, "a"))
+        assertEquals(2, reverse(items, "a"))
         val readOnly: Map<Int, Int> = mapOf(1 to 1)
         val mutable: MutableMap<Int, Int> = mutableMapOf(1 to 1)
         val readFunction: (Map<Int, Int>) -> Int = Map<Int, Int>::identityFunction

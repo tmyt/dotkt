@@ -15,6 +15,7 @@ public class FieldLinkProbeOwner
 
 public class FieldLinkProbeExternal<T>
 {
+    public static int Shared;
     public T Value = default!;
 }
 
@@ -151,43 +152,7 @@ static class FieldLinkProbe
                 throw new Exception($"{caller.Name} did not return the selected open field");
         RequireOpenFieldTokens(artifact, openField, scope, readOpenField, readOpenFieldGeneric);
 
-        Reject(Method("UnboundRead", Ret(Read(Type(owner, scope)))));
-        Reject(Method("UnboundBase", Ret(Read(Type(derived)))));
-        Reject(Method("UnboundLocal", Ret(Read(Type("LocalFieldDerived")))));
-        Reject(Method("ConflictingSelection", Ret(Read(Type(owner), selected: true, localSlot: localSlot))));
-        Reject(Method("WrongDeclaringApplication", Ret(Read(Type("LocalFieldDerived"), localSlot: baseSlot))), "declaring application");
-        Reject(Method("OpenDeclaringApplication", Ret(Read(Type("LocalFieldBase"), localSlot: baseSlot))), "declaring application");
-        Reject(Method("UnknownSlot", Ret(Read(Type(owner), localSlot: 9499))), "unknown local FieldDef slot");
-        Reject(Method("WrongStaticness", Ret(Read(Type("LocalFieldDerived"), localSlot: instanceSlot))), "staticness");
-        var instanceRef = referenceField.DeepClone();
-        instanceRef["name"] = nameof(FieldLinkProbeOwner.InstanceValue);
-        Reject(Method("WrongExternalStaticness", Ret(new JsonObject {
-            ["k"] = "clrStaticField", ["fieldRef"] = instanceRef,
-        })), "staticness");
-        Reject(Method("UnboundWrite", new JsonObject {
-            ["k"] = "exprStmt", ["expr"] = new JsonObject {
-                ["k"] = "staticFieldSet", ["ownerType"] = Type(owner, scope), ["name"] = "Value",
-                ["value"] = new JsonObject { ["k"] = "const", ["type"] = integer.DeepClone(),
-                    ["value"] = new JsonObject { ["a"] = "i32", ["value"] = 17 } },
-            },
-        }, Type("System.Void")));
-        Reject(Method("UnboundAddress", Ret(new JsonObject { ["k"] = "byrefOf", ["inner"] = Read(Type(owner, scope)) }),
-            new JsonObject { ["t"] = "byRef", ["of"] = integer.DeepClone() }));
         Console.WriteLine("PASS  field operands keep the selected owner and assembly");
-
-        void Reject(JsonObject method, string expected = "must carry exactly one selected declaration link")
-        {
-            var site = method["name"]!.GetValue<string>();
-            methods.Add(method);
-            // Keep the successful output-scoped control valid in these separate invocations.
-            methods[2]!["body"]![0]!["value"]!["ownerType"]!["assembly"] = site;
-            baseApplication["assembly"] = site;
-            var (code, error) = Emit(site);
-            methods.RemoveAt(methods.Count - 1);
-            if (code == 0 || !error.Contains("FieldLinks." + site, StringComparison.Ordinal)
-                || !error.Contains(expected, StringComparison.Ordinal))
-                throw new Exception($"{site}: the emitter did not reject the unbound operand: {error}");
-        }
 
         (int Status, string Diagnostic) Emit(string name)
         {

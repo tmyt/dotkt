@@ -48,7 +48,7 @@ static class KClassMemberBinding
     }
 
     public static void Apply(BirFileDeclaration root, Func<string, string, string, int, bool, bool> selectsStdlib,
-        ReferenceMetadataIndex refs)
+        ReferenceMetadataIndex refs, LocalClassifierNames classifiers = null)
     {
         var locals = root.Types.OrEmpty().OfType<BirClassDefinition>().Where(type => type.LocalClassifierName.HasValue)
             .Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal);
@@ -59,7 +59,7 @@ static class KClassMemberBinding
             if (node is BirCallInstance call && call.Prop.OrDefault() == "get" && call.DeclarationId.OrDefault() is { } id
                 && (selectsStdlib(id, "kotlin.reflect.KClass", "simpleName", 0, false) ? "simpleName"
                     : selectsStdlib(id, "kotlin.reflect.KClass", "qualifiedName", 0, false) ? "qualifiedName" : null) is { } member
-                && call.Recv.OrDefault() is IBirExpression receiver && StaticKotlinFqn(receiver, refs) is string name
+                && call.Recv.OrDefault() is IBirExpression receiver && StaticKotlinFqn(receiver, refs, classifiers) is string name
                 && !locals.Contains(name))
                 return new BirConstant { Type = new TypeNode.Fqn("kotlin.String"),
                     Value = new BirLiteral.TextLiteral(member == "simpleName" ? SimpleOf(name) : name) };
@@ -84,11 +84,11 @@ static class KClassMemberBinding
     }
 
     // The statically-known Kotlin FQN a `::class` receiver names, or null when the class is only known at run time.
-    static string StaticKotlinFqn(IBirExpression recv, ReferenceMetadataIndex refs) => recv switch
+    static string StaticKotlinFqn(IBirExpression recv, ReferenceMetadataIndex refs, LocalClassifierNames classifiers) => recv switch
     {
         // Unbound class literal — the token IS the literal type; always resolvable (finality is irrelevant, it is a type,
         // not a reflected instance).
-        BirClassReference value => FqnOf(value.Type.OrDefault(), refs),
+        BirClassReference value => FqnOf(value.Type.OrDefault(), refs, classifiers),
         // Bound `value::class` — resolvable iff the value's static type is a known-final builtin (runtime class == static
         // type) AND folding the receiver away drops no evaluation. That last test is Q2 of the value questions
         // (bir-common/ValueStability.cs), asked here for the same reason CallEvalLowering asks it of a binding nothing
@@ -104,11 +104,12 @@ static class KClassMemberBinding
     // The Kotlin FQN a type slot names — the bare Fqn, or a nullable-of-Fqn unwrapped to its core (an inline-spliced
     // `T::class` with a nullable T arg, or a `String?` receiver; the Kotlin answer is the non-null identity's name).
     // Null for any other token shape (tv/array/fn), which the caller routes to the run-time read instead of folding.
-    static string FqnOf(TypeNode typeNode, ReferenceMetadataIndex refs) => typeNode switch
+    static string FqnOf(TypeNode typeNode, ReferenceMetadataIndex refs, LocalClassifierNames classifiers = null) => typeNode switch
     {
+        TypeNode.Fqn { DeclarationAssembly: null } f when classifiers?.Source(f.Name) is string name && name != f.Name => name,
         TypeNode.Fqn f => ReflectedKotlinType.CollectionLiteralName(f.Name)
             ?? (refs?.TryReferenceExistentialCarrier(f, out _) == true ? ReflectedKotlinType.SourceName(f) : f.Name),
-        TypeNode.Nullable nullable => FqnOf(nullable.Of, refs),
+        TypeNode.Nullable nullable => FqnOf(nullable.Of, refs, classifiers),
         _ => null,
     };
 

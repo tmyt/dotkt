@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.38 (2026-12-19)
+
 - Keep ordinary functions distinct from Kotlin IR operations even when names match, and lower exhaustive `when` expressions in default arguments imported from another DLL (#2390).
 
 - Bind suspend callable references to the selected parent with the receiver's actual type arguments, including inherited generic members across DLLs (#2390).

@@ -90,7 +90,7 @@ def outputs(root, definitions):
             lines += [f"                case {json.dumps(key)}:", f"                    Seen(ref seen, {one} << {index});",
                       f"                    field{index} = {value};", "                    break;"]
         lines += ["                default: throw new FormatException();", "            }", "        }", "        reader.Depth--;"]
-        if info["domain"] == "birTarget":
+        if info["domain"] in {"birTarget", "birLoweringTarget"}:
             args = ", ".join(f"field{i}" for i in range(len(fields)))
             lines += [f"        return {name}.Decode({args});"]
         else:

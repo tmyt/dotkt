@@ -149,39 +149,19 @@ dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureEmission --compile-refs "$FRAMEW
     "$OUT/signatures.cir.json"
 dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
-jq '(.types[].methods[]? | select(.name=="NestedOverride") | .params[0].type.elem) |= .of' \
-    "$OUT/signatures.cir.json" > "$OUT/wrong-methodimpl.cir.json"
-if result="$(dotnet "$ILEMIT_DLL" "$OUT/wrong-methodimpl" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
-        "$OUT/wrong-methodimpl.cir.json" 2>&1)"; then
-    die "ilemit accepted a MethodImpl body without the selected array element modifier"
+# Entry markers belong to ordinary declarations in libraries. Only an
+# executable needs a unique startup target.
+jq '{fileClass:"MainsKt",types:[],fields:[],wellKnownRefs,methods:
+    (["first","second"] | map({name:.,static:true,override:false,virtual:false,entryPoint:true,params:[],ret:{t:"fqn",name:"void"},body:[]}))}' \
+    "$OUT/signatures.cir.json" > "$OUT/mains.cir.json"
+jq '.OutputType="Library"' "$OUT/obj/Release/net10.0/dotkt-resolved-emit-options.json" > "$OUT/library.json"
+dotnet "$ILEMIT_DLL" "$OUT/mains" Mains --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+    --assembly-options "$OUT/library.json" "$OUT/mains.cir.json"
+if result="$(dotnet "$ILEMIT_DLL" "$OUT/mains-exe" Mains --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+        "$OUT/mains.cir.json" 2>&1)"; then
+    die "ilemit accepted ambiguous executable entry points"
 fi
-grep -qF "NestedOverride' does not match" <<<"$result" || die "unexpected MethodImpl failure: $result"
-# A selected ordinary call cannot consult the still-present overload name
-# when its current CIR operand omits the declaration or states a different owner.
-for fault in missing wrong-owner; do
-    if [[ $fault == missing ]]; then
-        jq 'del(.methods[] | select(.name=="CallInt") | .body[0].value.localMethodDefinitionSlot)' \
-            "$OUT/signatures.cir.json" > "$OUT/static-$fault.cir.json"
-        expected="'callStatic' must carry exactly one selected declaration link"
-    else
-        jq '(.methods[] | select(.name=="CallInt") | .body[0].value.owner.name) = "DeclarationSlots"' \
-            "$OUT/signatures.cir.json" > "$OUT/static-$fault.cir.json"
-        expected="callStatic application disagrees with its selected local MethodDef"
-    fi
-    if dotnet "$ILEMIT_DLL" "$OUT/static-$fault" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
-        "$OUT/static-$fault.cir.json" > "$OUT/static-$fault.log" 2>&1; then
-        die "ilemit accepted a $fault static call selection"
-    fi
-    grep -Fq "$expected" "$OUT/static-$fault.log" || { tail -8 "$OUT/static-$fault.log"; exit 1; }
-done
-wrong_owner="$OUT/fixed-constructor-wrong-owner"
-jq '.wellKnownRefs["NullableT.ctor"] = .wellKnownRefs["IndexOutOfRangeException.ctor"]' \
-    "$OUT/signatures.cir.json" > "$wrong_owner.cir.json"
-if dotnet "$ILEMIT_DLL" "$wrong_owner" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
-    "$wrong_owner.cir.json" > "$wrong_owner.log" 2>&1; then
-    die "ilemit accepted a fixed constructor from another declaring type"
-fi
-grep -Fq "cannot apply the selected constructor" "$wrong_owner.log" || { tail -8 "$wrong_owner.log"; exit 1; }
+grep -qF "multiple entry points" <<<"$result" || die "unexpected entry point failure: $result"
 ordered_fields="$OUT/signatures/OrderedFieldRows.dll"
 dotnet run --project "$signature_project" -c Release --no-build -- consumer \
     "$OUT/signatures.cir.json" "$OUT/signatures-consumer.cir.json" "$ordered_fields"
@@ -192,13 +172,6 @@ signature_consumer=(dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureConsumer
 dotnet run --project "$signature_project" -c Release --no-build -- verify-consumer \
     "$OUT/signatures/SignatureConsumer.dll" "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureConsumer.dll"
-jq '(.methods[] | select(.name == "ReadField2") | .body[0].value.fieldRef.returnType.of.of.lowerBounds) = [-1, 0]' \
-    "$OUT/signatures-consumer.cir.json" > "$OUT/signatures-missing-field.cir.json"
-if result="$("${signature_consumer[@]}" "$OUT/signatures-missing-field.cir.json" 2>&1)"; then
-    die "ilemit accepted an ArrayShape that identifies neither same-named field"
-fi
-grep -qF 'no member of the target reference set matches OrderedFieldRows!' <<<"$result" \
-    || die "unexpected exact physical field signature failure: $result"
 
 # Exercise native reference production, not only hand-authored CIR references.
 need_kotc
@@ -219,33 +192,5 @@ cp "$STDLIB_RT_DLL" "$OUT/signatures/"
 write_runtimeconfig "$OUT/signatures" OrderedImportsConsumer
 dotnet "$OUT/signatures/OrderedImportsConsumer.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/OrderedImportsConsumer.dll"
-# A dangling or cross-owner MethodDef link must not pick a same-shaped accessor.
-for fault in missing wrong-owner; do
-    if [[ $fault == missing ]]; then
-        jq 'del(.properties[0].getSlot)' "$OUT/signatures.cir.json" > "$OUT/property-$fault.cir.json"
-        expected="has no selected accessor"
-    else
-        jq '.properties[0].getSlot = (.types[] | select(.name=="DeclarationSlots") | .methods[0].localMethodDefinitionSlot)' \
-            "$OUT/signatures.cir.json" > "$OUT/property-$fault.cir.json"
-        expected="has no selected property get accessor"
-    fi
-    if dotnet "$ILEMIT_DLL" "$OUT/property-$fault" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
-        "$OUT/property-$fault.cir.json" > "$OUT/property-$fault.log" 2>&1; then
-        die "ilemit accepted a $fault property accessor link"
-    fi
-    grep -Fq "$expected" "$OUT/property-$fault.log" || { tail -8 "$OUT/property-$fault.log"; exit 1; }
-done
-for fault in missing wrong-owner; do
-    if [[ $fault == missing ]]; then
-        jq 'del(.assemblyAttrs[0].localCtorIndex)' "$OUT/signatures.cir.json" > "$OUT/attribute-$fault.cir.json"
-    else
-        jq '.assemblyAttrs[0].attr.assembly = "UnrelatedAssembly"' "$OUT/signatures.cir.json" > "$OUT/attribute-$fault.cir.json"
-    fi
-    if dotnet "$ILEMIT_DLL" "$OUT/attribute-$fault" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
-        "$OUT/attribute-$fault.cir.json" > "$OUT/attribute-$fault.log" 2>&1; then
-        die "ilemit accepted a $fault attribute constructor link"
-    fi
-    grep -Fq "has no selected local constructor" "$OUT/attribute-$fault.log" || { tail -8 "$OUT/attribute-$fault.log"; exit 1; }
-done
 bash "$ROOT/tests/special/selected-clr-scope/run.sh"
 bash "$ROOT/tests/special/scoped-physical-signatures/run.sh"

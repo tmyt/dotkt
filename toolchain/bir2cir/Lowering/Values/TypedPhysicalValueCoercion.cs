@@ -1582,7 +1582,7 @@ static partial class TypedPhysicalValueCoercion
             return SignatureValueTypes.Of(slot);
         }
         var inferred = BirNodeType.Of(node as BirGraphNode, child => ExprType(child, scope, index),
-            name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null);
+            BirTypeLowering.PrimitiveArrayElement);
         return SignatureValueTypes.Of(index.ReferenceBuild ? inferred : BirTypeLowering.CanonicalExpressionResult(inferred));
     }
 
@@ -1780,8 +1780,10 @@ static partial class TypedPhysicalValueCoercion
         var pointerMetadata = new ReferenceDotKtMetadata();
         pointerMetadata.KotlinAbiTypeDefs.Add("kotlin.collections.Collection`1");
         pointerMetadata.AddTypeSpelling("kotlin.collections.Collection", "kotlin.collections.Collection`1", semantic: true);
+        using var pointerRefs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location])
+            .WithFixtureReference("default-demand", pointerMetadata).AsFixtureCompileStdlib("default-demand");
         var pointerIndex = new Index(Array.Empty<BirFileDeclaration>(), () => null) {
-            References = ReferenceMetadataIndex.DefaultDemandTestIndex(pointerMetadata).AsFixtureCompileStdlib("default-demand"),
+            References = pointerRefs,
         };
         var pointerScope = new Scope(locals: new Dictionary<string, TypeNode> {
             ["pointer"] = new TypeNode.FnPtr(0, 0, 0, new TypeNode.Fqn("System.Int32"), Array.Empty<TypeNode>()),

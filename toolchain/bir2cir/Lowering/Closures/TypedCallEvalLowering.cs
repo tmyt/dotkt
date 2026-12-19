@@ -228,7 +228,7 @@ static class TypedCallEvalLowering
             value is BirEnumValue { Underlying.HasValue: true, PhysicalValue.HasValue: true });
 
     internal static TypeNode StaticTypeOf(BirGraphValue value) => BirNodeType.Of(value as BirGraphNode,
-        node => StaticTypeOf(node), name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null);
+        node => StaticTypeOf(node), BirTypeLowering.PrimitiveArrayElement);
 
     internal static bool IsLvalueFormer(IBirExpression value) => CallEvalLowering.IsLvalueFormer(Graph(value));
 

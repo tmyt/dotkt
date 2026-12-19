@@ -33,8 +33,11 @@ internal sealed partial record BirInstanceTarget
         };
 
     internal static BirInstanceTarget FromConstrained(TypeNode owner, BirConstrainedCall call) =>
-        call.DeclarationId.HasValue ? Kotlin(owner, call.DeclarationId, call.NativeMethodKey)
-        : call.NativeMethodKey.HasValue ? Native(owner, call.NativeMethodKey) : Lowered(owner);
+        call.Target.Kind.OrDefault() switch {
+            "kotlin" => Kotlin(owner, call.DeclarationId, call.NativeMethodKey),
+            "native" => Native(owner, call.NativeMethodKey),
+            _ => Lowered(owner),
+        };
 
     internal BirInstanceTarget WithDeclarationId(OptionalField<string> id) =>
         this with { Kind = "kotlin", DeclarationId = id };

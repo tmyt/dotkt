@@ -68,7 +68,7 @@ static partial class UnsafeAccessorLowering
                     var physical = function.Clr != null ? function : BirTypeLowering.PhysicalDelegate(
                         BirTypeLowering.DelegateReturnSlot(function), function.DelegateParams);
                     return Visible(caller, BirTypeLowering.DelegateFqnOf(physical));
-                case TypeNode.Fqn { Name: "void" or "System.Void", Args: null }: return true;
+                case TypeNode.Fqn atom when SignatureValueTypes.IsVoid(atom): return true;
                 case TypeNode.Fqn owner:
                     if (owner.Args != null && owner.Args.Any(argument => !Visible(caller, argument))) return false;
                     if (!_hosts.TryGetValue(owner.Name, out var host))

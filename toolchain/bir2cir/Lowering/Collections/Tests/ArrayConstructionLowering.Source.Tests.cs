@@ -101,6 +101,18 @@ static partial class ArrayConstructionLowering
             throw new InvalidOperationException("Array initializer lost slot authority, one-time operands, or absent/null facts");
 
         var backing = new TypeNode.Fqn("kotlin.IntArray");
+        foreach (var foreign in new[] { backing with { Assembly = "Foreign" }, backing with { KotlinAssembly = "Foreign" } })
+        {
+            var call = new BirNew { Type = foreign, Args = new IBirExpression[] { Number(2) },
+                ConstructorNativeKey = "selected", ArgTypes = new TypeNode[] { integer } };
+            var use = new BirExpressionStatement { Expr = call };
+            Apply(File([], use));
+            if (!ReferenceEquals(use.Expr.Value, call) || ArrayElementOf(foreign) != null
+                || NodeType.ElementOf(foreign, BirTypeLowering.PrimitiveArrayElement) != null
+                || MemberCallSubstitution.TransformStorageField(new BirFieldGet { Name = "storage",
+                    OwnerType = foreign with { Name = "kotlin.UIntArray" }, Recv = new BirLocal { Name = "x" } }) != null)
+                throw new InvalidOperationException("An external namesake was consumed as an array recipe");
+        }
         var wrapped = new BirNew { Type = new TypeNode.Fqn("kotlin.UIntArray"),
             Args = new IBirExpression[] { new BirLocal { Name = "storage", Sty = backing } },
             ArgTypes = new TypeNode[] { backing } };

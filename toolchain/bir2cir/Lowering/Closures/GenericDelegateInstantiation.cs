@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using FieldTypes = System.Collections.Generic.Dictionary<FieldDefinitionIdentity, DotKt.Bir.TypeNode>;
 
 // bir2cir — GenericDelegateInstantiation (#191): a delegated property backed by a GENERIC user delegate
 // (`var x by D<T>(…)`, whose `operator fun getValue(…): T` / `setValue(…, nv: T)` are generic over T)
@@ -37,19 +38,6 @@ static partial class GenericDelegateInstantiation
     static readonly HashSet<string> Accessors = new(System.StringComparer.Ordinal)
         { "getValue", "setValue", "provideDelegate" };
 
-    // (ownerClass, fieldName) -> the DECLARED field type, read from the BIR type table (a carried frontend fact).
-    // The `$delegate` field read itself carries no type stamp, so this is the only source for its `D<…>` type.
-    sealed class FieldTypes
-    {
-        readonly Dictionary<(string, string), TypeNode> _map = new();
-        public void Add(string owner, string field, TypeNode type)
-        {
-            if (owner != null && field != null && type != null) _map[(owner, field)] = type;
-        }
-        public TypeNode Lookup(string owner, string field) =>
-            owner != null && field != null && _map.TryGetValue((owner, field), out var t) ? t : null;
-    }
-
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots)
     {
         var fields = CollectFieldTypes(roots);
@@ -62,21 +50,13 @@ static partial class GenericDelegateInstantiation
         }
     }
 
-    // Index every declared field type: a type's members (`types[].fields[]`, keyed by the type's own name — matching
-    // the field-read `ownerType`) and the file's top-level statics (`fields[]`, keyed by the `fileClass` — matching a
-    // top-level `staticField` read's `AppKt` owner).
     static FieldTypes CollectFieldTypes(IReadOnlyList<BirFileDeclaration> roots)
     {
-        var ft = new FieldTypes();
+        var fields = new FieldTypes();
         foreach (var root in roots)
-        {
-            foreach (var type in root.Types.OrEmpty())
-                foreach (var field in type.Fields.OrEmpty())
-                    ft.Add(type.Name.OrDefault(), field.Name.OrDefault(), field.Type.OrDefault());
-            foreach (var field in root.Fields.OrEmpty())
-                ft.Add(root.FileClass.OrDefault(), field.Name.OrDefault(), field.Type.OrDefault());
-        }
-        return ft;
+        foreach (var field in root.Fields.OrEmpty().Concat(root.Types.OrEmpty().SelectMany(type => type.Fields.OrEmpty())))
+            if (field.LocalFieldDefinition is { } selected) fields.Add(selected, field.Type.Value);
+        return fields;
     }
 
     static void Walk(BirGraphValue node, ImmutableDictionary<string,TypeNode> scope, FieldTypes fields)
@@ -115,9 +95,9 @@ static partial class GenericDelegateInstantiation
         if (call.OwnerType.OrDefault() is not TypeNode.Fqn owner) return;
         if (owner.Args is { Length: > 0 }) return;
         // The receiver IS the delegate instance; its static type is the constructed `D<…>`. Rewrite only when it
-        // instantiates this very owner (name match), so a subtype/unrelated recovery never rewrites the owner.
+        // instantiates this very owner (including its declaration scope), so a subtype/unrelated recovery never rewrites the owner.
         if (RecoverDelegateType(recv, scope, fields) is not TypeNode.Fqn { Args: { Length: > 0 } } inst) return;
-        if (inst.Name != owner.Name) return;
+        if ((inst with { Args = owner.Args }) != owner) return;
         call.Target = call.Target.WithOwnerType(BirGraphValue.CopyType(inst));
     }
 
@@ -127,53 +107,26 @@ static partial class GenericDelegateInstantiation
     // (a `local` `$delegate`, a `provideDelegate` temp) resolves through the sty/lexical-scope Surface as before.
     static TypeNode RecoverDelegateType(IBirExpression recv, IReadOnlyDictionary<string,TypeNode> scope, FieldTypes fields)
     {
-        var (owner, name) = recv switch {
-            BirFieldGet field => (field.OwnerType.OrDefault(), field.Name.OrDefault()),
-            BirStaticFieldGet field => (field.OwnerType.OrDefault(), field.Name.OrDefault()),
-            _ => (null, null),
+        var owner = recv switch {
+            BirFieldGet field => field.OwnerType.OrDefault(),
+            BirStaticFieldGet field => field.OwnerType.OrDefault(),
+            _ => null,
         };
-        if (owner is TypeNode.Fqn fqn && fields.Lookup(fqn.Name, name) is TypeNode declared)
-            return SubstTypeVars(declared, fqn.Args);
+        if (owner is TypeNode.Fqn { DeclarationAssembly: null } fqn
+            && recv is BirGraphValue { LocalFieldDefinition: { } selected } && fields.TryGetValue(selected, out var declared))
+            return SupertypeGraph.SubstOwnerTvs(declared, fqn.Args ?? []);
         return BirGraphStaticType.Surface(recv, scope);
-    }
-
-    // Substitute an enclosing TYPE's type-vars (`tv scope=type i`) with the receiver-owner's actual generic args.
-    // A non-generic owner (no args) leaves an already-fully-constructed declared type (`D<String>`) untouched.
-    // When `ownerArgs` is null (an accessor-internal `this.x$delegate` read whose receiver static type is unknown) a
-    // `type`-scope tv is left VERBATIM — correct there because the accessor body shares the enclosing type's `!i`
-    // space, so the un-substituted `D<!type#0>` owner already matches the call site. A method-scope tv can never
-    // appear in a declared field type, so it is never rewritten. (Latent: a NESTED enclosing generic
-    // `Outer<A>.Inner<B>` uses a FLATTENED `tv type#i` whose index need not align 1:1 with the constructed Inner
-    // receiver's Args — not exercised by any delegated-property shape today.)
-    static TypeNode SubstTypeVars(TypeNode t, TypeNode[] ownerArgs)
-    {
-        switch (t)
-        {
-            case TypeNode.Tv { Scope: "type" } tv when ownerArgs != null && tv.I >= 0 && tv.I < ownerArgs.Length:
-                return ownerArgs[tv.I];
-            case TypeNode.Fqn { Args: { Length: > 0 } } f:
-                return f with { Args = f.Args.Select(a => SubstTypeVars(a, ownerArgs)).ToArray() };
-            case TypeNode.Nullable n: return new TypeNode.Nullable(SubstTypeVars(n.Of, ownerArgs));
-            case TypeNode.Oblivious ob: return new TypeNode.Oblivious(SubstTypeVars(ob.Of, ownerArgs));
-            case TypeNode.Array a: return new TypeNode.Array(SubstTypeVars(a.Elem, ownerArgs));
-            case TypeNode.ByRef b: return new TypeNode.ByRef(SubstTypeVars(b.Of, ownerArgs));
-            case TypeNode.Fn fn:
-                return new TypeNode.Fn(fn.Suspend, SubstTypeVars(fn.Ret, ownerArgs),
-                    fn.Params.Select(p => SubstTypeVars(p, ownerArgs)).ToArray(),
-                    fn.Recv == null ? null : SubstTypeVars(fn.Recv, ownerArgs));
-            default: return t;
-        }
     }
 
     // Instantiate a BARE generic owner on a `field` read from its OWN receiver's static type (`x$delegate` on a bare
     // `C` -> `C<String>` when the receiver `c` is `C<String>`). Scoped to a delegate accessor's receiver; the same
-    // name-match fail-safe as the call rewrite (only the receiver's own instantiation, never a foreign one).
+    // scoped definition check as the call rewrite (only the receiver's own instantiation, never a foreign one).
     static void InstantiateOwnerFromRecv(BirFieldGet field, IReadOnlyDictionary<string,TypeNode> scope)
     {
         if (field.OwnerType.OrDefault() is not TypeNode.Fqn owner || owner.Args is { Length: > 0 }
             || !field.Recv.HasValue) return;
         if (BirGraphStaticType.Surface(field.Recv.Value, scope) is not TypeNode.Fqn { Args: { Length: > 0 } } inst) return;
-        if (inst.Name != owner.Name) return;
+        if ((inst with { Args = owner.Args }) != owner) return;
         field.OwnerType = BirGraphValue.CopyType(inst);
     }
 }

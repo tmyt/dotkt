@@ -10,9 +10,7 @@ static partial class ClrMemberResolution
         var definitions = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
         foreach (var root in roots)
             foreach (var type in root.Types.OrEmpty())
-                // Shared generated declarations can occur in multiple files.
-                // Preserve the FIRST actual vector and its constructor ordinals.
-                if (type.Name.HasValue) definitions.TryAdd(type.Name.Value, type);
+                if (type.Name.HasValue) definitions.Add(type.Name.Value, type);
         return definitions;
     }
 
@@ -143,7 +141,7 @@ static partial class ClrMemberResolution
                 && !attribute.MemberRef.IsPresent && !attribute.AttrAssembly.IsPresent
                 && definitions.TryGetValue(attributeOwner.Name, out var attributeDeclaration))
             {
-                attribute.LocalCtorIndex = SelectedLocalConstructorIndex(attributeDeclaration, attribute.ConstructorDeclarationId.Value);
+                attribute.LocalCtorIndex = SelectedLocalConstructorIndex(attributeDeclaration, attribute.ConstructorDeclarationId.Value, attribute.LocalCtorIndex).Value;
                 attribute.ConstructorDeclarationId = default;
                 attribute.AttrClr = default;
             }
@@ -152,7 +150,7 @@ static partial class ClrMemberResolution
                 if (token.Owner.OrDefault() is not TypeNode.Fqn { Args: null, DeclarationAssembly: null } tokenOwner
                     || !definitions.TryGetValue(tokenOwner.Name, out var definition))
                     throw new InvalidOperationException("bir2cir: projected constructor token lacks a local declaration owner");
-                token.LocalCtorIndex = SelectedLocalConstructorIndex(definition, token.ConstructorDeclarationId.Value);
+                token.LocalCtorIndex = SelectedLocalConstructorIndex(definition, token.ConstructorDeclarationId.Value, token.LocalCtorIndex).Value;
                 token.ConstructorDeclarationId = default;
             }
         }

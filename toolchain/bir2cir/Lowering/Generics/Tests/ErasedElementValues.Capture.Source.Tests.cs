@@ -28,9 +28,8 @@ static partial class ErasedElementValues
         var receiver = new BirValueBlock { Type = variable, Stmts = new IBirStatement[] {
             new BirLocalFunction { Id = "receiverLocal", Decl = receiverDeclaration },
         }, Result = new BirLocal { Name = "alias", Sty = variable } };
-        var constrained = new BirConstrainedCall { Iface = new TypeNode.Fqn("Contract"), RecvType = variable,
-            Recv = receiver, Method = "use", Args = Array.Empty<IBirExpression>(), Ret = unit,
-            DeclarationId = "chosen" };
+        var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "chosen"), RecvType = variable,
+            Recv = receiver, Method = "use", Args = Array.Empty<IBirExpression>(), Ret = unit};
         var guard = new BirCast { Type = variable, Sty = variable, ReifiedTypeOperand = false,
             E = new BirLocal { Name = "alias", Sty = variable } };
         var arrayRead = new BirArrayGet { Elem = variable, Array = new BirLocal { Name = "array", Sty = new TypeNode.Array(variable) },

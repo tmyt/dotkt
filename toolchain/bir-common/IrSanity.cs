@@ -4,9 +4,7 @@
 // BadImageFormat two stages downstream. The OFFLINE schema validator (scripts/verify-schema.py) checks document
 // SHAPE (canonical kinds, enums, types-are-nodes); this checks MEANING.
 //
-// Home: bir-common, compile-Included by BOTH bir2cir (runs it on the CIR it produces — earliest catch, at the
-// bir2cir/CIR boundary) and ilemit (runs it at the head of EmitAssembly, before any emit). scripts/verify-sanity.py
-// mirrors the same invariants offline for CI/dev. All three stay in sync via this invariant list.
+// bir2cir checks its output before serialization. scripts/verify-sanity.py mirrors the invariants offline.
 //
 // DELIBERATELY CONSERVATIVE: every check is calibrated to NEVER false-positive on a valid input — the verify-il gate
 // + the stdlib rt build (250+ files) are the calibration corpus. An ambiguous shape is left UNCHECKED rather than
@@ -43,7 +41,7 @@
 namespace DotKt.Bir;
 
 // A sanity violation, attributed to its declaration (with a #112 Phase-2 `File.kt:line` prefix when the decl carries
-// a `pos`). Consumers (ilemit's CirSanityException, bir2cir's catch) format it into their own layer's diagnostic.
+// a `pos`). The producer includes it in its diagnostic.
 public sealed class IrSanityException : Exception
 {
     public string Decl { get; }
@@ -60,11 +58,12 @@ public static partial class IrSanity
     // view exists in Kotlin and not on the CLR, and the failure would surface as an InvalidCastException in an
     // unrelated caller. Refuse it at the boundary instead.
 
-    static void CheckCollectionViewFaces(string owner, IEnumerable<TypeNode> interfaces)
+    static void CheckCollectionViewFaces(string owner, IEnumerable<TypeNode> interfaces, IReadOnlySet<string> definitions)
     {
         var stated = interfaces.OfType<TypeNode.Fqn>().ToList();
         foreach (var face in stated)
         {
+            if (face.DeclarationAssembly != null || definitions.Contains(face.Name)) continue;
             var sibling = CollectionViewFaces.ReadOnlySibling(face);
             if (sibling == null || stated.Contains(sibling)) continue;
             throw new IrSanityException(owner,

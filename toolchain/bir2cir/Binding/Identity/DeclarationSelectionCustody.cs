@@ -2,17 +2,10 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// Declaration selection custody: every operand that names a declaration it
-// does not own carries the exact selection its producer made, at every point
-// such an operand enters bir2cir or is created by it. The selection is a
-// frontend DeclarationId, a native MethodDef/FieldDef key, a member reference,
-// a source override lineage that will be projected, or a role that names no declaration at all (a
-// primitive IL operation, an IR intrinsic, an Object slot,
-// the await protocol). A spelled owner and member name is never a selection,
-// so no consumer downstream of these checks searches for one.
+// Check selections where bir2cir changes their scope or representation.
+// The frontend owns the original selection; a spelled owner and member name
+// never substitute for it.
 //
-// Boundaries:
-//   Input        the module's input BIR, once all files are loaded.
 //   Materialized an inline or default payload materialized into the module.
 //   Outgoing     a payload encoded for consumers. Its operands lose every
 //                in-memory, module-local carrier, so even a local declaration
@@ -21,15 +14,105 @@ using DotKt.Cir;
 //                including every operand a bir2cir lowering authored or rewrote.
 static partial class DeclarationSelectionCustody
 {
-    internal enum Boundary { Input, Materialized, Outgoing, Binder }
+    internal enum Boundary { Materialized, Outgoing, Binder }
+
+    // A lifted declaration may be serialized through more than one source root.
+    // Share only equivalent generated declarations, before binding attaches local handles.
+    internal static void CanonicalizeInputTypes(IEnumerable<BirFileDeclaration> files)
+    {
+        var definitions = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            var types = file.Types.OrEmpty();
+            List<IBirTypeDeclaration> kept = null;
+            for (var i = 0; i < types.Length; i++)
+            {
+                var type = types[i];
+                if (TryAddType(definitions, type)) { kept?.Add(type); continue; }
+                kept ??= [.. types[..i]];
+            }
+            if (kept != null) file.Types = kept.ToArray();
+        }
+    }
+
+    internal static bool TryAddType(Dictionary<string, IBirTypeDeclaration> definitions, IBirTypeDeclaration type)
+    {
+        var name = type.Name.Value;
+        if (definitions.TryAdd(name, type)) return true;
+        if (!type.Generated.OrDefault() || !Equivalent((BirGraphValue)type, (BirGraphValue)definitions[name]))
+            throw new InvalidOperationException($"bir2cir: conflicting type declarations for '{name}'");
+        return false;
+    }
+
+    // Independently expanded copies allocate fresh locals. Compare their binding
+    // slots on detached graphs; captures, free names and declaration keys stay exact.
+    static bool Equivalent(BirGraphValue left, BirGraphValue right)
+    {
+        if (left.StructurallyEquals(right)) return true;
+        if (left is not BirClassDefinition a || right is not BirClassDefinition b) return false;
+        return Normalized(a).StructurallyEquals(Normalized(b));
+
+        static BirClassDefinition Normalized(BirClassDefinition definition)
+        {
+            var copy = (BirClassDefinition)definition.DeepClone();
+            var empty = System.Collections.Immutable.ImmutableDictionary<string, string>.Empty;
+            int next = 0;
+            foreach (var method in copy.Methods.OrEmpty()) Visit(method, empty);
+            return copy;
+
+            void Visit(BirGraphValue node, System.Collections.Immutable.ImmutableDictionary<string, string> scope)
+            {
+                if (node == null || node is IBirExecutablePayload) return;
+                if (node is IBirTypeDeclaration or BirClosureDefinition) scope = empty;
+                string Read(string name) => scope.GetValueOrDefault(name) ?? "free:" + name;
+                switch (node)
+                {
+                    case BirLocal { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
+                    case BirSetLocal { Name.HasValue: true } n: n.Name = Read(n.Name.Value); break;
+                    case BirByRefLoad { Local.HasValue: true } n: n.Local = Read(n.Local.Value); break;
+                    case BirByRefStore { Local.HasValue: true } n: n.Local = Read(n.Local.Value); break;
+                    case BirInlineCapture { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
+                    case BirCaptureDescriptor { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
+                }
+
+                // Captures, initializers and loop inputs see the enclosing
+                // scope. Only the statement region introduces its binders.
+                node.VisitSourceChildren(child => Visit(child.Value, scope), region => {
+                    var current = scope;
+                    string Bind(string name)
+                    {
+                        var slot = "slot:" + next++;
+                        current = current.SetItem(name, slot);
+                        return slot;
+                    }
+                    node.VisitSourceParameters((name, _) => current = current.Remove(name));
+                    switch (node)
+                    {
+                        case BirForArray { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
+                        case BirForIn { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
+                        case BirCatch { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
+                    }
+                    foreach (var statement in region.Statements)
+                    {
+                        Visit((BirGraphValue)statement, current);
+                        if (statement is BirVariable { Name.HasValue: true } local) local.Name = Bind(local.Name.Value);
+                    }
+                    if (region.Result is { } result) Visit(result.Value, current);
+                });
+            }
+        }
+    }
+
+    // A local ordinal can witness an ID (checked by SelectedLocalConstructorIndex).
+    // A physical external link instead replaces its source selection.
+    static bool Conflicting(OptionalField<string> id, OptionalField<string> key,
+        OptionalField<BirMemberReference> link, OptionalField<int> ordinal) =>
+        link.HasValue && (id.HasValue || key.HasValue || ordinal.HasValue)
+        || key.HasValue && (id.HasValue || ordinal.HasValue);
 
     // An imported body does not acquire any of the consumer's local declarations.
     internal static void Admit(BirGraphValue payload, string path, LocalOwners sourceOwners = null) =>
         Validate(payload, Boundary.Materialized, path, sourceOwners);
-
-    // An input operand of a module that declares nothing itself (self-tests).
-    internal static void ValidateInput(BirGraphValue root, string path) =>
-        Validate(root, Boundary.Input, path, null);
 
     // A payload about to be encoded for consumers.
     internal static void Publish(BirGraphValue payload, string path) =>
@@ -98,8 +181,6 @@ static partial class DeclarationSelectionCustody
             switch (node)
             {
                 case BirCallStatic call:
-                    if (boundary == Boundary.Input && call.MemberRef.IsPresent)
-                        throw new InvalidOperationException($"bir2cir: {path}: bound static target in source BIR");
                     RequireCall("call", StaticOwner(call), call.Method.OrDefault(), call.Args.OrEmpty().Length,
                         call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue
                             || LocalCarrier(node) || call.RuntimeStaticSlot != null && !portable,
@@ -133,8 +214,14 @@ static partial class DeclarationSelectionCustody
                             false, InstanceRole(call));
                     break;
                 case BirConstrainedCall call:
-                    Require("constrained call", call.Iface.OrDefault(), call.Method.OrDefault(),
-                        call.DeclarationId.HasValue || call.NativeMethodKey.HasValue || call.MemberRef.HasValue || LocalCarrier(node));
+                    if (call.Target.LocalDefinition == null || portable)
+                    {
+                        try { call.Target.Checked(); }
+                        catch (FormatException invalid)
+                        {
+                            throw new InvalidOperationException($"bir2cir: {path}: {invalid.Message} on constrained call '{call.Method.OrDefault()}'", invalid);
+                        }
+                    }
                     break;
                 case BirNativeStatic call:
                     Require("CLR call", call.Type.OrDefault(), call.Method.OrDefault(), call.NativeMethodKey.HasValue || call.MemberRef.HasValue);
@@ -148,6 +235,14 @@ static partial class DeclarationSelectionCustody
                 case BirGenericInstance call:
                     Require("CLR call", call.Type.OrDefault(), call.Method.OrDefault(), call.NativeMethodKey.HasValue || call.MemberRef.HasValue);
                     break;
+                // Kotlin declaration IDs and CLR keys are alternative selections,
+                // not an ordered list of candidates for the same constructor.
+                case BirNew n when Conflicting(n.ConstructorDeclarationId, n.ConstructorNativeKey, n.MemberRef, n.LocalCtorIndex):
+                case BirNewClr { MemberRef.HasValue: true, ConstructorNativeKey.HasValue: true }:
+                case BirConstructor c when Conflicting(c.DelegationDeclarationId, c.DelegationNativeKey, c.BaseCtorRef, c.LocalCtorIndex)
+                    || c.ThisArgs.HasValue && (c.BaseCtorRef.HasValue || c.BaseArgs.HasValue || c.DelegationNativeKey.HasValue):
+                case BirAttribute a when Conflicting(a.ConstructorDeclarationId, a.ConstructorNativeKey, a.MemberRef, a.LocalCtorIndex):
+                    throw new InvalidOperationException($"bir2cir: {path}: conflicting constructor selections");
                 case BirNew construction:
                     Require("construction", construction.Type.OrDefault(), "<init>",
                         construction.ConstructorDeclarationId.HasValue || construction.ConstructorNativeKey.HasValue
@@ -228,7 +323,6 @@ static partial class DeclarationSelectionCustody
         bool LocalCarrier(BirGraphValue node) => !portable
             && (node.LocalMethodDefinition != null || node is BirCallStatic { LocalMethodDefinitionSlot.HasValue: true }
                 or BirCallInstance { LocalMethodDefinitionSlot.HasValue: true }
-                or BirConstrainedCall { LocalMethodDefinitionSlot.HasValue: true }
                 or BirNewDelegate { LocalMethodDefinitionSlot.HasValue: true }
                 or BirNewBoundDelegate { LocalMethodDefinitionSlot.HasValue: true });
 
@@ -313,7 +407,7 @@ static partial class DeclarationSelectionCustody
     static TypeNode StaticOwner(BirCallStatic call) =>
         call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault();
 
-    // Source/payload boundaries can carry inherited dispatch as a lineage. On
+    // Payloads can carry inherited dispatch as a lineage. On
     // entry to the physical binder it must already be an exact operand.
     static bool CanDeferLineage(BirCallInstance call, Boundary boundary)
     {
@@ -328,7 +422,6 @@ static partial class DeclarationSelectionCustody
 
     static string Describe(Boundary boundary) => boundary switch
     {
-        Boundary.Input => "input",
         Boundary.Materialized => "materialized payload",
         Boundary.Outgoing => "outgoing payload",
         _ => "bound",

@@ -52,6 +52,24 @@ static partial class InheritedMemberOwnerBinding
         } };
         var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
         ProjectOwners(new[] { consumer, definitions }, references, (_, _) => false);
+        BirCallInstance ProjectPublic(TypeNode owner)
+        {
+            var edge = new BirOverride { Owner = owner, Member = "read", Kind = "method",
+                DeclarationId = "read-id", SelectedPublicDeclaration = true };
+            var call = direct with { Target = BirInstanceTarget.Inherited(receiverOwner, new[] { edge }) };
+            var body = new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(),
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } };
+            ProjectOwners([consumer with { Methods = new[] { body } }, definitions], references, (_, _) => true);
+            return call;
+        }
+        if (ProjectPublic(expectedOwner).DeclarationId.OrDefault() != "read-id")
+            throw new InvalidOperationException("Lost a selected Kotlin ancestor");
+        try
+        {
+            ProjectPublic(new TypeNode.Fqn("probe.Unrelated"));
+            throw new InvalidOperationException("Accepted an unrelated selected Kotlin ancestor");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("outside its receiver hierarchy")) { }
         if (direct.OwnerType.Value != expectedOwner || bound.OwnerType.Value != expectedOwner || bound.CalleeOwner.Value != expectedOwner
             || native.Type.Value != expectedOwner || property.Type.Value != expectedOwner || setter.Type.Value != expectedOwner
             || add.Type.Value != expectedOwner || remove.Type.Value != expectedOwner || clrDelegate.ClrType.Value != expectedOwner
@@ -74,6 +92,18 @@ static partial class InheritedMemberOwnerBinding
             || ProjectUseOwner(new TypeNode.Fqn("probe.Contract"), new TypeNode.Fqn("probe.Inner", new TypeNode[] { text, variable }),
                 false, false, null, shape, references, true) != new TypeNode.Fqn("probe.Contract", new TypeNode[] { text }))
             throw new InvalidOperationException("Source owner projection guessed an ambiguous owner or permuted own-first source arguments");
+        var fixedOwner = new TypeNode.Fqn("probe.Contract", [new TypeNode.Fqn("kotlin.Int")]);
+        foreach (var sourceFrames in new[] { true, false })
+            if (ProjectUseOwner(fixedOwner, new TypeNode.Fqn("probe.Inner", [text, variable]), false, false, null,
+                    shape, references, sourceFrames) != null)
+                throw new InvalidOperationException("Receiver replaced an already constructed declaring owner");
+        var mixed = new TypeNode.Fqn("probe.Pair", [new TypeNode.Array(variable), text, variable]);
+        var number = new TypeNode.Fqn("kotlin.Int");
+        var array = new TypeNode.Array(number);
+        if (!FitsSelectedFrame(mixed, mixed with { Args = [array, text, number] })
+            || FitsSelectedFrame(mixed, mixed with { Args = [array, number, number] })
+            || FitsSelectedFrame(mixed, mixed with { Args = [array, text, text] }))
+            throw new InvalidOperationException("Inherited substitution changed a fixed or repeated argument");
         var nativeReceiver = new TypeNode.Fqn("probe.Receiver`2", [variable, text]) { Assembly = "Native" };
         var openAncestor = new TypeNode.Fqn("probe.Contract`1", [new TypeNode.Tv("type", 1)]) { Assembly = "Contract" };
         var ancestor = new BirOverride { Owner = openAncestor, Member = "unusedEdgeLabel", Kind = "method", NativeMethodKey = "exact" };

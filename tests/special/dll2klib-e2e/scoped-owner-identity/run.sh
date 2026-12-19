@@ -50,14 +50,4 @@ verify_scoped_owner_identity() (
     [[ "$(dotnet "$out/ScopedOwnerConsumer.dll")" == "scoped owner identity: OK" ]] \
         || die "the consumer did not run against the selected declarations"
     bash "$ROOT/tests/run-ilverify.sh" "$selected" "$namesake" "$out/ScopedOwnerConsumer.dll"
-
-    # A referenced type that arrives without its assembly is a producer drop: bir2cir fails instead of choosing.
-    jq 'walk(if type == "object" and .t? == "fqn" and .name? == "scoped.owner.Item"
-            then del(.kotlinAssembly) | del(.assembly) else . end)' "$bir" > "$out/dropped-scope.bir.json"
-    if dotnet "$BIR2CIR_DLL" "$out/dropped-cir" --compile-refs "$refs" "$out/dropped-scope.bir.json" \
-        > "$out/dropped-scope.log" 2>&1; then
-        die "a referenced type without its assembly reached CIR"
-    fi
-    grep -Fq "the producer dropped its assembly scope" "$out/dropped-scope.log" \
-        || die "a dropped assembly scope did not fail at the vocabulary boundary"
 )

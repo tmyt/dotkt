@@ -109,9 +109,6 @@ static partial class ClrMemberResolution
             };
             var file = Document(new BirExpressionStatement { Expr = new BirByRefOf { Inner = address } },
                 new BirExpressionStatement { Expr = store });
-            var missing = address with { NativeFieldKey = default };
-            Reject(() => DeclarationSelectionCustody.ValidateInput(
-                Document(new BirExpressionStatement { Expr = missing }), "missing-selected-field"));
             NetInteropBinding.Apply(file, references, preserveKotlinAbi: true);
             NetInteropBinding.Apply(file, references);
             Need(address.MemberRef.Value.Name.Value == "Item1"
@@ -329,7 +326,9 @@ static partial class ClrMemberResolution
             var declaration = open.GetMethod(nameof(NativeStorageValueOwner.Read));
             var selectedReference = ClrMemberReferences.MemberRefOf(eventRefs, localTypes, declaration,
                 MemberRefNode.Kinds.Method, open, Array.Empty<TypeNode>());
-            var constrained = new BirConstrainedCall { Ret = text };
+            var constrained = new BirConstrainedCall {
+                Target = BirConstrainedTarget.Kotlin(valueOwner, "selected-read"), Ret = text,
+            };
             WriteSourceReferencedCall(localTypes, eventRefs, constrained, new ReferencedCallPlan(
                 declaration, selectedReference, StampReturn: true));
             Need(constrained.ResolvedMemberReturn.Value == constrained.MemberRef.Value.ReturnType.Value

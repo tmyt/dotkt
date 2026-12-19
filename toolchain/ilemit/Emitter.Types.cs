@@ -41,12 +41,8 @@ sealed partial class Emitter
     // A bare type-IDENTITY string (no legacy grammar prefix — those are retired, #48): a CLR-shorthand primitive routes
     // through MapType (which owns the shorthand switch — `argTypes` may synthesize e.g. "string" so the ctor-overload
     // lookup binds StringBuilder(String) not StringBuilder(Int32)); every other bare FQN resolves by reflection.
-    Type ClrRef(string s) =>
-        PrimShorthand.Contains(s) ? MapType(s) :
-        UnscopedType(s);
-
-    static readonly HashSet<string> PrimShorthand = new(StringComparer.Ordinal)
-    { "void", "object", "string", "int", "long", "short", "sbyte", "double", "float", "bool", "char", "uint", "ulong", "ushort", "byte" };
+    Type ClrRef(string s) => DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(s) is { } primitive
+        ? Bcl(primitive) : UnscopedType(s);
 
     Type RequireGenericArgument(Type type, object source)
     {
@@ -78,10 +74,13 @@ sealed partial class Emitter
         DotKt.Bir.TypeNode.Tv tv => ResolveTv(tv),
         DotKt.Bir.TypeNode.Fqn f when f.KotlinAssembly != null || f.ProducerRelative != null =>
             throw new InvalidOperationException($"Kotlin declaration '{f.Name}' reached CIR without a physical owner"),
+        DotKt.Bir.TypeNode.Fqn { LocalDefinition: true } f =>
+            (f.Assembly == null && f.Args == null ? EmittedDefinition(f.Name, 0)?.AsType : null)
+                ?? throw new InvalidOperationException($"Invalid local TypeDef link '{f.Name}'"),
         DotKt.Bir.TypeNode.Fqn { Assembly: not null } f => f.Args is { Length: > 0 }
             ? ConstructedType(ResolveScopedType(f), f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray())
             : ResolveScopedType(f),
-        DotKt.Bir.TypeNode.Fqn { Args: null } f => MapType(f.Name),   // reuse the shorthand / bare-FQN resolver
+        DotKt.Bir.TypeNode.Fqn { Args: null } f => MapType(f.Name),
         DotKt.Bir.TypeNode.Fqn f => ConstructGeneric(f.Name, f.Args),
         _ => throw new NotSupportedException($"unencodable CIR type node `{t.GetType().Name}`"),
     };
@@ -149,7 +148,10 @@ sealed partial class Emitter
 
     // A System.Type token, unlike a value signature, may denote an open generic TypeDef.
     Type MapTypeToken(DotKt.Bir.TypeNode type) =>
-        type is DotKt.Bir.TypeNode.Fqn { Args: null, DeclarationAssembly: null } f && _types.TryGetValue(f.Name, out var local)
+        type is DotKt.Bir.TypeNode.Fqn { Args: null, DeclarationAssembly: null } f &&
+            (f.LocalDefinition == true || !DotKt.Toolchain.ExactReferenceTypeName.IsPrimitiveName(f.Name)
+                && DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(f.Name) == null) &&
+            _types.TryGetValue(f.Name, out var local) && local.TypeParams.Count != 0
             ? local.AsType : MapType(type);
 
     // A `tv` (scope + flattened index) -> the CLR generic-parameter builder: scope "method" -> the method's own params
@@ -171,18 +173,7 @@ sealed partial class Emitter
     Type MapType(string t)
     {
         if (t == "dotkt$stackptr") return Bcl("System.Byte").MakePointerType();   // a localloc'd stack buffer pointer (unverifiable)
-        return t switch
-        {
-            "void" => Bcl("System.Void"), "int" => Bcl("System.Int32"), "long" => Bcl("System.Int64"),
-            "double" => Bcl("System.Double"), "float" => Bcl("System.Single"), "bool" => Bcl("System.Boolean"),
-            "char" => Bcl("System.Char"), "string" => Bcl("System.String"), "object" => Bcl("System.Object"),
-            "uint" => Bcl("System.UInt32"), "ulong" => Bcl("System.UInt64"), "byte" => Bcl("System.Byte"), "ushort" => Bcl("System.UInt16"),
-            // .NET-aligned 8-bit tokens (#54): token "sbyte" is SIGNED (kotlin.Byte, -128..127); token "byte" is
-            // UNSIGNED (kotlin.UByte, System.Byte, 0..255) — matching int/short/long naming.
-            "short" => Bcl("System.Int16"), "sbyte" => Bcl("System.SByte"),
-            // Any other bare name is unscoped: this output's own TypeDef or an ECMA primitive token.
-            _ => UnscopedType(t),
-        };
+        return ClrRef(t);
     }
 
 }

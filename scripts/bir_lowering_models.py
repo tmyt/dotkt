@@ -91,7 +91,8 @@ PHYSICAL_DECLARATIONS = {
 }
 
 
-CALL_TARGETS = {"BirCallInstance": "birInstanceTarget", "BirCallStatic": "birStaticTarget"}
+CALL_TARGETS = {"BirCallInstance": "birInstanceTarget", "BirCallStatic": "birStaticTarget",
+                "BirConstrainedCall": "birConstrainedTarget"}
 
 
 def compose_shapes(definitions):
@@ -114,14 +115,16 @@ def compose_shapes(definitions):
 
     shapes = {key: normalize(copy.deepcopy(shape)) for key, shape in definitions.items()
               if isinstance(shape, dict) and shape.get("x-dotkt-model", {}).get("domain") in
-              {"birCore", "birCoreValues", "birLoweringValues", "birTarget"} and key not in {"birConditionalBranch", "birElseBranch"}}
+              {"birCore", "birCoreValues", "birLoweringValues", "birTarget", "birLoweringTarget"} and key not in {"birConditionalBranch", "birElseBranch"}}
     for shape in shapes.values():
         shape["properties"].update(shape["x-dotkt-model"].get("loweringProperties", {}))
     # A selection belongs to the call: its type and child roles participate
     # in the call's own frame walks, not a new lexical scope. CIR projects
     # only the physical owner after the source selection has been consumed.
     for name, target in CALL_TARGETS.items():
-        shape = shapes[name[0].lower() + name[1:]]
+        shape = shapes.get(name[0].lower() + name[1:])
+        if shape is None:
+            continue  # A lowering-born dispatch gets its target from the CIR profile below.
         call = shape["properties"]
         del call["target"]
         shape["properties"] = {
@@ -137,6 +140,9 @@ def compose_shapes(definitions):
                                   if not value.get("x-dotkt-cir-only")}
         physical["properties"].update(normalize(info.get("sourceProperties", {})))
         physical["properties"].update(normalize(info.get("loweringProperties", {})))
+        if profile := info.get("loweringCallTarget"):
+            physical["properties"].update({
+                k: v for k, v in shapes[profile]["properties"].items() if k != "kind" and k not in physical["properties"]})
         tag = physical["properties"]["k"]["const"]
         if tag in source_tags:
             target = shapes[source_tags[tag]]
@@ -510,7 +516,7 @@ def outputs(root, definitions):
         if info.get("attributeValue"): bases += ["IBirAttributeValue"]
         if info.get("executablePayload"): bases += ["IBirExecutablePayload"]
         if key in {"birClassDefinition", "birInterfaceDefinition", "birEnumDefinition"}: bases += ["IBirTypeDeclaration"]
-        target = info["domain"] == "birTarget"
+        target = info["domain"] in {"birTarget", "birLoweringTarget"}
         selection = shapes[CALL_TARGETS[name]]["properties"] if name in CALL_TARGETS else {}
         if target:
             model += [f"internal sealed partial record {name}", "{", f"    private {name}() {{ }}"]
@@ -583,6 +589,9 @@ def outputs(root, definitions):
         if selection:
             typ = shapes[CALL_TARGETS[name]]["x-dotkt-model"]["name"]
             model += [f"    internal {typ} Target {{ get; set; }} = {typ}.Lowered();"]
+        if name == "BirConstrainedCall":
+            model += ["    internal override MethodDefinitionIdentity? LocalMethodDefinition",
+                      "    { get => Target.LocalDefinition; set => Target = Target.WithLocalDefinition(value); }"]
         for field, value in fields:
             prop = member(field)
             if field in selection:

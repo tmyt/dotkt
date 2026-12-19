@@ -57,8 +57,9 @@ static partial class ClrMemberResolution
                     call.TypeArgs.OrEmpty().Length, call.ResolvedMemberParams.OrDefault());
                 break;
             case BirConstrainedCall call:
-                call.NativeMethodKey = AuthoredMethodKey(refs, call.Iface.OrDefault(), call.Method.Value, true,
-                    call.TypeArgs.OrEmpty().Length, call.ResolvedMemberParams.OrDefault() ?? call.Sig.OrDefault());
+                call.Target = call.Target.AuthorNative(
+                    AuthoredMethodKey(refs, call.Iface.OrDefault(), call.Method.Value, true,
+                        call.TypeArgs.OrEmpty().Length, call.ResolvedMemberParams.OrDefault() ?? call.Sig.OrDefault()));
                 break;
             case BirClrStaticDelegate construction:
                 construction.NativeMethodKey = AuthoredMethodKey(refs, construction.ClrType.OrDefault(), construction.Method.Value, false,

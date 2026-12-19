@@ -22,7 +22,7 @@ class BclValueTypeInteropTests {
         assertEquals("00:00:05", a.ToString())
         val cmp: (TimeSpan) -> Int = a::CompareTo   // non-virtual struct call through the captured receiver
         assertEquals(-1, cmp(b))                    // -1
-        val g: () -> String = a::ToString           // constrained Object.ToString slot over the captured TimeSpan
+        val g: () -> String = a::ToString           // selected override on the captured TimeSpan
         assertEquals("00:00:05", g())               // 00:00:05
         val nullable: TimeSpan? = a
         val fromNullable: () -> String = nullable!!::ToString

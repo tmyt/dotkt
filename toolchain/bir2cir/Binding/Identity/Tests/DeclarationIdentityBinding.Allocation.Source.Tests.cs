@@ -108,7 +108,12 @@ static partial class DeclarationIdentityBinding
         var stat = new BirCallStatic {
             Target = BirStaticTarget.Kotlin(id), Sig = Signature(), Prop = "get", Args = arguments };
         var instance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, id), Sig = Signature(), Prop = "get", Recv = receiver };
-        var constrained = new BirConstrainedCall { DeclarationId = id, Sig = Signature(), Prop = "get" };
+        var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(default, id), Sig = Signature(), Prop = "get" };
+        var prelinked = new BirConstrainedCall {
+            Target = BirConstrainedTarget.Transfer(Named("Owner"), "ordinary", default, default,
+                RuntimeMethodDefinitions.IdentityOf(selected)),
+            Sig = Signature(), Prop = "get",
+        };
         var unbound = new BirNewDelegate { DeclarationId = id, Sig = Signature() };
         var bound = new BirNewBoundDelegate { DeclarationId = id, Sig = Signature() };
         var attributeValue = new BirAttributeLiteral { Type = Named("System.String"), Value = new BirLiteral.TextLiteral("source") };
@@ -131,7 +136,7 @@ static partial class DeclarationIdentityBinding
         var semanticFacts = new SourceDeclarationSignatures();
         semanticFacts.Capture(new[] { new BirFileDeclaration { Methods = new[] { semantic } } });
         var owner = new BirClassDefinition { Name = "Owner", Methods = new[] { consumed, slot, cold, alias, absent, semantic } };
-        var expressions = new IBirExpression[] { stat, instance, constrained, unbound, bound };
+        var expressions = new IBirExpression[] { stat, instance, constrained, prelinked, unbound, bound };
         var caller = new BirFunctionDeclaration { Name = "caller", Body = expressions.Select(expression =>
             (IBirStatement)new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) }).ToArray() };
         var root = new BirFileDeclaration { Methods = new[] { selected, accessor, caller }, Types = new IBirTypeDeclaration[] { owner } };
@@ -160,12 +165,23 @@ static partial class DeclarationIdentityBinding
         foreach (var expression in expressions)
             Require(!((BirGraphValue)expression).DeclarationIdentityFact.IsPresent, "a selected local use retained its ID");
         var definition = selected.LocalMethodDefinition;
-        Require(definition != null && new BirGraphValue[] { stat, instance, constrained, unbound, bound }
+        Require(definition != null && new BirGraphValue[] { stat, instance, constrained, prelinked, unbound, bound }
             .All(use => ReferenceEquals(use.LocalMethodDefinition, definition) && ReferenceEquals(use.DeepClone().LocalMethodDefinition, definition)),
             "the source ID was consumed without transferring the selected MethodDef");
+        Require(prelinked.Method.Value == "physicalSelected" && prelinked.CalleeRet.Value == selected.Ret.Value
+            && prelinked.CalleeParams.Value.Length == 3 && !prelinked.Prop.IsPresent,
+            "a prelinked constrained call stamped the source provenance instead of its selected declaration");
         var projected = RuntimeMethodDefinitions.CloneForNewDefinitions(selected, out var copies);
         Require(!ReferenceEquals(RuntimeMethodDefinitions.IdentityOf(projected), definition),
             "an additional physical MethodDef was born with the original declaration's identity");
+        var relocatedConstrained = (BirConstrainedCall)prelinked.DeepClone();
+        var relocatedIface = RuntimeMethodDefinitions.RelocateExecutableOwner(relocatedConstrained,
+            "iface", prelinked.Iface.Value, Named("ProjectedOwner"), copies);
+        relocatedConstrained.Target = relocatedConstrained.Target.WithIface(relocatedIface);
+        Require(ReferenceEquals(relocatedConstrained.LocalMethodDefinition, projected.LocalMethodDefinition)
+            && ReferenceEquals(prelinked.LocalMethodDefinition, definition)
+            && relocatedConstrained.Iface.Value == Named("ProjectedOwner"),
+            "a constrained use did not relocate with the selected local definition");
         var relocatedCall = (BirCallInstance)instance.DeepClone();
         relocatedCall.Target = relocatedCall.Target.WithOwnerType(RuntimeMethodDefinitions.RelocateExecutableOwner(relocatedCall, "ownerType",
             Named("Owner"), Named("ProjectedOwner"), copies));

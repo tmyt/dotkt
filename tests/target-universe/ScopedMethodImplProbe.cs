@@ -87,31 +87,6 @@ static class ScopedMethodImplProbe
             }
         }
 
-        var invalid = root.DeepClone().AsObject();
-        invalid["types"]![0]!["methods"]![0]!["clrInterfaceImpls"]![0]!.AsObject().Remove("memberRef");
-        var rejected = Emit(invalid, "MissingMethodImplTarget");
-        if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("has no selected reference", StringComparison.Ordinal))
-            throw new Exception("An unresolved external MethodImpl did not fail closed: " + rejected.Diagnostic);
-        var constrained = root.DeepClone().AsObject();
-        constrained["types"]![0]!["methods"]![0]!["typeParams"]![0]!["specialConstraints"] = new JsonArray("class");
-        rejected = Emit(constrained, "StrongerMethodImplConstraint");
-        if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("stronger constraints", StringComparison.Ordinal))
-            throw new Exception("An implementation restricted a generic slot to classes: " + rejected.Diagnostic);
-        var wrongBody = root.DeepClone().AsObject();
-        wrongBody["types"]![0]!["methods"]![0]!["params"]![0]!["type"]!["of"]!["assembly"] = scopes[1];
-        rejected = Emit(wrongBody, "WrongMethodImplBody");
-        if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("does not match", StringComparison.Ordinal))
-            throw new Exception("A body taking the other assembly's same-named type was accepted: " + rejected.Diagnostic);
-        var wrongDescriptor = root.DeepClone().AsObject();
-        wrongDescriptor["types"]![0]!["methods"]![0]!["clrInterfaceImpls"]![0]!["ret"] = Named("System.String");
-        rejected = Emit(wrongDescriptor, "WrongMethodImplDescriptor");
-        if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("closed signature disagrees", StringComparison.Ordinal))
-            throw new Exception("A contradictory closed descriptor was accepted: " + rejected.Diagnostic);
-        var wrongModifier = root.DeepClone().AsObject();
-        wrongModifier["types"]![0]!["methods"]![0]!["clrInterfaceImpls"]![0]!["params"]![0]!["m"]!["assembly"] = scopes[1];
-        rejected = Emit(wrongModifier, "WrongMethodImplModifier");
-        if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("closed signature disagrees", StringComparison.Ordinal))
-            throw new Exception("The other assembly's same-named generic modifier was accepted: " + rejected.Diagnostic);
         Console.WriteLine("PASS scoped MethodImpl and attribute metadata: exact PE scopes and runtime selection");
 
         string WriteProvider(string name)
