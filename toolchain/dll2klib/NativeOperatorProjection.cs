@@ -154,8 +154,8 @@ internal sealed partial class AssemblyScanner
             ProjectStaticOwnerParameters(owner, method, view, names, signatures, context);
         view.Name = names.String(name);
         view.Flags &= ~(1 << 18); // package extension, not a static class member
-        if (name is "not" or "compareTo") view.Flags |= 1 << 8;
-        else if (view.ValueParameter.Count == 2) view.Flags |= 1 << 9;
+        if (name is "not" or "compareTo") view.Flags |= Flags.Operator;
+        else if (view.ValueParameter.Count == 2) view.Flags |= Flags.Infix;
         view.ReceiverType = view.ValueParameter[0].Type;
         view.ValueParameter.RemoveAt(0);
         AddLowPriorityAnnotation(view.FunctionAnnotation, names);
