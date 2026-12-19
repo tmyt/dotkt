@@ -24,7 +24,8 @@ static partial class AnySlotRebind
             if (node is not BirCallInstance call || !call.AnySlot.OrDefault()) return node;
             var slot = ObjectSlotRename.SlotOf(call.Method.OrDefault());
             var superCall = call.Super.OrDefault();
-            var owner = (call.OwnerType.OrDefault() as TypeNode.Fqn)?.Name;
+            var owner = call.OwnerType.OrDefault() is TypeNode.Fqn selected && BirTypeLowering.UsesCompilerVocabulary(selected)
+                ? selected.Name : null;
             if (IsVirtualToString(call))
             {
                 if (call.OwnerType.OrDefault() is TypeNode.Fqn ownerType

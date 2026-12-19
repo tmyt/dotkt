@@ -193,7 +193,7 @@ static partial class MemberCallSubstitution
             owner = semanticOwner with { Args = owner.Args };
             instance = false;
         }
-        if (instance && IsSourceProperty(node, "storage", "get")
+        if (instance && IsSourceProperty(node, "storage", "get") && BirTypeLowering.UsesCompilerVocabulary(owner)
             && UnsignedArraySignedElem.TryGetValue(ownerToken, out var signedElement))
             return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(signedElement)), E = CopyCallExpression(node.Receiver.OrDefault()) };
         // The inherited interface's exact slot, closed in the direct owner's frame, owns this call.
@@ -315,7 +315,7 @@ static partial class MemberCallSubstitution
                         }
             }
         }
-        if (instance && AliasHelperHoist.IsNativeArrayOwner(owner.Name))
+        if (instance && BirTypeLowering.UsesCompilerVocabulary(owner) && AliasHelperHoist.IsNativeArrayOwner(owner.Name))
         {
             if (AliasHelperHoist.UsesNativeArrayObjectSlot(owner.Name, node.Instance.AnySlot.OrDefault()))
                 return new BirObjectMethod { Method = node.Method, Recv = CopyCallExpression(node.Receiver.OrDefault()),

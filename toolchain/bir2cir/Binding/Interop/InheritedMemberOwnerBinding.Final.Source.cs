@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class InheritedMemberOwnerBinding
 {
     // This is a current physical lookup, not the captured source-selection
-    // catalog. Duplicate type names are last-wins; declaration IDs must be unique.
+    // catalog. Each physical owner must have exactly one definition.
     sealed class PhysicalTypeDef : TypeShape
     {
         public IBirTypeDeclaration Declaration;
@@ -28,9 +28,9 @@ static partial class InheritedMemberOwnerBinding
         {
             var shape = SourceShape(declaration);
             if (shape?.Name == null) continue;
-            types[shape.Name] = new PhysicalTypeDef { Name = shape.Name, Kind = shape.Kind,
+            types.Add(shape.Name, new PhysicalTypeDef { Name = shape.Name, Kind = shape.Kind,
                 TypeParamCount = shape.TypeParamCount, Base = shape.Base, Interfaces = shape.Interfaces,
-                Declaration = declaration };
+                Declaration = declaration });
         }
         var candidates = new Dictionary<string, List<PhysicalDeclaration>>(StringComparer.Ordinal);
         foreach (var type in types.Values)

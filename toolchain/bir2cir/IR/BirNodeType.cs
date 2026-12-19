@@ -12,7 +12,7 @@ static class BirNodeType
     static readonly TypeNode Nothing = new TypeNode.Fqn("kotlin.Nothing");
 
     internal static TypeNode Of(BirGraphNode node, Func<BirGraphNode, TypeNode> recurse = null,
-        Func<string, string> primitiveArrayElement = null, ReferenceMetadataIndex references = null)
+        Func<TypeNode.Fqn, string> primitiveArrayElement = null, ReferenceMetadataIndex references = null)
     {
         if (node == null) return null;
         recurse ??= value => Of(value, null, primitiveArrayElement, references);
@@ -87,7 +87,7 @@ static class BirNodeType
     static TypeNode Branch(TypeNode first, IBirExpression second, Func<IBirExpression, TypeNode> value) =>
         first != null && !NodeType.IsNothing(first) ? first : value(second) ?? first;
 
-    static TypeNode Block(BirValueBlock block, Func<BirGraphNode, TypeNode> recurse, Func<string, string> primitiveArrayElement)
+    static TypeNode Block(BirValueBlock block, Func<BirGraphNode, TypeNode> recurse, Func<TypeNode.Fqn, string> primitiveArrayElement)
     {
         Dictionary<string, TypeNode> variables = null;
         foreach (var statement in block.Stmts.OrEmpty())
@@ -155,7 +155,7 @@ static class BirNodeType
                 throw new InvalidOperationException("Audit owning node-local type for " + node.Tag);
         }
         var read = new BirArrayGet { Array = new BirConstant { Type = new TypeNode.Fqn("kotlin.IntArray") } };
-        if (Of(read) != null || Of(read, primitiveArrayElement: name => name == "kotlin.IntArray" ? "kotlin.Int" : null) != Integer)
+        if (Of(read) != null || Of(read, primitiveArrayElement: BirTypeLowering.PrimitiveArrayElement) != Integer)
             throw new InvalidOperationException("Owning node-local type invented a specialized-array mapping");
         Console.WriteLine("[owning node-local types] self-test OK (all current node families, stamps, block scope, branches, caller-owned array facts)");
     }

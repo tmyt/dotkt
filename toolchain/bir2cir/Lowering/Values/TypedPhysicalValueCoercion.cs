@@ -1582,7 +1582,7 @@ static partial class TypedPhysicalValueCoercion
             return SignatureValueTypes.Of(slot);
         }
         var inferred = BirNodeType.Of(node as BirGraphNode, child => ExprType(child, scope, index),
-            name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null);
+            BirTypeLowering.PrimitiveArrayElement);
         return SignatureValueTypes.Of(index.ReferenceBuild ? inferred : BirTypeLowering.CanonicalExpressionResult(inferred));
     }
 

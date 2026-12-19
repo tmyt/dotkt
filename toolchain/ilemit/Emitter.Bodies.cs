@@ -48,8 +48,9 @@ sealed partial class Emitter
         if (c.ThisArgs.HasValue)
         {
             // `constructor(...) : this(...)` -> delegate to a sibling ctor (it runs field inits / base call).
-            foreach (var a in c.ThisArgs.Value) EmitExpr(a);
             ConstructorInfo sibling = LinkLocalCtor(ti, c.LocalCtorIndex.Value);
+            RequireArgCount(c.ThisArgs.Value.Length, ti.CtorDefs[c.LocalCtorIndex.Value].Params.Length, "sibling constructor");
+            foreach (var a in c.ThisArgs.Value) EmitExpr(a);
             // Inside a GENERIC type, the sibling ctor must be referenced through the SELF-instantiation
             // `C`1<!T>` (the type over its OWN generic params), NOT the open definition `C`1` — a bare
             // `call C`1::.ctor` is "not fully instantiated" at JIT. Mirrors the base-ctor anchoring below
@@ -65,10 +66,10 @@ sealed partial class Emitter
             // bir2cir has already resolved the Kotlin delegation onto its physical CLR constructor and carried the
             // declaration as baseCtorRef. Reuse the same exact-link path as newClr; this layer does not form or rank
             // a constructor candidate set from the argument expressions.
-            if (c.LocalCtorIndex.IsPresent)
-                throw new InvalidOperationException("an external base cannot use a local constructor ordinal");
             var ctor = RequiredRef<ConstructorInfo>(c.BaseCtorRef.OrDefault(), "constructor delegation");
-            if (c.BaseArgs.HasValue) EmitArgs(c.BaseArgs.Value, ParametersOf(ctor));
+            if (!SameEmittedType(ti.TB.BaseType, ctor.DeclaringType))
+                throw new InvalidOperationException("constructor delegation does not target the constructed direct base");
+            EmitArgs(c.BaseArgs.OrEmpty(), ParametersOf(ctor));
             EmitConstructor(_il, OpCodes.Call, ctor);
         }
         else if (ti.LocalBase is { } localBase)
@@ -80,8 +81,7 @@ sealed partial class Emitter
             var index = c.LocalCtorIndex.Value;
             ConstructorInfo bctor = LinkLocalCtor(localBase, index);
             var args = c.BaseArgs.OrEmpty();
-            if (args.Length != localBase.CtorDefs[index].Params.Length)
-                throw new InvalidOperationException("base arguments do not match the selected local constructor");
+            RequireArgCount(args.Length, localBase.CtorDefs[index].Params.Length, "base constructor");
             // A generic base instantiated over THIS type's own type params (`class D<T> : Base<T>()`) has its
             // parent set to the CONSTRUCTED base `Base<!T>` (ti.TB.BaseType); the base-ctor operand must be scoped
             // to that constructed type, not the open definition `Base<>` — a bare `call Base``1::.ctor` is "not
@@ -95,6 +95,8 @@ sealed partial class Emitter
         }
         else
         {
+            if (c.BaseCtorRef.IsPresent || c.LocalCtorIndex.IsPresent || c.BaseArgs.OrEmpty().Length != 0)
+                throw new InvalidOperationException("constructor delegation has no declared base");
             EmitConstructor(_il, OpCodes.Call, WellKnown<ConstructorInfo>("Object.ctor"));
         }
         foreach (var s in c.Body) EmitStmt(s);
@@ -543,9 +545,8 @@ sealed partial class Emitter
 
     void EmitArgs(ICirExpression[] args, ParameterInfo[] ps)
     {
-        int i = 0;
-        foreach (var a in args) { EmitArg(a, ps[i].ParameterType); i++; }
-        RequireArgCount(i, ps.Length, "CLR call");
+        RequireArgCount(args.Length, ps.Length, "CLR call");
+        for (var i = 0; i < args.Length; i++) EmitArg(args[i], ps[i].ParameterType);
     }
 
     static void RequireArgCount(int actual, int expected, string target)

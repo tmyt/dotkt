@@ -8,11 +8,13 @@ public static partial class IrSanity
 {
     public static void Check(IEnumerable<CirFileDeclaration> files)
     {
+        var definitions = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files)
         {
             CheckCirContainer(file.FileClass, file, false);
             foreach (var type in file.Types)
             {
+                if (!definitions.Add(type.Name)) throw new IrSanityException(type.Name, "duplicate CIR type declaration");
                 CheckCollectionViewFaces(type.Name, type.Interfaces.OrEmpty());
                 CheckCirContainer(type.Name, type, type.Kind == CirTypeKind.Interface);
             }
@@ -41,6 +43,9 @@ public static partial class IrSanity
         }
         foreach (var ctor in container.DeclaredConstructors)
         {
+            if (ctor.ThisArgs.HasValue && (ctor.BaseArgs.HasValue || !ctor.LocalCtorIndex.HasValue)
+                || ctor.BaseCtorRef.HasValue && (ctor.ThisArgs.HasValue || ctor.LocalCtorIndex.HasValue))
+                throw new IrSanityException(owner + "..ctor", "inconsistent constructor delegation links");
             var roots = new List<ICirNode[]> { ctor.Body };
             if (ctor.PreStmts.HasValue) roots.Add(ctor.PreStmts.Value);
             if (ctor.ThisArgs.HasValue) roots.Add(ctor.ThisArgs.Value);

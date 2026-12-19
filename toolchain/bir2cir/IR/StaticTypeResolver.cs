@@ -92,7 +92,7 @@ static class StaticType
     public static TypeNode Surface(JsonNode node, BirScope scope)
     {
         if (node is not JsonObject o) return null;
-        TypeNode Core() => NodeType.Of(o, x => Surface(x, scope), PrimArrayElem);
+        TypeNode Core() => NodeType.Of(o, x => Surface(x, scope), BirTypeLowering.PrimitiveArrayElement);
         switch ((o["k"] as JsonValue)?.GetValue<string>())
         {
             // A local read: the frontend stamp (accurate incl. smart-cast); else the declared type from the lexical
@@ -137,9 +137,5 @@ static class StaticType
     // array type used by physical slots; normalize only its array-producing arms
     // here rather than duplicate their derivation rules.
     static TypeNode ArrayAsFqn(TypeNode t) => t is TypeNode.Array a ? new TypeNode.Fqn("kotlin.Array", new[] { a.Elem }) : t;
-
-    // The specialized-array element table the shared deriver deliberately does not restate (`kotlin.IntArray` ->
-    // `kotlin.Int`), passed to it as the one table the toolchain already keeps.
-    static string PrimArrayElem(string name) => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var e) ? e : null;
 
 }

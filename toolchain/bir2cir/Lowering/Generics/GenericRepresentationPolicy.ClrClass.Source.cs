@@ -29,7 +29,7 @@ sealed partial class GenericRepresentationPolicy
             if (slot is TypeNode.Tv parameter)
                 return !nullable && parameter.Scope == "type" && parameter.I >= 0 && parameter.I < frame;
             if (slot is not TypeNode.Fqn named || named.Name is "kotlin.Unit" or "kotlin.Nothing"
-                || BirTypeLowering.PrimArrayElem.ContainsKey(named.Name))
+                || BirTypeLowering.PrimitiveArrayElement(named) != null)
                 return false;
             var args = named.Args ?? [];
             if (args.Any(arg => !OrdinarySlot(arg, frame, nullable: false))) return false;

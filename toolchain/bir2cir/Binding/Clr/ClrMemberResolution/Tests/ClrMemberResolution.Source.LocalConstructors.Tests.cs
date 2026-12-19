@@ -108,11 +108,12 @@ static partial class ClrMemberResolution
             var first = new BirFileDeclaration { FileClass = "Fixture", Methods = new[] { method },
                 AssemblyAttrs = new[] { label, importedLabel },
                 Types = new IBirTypeDeclaration[] { box, functions, baseType, derived, listType, callbacks, leaf, parent, attributeType } };
-            // Genuine shared declaration copies have identical ordered ctor
-            // vectors. Pin which actual record supplies the first-wins index.
+            box.Generated = true;
             var second = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { (BirClassDefinition)box.DeepClone() } };
             var roots = new[] { first, second };
-            Need(ReferenceEquals(LocalConstructorDefinitions(roots)["Box"], box), "shared type index is not first-wins");
+            DeclarationSelectionCustody.CanonicalizeInputTypes(roots);
+            Need(second.Types.Value.Length == 0 && ReferenceEquals(LocalConstructorDefinitions(roots)["Box"], box),
+                "identical generated input did not share a single constructor vector");
             var types = first.Types.Value; var constructors = box.Ctors.Value; var methods = first.Methods.Value;
             ResolveLocalConstructors(localTypes, references, roots);
             Need(label.LocalCtorIndex.Value == 1 && !label.ConstructorDeclarationId.IsPresent
@@ -153,6 +154,15 @@ static partial class ClrMemberResolution
                 catch (InvalidOperationException failure) when (failure.Message == message) { return true; }
                 return false;
             }
+            foreach (var wrong in new[] { 0, 2 })
+            {
+                label.ConstructorDeclarationId = "selected-label";
+                label.LocalCtorIndex = wrong;
+                Need(Refused($"bir2cir: selected constructor ordinal {wrong} disagrees with 'Label'"),
+                    "an attribute constructor ID overwrote a conflicting ordinal");
+            }
+            label.LocalCtorIndex = 1;
+            ResolveLocalConstructors(localTypes, references, roots);
             byIdentity.LocalCtorIndex = default;
             byIdentity.MemberSignature = new TypeNode[] { ownerT };
             Need(Refused("bir2cir: new Box has no selected local constructor on 'Box'"),

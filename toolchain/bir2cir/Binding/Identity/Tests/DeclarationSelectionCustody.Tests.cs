@@ -71,6 +71,18 @@ static partial class DeclarationSelectionCustody
             CheckConstructor(create, create with { ConstructorNativeKey = "other" });
             CheckConstructor(forward, forward with { DelegationNativeKey = "other" });
             CheckConstructor(attribute, attribute with { ConstructorNativeKey = "other" });
+            var link = new BirMemberReference { Name = ".ctor" };
+            CheckConstructor(create, create with { MemberRef = link });
+            CheckConstructor(forward, forward with { BaseCtorRef = link });
+            CheckConstructor(attribute, attribute with { MemberRef = link });
+            var nativeCtor = new BirNewClr { Type = clr, ConstructorNativeKey = "selected" };
+            CheckConstructor(nativeCtor, nativeCtor with { MemberRef = link });
+            var generated = new BirClassDefinition { Name = "G", Generated = true, Ctors = new[] { forward } };
+            var other = generated with { Ctors = new[] { forward with { DelegationDeclarationId = "other" } } };
+            var left = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { generated } };
+            var right = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { other } };
+            Require(Rejection(() => CanonicalizeInputTypes([left, right])) != null
+                && Rejection(() => CanonicalizeInputTypes([right, left])) != null, "conflicting generated definitions");
 
             var inherited = new BirCallInstance { Target = BirInstanceTarget.Inherited(imported, new[] {
                 new BirOverride { Owner = imported with { Name = "Contract" }, Kind = "method", DeclarationId = "m" },

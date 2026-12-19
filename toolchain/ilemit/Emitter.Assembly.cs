@@ -12,7 +12,9 @@ using DotKt.Cir;
 // EmitAssembly passes 1-6 (DefineType/bases/signatures/bodies/.cctor/entry/bake), bridges, and Save.
 sealed partial class Emitter
 {
-    public void EmitAssembly(List<CirFileDeclaration> documents)
+    CirMethod _entryPoint;
+
+    public void EmitAssembly(List<CirFileDeclaration> documents, bool library = false)
     {
         var files = IlEmit.MergeByFileClass(documents);
         // #84 Phase 4: run the in-process CIR SANITY gate at the CIR boundary, BEFORE any emit — malformed CIR
@@ -20,6 +22,14 @@ sealed partial class Emitter
         // (routed through Phase 1's diagnostic) instead of a cryptic Reflection.Emit crash / silent BadImageFormat.
         // See Emitter.Sanity.cs. Pure fail-fast validation: a valid CIR reaches emission unchanged.
         CheckCir(files);
+        // A library can contain unrelated main functions. Only a PE startup
+        // request consumes the compiler's entry markers.
+        if (!library)
+            foreach (var method in files.SelectMany(file => file.Methods).Where(method => method.EntryPoint.OrDefault()))
+            {
+                if (_entryPoint != null) throw new InvalidOperationException("multiple entry points for one executable");
+                _entryPoint = method;
+            }
         // An empty source set has no body/signature operation that can consume a fixed member. Keep empty-library
         // emission independent of the stdlib binding table so deleting the final source can replace the previous
         // assembly with a valid metadata-only shell instead of retaining stale declarations.
@@ -124,7 +134,8 @@ sealed partial class Emitter
                 progressed = true;
                 var name = type.Name;
                 var generated = type.Generated.OrDefault();
-                if (generated && _types.ContainsKey(name)) continue;
+                if (_types.ContainsKey(name))
+                    throw new InvalidOperationException($"CIR type '{name}' conflicts with a materialized file class");
 
                 if (type.Kind == CirTypeKind.Delegate)
                 {
@@ -231,7 +242,8 @@ sealed partial class Emitter
                 // bir2cir's ReadOnlyCollectionViewInterfaces states — is already in this array.
                 foreach (var i in implementingDeclaration.Interfaces.OrEmpty())
                 {
-                    if (i is not DotKt.Bir.TypeNode.Fqn iFqn) continue;
+                    if (i is not DotKt.Bir.TypeNode.Fqn iFqn)
+                        throw new FormatException("CIR interface must be an fqn Type node");
                     var application = InterfaceOwnerType(iFqn, out var localInterface);
                     ti.TB.AddInterfaceImplementation(application);
                     if (!_interfaceApplications.TryGetValue(ti.TB, out var applications))
@@ -687,7 +699,7 @@ sealed partial class Emitter
         if (m.Generated.OrDefault())
             StampCompilerGenerated(mb);
         RecordMethodDefinition(ti, m, mb);
-        if (ti.IsFileClass && m.EntryPoint.OrDefault())
+        if (ti.IsFileClass && ReferenceEquals(m, _entryPoint))
         {
             ti.EntryPointTarget = mb;
             ti.EntryPointAttrs = m.EntryPointAttrs;

@@ -103,16 +103,18 @@ static partial class InheritedMemberOwnerBinding
         Require(nativeOwner == native.Type.Value && idCall.Ret.Value == text,
             "already-closed physical result was substituted twice");
 
-        // Last-wins type definitions and ambiguous-ID exclusion are independent
-        // of hierarchy signature fitting; do not select a source twin by accident.
+        // Conflicting physical definitions must not supply an owner by traversal order.
         var oldBase = new BirClassDefinition { Name = "owner.Base", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { Method("read", text) } };
         var old = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { oldBase } };
         idCall.LocalMethodDefinition = null;
         idCall.Target = idCall.Target.WithOwnerType(derivedText); idCall.Sig = new TypeNode[] { any };
-        ApplyAll(new[] { old, file }, refs);
-        Require(idCall.Sig.Value.SequenceEqual(new TypeNode[] { any }) && idCall.OwnerType.Value == baseText,
-            "current last-wins physical type lookup used an earlier declaration");
+        foreach (var pair in new[] { new[] { old, file }, new[] { file, old } })
+        {
+            try { ApplyAll(pair, refs); }
+            catch (ArgumentException) { continue; }
+            throw new InvalidOperationException("conflicting physical definitions selected by input order");
+        }
         var own = Method("read", any); own.Ret = tv; derivedDefinition.Methods = new[] { useMethod, own };
         var duplicate = Method("unrelated"); duplicate.DeclarationId = "base-read";
         var duplicateType = new BirClassDefinition { Name = "owner.Unrelated", Kind = "class", Methods = new[] { duplicate } };

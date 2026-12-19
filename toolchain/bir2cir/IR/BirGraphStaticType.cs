@@ -42,7 +42,7 @@ static class BirGraphStaticType
             BirSpreadConcat value => Array(value.Elem.OrDefault()),
             BirEnumValues value => Array(value.Type.OrDefault()),
             _ => BirNodeType.Of(node as BirGraphNode, value => Surface(value, locals),
-                name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null),
+                BirTypeLowering.PrimitiveArrayElement),
         };
     }
 }
