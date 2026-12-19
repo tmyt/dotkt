@@ -700,7 +700,8 @@ static partial class KotlinOverrideSlotBridge
                 // The late reference lookup returns the actual MethodDef header, including
                 // when the selected declaration is reached through an inherited interface.
                 var physicalSignature = physicalProjection != null || nativeOwner != null || phase == Phase.PhysicalBridges;
-                var slotOwnerArguments = phase == Phase.PhysicalBridges && inheritedProjectionId != null
+                // Both suspend entry points must close the projection on the reached physical application.
+                var slotOwnerArguments = phase != Phase.DeclarationMoves && inheritedProjectionId != null
                     ? supArgs : accessorKind != null ? physicalSelectedArgs : sourceSlotArgs;
                 var slotParams = slotParams0
                     .Select(t => SupertypeGraph.SubstOwnerTvs(DeclaredSlot(t, isValue, physical: physicalSignature),
