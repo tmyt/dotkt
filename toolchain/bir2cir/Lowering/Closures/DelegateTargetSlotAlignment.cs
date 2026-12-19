@@ -17,6 +17,7 @@ using DotKt.Bir.Lowering;
 static partial class DelegateTargetSlotAlignment
 {
     static ValueTypeOracle _isValue = _ => false;
+    internal static void ResetModule() => _isValue = _ => false;
     sealed record Target(int File, BirFunctionDeclaration Method);
 
     // Parameter indices address the delegate vector, including an extension

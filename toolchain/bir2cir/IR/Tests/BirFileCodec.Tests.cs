@@ -7,6 +7,40 @@ using MessagePack;
 
 static partial class BirFileCodec
 {
+    internal static void InMemoryLoweringTest()
+    {
+        // A nested CharSequence needs a module-local adapter even on the second invocation.
+        var type = new TypeNode.Fqn("System.Tuple`1", [new TypeNode.Fqn("kotlin.CharSequence")]);
+        var bytes = Encode(new BirFileDeclaration { FileClass = "MemoryKt",
+            Fields = new[] { new BirFieldDeclaration { Name = "text", Type = type, Static = true } },
+            Methods = Array.Empty<BirFunctionDeclaration>(), Types = Array.Empty<IBirTypeDeclaration>() });
+        var core = typeof(object).Assembly.Location;
+        string[] references = [core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")];
+        CirFileDeclaration Lower()
+        {
+            var files = Bir2Cir.Lower([("memory.bir.msgpack", bytes)], references);
+            var file = files.Single(f => f.OutputName == "memory.cir.json");
+            if (file.Model.FileClass != "MemoryKt" || file.Model.Fields.Single().Name != "text"
+                || files.Count(f => f.OutputName == "000-dotkt-roundtrip-attrs.cir.json") != 1
+                || files.SelectMany(f => f.Model.Types).Count(t => t.Name == "dotkt$StringCharSequence") != 1)
+                throw new InvalidOperationException("In-memory lowering lost a declaration or module-local adapter");
+            return file.Model;
+        }
+
+        var first = Lower();
+        var snapshot = CirFileCodec.Encode(first);
+        // A reserved output name fails after adapter synthesis. Retry the same BIR under a new name.
+        try
+        {
+            Bir2Cir.Lower([("000-dotkt-roundtrip-attrs.bir.msgpack", bytes)], references);
+            throw new InvalidOperationException("Expected a synthetic output name collision");
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("reserved synthetic CIR name")) { }
+        var retry = Lower();
+        if (ReferenceEquals(first.Fields, retry.Fields) || !snapshot.SequenceEqual(CirFileCodec.Encode(first)))
+            throw new InvalidOperationException("In-memory lowering reused or mutated an earlier result");
+    }
+
     internal static void SelfTest()
     {
         byte[] Json(BirFileDeclaration file) => BirCarrier.EncodeBody(BirCarrier.JsonV1, file, (writer, value) => value.WriteJson(writer));

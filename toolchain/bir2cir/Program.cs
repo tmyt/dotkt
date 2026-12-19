@@ -11,8 +11,65 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 using DotKt.Toolchain;
 
-static class Bir2Cir
+public static class Bir2Cir
 {
+    // Several lowering passes still own process-wide state (e.g. InlineBirStash).
+    static readonly object LoweringLock = new();
+
+    /// <summary>
+    /// Lower one application module from named, framed MessagePack BIR buffers produced
+    /// by this toolchain. Names are logical paths used for diagnostics and output names.
+    /// Compile references are assembly paths. Results include synthetic files and
+    /// use the CLI's default .cir.json names, without serializing or writing the models.
+    /// </summary>
+    /// <remarks>
+    /// Calls are serialized. Each call builds a fresh reference index and decodes a new
+    /// graph. Synthetic local names are internal and can differ between invocations.
+    /// Output names use only the input basename, not its directory. Supply distinct
+    /// basenames if the host uses these names as keys.
+    /// </remarks>
+    public static IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(
+        IReadOnlyList<(string Name, ReadOnlyMemory<byte> Content)> inputs,
+        IReadOnlyList<string> compileReferences, bool release = false)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(compileReferences);
+        if (inputs.Count == 0) throw new ArgumentException("Expected at least one BIR input", nameof(inputs));
+
+        var options = new DriverOptions("", compileReferences, [], BuildStdlibMode.App, false, Release: release);
+        if (Monitor.IsEntered(LoweringLock))
+            throw new InvalidOperationException("Recursive BIR lowering is not supported");
+        lock (LoweringLock)
+        {
+            try
+            {
+                var result = new Pipeline(options).Lower(inputs.Select(input =>
+                {
+                    ArgumentException.ThrowIfNullOrWhiteSpace(input.Name, nameof(inputs));
+                    return (input.Name, BirFileCodec.Decode(input.Content));
+                }));
+                return result.CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
+            }
+            finally
+            {
+                // Do not retain a module's decisions, source graph or reference index in a long-lived host.
+                ClosureSynthesis.ClearPendingCaptureRefusals();
+                StringCharSequenceBridge.ResetModule();
+                InlineBirStash.Reset();
+                OwnerConstrainedMethodLowering.Reset(null);
+                ForeignStarProjectionBinding.ResetModule();
+                StarProjectionLowering.ResetModule();
+                CapturedGenericInvocation.ResetModule();
+                DeclarationSignatureIdentity.ResetModule();
+                ContinuationErasure.ResetModule();
+                KotlinRuntimeTypeWitness.ValueRepresentations = null;
+                MemberCallSubstitution.ResetModule();
+                NullableTvErasureCallRealign.ResetModule();
+                DelegateTargetSlotAlignment.ResetModule();
+            }
+        }
+    }
+
     static int Main(string[] args)
     {
         try
@@ -99,6 +156,7 @@ static class Bir2Cir
                 InheritedClassInterfaceBridge.LateSourceSelfTest();
                 CovariantInterfaceReturnBridge.SourceSelfTest();
                 BirFileCodec.SelfTest();
+                BirFileCodec.InMemoryLoweringTest();
                 BirGraphMutationTests.SelfTest();
                 ClrTypeVariance.SelfTest();
                 PhysicalValueCoercion.SelfTest();
@@ -337,7 +395,21 @@ sealed class Pipeline
     public void Run()
     {
         Directory.CreateDirectory(_options.OutDir);
+        var (birFiles, cirFiles, refCount) = Lower(_options.Inputs.Select(input =>
+        {
+            var path = Path.GetFullPath(input);
+            return (path, BirFileCodec.Read(path));
+        }));
+        WriteCirFiles(cirFiles);
 
+        var suspend = SuspendShapeAnalysis.Combine(birFiles.Select(f => f.Suspend));
+        Console.Error.WriteLine(
+            $"bir2cir: lowered {birFiles.Count} BIR file(s) -> {_options.OutDir} ({refCount} ref(s), build: {(_options.RefBuild ? "reference" : "substitute/app")}, suspend: {suspend.FunctionCount} fn)");
+    }
+
+    internal (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) Lower(
+        IEnumerable<(string Path, BirFileDeclaration Source)> inputs)
+    {
         using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
             metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
         if (_options.StdlibMode != BuildStdlibMode.App)
@@ -347,9 +419,8 @@ sealed class Pipeline
         // reported if a consumer selects that declaration.
         var diagnostics = refs.Diagnostics.ToList();
         foreach (var d in diagnostics) Console.Error.WriteLine($"bir2cir: WARNING ref-scan diagnostic: {d}");
-        var module = LoadBirFiles(_options.Inputs, _options.RefBuild, _options.SubstituteStdlibBuild,
+        var module = LoadBirFiles(inputs, _options.RefBuild, _options.SubstituteStdlibBuild,
             _options.StdlibMode == BuildStdlibMode.App, refs);
-        var birFiles = module.Files;
         var cirFiles = TransformFiles(module, refs);
         if (_options.ReflectionRestricted
             && (ForeignStarProjectionBinding.UsedRuntimeFallback || StarProjectionLowering.UsedRuntimeFallback))
@@ -362,22 +433,15 @@ sealed class Pipeline
                 + "NativeAOT/trimming must preserve the enum declaration and its generated API metadata");
         // Validate the physical graph once, at its producer.
         CheckCirSanity(cirFiles);
-        WriteCirFiles(cirFiles);
-
-        var suspend = SuspendShapeAnalysis.Combine(birFiles.Select(f => f.Suspend));
-        Console.Error.WriteLine(
-            $"bir2cir: lowered {birFiles.Count} BIR file(s) -> {_options.OutDir} ({refs.Count} ref(s), build: {(_options.RefBuild ? "reference" : "substitute/app")}, suspend: {suspend.FunctionCount} fn)");
+        return (module.Files, cirFiles, refs.Count);
     }
 
-    LoadedBirModule LoadBirFiles(IReadOnlyList<string> inputs, bool referenceBuild, bool substituteStdlibBuild, bool appBuild,
-        ReferenceMetadataIndex refs)
+    LoadedBirModule LoadBirFiles(IEnumerable<(string Path, BirFileDeclaration Source)> inputs,
+        bool referenceBuild, bool substituteStdlibBuild, bool appBuild, ReferenceMetadataIndex refs)
     {
-        var inputsWithSources = new List<(string Path, DotKt.Bir.Lowering.BirFileDeclaration Source, SuspendShapeAnalysis Suspend)>();
-        foreach (var input in inputs)
-        {
-            var path = Path.GetFullPath(input);
-            inputsWithSources.Add((path, BirFileCodec.Read(path), null));
-        }
+        var inputsWithSources = new List<(string Path, BirFileDeclaration Source, SuspendShapeAnalysis Suspend)>();
+        foreach (var (path, source) in inputs)
+            inputsWithSources.Add((path, source, null));
         DeclarationSelectionCustody.CanonicalizeInputTypes(inputsWithSources.Select(input => input.Source));
         foreach (var input in inputsWithSources)
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);

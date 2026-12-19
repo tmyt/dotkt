@@ -16,6 +16,7 @@ static partial class StarProjectionLowering
     static readonly TypeNode Bool = new TypeNode.Fqn("kotlin.Boolean");
     static readonly TypeNode Int = new TypeNode.Fqn("kotlin.Int");
     public static bool UsedRuntimeFallback { get; private set; }
+    internal static void ResetModule() => UsedRuntimeFallback = false;
 
     static readonly Dictionary<string, string> NonGenericIface = new(StringComparer.Ordinal) {
         ["kotlin.collections.Iterable"] = "System.Collections.IEnumerable",
