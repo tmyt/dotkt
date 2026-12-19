@@ -1,5 +1,9 @@
 # DotKt — Kotlin → .NET (CLR) compiler
 
+> [!WARNING]
+> **DotKt is unstable.** Any release may introduce breaking changes to the
+> internal ABI or metadata format.
+
 A compiler that runs **Kotlin on .NET**. It reuses the official Kotlin frontend
 (`kotlin-compiler-embeddable` 2.4.21 — Configuration / FIR / Fir2Ir, so resolution and type
 checking are the real thing) and replaces only the backend, lowering **Kotlin IR → CIL** that
