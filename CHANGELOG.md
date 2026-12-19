@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.39 (2026-12-19)
+
+- Fix a 0.9.38 regression that prevented calls to inherited abstract methods and properties through generic interfaces, including `Deferred.start()` and `CancellableContinuation.context` (#2571).
+
 ## 0.9.38 (2026-12-19)
 
 - Keep ordinary functions distinct from Kotlin IR operations even when names match, and lower exhaustive `when` expressions in default arguments imported from another DLL (#2390).
