@@ -84,6 +84,34 @@ static partial class DeclarationSelectionCustody
             Require(Rejection(() => CanonicalizeInputTypes([left, right])) != null
                 && Rejection(() => CanonicalizeInputTypes([right, left])) != null, "conflicting generated definitions");
 
+            BirClassDefinition ReadsBeforeBinding(string read) => generated with { Methods = new[] {
+                new BirFunctionDeclaration { Name = "run", Params = new[] {
+                    new BirParameter { Name = "p", Type = integer }, new BirParameter { Name = "q", Type = integer },
+                }, Body = new IBirStatement[] {
+                    new BirVariable { Name = "saved", Type = integer, Init = new BirLocal { Name = read } },
+                    new BirVariable { Name = read, Type = integer },
+                    new BirReturn { Value = new BirLocal { Name = "saved" } },
+                } },
+            } };
+            Require(!Equivalent(ReadsBeforeBinding("p"), ReadsBeforeBinding("q")),
+                "a later local erased a parameter read in a generated method");
+            BirClassDefinition Scoped(string name, string read) => generated with { Methods = new[] {
+                new BirFunctionDeclaration { Body = new IBirStatement[] {
+                    new BirVariable { Name = name, Type = integer },
+                    new BirExpressionStatement { Expr = new BirInlineLambda {
+                        Params = new[] { new BirLambdaParameter { Name = "x", Type = integer } },
+                        Captures = new[] { new BirInlineCapture { Name = "cap", Value = new BirLocal { Name = read } } },
+                        Result = new BirLocal { Name = "x" },
+                    } },
+                    new BirForArray { Var = "loop-" + name, Body = new IBirStatement[] {
+                        new BirExpressionStatement { Expr = new BirLocal { Name = "loop-" + name } },
+                    } },
+                } },
+            } };
+            Require(Equivalent(Scoped("x", "x"), Scoped("fresh", "fresh"))
+                && !Equivalent(Scoped("x", "x"), Scoped("fresh", "x")),
+                "generated copies lost a lexical loop or capture binding");
+
             var inherited = new BirCallInstance { Target = BirInstanceTarget.Inherited(imported, new[] {
                 new BirOverride { Owner = imported with { Name = "Contract" }, Kind = "method", DeclarationId = "m" },
             }), Method = "m" };

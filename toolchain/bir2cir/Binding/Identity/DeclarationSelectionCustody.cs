@@ -62,17 +62,51 @@ static partial class DeclarationSelectionCustody
         static BirClassDefinition Normalized(BirClassDefinition definition)
         {
             var copy = (BirClassDefinition)definition.DeepClone();
-            foreach (var method in copy.Methods.OrEmpty())
-            {
-                var slots = new Dictionary<string, string>(StringComparer.Ordinal);
-                string Slot(string name)
-                {
-                    if (!slots.TryGetValue(name, out var slot)) slots[name] = slot = "\0" + slots.Count;
-                    return slot;
-                }
-                InlineExpansion.RenameLocalsJoint(Slot, method.Body.OrEmpty().Cast<BirGraphValue>().ToArray());
-            }
+            var empty = System.Collections.Immutable.ImmutableDictionary<string, string>.Empty;
+            int next = 0;
+            foreach (var method in copy.Methods.OrEmpty()) Visit(method, empty);
             return copy;
+
+            void Visit(BirGraphValue node, System.Collections.Immutable.ImmutableDictionary<string, string> scope)
+            {
+                if (node == null || node is IBirExecutablePayload) return;
+                if (node is IBirTypeDeclaration or BirClosureDefinition) scope = empty;
+                string Read(string name) => scope.GetValueOrDefault(name) ?? "free:" + name;
+                switch (node)
+                {
+                    case BirLocal { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
+                    case BirSetLocal { Name.HasValue: true } n: n.Name = Read(n.Name.Value); break;
+                    case BirByRefLoad { Local.HasValue: true } n: n.Local = Read(n.Local.Value); break;
+                    case BirByRefStore { Local.HasValue: true } n: n.Local = Read(n.Local.Value); break;
+                    case BirInlineCapture { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
+                    case BirCaptureDescriptor { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
+                }
+
+                // Captures, initializers and loop inputs see the enclosing
+                // scope. Only the statement region introduces its binders.
+                node.VisitSourceChildren(child => Visit(child.Value, scope), region => {
+                    var current = scope;
+                    string Bind(string name)
+                    {
+                        var slot = "slot:" + next++;
+                        current = current.SetItem(name, slot);
+                        return slot;
+                    }
+                    node.VisitSourceParameters((name, _) => current = current.Remove(name));
+                    switch (node)
+                    {
+                        case BirForArray { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
+                        case BirForIn { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
+                        case BirCatch { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
+                    }
+                    foreach (var statement in region.Statements)
+                    {
+                        Visit((BirGraphValue)statement, current);
+                        if (statement is BirVariable { Name.HasValue: true } local) local.Name = Bind(local.Name.Value);
+                    }
+                    if (region.Result is { } result) Visit(result.Value, current);
+                });
+            }
         }
     }
 

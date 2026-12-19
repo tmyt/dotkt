@@ -640,20 +640,12 @@ static class ReferenceMetadataReader
                         if (defaults != null) AddKotlinDefaults(metadata, declarationIdentity.Id, defaults);
                         metadata.MemberBindings.Add(binding);
                         // Index the imported inline body by the declaration that owns it.
-                        if (ExecutableCarrier(method.Module, method.MetadataToken, KotlinInlineAttr) is { } inline)
+                        if (declarationIdentity?.Id is string declarationId
+                            && ExecutableCarrier(method.Module, method.MetadataToken, KotlinInlineAttr) is { } inline)
                         {
-                            try
-                            {
-                                var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!);
-                                OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!);
-                                if (declarationIdentity?.Id is string declarationId
-                                    && !metadata.InlinePayloadsByDeclarationId.TryAdd(declarationId, decoded))
-                                    throw new InvalidDataException($"duplicate inline declaration identity '{declarationId}'");
-                            }
-                            catch (Exception ex)
-                            {
-                                throw new InvalidDataException(null, ex);
-                            }
+                            var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!);
+                            OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!);
+                            AddInline(metadata, declarationId, decoded);
                         }
                     }
                     catch (FileNotFoundException missing) when (trusted)
@@ -1677,7 +1669,7 @@ static class ReferenceMetadataReader
             if (a == null) continue;
             var bir = DefaultBirCarrier.Import(a.StringValue!, a.BytesValue!, method.Module.Assembly.GetName().Name!,
                 $"default payload of {method.DeclaringType!.FullName}.{method.Name} parameter {p.Position}");
-            (map ??= new Dictionary<int, IBirExpression>())[a.Int32Value!.Value] = bir;
+            AddDefault(map ??= new(), a.Int32Value!.Value, bir);
         }
         return map;
     }
@@ -1967,6 +1959,20 @@ static class ReferenceMetadataReader
         TypeKeyKind.Int8 or TypeKeyKind.Int16 or TypeKeyKind.Int32 or TypeKeyKind.Int64 or
         TypeKeyKind.Float32 or TypeKeyKind.Float64 or TypeKeyKind.Boolean or TypeKeyKind.Char or
         TypeKeyKind.UInt8 or TypeKeyKind.UInt16 or TypeKeyKind.UInt32 or TypeKeyKind.UInt64;
+
+    internal static void AddDefault(Dictionary<int, IBirExpression> defaults, int index, IBirExpression expression)
+    {
+        if (index < 0 || !defaults.TryAdd(index, expression))
+            throw new InvalidDataException($"invalid or duplicate Kotlin default argument position {index}");
+    }
+
+    internal static void AddInline(ReferenceDotKtMetadata metadata, string declarationId, BirInlinePayload payload)
+    {
+        if (payload.DeclarationId.OrDefault() != declarationId)
+            throw new InvalidDataException($"inline body does not belong to declaration '{declarationId}'");
+        if (!metadata.InlinePayloadsByDeclarationId.TryAdd(declarationId, payload))
+            throw new InvalidDataException($"duplicate inline declaration identity '{declarationId}'");
+    }
 
     static void AddKotlinDefaults(ReferenceDotKtMetadata metadata, string declarationId,
         Dictionary<int, IBirExpression> defaults)
