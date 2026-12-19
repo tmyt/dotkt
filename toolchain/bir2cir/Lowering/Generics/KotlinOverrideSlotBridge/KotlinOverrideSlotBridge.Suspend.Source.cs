@@ -46,12 +46,13 @@ static partial class KotlinOverrideSlotBridge
             var bridges = new Dictionary<ForwarderKey, BirFunctionDeclaration>();
             var claims = new Dictionary<(OverrideMethod Body, string Shape), List<SelectedSlot>>();
             var ordinal = 0;
+            // Local and imported obligations both follow the selected source-to-carrier edge.
             var localViewProjection = SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy,
                 refs, localViewEdges, OverrideLineageType, index.Definitions, includeBaseClasses: true);
             SelectSlots(owner, index.Definitions, views, candidates, ownArguments, isValue, refs,
                 Phase.SuspendValueBridges, refBuild, localTypeNames, mapping, representations, (_, _) => false,
                 Fill, signatures, originals, physicalSlotType: Physical,
-                selectedLocalViewApplication: localViewProjection,
+                selectedInterfaceApplication: localViewProjection, selectedLocalViewApplication: localViewProjection,
                 sourceApplicationOrder: localViewEdges?.SourceOrder);
 
             bool CanPassAsObject(TypeNode type, OverrideMethod implementation)
