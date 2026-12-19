@@ -209,6 +209,10 @@ static partial class CollectionHelperBinding
             ["args"] = new JsonArray(),
             ["sty"] = TypeJson.Write(new TypeNode.Fqn("kotlin.collections.Iterator", [variable])),
         });
+        var unknown = Call("kotlin.collections.List", variable, "listIterator");
+        unknown["target"][DeclarationIdentityBinding.Key] = "unknown";
+        var unknownIndex = body.Count;
+        body.Add(unknown);
         var methods = new JsonArray(new[] { "clrProjectedViewIsEmpty", "clrProjectedViewIterator",
                 "clrProjectedViewContains", "clrProjectedViewContainsAll", "clrProjectedViewListIterator", "clrProjectedCollAdd" }
             .Select(name => (JsonNode)Helper(name)).ToArray());
@@ -270,6 +274,7 @@ static partial class CollectionHelperBinding
             || TypeJson.Read(body[inheritedIndex]["typeArgs"][0]) != variable
             || Text(body[inheritedIndex + 1]["k"]) != "callInstance"
             || TypeJson.Read(body[innerIndex]["typeArgs"][0]) != variable
+            || Text(body[unknownIndex]["k"]) != "callInstance"
             || Text(body[selectedIteratorIndex]["k"]) != "callInstance"
             || Text(body[selectedIteratorIndex]["target"][DeclarationIdentityBinding.Key]) != "selected-iterator")
             throw new InvalidOperationException("Source collection helper selection changed projection, default index or exact-owner routing");
