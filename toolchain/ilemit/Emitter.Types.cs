@@ -149,6 +149,8 @@ sealed partial class Emitter
     // A System.Type token, unlike a value signature, may denote an open generic TypeDef.
     Type MapTypeToken(DotKt.Bir.TypeNode type) =>
         type is DotKt.Bir.TypeNode.Fqn { Args: null, DeclarationAssembly: null } f &&
+            (f.LocalDefinition == true || !DotKt.Toolchain.ExactReferenceTypeName.IsPrimitiveName(f.Name)
+                && DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(f.Name) == null) &&
             _types.TryGetValue(f.Name, out var local) && local.TypeParams.Count != 0
             ? local.AsType : MapType(type);
 

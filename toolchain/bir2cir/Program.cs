@@ -388,6 +388,12 @@ sealed class Pipeline
             var (path, inputSource, _) = inputsWithSources[input];
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(inputSource);
             DeclarationSelectionCustody.Validate(inputSource, DeclarationSelectionCustody.Boundary.Input, path, inputOwners);
+        }
+        // Bind the live source before introducing physical carrier signatures.
+        localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
+        for (var input = 0; input < inputsWithSources.Count; input++)
+        {
+            var (path, inputSource, _) = inputsWithSources[input];
             SharedSyntheticSynthesis.SelectCellConstructions(inputSource);
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
@@ -403,7 +409,6 @@ sealed class Pipeline
             inputsWithSources[input] = (path, source, suspend);
         }
         FileFacadePlacement.Apply(inputsWithSources.Select(input => input.Source).ToArray());
-        localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
 
         IEnumerable<DotKt.Bir.Lowering.BirFileDeclaration> TakeSources()
         {
@@ -508,7 +513,10 @@ sealed class Pipeline
         // frames still exist. Representation rewrites those owning occurrences
         // in place; restoration keeps the transformed payload, not an old copy.
         var restoreDefaultFrames = DefaultArgSplice.PrepareInlineDefaults(captured, refs,
-            referenceBuild ? null : aliasConstructorDelegations.ApplyMaterialized, bindLocalDefaultFields);
+            referenceBuild ? null : aliasConstructorDelegations.ApplyMaterialized, node => {
+                localClassifiers.BindNode(node);
+                bindLocalDefaultFields(node);
+            });
         // Runtime bodies consume the paired reference declaration's ABI by its
         // exact source identity, independently of their own body-only demand.
         var declaredMethodFrames = substituteStdlibBuild

@@ -17,7 +17,6 @@ sealed class LocalClassifierNames
         var declared = types.Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal);
         foreach (var type in types)
         {
-            // A primitive is a leaf, never a generic definition or application.
             if (type.TypeParams.OrEmpty().Length != 0) continue;
             var name = type.Name.Value;
             if (ExactReferenceTypeName.PrimitiveShorthand(name) == null && !ExactReferenceTypeName.IsPrimitiveName(name)) continue;
@@ -34,9 +33,11 @@ sealed class LocalClassifierNames
     internal string Source(string name) => names.GetValueOrDefault(name, name);
     internal bool Active => keys.Count != 0;
 
-    void BindNode(BirGraphValue node)
+    internal void BindNode(BirGraphValue node)
     {
-        if (node == null || node is IBirExecutablePayload) return;
+        // Opaque defaults can also be nested inside inline bodies. Keep their
+        // original source vocabulary until materialized in the consuming module.
+        if (!Active || node == null || node is IBirExecutablePayload or BirDefaultBody) return;
         Rename(node, keys);
         node.RewriteTypeFieldsInPlace(type => SourceDeclarationSignature.RewriteType(type,
             head => head.DeclarationAssembly == null && head.ProducerRelative != true && keys.TryGetValue(head.Name, out var key)
@@ -51,7 +52,6 @@ sealed class LocalClassifierNames
     }
 
     // The inline stash also serves local expansion, so translate only its outgoing copy.
-    // Defaults were already frozen in source vocabulary before binding.
     internal void Publish(BirInlinePayload payload)
     {
         if (!Active) return;
