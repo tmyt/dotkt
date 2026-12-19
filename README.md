@@ -24,6 +24,16 @@ DotKt ships the Kotlin standard library compiled for the CLR (`DotKt.Stdlib`); y
 - **[Supported features](docs/user/supported-features.md)** — the scannable ✅/🚧/❌ matrix.
   Full doc index: [`docs/README.md`](docs/README.md).
 
+## Related Projects
+
+| Project | What it provides |
+| --- | --- |
+| [`dotktx.coroutines`](https://github.com/tmyt/dotktx.coroutines) | Structured concurrency, flows, and channels from `kotlinx.coroutines` on .NET |
+| [`dotktx.atomicfu`](https://github.com/tmyt/dotktx.atomicfu) | Atomic operations from `kotlinx.atomicfu` on .NET |
+| [`dotktx.compose`](https://github.com/tmyt/dotktx.compose) | Experimental port of the Compose runtime to .NET |
+| [`dotktx.compose.ui`](https://github.com/tmyt/dotktx.compose.ui) | Experimental Compose UI built with native WinUI 3 and AppKit controls |
+| [`dotktx.experimental.lspsupport`](https://github.com/tmyt/dotktx.experimental.lspsupport) | Experimental JetBrains Kotlin LSP support for DotKt projects |
+
 ## Backend
 
 Direct IL, one unflagged path:
