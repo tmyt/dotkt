@@ -21,3 +21,25 @@ interface UnitContract<T> { fun stamp(): Int }
 abstract class UnitMiddle : UnitContract<Unit> {
     override fun stamp(): Int = 45
 }
+
+interface BaseAction<T> {
+    fun perform(reason: IllegalArgumentException? = null): Int
+
+    @Deprecated("old", level = DeprecationLevel.HIDDEN)
+    fun perform(reason: Throwable? = null): Boolean
+}
+
+interface OtherAction<T> {
+    @Deprecated("old", level = DeprecationLevel.HIDDEN)
+    fun perform(reason: Throwable?): Boolean
+}
+
+interface ChildAction<T> : BaseAction<T>, OtherAction<T>
+
+fun localAction(action: ChildAction<Int>): Int = action.perform()
+
+class IntAction : ChildAction<Int> {
+    override fun perform(reason: IllegalArgumentException?): Int = if (reason == null) 42 else 0
+    @Deprecated("old", level = DeprecationLevel.HIDDEN)
+    override fun perform(reason: Throwable?): Boolean = false
+}

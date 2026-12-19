@@ -26,8 +26,9 @@ static partial class InheritedDefaultFakeOverrideElision
             {
                 var method = methods[index];
                 if (!method.FakeOverride.OrDefault()) continue;
-                if (isPublishedDeclaration != null && method.Overrides.OrEmpty().Any(edge =>
-                    edge.SelectedPublicDeclaration.OrDefault() && isPublishedDeclaration(edge, method.TypeParams.OrEmpty().Length)))
+                if (isPublishedDeclaration != null && method.Overrides.OrEmpty()
+                    .Where(edge => edge.SelectedPublicDeclaration.OrDefault()).ToArray() is { Length: > 0 } originals
+                    && originals.All(edge => isPublishedDeclaration(edge, method.TypeParams.OrEmpty().Length)))
                     method.FacadeModalityFlags |= (int)MemberFlags.InheritedPublicDeclaration;
                 // A method-generic Kotlin property is exposed by its accessor MethodDefs, not a CLR Property row.
                 // Its inherited obligations already have declaring slots. Don't count the transitive override

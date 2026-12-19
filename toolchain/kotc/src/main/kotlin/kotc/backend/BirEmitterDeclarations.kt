@@ -529,9 +529,6 @@ internal fun IrSimpleFunction.inheritedAbstractTarget(): IrSimpleFunction? =
 		collectRealOverrides().singleOrNull()
 	else null
 
-private fun IrSimpleFunction.inheritedRedeclaration(): IrSimpleFunction? =
-	inheritedAbstractTarget()?.takeIf { correspondingPropertySymbol == null && it.overriddenSymbols.isNotEmpty() }
-
 private fun publiclyAccessible(declaration: IrDeclarationWithVisibility): Boolean {
 	var current: IrDeclarationWithVisibility? = declaration
 	while (current != null) {
@@ -543,18 +540,27 @@ private fun publiclyAccessible(declaration: IrDeclarationWithVisibility): Boolea
 
 internal fun BirEmitter.selectInheritedPublicEdge(fn: IrSimpleFunction, edges: List<kotc.bir.BirOverride>,
 	receiver: IrType? = null): List<kotc.bir.BirOverride>? {
-	val target = fn.inheritedRedeclaration()?.takeIf(::publiclyAccessible) ?: return null
-	val id = declarationIdForPhysicalAllocation(target) ?: return null
-	val owner = target.parent as? IrClass ?: return null
+	if (fn.correspondingPropertySymbol != null) return null
+	if (!fn.isFakeOverride || fn.modality != Modality.ABSTRACT || (fn.parent as? IrClass)?.kind != ClassKind.INTERFACE)
+		return null
+	val targets = fn.collectRealOverrides()
+	// Calls need one selected original. For publication, all originals must
+	// remain available to the consumer through their declaring interfaces.
+	if (targets.isEmpty() || receiver != null && targets.size != 1) return null
 	val view = (fn.parent as IrClass).defaultType
-	fun ownerIn(type: IrType) =
-		correspondingSupertypeInstantiation(type, owner, allowCapturedArguments = true, skipAmbiguous = true)?.let(::birType)
-	// Edges are declared in the interface's frame. A use of Child<String> has a
-	// different frame: select in the former, publish the construction in the latter.
-	val declaredOwner = ownerIn(view) ?: return null
-	val exact = edges.singleOrNull { it.declarationId == id && it.owner == declaredOwner } ?: return null
-	val appliedOwner = if (receiver == null) declaredOwner else ownerIn(receiver) ?: return null
-	return edges.map { if (it === exact) it.copy(owner = appliedOwner, selectedPublicDeclaration = true) else it }
+	val selected = edges.toMutableList()
+	for (target in targets) {
+		if (!publiclyAccessible(target)) return null
+		val id = declarationIdForPhysicalAllocation(target) ?: return null
+		val owner = target.parent as? IrClass ?: return null
+		fun ownerIn(type: IrType) =
+			correspondingSupertypeInstantiation(type, owner, allowCapturedArguments = true, skipAmbiguous = true)?.let(::birType)
+		val declaredOwner = ownerIn(view) ?: return null
+		val exact = edges.singleOrNull { it.declarationId == id && it.owner == declaredOwner } ?: return null
+		val appliedOwner = if (receiver == null) declaredOwner else ownerIn(receiver) ?: return null
+		selected[edges.indexOf(exact)] = exact.copy(owner = appliedOwner, selectedPublicDeclaration = true)
+	}
+	return selected
 }
 
 private fun BirEmitter.interfaceMethodOverrides(fn: IrSimpleFunction): List<kotc.bir.BirOverride>? =

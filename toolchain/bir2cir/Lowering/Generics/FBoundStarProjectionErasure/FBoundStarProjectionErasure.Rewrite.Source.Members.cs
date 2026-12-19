@@ -180,9 +180,9 @@ static partial class FBoundStarProjectionErasure
         }
         if (call.NativeIdentity != null) return node;
         // An id-less use selects a published projection on its view before resolving any inherited declaration.
-        // Even one inherited edge can name a logical contract (e.g. a function shape), not a CLR declaring view.
+        // Even a public original can name a logical contract (e.g. a function shape), not a CLR declaring view.
+        // ProjectOwners already bound directly callable originals by declaration id.
         if (inheritedClosure is { Length: > 0 } && node.LocalMethodDefinition == null
-            && node is BirCallInstance projectedView && !projectedView.Overrides.Value.Any(edge => edge.SelectedPublicDeclaration.OrDefault())
             && refs.TryStarProjectionMember(owner, accessor, arity, count, null, inheritedClosure,
                 out var projectedOwner, out var projectedMethod, out var projectedSignature, out var projectedDeclaration,
                 out var projectedPhysical, out var projectedSelection))

@@ -18,7 +18,7 @@ sealed class KotlinIteratorValueBinding
     {
         if (node is not BirCallInstance call || call.Super.OrDefault() || call.ClrOwnerResolved.OrDefault()
             || call.Args.OrDefault() is not { Length: 0 } || call.TypeArgs.OrEmpty().Length != 0
-            || (call.Sty.OrDefault() ?? call.DynRet.OrDefault()) is not TypeNode.Tv element
+            || (call.Sty.OrDefault() as TypeNode.Tv ?? call.ErasedValueVariableFact.OrDefault() ?? call.DynRet.OrDefault()) is not TypeNode.Tv element
             || _references == null) return null;
 
         bool Reaches(string ownerName, string member)
@@ -28,7 +28,10 @@ sealed class KotlinIteratorValueBinding
             bool IsDeclaration(TypeNode type, string id) => id != null && IsOwner(type)
                 && id == _references.CompilerRuntimeInstanceSlot(ownerName, member, 0, ownerArity: 1).Identity;
 
-            if (IsDeclaration(call.OwnerType.OrDefault(), call.DeclarationId.OrDefault())) return true;
+            // A bound scalar may already return object. Its retained variable
+            // belongs to the selected declaration, not to an overridden slot.
+            if (call.DeclarationId.OrDefault() is { } id)
+                return IsDeclaration(call.OwnerType.OrDefault(), id);
             return call.Overrides.OrEmpty().Any(edge => edge.Kind.OrDefault() == "method"
                 && (IsDeclaration(edge.Owner.OrDefault(), edge.DeclarationId.OrDefault())
                     || edge.InheritedTargets.OrEmpty().Any(target => !target.Indirect.OrDefault()

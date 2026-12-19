@@ -1,6 +1,10 @@
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import inheritedcarrier.Middle
+import inheritedcarrier.BaseAction
+import inheritedcarrier.ChildAction
+import inheritedcarrier.IntAction
+import inheritedcarrier.localAction
 import inheritedcarrier.TaggedLeaf
 import inheritedcarrier.RunnableContract
 import inheritedcarrier.NameContract
@@ -32,6 +36,15 @@ private fun writeCarrierTags(projected: TaggedLeaf<*>, values: System.Collection
 }
 
 class InheritedCarrierRoundtripTests {
+    @TestAttribute
+    fun inheritedOverloadsKeepTheirDeclaringInterfaceVisibility() {
+        val child: ChildAction<Int> = IntAction()
+        val parent: BaseAction<Int> = child
+        assertEquals(42, parent.perform())
+        assertEquals(42, child.perform())
+        assertEquals(42, localAction(child))
+    }
+
     @TestAttribute
     fun genericBasesPreserveClosedInterfacesAndAncestorCarriers() {
         val exact = TaggedLeaf("item")
