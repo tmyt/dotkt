@@ -2123,11 +2123,11 @@ failing closed is the same shape Kotlin/JVM emits (`ACONST_NULL; ATHROW` after s
   nominal cast, including native CLR types and arrays with generic elements. Nullable and safe casts retain their
   null behavior; this does not add null checks to unchecked bare type-parameter casts or internal coercions.
 - A public CLR class can legally implement an `internal` or otherwise inaccessible interface. That interface edge is
-  omitted from the Kotlin supertype list, while every independently public interface edge remains visible. If the
-  hidden interface supplies a public slot through a default `MethodImpl`, or the class supplies it through a private
-  explicit `MethodImpl`, dll2klib records slot satisfaction as a hidden fake override derived from the authoritative
-  public interface declaration. Kotlin subclasses therefore do not inherit a fictional abstract obligation, while
-  private implementation signatures and bodies do not become ordinary class API. Colliding explicit method,
+  omitted from the Kotlin supertype list, while every independently public interface edge remains visible. A default
+  `MethodImpl` on the omitted interface can still supply a callable public member. For a private explicit `MethodImpl`
+  on the class, dll2klib instead projects the public interface signature as a declaration marked
+  `@Deprecated(level = HIDDEN)`. This satisfies the slot for Kotlin subclasses without exposing the implementation
+  as an ordinary class member. Colliding explicit method,
   property, indexer, and event slots remain distinct through their interface-typed receivers. A derived Kotlin class
   can reimplement a slot by declaring its interface, or a derived interface that inherits that same constructed
   interface, and overriding the member. Merely declaring a same-named member does not reintroduce the
