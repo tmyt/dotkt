@@ -4641,9 +4641,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         a.KotlinDefaultsByDeclarationId["default-conflict"] = new() { [0] = DefaultText("a") };
         b.KotlinDefaultsByDeclarationId["default-conflict"] = new() { [0] = DefaultText("b") };
         a.KotlinDefaultsByDeclarationId["unique-default"] = new() { [0] = DefaultText("retained") };
-        a.InlinePayloadsByDeclarationId["inline-conflict"] = new BirInlinePayload { Body = Array.Empty<IBirStatement>() };
-        b.InlinePayloadsByDeclarationId["inline-conflict"] = new BirInlinePayload { Body = new IBirStatement[] { new BirReturn() } };
-        a.InlinePayloadsByDeclarationId["unique-inline"] = new BirInlinePayload { Body = Array.Empty<IBirStatement>() };
+        var body = new BirInlinePayload { DeclarationId = "inline-conflict", Body = Array.Empty<IBirStatement>() };
+        AddInline(a, "inline-conflict", body);
+        AddInline(b, "inline-conflict", body with { Body = new IBirStatement[] { new BirReturn() } });
+        foreach (Action conflict in new Action[] {
+            () => AddInline(a, "unique-inline", body),
+            () => AddInline(a, "unique-inline", body with { DeclarationId = default }),
+            () => AddDefault(a.KotlinDefaultsByDeclarationId["unique-default"], 0, DefaultText("other")),
+        })
+        {
+            try { conflict(); }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException("Conflicting executable payload entered the reference index");
+        }
+        AddInline(a, "unique-inline", body with { DeclarationId = "unique-inline" });
         var sharedDeclaration = new MemberBinding("CollisionRich", "read", 1, null, false, false,
             DeclarationId: "same-declaration", ReturnTypeNode: new TypeNode.Fqn("System.Int32"),
             MetadataToken: 0x06000001, ParamTypeNodes: new TypeNode[] { new TypeNode.Fqn("System.String") },

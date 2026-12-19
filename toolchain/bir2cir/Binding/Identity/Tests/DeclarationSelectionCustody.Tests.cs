@@ -84,6 +84,18 @@ static partial class DeclarationSelectionCustody
             Require(Rejection(() => CanonicalizeInputTypes([left, right])) != null
                 && Rejection(() => CanonicalizeInputTypes([right, left])) != null, "conflicting generated definitions");
 
+            BirClassDefinition ReadsBeforeBinding(string read) => generated with { Methods = new[] {
+                new BirFunctionDeclaration { Name = "run", Params = new[] {
+                    new BirParameter { Name = "p", Type = integer }, new BirParameter { Name = "q", Type = integer },
+                }, Body = new IBirStatement[] {
+                    new BirVariable { Name = "saved", Type = integer, Init = new BirLocal { Name = read } },
+                    new BirVariable { Name = read, Type = integer },
+                    new BirReturn { Value = new BirLocal { Name = "saved" } },
+                } },
+            } };
+            Require(!Equivalent(ReadsBeforeBinding("p"), ReadsBeforeBinding("q")),
+                "a later local erased a parameter read in a generated method");
+
             var inherited = new BirCallInstance { Target = BirInstanceTarget.Inherited(imported, new[] {
                 new BirOverride { Owner = imported with { Name = "Contract" }, Kind = "method", DeclarationId = "m" },
             }), Method = "m" };

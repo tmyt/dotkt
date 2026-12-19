@@ -57,23 +57,42 @@ static partial class DeclarationSelectionCustody
     {
         if (left.StructurallyEquals(right)) return true;
         if (left is not BirClassDefinition a || right is not BirClassDefinition b) return false;
-        return Normalized(a).StructurallyEquals(Normalized(b));
-
-        static BirClassDefinition Normalized(BirClassDefinition definition)
+        var first = (BirClassDefinition)a.DeepClone();
+        var second = (BirClassDefinition)b.DeepClone();
+        foreach (var (x, y) in first.Methods.OrEmpty().Zip(second.Methods.OrEmpty()))
         {
-            var copy = (BirClassDefinition)definition.DeepClone();
-            foreach (var method in copy.Methods.OrEmpty())
+            // Only a name used exclusively as a local may be freshened.
+            // A later declaration does not bind an earlier read (including
+            // its own initializer). Keep such names exact on both sides.
+            var reserved = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var method in new[] { x, y })
+                SourceGraphRewrite.Rewrite(method, (node, scope) => {
+                    node.VisitSourceParameters((name, _) => reserved.Add(name));
+                    var read = node switch {
+                        BirLocal value => value.Name.OrDefault(),
+                        BirSetLocal value => value.Name.OrDefault(),
+                        BirByRefLoad value => value.Local.OrDefault(),
+                        BirByRefStore value => value.Local.OrDefault(),
+                        _ => null,
+                    };
+                    if (read != null && !scope.ContainsKey(read)) reserved.Add(read);
+                    return node;
+                });
+            foreach (var method in new[] { x, y })
             {
                 var slots = new Dictionary<string, string>(StringComparer.Ordinal);
+                int next = 0;
                 string Slot(string name)
                 {
-                    if (!slots.TryGetValue(name, out var slot)) slots[name] = slot = "\0" + slots.Count;
-                    return slot;
+                    if (reserved.Contains(name)) return name;
+                    if (slots.TryGetValue(name, out var slot)) return slot;
+                    do slot = "\0" + next++; while (reserved.Contains(slot));
+                    return slots[name] = slot;
                 }
                 InlineExpansion.RenameLocalsJoint(Slot, method.Body.OrEmpty().Cast<BirGraphValue>().ToArray());
             }
-            return copy;
         }
+        return first.StructurallyEquals(second);
     }
 
     // A local ordinal can witness an ID (checked by SelectedLocalConstructorIndex).
