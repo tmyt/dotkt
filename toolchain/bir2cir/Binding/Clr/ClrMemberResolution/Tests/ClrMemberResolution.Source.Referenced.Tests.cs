@@ -208,7 +208,11 @@ static partial class ClrMemberResolution
             catch (InvalidOperationException) when (!conflicting.MemberRef.IsPresent) { rejected = true; }
             Require(rejected, "the native key replaced the selected getter with " + conflicting.MemberRef.OrDefault()?.Name.OrDefault());
             var witnessed = Property(false) with { Target = Property(false).Target.WithNativeMethodKey(Key(typeof(IList<>).GetProperty("Item")!.GetMethod!)) };
-            ResolveReferencedStaticCalls(File(witnessed), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            var witnessedFile = File(witnessed);
+            NetInteropBinding.Apply(witnessedFile, refs);
+            Require(witnessed.DeclarationId.OrDefault() == selectedPropertyId && !witnessed.NativeMethodKey.IsPresent,
+                "the native witness survived as an independent selection");
+            ResolveReferencedStaticCalls(witnessedFile, refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
             Require(witnessed.MemberRef.Value.Name.Value == "get_Item" && !witnessed.NativeMethodKey.IsPresent
                 && !witnessed.DeclarationId.IsPresent && witnessed.Virtual.Value,
                 "an agreeing native witness bypassed the Kotlin property contract");
