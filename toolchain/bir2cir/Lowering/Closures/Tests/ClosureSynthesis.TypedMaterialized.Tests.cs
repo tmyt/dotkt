@@ -31,6 +31,12 @@ static partial class ClosureSynthesis
         };
         var capture = Closure("TypedMaterialized.Capture");
         var inner = Closure("TypedMaterialized.Inner");
+        IBirStatement[] ReadSlot(string first, string second, string read) => [
+            new BirVariable { Name = first, Type = text },
+            new BirVariable { Name = second, Type = text },
+            new BirExpressionStatement { Expr = new BirLocal { Name = read } },
+        ];
+        inner.SynthClass.Value.Body = ReadSlot("a", "b", "a");
         var outer = Closure("TypedMaterialized.Outer");
         outer.Captures = new IBirExpression[] { capture };
         outer.TypeArgs = new TypeNode[] { lexical, lexical };
@@ -59,6 +65,8 @@ static partial class ClosureSynthesis
         var roots = new[] { new MaterializedOccurrence(new BirGraphSlot(() => (BirGraphValue)statement.Expr.Value,
             value => statement.Expr = OptionalField<IBirExpression>.Of((IBirExpression)value)), ContextFor(method, new CaptureContext("<file>", null, null))) };
         var duplicate = (BirNewClosure)outer.DeepClone();
+        var copiedInner = (BirNewClosure)((BirExpressionStatement)duplicate.SynthClass.Value.Body.Value[0]).Expr.Value;
+        copiedInner.SynthClass.Value.Body = ReadSlot("x", "y", "x");
         var result = ApplyMaterialized(file, roots, null);
         if (!result.AppendedTypes.Select(type => type.Name.Value).SequenceEqual(new[] {
                 "TypedMaterialized.Capture", "TypedMaterialized.Inner", "TypedMaterialized.Outer" })
@@ -97,7 +105,7 @@ static partial class ClosureSynthesis
             throw new InvalidOperationException("Duplicate closure occurrence did not retain the admitted invoke declaration");
 
         var conflict = Closure("TypedMaterialized.Inner");
-        conflict.SynthClass.Value.Body = new IBirStatement[] { new BirExpressionStatement { Expr = new BirLocal { Name = "different" } } };
+        conflict.SynthClass.Value.Body = ReadSlot("x", "y", "y");
         statement.Expr = conflict;
         try
         {
