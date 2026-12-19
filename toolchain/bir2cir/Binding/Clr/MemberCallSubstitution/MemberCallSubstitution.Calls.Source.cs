@@ -315,7 +315,7 @@ static partial class MemberCallSubstitution
                         }
             }
         }
-        if (instance && AliasHelperHoist.IsNativeArrayOwner(owner.Name))
+        if (instance && BirTypeLowering.UsesCompilerVocabulary(owner) && AliasHelperHoist.IsNativeArrayOwner(owner.Name))
         {
             if (AliasHelperHoist.UsesNativeArrayObjectSlot(owner.Name, node.Instance.AnySlot.OrDefault()))
                 return new BirObjectMethod { Method = node.Method, Recv = CopyCallExpression(node.Receiver.OrDefault()),

@@ -283,7 +283,7 @@ static partial class CallEvalLowering
     /// The shared node-local deriver, bound to this toolchain's specialized-array table. One place, so an `arrayGet`
     /// over a `kotlin.IntArray` answers the same here as it does in the suspend lowering's spill typing.
     internal static TypeNode StaticTypeOf(JsonNode n) =>
-        NodeType.Of(n, StaticTypeOf, name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var e) ? e : null);
+        NodeType.Of(n, StaticTypeOf, BirTypeLowering.PrimitiveArrayElement);
 
     static int _counter;
 

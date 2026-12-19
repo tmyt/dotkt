@@ -153,7 +153,7 @@ static partial class SuspendColdLowering
             if (node is BirLocal local && local.Name.HasValue && locals.TryGetValue(local.Name.Value, out var declaration))
                 return declaration.Type;
             return BirNodeType.Of(node, child => Of((IBirExpression)child, locals),
-                name => BirTypeLowering.PrimArrayElem.TryGetValue(name, out var element) ? element : null, references);
+                BirTypeLowering.PrimitiveArrayElement, references);
         }
     }
 

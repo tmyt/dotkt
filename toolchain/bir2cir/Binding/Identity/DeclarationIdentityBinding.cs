@@ -153,8 +153,9 @@ static partial class DeclarationIdentityBinding
                     _ => throw new InvalidOperationException("Unaccounted final physical declaration " + declaration.GetType().Name),
                 };
                 var owner = shape.Name.OrDefault() ?? "<anonymous>";
-                if (definedOwners.Add(owner))
-                    Collect(owner, shape.Generated.OrDefault(), shape.Ctors.OrEmpty(), shape.Methods.OrEmpty(), shape.Properties.OrEmpty());
+                if (!definedOwners.Add(owner))
+                    throw new InvalidOperationException($"bir2cir: duplicate TypeDef '{owner}'");
+                Collect(owner, shape.Generated.OrDefault(), shape.Ctors.OrEmpty(), shape.Methods.OrEmpty(), shape.Properties.OrEmpty());
             }
         CheckFinalPhysicalNames(declarations, properties);
     }
@@ -259,7 +260,7 @@ static partial class DeclarationIdentityBinding
         Check(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "Generated", Generated = true, Methods = new[] { method } },
             new BirClassDefinition { Name = "Generated", Generated = true, Methods = new[] { method } },
-        } } });
+        } } }, "duplicate TypeDef");
         var first = method with { Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 0) } },
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "S" } } };
         var second = first with { Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 1) } } };

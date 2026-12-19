@@ -116,7 +116,7 @@ public static class NodeType
     /// NODE'S RESULT TYPE REWRITES OR DELETES ITS `sty` (spec §2.7). A stale `sty` surviving on a retyped node is a
     /// bug in the pass that retyped it — never a reason to demote the stamp back below `ret`.
     public static TypeNode? Of(JsonNode? n, Func<JsonNode?, TypeNode?>? recurse = null,
-                               Func<string, string?>? primArrayElem = null)
+                               Func<TypeNode.Fqn, string?>? primArrayElem = null)
     {
         if (n is not JsonObject o) return null;
         recurse ??= x => Of(x, null, primArrayElem);
@@ -255,7 +255,7 @@ public static class NodeType
     /// is typed only by `__nn`'s own declaration, one level below the result. A node the block does not declare falls
     /// back to the caller's FULL deriver, so an index-only kind (a call carrying no `sty`) still resolves there.
     /// </summary>
-    static TypeNode? BlockResultType(JsonObject block, Func<JsonNode?, TypeNode?> recurse, Func<string, string?>? primArrayElem)
+    static TypeNode? BlockResultType(JsonObject block, Func<JsonNode?, TypeNode?> recurse, Func<TypeNode.Fqn, string?>? primArrayElem)
     {
         var vars = BlockVars(block);
         if (vars is null) return recurse(block["result"]);
@@ -282,12 +282,12 @@ public static class NodeType
 
     /// <summary>The ELEMENT of an array type: a structural `Array(E)`, or a specialized `kotlin.IntArray`-style FQN
     /// resolved through the caller's table. Nullability/obliviousness on the array itself is not the element's.</summary>
-    public static TypeNode? ElementOf(TypeNode? arrayType, Func<string, string?>? primArrayElem = null) => arrayType switch
+    public static TypeNode? ElementOf(TypeNode? arrayType, Func<TypeNode.Fqn, string?>? primArrayElem = null) => arrayType switch
     {
         TypeNode.Array a => a.Elem,
         TypeNode.Nullable nl => ElementOf(nl.Of, primArrayElem),
         TypeNode.Oblivious ob => ElementOf(ob.Of, primArrayElem),
-        TypeNode.Fqn f when primArrayElem?.Invoke(f.Name) is string e => new TypeNode.Fqn(e),
+        TypeNode.Fqn f when primArrayElem?.Invoke(f) is string e => new TypeNode.Fqn(e),
         _ => null,
     };
 
