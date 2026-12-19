@@ -154,6 +154,15 @@ static partial class ClrMemberResolution
                 catch (InvalidOperationException failure) when (failure.Message == message) { return true; }
                 return false;
             }
+            foreach (var wrong in new[] { 0, 2 })
+            {
+                label.ConstructorDeclarationId = "selected-label";
+                label.LocalCtorIndex = wrong;
+                Need(Refused($"bir2cir: selected constructor ordinal {wrong} disagrees with 'Label'"),
+                    "an attribute constructor ID overwrote a conflicting ordinal");
+            }
+            label.LocalCtorIndex = 1;
+            ResolveLocalConstructors(localTypes, references, roots);
             byIdentity.LocalCtorIndex = default;
             byIdentity.MemberSignature = new TypeNode[] { ownerT };
             Need(Refused("bir2cir: new Box has no selected local constructor on 'Box'"),

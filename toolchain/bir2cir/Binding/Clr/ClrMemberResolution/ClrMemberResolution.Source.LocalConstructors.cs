@@ -141,7 +141,7 @@ static partial class ClrMemberResolution
                 && !attribute.MemberRef.IsPresent && !attribute.AttrAssembly.IsPresent
                 && definitions.TryGetValue(attributeOwner.Name, out var attributeDeclaration))
             {
-                attribute.LocalCtorIndex = SelectedLocalConstructorIndex(attributeDeclaration, attribute.ConstructorDeclarationId.Value);
+                attribute.LocalCtorIndex = SelectedLocalConstructorIndex(attributeDeclaration, attribute.ConstructorDeclarationId.Value, attribute.LocalCtorIndex).Value;
                 attribute.ConstructorDeclarationId = default;
                 attribute.AttrClr = default;
             }
@@ -150,7 +150,7 @@ static partial class ClrMemberResolution
                 if (token.Owner.OrDefault() is not TypeNode.Fqn { Args: null, DeclarationAssembly: null } tokenOwner
                     || !definitions.TryGetValue(tokenOwner.Name, out var definition))
                     throw new InvalidOperationException("bir2cir: projected constructor token lacks a local declaration owner");
-                token.LocalCtorIndex = SelectedLocalConstructorIndex(definition, token.ConstructorDeclarationId.Value);
+                token.LocalCtorIndex = SelectedLocalConstructorIndex(definition, token.ConstructorDeclarationId.Value, token.LocalCtorIndex).Value;
                 token.ConstructorDeclarationId = default;
             }
         }

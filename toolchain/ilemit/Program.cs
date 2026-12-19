@@ -123,16 +123,17 @@ static class IlEmit
             foreach (var path in bir) files.Add(DotKt.Cir.CirFileCodec.Read(path));
             var assemblyOptions = assemblyOptionsPath == null ? null : SdkAssemblyOptions.Read(assemblyOptionsPath);
             var versions = assemblyOptions?.Versions();
+            var library = string.Equals(assemblyOptions?.OutputType, "Library", StringComparison.OrdinalIgnoreCase);
             var nativeResources = assemblyOptions == null ? null : SdkNativeResources.Create(assemblyOptions);
             new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                 nativeResources, versions, jitDebugging, portablePdbPath: portablePdbPath,
                 deterministic: assemblyOptions?.Deterministic ?? false)
-                .EmitAssembly(files);
+                .EmitAssembly(files, library);
             // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
             if (referenceAssemblyPath != null)
                 new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                     versions: versions, referenceAssemblyPath: referenceAssemblyPath,
-                    deterministic: assemblyOptions?.Deterministic ?? false).EmitAssembly(files.Select(file => file.ReferenceView()).ToList());
+                    deterministic: assemblyOptions?.Deterministic ?? false).EmitAssembly(files.Select(file => file.ReferenceView()).ToList(), library);
             return 0;
         }
         catch (Exception ex)

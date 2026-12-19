@@ -9,16 +9,8 @@ public static partial class IrSanity
     public static void Check(IEnumerable<CirFileDeclaration> files)
     {
         var definitions = new HashSet<string>(StringComparer.Ordinal);
-        string entry = null;
         foreach (var file in files)
         {
-            foreach (var method in file.Methods)
-                if (method.EntryPoint.OrDefault())
-                {
-                    var target = file.FileClass + "." + method.Name;
-                    if (entry != null) throw new IrSanityException(target, $"multiple entry points: '{entry}' and '{target}'");
-                    entry = target;
-                }
             CheckCirContainer(file.FileClass, file, false);
             foreach (var type in file.Types)
             {

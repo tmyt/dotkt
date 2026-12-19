@@ -151,11 +151,12 @@ dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
 # A constructor token is not sufficient without its exact constructed parent.
 # Conflicting TypeDefs must not be silently collapsed before this check.
-for fault in wrong-frame dual duplicate; do
+for fault in wrong-frame dual duplicate sibling-arity base-arity; do
     case "$fault" in
         wrong-frame) expected="does not target the constructed direct base" ;;
         dual) expected="inconsistent constructor delegation links" ;;
         duplicate) expected="duplicate CIR type declaration" ;;
+        sibling-arity|base-arity) expected="argument count mismatch" ;;
     esac
     jq --arg fault "$fault" '
         (.types[] | select(.name == "ModifiedConstructors")) as $source |
@@ -165,6 +166,8 @@ for fault in wrong-frame dual duplicate; do
             (.ctors[0].baseCtorRef | .assembly=$parent.assembly | .declaringType=$parent)}]) as $g |
         .types = (if $fault == "duplicate" then [$g, ($g | .final=true)]
             elif $fault == "dual" then [$g | .ctors[0] += {thisArgs:[],localCtorIndex:0}]
+            elif $fault == "sibling-arity" then [$source | .ctors += [{params:[],body:[],thisArgs:[],localCtorIndex:0}]]
+            elif $fault == "base-arity" then [$g | .ctors[0].baseCtorRef.parameterTypes=[{t:"fqn",name:"System.Int32"}]]
             else [$g | .ctors[0].baseCtorRef.declaringType.args[0].name="System.Object"] end) |
         {fileClass:"ProbeKt",methods:[],fields:[],types,wellKnownRefs}' "$OUT/signatures.cir.json" > "$OUT/ctor-$fault.cir.json"
     if result="$(dotnet "$ILEMIT_DLL" "$OUT/ctor-$fault" Probe --compile-refs "$FRAMEWORK_COMPILE_REFS" \
@@ -173,6 +176,19 @@ for fault in wrong-frame dual duplicate; do
     fi
     grep -qF "$expected" <<<"$result" || die "unexpected $fault failure: $result"
 done
+# Entry markers belong to ordinary declarations in libraries. Only an
+# executable needs a unique startup target.
+jq '{fileClass:"MainsKt",types:[],fields:[],wellKnownRefs,methods:
+    (["first","second"] | map({name:.,static:true,override:false,virtual:false,entryPoint:true,params:[],ret:{t:"fqn",name:"void"},body:[]}))}' \
+    "$OUT/signatures.cir.json" > "$OUT/mains.cir.json"
+jq '.OutputType="Library"' "$OUT/obj/Release/net10.0/dotkt-resolved-emit-options.json" > "$OUT/library.json"
+dotnet "$ILEMIT_DLL" "$OUT/mains" Mains --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+    --assembly-options "$OUT/library.json" "$OUT/mains.cir.json"
+if result="$(dotnet "$ILEMIT_DLL" "$OUT/mains-exe" Mains --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+        "$OUT/mains.cir.json" 2>&1)"; then
+    die "ilemit accepted ambiguous executable entry points"
+fi
+grep -qF "multiple entry points" <<<"$result" || die "unexpected entry point failure: $result"
 jq '(.types[].methods[]? | select(.name=="NestedOverride") | .params[0].type.elem) |= .of' \
     "$OUT/signatures.cir.json" > "$OUT/wrong-methodimpl.cir.json"
 if result="$(dotnet "$ILEMIT_DLL" "$OUT/wrong-methodimpl" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \

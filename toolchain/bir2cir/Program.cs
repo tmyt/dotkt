@@ -1502,13 +1502,16 @@ sealed class Pipeline
         var importSources = PInvokeLowering.CaptureSourceOwners(physicalDocuments);
         var annotationFrames = RoundtripMetadata.CaptureAnnotationFrames(physicalDocuments);
         var typeVariance = new RoundtripMetadata.PendingTypeVariance();
-        var stampedFacades = new HashSet<string>(StringComparer.Ordinal);
+        var facadeHeaders = physicalRoots.Where(file => file.Root.RoundtripMetadataPending.OrDefault())
+            .GroupBy(file => file.Root.FileClass.OrDefault(), StringComparer.Ordinal)
+            .Select(group => group.MinBy(file => file.File, StringComparer.Ordinal).Root)
+            .ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var root in physicalDocuments)
         {
             // The CLR facade has one compiler header. Each contributing file
             // still owns all of its applied attributes and member metadata.
             if (!_options.SubstituteStdlibBuild && root.RoundtripMetadataPending.OrDefault()
-                && root.FileClass.OrDefault() is { Length: > 0 } facade && !stampedFacades.Add(facade))
+                && !facadeHeaders.Contains(root))
                 root.RoundtripMetadataPending = default;
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild, typeVariance);
             if (_options.SubstituteStdlibBuild)
@@ -1630,12 +1633,17 @@ sealed class Pipeline
         var fixedMemberSource = physicalRoots.Select(file => file.Root.WellKnownRefs.OrDefault())
             .FirstOrDefault(table => table != null);
         var fixedMemberTable = fixedMemberSource?.Members;
+        var survivingFacades = physicalDocuments.Where(root => !IsEmptyCir(root))
+            .Select(root => root.FileClass.OrDefault()).ToHashSet(StringComparer.Ordinal);
         foreach (var (lowered, outputName) in physicalRoots)
         {
             // A file whose ENTIRE content was @ClrTypeAlias types (e.g. Primitives.kt, Comparable.kt) is now empty after
             // AliasHelperHoist dropped them — emit no CIR file for it (an empty file-class would be a pointless empty
             // static type in the assembly). Assembly declaration metadata also keeps a root alive; never skip in ref.
-            if (!_options.RefBuild && IsEmptyCir(lowered)) continue;
+            // An otherwise empty fragment may still carry the shared header
+            // or applied attributes of a facade materialized by a sibling.
+            if (!_options.RefBuild && IsEmptyCir(lowered)
+                && (lowered.Attrs.OrEmpty().Length == 0 || !survivingFacades.Contains(lowered.FileClass.OrDefault()))) continue;
             pendingOutput.Add((lowered, outputName));
         }
 
