@@ -269,9 +269,10 @@ static partial class FBoundStarProjectionErasure
                 type => type is TypeNode.Fqn { Args: { Length: > 0 } } application
                     && state.Projection.TryExistentialCarrier(application, out var carrier)
                     ? carrier : state.Projection.Rewrite(type),
-                type => type is TypeNode.Fqn named && (named.DeclarationAssembly != null
-                    ? state.References.PhysicalTypeForProof(named)?.IsInterface == true
-                    : state.Definition(named.Name) is { } definition
+                // Erasure selects a Kotlin upper bound before projection. An interface
+                // need not have a corresponding TypeDef in the shipped image.
+                type => type is TypeNode.Fqn named && (named.DeclarationAssembly == null
+                    && state.Definition(named.Name) is { } definition
                         ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)),
                 state.Projection.RequiresOpaqueVariantAlias, names, state.ComponentPredicate);
         node = TypedGenericArrayStorageLowering.LowerOperation(node, state.References, names);
