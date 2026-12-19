@@ -563,6 +563,9 @@ class V:
             self.err(f, path, "fqn.assembly must be a non-empty reference scope")
         if "producerRelative" in o:
             self.err(f, path, "producer-relative scopes are allowed only inside opaque executable carriers")
+        if "localDefinition" in o and (t != "fqn" or not f.endswith(".cir.json")
+                or o["localDefinition"] is not True or {"args", "assembly", "kotlinAssembly"}.intersection(o)):
+            self.err(f, path, "localDefinition must link a non-generic output TypeDef in CIR")
         # These trees are retained Kotlin metadata, not CLR linking slots.
         source_suspend_type = bool({"suspendFnType", "retSuspendFnType"}.intersection(path.split("/")))
         if "kotlinAssembly" in o:

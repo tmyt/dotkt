@@ -1,10 +1,11 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 // Source classifiers are nominal, including in the root package. Give classifiers that
-// overlap physical shorthand a disjoint module-local key before any lowering can create
-// a shorthand. Only the live graph participates; saved Kotlin bodies retain source names.
+// overlap physical tokens a disjoint module-local key before lowering can create
+// those tokens. Only the live graph participates; saved Kotlin bodies retain source names.
 sealed class LocalClassifierNames
 {
     readonly Dictionary<string, string> keys = new(StringComparer.Ordinal);
@@ -16,10 +17,9 @@ sealed class LocalClassifierNames
         var declared = types.Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal);
         foreach (var type in types)
         {
-            // Shorthand is a leaf, never a generic definition or application.
             if (type.TypeParams.OrEmpty().Length != 0) continue;
             var name = type.Name.Value;
-            if (DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(name) == null) continue;
+            if (ExactReferenceTypeName.PrimitiveShorthand(name) == null && !ExactReferenceTypeName.IsPrimitiveName(name)) continue;
             var key = "dotkt$local$" + name;
             while (declared.Contains(key)) key += "$";
             keys.Add(name, key);
@@ -33,9 +33,11 @@ sealed class LocalClassifierNames
     internal string Source(string name) => names.GetValueOrDefault(name, name);
     internal bool Active => keys.Count != 0;
 
-    void BindNode(BirGraphValue node)
+    internal void BindNode(BirGraphValue node)
     {
-        if (node == null || node is IBirExecutablePayload) return;
+        // Opaque defaults can also be nested inside inline bodies. Keep their
+        // original source vocabulary until materialized in the consuming module.
+        if (!Active || node == null || node is IBirExecutablePayload or BirDefaultBody) return;
         Rename(node, keys);
         node.RewriteTypeFieldsInPlace(type => SourceDeclarationSignature.RewriteType(type,
             head => head.DeclarationAssembly == null && head.ProducerRelative != true && keys.TryGetValue(head.Name, out var key)
@@ -46,12 +48,10 @@ sealed class LocalClassifierNames
     internal TypeNode.Fqn Physical(TypeNode.Fqn head)
     {
         if (keys.Count == 0 || head.DeclarationAssembly != null) return head;
-        if (names.TryGetValue(head.Name, out var name)) return head with { Name = name };
-        return keys.ContainsKey(head.Name) ? (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(head) : head;
+        return names.TryGetValue(head.Name, out var name) ? head with { Name = name, LocalDefinition = true } : head;
     }
 
     // The inline stash also serves local expansion, so translate only its outgoing copy.
-    // Defaults were already frozen in source vocabulary before binding.
     internal void Publish(BirInlinePayload payload)
     {
         if (!Active) return;

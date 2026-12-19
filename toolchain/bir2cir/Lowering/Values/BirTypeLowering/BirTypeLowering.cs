@@ -364,7 +364,7 @@ static partial class BirTypeLowering
         TypeNode.Oblivious o => ComparableApplicationCollapses(o.Of, references),
         TypeNode.Fqn { Args: null, Assembly: { } scope, Name: "System.Object" } =>
             references?.ResolvesToCoreType("System.Object", scope) == true,
-        TypeNode.Fqn { Args: null, DeclarationAssembly: null, ProducerRelative: not true, Name: "object" or "System.Object" } => true,
+        TypeNode.Fqn { Args: null, DeclarationAssembly: null, ProducerRelative: not true, LocalDefinition: not true, Name: "object" or "System.Object" } => true,
         TypeNode.Fqn { Args: null, ProducerRelative: not true, Name: "kotlin.Any" or "kotlin.Nothing" } f =>
             UsesCompilerVocabulary(f),
         _ => false,
@@ -381,6 +381,8 @@ static partial class BirTypeLowering
     {
         switch (t)
         {
+            case TypeNode.Fqn { LocalDefinition: true } local:
+                return local with { Classifier = null };
             case TypeNode.Fqn { Assembly: not null } selected:
                 // The head has already been selected; its application arguments still need physical lowering.
                 return selected with { Classifier = null,
@@ -627,7 +629,8 @@ static partial class BirTypeLowering
 
     internal static TypeNode CanonicalPhysicalSlotType(TypeNode type) => type switch
     {
-        TypeNode.Fqn { Args: null, DeclarationAssembly: null } f => f with { Name = DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(f.Name) ?? f.Name },
+        TypeNode.Fqn { Args: null, DeclarationAssembly: null, LocalDefinition: not true } f =>
+            f with { Name = DotKt.Toolchain.ExactReferenceTypeName.PrimitiveShorthand(f.Name) ?? f.Name },
         TypeNode.Fqn { DeclarationAssembly: null, Name: "System.Nullable" or "System.Nullable`1", Args: [var value] } =>
             new TypeNode.Nullable(CanonicalPhysicalSlotType(value)),
         TypeNode.Fqn { Args: { } args } f => f with { Args = args.Select(CanonicalPhysicalSlotType).ToArray() },
