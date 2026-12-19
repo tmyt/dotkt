@@ -9,7 +9,8 @@ static partial class CollectionHelperBinding
 {
     internal static void Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references,
         IReadOnlyDictionary<string, string> aliases, SourceCollectionInputs captured,
-        IReadOnlySet<string> localDeclarationIds = null)
+        IReadOnlySet<string> localDeclarationIds = null,
+        Func<string, SourceModuleIndex.Declaration?> selectedDeclaration = null)
     {
         bool HasAlias(TypeNode.Fqn owner) => owner.DeclarationAssembly == null && owner.ProducerRelative != true
             ? aliases.ContainsKey(owner.Name) : references?.TryResolveClrOwner(owner, out _, out _) == true;
@@ -25,7 +26,7 @@ static partial class CollectionHelperBinding
                 || operation.OwnerType.OrDefault() is not TypeNode.Fqn owner || !operation.Args.HasValue) return node;
             if (ProjectedNativeIterator.Selection(operation) != null) return operation;
             bool rebindOverride = false;
-            var member = operation.Method.OrDefault();
+            BirOverride adapter = null;
             var erasedQuery = KotlinCollectionSlotSynthesis.ErasedQueryOverride(operation);
             var selectedPublicSlot = operation.Overrides.OrEmpty().SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault());
             var selectedDeclarationId = operation.DeclarationId.OrDefault()
@@ -57,13 +58,13 @@ static partial class CollectionHelperBinding
                 if (selected != null)
                 {
                     owner = ApplyOwner(selected);
-                    member = selected.Member.Value;
+                    adapter = selected;
                     rebindOverride = true;
                 }
                 else if (SelectedSupplementalSlot(operation.Overrides.OrEmpty(), ApplyOwner, SelectsAuthoredBody) is { } supplemental)
                 {
                     owner = supplemental.Owner;
-                    member = supplemental.Member;
+                    adapter = supplemental.Edge;
                     rebindOverride = true;
                 }
             }
@@ -72,6 +73,8 @@ static partial class CollectionHelperBinding
             // An imported CLR iterator has a selected protocol. Without an alias or
             // that protocol, the chosen Kotlin call is not a request for an adapter.
             if (!HasAlias(owner)) return operation;
+            var member = context.SelectedMember(operation, owner, adapter);
+            if (member == null) return operation;
             if (owner.Name is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
             {
                 var helper = MemberCallSubstitution.MapDefaultHelper(member,
@@ -133,20 +136,20 @@ static partial class CollectionHelperBinding
             call.Sty = result;
             return call;
         }
-        foreach (var root in roots) Walk(root, new CollectionSourceContext());
+        foreach (var root in roots) Walk(root, new CollectionSourceContext(selectedDeclaration));
     }
 
-    static (TypeNode.Fqn Owner, string Member)? SelectedSupplementalSlot(IEnumerable<BirOverride> overrides,
+    static (TypeNode.Fqn Owner, BirOverride Edge)? SelectedSupplementalSlot(IEnumerable<BirOverride> overrides,
         Func<BirOverride, TypeNode.Fqn> applyOwner, Func<bool> selectsAuthoredBody)
     {
         var slots = overrides.Where(marker =>
                 !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
                 && KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker))
-            .Select(marker => (Owner: applyOwner(marker), Member: marker.Member.Value, Id: marker.DeclarationId.OrDefault()))
+            .Select(marker => (Owner: applyOwner(marker), Edge: marker, Id: marker.DeclarationId.OrDefault()))
             .DistinctBy(slot => (slot.Owner, slot.Id)).Take(2).ToArray();
         if (slots.Length == 0) return null;
         if (slots is [var selected] && selected is { Id: not null, Owner.Args: [not null] })
-            return (selected.Owner, selected.Member);
+            return (selected.Owner, selected.Edge);
         // Multiple obligations do not select an adapter or displace a call to
         // an independently selected authored body.
         if (slots.Length > 1 && selectsAuthoredBody()) return null;

@@ -16,19 +16,53 @@ static partial class CollectionHelperBinding
         internal readonly HashSet<string> ProjectedCollectionVars;
         internal NullableRepresentationFrame OwnerFrame;
         internal NullableRepresentationFrame MethodFrame;
-        internal CollectionSourceContext()
+        readonly Func<string, SourceModuleIndex.Declaration?> selectedDeclaration;
+        internal CollectionSourceContext(Func<string, SourceModuleIndex.Declaration?> selectedDeclaration = null)
         {
+            this.selectedDeclaration = selectedDeclaration;
             Variables = new(StringComparer.Ordinal);
             Constraints = new(StringComparer.Ordinal);
             ProjectedCollectionVars = new(StringComparer.Ordinal);
         }
         CollectionSourceContext(CollectionSourceContext parent)
         {
+            selectedDeclaration = parent.selectedDeclaration;
             Variables = new(parent.Variables, StringComparer.Ordinal);
             Constraints = new(parent.Constraints, StringComparer.Ordinal);
             ProjectedCollectionVars = new(parent.ProjectedCollectionVars, StringComparer.Ordinal);
             OwnerFrame = parent.OwnerFrame;
             MethodFrame = parent.MethodFrame;
+        }
+
+        // The receiver determines the representation (e.g. MutableList); the
+        // selected declaration, possibly inherited from List, owns the operation.
+        internal string SelectedMember(BirCallInstance call, TypeNode.Fqn owner, BirOverride adapter = null)
+        {
+            string Name(string id, string declaring, BirOverride[] lineage = null)
+            {
+                if (id == null || selectedDeclaration?.Invoke(id) is not { Static: false } selected ||
+                    selected.ParameterCount != call.Args.OrEmpty().Length)
+                    return null;
+                var definition = ReferenceMetadataIndex.BareOwnerFqn(selected.Owner);
+                // A lifted reference keeps the dispatch type and identifies the
+                // declaring ancestor by the same ID on its override edge.
+                return definition == ReferenceMetadataIndex.BareOwnerFqn(declaring) ||
+                    lineage?.Any(edge => edge.DeclarationId.OrDefault() == id &&
+                        edge.Owner.OrDefault() is TypeNode.Fqn ancestor &&
+                        ReferenceMetadataIndex.BareOwnerFqn(ancestor.Name) == definition) == true
+                    ? selected.Name : null;
+            }
+            string Edge(BirOverride edge) => edge.Owner.OrDefault() is TypeNode.Fqn ancestor
+                ? Name(edge.DeclarationId.OrDefault(), ancestor.Name) : null;
+
+            if (adapter != null) return Edge(adapter);
+            if (call.DeclarationId.HasValue) return Name(call.DeclarationId.Value, owner.Name, call.Overrides.OrEmpty());
+            if (call.Target.Kind.OrDefault() != "inherited") return null;
+            var edges = call.Overrides.OrEmpty();
+            if (edges.SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault()) is { } selected)
+                return Edge(selected);
+            var roles = edges.Where(edge => edge.DeclarationId.HasValue).Select(Edge).Distinct().ToArray();
+            return roles is [var role] ? role : null;
         }
 
         static (string Name, TypeNode Type)[] Parameters(BirGraphValue node) => node switch {

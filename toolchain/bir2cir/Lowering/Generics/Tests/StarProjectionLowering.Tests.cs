@@ -36,14 +36,14 @@ static partial class StarProjectionLowering
         var iterable = new TypeNode.Fqn("kotlin.collections.Iterable", stars);
         var mutableIterable = new TypeNode.Fqn("kotlin.collections.MutableIterable", stars);
         var collection = new TypeNode.Fqn("kotlin.collections.Collection", stars);
-        var count = new BirCallInstance { Target = BirInstanceTarget.Lowered(collection), Method = "size", Prop = "get", Args = Array.Empty<IBirExpression>(),
+        var count = new BirCallInstance { Target = BirInstanceTarget.Kotlin(collection, "count-slot"), Method = "size", Prop = "get", Args = Array.Empty<IBirExpression>(),
             Recv = new BirLocal { Name = "items" } };
         var test = new BirIsInstance { Type = list, NullMatches = true, E = new BirCallStatic { Method = "testEffect" } };
         var cast = new BirCast { Type = new TypeNode.Nullable(list), E = new BirCallStatic { Method = "castEffect" } };
         var concreteTarget = new TypeNode.Fqn("kotlin.collections.List", new[] { Any });
         var concrete = new BirInstanceOrNull { Type = concreteTarget, E = new BirLocal { Name = "value" } };
         var iterableCast = new BirCast { Type = iterable, E = new BirLocal { Name = "value" } };
-        var rawIterator = new BirCallInstance { Target = BirInstanceTarget.Lowered(mutableIterable), Method = "iterator", Args = Array.Empty<IBirExpression>(),
+        var rawIterator = new BirCallInstance { Target = BirInstanceTarget.Kotlin(mutableIterable, "iterator-slot"), Method = "other", Args = Array.Empty<IBirExpression>(),
             Recv = new BirCast { Type = mutableIterable, E = new BirCallStatic { Method = "iteratorEffect" } } };
         var nonNullableTest = new BirIsInstance { Type = list, E = new BirCallStatic {
             Method = "nonNullableEffect", Ret = AnyN, Args = Array.Empty<IBirExpression>() } };
@@ -62,7 +62,11 @@ static partial class StarProjectionLowering
         var method = new BirFunctionDeclaration { Name = "probe", Params = Array.Empty<BirParameter>(), Body = body };
         var methods = new[] { method };
         var file = new BirFileDeclaration { Methods = methods };
-        Apply(file, refs);
+        Apply(file, refs, id => id switch {
+            "count-slot" => new(collection.Name, "size", 0, false),
+            "iterator-slot" => new(mutableIterable.Name, "iterator", 0, false),
+            _ => null,
+        });
         BirGraphValue At(int index) => (BirGraphValue)((BirExpressionStatement)body[index]).Expr.Value;
         var countCall = (BirCallStatic)At(0);
         var testCall = (BirCallStatic)At(1);
