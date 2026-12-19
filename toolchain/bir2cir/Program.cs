@@ -25,6 +25,8 @@ public static class Bir2Cir
     /// <remarks>
     /// Calls are serialized. Each call builds a fresh reference index and decodes a new
     /// graph. Synthetic local names are internal and can differ between invocations.
+    /// Output names use only the input basename, not its directory. Supply distinct
+    /// basenames if the host uses these names as keys.
     /// </remarks>
     public static IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(
         IReadOnlyList<(string Name, ReadOnlyMemory<byte> Content)> inputs,
@@ -55,7 +57,11 @@ public static class Bir2Cir
                 StringCharSequenceBridge.ResetModule();
                 InlineBirStash.Reset();
                 OwnerConstrainedMethodLowering.Reset(null);
-                ForeignStarProjectionBinding.ContinueWithProjection(null, null);
+                ForeignStarProjectionBinding.ResetModule();
+                StarProjectionLowering.ResetModule();
+                CapturedGenericInvocation.ResetModule();
+                DeclarationSignatureIdentity.ResetModule();
+                ContinuationErasure.ResetModule();
                 KotlinRuntimeTypeWitness.ValueRepresentations = null;
                 MemberCallSubstitution.ResetModule();
                 NullableTvErasureCallRealign.ResetModule();
