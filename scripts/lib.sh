@@ -166,7 +166,7 @@ need_stdlib_ref() { # the stdlib REFERENCE dll; rebuild if missing OR toolchain 
 	_toolstamp_ref > "$STDLIB_REF_DLL.toolstamp"
 }
 need_stdlib_rt() { # the stdlib RUNTIME dll; rebuild if missing OR toolchain changed (the ref dll is an input)
-	_stamp_fresh "$STDLIB_RT_DLL" "$(_toolstamp_rt)" && return 0
+	[[ -f "$STDLIB_REF_DLL.links" ]] && _stamp_fresh "$STDLIB_RT_DLL" "$(_toolstamp_rt)" && return 0
 	info "building stdlib RUNTIME dll (missing or toolchain fingerprint changed)" >&2
 	bash "$ROOT/scripts/build-stdlib-rt.sh" --emit >/dev/null 2>&1 || return $?
 	_toolstamp_rt > "$STDLIB_RT_DLL.toolstamp"
