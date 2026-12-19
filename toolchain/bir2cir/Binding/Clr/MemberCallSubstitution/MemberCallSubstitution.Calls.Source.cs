@@ -411,7 +411,8 @@ static partial class MemberCallSubstitution
         }
         if (instance && ownerKind == "interface" && ownerName is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
         {
-            var helper = MapDefaultHelper(name, node.PropertyAccessor.OrDefault() ?? node.Prop.OrDefault(), arguments.Length,
+            var member = context.SelectedMember(node.Instance, owner);
+            var helper = member == null ? null : MapDefaultHelper(member, node.PropertyAccessor.OrDefault() ?? node.Prop.OrDefault(), arguments.Length,
                 ownerName == "kotlin.collections.MutableMap");
             if (helper != null) return MapDefaultCall(node, helper, owner, arguments, refs, context);
         }
@@ -496,17 +497,19 @@ static partial class MemberCallSubstitution
     static BirCallStatic CollectionCall(SourceCall node, TypeNode.Fqn owner, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, CollectionCallKind kind)
     {
+        var member = context.SelectedMember(node.Instance, owner);
+        if (member == null) return null;
         var receiver = context?.Receiver(node.Receiver.OrDefault());
         var element = CollectionElement(owner, receiver, context?.Constraints, refs);
         var projectedLocal = node.Receiver.OrDefault() is BirLocal { Name.HasValue: true } local
             && context?.ProjectedCollectionVars.Contains(local.Name.Value) == true;
         var projected = ProjectedCollectionReceiver(owner, receiver, projectedLocal, context?.Constraints, refs);
         var plan = kind switch {
-            CollectionCallKind.Static => SelectStaticCollectionOperation(node.Method.OrDefault(), node.Prop.OrDefault(),
+            CollectionCallKind.Static => SelectStaticCollectionOperation(member, node.Prop.OrDefault(),
                 node.Args.OrEmpty().Length, node.Receiver.HasValue, owner, element, null),
-            CollectionCallKind.Mutation => SelectCollectionMutation(node.Method.OrDefault(), node.Args.OrEmpty().Length,
+            CollectionCallKind.Mutation => SelectCollectionMutation(member, node.Args.OrEmpty().Length,
                 owner, element, projected, null, RetToken(node)),
-            _ => SelectCollectionDefault(node.Method.OrDefault(), node.Prop.OrDefault(), node.Args.OrEmpty().Length,
+            _ => SelectCollectionDefault(member, node.Prop.OrDefault(), node.Args.OrEmpty().Length,
                 node.Receiver.HasValue, owner, element, projected, null),
         };
         return plan == null ? null : CollectionHelperBinding.CreatePhysicalCollectionOperation(plan, node.Instance, refs, context);

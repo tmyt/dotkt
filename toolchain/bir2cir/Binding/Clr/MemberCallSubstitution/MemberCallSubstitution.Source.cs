@@ -10,14 +10,15 @@ static partial class MemberCallSubstitution
         ValueTypeOracle isValue,
         IReadOnlyDictionary<string, string> localPropertyAccessors,
         GenericRepresentationPolicy representations, IReadOnlyDictionary<string, LocalFactory> localFactories,
-        IReadOnlySet<string> localDeclarationIds, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics)
+        IReadOnlySet<string> localDeclarationIds, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics,
+        Func<string, SourceModuleIndex.Declaration?> selectedDeclaration)
     {
         _isValue = isValue ?? (_ => false);
         _representations = representations;
         _localFactories = localFactories;
         _localDeclarationIds = localDeclarationIds;
         _localPropertyAccessors = localPropertyAccessors ?? new Dictionary<string, string>();
-        RewriteSource(root, refs, new CollectionHelperBinding.CollectionSourceContext(), localIntrinsics);
+        RewriteSource(root, refs, new CollectionHelperBinding.CollectionSourceContext(selectedDeclaration), localIntrinsics);
         return root;
     }
 

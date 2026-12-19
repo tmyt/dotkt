@@ -491,7 +491,8 @@ sealed class Pipeline
             captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], collectionInputs.Helpers.Create, refs,
                 selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint, selectsStdlib: SelectsStdlibDeclaration);
         }
-        CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds);
+        CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds,
+            SelectedStdlibDeclaration);
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters);
         foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers);
         RoundtripMetadata.FreezeSuspendResults(captured);
@@ -784,7 +785,7 @@ sealed class Pipeline
                 KotlinCollectionClassifierLowering.Apply(source, refs,
                     externalRuntime: !refs.OwnsStdlibRuntimeDeclaration(KotlinCollectionClassifierLowering.RuntimeOwner));
             }
-            if (appBuild) StarProjectionLowering.Apply(source, refs);
+            if (appBuild) StarProjectionLowering.Apply(source, refs, SelectedStdlibDeclaration);
             // Event reads become ordinary handle constructions and callbacks.
             // Normalize only their newly authored, non-overlapping executable
             // roots; the owning file's original source-use flow stays untouched.
@@ -816,7 +817,8 @@ sealed class Pipeline
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
-                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics);
+                    localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics,
+                    SelectedStdlibDeclaration);
             charSeqReturnViews[index] = charSeqReturns;
         }
 

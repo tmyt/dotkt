@@ -24,7 +24,7 @@ static partial class CollectionHelperBinding
            "ret":{"t":"fqn","name":"kotlin.collections.Set","args":[{"t":"tv","scope":"method","i":0}]},"body":[]},
           {"name":"use","declarationId":"map-use","static":true,"typeParams":[{"name":"A"},{"name":"B"}],"params":[],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
-            {"k":"callInstance","target":{"ownerType":{"t":"fqn","name":"kotlin.collections.Map","args":[
+            {"k":"callInstance","target":{"kind":"kotlin","declarationId":"map.keys","ownerType":{"t":"fqn","name":"kotlin.collections.Map","args":[
               {"t":"projection","variance":"out","of":{"t":"tv","scope":"method","i":1}},
               {"t":"tv","scope":"method","i":0}]}},
              "method":"keys","prop":"get","recv":{"k":"local","name":"map"},"args":[],
@@ -34,7 +34,8 @@ static partial class CollectionHelperBinding
             ["kotlin.collections.Map"] = "System.Collections.Generic.IDictionary",
             ["kotlin.collections.Set"] = "System.Collections.Generic.ISet",
         };
-        ApplyFixture(root, null, aliases, CaptureFixture(root));
+        ApplyFixture(root, null, aliases, CaptureFixture(root), id =>
+            id == "map.keys" ? new("kotlin.collections.Map", "keys", 0, false) : null);
         var call = root["methods"][1]["body"][0];
         if (Text(call["target"][DeclarationIdentityBinding.Key]) != "map-keys" || Text(call["k"]) != "callStatic"
             || TypeJson.Read(call["typeArgs"][0]) != new TypeNode.Tv("method", 1))
@@ -140,8 +141,23 @@ static partial class CollectionHelperBinding
                 .Select((type, index) => (JsonNode)new JsonObject { ["name"] = "p" + index, ["type"] = TypeJson.Write(type) }).ToArray()),
             ["ret"] = TypeJson.Write(boolType), ["body"] = new JsonArray(),
         };
+        var slots = new Dictionary<string, SourceModuleIndex.Declaration?> {
+            ["collection-contains"] = new("kotlin.collections.Collection", "contains", 1, false),
+        };
+        JsonObject Target(string owner, TypeNode element, string member, int count)
+        {
+            var target = new JsonObject { ["ownerType"] = TypeJson.Write(new TypeNode.Fqn(owner, [element])) };
+            if (owner == "probe.QueryOwner") target["kind"] = "inherited";
+            else {
+                var id = owner + "." + member;
+                slots[id] = new(owner, member, count, false);
+                target["kind"] = "kotlin";
+                target["declarationId"] = id;
+            }
+            return target;
+        }
         JsonObject Call(string owner, TypeNode element, string member, params JsonNode[] arguments) => new() {
-            ["k"] = "callInstance", ["target"] = new JsonObject { ["ownerType"] = TypeJson.Write(new TypeNode.Fqn(owner, new[] { element })) },
+            ["k"] = "callInstance", ["target"] = Target(owner, element, member, arguments.Length),
             ["method"] = member, ["args"] = new JsonArray(arguments),
             ["recv"] = new JsonObject { ["k"] = "local", ["name"] = "receiver" }, ["sty"] = TypeJson.Write(boolType),
         };
@@ -219,7 +235,8 @@ static partial class CollectionHelperBinding
             ["capturedTypeParams"] = new JsonArray(new JsonObject { ["name"] = "A" }), ["outerTypeParamCount"] = 1,
             ["semanticOwner"] = "probe.Outer", ["mods"] = new JsonObject { ["inner"] = true },
         });
-        ApplyFixture(root, framework, aliases, CaptureFixture(root));
+        body[0]["method"] = "iterator"; // display spelling is not authority for helper substitution
+        ApplyFixture(root, framework, aliases, CaptureFixture(root), id => slots.GetValueOrDefault(id));
         if (Text(body[0]["target"][DeclarationIdentityBinding.Key]) != "clrProjectedViewIsEmpty"
             || body[0]["args"][2]["value"].GetValue<int>() != 0
             || TypeJson.Read(body[0]["args"][1]["type"]) is not TypeNode.Fqn {
@@ -268,7 +285,7 @@ static partial class CollectionHelperBinding
         var late = new BirFileDeclaration { FileClass = "probe.IteratorConsumer", Methods = new[] {
             new BirFunctionDeclaration { Name = "call", Body = new IBirStatement[] { iteratorUse } }
         } };
-        MemberCallSubstitution.Apply(late, framework, null, null, null, null, null, null);
+        MemberCallSubstitution.Apply(late, framework, null, null, null, null, null, null, framework.SelectedStdlibDeclaration);
         if (iteratorUse.Expr.Value is not BirCallInstance { DeclarationId.Value: "selected-iterator" })
             throw new InvalidOperationException("Physical call substitution replaced a selected Kotlin iterator");
         Console.WriteLine("[collection helper binding] self-test OK (static family/preference, source selection, mutation, default index, exact owner, canonical argument)");
@@ -297,10 +314,11 @@ static partial class CollectionHelperBinding
     // Only fixture input/output is adapted: production never sends executable
     // bodies across a temporary DOM boundary to call this owning consumer.
     static void ApplyFixture(JsonObject root, ReferenceMetadataIndex references,
-        IReadOnlyDictionary<string, string> aliases, SourceCollectionInputs captured)
+        IReadOnlyDictionary<string, string> aliases, SourceCollectionInputs captured,
+        Func<string, SourceModuleIndex.Declaration?> selectedDeclaration)
     {
         var source = ReadFixture(root);
-        Apply(new[] { source }, references, aliases, captured);
+        Apply(new[] { source }, references, aliases, captured, selectedDeclaration: selectedDeclaration);
         var methods = root["methods"].AsArray();
         for (var method = 0; method < source.Methods.Value.Length; method++)
         {
