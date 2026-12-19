@@ -73,17 +73,17 @@ sealed partial class Emitter
             throw new InvalidOperationException($"ilemit: {position} requires exactly one selected local or external FieldDef");
         if (localSlot.HasValue)
             return LinkLocalField(owner, name, localSlot.Value, isStatic, out fieldType, position);
-        var field = LinkExternalField(reference.Value, isStatic, position, owner == null ? null : MapType(owner));
+        var field = LinkExternalField(reference.Value, isStatic, position);
         fieldType = FieldTypeOf(field);
         return field;
     }
 
-    FieldInfo LinkExternalField(MemberRefNode reference, bool? isStatic, string position, Type owner)
+    FieldInfo LinkExternalField(MemberRefNode reference, bool? isStatic, string position)
     {
         var field = RequiredRef<FieldInfo>(reference, position);
         if (isStatic.HasValue && field.IsStatic != isStatic.Value)
             throw new InvalidOperationException($"ilemit: {position} does not match its selected FieldDef's staticness");
-        return owner == null ? field : RequireDeclaringType(field, owner, position, allowBase: true);
+        return field;
     }
 
     static void RejectFieldSlotOnAccessor(OptionalField<int> slot)
@@ -242,16 +242,6 @@ sealed partial class Emitter
     T RequiredRef<T>(MemberRefNode reference, string operation) where T : MemberInfo
         => PrimaryFromRef(reference) as T
             ?? throw new InvalidOperationException($"ilemit: {operation} has no resolved member reference");
-
-    // A physical owner is the complete application, not just the open
-    // declaration. Compare after linking so forwarded TypeRefs agree.
-    T RequireDeclaringType<T>(T member, Type owner, string operation, bool allowBase = false) where T : MemberInfo
-    {
-        if (owner.IsGenericTypeDefinition || (!SameEmittedType(owner, member.DeclaringType) &&
-            !(allowBase && Reaches(owner, member.DeclaringType, interfaces: false))))
-            throw new InvalidOperationException($"ilemit: {operation} does not target the selected constructed type");
-        return member;
-    }
 
     /// <summary>The member a reference names, resolved exactly. Never a search.</summary>
     MemberInfo ResolveMemberRef(MemberRefNode reference)

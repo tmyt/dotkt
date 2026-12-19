@@ -454,7 +454,7 @@ sealed partial class Emitter
                 // before that physical reshape.
                 if (e.Member != "field") break;
                 var projectedOwner = ClrRef(e.Type);
-                var projected = LinkExternalField(e.MemberRef.OrDefault(), e.Static, "an external field address", projectedOwner);
+                var projected = LinkExternalField(e.MemberRef.OrDefault(), e.Static, "an external field address");
                 if (projected.IsLiteral) break; // a CLR literal has no storage
                 if (projected.IsStatic)
                 {

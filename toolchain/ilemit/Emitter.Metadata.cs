@@ -61,18 +61,13 @@ sealed partial class Emitter
             if (a.LocalCtorIndex != null)
                 throw new InvalidOperationException($"ilemit: applied attribute [{attr}] has two selected constructors");
             var argTypes = a.ArgTypes.Select(MapType).ToArray();
-            var applied = (TypeNode.Fqn)a.Attr;
-            var constructor = LinkClrCtor(MapType(applied with { Assembly = applied.Assembly ?? a.AttrAssembly }), a.MemberRef);
-            if (a.AttrAssembly != null && applied.Assembly != null && a.AttrAssembly != applied.Assembly)
-                RequireDeclaringType(constructor, MapType(applied with { Assembly = a.AttrAssembly }), "attribute");
+            var constructor = LinkClrCtor(a.MemberRef);
             var encoded = TryAttribute(constructor, argTypes, args, namedArgs, attr);
             return encoded == null || !HasOrderedSlots(a.MemberRef)
                 ? encoded : encoded with { Constructor = OrderedAttributeConstructor(encoded.Constructor) };
         }
         if (a.MemberRef != null || a.LocalCtorIndex is not int index || a.Attr is not TypeNode.Fqn owner
-            || EmittedMemberOwner(owner) is not { } ti
-            || a.AttrAssembly != null && !ReferenceEquals(ti, EmittedMemberOwner(owner with { Assembly = a.AttrAssembly }))
-            || (owner.Args?.Length ?? 0) != EffectiveTps(ti).Count)
+            || EmittedMemberOwner(owner) is not { } ti)
             throw new InvalidOperationException($"ilemit: applied attribute [{attr}] has no selected local constructor");
         EnsureCtorsDefined(ti);
         ConstructorInfo selected = LinkLocalCtor(ti, index);

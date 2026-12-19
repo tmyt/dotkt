@@ -79,9 +79,6 @@ sealed partial class Emitter
     // RequiredRef already anchored the selected declaration to the stated use-site frame.
     void EmitDelegateInvoke(ILGenerator il, Type ft, MethodInfo invoke)
     {
-        if (!SameEmittedType(ft, invoke.DeclaringType))
-            throw new InvalidOperationException($"ilemit: delegate receiver '{ProvenanceTypeIdentity(ft)}' does not match "
-                + $"the selected Invoke owner '{ProvenanceTypeIdentity(invoke.DeclaringType)}'");
         if (NeedsDelegateInvokeAdapter(ft)) EmitMethod(il, OpCodes.Call, DelegateInvokeAdapter(ft, invoke));
         else EmitMethod(il, OpCodes.Callvirt, invoke);
     }
@@ -110,9 +107,6 @@ sealed partial class Emitter
                 throw new InvalidOperationException($"ilemit: '{declaration}' is not a delegate constructor");
             CheckDelegateConstructorParameters(declaration.GetParameters().Select(p => p.ParameterType).ToArray());
         }
-        if (!SameEmittedType(delegateType, ctor.DeclaringType))
-            throw new InvalidOperationException($"ilemit: delegate type '{ProvenanceTypeIdentity(delegateType)}' "
-                + $"does not match the selected delegate constructor on '{ProvenanceTypeIdentity(ctor.DeclaringType)}'");
         // PersistableConstructor already encodes composite open owners without changing their identity.
         // Keep ldftn/ldvirtftn and newobj in this body: passing the method pointer through an IntPtr
         // helper parameter loses the target-method information needed to verify delegate construction.

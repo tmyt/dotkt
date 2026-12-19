@@ -28,15 +28,10 @@ and the same "one of each or the lane asserts nothing" requirement.
 Each runner runs its own half before the real corpus, and fails if it discovered no fixture of either
 kind — a lane that asserted nothing is indistinguishable from a lane that passed.
 
-The sanity lane asserts **both** implementations on every fixture: `scripts/verify-sanity.py` is only the corpus
-net, and the normative checker is the C# `IrSanity` compiled into ilemit, which is what actually stops a bad
-build. Positive fixtures state valid sanity relations, not complete emit-ready assemblies (for example, they
-omit the fixed-member table). `tests/ir/sanity-check/SanityCheck.csproj` references the actual built `ilemit.dll` and
-calls its public `IrSanity.Check` directly. Every positive fixture must complete that check with exit zero;
-unrelated emission failures and crashes are not acceptance. Reject fixtures still run through ilemit itself,
-so the in-process gate's wiring and diagnostic attribution remain covered. No compiler source is linked into
-the test host and no second C# checker implementation is maintained. One existing negative fixture also
-calibrates the host, so a host that stopped calling the checker cannot make the positive lane silently green.
+The sanity lane checks each fixture with both the offline mirror (`scripts/verify-sanity.py`) and
+the producer's `IrSanity.Check` in the built `bir2cir.dll`. The test host calls the checker directly:
+fixtures describe validation rules, not complete assemblies. A positive fixture must exit successfully;
+an unrelated failure does not count as acceptance.
 
 ## What is pinned today
 
