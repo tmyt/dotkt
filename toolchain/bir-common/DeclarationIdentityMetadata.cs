@@ -25,6 +25,13 @@ internal sealed record DeclarationIdentitySignature(TypeNode[] Parameters, TypeN
 internal static class DeclarationIdentityCodec
 {
     internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute";
+    internal const string PhysicalOnlySuffix = "|clr-physical-only";
+    internal static string PhysicalOnlyId(string declarationId, string role) =>
+        declarationId + PhysicalOnlySuffix + "|" + role;
+
+    internal static string EventAccessorId(string declarationId, string role) =>
+        PhysicalOnlyId(declarationId, "event-" + role);
+
     internal const int CodecArgument = 0;
     private const string HashPrefix = "dotkt-declaration-v1:";
 

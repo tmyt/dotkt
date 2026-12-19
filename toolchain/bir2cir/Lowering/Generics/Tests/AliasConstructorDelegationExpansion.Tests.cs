@@ -384,7 +384,7 @@ sealed partial class AliasConstructorDelegationExpansion
                 throw new InvalidOperationException("Constructor adapter snapshots share mutable type-argument vectors");
         }
         var attribute = ConstructorAdapterCarrier.Create(source);
-        var hidden = ConstructorAdapterCarrier.Decode(ConstructorAdapterCarrier.Codec, ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value);
+        var hidden = ConstructorAdapterCarrier.Decode(ConstructorAdapterCarrier.Codec, ((BirOpaqueBytes)attribute.Args.Value[2]).Bytes.Value);
         if (((BirSourcePoint)hidden.Statements.Value[0]).Span.IsPresent || !((BirSourcePoint)source.Statements.Value[0]).Span.HasValue)
             throw new InvalidOperationException("Outgoing constructor metadata leaked or rewrote producer source positions");
 
@@ -396,7 +396,7 @@ sealed partial class AliasConstructorDelegationExpansion
             [new BirExpressionStatement { Expr = call }], [call with { }], [frame]);
         var published = ConstructorAdapterCarrier.Create(checkedAdapter);
         var imported = ConstructorAdapterCarrier.Import(ConstructorAdapterCarrier.Codec,
-            ((BirOpaqueBytes)published.Args.Value[1]).Bytes.Value, "Producer", "constructor adapter fixture");
+            ((BirOpaqueBytes)published.Args.Value[2]).Bytes.Value, "Producer", "constructor adapter fixture");
         if (imported.Arguments.Value[0] is not BirCallStatic {
             DeclarationId.Value: "selected-producer-call", Owner.Value: TypeNode.Fqn { KotlinAssembly: "Producer" },
         })

@@ -85,20 +85,6 @@ internal static class DeclarationAnnotationInspector
         Check(Parameters("marshalNameWins").All(parameter => ReadCustomDescriptor(parameter, "") == "explicit-name"),
             "explicit MarshalType must win over MarshalTypeRef in either order");
 
-        var attributes = new MetadataAttributes(md);
-        var nativeOnly = new[] { Method("fixedOnly"), Method("marshal") }.Select(handle => attributes.DeclarationIdentity(handle)!.Id).ToHashSet();
-        var records = SourceRecords(md);
-        Check(records.Where(record => record.DeclarationId is { } id && nativeOnly.Contains(id) || record.Classifier is { PackageName: Package,
-                    Name: "ImportedClrTypeSlots" }).SelectMany(record => record.Sites).All(site => site.Annotations.Length == 0),
-            "recoverable imported Type operands were duplicated in the Kotlin annotation carrier");
-        var conflictId = attributes.DeclarationIdentity(Method("marshalNameWins"))!.Id;
-        var residuals = records.Where(record => record.DeclarationId == conflictId)
-            .SelectMany(record => record.Sites).SelectMany(site => site.NativeExternal ?? [])
-            .Where(row => row.Type == marshal).Select(row => row.PseudoResidualArgument).ToArray();
-        Check(residuals.Length == 2 && residuals.All(argument =>
-                argument is { Name: "MarshalTypeRef", Value: SourceAnnotationValue.ClassValue }),
-            "only the losing class literal belongs in the custom-marshaler Kotlin metadata");
-
         var (fragment, klass) = FindClassInKlib(klib, local);
         string Name(int id) => fragment.Strings.String[id];
         var application = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute);
@@ -144,13 +130,10 @@ internal static class DeclarationAnnotationInspector
                 Package + ".DeclarationSite");
         var blob = md.GetBlobReader(attr.Value);
         Check(blob.ReadUInt16() == 1 && blob.ReadSerializedString() == value, "incorrect physical annotation site");
-        Check(!SourceRecords(md).Where(record => record.DeclarationId == identity.Id).SelectMany(record => record.Sites)
-            .SelectMany(site => site.Annotations).Any(annotation => annotation.Classifier is { PackageName: Package, Name: "DeclarationSite" }),
-            "native annotation duplicated in the Kotlin delta");
 
         using var archive = ZipFile.OpenRead(klib);
         var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
             .Single(item => item.FqName == "roundtrip.suspendwitness");
         var table = fragment.Strings.String;
         var parameters = fragment.Package.Function.Single(function => table[function.Name] == name).ValueParameter;
@@ -165,8 +148,6 @@ internal static class DeclarationAnnotationInspector
         const string site = "LinkedReferenceAnnotationSite";
         using var pe = new PEReader(File.OpenRead(dll));
         var md = pe.GetMetadataReader();
-        Check(!SourceRecords(md).Any(record => record.Classifier is { PackageName: consumer, Name: site }),
-            "referenced classifier was copied into the source annotation carrier");
         var target = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == consumer + "." + site);
         var native = md.GetCustomAttributes(target).Select(md.GetCustomAttribute).Single(attribute =>
             attribute.Constructor.Kind == HandleKind.MethodDefinition &&
@@ -210,11 +191,6 @@ internal static class DeclarationAnnotationInspector
         Check(signature.ParameterTypes is [TypeNode.Mod { Req: false, M: TypeNode.Fqn { Name: "PropertySlots.ConstructorModifier" } }] &&
             md.GetBlobBytes(row.Value).AsSpan().SequenceEqual(new byte[] { 1, 0, 42, 0, 0, 0, 0, 0 }),
             "CLR CustomAttribute lost the selected constructor or its fixed value");
-        var site = SourceRecords(md).Single(record => record.Classifier is {
-            PackageName: "explicitslotprobe", Name: "ModifiedAnnotationSite"
-        }).Sites.Single();
-        Check(site is { NativeOrder: [-2], Annotations.Length: 0, NativeExternal: [{ Type: attribute, Occurrence: 0 }] },
-            "custom-modified CLR argument was copied to Kotlin metadata");
         var (fragment, klass) = FindClassInKlib(klib, owner);
         var argument = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute).Argument.Single();
         Check(fragment.Strings.String[argument.NameId] == "value" && argument.Value.IntValue == 42,
@@ -225,7 +201,7 @@ internal static class DeclarationAnnotationInspector
     {
         using var zip = ZipFile.OpenRead(klib);
         return zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
             .SelectMany(fragment => fragment.Class.Select(klass => (fragment, klass)))
             .Single(item => Classifier(item.fragment, item.klass.FqName) == name);
     }
@@ -242,26 +218,11 @@ internal static class DeclarationAnnotationInspector
         return string.Join('.', path);
     }
 
-    internal static SourceDeclarationAnnotations[] SourceRecords(MetadataReader md) => md.GetAssemblyDefinition().GetCustomAttributes()
-        .Select(md.GetCustomAttribute)
-        .Where(row => row.Constructor.Kind == HandleKind.MethodDefinition &&
-            NativeSignatureReader.NominalLeaf(md, md.GetMethodDefinition((MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name ==
-                "DotKt.Runtime.CompilerServices.KotlinSourceAnnotationsAttribute")
-        .Select(row =>
-        {
-            var blob = md.GetBlobReader(row.Value);
-            Check(blob.ReadUInt16() == 1, "invalid source annotation carrier");
-            var codec = blob.ReadSerializedString()!;
-            var content = blob.ReadBytes(blob.ReadInt32());
-            return BirCarrier.DecodeBody(codec, content,
-                SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations);
-        }).ToArray();
-
     private static void VerifyKlib(string klib)
     {
         using var zip = ZipFile.OpenRead(klib);
         var fragments = zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); }).ToArray();
+            .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); }).ToArray();
         string Name(PackageFragment fragment, int id) => fragment.Strings.String[id];
         (PackageFragment Fragment, Class Class) ClassInKlib(string shortName) =>
             fragments.SelectMany(fragment => fragment.Class.Select(klass => (Fragment: fragment, Class: klass)))
@@ -603,7 +564,7 @@ internal static class DeclarationAnnotationInspector
         void RequireDefault(Parameter parameter, ConstantTypeCode kind, object? expected)
         {
             var handle = parameter.GetDefaultValue();
-            Check(!handle.IsNil && !parameter.GetCustomAttributes().Any(row => AttributeName(row) == "KotlinDefaultAttribute"),
+            Check(!handle.IsNil && !parameter.GetCustomAttributes().Any(row => AttributeName(row) == "KotlinBodyAttribute"),
                 $"{Path.GetFileName(path)}: native default on {md.GetString(parameter.Name)} must have only a CLR Constant");
             var constant = md.GetConstant(handle);
             Check(constant.TypeCode == kind && Equals(md.GetBlobReader(constant.Value).ReadConstant(kind), expected),
@@ -620,7 +581,7 @@ internal static class DeclarationAnnotationInspector
         RequireDefault(extensionDefaults[3], ConstantTypeCode.NullReference, null);
         RequireDefault(extensionDefaults[4], ConstantTypeCode.Int32, 1);
         Check(extensionDefaults[5].GetDefaultValue().IsNil &&
-            extensionDefaults[5].GetCustomAttributes().Count(row => AttributeName(row) == "KotlinDefaultAttribute") == 1,
+            extensionDefaults[5].GetCustomAttributes().Count(row => AttributeName(row) == "KotlinBodyAttribute") == 1,
             "an expression referring to another argument must keep its Kotlin default");
 
         var annotated = Find("AnnotatedDeclaration`1");
@@ -709,55 +670,16 @@ internal static class DeclarationAnnotationInspector
             externalToken.ReadByte() == 0x50 &&
             externalToken.ReadSerializedString()?.StartsWith("System.Uri[], ", StringComparison.Ordinal) == true &&
             externalToken.ReadUInt16() == 0, "CLR custom attribute lost its external class tokens");
-        var sourceRecords = SourceRecords(md);
-        Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package,
-            Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" or "NativeEnumAnnotationSite"
-                or "NativeClassTokenAnnotationSite" or "ExternalClassTokenAnnotationSite" }),
-            "native class annotation was duplicated in the Kotlin carrier");
-        Check(sourceRecords.Single(record => record.Classifier is { PackageName: Package, Name: "UnlinkedClassTokenAnnotationSite" })
-            .Sites.Single() is { NativeOrder: null, Annotations: [{ Classifier.Name: "ImportedClassTokens" }] },
-            "class literals without an exact CLR declaration link must retain their source values");
         var nested = md.GetTypeDefinition(Find("NestedAnnotationOwner")).GetNestedTypes()
             .Single(handle => TypeName(handle) == "NestedTarget");
         RequireSite(nested, "on nested class", "Tag");
-        Check(!sourceRecords.Any(record => record.Classifier is {
-            PackageName: Package, OwnerPath: ["NestedAnnotationOwner"], Name: "NestedTarget",
-        }), "nested class annotation was duplicated in the Kotlin carrier");
-        Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package, OwnerPath.Length: 0 } &&
-            record.AnnotationDependencyVisibility == "public"), "public TypeDef visibility was duplicated in the Kotlin carrier");
-        var annotatedSites = sourceRecords.Single(record => record.Classifier is { PackageName: Package, Name: "AnnotatedDeclaration" }).Sites;
-        Check(annotatedSites is [{ Site: "typeParameter", NativeOrder: [0], Annotations.Length: 0 }],
-            "generic class site must refer to the GenericParam row without retaining the values");
-        var mixedSite = sourceRecords.Single(record => record.Classifier is { PackageName: Package, Name: "MixedAnnotationSite" }).Sites.Single();
-        Check(mixedSite is { NativeOrder: [0, -1, 1], Annotations: [{ Classifier.Name: "ImportedTypes" }] },
-            "mixed annotation site must store only the source-only application");
         var externalType = Find("ExternalAnnotationSite");
         Check(md.GetCustomAttributes(externalType).Count(row => AttributeName(row)
             is "CLSCompliantAttribute" or "ObsoleteAttribute") == 2, "external applications are not CLR rows");
-        var externalSite = sourceRecords.Single(record => record.Classifier is {
-            PackageName: Package, Name: "ExternalAnnotationSite",
-        }).Sites.Single();
-        Check(externalSite is { NativeOrder: [0, -2, -2, 1], Annotations.Length: 0,
-            NativeExternal: [{ Type: "System.CLSCompliantAttribute" }, { Type: "System.ObsoleteAttribute" }] },
-            "external fixed and named arguments must not be copied into Kotlin metadata");
-        const string nativeArguments = "RoundtripPropertyInterop.NativeAnnotationArgumentsAttribute";
-        SourceAnnotationSite VectorSite(string name)
-        {
-            var type = Find(name);
-            Check(md.GetCustomAttributes(type).Any(row => AttributeName(row) == "NativeAnnotationArgumentsAttribute"),
+        foreach (var name in new[] { "NativeNamedEmptyArrayAnnotationSite", "NativeNamedSingleByteAnnotationSite",
+            "NativeNamedEnumAnnotationSite", "ReversedNativeNamedAnnotationSite" })
+            Check(md.GetCustomAttributes(Find(name)).Any(row => AttributeName(row) == "NativeAnnotationArgumentsAttribute"),
                 "named vector application is not a CLR attribute row");
-            return sourceRecords.Single(record => record.Classifier is { PackageName: Package } classifier &&
-                classifier.Name == name).Sites.Single(site => site.Site == "declaration");
-        }
-        Check(new[] { "NativeNamedEmptyArrayAnnotationSite", "NativeNamedSingleByteAnnotationSite", "NativeNamedEnumAnnotationSite" }
-            .All(name => VectorSite(name) is { NativeOrder: [-2], Annotations.Length: 0,
-                NativeExternal: [{ Type: nativeArguments, Occurrence: 0 }] }),
-            "recoverable native named operands must not be copied into Kotlin metadata");
-        var reversedVector = VectorSite("ReversedNativeNamedAnnotationSite");
-        Check(reversedVector is { NativeOrder: [-2], Annotations.Length: 0,
-            NativeExternal: [{ Type: nativeArguments, Occurrence: 0 }],
-            NativeArgumentOrders: [{ Position: 0, Indices: [1, 0] }] },
-            "external annotation reorder must store only the permutation and CLR row selector");
         byte[][] Blobs(string target, string name) => md.GetCustomAttributes(Find(target))
             .Where(row => AttributeName(row) == name)
             .Select(row => md.GetBlobBytes(md.GetCustomAttribute(row).Value)).ToArray();
@@ -778,20 +700,9 @@ internal static class DeclarationAnnotationInspector
             ScopedChoice(ref enumBlob) && enumBlob.ReadSerializedString() == "Modes" &&
             enumBlob.ReadInt32() == 2 && enumBlob.ReadInt32() == 2 && enumBlob.ReadInt32() == 1 && enumBlob.RemainingBytes == 0,
             "named enum scalar and vector must encode their selected defining assembly");
-        var localReversed = sourceRecords.Single(record => record.Classifier is { PackageName: Package,
-            Name: "ReversedLocalAnnotationSite" }).Sites.Single();
-        Check(localReversed is { NativeOrder: [0, 1], Annotations.Length: 0, NativeExternal: null,
-            NativeArgumentOrders: [{ Position: 0, Indices: [2, 0, 1] }] },
-            "repeatable local annotations must retain their native rows and only the reordered permutation");
-        var callableReversed = sourceRecords.Where(record => record.DeclarationId != null).SelectMany(record => record.Sites)
-            .Single(site => site is { Site: "declaration", Annotations: [{ Classifier.Name: "ImportedTypes" }] });
-        Check(callableReversed is { NativeOrder: [-1, 0],
-            NativeArgumentOrders: [{ Position: 1, Indices: [2, 0, 1] }] },
-            "argument order must target its output position, not the physical row index");
         Check(Blobs("ReversedLocalAnnotationSite", "OrderedOperands") is [var firstBlob, _] &&
             firstBlob.SequenceEqual(Blobs("OrderedLocalAnnotationSite", "OrderedOperands").Single()),
             "local argument reorder changed the native blob");
-        const string eventType = "System.Diagnostics.Tracing.EventAttribute";
         var eventMethod = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetMethods()
             .Select(md.GetMethodDefinition).Single(method => md.StringComparer.Equals(method.Name, "namedEnumAnnotation"));
         var eventRow = eventMethod.GetCustomAttributes().Single(handle => AttributeName(handle) == "EventAttribute");
@@ -802,10 +713,6 @@ internal static class DeclarationAnnotationInspector
             eventLevel.FullName == "System.Diagnostics.Tracing.EventLevel" && eventLevel.AssemblyName != null &&
             eventBlob.ReadSerializedString() == "Level" && eventBlob.ReadInt32() == 3 && eventBlob.RemainingBytes == 0,
             "named enum value is missing from the CLR attribute blob");
-        var eventSite = sourceRecords.SelectMany(record => record.Sites)
-            .Single(site => site.NativeExternal?.Any(row => row.Type == eventType) == true);
-        Check(eventSite is { NativeOrder: [-2], Annotations.Length: 0, NativeExternal: [{ Type: eventType }] },
-            "named enum value was duplicated in the Kotlin carrier");
         var pseudoType = Find("NativePseudoSite");
         var pseudoDefinition = md.GetTypeDefinition(pseudoType);
         var pseudoMethod = pseudoDefinition.GetMethods().Select(md.GetMethodDefinition)
@@ -845,22 +752,6 @@ internal static class DeclarationAnnotationInspector
         CheckCustomDescriptor(customField.GetMarshallingDescriptor(), "記号🙂");
         foreach (var row in Parameters("NativePseudoSite", "annotateCustomMarshaler"))
             CheckCustomDescriptor(row.GetMarshallingDescriptor(), "");
-        Check(!sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations).Any(annotation =>
-            annotation.Classifier.Name is "SerializableAttribute" or "NonSerializedAttribute" or "SpecialNameAttribute" or "InAttribute" or
-                "MethodImplAttribute" or "MarshalAsAttribute"), "CLR pseudo-attribute values were duplicated in Kotlin metadata");
-        var duplicateValues = sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations)
-            .Where(value => value.Classifier is { PackageName: Package, Name: "DeclarationSite" })
-            .Select(value => ((SourceAnnotationValue.StringValue)value.Arguments.Single().Value).Value).ToHashSet();
-        var unexpected = duplicateValues.Intersect(new[] { "constructor", "constructor parameter", "function", "function parameter",
-            "function type parameter", "property", "getter", "setter", "setter parameter", "enum entry", "field",
-            "delegated field", "static backing field", "nested own type parameter", "extension receiver", "context parameter" }
-            .Concat(RelocatedValues)).ToArray();
-        Check(unexpected.Length == 0, $"CLR annotations duplicated in the Kotlin carrier: {string.Join(", ", unexpected)}");
-        var fieldOnly = sourceRecords.Single(record => record.FieldProperty is { PackageName: Package, Name: "FIELD_BACKED" });
-        Check(fieldOnly.Sites.Any(site => site is { Site: "declaration", NativeOrder: null, Annotations.Length: 1 }) &&
-            fieldOnly.Sites.Any(site => site is { Site: "field", NativeOrder: [0, -2], Annotations.Length: 0, NativeField: null,
-                NativeExternal: [{ Type: "System.Diagnostics.DebuggerBrowsableAttribute" }] }),
-            "a field-only property must retain the property application, not a second copy of the field application");
         RequireSite(annotated, "class");
         RequireSite(definition.GetGenericParameters().First(), "class type parameter");
         var ctor = definition.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == ".ctor");
@@ -874,17 +765,14 @@ internal static class DeclarationAnnotationInspector
         RequireSite(prop, "property");
         var fields = definition.GetFields().Where(handle => md.GetCustomAttributes(handle).Any(h => AttributeName(h) == "DeclarationSite")).ToArray();
         Check(fields.Length == 2, "ordinary and delegated storage must both have CLR field annotations");
-        void RequireStorageSite(string role, string value)
+        var storedValues = fields.Select(field =>
         {
-            var site = sourceRecords.SelectMany(record => record.Sites)
-                .Single(site => site.Site == role && fields.Any(handle =>
-                    md.GetString(md.GetFieldDefinition(handle).Name) == site.NativeField));
-            Check(site is { NativeOrder: [0], Annotations.Length: 0 }, "a storage link must not carry a second copy of the value");
-            var storage = fields.Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == site.NativeField);
-            RequireSite(storage, value);
-        }
-        RequireStorageSite("field", "field");
-        RequireStorageSite("delegate", "delegated field");
+            var row = md.GetCustomAttributes(field).Single(handle => AttributeName(handle) == "DeclarationSite");
+            var blob = md.GetBlobReader(md.GetCustomAttribute(row).Value);
+            Check(blob.ReadUInt16() == 1, "invalid storage annotation");
+            return blob.ReadSerializedString();
+        });
+        Check(storedValues.Order().SequenceEqual(new[] { "delegated field", "field" }), "wrong storage annotations");
         var accessors = md.GetPropertyDefinition(prop).GetAccessors();
         RequireSite(accessors.Getter, "getter");
         RequireSite(accessors.Setter, "setter");

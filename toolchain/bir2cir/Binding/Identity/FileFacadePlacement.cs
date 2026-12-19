@@ -29,7 +29,7 @@ static class FileFacadePlacement
 
         void Walk(BirGraphValue node)
         {
-            if (node is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
+            if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
             {
                 DefaultBirCarrier.Rewrite(attribute, body => { Walk((BirGraphValue)body); return body; });
                 return;

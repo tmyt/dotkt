@@ -161,7 +161,7 @@ if (FieldReadOnlyCarrier(md) != FieldReadOnlyCarrier(implementationPe.GetMetadat
 var refPlacement = Placement(md);
 var implPlacement = Placement(implementationPe.GetMetadataReader());
 if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribute") != 2 ||
-    !implPlacement.Any(row => row.Attribute == "KotlinTypeMetadataAttribute") ||
+    !implPlacement.Any(row => row.Attribute == "KotlinClrBindingAttribute") ||
     !refPlacement.SequenceEqual(implPlacement))
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
 
@@ -174,7 +174,7 @@ static string FieldReadOnlyCarrier(MetadataReader reader)
     var carrier = field.GetCustomAttributes().Select(reader.GetCustomAttribute).Single(row =>
         row.Constructor.Kind == HandleKind.MethodDefinition &&
         reader.GetString(reader.GetTypeDefinition(reader.GetMethodDefinition(
-            (MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name) == "KotlinMemberMetadataAttribute");
+            (MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name) == "KotlinClrBindingAttribute");
     return Convert.ToHexString(reader.GetBlobBytes(carrier.Value));
 }
 
@@ -196,7 +196,7 @@ static (string Type, string Attribute, string Blob)[] Placement(MetadataReader r
             let attribute = reader.GetTypeDefinition(ctor.GetDeclaringType())
             where reader.GetString(attribute.Namespace) == "DotKt.Runtime.CompilerServices"
             let name = reader.GetString(attribute.Name)
-            where name is "KotlinCompanionInstanceAttribute" or "KotlinTypeMetadataAttribute"
+            where name is "KotlinCompanionInstanceAttribute" or "KotlinClrBindingAttribute"
             select (Type: Identity(type), Attribute: name, Blob: Convert.ToHexString(reader.GetBlobBytes(row.Value))))
         .OrderBy(row => row.Type, StringComparer.Ordinal)
         .ThenBy(row => row.Attribute, StringComparer.Ordinal)

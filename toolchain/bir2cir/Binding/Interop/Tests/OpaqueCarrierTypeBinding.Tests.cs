@@ -191,7 +191,7 @@ static partial class OpaqueCarrierTypeBinding
             && TypeNodeDataEquality.Equal(outerMethod.Ret.Value, source),
             "outer carrier owner did not use typed payload binding or touched the live source declaration");
         var adapter = ConstructorAdapterCarrier.Decode(ConstructorAdapterCarrier.Codec,
-            ((BirOpaqueBytes)adapterAttribute.Args.Value[1]).Bytes.Value);
+            ((BirOpaqueBytes)adapterAttribute.Args.Value[2]).Bytes.Value);
         BindImportedExecutablePayload(adapter, "Producer");
         Require(adapter.Arguments.Value[0] is BirEnumValue { Type.Value: TypeNode.Fqn { KotlinAssembly: "Producer" } adapterEnum }
             && adapterEnum.Name == enumAlias.Name && TypeNodeDataEquality.Equal(adapter.Signature.Value[0], adapterEnum)

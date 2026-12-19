@@ -10,16 +10,38 @@ internal sealed partial class AssemblyScanner
 {
     // Parse the upstream graph in place. Protobuf retains unrecognized fields, and no
     // existing row in the declaration's string, type or qualified-name tables moves.
-    internal (Header Header, IReadOnlyList<Fragment> Parts)? KotlinModule()
+    internal static (Header Header, IReadOnlyList<Fragment> Parts) ReadDeclarations(MetadataAttributes attributes)
     {
-        if (!_md.IsAssembly || !_attrs.IsDotKtAssembly) return null;
-        var payload = _attrs.CarrierPayloads(MetadataTokens.EntityHandle(0x20000001),
-            CompilerCarrierCatalog.KotlinMetadata).SingleOrDefault();
-        if (payload.Content == null) return null;
+        var payload = attributes.CarrierPayloads(MetadataTokens.EntityHandle(0x20000001),
+            CompilerCarrierCatalog.KotlinMetadata).Single();
         var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(payload.Codec, payload.Content));
         var count = reader.ReadArrayHeader() - 1;
         var header = Header.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());
         var parts = new List<Fragment>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var fragment = PackageFragment.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());
+            KlibStringTables.RestoreIndexedTable(fragment.Strings);
+            parts.Add(new Fragment(fragment.FqName, fragment));
+        }
+        return (header, parts);
+    }
+
+    internal (Header Header, IReadOnlyList<Fragment> Parts)? KotlinModule()
+    {
+        if (!_md.IsAssembly || !_attrs.IsDotKtAssembly || _attrs.IsStandardLibrary) return null;
+        var (header, parts) = ReadDeclarations(_attrs);
+        // Within this assembly a FIR ClassId identifies its declaration, including the
+        // package/nested-type boundary. Do not search the reference universe or use
+        // the CLR spelling of a lifted companion as its Kotlin classifier.
+        var owners = new Dictionary<(string Package, string Classes), TypeDefinitionHandle>();
+        foreach (var type in _md.TypeDefinitions)
+        {
+            var facts = _attrs.TypeFacts(type);
+            if (facts?.Role != KotlinTypeRole.Authored && facts?.Companion == null) continue;
+            var (package, chain) = KotlinDefinitionPath(type);
+            owners.Add((package, string.Join('/', chain)), type);
+        }
         var methods = new Dictionary<string, MethodDefinitionHandle>(StringComparer.Ordinal);
         var fields = new Dictionary<string, FieldDefinitionHandle>(StringComparer.Ordinal);
         foreach (var field in _md.FieldDefinitions)
@@ -28,11 +50,12 @@ internal sealed partial class AssemblyScanner
         foreach (var method in _md.MethodDefinitions)
             if (_attrs.DeclarationIdentity(method) is { PhysicalOnly: false } identity)
                 methods.Add(identity.Id, method);
-        for (var i = 0; i < count; i++)
+        var events = _md.EventDefinitions.Select(handle => _md.GetEventDefinition(handle).GetAccessors())
+            .Select(row => (Id: PublishedEventAdderId(row.Adder), Accessors: row))
+            .Where(row => row.Id != null).ToDictionary(row => row.Id!, row => row.Accessors, StringComparer.Ordinal);
+        foreach (var (_, fragment) in parts)
         {
-            var fragment = PackageFragment.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());
             var names = new NameTable(fragment);
-            parts.Add(new Fragment(fragment.FqName, fragment));
 
             string? Take(RepeatedField<CompilerPluginData> data, string role)
             {
@@ -43,9 +66,12 @@ internal sealed partial class AssemblyScanner
             }
 
             MethodDefinitionHandle Bind(RepeatedField<CompilerPluginData> data, RepeatedField<Annotation> annotations,
-                bool topLevel)
+                bool topLevel, bool property = false)
             {
                 var id = Take(data, "dotkt.binding");
+                if (id != null && property && events.TryGetValue(
+                    DeclarationIdentityCodec.EventAccessorId(id, "add"), out var accessors))
+                    annotations.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: true));
                 var setter = Take(data, "dotkt.setter") ?? "";
                 if (id == null || !methods.TryGetValue(id, out var method)) return default;
                 annotations.Add(KotlinDeclarationIdentityAnnotation(names, id, setter));
@@ -70,14 +96,33 @@ internal sealed partial class AssemblyScanner
                         AttachFieldKey(prop, names, owner, _md, field);
                         prop.Flags |= 1;
                     }
-                    else if (!Bind(prop.CompilerPluginData, prop.PropertyAnnotation, topLevel).IsNil)
-                        prop.Flags |= 1;
+                    else
+                    {
+                        // A field-like event has no getter MethodDef. Its source property selects the
+                        // generated add method, whose Event row owns all physical accessors.
+                        var getter = Bind(prop.CompilerPluginData, prop.PropertyAnnotation, topLevel, property: true);
+                        AddEventAssociation(prop, getter, names);
+                        if (prop.PropertyAnnotation.Count != 0) prop.Flags |= 1;
+                    }
                 }
             }
 
             Members(fragment.Package.Function, fragment.Package.Property, true);
             foreach (var klass in fragment.Class)
             {
+                var chain = new Stack<string>();
+                for (var index = klass.FqName; index >= 0;)
+                {
+                    var row = fragment.QualifiedNames.QualifiedName[index];
+                    if (row.Kind != QualifiedNameTable.Types.QualifiedName.Types.Kind.Class) break;
+                    chain.Push(names.StringValue(row.ShortName));
+                    index = row.ParentQualifiedName;
+                }
+                if (owners.TryGetValue((fragment.FqName, string.Join('/', chain)), out var owner))
+                {
+                    klass.ClassAnnotation.Add(ScopedExternalAnnotation(names, owner));
+                    klass.Flags |= 1;
+                }
                 Members(klass.Function, klass.Property, false);
                 foreach (var ctor in klass.Constructor)
                     if (!Bind(ctor.CompilerPluginData, ctor.ConstructorAnnotation, false).IsNil)

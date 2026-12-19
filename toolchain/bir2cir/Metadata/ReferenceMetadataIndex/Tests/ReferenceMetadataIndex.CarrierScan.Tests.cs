@@ -866,7 +866,8 @@ sealed partial class ReferenceMetadataIndex
         static void RequireRejected(Action scan)
         {
             try { scan(); }
-            catch (InvalidDataException error) when (error.Message.Contains("KotlinTypeMetadata", StringComparison.Ordinal)) { return; }
+            catch (InvalidDataException error) when (error.Message.Contains("KotlinTypeMetadata", StringComparison.Ordinal) ||
+                error.Message.Contains("KotlinClrBinding", StringComparison.Ordinal)) { return; }
             throw new InvalidOperationException("Malformed current type metadata escaped PE admission");
         }
     }
@@ -1236,7 +1237,7 @@ sealed partial class ReferenceMetadataIndex
         {
             foreach (var origin in new[] { new MemberOrigin(declaration), new MemberOrigin(), null })
             {
-                var payload = MemberMetadataCodec.Encode(new MemberMetadata(MemberFlags.Infix, Origin: origin), MemberMetadataTarget.Method);
+                var payload = MemberMetadataCodec.Encode(new MemberMetadata(MemberFlags.FacadeOpen, Origin: origin), MemberMetadataTarget.Method);
                 Write(payload, new());
                 using var index = Build([typeof(object).Assembly.Location, file]);
                 var method = index.Assemblies.Single(assembly => assembly.Path == file).DotKt.MemberBindings
@@ -1425,8 +1426,7 @@ sealed partial class ReferenceMetadataIndex
         // This assembly has no facade. Its provenance comes from AssemblyDef metadata.
         var carrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
             Text("DotKt.Runtime.CompilerServices"), Text(fields != null ? "KotlinDeclarationIdentityAttribute" :
-                typeMetadata != null ? "KotlinTypeMetadataAttribute" :
-                member != null ? "KotlinMemberMetadataAttribute" : "KotlinSlotMetadataAttribute"), attributeType,
+"KotlinClrBindingAttribute"), attributeType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var carrierCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
             Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(1));
@@ -1455,7 +1455,7 @@ sealed partial class ReferenceMetadataIndex
         }
         if (foreignFacade)
         {
-            var facade = metadata.AddTypeReference(foreign, Text("DotKt.Runtime.CompilerServices"), Text("KotlinTypeMetadataAttribute"));
+            var facade = metadata.AddTypeReference(foreign, Text("DotKt.Runtime.CompilerServices"), Text("KotlinClrBindingAttribute"));
             var facadeCtor = metadata.AddMemberReference(facade, Text(".ctor"), Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05));
             var facadePayload = TypeMetadataCodec.Encode(new(KotlinTypeRole.FileFacade));
             metadata.AddCustomAttribute(subject, facadeCtor, AttributeBody(blob => {
@@ -1536,19 +1536,13 @@ sealed partial class ReferenceMetadataIndex
             for (var i = 0; i < 4; i++) metadata.AddGenericParameter(owner, GenericParameterAttributes.None, Text("T" + i), i);
             metadata.AddInterfaceImplementation(owner, metadata.AddTypeSpecification(
                 Signature(0x15, 0x12, checked((byte)(MetadataTokens.GetRowNumber(subject) << 2)), 1, 0x13, 3)));
-            var memberCarrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-                Text("DotKt.Runtime.CompilerServices"), Text("KotlinMemberMetadataAttribute"), attributeType,
-                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(4));
-            metadata.AddCustomAttribute(memberCarrier, generatedCtor, generatedBody);
-            var memberCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
-                Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
             var origin = MemberMetadataCodec.Encode(new(Origin: new(Name: "Access")), MemberMetadataTarget.Method);
-            metadata.AddCustomAttribute(slot, memberCtor, AttributeBody(blob => {
+            metadata.AddCustomAttribute(slot, carrierCtor, AttributeBody(blob => {
                 blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(origin.Length); blob.WriteBytes(origin);
             }));
             var identityCarrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
                 Text("DotKt.Runtime.CompilerServices"), Text("KotlinDeclarationIdentityAttribute"), attributeType,
-                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(5));
+                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(4));
             metadata.AddCustomAttribute(identityCarrier, generatedCtor, generatedBody);
             var identityCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
                 Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
@@ -1569,20 +1563,24 @@ sealed partial class ReferenceMetadataIndex
         });
         if (typeMetadata != null)
         {
-            EntityHandle target = typeMetadata.WrongTarget ? read : subject;
+            EntityHandle target = typeMetadata.WrongTarget ? assembly : subject;
             metadata.AddCustomAttribute(target, carrierCtor, carried);
             if (typeMetadata.Duplicate) metadata.AddCustomAttribute(target, carrierCtor, carried);
         }
         else if (member != null)
         {
-            EntityHandle target = member.WrongTarget ? result : read;
+            EntityHandle target = member.WrongTarget ? assembly : read;
             metadata.AddCustomAttribute(target, carrierCtor, carried);
             if (member.Duplicate) metadata.AddCustomAttribute(target, carrierCtor, carried);
         }
         else if (fields == null)
         {
             metadata.AddCustomAttribute(result, carrierCtor, carried);
-            metadata.AddCustomAttribute(field, carrierCtor, carried);
+            var fieldPayload = MemberMetadataCodec.Encode(new(FieldSlot: new(Exact:
+                new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String")))), MemberMetadataTarget.Field);
+            metadata.AddCustomAttribute(field, carrierCtor, AttributeBody(blob => {
+                blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(fieldPayload.Length); blob.WriteBytes(fieldPayload);
+            }));
         }
         if (typeMetadata?.Existential == true)
         {

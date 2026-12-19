@@ -70,11 +70,18 @@ message Annotation {
   repeated Argument argument = 2;
 }
 
+// FIR serializes types by index. Keep its tables intact when adding CLR links.
+message TypeTable {
+  repeated Type type = 1;
+  optional int32 first_nullable = 2 [default = -1];
+}
+
 message Type {
   message Argument {
     enum Projection { IN = 0; OUT = 1; INV = 2; STAR = 3; }
     optional Projection projection = 1 [default = INV];
     optional Type type = 2;
+    optional int32 type_id = 3;
   }
   optional int32 flags = 1;
   repeated Argument argument = 2;
@@ -83,6 +90,10 @@ message Type {
   optional Type flexible_upper_bound = 5;
   optional int32 class_name = 6;
   optional int32 type_parameter = 7;
+  optional int32 flexible_upper_bound_id = 8;
+  optional int32 type_parameter_name = 9;
+  optional int32 outer_type_id = 11;
+  optional int32 abbreviated_type_id = 14;
   optional Type outer_type = 10;
   optional int32 type_alias_name = 12;
   optional Type abbreviated_type = 13;
@@ -98,6 +109,7 @@ message TypeParameter {
   optional bool reified = 3 [default = false];
   optional Variance variance = 4 [default = INV];
   repeated Type upper_bound = 5;
+  repeated int32 upper_bound_id = 6 [packed = true];
   repeated Annotation type_parameter_annotation = 170;
 }
 
@@ -106,6 +118,8 @@ message ValueParameter {
   required int32 name = 2;
   optional Type type = 3;
   optional Type vararg_element_type = 4;
+  optional int32 type_id = 5;
+  optional int32 vararg_element_type_id = 6;
   repeated Annotation parameter_annotation = 170;
 }
 
@@ -115,6 +129,8 @@ message TypeAlias {
   repeated TypeParameter type_parameter = 3;
   optional Type underlying_type = 4;
   optional Type expanded_type = 6;
+  optional int32 underlying_type_id = 5;
+  optional int32 expanded_type_id = 7;
   repeated Annotation annotation = 8;
 }
 
@@ -131,6 +147,9 @@ message Constructor {
 }
 
 message Function {
+  optional TypeTable type_table = 30;
+  optional int32 return_type_id = 7;
+  optional int32 receiver_type_id = 8;
   repeated CompilerPluginData compiler_plugin_data = 33;
   optional int32 old_flags = 1 [default = 6];
   required int32 name = 2;
@@ -145,6 +164,8 @@ message Function {
 }
 
 message Property {
+  optional int32 return_type_id = 9;
+  optional int32 receiver_type_id = 10;
   repeated CompilerPluginData compiler_plugin_data = 32;
   optional int32 old_flags = 1 [default = 2054];
   required int32 name = 2;
@@ -166,6 +187,9 @@ message Property {
 }
 
 message Class {
+  optional TypeTable type_table = 30;
+  repeated int32 supertype_id = 2 [packed = true];
+  optional int32 inline_class_underlying_type_id = 19;
   optional int32 flags = 1 [default = 6];
   required int32 fq_name = 3;
   optional int32 companion_object_name = 4;
@@ -189,6 +213,7 @@ message EnumEntry {
 }
 
 message Package {
+  optional TypeTable type_table = 30;
   repeated Function function = 3;
   repeated Property property = 4;
   repeated TypeAlias type_alias = 5;

@@ -53,7 +53,7 @@ internal static class ProjectedCollectionReturnInspector
 
         using var archive = ZipFile.OpenRead(klibPath);
         var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
             .Where(fragment => Name(fragment, fragment.Package.PackageFqName) == Package).ToArray();
         Require(fragments.Length == 1, "collection return source package was lost or duplicated");
         var fragment = fragments.Single();

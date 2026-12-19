@@ -100,12 +100,12 @@ static partial class RoundtripMetadata
         ExpectNames(value.Attrs.Value, ANullableCtx, typeCarrier);
         ExpectNames(enumeration.Attrs.Value, AKBasicEnum, typeCarrier);
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
-        ExpectTypeMetadata(owner, new(KotlinTypeRole.Authored, KotlinTypeFlags.Sealed, InnerCaptured: 1,
+        ExpectTypeMetadata(owner, new(KotlinTypeRole.Authored, InnerCaptured: 1,
             Hierarchy: source.MergeVariances(new Dictionary<int, string> { [0] = "out" }).ToHierarchyMetadata(),
             Statics: new("Probe.Source")));
         ExpectTypeMetadata(companion, new(KotlinTypeRole.Authored, KotlinTypeFlags.Object,
             Companion: new("Probe.Owner", "Named", "internal")));
-        ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch,
+        ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.ConstructedDispatch,
             Representation: new TypeNode.Fqn("Probe.Source", [new TypeNode.Star()]),
             ManagedReference: new("Probe.Source", null, [1], "slot", "invoker")));
         ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value,

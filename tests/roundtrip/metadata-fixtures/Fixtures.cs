@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 namespace DotKt.Runtime.CompilerServices
 {
     [CompilerGenerated]
-    public sealed class KotlinTypeMetadataAttribute(string codec, byte[] content) : Attribute
+    public sealed class KotlinClrBindingAttribute(string codec, byte[] content) : Attribute
     {
         public string Codec { get; } = codec;
         public byte[] Content { get; } = content;
@@ -33,7 +33,7 @@ namespace DotKt.Runtime.CompilerServices
 namespace Fixture
 {
 #if RICH_ENUM_ORDER
-    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
+    [DotKt.Runtime.CompilerServices.KotlinClrBinding("bir-msgpack/1", new byte[] {
         0x81, 9, 0x92,
         0x82, 0xa4, (byte)'n', (byte)'a', (byte)'m', (byte)'e', 0xa6, (byte)'S', (byte)'E', (byte)'C', (byte)'O', (byte)'N', (byte)'D',
         0xa5, (byte)'f', (byte)'i', (byte)'e', (byte)'l', (byte)'d', 0xa7, (byte)'S', (byte)'l', (byte)'o', (byte)'t', (byte)'T', (byte)'w', (byte)'o',
@@ -57,7 +57,7 @@ namespace Fixture
     [DotKt.Runtime.CompilerServices.KotlinCompanionInstance(typeof(Owner.Carrier))]
     public class Owner
     {
-        [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
+        [DotKt.Runtime.CompilerServices.KotlinClrBinding("bir-msgpack/1", new byte[] {
             130, 1, 2, 6, 131, 165, 111, 119, 110, 101, 114, 173, 70, 105, 120, 116, 117, 114, 101, 46, 79, 119,
             110, 101, 114, 164, 110, 97, 109, 101, 169, 67, 111, 109, 112, 97, 110, 105, 111, 110, 170, 118, 105, 115,
             105, 98, 105, 108, 105, 116, 121, 166, 112, 117, 98, 108, 105, 99

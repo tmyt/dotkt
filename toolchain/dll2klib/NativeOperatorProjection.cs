@@ -158,7 +158,8 @@ internal sealed partial class AssemblyScanner
         else if (view.ValueParameter.Count == 2) view.Flags |= 1 << 9;
         view.ReceiverType = view.ValueParameter[0].Type;
         view.ValueParameter.RemoveAt(0);
-        ApplySourceFunctionPriority(view, 8, names);
+        AddLowPriorityAnnotation(view.FunctionAnnotation, names);
+        view.Flags |= 1; // HAS_ANNOTATIONS
         package.Function.Add(view);
         return view;
     }

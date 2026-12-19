@@ -8,6 +8,6 @@ class Marked
 
 fun platformReadsImportedBox(): String = importedBox().value
 
-fun localBox(value: GeneratedBox?): GeneratedBox? = value
+fun localBox(value: LocalGeneratedBox?): LocalGeneratedBox? = value
 
 typealias LocalGeneratedBox = GeneratedBox
