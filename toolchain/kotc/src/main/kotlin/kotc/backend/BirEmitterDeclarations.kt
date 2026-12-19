@@ -529,9 +529,6 @@ internal fun IrSimpleFunction.inheritedAbstractTarget(): IrSimpleFunction? =
 		collectRealOverrides().singleOrNull()
 	else null
 
-private fun IrSimpleFunction.inheritedRedeclaration(): IrSimpleFunction? =
-	inheritedAbstractTarget()?.takeIf { correspondingPropertySymbol == null && it.overriddenSymbols.isNotEmpty() }
-
 private fun publiclyAccessible(declaration: IrDeclarationWithVisibility): Boolean {
 	var current: IrDeclarationWithVisibility? = declaration
 	while (current != null) {
@@ -543,7 +540,11 @@ private fun publiclyAccessible(declaration: IrDeclarationWithVisibility): Boolea
 
 internal fun BirEmitter.selectInheritedPublicEdge(fn: IrSimpleFunction, edges: List<kotc.bir.BirOverride>,
 	receiver: IrType? = null): List<kotc.bir.BirOverride>? {
-	val target = fn.inheritedRedeclaration()?.takeIf(::publiclyAccessible) ?: return null
+	if (fn.correspondingPropertySymbol != null) return null
+	val target = fn.inheritedAbstractTarget()?.takeIf(::publiclyAccessible) ?: return null
+	// An inherited view never republishes a visible Kotlin declaration. At a call
+	// site only a redeclaration requires redirecting the dispatch owner.
+	if (receiver != null && target.overriddenSymbols.isEmpty()) return null
 	val id = declarationIdForPhysicalAllocation(target) ?: return null
 	val owner = target.parent as? IrClass ?: return null
 	val view = (fn.parent as IrClass).defaultType
