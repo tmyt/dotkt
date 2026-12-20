@@ -481,6 +481,9 @@ EOF
 		fail exe "ordinary CLR unsigned arrays still require a source-level opt-in"
 	elif [[ ! -s "$d/obj/Debug/net10.0/bir/App;Response.bir.json" ]]; then
 		fail exe "expected BIR output missing from the debug-dump regression path"
+	elif [[ ! -s "$WS/pkgs/dotkt.toolchain/$VER/tools/stdlib/DotKt.Private.Stdlib.dll.links" \
+			|| -e "$d/bin/Debug/net10.0/DotKt.Private.Stdlib.dll.links" ]]; then
+		fail exe "the stdlib link map must be installed with the compiler only"
 	elif [[ -e "$d/obj/Debug/net10.0/bir/KIR@Raw.txt" ]]; then
 		fail exe "compiler generated an unused full IR debug dump"
 	elif ! manifest_error="$(compare_klib_manifest_versions \

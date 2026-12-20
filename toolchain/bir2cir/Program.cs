@@ -1589,6 +1589,8 @@ sealed class Pipeline
                 && !facadeHeaders.Contains(root))
                 root.RoundtripMetadataPending = default;
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild, typeVariance);
+            if ((_options.RefBuild || _options.SubstituteStdlibBuild) && facadeHeaders.Contains(root))
+                RoundtripMetadata.PublishFacadeDefinition(root);
             if (_options.SubstituteStdlibBuild)
                 runtimeRepresentationTypes |= RoundtripMetadata.HasRepresentationTypeAssociations(root);
         }

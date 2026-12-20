@@ -262,6 +262,15 @@ static partial class ClrMemberResolution
         }
         var compilePath = Emit(compile);
         var shippedPath = Emit(shipped);
+        // This fixture emits the two images in lockstep without a Kotlin
+        // producer. Supply its known row correspondence as part of the pair.
+        using var compilePe = new PEReader(File.OpenRead(compilePath));
+        using var shippedPe = new PEReader(File.OpenRead(shippedPath));
+        var compileRows = compilePe.GetMetadataReader();
+        int[] Rows(TableIndex table) => Enumerable.Range(0, compileRows.GetTableRowCount(table) + 1)
+            .Select(rid => rid == 0 ? 0 : ((int)table << 24) | rid).ToArray();
+        StdlibLinkMap.Write(StdlibLinkMap.PathFor(compilePath), compileRows, shippedPe.GetMetadataReader(),
+            [Rows(TableIndex.TypeDef), Rows(TableIndex.MethodDef), Rows(TableIndex.Field)]);
         const string facade = "SequenceFacade";
         var forwardedMetadata = ScopedMetadata(facade);
         var shippedReference = ScopedAssemblyReference(forwardedMetadata, AssemblyName.GetAssemblyName(shippedPath));

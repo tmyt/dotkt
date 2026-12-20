@@ -686,9 +686,12 @@ static class ClrDeclarationMatching
             // application. A native generic head can contain a semantic
             // reference-twin argument; an ordinary shipped argument is physical.
             if (!SemanticReferenceTwin(def))
+            {
+                if (references != null) def = references.ShippedDefinition(def);
                 return new TypeNode.Fqn(PhysicalTypeName(def), arguments) {
                     Assembly = scoped ? LinkScope(references, def) : null,
                 };
+            }
             // Only a semantic declaration in a separate reference twin can
             // acquire a CLR alias. Do not look up a replacement nominal name
             // from the unrelated definitions indexed for Kotlin-source use.
@@ -724,7 +727,7 @@ static class ClrDeclarationMatching
         // Kotlin classifier to the target core library's System.Object carrier (compiler vocabulary).
         var selected = f.DeclarationAssembly != null ? references.ResolveSelectedType(f)
             : binding != null ? references.ResolveDeclaredAliasTarget(binding, f)
-            : f.Name == kotlinName ? def : references.PlatformDefinition(f.Name);
+            : f.Name == kotlinName ? references.ShippedDefinition(def) : references.PlatformDefinition(f.Name);
         return selected == null ? f : f with {
             Name = PhysicalTypeName(selected),
             Assembly = scoped ? LinkScope(references, selected) : null,

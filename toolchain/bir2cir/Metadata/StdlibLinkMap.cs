@@ -35,7 +35,12 @@ internal sealed class StdlibLinkMap
             }
             rows[Slot(handle.Kind)][MetadataTokens.GetRowNumber(handle)] = physical;
         }
-        using var writer = new BinaryWriter(File.Create(PathFor(reference)));
+        Write(PathFor(reference), from, to, rows);
+    }
+
+    internal static void Write(string path, MetadataReader from, MetadataReader to, int[][] rows)
+    {
+        using var writer = new BinaryWriter(File.Create(path));
         writer.Write(Mvid(from).ToByteArray());
         writer.Write(Mvid(to).ToByteArray());
         foreach (var table in rows) writer.Write(table.Length);
@@ -79,8 +84,12 @@ internal sealed class StdlibLinkMap
         var fields = rows[Slot(HandleKind.FieldDefinition)];
         var referenceFields = new int[to.GetTableRowCount(TableIndex.Field) + 1];
         for (var rid = 1; rid < fields.Length; rid++)
-            if (fields[rid] != 0)
-                referenceFields[fields[rid] & 0xffffff] = MetadataTokens.GetToken(MetadataTokens.FieldDefinitionHandle(rid));
+        {
+            if (fields[rid] == 0) continue;
+            ref var source = ref referenceFields[fields[rid] & 0xffffff];
+            if (source != 0) throw new InvalidDataException($"Ambiguous stdlib field link to 0x{fields[rid]:X8}");
+            source = MetadataTokens.GetToken(MetadataTokens.FieldDefinitionHandle(rid));
+        }
         return new(rows, referenceFields);
     }
 
