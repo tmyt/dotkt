@@ -587,6 +587,12 @@ sealed partial class ReferenceMetadataIndex
                 || SelectsCallback(other)
                 || SelectsCallback(value with { Params = [new TypeNode.Fqn("System.String")] }))
                 throw new InvalidOperationException("Selected MethodDef validation confused a value slot with its modified declaration signature");
+            TypeNode ValueKey(TypeNode slot) => ClrMemberResolution.SelectedPhysicalSlotKey(
+                slot, index, linkedDefinition: true, valueShape: true);
+            var callbacksKey = ValueKey(new TypeNode.Nullable(new TypeNode.Array(value)));
+            if (callbacksKey != ValueKey(new TypeNode.Array(SignatureValueTypes.Of(exact)))
+                || callbacksKey == ValueKey(TypeNode.Array.General(value, 2)))
+                throw new InvalidOperationException("Nullable callback arrays must retain their physical element type and rank");
         }
         finally { directory.Delete(recursive: true); }
     }

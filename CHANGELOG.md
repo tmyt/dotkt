@@ -7,7 +7,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## 0.9.40-rc3 (2026-12-20)
 
-- Fix cross-assembly calls to overloaded generic functions with nullable callback parameters (#2592).
+- Fix cross-assembly calls to overloaded generic functions with nullable callbacks or nullable arrays of callbacks (#2592).
 
 ## 0.9.40-rc2 (2026-12-20)
 
