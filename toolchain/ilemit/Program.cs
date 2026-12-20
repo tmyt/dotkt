@@ -161,6 +161,7 @@ static class IlEmit
             {
                 var first = result[index];
                 result[index] = first with {
+                    DefinitionKey = first.DefinitionKey.HasValue ? first.DefinitionKey : file.DefinitionKey,
                     Methods = [.. first.Methods, .. file.Methods], Fields = [.. first.Fields, .. file.Fields],
                     Properties = Append(first.Properties, file.Properties), Types = [.. first.Types, .. file.Types],
                     AssemblyAttrs = Append(first.AssemblyAttrs, file.AssemblyAttrs),

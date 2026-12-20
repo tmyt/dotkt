@@ -200,6 +200,7 @@
         "consumedFields": ["kotlinSourceMember", "dotktValueReturn", "functionValueRestoration", "overrides", "fakeOverride", "inheritedImplementation", "inheritedDefaultAccessors", "inheritedDefaultMethods", "inheritedClassMethods", "iteratorImplementation", "suspendSourceParams", "suspendSourceRet", "suspendTaskResult", "existentialSourceMember", "sty", "suspendFnTypePre", "retSuspendFnTypePre"]
       }, "loweringProperties": {
         "roundtripMetadataPending": { "type": "boolean" },
+        "definitionKey": { "type": "string" },
         "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
         "wellKnownRefs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/memberRef" }, "x-dotkt-csharp-type": "PhysicalMemberTable", "x-dotkt-csharp-codec": "PhysicalMemberTable" },
@@ -2036,7 +2037,8 @@
         "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "wellKnownRefs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/memberRef" }, "x-dotkt-csharp-type": "System.Collections.Generic.Dictionary<string, MemberRefNode>" },
-        "pos": { "$ref": "#/$defs/pos" }
+        "pos": { "$ref": "#/$defs/pos" },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the materialized facade row." }
       }, "required": ["fileClass", "methods", "fields", "types"], "additionalProperties": false
     },
     "cirTypeKind": {

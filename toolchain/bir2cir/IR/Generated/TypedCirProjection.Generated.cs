@@ -175,6 +175,7 @@ sealed partial class TypedCirProjection
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             WellKnownRefs = ProjectOptional(value.WellKnownRefs, item => item.Members.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal), allowNull: false),
             Pos = ProjectOptional(value.Pos, item => ProjectCirSourcePosition(item), allowNull: false),
+            DefinitionKey = ProjectOptional(value.DefinitionKey, item => item, allowNull: false),
         };
     }
 

@@ -111,6 +111,8 @@ public sealed partial record CirFileDeclaration : ICirContainer
     public OptionalField<System.Collections.Generic.Dictionary<string, MemberRefNode>> WellKnownRefs { get; init; }
     [JsonPropertyName("pos"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<CirSourcePosition> Pos { get; init; }
+    [JsonPropertyName("definitionKey"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<string> DefinitionKey { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<CirTypeKind>))]
@@ -451,7 +453,7 @@ internal static class DeclarationWireContract
     [
         ("CirPInvoke", ["module", "entryPoint", "callingConvention", "callingConventionType", "charSet", "charSetType", "exactSpelling", "setLastError", "preserveSig", "bestFitMapping", "throwOnUnmappableChar", "pseudoFields", "attributeCtorRef"]),
         ("CirModifiers", ["inline", "infix", "operator", "tailrec", "external", "ext", "extensionReceiver", "override", "abstract", "open", "suspend", "data", "sealed", "inner", "enum", "fun", "annotation", "value", "object", "const", "lateinit", "vararg", "noinline", "crossinline", "inlineOnly", "context"]),
-        ("CirFileDeclaration", ["fileClass", "methods", "fields", "types", "properties", "assemblyAttrs", "attrs", "wellKnownRefs", "pos"]),
+        ("CirFileDeclaration", ["fileClass", "methods", "fields", "types", "properties", "assemblyAttrs", "attrs", "wellKnownRefs", "pos", "definitionKey"]),
         ("CirTypeDeclaration", ["name", "kind", "vis", "generated", "abstract", "final", "specialName", "beforeFieldInit", "nestedIn", "base", "interfaces", "typeParams", "capturedTypeParams", "fields", "ctors", "methods", "properties", "attrs", "mods", "pos", "clrEvents", "underlying", "entries", "implementationOnly", "definitionKey"]),
         ("CirTypeParameter", ["name", "variance", "constraints", "specialConstraints", "attrs"]),
         ("CirParameter", ["name", "type", "mods", "default", "attrs", "nullableFlags", "suspendFnType", "ctxFnType"]),

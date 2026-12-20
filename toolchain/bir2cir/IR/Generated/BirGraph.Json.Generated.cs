@@ -620,10 +620,11 @@ internal static partial class BirGraphJson
         OptionalField<string> field6 = default;
         OptionalField<string> field7 = default;
         OptionalField<bool> field8 = default;
-        OptionalField<BirAttribute[]> field9 = default;
+        OptionalField<string> field9 = default;
         OptionalField<BirAttribute[]> field10 = default;
-        OptionalField<PhysicalMemberTable> field11 = default;
-        OptionalField<BirDeclarationPosition> field12 = default;
+        OptionalField<BirAttribute[]> field11 = default;
+        OptionalField<PhysicalMemberTable> field12 = default;
+        OptionalField<BirDeclarationPosition> field13 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -667,21 +668,25 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 8);
                     field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "assemblyAttrs":
+                case "definitionKey":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
+                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "attrs":
+                case "assemblyAttrs":
                     Seen(ref seen, 1UL << 10);
                     field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
                     break;
-                case "wellKnownRefs":
+                case "attrs":
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TokenType == JsonTokenType.Null ? OptionalField<PhysicalMemberTable>.Null : OptionalField<PhysicalMemberTable>.Of(PhysicalMemberTable.Read(ref reader));
+                    field11 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
+                    break;
+                case "wellKnownRefs":
+                    Seen(ref seen, 1UL << 12);
+                    field12 = reader.TokenType == JsonTokenType.Null ? OptionalField<PhysicalMemberTable>.Null : OptionalField<PhysicalMemberTable>.Of(PhysicalMemberTable.Read(ref reader));
                     break;
                 case "pos":
-                    Seen(ref seen, 1UL << 12);
-                    field12 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
+                    Seen(ref seen, 1UL << 13);
+                    field13 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -698,10 +703,11 @@ internal static partial class BirGraphJson
             KotlinMetadata = field6,
             DeclarationAssembly = field7,
             RoundtripMetadataPending = field8,
-            AssemblyAttrs = field9,
-            Attrs = field10,
-            WellKnownRefs = field11,
-            Pos = field12,
+            DefinitionKey = field9,
+            AssemblyAttrs = field10,
+            Attrs = field11,
+            WellKnownRefs = field12,
+            Pos = field13,
         };
     }
 

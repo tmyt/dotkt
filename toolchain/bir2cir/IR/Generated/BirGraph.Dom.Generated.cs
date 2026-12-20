@@ -311,6 +311,7 @@ internal static class BirGraphDom
                 case "kotlinMetadata": break;
                 case "declarationAssembly": break;
                 case "roundtripMetadataPending": break;
+                case "definitionKey": break;
                 case "assemblyAttrs": break;
                 case "attrs": break;
                 case "wellKnownRefs": break;
@@ -328,6 +329,7 @@ internal static class BirGraphDom
             KotlinMetadata = Field<string>(fields, "kotlinMetadata", value => value!.GetValue<string>()),
             DeclarationAssembly = Field<string>(fields, "declarationAssembly", value => value!.GetValue<string>()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
             AssemblyAttrs = Field<BirAttribute[]>(fields, "assemblyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             WellKnownRefs = Field<PhysicalMemberTable>(fields, "wellKnownRefs", value => PhysicalMemberTable.Read(value!)),

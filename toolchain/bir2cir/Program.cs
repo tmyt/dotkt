@@ -1589,6 +1589,8 @@ sealed class Pipeline
                 && !facadeHeaders.Contains(root))
                 root.RoundtripMetadataPending = default;
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild, typeVariance);
+            if ((_options.RefBuild || _options.SubstituteStdlibBuild) && facadeHeaders.Contains(root))
+                root.DefinitionKey = DeclarationIdentityBinding.PhysicalOnlyId(root.FileClass.Value, "stdlib-facade");
             if (_options.SubstituteStdlibBuild)
                 runtimeRepresentationTypes |= RoundtripMetadata.HasRepresentationTypeAssociations(root);
         }
@@ -1715,7 +1717,8 @@ sealed class Pipeline
             // An otherwise empty fragment may still carry the shared header
             // or applied attributes of a facade materialized by a sibling.
             if (!_options.RefBuild && IsEmptyCir(lowered)
-                && (lowered.Attrs.OrEmpty().Length == 0 || !survivingFacades.Contains(lowered.FileClass.OrDefault()))) continue;
+                && ((!lowered.DefinitionKey.HasValue && lowered.Attrs.OrEmpty().Length == 0)
+                    || !survivingFacades.Contains(lowered.FileClass.OrDefault()))) continue;
             pendingOutput.Add((lowered, outputName));
         }
 

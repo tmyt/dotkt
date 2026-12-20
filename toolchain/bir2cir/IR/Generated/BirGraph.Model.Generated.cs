@@ -1738,6 +1738,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
     public OptionalField<string> KotlinMetadata { get; set; }
     public OptionalField<string> DeclarationAssembly { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
+    public OptionalField<string> DefinitionKey { get; set; }
     public OptionalField<BirAttribute[]> AssemblyAttrs { get; set; }
     public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<PhysicalMemberTable> WellKnownRefs { get; set; }
@@ -1781,6 +1782,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         if (FileClass.HasValue) { visit((string)FileClass.Value); }
         if (KotlinMetadata.HasValue) { visit((string)KotlinMetadata.Value); }
         if (DeclarationAssembly.HasValue) { visit((string)DeclarationAssembly.Value); }
+        if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -1939,6 +1941,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
             && EqualField(KotlinMetadata, value.KotlinMetadata, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DeclarationAssembly, value.DeclarationAssembly, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(AssemblyAttrs, value.AssemblyAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(WellKnownRefs, value.WellKnownRefs, (left, right) => left.StructurallyEquals(right))
@@ -1955,6 +1958,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         WriteOptional(writer, "kotlinMetadata", KotlinMetadata, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "declarationAssembly", DeclarationAssembly, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "assemblyAttrs", AssemblyAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "wellKnownRefs", WellKnownRefs, (writer, value) => { PhysicalMemberTable.Write(writer, value); });
@@ -1973,6 +1977,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         if (KotlinMetadata.IsPresent) result["kotlinMetadata"] = KotlinMetadata.IsNull ? null : JsonValue.Create(KotlinMetadata.Value);
         if (DeclarationAssembly.IsPresent) result["declarationAssembly"] = DeclarationAssembly.IsNull ? null : JsonValue.Create(DeclarationAssembly.Value);
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
+        if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
         if (AssemblyAttrs.IsPresent) result["assemblyAttrs"] = AssemblyAttrs.IsNull ? null : new JsonArray(AssemblyAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (WellKnownRefs.IsPresent) result["wellKnownRefs"] = WellKnownRefs.IsNull ? null : PhysicalMemberTable.ToDom(WellKnownRefs.Value);

@@ -80,7 +80,7 @@ public static class DeclarationSelfTest
             Pos = position, ClrEvents = new[] { @event }, Underlying = integer,
             Entries = new[] { entry },
             ImplementationOnly = true };
-        var file = new CirFileDeclaration { FileClass = "Facade", Methods = [method],
+        var file = new CirFileDeclaration { FileClass = "Facade", DefinitionKey = "key-Facade", Methods = [method],
             Fields = [field], Types = [type], Properties = new[] { property }, AssemblyAttrs = attributes,
             Attrs = attributes, WellKnownRefs = new Dictionary<string, MemberRefNode> { ["physical"] = reference }, Pos = position };
         var json = DeclarationJson.Write(file);

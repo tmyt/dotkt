@@ -895,7 +895,7 @@ sealed partial class Emitter
     {
         foreach (var type in _types.Values)
         {
-            if (type.TypeDeclaration?.DefinitionKey.OrDefault() is { } classifier)
+            if (type.Def.DefinitionKey.OrDefault() is { } classifier)
                 yield return (type.AsType.MetadataToken, classifier);
             foreach (var (field, builder) in type.DeclaredFields)
                 if (field.DefinitionKey.OrDefault() is { } storage)
