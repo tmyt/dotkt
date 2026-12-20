@@ -2396,13 +2396,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     StdlibLinkMap _stdlibLinks;
 
-    int ShippedToken(MemberInfo member, Module runtime)
-    {
-        var reference = member.Module;
+    StdlibLinkMap StdlibLinks(Module reference, Module runtime) =>
         _stdlibLinks ??= StdlibLinkMap.Load(StdlibLinkMap.PathFor(reference.FullyQualifiedName),
             _universe.ModuleMetadata(reference), _universe.ModuleMetadata(runtime));
-        return _stdlibLinks.Lookup(member.MetadataToken);
-    }
+
+    int ShippedToken(MemberInfo member, Module runtime) =>
+        StdlibLinks(member.Module, runtime).Lookup(member.MetadataToken);
 
     MemberInfo ReadIdentifiedMember(Module module, MemberTypes memberType, string identity, bool requireCounterpart)
     {
@@ -2971,15 +2970,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return reference == null ? null : ReadIdentifiedMember(reference.ManifestModule, kind, identity, requireCounterpart: false);
     }
 
-    FieldInfo SourceDeclarationOfProjectedField(FieldInfo selected, string identity) =>
-        IsSeparateShippedImage(selected.Module.Assembly) ? (FieldInfo)ReferenceMemberOf(MemberTypes.Field, identity) : selected;
+    FieldInfo SourceDeclarationOfProjectedField(FieldInfo selected)
+    {
+        if (!IsSeparateShippedImage(selected.Module.Assembly)) return selected;
+        var reference = _universe.Assemblies.Single(assembly => assembly.GetName().Name == CompileStdlibName).ManifestModule;
+        var token = StdlibLinks(reference, selected.Module).ReferenceField(selected.MetadataToken);
+        return token == 0 ? null : (FieldInfo)ReadSelectedMember(reference, MemberTypes.Field, token);
+    }
 
     // The field's producer publishes the identifier of the exact carrier
     // method for this storage and role. Names belong to the selected rows.
     internal ReferencedFieldProjection ProjectedFieldSlot(FieldInfo field, bool setter)
     {
-        if (field == null || field.IsStatic || setter && field.IsInitOnly || ReadMemberDefinitionId(field) is not { } identity
-            || SourceDeclarationOfProjectedField(field, identity) is not { } source
+        if (field == null || field.IsStatic || setter && field.IsInitOnly
+            || SourceDeclarationOfProjectedField(field) is not { } source || ReadMemberDefinitionId(source) is not { } identity
             || !TryReferenceExistentialCarrier(ClrDefinitionType(source.DeclaringType), out var carrier)
             || !TryExistentialSemanticOwner(carrier, out var semanticOwner)
             || DefinitionOf(carrier) is not { } declaring) return null;
