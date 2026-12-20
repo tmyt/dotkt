@@ -32,7 +32,7 @@ sealed partial class NullableWitnessDemand
                 new BirParameter { Name = "matches", Type = function, Attrs = new[] { DefaultBirCarrier.Create(1, carrier) } } },
         };
         BirCallInline Call(bool omit) => new() {
-            Owner = new TypeNode.Fqn("DemandProbe"), Callee = new TypeNode.Fqn("DemandProbe.inlineDefault"),
+            Owner = new TypeNode.Fqn("DemandProbe"), Callee = "DemandProbe.inlineDefault",
             DeclarationId = "inline-default", Pc = 2, Ga = 1, TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) },
             Args = new IBirExpression[] { False(), omit ? null : new BirNewDelegate {
                 Method = "provided", DeclarationId = "provided", CalleeOwner = new TypeNode.Fqn("DemandProbe"),

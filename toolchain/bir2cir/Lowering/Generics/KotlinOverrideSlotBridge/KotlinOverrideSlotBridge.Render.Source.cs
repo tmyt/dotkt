@@ -69,12 +69,13 @@ static partial class KotlinOverrideSlotBridge
                 bridge.NullableGeneric = BirGraphValue.CopyType(physical);
                 var shape = physical is TypeNode.Nullable ? new TypeNode.Nullable(incoming) : incoming;
                 if (NullableFlags.ComputeValues(shape, isValue) is { } flags) bridge.NullableFlags = flags;
-                argument = IsNullableValueSlot(incoming, physical, refs, isValue, returnPosition: false)
+                argument = StringCharSequenceBridge.RestoreMaterializedValue(argument, incoming, physical, refs)
+                    ?? (IsNullableValueSlot(incoming, physical, refs, isValue, returnPosition: false)
                     && physical is TypeNode.Nullable nullable
                     ? new BirNullableWrap { Elem = BirGraphValue.CopyType(nullable.Of), E = OptionalField<IBirExpression>.Of(argument),
                         _physicalDeclarationSignature = physicalImplementation }
                     : new BirCast { Type = BirGraphValue.CopyType(physical), E = OptionalField<IBirExpression>.Of(argument),
-                        _physicalDeclarationSignature = physicalImplementation };
+                        _physicalDeclarationSignature = physicalImplementation });
             }
             bridgeParameters[index] = bridge;
             arguments[index] = argument;

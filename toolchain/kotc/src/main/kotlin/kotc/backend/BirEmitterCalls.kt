@@ -928,18 +928,24 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 			(declaration.parent as? IrClass)?.let { ownerSpec(it, receiver) } ?: node.ownerType
 		else -> node.ownerType
 	}
-	// A key identifies the open slot, not its application. Keep the view's
-	// edges unless a projection supplied the declaring application itself.
+	// FIR can copy an ancestor's identity annotation onto an imported fake override.
+	// It identifies the edge, not a declaration owned by the dispatch interface.
+	val inherited = key == null && declaration === selectedTarget && selectedTarget.isFakeOverride &&
+		selectedTarget.modality == Modality.ABSTRACT && (selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE
+	// An inherited view owns the selected lineage regardless of how its arguments were rendered.
 	val lineage = when {
+		inherited -> inMemberDeclarationFrame(selectedTarget) { overrideDeclarations(selectedTarget) }
 		key == null -> node.overrideFacts?.invoke() ?: node.overrides
 		projection != null -> null
 		else -> node.overrides
 	}
-	val inherited = id == null && key == null && declaration === selectedTarget && selectedTarget.isFakeOverride &&
-		selectedTarget.modality == Modality.ABSTRACT && (selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE
 	val applied = if (inherited && receiver != null) selectInheritedPublicEdge(selectedTarget, lineage.orEmpty(), receiver) else null
-	val targetId = if (inherited && applied == null && selectedTarget.typeParameters.isNotEmpty())
-		selectedTarget.inheritedAbstractTarget()?.let(::declarationIdForPhysicalAllocation) else id
+	val targetId = when {
+		!inherited -> id
+		selectedTarget.correspondingPropertySymbol != null && selectedTarget.typeParameters.isNotEmpty() ->
+			selectedTarget.inheritedAbstractTarget()?.let(::declarationIdForPhysicalAllocation)
+		else -> null
+	}
 	val target = instanceTarget(owner, targetId, key, applied ?: lineage, projection, node.anySlot, node.suspension)
 	return BirCallInstance(target, node.recv, node.method, node.args, virtual = node.virtual, prop = node.prop,
 		sig = node.sig, typeArgs = node.typeArgs, shapeTypes = node.shapeTypes, argTypes = node.argTypes,

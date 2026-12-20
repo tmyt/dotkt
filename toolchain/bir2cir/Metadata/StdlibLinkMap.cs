@@ -9,7 +9,8 @@ internal sealed class StdlibLinkMap
 {
     static readonly TableIndex[] Tables = [TableIndex.TypeDef, TableIndex.MethodDef, TableIndex.Field];
     readonly int[][] _rows;
-    StdlibLinkMap(int[][] rows) => _rows = rows;
+    readonly int[] _referenceFields;
+    StdlibLinkMap(int[][] rows, int[] referenceFields) => (_rows, _referenceFields) = (rows, referenceFields);
     internal static string PathFor(string reference) => reference + ".links";
     static Guid Mvid(MetadataReader reader) => reader.GetGuid(reader.GetModuleDefinition().Mvid);
 
@@ -74,7 +75,14 @@ internal sealed class StdlibLinkMap
         }
         if (reader.BaseStream.Position != reader.BaseStream.Length)
             throw new InvalidDataException("Trailing data in stdlib link map");
-        return new(rows);
+        // A projected accessor can start from an already linked runtime field.
+        // Invert just this table once, including when the field moved owners.
+        var fields = rows[Slot(HandleKind.FieldDefinition)];
+        var referenceFields = new int[to.GetTableRowCount(TableIndex.Field) + 1];
+        for (var rid = 1; rid < fields.Length; rid++)
+            if (fields[rid] != 0)
+                referenceFields[fields[rid] & 0xffffff] = MetadataTokens.GetToken(MetadataTokens.FieldDefinitionHandle(rid));
+        return new(rows, referenceFields);
     }
 
     internal int Lookup(int token)
@@ -82,4 +90,6 @@ internal sealed class StdlibLinkMap
         var handle = MetadataTokens.EntityHandle(token);
         return _rows[Slot(handle.Kind)][MetadataTokens.GetRowNumber(handle)];
     }
+
+    internal int ReferenceField(int runtimeToken) => _referenceFields[runtimeToken & 0xffffff];
 }

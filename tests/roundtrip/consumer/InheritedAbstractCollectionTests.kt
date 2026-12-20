@@ -11,6 +11,7 @@ private class ImportedErasedMutableEntries : ErasedMutableEntries()
 private class ImportedMutableEntries : MutableEntries()
 private class ImportedBase : LibraryBase()
 private class MutationHost<U> {
+    fun remove(rows: IndexedRows<Int, U>): U = rows.removeAt(0)
     fun pop(): (U, IndexedRows<Int, String>) -> String = { _, rows -> rows.removeAt(0) }
     fun replace(): (U, IndexedRows<Int, String>) -> String = { _, rows -> rows.set(1, "changed") }
 }
@@ -36,6 +37,8 @@ class InheritedAbstractCollectionTests {
         check(MutationHost<Int>().replace()(42, rows) == "start")
         check(rows.removeAt(1) == "changed")
         check(MutationHost<Int>().pop()(42, rows) == "inserted")
+        rows.add("generic")
+        check(MutationHost<String>().remove(rows) == "generic")
     }
 
     @TestAttribute

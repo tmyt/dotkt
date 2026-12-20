@@ -3,9 +3,18 @@ package roundtrip.deferredcapturetests
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import roundtrip.deferredcapture.deferredReader
+import roundtrip.deferredcapture.installedCallback
 import roundtrip.deferredcapture.readerFromUpdatedLocal
 
 class DeferredMutableCaptureTests {
+    @TestAttribute
+    fun libraryKeepsMutableCallbackStoragePrivateToItsImplementation() {
+        var calls = 0
+        val callback = installedCallback { calls++ }
+        callback()
+        assertEquals(1, calls)
+    }
+
     @TestAttribute
     fun importedInlineReaderSharesConsumerVariable() {
         assertEquals("changed", consumerRead("initial", "changed"))

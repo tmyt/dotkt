@@ -296,7 +296,7 @@ static partial class NullableRepresentationDemand
             }
             if (node is BirLocalFunction) return;
         }
-        if (node is BirGraphNode && node.DeclarationIdentityFact.OrDefault() is string id
+        if (node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
             && methods.TryGetValue(id, out var frame) && frame.RequiresMetadata)
         {
             var arguments = node.ApplicationTypeArguments.OrDefault();

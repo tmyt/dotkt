@@ -42,8 +42,8 @@ grep -F "LeakedLayoutScope.kt:" "$work/compiler.log" | grep -Fq "cannot be calle
 	|| die "expected imported DSL scopes to hide the outer implicit receiver: $(cat "$work/compiler.log")"
 grep -F "LeakedLayoutScope.kt:" "$work/compiler.log" | grep -iF 'ScopeTags' | grep -iq 'private' \
 	|| die "expected the marker's private containing declaration to stay inaccessible: $(cat "$work/compiler.log")"
-for line in 6 7; do
-	grep -F "ReadOnlyTopLevelClrFields.kt:$line:" "$work/compiler.log" | grep -Eiq 'val.? cannot be reassigned' \
-		|| die "expected the imported field on line $line to be read-only: $(cat "$work/compiler.log")"
-done
+grep -F 'ReadOnlyTopLevelClrFields.kt:6:' "$work/compiler.log" | grep -Eiq 'val.? cannot be reassigned' \
+	|| die "expected an imported val: $(cat "$work/compiler.log")"
+grep -F 'ReadOnlyTopLevelClrFields.kt:7:' "$work/compiler.log" | grep -iF 'topLevelRestricted' | grep -iq 'private' \
+	|| die "expected an inaccessible private setter: $(cat "$work/compiler.log")"
 echo "imported Kotlin reified, annotation target, opt-in, read-only field and DSL scope restrictions enforced"

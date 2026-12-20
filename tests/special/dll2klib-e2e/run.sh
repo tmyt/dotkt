@@ -454,20 +454,33 @@ grep -q "IConstraintMarker" "$nominal_log" \
 # A CLR explicit implementation satisfies an interface slot but is not an ordinary class API. Method/property/
 # indexer/event collisions therefore remain reachable only through the exact interface, while a derived Kotlin class
 # may re-list one interface and supply a new implementation without changing the mappings it merely inherits.
+# Check a reader without DotKt extensions as well as kotc. The metadata CLI can read even fake
+# overrides, so the class-surface checks above also verify the declaration kind for IDE readers.
+metadata_compiler=(java -cp "$KOTC_INSTALL_DIR/lib/*" org.jetbrains.kotlin.cli.metadata.KotlinMetadataCompiler
+	-Xmetadata-klib -classpath "$consumer_classpath")
+"${metadata_compiler[@]}" "$ROOT/tests/special/dll2klib-e2e/explicit-slot-inheritance.kt" \
+	-d "$OUT/explicit-slot-inheritance.klib"
+explicit_direct="$ROOT/tests/special/dll2klib-e2e/explicit-slot-direct-call.kt"
+metadata_direct_log="$OUT/explicit-slot-metadata-direct.log"
+if "${metadata_compiler[@]}" "$explicit_direct" -d "$OUT/explicit-slot-direct.klib" >"$metadata_direct_log" 2>&1; then
+	die "stock Kotlin metadata frontend exposed explicit interface slots"
+fi
 explicit_direct_log="$OUT/explicit-slot-direct.log"
-if "$KOTC" "$ROOT/tests/special/dll2klib-e2e/explicit-slot-direct-call.kt" \
+if "$KOTC" "$explicit_direct" \
 	-no-stdlib \
 	-classpath "$consumer_classpath" \
 	-d "$OUT/explicit-slot-direct-bir" >"$explicit_direct_log" 2>&1; then
 	die "explicit interface slots unexpectedly became ordinary class APIs"
 fi
-for member in Pick Number Updated; do
-	grep -q "unresolved reference.*$member" "$explicit_direct_log" \
-		|| die "explicit $member class API was rejected for an unexpected reason"
+for log in "$metadata_direct_log" "$explicit_direct_log"; do
+	for member in Pick Number Updated; do
+		grep -qi "unresolved reference.*$member" "$log" \
+			|| die "explicit $member class API was not rejected as expected in $log"
+	done
+	grep -q "explicit-slot-direct-call.kt:12:27: error: candidate .*\\.get(.*is inapplicable because of a receiver type mismatch" \
+		"$log" \
+		|| die "explicit indexer class API was not rejected as expected in $log"
 done
-grep -q "explicit-slot-direct-call.kt:12:27: error: candidate .*\\.get(.*is inapplicable because of a receiver type mismatch" \
-	"$explicit_direct_log" \
-	|| die "explicit indexer class API was rejected for an unexpected reason"
 
 # CLR statics are direct KLIB declarations. A plain CLR owner must not acquire a companion classifier/value merely
 # because it has static members; otherwise source can silently depend on projection scaffolding that does not exist in
@@ -556,7 +569,7 @@ explicit_ref="$OUT/explicit-slot-ref/ExplicitSlotProbe.dll"
 explicit_impl="$OUT/explicit-slot-il/ExplicitSlotProbe.dll"
 "$KOTC" "$ROOT/tests/special/dll2klib-e2e/consumer.kt" "$ROOT/tests/special/dll2klib-e2e/ClosedKotlinSlots.kt" \
 	-no-stdlib -classpath "$consumer_classpath$KLIB_CP_SEP$OUT/consumer-klib/ExplicitSlotProbe.klib" -d "$OUT/bir"
-jq -e 'any(.. | objects; .k? == "callInline" and .callee.name? == "explicitslotprobe.firstStructuralValue")' \
+jq -e 'any(.. | objects; .k? == "callInline" and .callee? == "explicitslotprobe.firstStructuralValue")' \
 	"$OUT/bir/consumer.bir.json" >/dev/null || die "structural iterator was not imported through the inline path"
 jq -e 'any(.. | objects; .k? == "callEval" and .expr.method? == "InheritedDefault"
     and .expr.target.declarationId? != null and ((.expr.args | map(.id)) as $args

@@ -131,11 +131,11 @@ class RuntimeTypesDerived : RuntimeTypesBase() {
 // same abstract slot. `super` must call the concrete base-class MethodDef, never the interface obligation.
 interface RuntimeTypesSuperMethodSlot { fun inheritedMethod(value: String): String }
 interface RuntimeTypesSuperMethodFace : RuntimeTypesSuperMethodSlot
-open class RuntimeTypesSuperMethodBase : RuntimeTypesSuperMethodSlot {
+open class RuntimeTypesSuperMethodBase<T> : RuntimeTypesSuperMethodSlot {
     override fun inheritedMethod(value: String): String = "method-base:$value"
     fun inheritedMethod(value: Int): String = "wrong-overload:$value"
 }
-open class RuntimeTypesSuperMethodMiddle : RuntimeTypesSuperMethodBase(), RuntimeTypesSuperMethodFace
+open class RuntimeTypesSuperMethodMiddle : RuntimeTypesSuperMethodBase<Int>(), RuntimeTypesSuperMethodFace
 class RuntimeTypesSuperMethodDerived : RuntimeTypesSuperMethodMiddle() {
     override fun inheritedMethod(value: String): String = "method-derived>" + super.inheritedMethod(value)
 }

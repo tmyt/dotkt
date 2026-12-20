@@ -55,7 +55,7 @@ jq -e '.methods[] | select(.name == "dependencyAuthoredValue")
 jq -e '.methods[] | select(.name == "dependencyInlineValue")
     | [.. | objects | select(.k? == "callInline")] as $calls
     | ($calls | length) == 1 and ($calls[0]
-        | .callee.name == "ScopeCase.Authored.use" and .owner.kotlinAssembly == "ScopeLibrary"
+        | .callee == "ScopeCase.Authored.use" and .owner.kotlinAssembly == "ScopeLibrary"
         and (.declarationId | type == "string" and length > 0))' \
     "$output/mpp/Common.bir.json" >/dev/null
 jq -e '.methods[] | select(.name == "localAuthoredValue")

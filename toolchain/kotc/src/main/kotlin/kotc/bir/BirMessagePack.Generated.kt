@@ -3268,7 +3268,7 @@ internal object BirMessagePack {
         packer.packString("k")
         packer.packString("callInline")
         packer.packString("callee")
-        writeType(value.callee, packer, depth + 1)
+        MessagePackText.write(packer, value.callee)
         packer.packString("owner")
         if (value.owner == null) packer.packNil()
         else {

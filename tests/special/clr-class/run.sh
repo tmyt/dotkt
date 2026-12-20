@@ -57,12 +57,11 @@ emit_and_run() {
 base_cp="$(classpath '' "$OUT/local")"
 project "$OUT/local" "$base_cp" '' "$HERE/Producer.kt" "$HERE/Consumer.kt"
 mkdir -p "$OUT/ref"
-producer_cir=()
-for declaration in "$OUT/local/cir/"*.cir.json; do
-    [[ "${declaration##*/}" == Consumer.cir.json ]] || producer_cir+=("$declaration")
-done
+# FIR fragments and their declaration bindings belong to the compilation as
+# a whole. Build the standalone library independently of the local consumer.
+project "$OUT/producer" "$base_cp" '' "$HERE/Producer.kt"
 dotnet "$ILEMIT_DLL" "$OUT/impl" Mixed --compile-refs "$emission_refs" --runtime-refs "$STDLIB_RT_DLL" \
-    --reference-assembly "$ref" "${producer_cir[@]}"
+    --reference-assembly "$ref" "$OUT/producer/cir/"*.cir.json
 emit_and_run "$OUT/local" '' '' ORDINARY_CLR_CLASS_OK
 dotnet "$OUT/inspect/Inspect.dll" "$stock"
 dotnet "$OUT/inspect/Inspect.dll" "$impl"

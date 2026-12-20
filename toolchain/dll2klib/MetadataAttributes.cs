@@ -76,6 +76,9 @@ internal sealed class MetadataAttributes
 
     public bool IsDotKtAssembly => _dotKtAssembly;
 
+    internal bool IsDotKtImplementationMethod(MethodDefinitionHandle method) => IsDotKtAssembly &&
+        Has(method, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false);
+
     public bool IsStandardLibrary => _standardLibrary.Value;
     // The two CLR stdlib twins share the compiler-supplied KLIB authority.
     internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
@@ -635,9 +638,14 @@ internal sealed class MetadataAttributes
         return field;
     }
 
+    // A base or interface edge may supply a nullability context, but its
+    // TypeDef or InterfaceImpl is not a value slot in the shared binding.
+    private static bool IsSlot(EntityHandle owner) =>
+        owner.Kind is HandleKind.Parameter or HandleKind.PropertyDefinition or HandleKind.FieldDefinition;
+
     internal SlotMetadata? Slot(EntityHandle owner)
     {
-        if (owner.IsNil || !DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return null;
+        if (owner.IsNil || !IsSlot(owner) || !DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return null;
         return _slots.GetOrAdd(owner, ReadSlot);
     }
 
@@ -772,7 +780,7 @@ internal sealed class MetadataAttributes
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
-            if (row.Parent.Kind is not (HandleKind.Parameter or HandleKind.PropertyDefinition or HandleKind.FieldDefinition)
+            if (!IsSlot(row.Parent)
                 || !IsExactTrustedCarrier(row, SlotMetadataCodec.AttributeName)) continue;
             _ = Slot(row.Parent);
         }

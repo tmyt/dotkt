@@ -72,11 +72,17 @@ static partial class DeclarationSignatureIdentity
         return owners.ToDictionary(p => p.Key, p => p.Value.ToArray());
     }
 
-    public static BirFileDeclaration[] Capture(IEnumerable<BirFileDeclaration> roots)
+    internal static void ResetModule()
     {
+        MarkerOwner = null;
         Markers.Clear();
         ReferencedModifiers.Clear();
         PhysicalSlots.Clear();
+    }
+
+    public static BirFileDeclaration[] Capture(IEnumerable<BirFileDeclaration> roots)
+    {
+        ResetModule();
         BirGraphValue Walk(BirGraphValue node, string owner)
         {
             owner = node switch

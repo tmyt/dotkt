@@ -68,7 +68,12 @@ The CLR stdlib has three deliberately separate views:
 |---|---|---|
 | `kotlin-stdlib-clr-frontend.klib` | `kotc` | Kotlin declarations and language metadata used for frontend resolution |
 | `DotKt.Private.Stdlib.dll` | `bir2cir` | Reference-only metadata carrying `@ClrTypeAlias`, `@ClrIntrinsic`, and related bindings |
-| `DotKt.Stdlib.dll` | Emitted applications; `bir2cir` for exact physical linkage | Shipping implementations and declaration-ID associations with the reference twin |
+| `DotKt.Stdlib.dll` | Emitted applications; `bir2cir` for exact physical linkage | Shipping implementations and physical signatures |
+
+The SDK build links the two final images once. It places `DotKt.Private.Stdlib.dll.links` beside
+the reference DLL, not in the application. The two module MVIDs identify the pair. TypeDef,
+MethodDef and FieldDef tables map a selected reference row directly to its runtime token; zero
+means no shipped definition. The runtime row owns the physical name, owner and signature.
 
 The split prevents frontend declarations, binding metadata, and executable implementations from being treated as one interchangeable artifact.
 

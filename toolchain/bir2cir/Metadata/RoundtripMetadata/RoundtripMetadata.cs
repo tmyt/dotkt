@@ -38,6 +38,23 @@ static partial class RoundtripMetadata
     const string AKBasicEnum = CompilerCarrierCatalog.BasicEnum;
     const string AKBasicEnumOrdinal = CompilerCarrierCatalog.BasicEnumOrdinal;
     const string AKDeclarationIdentity = DeclarationIdentityCodec.AttributeName;
+    internal static void PublishAssemblyOrigin(BirFileDeclaration file)
+    {
+        if (!file.KotlinMetadata.HasValue) return;
+        // Only a Kotlin producer publishes a Kotlin declaration surface. Direct CIR
+        // (e.g. a CLR signature fixture) is not a DotKt library just because ilemit wrote it.
+        var text = new TypeNode.Fqn("System.String");
+        file.AssemblyAttrs = Add(file.AssemblyAttrs, new BirAttribute {
+            Attr = new TypeNode.Fqn("System.Reflection.AssemblyMetadataAttribute"),
+            AttrExternal = true, AttrAssembly = "System.Runtime",
+            ArgTypes = new TypeNode[] { text, text },
+            Args = new IBirAttributeValue[] {
+                new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral("DotKt.Compiler") },
+                new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral("metadata-v1") },
+            },
+        });
+    }
+
     internal static void FreezeSourceDeclarations(BirFileDeclaration file)
     {
         foreach (var field in file.Fields.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(type => type.Fields.OrEmpty())))

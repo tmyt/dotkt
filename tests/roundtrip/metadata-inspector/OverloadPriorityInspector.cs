@@ -37,14 +37,13 @@ internal static class OverloadPriorityInspector
             var parameters = identity.Signature?.Parameters ?? [];
             var isLow = name is "Alias" or "onlyLow" || Overloads.Contains(name) &&
                 parameters.Length > 0 && SourceName(parameters[^1]) == "kotlin.String";
-            var modifiers = name == "join" ? 1 : name == "plus" ? 2 : name == "invoke" ? 6 :
-                name is "suspendedPick" or "onlyLow" or "sourceSuspended" ? 4 : 0;
-            Require(flags == (modifiers | (isLow ? 8 : 0)), name + ": composed PE flags disagree with source");
+            var suspend = name is "suspendedPick" or "onlyLow" or "sourceSuspended" or "invoke";
+            Require((flags & 15) == (suspend ? 4 : 0), name + ": unexpected Kotlin source flags on MethodDef");
             Require(!Attributes(metadata, method.GetCustomAttributes(), "LowPriorityInOverloadResolution").Any(),
                 "raw priority annotation was not consumed");
             if (isLow) carried++;
         }
-        Require(carried >= 16, "missing source-function priority carriers in PE");
+        Require(carried >= 16, "missing physical overloads in PE");
 
         using var archive = ZipFile.OpenRead(klibPath);
         var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
@@ -81,32 +80,20 @@ internal static class OverloadPriorityInspector
         using var input = File.OpenRead(path);
         using var pe = new PEReader(input);
         var metadata = pe.GetMetadataReader();
-        var attributes = new MetadataAttributes(metadata);
         var count = 0;
         foreach (var handle in metadata.MethodDefinitions)
         {
             var method = metadata.GetMethodDefinition(handle);
-            if ((attributes.KotlinMemberFlags(handle) & 8) == 0) continue;
+            if (!TypeName(metadata, method.GetDeclaringType()).StartsWith(Package + ".", StringComparison.Ordinal) ||
+                metadata.GetString(method.Name) != "pick") continue;
             if (method.RelativeVirtualAddress != 0)
             {
                 var il = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!;
-                // The emitter appends an unreachable return epilogue after the throw statement.
-                // Require the complete reachable body to be the metadata-only stub, not its last byte.
-                Require(il.Length >= 6 && il[0] == 0x73 && il[5] == 0x7a,
-                    "reference priority method retained executable source body");
-                var constructor = System.Reflection.Metadata.Ecma335.MetadataTokens.EntityHandle(
-                    BitConverter.ToInt32(il, 1));
-                Require(constructor.Kind == HandleKind.MemberReference, "invalid reference throw constructor");
-                var member = metadata.GetMemberReference((MemberReferenceHandle)constructor);
-                Require(metadata.GetString(member.Name) == ".ctor" && member.Parent.Kind == HandleKind.TypeReference,
-                    "invalid reference throw constructor");
-                var exception = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
-                Require(metadata.GetString(exception.Namespace) == "System" &&
-                    metadata.GetString(exception.Name) == "NotImplementedException", "reference body is not the throw stub");
+                Require(il is [0x14, 0x7a], "SDK reference method is not the ldnull; throw stub");
             }
             count++;
         }
-        Require(count > 0, "body stripping removed reference function priority metadata");
+        Require(count >= 2, "body stripping removed reference overloads");
     }
 
     static CustomAttribute[] Attributes(MetadataReader metadata, CustomAttributeHandleCollection handles, string name) =>
