@@ -22,7 +22,7 @@ attribute, = [attribute for attribute in method.get("attrs", [])
               if attribute.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices.KotlinInlineAttribute"]
 payload = executable_payload(attribute, paths[3])
 assert payload.get("body"), "missing producer inline body"
-assert any(node.get("k") == "callInline" and node.get("callee", {}).get("name", "").endswith(".inlineSequenceIndex")
+assert any(node.get("k") == "callInline" and node.get("callee", "").endswith(".inlineSequenceIndex")
            for node in walk(bir)), "consumer stopped exercising the imported inline declaration"
 method_name = ("importedInlineReceiversAdaptStringsAndRetainCustomSequences" if polymorphic else
                "importedReceiverBodiesAndInlineSplicesUseTheSelectedRepresentation")

@@ -30,7 +30,7 @@ for method in methods:
     assert len(payloads) == 1, f"{method['name']} lost its actual inline payload"
     payload = executable_payload(payloads[0], sys.argv[4])
     assert payload.get("body"), f"{method['name']} has no inline body"
-calls = {node.get("callee", {}).get("name", "").rsplit(".", 1)[-1]
+calls = {node.get("callee", "").rsplit(".", 1)[-1]
          for node in walk(consumer_bir) if node.get("k") == "callInline"}
 assert wrappers <= calls, "consumer stopped exercising some array-content inline bodies"
 required = {"checkImportedDeepContents", "importedFloatingEqualityRetainsStructuralNanAndSignedZeroRules",

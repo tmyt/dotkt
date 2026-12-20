@@ -54,7 +54,7 @@ static partial class CompanionExtensionBinding
             BirLateinitGet value => Owner(value.OwnerType.OrDefault()), _ => null,
         };
         var name = node switch {
-            BirCallInline value => Owner(value.Callee.OrDefault())?.Name, BirCallStatic value => value.Method.OrDefault(),
+            BirCallInline value => value.Callee.OrDefault(), BirCallStatic value => value.Method.OrDefault(),
             BirNewDelegate value => value.Method.OrDefault(), BirStaticFieldGet value => value.Name.OrDefault(),
             BirStaticFieldSet value => value.Name.OrDefault(), BirLateinitGet value => value.Name.OrDefault(), _ => null,
         };
@@ -71,7 +71,7 @@ static partial class CompanionExtensionBinding
         {
             case BirCallInline value:
                 value.Owner = target.PhysicalOwner;
-                value.Callee = new TypeNode.Fqn(target.PhysicalOwner.Name + "." + target.PhysicalName);
+                value.Callee = target.PhysicalOwner.Name + "." + target.PhysicalName;
                 value.CompanionReceiver = default;
                 break;
             case BirCallStatic value:

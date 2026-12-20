@@ -1291,7 +1291,9 @@ gives a call value a second consumer must go through a plan.** An executable `de
 `DefaultArgSplice`. Applied attributes are not executable calls: an omitted imported default occupies its fixed
 constructor slot in `args` until bir2cir fills it from metadata. Absent named CLR properties and fields have no slot.
 
-**`callInline`.** A spliced inline call's body becomes the caller's, and it may read a parameter any number of times,
+**`callInline`.** `declarationId` selects the body and `owner` carries the scoped type, if present.
+`callee` is a callable name, not a type, even when a classifier has exactly the same qualified name.
+A spliced inline call's body becomes the caller's, and it may read a parameter any number of times,
 in a loop, inside a closure, or not at all — so every value the call SUPPLIES has a second reader by construction, and
 a `callInline` binds every one of them. The general rule still decides whether a plan exists at all: a call that
 supplies NO value binds nothing and emits no plan — the lambda-only inline call, `run { … }` or a user

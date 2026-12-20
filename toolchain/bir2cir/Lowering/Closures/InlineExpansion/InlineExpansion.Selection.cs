@@ -71,7 +71,7 @@ sealed partial class InlineExpansion
     }
     static void AssertNoUnsplicedInline(BirGraphValue root) => root.Visit(node => {
         if (node is BirCallInline call) throw new NotSupportedException(
-            $"inline splice: a `callInline` (callee={(call.Callee.OrDefault() as TypeNode.Fqn)?.Name}) survived the pass un-spliced"
+            $"inline splice: a `callInline` (callee={call.Callee.OrDefault()}) survived the pass un-spliced"
             + (call.Pc.IsPresent ? "" : " — it carries NO `pc`, so Rewrite silently skipped it")
             + "; ilemit cannot emit a callInline. Fix the kotc emission or the splice gate.");
     });

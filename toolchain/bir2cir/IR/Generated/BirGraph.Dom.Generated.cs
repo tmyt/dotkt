@@ -3751,7 +3751,7 @@ internal static class BirGraphDom
             }
         return new BirCallInline
         {
-            Callee = Field<TypeNode>(fields, "callee", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Callee = Field<string>(fields, "callee", value => value!.GetValue<string>()),
             Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Pc = Field<int>(fields, "pc", value => value!.GetValue<int>()),
             Ga = Field<int>(fields, "ga", value => value!.GetValue<int>()),

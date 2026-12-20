@@ -79,7 +79,7 @@ static partial class DefaultArgSplice
             },
         };
         var call = new BirCallInline {
-            Owner = new TypeNode.Fqn("FrameDefaults"), Callee = new TypeNode.Fqn("FrameDefaults.defaults"), DeclarationId = "defaults",
+            Owner = new TypeNode.Fqn("FrameDefaults"), Callee = "FrameDefaults.defaults", DeclarationId = "defaults",
             Pc = 3, Ga = 1, TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) }, SemanticOwner = "FrameDefaults", RetType = unit,
             Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = new TypeNode.Tv("method", 1) }, null, null },
         };
