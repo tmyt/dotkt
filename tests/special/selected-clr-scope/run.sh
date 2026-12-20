@@ -38,9 +38,13 @@ for codec in json msgpack; do
                 | [.methods[].typeParams[]?.constraints[]? | select(.name | startswith("scope.overrideowner."))]
                 | length > 0 and all(.[]; .name == "scope.overrideowner.SelectedBound" and .assembly == "ScopeLibrary")' \
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
-            jq -e '[.. | objects | .fieldRef? | select(.assembly? == "ScopeLibrary")
-                | select(.declaringType.name | startswith("ScopeCase.Authored")) | .name] | sort
-                | index("Companion") != null and index("$INSTANCE") != null' \
+            # FIR preserves the companion declaration. Both direct and inlined
+            # reads lower to its singleton, not a second projected CLR field.
+            jq -e 'any(.. | objects; .k? == "companionValue" and .ownerType.name == "ScopeCase.Authored`2"
+                and .ownerType.kotlinAssembly == "ScopeLibrary" and .companionType.kotlinAssembly == "ScopeLibrary")' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '[.. | objects | .fieldRef? | select(.declaringType.name? == "ScopeCase.Authored$companion$Companion")]
+                | length > 0 and all(.[]; .assembly == "ScopeLibrary" and .name == "$INSTANCE")' \
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '.methods | any(.[]; .name == "selectedStdlibRange"
                 and .ret.name == "kotlin.ranges.IntRange" and .ret.kotlinAssembly == "DotKt.Stdlib")' \

@@ -201,7 +201,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             throw new InvalidOperationException($"Alias helper source '{id}' has no physical module in '{assembly}'");
         var helper = source.Module == module
             ? (MethodInfo)ReadIdentifiedMember(module, source.MemberType, AliasHelperHoist.DeclarationIdentity(id), true)
-            : PhysicalTwinOf(source);
+            : MappedMember(source, requireCounterpart: true);
         return helper.IsStatic ? helper : throw new InvalidOperationException($"Alias helper source '{id}' has a non-static shipped definition");
     }
 
@@ -2320,7 +2320,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     /// <summary>
     /// The shipped declaration of a member resolved against a reference twin.
-    /// When a shipped image is available, the producer ID identifies its exact row.
+    /// The selected reference token indexes the shipped row in the module-pair map.
     /// </summary>
     /// <remarks>
     /// The reference twin declares the Kotlin surface and the runtime twin declares the physical shape; a member
@@ -2376,6 +2376,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     public T PhysicalTwinOf<T>(T member, bool requireCounterpart = true) where T : MemberInfo
+    {
+        var physical = MappedMember(member, requireCounterpart);
+        // Hoisting changes the calling convention. Only the alias-helper path
+        // can supply the explicit receiver; it isn't a virtual slot or a twin.
+        if (member is MethodInfo { IsStatic: false } && physical is MethodInfo { IsStatic: true })
+            return requireCounterpart
+                ? throw new InvalidOperationException($"The selected reference declaration '{member}' has no shipped counterpart")
+                : null;
+        return physical;
+    }
+
+    T MappedMember<T>(T member, bool requireCounterpart) where T : MemberInfo
     {
         if (_shippedCache.TryGetValue(member, out var cached)) return (T)cached;
         var declaringDef = member.DeclaringType;
@@ -2462,6 +2474,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// second twin pair, or a rename, then needs no edit here and cannot disagree with the mapping the reference's
     /// own assembly name comes from.
     /// </remarks>
+    internal Type ShippedDefinition(Type selected)
+    {
+        if (!UsesShippedImage(selected)) return selected;
+        if (_shippedCache.TryGetValue(selected, out var cached)) return (Type)cached;
+        var definition = PhysicalProofOwner(selected) ??
+            throw new InvalidOperationException($"The selected reference type '{selected}' has no shipped counterpart");
+        _shippedCache[selected] = definition;
+        return definition;
+    }
+
     Type PhysicalOwnerOf(Type declaringDef)
     {
         if (declaringDef == null) return null;

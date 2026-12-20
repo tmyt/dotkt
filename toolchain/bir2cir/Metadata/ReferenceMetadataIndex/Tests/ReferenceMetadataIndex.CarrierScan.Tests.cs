@@ -154,7 +154,8 @@ sealed partial class ReferenceMetadataIndex
             var path = Path.Combine(directory.FullName, assembly + ".dll");
             File.WriteAllBytes(path, image.ToArray());
 
-            using var index = Build([typeof(object).Assembly.Location, path]);
+            // Compile-only stdlib input: this probe has no shipped image.
+            using var index = Build([typeof(object).Assembly.Location, path], runtimeStdlibBuild: true);
             index._scopedExistentialDeclarations.Add((assembly, carrier), source);
             index.SetLocalEmittedTypes(new HashSet<string> { source });
             index.SetLocalCarrierBindings(new Dictionary<string, string> { [source] = carrier });
@@ -1010,7 +1011,7 @@ sealed partial class ReferenceMetadataIndex
                 return path;
             }
             var reference = Emit("DotKt.Private.Stdlib", "CarrierScanSubject", "Read",
-                [("ReferenceOnly", "reference-only")], ("Original", 0x08, identity));
+                [("ReferenceOnly", "reference-only")], ("Original", 0x08, identity), ("Unused", 0x08, "reference-storage"));
             var runtime = Emit("DotKt.Stdlib", "ShippedSubject", "ReadImplementation",
                 [("CarrierScanSubject", "different-type"), ("ReferenceOnly", "runtime-namesake")],
                 ("Original", 0x0d, "namesake-storage"), ("Shipped", 0x0e, identity));
@@ -1037,8 +1038,23 @@ sealed partial class ReferenceMetadataIndex
             RejectMap(32, 0);
             RejectMap(44 + 4, 0x06000001);
             RejectMap(44 + 4, 0x02ffffff);
+            // Last two entries are the reference fields. Two valid RIDs may
+            // not claim the same physical field for a projected accessor.
+            RejectMap(good.Length - 4, BitConverter.ToInt32(good, good.Length - 8));
             if (index.PhysicalOwnerOf(owner) is not { FullName: "ShippedSubject" } || index.PhysicalOwnerOf(referenceOnly) != null)
                 throw new InvalidOperationException("Selected TypeDef proof used a runtime namesake instead of its identity");
+            var typeContext = new BirTypeLowering.PhysicalTypeContext(index);
+            TypeNode Lower(string name) => BirTypeLowering.LowerPhysicalType(
+                new TypeNode.Fqn(name) { KotlinAssembly = "DotKt.Private.Stdlib" }, typeContext, typeArg: false);
+            if (Lower("CarrierScanSubject") is not TypeNode.Fqn { Name: "ShippedSubject", Assembly: "DotKt.Stdlib" }
+                || index.LinkedSlotType(owner) != index.PhysicalOwnerOf(owner))
+                throw new InvalidOperationException("A signature used the runtime namesake instead of its mapped TypeDef");
+            try
+            {
+                Lower("ReferenceOnly");
+                throw new InvalidOperationException("An unmapped TypeDef used the runtime namesake");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("no shipped counterpart", StringComparison.Ordinal)) { }
             var selected = ClrMemberReferences.FieldRefOf(index, null, owner.GetField("Original"), owner, null);
             if (selected.Assembly != "DotKt.Stdlib" || selected.DeclaringType is not TypeNode.Fqn { Name: "ShippedSubject" }
                 || selected.Name != "Shipped"
@@ -1104,6 +1120,20 @@ sealed partial class ReferenceMetadataIndex
                     || slot.Return is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } }
                     || recipe.Identity != "selected-override" || recipe.Reference != declaring.GetMethod("Read"))
                     throw new InvalidOperationException("Selected override signature disagrees with its emitted MethodDef");
+            }
+            // A hoisted alias has a physical row but no instance override.
+            var helperPath = Path.Combine(slotDirectory.CreateSubdirectory("alias").FullName, "DotKt.Stdlib.dll");
+            File.WriteAllBytes(helperPath, CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1, [],
+                marked: true, generated: true, fields: [],
+                physicalMethod: ("ReadHelper", AliasHelperHoist.DeclarationIdentity("selected-override")),
+                additionalTypes: [("Receiver", "receiver")], physicalParameterType: "Receiver"));
+            GenerateTestMap(slotRef, helperPath);
+            using (var helpers = Build([typeof(object).Assembly.Location, slotRef, helperPath]))
+            {
+                var original = helpers.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read");
+                if (helpers.SelectedPhysicalAliasHelper(original, "selected-override").Name != "ReadHelper"
+                    || helpers.PhysicalTwinOf(original, requireCounterpart: false) != null)
+                    throw new InvalidOperationException("An explicit-receiver helper cannot fill an instance slot");
             }
             string EmitConstrainedSlot(string assembly, GenericParameterAttributes constraint)
             {
@@ -1520,6 +1550,11 @@ sealed partial class ReferenceMetadataIndex
             var coded = checked((byte)((MetadataTokens.GetRowNumber(subject) + 1 + position) << 2));
             return Signature(0, 1, 0x1c, 0x12, coded);
         }
+        if (physicalColdEntry && modifiedArrayReturn)
+            metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static, MethodImplAttributes.IL,
+                Text("Read"), Signature(0, 0, 0x1c), Body(encoder => {
+                    encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
+                }), MetadataTokens.ParameterHandle(3));
         var read = metadata.AddMethodDefinition(
             (member?.Private == true || typeMetadata?.WrongTarget == true ? MethodAttributes.Private : MethodAttributes.Public)
                 | (virtualMethod ? MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot : MethodAttributes.Static), MethodImplAttributes.IL,
