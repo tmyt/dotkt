@@ -8,6 +8,13 @@ static partial class ForeignStarProjectionBinding
     internal sealed record SourceMaterialization(BirFileDeclaration File,
         IReadOnlyList<BirClassDefinition> AppendedTypes);
 
+    internal static void ResetModule()
+    {
+        ContinueWithProjection(null, null);
+        _localClrAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        BeginBinding(null, new(StringComparer.Ordinal), resetUsage: true);
+    }
+
     // The initial owner resets usage/adapter numbering once for the module.
     // ApplyLate deliberately retains that usage and continues the same names.
     static void BeginBinding(IReadOnlyDictionary<string, string> owners,

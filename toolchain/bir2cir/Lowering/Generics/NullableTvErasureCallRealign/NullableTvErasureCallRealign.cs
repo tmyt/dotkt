@@ -306,6 +306,14 @@ static partial class NullableTvErasureCallRealign
     // signature otherwise — and typed by the identical formula. Null when the build has no references.
     static ReferenceMetadataIndex _refs;
     static InnerApplicationOrder _sourceApplicationOrder;
+
+    internal static void ResetModule()
+    {
+        _isValue = _ => false;
+        _refs = null;
+        _sourceApplicationOrder = null;
+    }
+
     static TypeNode[] OwnerArguments(TypeNode.Fqn owner) =>
         _sourceApplicationOrder?.DeclarationArguments(owner) ?? owner?.Args;
 
