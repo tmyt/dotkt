@@ -206,6 +206,7 @@ for proj in "${PROJECTS[@]}"; do
 		if python3 "$ROOT/tests/basic/assert-inherited-mutable-iterator-cir.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/InheritedMutableIteratorSlotTests.bir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/InheritedMutableIteratorSlotTests.cir.json" \
+			"$STDLIB_REF_DLL" \
 			>"$ROOT/build/nunit-$name.inherited-mutable-iterator-cir.log" 2>&1; then
 			echo "  inherited iterator operations bind exact local/reference carrier slots"
 		else

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Pin source-selected inherited slots across a local/reference carrier boundary."""
 import json
+import os
+import subprocess
 import sys
 
 
@@ -23,11 +25,21 @@ lowered = next(method for method in cir["methods"] if method["name"] == source["
 source_calls = [node["target"] for node in nodes(source["body"])
                 if node.get("k") == "callInstance" and node.get("method") == "contains"]
 assert len(source_calls) == 2
+
+
+def contains_row(owner):
+    return subprocess.check_output(["dotnet", os.environ["METADATA_INSPECTOR_DLL"], "--fixture-method",
+                                    sys.argv[3], owner, "contains"], text=True).strip()
+
+
+implementation = contains_row("kotlin.collections.AbstractCollection`2")
+contract = contains_row("kotlin.collections.Collection`1")
 for target in source_calls:
-    assert target.get("declarationId")
-    # The restored upstream hierarchy inherits its read-only query policy from AbstractCollection.
-    assert any(edge.get("owner", {}).get("name") == "kotlin.collections.AbstractCollection"
-               and edge.get("declarationId") == target["declarationId"] for edge in target["overrides"])
+    # The selected implementation is not an override edge to itself.
+    assert target["ownerType"]["name"] == "kotlin.collections.AbstractCollection"
+    assert target["declarationId"] == implementation
+    assert any(edge["owner"]["name"] == "kotlin.collections.Collection"
+               and edge["declarationId"] == contract for edge in target["overrides"])
 calls = [node for node in nodes(lowered["body"])
          if node.get("k") == "callStatic" and node.get("method") == "clrProjectedViewContains"]
 assert len(calls) == 2

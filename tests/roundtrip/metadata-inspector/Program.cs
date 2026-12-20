@@ -1415,7 +1415,7 @@ static void VerifyKlibEventProperties(string assembly, string klib, string class
         foreach (var role in new[] { "add", "remove", "raise" })
         {
             var expectedMethod = methods[role + "_" + name].Single();
-            var expected = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(md, expectedMethod);
+            var expected = DotKt.Toolchain.RawSignatureTypeProvider<object>.EventAccessorReference(md, expectedMethod);
             var argument = annotation.Argument.Single(value => String(fragment, value.NameId) == role + "Key");
             Require(argument.Value.HasStringValue && String(fragment, argument.Value.StringValue) == expected,
                 $"{className}.{name} did not retain its selected {role} accessor");

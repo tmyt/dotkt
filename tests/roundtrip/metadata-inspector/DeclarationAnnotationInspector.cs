@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Klib.Metadata;
@@ -531,17 +532,12 @@ internal static class DeclarationAnnotationInspector
         {
             var original = md.GetTypeDefinition(sourceBox).GetMethods()
                 .Single(method => md.GetString(md.GetMethodDefinition(method).Name) == physical);
-            var id = attributes.DeclarationIdentity(original)!.Id;
+            var identity = attributes.DeclarationIdentity(original)!;
             var link = md.GetTypeDefinition(carrierBox).GetMethods()
-                .Single(method => attributes.Member(method)?.Origin?.SourceDeclaration == id);
-            var name = md.GetString(md.GetMethodDefinition(link).Name);
-            var (codec, content) = attributes.CarrierPayloads(link, MemberMetadataCodec.AttributeName).Single();
-            var identity = attributes.DeclarationIdentity(link);
-            var arity = identity?.NullableFrame?.SourceArity ?? md.GetMethodDefinition(link).GetGenericParameters().Count;
-            var origin = MemberMetadataCodec.Decode(codec, content, MemberMetadataTarget.Method, arity, attributes.PhysicalMemberFrame(link)).Origin!;
-            Check(source == physical
-                ? name == source && origin.Name is null && !origin.UseOwnName
-                : name != source && origin.ResolveName(name, identity) == source,
+                .Single(method => attributes.Member(method)?.Link is { Role: MethodRole.Projection } projection
+                    && projection.Row() == MetadataTokens.GetToken(original));
+            Check(attributes.Member(link)?.Origin is null &&
+                identity.DistinctName == (source == physical ? null : source),
                 $"{Path.GetFileName(path)}: incorrect source name delta for {source}");
         }
         void RequireSite(EntityHandle owner, string expected, string type = "DeclarationSite")
