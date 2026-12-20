@@ -98,17 +98,18 @@ static partial class NullableRepresentationMaterialization
                         ? SelectedMapping(baseType, baseFrame, empty, constructor: true) : null;
                 constructors.Add(constructor, target);
             }
-        NullableRepresentationTypes DeclarationMapping(BirGraphValue use)
+        NullableRepresentationTypes DeclarationMapping(BirGraphValue use, bool openMember = false)
         {
             if (use is BirInlineCapture { SharedCellTypeParams.HasValue: true, SharedCellType.HasValue: true, SharedCellType.Value: TypeNode.Fqn cell })
                 return Mapping(types[cell.Name], empty);
             if (localBindings.TryGetValue(use, out var local)) return locals[local];
             if (constructors.TryGetValue(use, out var constructor)) return constructor;
             var ownerType = SelectedOwner(use);
-            if (NullableRepresentationViews.MethodFrameId(use) is string id && declarations.TryGetValue(id, out var selected))
-                return ownerType is TypeNode.Fqn descriptor && Lookup(descriptor) is { } frame
+            var frameId = NullableRepresentationViews.MethodFrameId(use);
+            if (frameId is string id && declarations.TryGetValue(id, out var selected))
+                return !openMember && ownerType is TypeNode.Fqn descriptor && Lookup(descriptor) is { } frame
                     ? SelectedMapping(descriptor, frame, selected.MethodFrame) : selected;
-            if (NullableRepresentationViews.MethodFrameId(use) is string referencedId
+            if (frameId is string referencedId
                 && references?.SelectedReferenceMemberOwner(referencedId) is { } target)
             {
                 var targetFrame = Lookup(target) ?? references.SelectedOrdinaryOwnerFrame(target);
@@ -247,7 +248,7 @@ static partial class NullableRepresentationMaterialization
     };
 
     static void RewriteInheritedSignature(MethodView method, NullableRepresentationTypes mapping,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, Func<BirGraphValue, NullableRepresentationTypes> declarationMapping,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, DescriptorMapping declarationMapping,
         Action<BirTypeParameter, TypeNode.Tv> captureStorage)
     {
         var parameters = method.SignatureParameters.Select(mapping.Slot).ToArray();

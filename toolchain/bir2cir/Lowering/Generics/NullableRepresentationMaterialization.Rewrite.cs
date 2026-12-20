@@ -4,8 +4,10 @@ using DotKt.Cir;
 
 static partial class NullableRepresentationMaterialization
 {
+    delegate NullableRepresentationTypes DescriptorMapping(BirGraphValue use, bool openMember = false);
+
     static void Rewrite(BirGraphValue node, NullableRepresentationTypes mapping,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, Func<BirGraphValue, NullableRepresentationTypes> declarationMapping,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, DescriptorMapping declarationMapping,
         Action<BirTypeParameter, TypeNode.Tv> captureStorage,
         NullableGenericErasure.Pos position = NullableGenericErasure.Pos.Slot, Func<BirGraphValue, bool> skipChild = null)
     {
@@ -21,7 +23,7 @@ static partial class NullableRepresentationMaterialization
     }
 
     static void RewriteCore(BirGraphValue node, NullableRepresentationTypes mapping,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, Func<BirGraphValue, NullableRepresentationTypes> declarationMapping,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, DescriptorMapping declarationMapping,
         NullableGenericErasure.Pos position, Func<BirGraphValue, bool> skipChild, Action<BirTypeParameter, TypeNode.Tv> captureStorage)
     {
         var selected = node is BirGraphNode || node is BirConstructor { DelegationSig.HasValue: true }
@@ -105,9 +107,13 @@ static partial class NullableRepresentationMaterialization
         var locations = NullableRepresentationDemand.IndexedLocations(node);
         if (node is BirArraySet set && NullableRepresentationDemand.UnstampedOpenElement(set) is { } inferred)
             set.Elem = inferred;
+        // kotc stamps super's open member descriptor in the implementation's frame.
+        // The overload signature still belongs to the immediate Kotlin dispatch view.
+        var member = node is BirCallInstance call && call.Super.OrDefault()
+            ? declarationMapping(node, openMember: true) : selected;
         node.RewriteRepresentationParametersInPlace((role, parameters) => {
-            var rewritten = RewriteDescriptorParameters(parameters, selected, mapping);
-            var frame = role == BirRepresentationParameterRole.Method ? selected?.MethodFrame : selected?.OwnerFrame;
+            var rewritten = RewriteDescriptorParameters(parameters, member, mapping);
+            var frame = role == BirRepresentationParameterRole.Method ? member?.MethodFrame : member?.OwnerFrame;
             return frame == null ? rewritten : ExpandParameters(rewritten, frame,
                 role == BirRepresentationParameterRole.Method ? "method" : "type");
         });
@@ -119,8 +125,10 @@ static partial class NullableRepresentationMaterialization
                 return arrayTarget;
             if (NullableRepresentationDemand.IsOpenArrayComponent(node, role, type)) return mapping.ElementArgument(type);
             if (node is BirCallLocal or BirLocalFunctionReference && role == BirRepresentationRole.Declaration) return type;
-            if (role == BirRepresentationRole.DeclaredMemberType && mapping.IsNativeField(node)) return (selected ?? mapping).Argument(type);
-            if (role is BirRepresentationRole.Declaration or BirRepresentationRole.DeclaredMemberType
+            if (role == BirRepresentationRole.DeclaredMemberType)
+                return mapping.IsNativeField(node) ? (member ?? mapping).Argument(type)
+                    : (member ?? mapping).Rewrite(type, member == null ? NullableGenericErasure.Pos.Bound : NullableGenericErasure.Pos.Slot);
+            if (role == BirRepresentationRole.Declaration
                 || role == BirRepresentationRole.Return && snapshot.DeclarationReturn)
                 return (selected ?? mapping).Rewrite(type, selected == null ? NullableGenericErasure.Pos.Bound : NullableGenericErasure.Pos.Slot);
             if (role == BirRepresentationRole.Constraint) return mapping.Rewrite(type,

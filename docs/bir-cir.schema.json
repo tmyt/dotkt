@@ -639,8 +639,8 @@
         "memberVisibility": {"type": "string"},
         "memberOwnerTypeParams": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Owner", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/typeParam"}},
         "memberMethodTypeParams": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "Method", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/typeParam"}},
-        "memberSignature": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/type"}},
-        "memberReturnType": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type"}
+        "memberSignature": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": {"$ref": "#/$defs/type"}},
+        "memberReturnType": {"x-dotkt-ownership-role": "MemberDescriptor", "x-dotkt-representation-role": "DeclaredMemberType", "x-dotkt-frame-role": "ReferencedDeclaration", "$ref": "#/$defs/type"}
       },
       "required": ["k", "target", "recv", "method", "args"], "additionalProperties": false
     },
