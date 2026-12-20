@@ -56,19 +56,14 @@ static partial class RoundtripMetadata
         var owner = new BirClassDefinition { Name = "Probe", Methods = new[] { first, second }, Ctors = new[] { constructor } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } };
         CompleteMetadata(file, runtimeMode: true);
-        FinalizeDeclarationRecords(file, runtimeMode: true);
-        var firstPayload = IdentityPayload(first.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity));
-        var secondPayload = IdentityPayload(second.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity));
-        var constructorPayload = IdentityPayload(constructor.Attrs.Value.Single(), constructor: true);
-        if (firstPayload != new DeclarationIdentityMetadata("first", SignatureAllocated: true)
-            || secondPayload != new DeclarationIdentityMetadata("second", DistinctName: "overloaded")
-            || !ReferenceEquals(first, ReferenceMetadataIndex.SelectDeclarationTwin(new[] { second, first },
-                method => IdentityPayload(method.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity)).Id, "first"))
+        FinalizeDeclarationRecords(file, runtimeMode: true, reportDefinitionRows: true);
+        if (first.DefinitionKey.OrDefault() != "first" || second.DefinitionKey.OrDefault() != "second"
+            || first.Attrs.OrEmpty().Concat(second.Attrs.OrEmpty()).Any(attribute => AttributeName(attribute) == AKDeclarationIdentity)
             || !ReferenceEquals(first.Params.Value, slots) || !ReferenceEquals(slots[0].Type.Value, signature)
             || !slots[0].NullableGeneric.HasValue || slots[0].Mods.IsPresent || slots[0].Attrs.Value.Length != 1
             || !ReferenceEquals(slots[0].Attrs.Value[0], user) || first.RoundtripDeclarationIdentity.IsPresent
             || !first.Mods.HasValue || !first.Mods.Value.StructurallyEquals(new BirModifiers())
-            || constructorPayload != new DeclarationIdentityMetadata("constructor", "sourceConstructor", SignatureAllocated: true)
+            || constructor.DefinitionKey.OrDefault() != "constructor" || constructor.Attrs.OrEmpty().Length != 0
             || !ReferenceEquals(constructor.Params.Value, constructorSlots) || !ReferenceEquals(constructorSlots[0], constructorSlot)
             || !ReferenceEquals(constructorSlot.Type.Value, signature) || constructor.RoundtripDeclarationIdentity.IsPresent)
             throw new InvalidOperationException("Typed runtime metadata lost exact declaration linkage, opaque slots, or nullable source facts");

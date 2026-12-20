@@ -1643,7 +1643,7 @@ sealed class Pipeline
             referencedCarrier: refs.IsReferenceExistentialCarrierOf, references: refs);
         var nextLocalFieldSlot = 0;
         var nativeViews = _options.StdlibMode == BuildStdlibMode.App
-            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, firstMethodSlot: refs.LocalCanonicalDelegates.NextMethodSlot,
+            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, _options.RefBuild, firstMethodSlot: refs.LocalCanonicalDelegates.NextMethodSlot,
                 allocateFieldSlot: () => nextLocalFieldSlot++);
         foreach (var root in physicalDocuments)
         {

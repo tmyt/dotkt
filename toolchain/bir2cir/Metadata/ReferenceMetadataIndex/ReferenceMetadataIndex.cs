@@ -1310,12 +1310,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool HasLogicalSuspendResult(MethodInfo method) =>
         method.DeclaringType is { } owner && _logicalSuspendResults.Contains((DeclaringReference.Of(owner), method.MetadataToken));
 
-    internal static MethodInfo PublishedColdEntry(MethodInfo hot)
+    internal MethodInfo PublishedColdEntry(MethodInfo hot)
     {
-        var id = ReadMethodDefinitionId(hot) ?? throw new InvalidOperationException(
+        var source = SourceDeclarationOf(hot);
+        var id = (source == null ? null : ReadMethodDefinitionId(source)) ?? throw new InvalidOperationException(
             $"bir2cir: selected suspend MethodDef '{hot.DeclaringType}::{hot}' has no declaration identity");
-        return SelectDeclarationTwin(hot.DeclaringType.GetMethods(MemberProbeFlags)
-            .Where(candidate => candidate.IsStatic == hot.IsStatic), ReadMethodDefinitionId, id + "|cold");
+        var cold = SelectDeclarationTwin(source.DeclaringType.GetMethods(MemberProbeFlags)
+            .Where(candidate => candidate.IsStatic == source.IsStatic), ReadMethodDefinitionId, id + "|cold");
+        return source == hot ? cold : MappedMember(cold, requireCounterpart: true);
     }
 
     internal bool HasRestrictsSuspension(TypeNode.Fqn receiver)
@@ -2992,12 +2994,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return reference == null ? null : ReadIdentifiedMember(reference.ManifestModule, kind, identity, requireCounterpart: false);
     }
 
-    FieldInfo SourceDeclarationOfProjectedField(FieldInfo selected)
+    T SourceDeclarationOf<T>(T selected) where T : MemberInfo
     {
         if (!IsSeparateShippedImage(selected.Module.Assembly)) return selected;
         var reference = _universe.Assemblies.Single(assembly => assembly.GetName().Name == CompileStdlibName).ManifestModule;
-        var token = StdlibLinks(reference, selected.Module).ReferenceField(selected.MetadataToken);
-        return token == 0 ? null : (FieldInfo)ReadSelectedMember(reference, MemberTypes.Field, token);
+        var token = StdlibLinks(reference, selected.Module).ReferenceMember(selected.MetadataToken);
+        return token == 0 ? null : (T)ReadSelectedMember(reference, selected.MemberType, token);
     }
 
     // The field's producer publishes the identifier of the exact carrier
@@ -3005,7 +3007,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal ReferencedFieldProjection ProjectedFieldSlot(FieldInfo field, bool setter)
     {
         if (field == null || field.IsStatic || setter && field.IsInitOnly
-            || SourceDeclarationOfProjectedField(field) is not { } source || ReadMemberDefinitionId(source) is not { } identity
+            || SourceDeclarationOf(field) is not { } source || ReadMemberDefinitionId(source) is not { } identity
             || !TryReferenceExistentialCarrier(ClrDefinitionType(source.DeclaringType), out var carrier)
             || !TryExistentialSemanticOwner(carrier, out var semanticOwner)
             || DefinitionOf(carrier) is not { } declaring) return null;
@@ -3104,7 +3106,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         out TypeNode.Fqn owner, out MethodInfo slot)
     {
         owner = null; slot = null;
-        if (selected.IsStatic || ReadMethodDefinitionId(selected) is not { } id
+        if (selected.IsStatic || SourceDeclarationOf(selected) is not { } source || ReadMethodDefinitionId(source) is not { } id
             || !TrySelectedStarSlot(receiver, id, selected.GetGenericArguments().Length, selected.GetParameters().Length,
                 out owner, out var binding)) return false;
         slot = SelectedReferenceMethod(binding);

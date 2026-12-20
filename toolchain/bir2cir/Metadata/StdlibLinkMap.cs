@@ -9,8 +9,9 @@ internal sealed class StdlibLinkMap
 {
     static readonly TableIndex[] Tables = [TableIndex.TypeDef, TableIndex.MethodDef, TableIndex.Field];
     readonly int[][] _rows;
-    readonly int[] _referenceFields;
-    StdlibLinkMap(int[][] rows, int[] referenceFields) => (_rows, _referenceFields) = (rows, referenceFields);
+    readonly int[] _referenceFields, _referenceMethods;
+    StdlibLinkMap(int[][] rows, int[] fields, int[] methods) =>
+        (_rows, _referenceFields, _referenceMethods) = (rows, fields, methods);
     internal static string PathFor(string reference) => reference + ".links";
     static Guid Mvid(MetadataReader reader) => reader.GetGuid(reader.GetModuleDefinition().Mvid);
 
@@ -80,18 +81,24 @@ internal sealed class StdlibLinkMap
         }
         if (reader.BaseStream.Position != reader.BaseStream.Length)
             throw new InvalidDataException("Trailing data in stdlib link map");
-        // A projected accessor can start from an already linked runtime field.
-        // Invert just this table once, including when the field moved owners.
-        var fields = rows[Slot(HandleKind.FieldDefinition)];
-        var referenceFields = new int[to.GetTableRowCount(TableIndex.Field) + 1];
-        for (var rid = 1; rid < fields.Length; rid++)
+        // A projected accessor or a suspend call can already be linked to the
+        // runtime image. Its related declarations are described on the source side.
+        return new(rows, Reverse(HandleKind.FieldDefinition), Reverse(HandleKind.MethodDefinition));
+
+        int[] Reverse(HandleKind kind)
         {
-            if (fields[rid] == 0) continue;
-            ref var source = ref referenceFields[fields[rid] & 0xffffff];
-            if (source != 0) throw new InvalidDataException($"Ambiguous stdlib field link to 0x{fields[rid]:X8}");
-            source = MetadataTokens.GetToken(MetadataTokens.FieldDefinitionHandle(rid));
+            var table = Tables[Slot(kind)];
+            var forward = rows[Slot(kind)];
+            var reverse = new int[to.GetTableRowCount(table) + 1];
+            for (var rid = 1; rid < forward.Length; rid++)
+            {
+                if (forward[rid] == 0) continue;
+                ref var source = ref reverse[forward[rid] & 0xffffff];
+                if (source != 0) throw new InvalidDataException($"Ambiguous stdlib {table} link to 0x{forward[rid]:X8}");
+                source = ((int)table << 24) | rid;
+            }
+            return reverse;
         }
-        return new(rows, referenceFields);
     }
 
     internal int Lookup(int token)
@@ -100,5 +107,10 @@ internal sealed class StdlibLinkMap
         return _rows[Slot(handle.Kind)][MetadataTokens.GetRowNumber(handle)];
     }
 
-    internal int ReferenceField(int runtimeToken) => _referenceFields[runtimeToken & 0xffffff];
+    internal int ReferenceMember(int runtimeToken) => MetadataTokens.EntityHandle(runtimeToken).Kind switch
+    {
+        HandleKind.FieldDefinition => _referenceFields[runtimeToken & 0xffffff],
+        HandleKind.MethodDefinition => _referenceMethods[runtimeToken & 0xffffff],
+        _ => throw new ArgumentOutOfRangeException(nameof(runtimeToken)),
+    };
 }

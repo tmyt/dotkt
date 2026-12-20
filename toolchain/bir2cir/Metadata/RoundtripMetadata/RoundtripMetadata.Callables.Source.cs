@@ -211,7 +211,7 @@ static partial class RoundtripMetadata
                 var record = BuildIdentity(constructor.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
                 if (reportDefinitionRows && record != null) constructor.DefinitionKey = record.Id;
-                constructor.Attrs = Add(constructor.Attrs, IdentityAttribute(record));
+                if (!runtimeMode) constructor.Attrs = Add(constructor.Attrs, IdentityAttribute(record));
                 if (!runtimeMode)
                     constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
                         new MemberMetadata(Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis))));
@@ -228,7 +228,7 @@ static partial class RoundtripMetadata
                 var record = BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault());
                 if (reportDefinitionRows && record != null) method.DefinitionKey = record.Id;
-                method.Attrs = Add(method.Attrs, IdentityAttribute(record));
+                if (!runtimeMode) method.Attrs = Add(method.Attrs, IdentityAttribute(record));
                 var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
                     ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
                 FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor);
@@ -246,7 +246,7 @@ static partial class RoundtripMetadata
                 if (identity != null)
                 {
                     if (reportDefinitionRows) field.DefinitionKey = identity;
-                    field.Attrs = Add(field.Attrs, IdentityAttribute(new(identity, PhysicalOnly: true)));
+                    if (!runtimeMode) field.Attrs = Add(field.Attrs, IdentityAttribute(new(identity, PhysicalOnly: true)));
                 }
                 field.DeclarationId = default;
                 if (!runtimeMode)

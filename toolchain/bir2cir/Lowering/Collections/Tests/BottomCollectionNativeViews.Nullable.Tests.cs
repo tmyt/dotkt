@@ -61,7 +61,7 @@ static partial class BottomCollectionNativeViews
             "a generated platform call must distinguish equal-arity overloads");
         var nextStorage = 7;
         const int sourceSlot = 31;
-        var synthesized = SynthDefsFile(refs, release: true, firstMethodSlot: sourceSlot, allocateFieldSlot: () => nextStorage++);
+        var synthesized = SynthDefsFile(refs, release: true, publishMetadata: true, firstMethodSlot: sourceSlot, allocateFieldSlot: () => nextStorage++);
         var definitions = synthesized.File;
         var fieldSlots = definitions.Types.SelectMany(type => type.Fields.OrEmpty()).Select(field => field.LocalFieldDefinitionSlot.Value);
         Require(fieldSlots.Order().SequenceEqual(System.Linq.Enumerable.Range(7, nextStorage - 7)),

@@ -222,7 +222,7 @@ static partial class SuspendColdLowering
                         {
                             // This is a different MethodDef in the same selected
                             // declaration family, not a renamed Task entry.
-                            var coldSlot = ReferenceMetadataIndex.PublishedColdEntry(taskSlot);
+                            var coldSlot = _module.References.PublishedColdEntry(taskSlot);
                             descriptor.SelectedReferenceMethod = coldSlot;
                             descriptor.Member = coldSlot.Name;
                             descriptor.MemberRef = default; // A frozen Task operand cannot select the cold entry.

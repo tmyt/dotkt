@@ -14,7 +14,7 @@ static partial class CirDeclarationProjection
     static CirFileDeclaration ReadCirFileDeclaration(BirFileDeclaration graph, bool runtimeMode = false)
     {
         RoundtripMetadata.CompleteMetadata(graph, runtimeMode);
-        RoundtripMetadata.FinalizeDeclarationRecords(graph, runtimeMode);
+        RoundtripMetadata.FinalizeDeclarationRecords(graph, runtimeMode, reportDefinitionRows: runtimeMode);
         var emitted = graph.Types.OrEmpty().Select(TypedCirProjection.TypeName).ToHashSet(StringComparer.Ordinal);
         return new TypedCirProjection(emitted, new BirTypeLowering.PhysicalTypeContext(null, refBuild: true)).ProjectCirFileDeclaration(graph);
     }
@@ -84,11 +84,10 @@ static partial class CirDeclarationProjection
                 throw new InvalidOperationException("CIR metadata boundary lost its actual pending identity target");
             transfers++;
         });
-        AddCarrierDefinition(runtimeSource, "KotlinDeclarationIdentityAttribute");
         var runtimeDeclarations = ReadCirFileDeclaration(runtimeSource, runtimeMode: true);
         var physical = runtimeDeclarations.Types[0].Methods.Value[0];
         if (transfers != 1 || physical.Name != "M" || physical.TypeParams.Value.Length != 2 || !physical.Body.HasValue
-            || physical.Attrs.OrEmpty().Count(a => a.Attr is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute" }) != 1)
+            || physical.DefinitionKey.OrDefault() != "probe:runtime" || physical.Attrs.OrEmpty().Length != 0)
             throw new Exception("Runtime handoff consumption changed the physical declaration or its linkage");
         Console.WriteLine("[CIR declaration boundary] self-test OK (exact slot metadata, runtime handoffs, physical frames/linkage)");
     }
