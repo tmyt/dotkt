@@ -160,6 +160,16 @@ Every `.kt` under the project is compiled. MSBuild projects every resolved refer
 a project-local metadata KLIB, so `import System.X` resolves without an import-scanning or façade
 generation step. See `docs/user/getting-started.md`.
 
+`kotc` uses the same diagnostic format on the command line and through MSBuild:
+
+```text
+Foo.kt(12,8): error NOTHING_TO_OVERRIDE: 'Post' overrides nothing.
+```
+
+Editor integrations and log parsers should switch from `file:line:column:` to
+`file(line,column):`. The optional code after `error` or `warning` is the Kotlin
+diagnostic name. If Kotlin assigns no code, `kotc` prints just `error:` or `warning:`.
+
 Starting with 0.9.20, the SDK supports
 [Kotlin source-line symbols and opt-in reference assemblies](docs/user/getting-started.md#4-build-and-run).
 See also [Windows native resource settings](docs/application-manifest.md).

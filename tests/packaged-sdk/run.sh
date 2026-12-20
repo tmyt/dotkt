@@ -10,6 +10,7 @@
 #              requires their assembly, file, and informational versions to match DotKt.Versions.props.
 #   exe      — a plain `Sdk="DotKt.Sdk"` Exe under a punctuation/whitespace-containing path: build + RUN, assert
 #              stdout, and prove each >8191-byte compiler argument set travels through a packaged response file.
+#   diagnostics — reuse the restored exe and check the warning and error events emitted by MSBuild.
 #   incremental-emission — C#-only recompilation retains Kotlin execution/metadata and separate consumers;
 #              true no-op rebuilds preserve DLL timestamps and skip downstream C# compilation.
 #   application-manifest — Windows apphost native manifest parity with C#, build/publish and incremental inputs.
@@ -510,6 +511,20 @@ EOF
 		fail exe "a packaged compiler tool still received its generated argument set inline"
 	elif [[ "$actual" == "$expected" ]]; then pass exe
 	else fail exe "output mismatch" "$(printf -- '--- expected ---\n%s\n--- actual ---\n%s' "$expected" "$actual")"; fi
+
+	# Quiet output contains MSBuild's parsed events, not the compiler's raw stderr.
+	cat > "$d/Diagnostics.kt" <<'EOF'
+@Deprecated("use replacement") fun old() {}
+fun warn() = old()
+class C { override fun Post() {} }
+EOF
+	if (cd "$d" && dotnet build --no-restore -v:q -tl:off -clp:NoSummary -p:DotKtKotcOptions=-Xreport-all-warnings) \
+		>"$d/diagnostics.log" 2>&1; then
+		fail diagnostics "build succeeded despite an invalid override"
+	elif ! grep -Fq 'Diagnostics.kt(2,14): warning DEPRECATION:' "$d/diagnostics.log" \
+		|| ! grep -Fq "Diagnostics.kt(3,11): error NOTHING_TO_OVERRIDE: 'Post' overrides nothing." "$d/diagnostics.log"; then
+		fail diagnostics "MSBuild did not preserve Kotlin diagnostic codes and locations" "$(tail -20 "$d/diagnostics.log")"
+	else pass diagnostics; fi
 }
 
 # ---------------------------------------------------------------------------------------------------------
