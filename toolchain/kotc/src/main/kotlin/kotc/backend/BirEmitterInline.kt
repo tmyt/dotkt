@@ -222,7 +222,7 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall, callee: IrSimpleFun
 	// carrier's own name); any other supplied arg -> a plan binding; an omitted default -> null.
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
-	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), owner, pc, ga,
+	return BirCallInline(callableIdentity(callee, name), owner, pc, ga,
 		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(callee),
 		semanticOwner = activeSemanticOwner ?: fileClass, companionReceiver = companionReceiver)
 }
@@ -364,7 +364,7 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, callee: IrSimpleFunction,
 	// carrier's own name); any other supplied arg -> a plan binding; an omitted default -> null.
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
-	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), fileClass, pc, ga,
+	return BirCallInline(callableIdentity(callee, name), fileClass, pc, ga,
 		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(callee),
 		semanticOwner = activeSemanticOwner ?: this.fileClass, companionReceiver = companionReceiver)
 }
@@ -508,7 +508,7 @@ internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, callee: IrSimple
 	val recvs = BirInlineReceivers(extension = extRecvJson)
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
-	return BirCallInline(TypeNode.Fqn(callee.fqNameWhenAvailable?.asString() ?: name), null, pc, ga,
+	return BirCallInline(callee.fqNameWhenAvailable?.asString() ?: name, null, pc, ga,
 		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(callee),
 		semanticOwner = activeSemanticOwner ?: fileClass)
 }

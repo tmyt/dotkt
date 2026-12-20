@@ -23,7 +23,7 @@ for name in methods:
     assert any(attr.get("attr", {}).get("name", "").endswith(".KotlinBodyAttribute")
                for attr in method.get("attrs", [])), f"missing producer inline payload: {name}"
     calls = [node for node in walk(source) if node.get("k") == "callInline"
-             and node.get("callee", {}).get("name") == f"{owner}.{name}"]
+             and node.get("callee") == f"{owner}.{name}"]
     assert len(calls) == 2, f"missing Result/Continuation source inline calls: {name}"
     assert not any(node.get("method") == name or node.get("method", "").startswith(f"$star${name}$")
                    for node in walk(consumer)), f"ordinary wrapper call remains: {name}"

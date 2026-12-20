@@ -90,7 +90,7 @@ static partial class NullableRepresentationMaterialization
                 {
                     if (localBindings.TryGetValue(node, out var local))
                         Connect(args, local.TypeParams.OrEmpty(), [], args);
-                    else if (node.DeclarationIdentityFact.OrDefault() is string id)
+                    else if (NullableRepresentationViews.MethodFrameId(node) is string id)
                     {
                         if (!methods.TryGetValue(id, out var formals))
                             methods[id] = formals = references?.PhysicalMethodTypeParametersInPhysicalFrame(id);

@@ -37,15 +37,12 @@ static partial class InheritedDefaultFakeOverrideElision
                 var inheritedProperty = method.Abstract.OrDefault() && method.TypeParams.OrEmpty().Length != 0
                     && method.PropertyAssociation.HasValue && KotlinPropertyAccessors.TryIdentity(method, out _, out _)
                     && method.Overrides.OrEmpty().Any(inherited => inherited.DeclarationId.HasValue);
+                // A unique ancestor is not necessarily callable from another module.
+                // Only elide the view when calls can use the same published declaration.
                 var inheritedMethod = !method.PropertyAssociation.HasValue && method.Abstract.OrDefault()
                     && method.TypeParams.OrEmpty().Length != 0
-                    && method.Overrides.OrEmpty() is { Length: > 0 } edges
-                    && edges.All(edge => edge.Kind.OrDefault() == "method" && !edge.NativeMethodKey.HasValue
-                        && (edge.DeclarationId.HasValue || RoundtripMetadata.InheritedKotlinTargetIds(edge).Length != 0))
-                    && edges.SelectMany(edge => edge.DeclarationId.HasValue
-                        ? new[] { edge.DeclarationId.Value }
-                        : RoundtripMetadata.InheritedKotlinTargetIds(edge))
-                        .Distinct(StringComparer.Ordinal).Take(2).Count() == 1;
+                    && (method.FacadeModalityFlags & (int)MemberFlags.InheritedPublicDeclaration) != 0
+                    && method.Overrides.OrEmpty().Count(edge => edge.SelectedPublicDeclaration.OrDefault()) == 1;
                 if (!method.InheritedImplementation.HasValue && !inheritedProperty && !inheritedMethod)
                     continue;
                 if (KotlinPropertyAccessors.TryIdentity(method, out _, out var role) && method.PropertyAssociation.HasValue)

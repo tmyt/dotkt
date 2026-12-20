@@ -282,8 +282,9 @@ STR_OK = {
                                                  # NullableAttribute(byte[]) form; ilemit's ConstArgValue decodes it to a
                                                  # real byte[] fixed argument. An opaque payload, NOT a type slot.
     "companionCaptureOwner", # Temporary local association key, not a type slot; consumed before CIR.
+    "callee", # callInline's callable label, never a type or a resolution key.
     # OWNER-FQN owner slots (§2.2.1 — a type IDENTITY used as a resolution key) are ALL structured `{t:fqn}` nodes now
-    # (#48 fully realized): `owner` (callStatic AND callInline.owner/callee), `ownerType`
+    # (#48 fully realized): `owner` (callStatic AND callInline), `ownerType`
     # (callInstance/field/setField/staticField, incl. the top-level-file-class + interop-extension owners kotc formerly
     # emitted as bare strings), `accessOwner`, and clr* `type`. bir2cir reads them via TypeJson.Read/OwnerName
     # and ilemit via SlotName/ParseOwnerSlot/ClrRef — both node-native. No owner-FQN string slot remains.

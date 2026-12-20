@@ -4180,7 +4180,7 @@ data class BirInlineReceivers(
 }
 
 data class BirCallInline(
-    val callee: TypeNode,
+    val callee: String,
     val owner: TypeNode?,
     val pc: Int,
     val ga: Int,
@@ -4195,7 +4195,7 @@ data class BirCallInline(
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"callInline\"")
         output.append(",\"callee\":")
-        callee.writeJson(output)
+        TypeNodeJson.writeString(callee, output)
         output.append(",\"owner\":")
         if (owner == null) output.append("null")
         else {

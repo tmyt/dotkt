@@ -5,6 +5,29 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.40 (2026-12-20)
+
+This stable release includes the changes in RC1 through RC4 below, with no further compiler changes. Rebuild affected libraries and their consumers with the new SDK.
+
+## 0.9.40-rc4 (2026-12-20)
+
+- Fix a TypeLoadException when a generic Kotlin fun interface receives a user-defined generic type, including suspend SAMs used by Flow.flattenMerge (#2594).
+
+## 0.9.40-rc3 (2026-12-20)
+
+- Fix cross-assembly calls to overloaded generic functions with nullable callbacks or nullable arrays of callbacks (#2592).
+
+## 0.9.40-rc2 (2026-12-20)
+
+- Fix referencing libraries with nested generic interfaces by keeping physical interface slots out of inherited Kotlin declarations (#2590).
+
+## 0.9.40-rc1 (2026-12-20)
+
+- Fix referencing Kotlin libraries that capture a mutable function variable by keeping compiler implementation types out of KLIB declarations (#2586).
+- Fix a 0.9.38 regression when a cross-assembly inline function shares its qualified name with a type, including `CoroutineExceptionHandler { … }` (#2584).
+- Project explicit CLR interface implementations as hidden declarations so Kotlin tooling recognizes implemented slots without exposing them for direct calls (#2476).
+- Add `Bir2Cir.Lower` for hosts lowering in-memory BIR modules with the same toolchain (#2555).
+
 ## 0.9.39 (2026-12-19)
 
 - Fix a 0.9.38 regression that prevented calls to inherited abstract methods and properties through generic interfaces, including `Deferred.start()` and `CancellableContinuation.context` (#2571).

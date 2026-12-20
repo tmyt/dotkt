@@ -100,19 +100,22 @@ static void VerifyDll(string path)
 static void VerifyKlib(string path)
 {
     using var archive = ZipFile.OpenRead(path);
-    var fragment = archive.Entries
+    var fragments = archive.Entries
         .Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
         .Select(entry =>
         {
             using var stream = entry.Open();
             return PackageFragment.Parser.ParseFrom(stream);
         })
-        .Single(candidate => candidate.FqName == "");
+        .Where(candidate => candidate.FqName == "").ToArray();
+    PackageFragment Owner(string name) => fragments.Single(f =>
+        f.Package.Function.Any(fn => String(f, fn.Name) == name));
 
     foreach (var name in new[]
              { "add", "increment", "none", "ansi", "auto", "options", "setError", "modeEcho", "echoIntPtr", "echoUIntPtr",
                "checkUtf16", "checkUtf8", "returnUtf16", "replaceUtf8", "outUtf16", "fillUtf16", "fillUtf8", "appendUtf16", "borrowedUtf16" })
     {
+        var fragment = Owner(name);
         var function = fragment.Package.Function.Single(candidate => String(fragment, candidate.Name) == name);
         Require((function.Flags & (1 << 12)) != 0, $"{name} lost Kotlin IS_EXTERNAL");
         var import = function.FunctionAnnotation.Single(annotation =>
@@ -123,27 +126,27 @@ static void VerifyKlib(string path)
             StringComparer.Ordinal);
         Require(StringValue(fragment, arguments["dllName"]) == "dotkt_pinvoke_probe",
             $"{name} lost its DllImport library name");
-        Require(EnumValue(fragment, arguments["CallingConvention"]) ==
-                "System.Runtime.InteropServices.CallingConvention.Winapi" || name is "add" or "options",
-            $"{name} did not reconstruct the Winapi default");
+        Require(name is "add" or "options" || !arguments.ContainsKey("CallingConvention"),
+            $"{name} should preserve the omitted calling convention");
     }
 
-    var add = ImportArguments(fragment, "add");
-    Require(StringValue(fragment, add["EntryPoint"]) == "add_i32", "add lost EntryPoint");
-    Require(EnumValue(fragment, add["CallingConvention"]) ==
+    var fragmentWithAdd = Owner("add");
+    var add = ImportArguments(fragmentWithAdd, "add");
+    Require(StringValue(fragmentWithAdd, add["EntryPoint"]) == "add_i32", "add lost EntryPoint");
+    Require(EnumValue(fragmentWithAdd, add["CallingConvention"]) ==
             "System.Runtime.InteropServices.CallingConvention.Cdecl", "add lost Cdecl");
     Require(BooleanValue(add["SetLastError"]), "add lost SetLastError=true");
 
-    var none = ImportArguments(fragment, "none");
-    Require(!none.ContainsKey("CharSet"), "CharSet.None should reconstruct through the annotation default");
-    var ansi = ImportArguments(fragment, "ansi");
-    Require(EnumValue(fragment, ansi["CharSet"]) ==
+    var none = ImportArguments(Owner("none"), "none");
+    Require(EnumValue(Owner("none"), none["CharSet"]) == "System.Runtime.InteropServices.CharSet.None", "none lost explicit CharSet.None");
+    var ansi = ImportArguments(Owner("ansi"), "ansi");
+    Require(EnumValue(Owner("ansi"), ansi["CharSet"]) ==
             "System.Runtime.InteropServices.CharSet.Ansi", "ansi lost CharSet.Ansi");
-    var auto = ImportArguments(fragment, "auto");
-    Require(EnumValue(fragment, auto["CharSet"]) ==
+    var auto = ImportArguments(Owner("auto"), "auto");
+    Require(EnumValue(Owner("auto"), auto["CharSet"]) ==
             "System.Runtime.InteropServices.CharSet.Auto", "auto lost CharSet.Auto");
 
-    var options = ImportArguments(fragment, "options");
+    var options = ImportArguments(Owner("options"), "options");
     Require(!BooleanValue(options["PreserveSig"]), "options lost PreserveSig=false");
     Require(!BooleanValue(options["BestFitMapping"]), "options lost BestFitMapping=false");
     Require(!BooleanValue(options["ThrowOnUnmappableChar"]), "options lost ThrowOnUnmappableChar=false");

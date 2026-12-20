@@ -172,7 +172,7 @@ static partial class TypeOwnershipLowering
                 }
                 root.ApplicationTypeArguments = Enumerable.Range(0, ownerParameters.Length).Select(index => (TypeNode)new TypeNode.Tv("type", index))
                     .Concat(plan.Remaining.Select(index => BirGraphValue.CopyType(arguments[index]))).ToArray();
-                if (plan.Frame.RequiresMetadata || facts?.NullableFrame != null)
+                if (plan.Frame.RequiresMetadata || facts?.NullableFrame != null || facts?.Interfaces is { Count: > 0 })
                     NullableRepresentationViews.SetTypeFacts(synthetic, (facts ?? SourceTypeFacts.Empty).RebaseCapturedFrame(plan.Frame, plan.SourceMap, ownerFacts));
             }
         }

@@ -25,6 +25,8 @@ static partial class ClosureSynthesis
     // will consume what.
     static readonly Dictionary<string, string> _pendingCaptureRefusals = new(StringComparer.Ordinal);
 
+    internal static void ClearPendingCaptureRefusals() => _pendingCaptureRefusals.Clear();
+
     // Owning synthesis entries feed the same deferred capture registry.
     internal static void RecordCaptureLegality(string typeName, IEnumerable<(string Name, TypeNode Type)> fields,
         string position, string owner, ReferenceMetadataIndex refs)

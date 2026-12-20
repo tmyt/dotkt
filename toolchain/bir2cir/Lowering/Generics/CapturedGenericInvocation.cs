@@ -39,12 +39,17 @@ static partial class CapturedGenericInvocation
         _ => null,
     };
 
-    public static BirFileDeclaration[] PreserveSourceFacts(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
-        SourceDeclarationSignatures signatures = null)
+    internal static void ResetModule()
     {
         _next = 0;
         _parameterWitnesses.Clear();
         _methodWitnessFrames.Clear();
+    }
+
+    public static BirFileDeclaration[] PreserveSourceFacts(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
+        SourceDeclarationSignatures signatures = null)
+    {
+        ResetModule();
         var locals = new Dictionary<string, IReadOnlyList<BirTypeParameter>>(StringComparer.Ordinal);
         foreach (var owner in roots.SelectMany(root => root.Types.OrEmpty()))
         {

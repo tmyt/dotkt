@@ -222,7 +222,8 @@ static partial class StringCharSequenceBridge
             }
             CharSeqStringLowering.BindArrayElement(node, env.Vars);
         }
-        if (node is BirCallStatic or BirCallInstance) collapsedResult = results?.Bind(node, env.Vars) == true;
+        if (node is BirCallStatic or BirCallInstance)
+            collapsedResult = CharSeqStringLowering.MemberSlots.Bind(results, env.References, node, env.Vars);
         if (node is BirConstructor constructor) SourceWrapDelegationArgs(constructor, childEnv);
         var replacement = SourceBridgeTransform(node, env, materialized);
         if (!ReferenceEquals(replacement, node)) slot.Replace(replacement);

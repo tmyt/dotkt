@@ -8922,7 +8922,7 @@ internal static partial class BirGraphJson
     {
         Require(reader, JsonTokenType.StartObject);
         ulong seen = 0;
-        OptionalField<TypeNode> field0 = default;
+        OptionalField<string> field0 = default;
         OptionalField<TypeNode> field1 = default;
         OptionalField<int> field2 = default;
         OptionalField<int> field3 = default;
@@ -8944,7 +8944,7 @@ internal static partial class BirGraphJson
                 case "k": Seen(ref seen, 1UL << 12); if (ReadString(ref reader) != "callInline") throw new FormatException(); break;
                 case "callee":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "owner":
                     Seen(ref seen, 1UL << 1);

@@ -1239,8 +1239,8 @@ static void VerifyExplicitFieldSlots(string path)
                 annotation.Argument.Any(argument => String(fragment, argument.NameId) == "level" &&
                     QualifiedName(fragment, argument.Value.ClassId) == "kotlin.DeprecationLevel" &&
                     String(fragment, argument.Value.EnumValueId) == "HIDDEN")), $"{name} interface slot must stay hidden");
-            Require(((field.Flags >> 6) & 3) == 0 && ((slot.Flags >> 6) & 3) == 1,
-                $"{name} field declaration and fake-override completion kinds were conflated");
+            Require(((field.Flags >> 6) & 3) == 0 && ((slot.Flags >> 6) & 3) == 0,
+                $"{name} field and hidden slot must both be declarations");
             var expectedOpen = name[prefix.Length..] is "SameTypeField" or "ReferenceField";
             Require(((field.Flags >> 4) & 3) == (expectedOpen ? 1 : 0),
                 $"{name} field source-level override modality changed");
@@ -1297,6 +1297,8 @@ static void VerifyKlibClassProperties(string path, string className, IReadOnlyLi
         var declaration = fragment.Class.SingleOrDefault(candidate =>
             QualifiedName(fragment, candidate.FqName) == className);
         if (declaration is null) continue;
+        Require(declaration.Property.All(property => ((property.Flags >> 6) & 3) == 0),
+            $"{className} has a non-declaration property in its projected surface");
         var actual = declaration.Property.Select(property => String(fragment, property.Name))
             .OrderBy(name => name, StringComparer.Ordinal).ToArray();
         var expected = expectedNames.OrderBy(name => name, StringComparer.Ordinal).ToArray();
@@ -1379,6 +1381,8 @@ static void VerifyKlibClassFunctions(string path, string className, IReadOnlyLis
         var declaration = fragment.Class.SingleOrDefault(candidate =>
             QualifiedName(fragment, candidate.FqName) == className);
         if (declaration is null) continue;
+        Require(declaration.Function.All(function => ((function.Flags >> 6) & 3) == 0),
+            $"{className} has a non-declaration function in its projected surface");
         var actual = declaration.Function.Select(function => String(fragment, function.Name))
             .OrderBy(name => name, StringComparer.Ordinal).ToArray();
         var nonFinalStatics = declaration.Function

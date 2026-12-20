@@ -583,9 +583,16 @@ sealed partial class ReferenceMetadataIndex
             bool SelectsCallback(TypeNode use) => index.TryDeclarationIdentityMethod(null, callbackId, 0, true,
                 [use], owner, null, out var signature, out var linked, out _, out _)
                 && linked.MetadataToken == callback.MetadataToken && TypeNodeDataEquality.Equal(signature[0], exact);
-            if (!SelectsCallback(exact) || !SelectsCallback(value) || SelectsCallback(other)
+            if (!SelectsCallback(exact) || !SelectsCallback(value) || !SelectsCallback(new TypeNode.Nullable(value))
+                || SelectsCallback(other)
                 || SelectsCallback(value with { Params = [new TypeNode.Fqn("System.String")] }))
                 throw new InvalidOperationException("Selected MethodDef validation confused a value slot with its modified declaration signature");
+            TypeNode ValueKey(TypeNode slot) => ClrMemberResolution.SelectedPhysicalSlotKey(
+                slot, index, linkedDefinition: true, valueShape: true);
+            var callbacksKey = ValueKey(new TypeNode.Nullable(new TypeNode.Array(value)));
+            if (callbacksKey != ValueKey(new TypeNode.Array(SignatureValueTypes.Of(exact)))
+                || callbacksKey == ValueKey(TypeNode.Array.General(value, 2)))
+                throw new InvalidOperationException("Nullable callback arrays must retain their physical element type and rank");
         }
         finally { directory.Delete(recursive: true); }
     }

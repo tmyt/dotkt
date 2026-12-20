@@ -156,8 +156,8 @@ foreach (var handle in md.MethodDefinitions)
 
 using var implementation = File.OpenRead(args[1]);
 using var implementationPe = new PEReader(implementation);
-if (FieldReadOnlyCarrier(md) != FieldReadOnlyCarrier(implementationPe.GetMetadataReader()))
-    throw new Exception("The field's Kotlin read-only metadata changed across reference stripping.");
+if (SourceMetadata(md) != SourceMetadata(implementationPe.GetMetadataReader()))
+    throw new Exception("Kotlin source metadata changed across reference stripping.");
 var refPlacement = Placement(md);
 var implPlacement = Placement(implementationPe.GetMetadataReader());
 if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribute") != 2 ||
@@ -165,16 +165,16 @@ if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribut
     !refPlacement.SequenceEqual(implPlacement))
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
 
-static string FieldReadOnlyCarrier(MetadataReader reader)
+static string SourceMetadata(MetadataReader reader)
 {
     var field = reader.FieldDefinitions.Select(reader.GetFieldDefinition)
         .Single(row => reader.GetString(row.Name) == "readOnlyField");
     if ((field.Attributes & (System.Reflection.FieldAttributes.InitOnly | System.Reflection.FieldAttributes.Literal)) != 0)
         throw new Exception("The field lost its CLR addressable storage.");
-    var carrier = field.GetCustomAttributes().Select(reader.GetCustomAttribute).Single(row =>
+    var carrier = reader.GetAssemblyDefinition().GetCustomAttributes().Select(reader.GetCustomAttribute).Single(row =>
         row.Constructor.Kind == HandleKind.MethodDefinition &&
         reader.GetString(reader.GetTypeDefinition(reader.GetMethodDefinition(
-            (MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name) == "KotlinClrBindingAttribute");
+            (MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name) == "KotlinMetadataAttribute");
     return Convert.ToHexString(reader.GetBlobBytes(carrier.Value));
 }
 
