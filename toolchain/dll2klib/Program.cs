@@ -2982,8 +2982,13 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (IsCurrentAssembly(reader) && entity.Kind == HandleKind.TypeDefinition &&
             _existentialCarriers.Contains((TypeDefinitionHandle)entity)) return true;
         if (!_publicTypeCatalog.TryResolveDefinition(reader, entity, out var resolved)) return false;
-        var attributes = IsCurrentAssembly(resolved.Reader)
-            ? _attrs : SignatureDecoderSeeds.Attributes(resolved.Reader);
+        return IsExistentialCarrier(resolved);
+    }
+
+    private bool IsExistentialCarrier(ResolvedTypeDefinition resolved)
+    {
+        if (IsCurrentAssembly(resolved.Reader)) return _existentialCarriers.Contains(resolved.Handle);
+        var attributes = SignatureDecoderSeeds.Attributes(resolved.Reader);
         var facts = attributes.TypeFacts(resolved.Handle);
         if (facts?.ManagedReference is not null || facts?.HasFlag(KotlinTypeFlags.ConstructedDispatch) == true) return true;
         // Referenced existential views carry the same explicit source-type
@@ -3214,6 +3219,9 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         var ownerSurface = _publicTypeCatalog.Surface(reader, owner, sourceArgumentSurface);
         if (!ownerSurface.IsPublic || !ownerSurface.IsInterface) return false;
+        // A MethodImpl on a hidden provider can target a public physical view.
+        // Only slots on source interfaces participate in inherited declarations.
+        if (IsExistentialCarrier(resolvedOwner)) return false;
 
         var ownerType = SubstituteTypeParameters(
             sourceSignatures.DecodeEntity(owner, sourceContext, platform: false),

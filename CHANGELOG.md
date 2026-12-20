@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.40-rc2 (2026-12-20)
+
+- Fix referencing libraries with nested generic interfaces by keeping physical interface slots out of inherited Kotlin declarations (#2590).
+
 ## 0.9.40-rc1 (2026-12-20)
 
 - Fix referencing Kotlin libraries that capture a mutable function variable by keeping compiler implementation types out of KLIB declarations (#2586).
