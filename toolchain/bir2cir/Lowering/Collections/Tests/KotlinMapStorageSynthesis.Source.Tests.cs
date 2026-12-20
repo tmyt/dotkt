@@ -43,6 +43,7 @@ static partial class KotlinMapStorageSynthesis
         });
         var carrier = (BirInterfaceDefinition)first.Types.Value[^1];
         Check(reference == CarrierName && callbacks == 1 && carrier.Name.Value == CarrierName
+            && RoundtripMetadata.PublishesDefinitionIdentity(carrier)
             && carrier.Kind.Value == "interface" && carrier.Vis.Value == "public"
             && carrier.Base.IsNull && carrier.TypeParams.Value.Select(parameter => parameter.Name.Value).SequenceEqual(new[] { "K", "V" })
             && !carrier.CapturedTypeParams.IsPresent && carrier.Ctors.Value.Length == 0 && carrier.Fields.Value.Length == 0,
