@@ -25,13 +25,14 @@ internal static class SourceMetadataTests
             Equal(expected, Write(Read(Reverse(expected).ToJsonString())));
             Equal(expected, Write(MessagePackBoundaryTests.Read(MessagePackBoundaryTests.Encode(Reverse(expected)))));
 
-            // The BIR -> CIR pass transports the module as opaque bytes; it never decodes FIR.
+            // Only the outer [opaque FIR module, definition fixups] belongs to BIR.
             byte[] module = [0x92, 0xc4, 0x01, 0x00, 0xc4, 0x02, 0xde, 0xad];
+            byte[] envelope = [0x92, 0xc4, (byte)module.Length, .. module, 0x80];
             var input = new JsonObject {
                 ["fileClass"] = "SourceMetadataProbeKt",
                 ["fields"] = new JsonArray(), ["methods"] = new JsonArray(), ["properties"] = new JsonArray(),
                 ["types"] = new JsonArray(), ["refTypes"] = new JsonArray(),
-                ["kotlinMetadata"] = Convert.ToBase64String(module),
+                ["kotlinMetadata"] = Convert.ToBase64String(envelope),
             };
             var probe = Directory.CreateTempSubdirectory("dotkt-source-metadata-");
             var inputPath = Path.Combine(probe.FullName, "SourceMetadataProbe.bir.json");
