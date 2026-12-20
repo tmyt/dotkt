@@ -125,6 +125,7 @@ static partial class ClrMemberResolution
             TypeNode.Array array => array with { Elem = Compare(array.Elem) },
             // A value descriptor can retain Kotlin nullability inside a delegate
             // or generic argument. It does not construct Nullable<T> for a reference.
+            TypeNode.Nullable { Of: TypeNode.Fn or TypeNode.Array } n when valueShape => Compare(n.Of),
             TypeNode.Nullable { Of: TypeNode.Fqn underlying } when valueShape
                 && ownerIndex?.LinkedSlotDefinition(underlying) is { IsValueType: false } => Compare(underlying),
             // Compare the document's physical nullable wrapper with metadata's constructed Nullable`1<V>.

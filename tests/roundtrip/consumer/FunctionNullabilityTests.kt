@@ -11,6 +11,13 @@ class FunctionNullabilityTests {
 
     @TestAttribute
     fun importedFunctionSurfacesRetainNullability() {
+        var hit = -1
+        check(selectItem("a", 0) { hit = it } == "single")
+        check(hit == 0)
+        check(selectItem("b", setOf(5)) { hit = it } == "many")
+        check(hit == 1)
+        check(selectItem(1, 2, null) == "single")
+        check(selectItem("b", setOf(5)) == "many")
         check(predicate()(null))
         check(!predicate()("value"))
         check(identity()(null) == null)
