@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using DotKt.Bir;
@@ -44,6 +45,7 @@ internal sealed partial class AssemblyScanner
         }
         var methods = new Dictionary<string, MethodDefinitionHandle>(StringComparer.Ordinal);
         var fields = new Dictionary<string, FieldDefinitionHandle>(StringComparer.Ordinal);
+        var authored = new HashSet<MethodDefinitionHandle>();
         foreach (var field in _md.FieldDefinitions)
             if (_attrs.DeclarationIdentity(field) is { } fieldIdentity)
                 fields.Add(fieldIdentity.Id, field);
@@ -56,6 +58,7 @@ internal sealed partial class AssemblyScanner
         foreach (var (_, fragment) in parts)
         {
             var names = new NameTable(fragment);
+            var signatures = FragmentSignatures(names);
 
             string? Take(RepeatedField<CompilerPluginData> data, string role)
             {
@@ -78,6 +81,8 @@ internal sealed partial class AssemblyScanner
                     return default;
                 }
                 annotations.Add(KotlinDeclarationIdentityAnnotation(names, id, setter));
+                authored.Add(method);
+                if (methods.TryGetValue(setter, out var setterHandle)) authored.Add(setterHandle);
                 if (topLevel)
                     annotations.Add(ClrExternalFacadeAnnotation(names, _md.GetMethodDefinition(method).GetDeclaringType()));
                 return method;
@@ -121,16 +126,72 @@ internal sealed partial class AssemblyScanner
                     chain.Push(names.StringValue(row.ShortName));
                     index = row.ParentQualifiedName;
                 }
+                Members(klass.Function, klass.Property, false);
                 if (owners.TryGetValue((fragment.FqName, string.Join('/', chain)), out var owner))
                 {
                     klass.ClassAnnotation.Add(ScopedExternalAnnotation(names, owner));
                     klass.Flags |= 1;
+                    var def = _md.GetTypeDefinition(owner);
+                    if (IsSystemType(def.BaseType, "System", "Enum") && IsExactSystemFlagsEnum(owner, def))
+                        AddFlagsEnumOperations(owner, klass, names);
+                    var abstractClass = (def.Attributes & (TypeAttributes.Abstract | TypeAttributes.Interface)) ==
+                        TypeAttributes.Abstract;
+                    if (abstractClass || def.GetInterfaceImplementations().Count > 0)
+                    {
+                        var ids = SourceTypeParameters(def, NullableFrameMetadata.TypeFrame(_attrs, owner));
+                        var decoder = signatures.ForDeclaration(owner);
+                        var typeContext = new GenericContext(owner, default, ids);
+                        var properties = klass.Property.Select(p => names.StringValue(p.Name)).ToHashSet(StringComparer.Ordinal);
+                        var accessors = KotlinAccessorPairs(owner, def, ids);
+                        foreach (var pair in accessors)
+                            if (!pair.Getter.IsNil && KotlinPropertyAccessorCarrier(pair.Getter)?.Inherited == true &&
+                                !properties.Contains(pair.Name) &&
+                                InheritedEventGetterView(def, pair.Name, pair.Getter, names, decoder, typeContext) is { } view)
+                            {
+                                klass.Property.Add(view);
+                                properties.Add(pair.Name);
+                            }
+                        if (abstractClass)
+                        {
+                            // FIR omits fake overrides. A retained abstract class obligation
+                            // owns a separate MethodDef even when several contracts meet.
+                            bool Obligation(MethodDefinitionHandle method) =>
+                                !method.IsNil && !authored.Contains(method) &&
+                                (_md.GetMethodDefinition(method).Attributes & MethodAttributes.Abstract) != 0 &&
+                                IsPublicOrProtected(_md.GetMethodDefinition(method).Attributes) &&
+                                !_attrs.IsDotKtImplementationMethod(method) &&
+                                _attrs.DeclarationIdentity(method) is { PhysicalOnly: false };
+                            foreach (var accessor in accessors)
+                                if (Obligation(accessor.Getter) || Obligation(accessor.Setter))
+                                {
+                                    klass.Property.Add(KotlinAccessorProperty(owner, accessor.Declaration, accessor.Name,
+                                        accessor.Getter, accessor.Setter, names, decoder, ids));
+                                    properties.Add(accessor.Name);
+                                }
+                            foreach (var method in def.GetMethods().Where(Obligation))
+                            {
+                                if (PropertyAccessorAssociation(method) != null) continue;
+                                var context = new GenericContext(owner, method, ids);
+                                var signature = _md.GetMethodDefinition(method).DecodeProjectedSignature(decoder, context);
+                                if (ProjectMethod(klass.FqName, context, names, decoder, signature,
+                                        KotlinDeclarationIdentityCarrier(method)) is { } function)
+                                    klass.Function.Add(function);
+                            }
+                        }
+                        // The CLR projector compares inline types. FIR declarations can instead
+                        // point into a type table; don't feed them back into that projector.
+                        var views = new Class();
+                        ProjectInterfaceSlots(owner, def, views, names, decoder, typeContext, properties,
+                            [], carrierViewsOnly: true);
+                        klass.Function.Add(views.Function);
+                        klass.Property.Add(views.Property);
+                    }
                 }
-                Members(klass.Function, klass.Property, false);
                 foreach (var ctor in klass.Constructor)
                     if (!Bind(ctor.CompilerPluginData, ctor.ConstructorAnnotation, false).IsNil)
                         ctor.Flags |= 1;
             }
+            fragment.ClassifierAuthority.Add(names.ClassifierAuthorities);
         }
         return (header, parts);
     }

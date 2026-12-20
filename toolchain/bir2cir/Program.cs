@@ -560,7 +560,8 @@ sealed class Pipeline
         bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
             edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
             && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner)
-            && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name, arity, false) != null);
+            && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name,
+                refs.NullableMethodFrame(id)?.PhysicalArity ?? arity, false) != null);
         InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
         KotlinCollectionSlotSynthesis.EraseGenericQueryParameters(captured, refs, sourceIndex.CollisionAliases);

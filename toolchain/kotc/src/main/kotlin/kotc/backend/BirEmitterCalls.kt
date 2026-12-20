@@ -928,21 +928,21 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 			(declaration.parent as? IrClass)?.let { ownerSpec(it, receiver) } ?: node.ownerType
 		else -> node.ownerType
 	}
-	// A key identifies the open slot, not its application. Keep the view's
-	// edges unless a projection supplied the declaring application itself.
-	val lineage = when {
-		key == null -> node.overrideFacts?.invoke() ?: node.overrides
-		projection != null -> null
-		else -> node.overrides
-	}
 	// FIR can copy an ancestor's identity annotation onto an imported fake override.
 	// It identifies the edge, not a declaration owned by the dispatch interface.
 	val inherited = key == null && declaration === selectedTarget && selectedTarget.isFakeOverride &&
 		selectedTarget.modality == Modality.ABSTRACT && (selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE
+	// An inherited view owns the selected lineage regardless of how its arguments were rendered.
+	val lineage = when {
+		inherited -> inMemberDeclarationFrame(selectedTarget) { overrideDeclarations(selectedTarget) }
+		key == null -> node.overrideFacts?.invoke() ?: node.overrides
+		projection != null -> null
+		else -> node.overrides
+	}
 	val applied = if (inherited && receiver != null) selectInheritedPublicEdge(selectedTarget, lineage.orEmpty(), receiver) else null
 	val targetId = when {
 		!inherited -> id
-		applied == null && selectedTarget.typeParameters.isNotEmpty() ->
+		selectedTarget.correspondingPropertySymbol != null && selectedTarget.typeParameters.isNotEmpty() ->
 			selectedTarget.inheritedAbstractTarget()?.let(::declarationIdForPhysicalAllocation)
 		else -> null
 	}
