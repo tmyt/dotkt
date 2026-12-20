@@ -1,9 +1,6 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
-using System.Reflection;
-using System.Reflection.Emit;
-using System.Runtime.CompilerServices;
 
 static partial class AliasHelperHoist
 {
@@ -118,7 +115,6 @@ static partial class AliasHelperHoist
         rehomeRoot.Types = retained;
         transitions.Release();
         Rule3DescriptorFrameSelfTest();
-        OrdinaryReferencedHelperSelfTest();
         AliasHandoffSelfTest();
         MaterializedAppendSelfTest();
         OwnedVisibilitySelfTest();
@@ -140,85 +136,6 @@ static partial class AliasHelperHoist
             Params: [TypeNode.Array { Rank: 2, SzArray: false, Elem: TypeNode.Projection { Of: TypeNode.Tv { Scope: "method", I: 0 } } }],
             Ctx: [TypeNode.Tv { Scope: "method", I: 0 }] }])
             throw new InvalidOperationException("Rule-3 call descriptor lost type facts during the class-to-method frame transfer");
-    }
-
-    static void OrdinaryReferencedHelperSelfTest()
-    {
-        using var directory = new TempDirectoryForAliasTest();
-        var core = typeof(object).Assembly;
-        const string assemblyName = "OrdinaryAliasHelpers", ownerName = "Probe.Alias", sourceId = "alias-body";
-        const string selectedOwner = "Probe.RelocatedHelper";
-        var assembly = new PersistedAssemblyBuilder(new AssemblyName(assemblyName), core);
-        assembly.SetCustomAttribute(new(typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)]),
-            [ReferenceMetadataReader.DotKtAssemblyMarkerKey, ReferenceMetadataReader.DotKtAssemblyMarkerValue]));
-        var module = assembly.DefineDynamicModule(assemblyName);
-        var carrier = module.DefineType(DeclarationIdentityCodec.AttributeName,
-            TypeAttributes.Public | TypeAttributes.Sealed, typeof(Attribute));
-        carrier.SetCustomAttribute(new(typeof(CompilerGeneratedAttribute).GetConstructor([]), []));
-        var ctor = carrier.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [typeof(string), typeof(byte[])]);
-        var ctorBody = ctor.GetILGenerator();
-        ctorBody.Emit(OpCodes.Ldarg_0);
-        ctorBody.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, []));
-        ctorBody.Emit(OpCodes.Ret);
-        carrier.CreateType();
-
-        var source = module.DefineType(ownerName, TypeAttributes.Public);
-        Method(source, "Read", MethodAttributes.Public, [typeof(string)], sourceId);
-        source.CreateType();
-        var helpers = module.DefineType(ReferenceMetadataIndex.HelperTypeName(ownerName), TypeAttributes.Public);
-        Method(helpers, "Read", MethodAttributes.Public | MethodAttributes.Static, [typeof(object), typeof(string)], null);
-        helpers.CreateType();
-        var relocated = module.DefineType(selectedOwner, TypeAttributes.Public);
-        Method(relocated, "SelectedRead", MethodAttributes.Public | MethodAttributes.Static, [typeof(object), typeof(string)], DeclarationIdentity(sourceId));
-        relocated.CreateType();
-        var path = Path.Combine(directory.Path, assemblyName + ".dll");
-        assembly.Save(path);
-        const string otherAssembly = "OrdinaryAliasNamesake";
-        var namesake = new PersistedAssemblyBuilder(new AssemblyName(otherAssembly), core);
-        namesake.DefineDynamicModule(otherAssembly).DefineType(ownerName, TypeAttributes.Public).CreateType();
-        var namesakePath = Path.Combine(directory.Path, otherAssembly + ".dll");
-        namesake.Save(namesakePath);
-        using var refs = ReferenceMetadataIndex.Build([core.Location, path, namesakePath]);
-        var selected = new TypeNode.Fqn(ownerName) { KotlinAssembly = assemblyName };
-        var decoy = new TypeNode.Fqn(ownerName) { Assembly = otherAssembly };
-        if (!refs.IsRule3Declaration(sourceId, selected) || refs.IsRule3Declaration(sourceId, decoy))
-            throw new InvalidOperationException("Rule-3 role did not stay on the selected owner TypeDef");
-        var integer = new TypeNode.Fqn("kotlin.Int");
-        var nullableText = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
-        var plan = MemberCallSubstitution.PlanRule3Helper(refs, selected, "Read", sourceId,
-            true, true, 1, [nullableText], [], integer, integer, null,
-            new GenericRepresentationPolicy(new Dictionary<string, string> { [ownerName] = "System.Object" }));
-        if (plan.ProjectedHelperReceiver != null || plan.MemberRef is not {
-            Assembly: assemblyName, Name: "SelectedRead", DeclaringType: TypeNode.Fqn { Name: selectedOwner } })
-            throw new InvalidOperationException("Ordinary alias helper did not retain the selected MethodDef rather than its same-shape namesake");
-        var call = MemberCallSubstitution.RenderRule3HelperCall(plan,
-            [new BirLocal { Name = "receiver" }, new BirLocal { Name = "argument" }], refs);
-        if (call.DeclarationId.HasValue
-            || call.Method.OrDefault() != "SelectedRead"
-            || call.Owner.OrDefault() is not TypeNode.Fqn { Assembly: assemblyName })
-            throw new InvalidOperationException("External alias helper was left as an unbound frontend declaration");
-        ClrMemberResolution.ResolveReferencedStaticCalls(call, refs, null, null, _ => null, _ => { });
-        if (call.MemberRef.OrDefault()?.Name.OrDefault() != "SelectedRead")
-            throw new InvalidOperationException($"Referenced-call binding replaced the selected alias helper with '{call.MemberRef.OrDefault()?.Name.OrDefault()}'");
-        if (call.Sig.OrEmpty() is not [_, TypeNode.Nullable { Of: TypeNode.Fqn { Name: "kotlin.String" } }]
-            || call.MemberRef.Value.ParameterTypes.OrEmpty() is not [_, TypeNode.Fqn { Name: "System.String" }])
-            throw new InvalidOperationException("An alias helper's CLR reference replaced its nullable Kotlin argument slot");
-
-        void Method(TypeBuilder owner, string name, MethodAttributes flags, Type[] parameters, string id)
-        {
-            var method = owner.DefineMethod(name, flags, typeof(int), parameters);
-            if (id != null) method.SetCustomAttribute(new(ctor, [BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(new(id))]));
-            var body = method.GetILGenerator();
-            body.Emit(OpCodes.Ldc_I4_0);
-            body.Emit(OpCodes.Ret);
-        }
-    }
-
-    sealed class TempDirectoryForAliasTest : IDisposable
-    {
-        readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("dotkt-ordinary-alias-helper-");
-        public string Path => directory.FullName;
-        public void Dispose() => directory.Delete(recursive: true);
     }
 
     static void MaterializedAppendSelfTest()

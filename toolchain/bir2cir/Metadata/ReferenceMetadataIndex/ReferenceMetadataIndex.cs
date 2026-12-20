@@ -192,18 +192,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return definition;
     }
 
-    internal MethodInfo SelectedPhysicalAliasHelper(MethodInfo source, string id)
-    {
-        var producer = source.Module.Assembly.GetName().Name;
-        var assembly = ManagedReferenceCatalog.PhysicalAssemblyName(producer);
-        var module = assembly == producer ? source.Module : _universe.PhysicalStdlib?.ManifestModule;
-        if (module?.Assembly.GetName().Name != assembly)
-            throw new InvalidOperationException($"Alias helper source '{id}' has no physical module in '{assembly}'");
-        var helper = source.Module == module
-            ? (MethodInfo)ReadIdentifiedMember(module, source.MemberType, AliasHelperHoist.DeclarationIdentity(id), true)
-            : MappedMember(source, requireCounterpart: true);
-        return helper.IsStatic ? helper : throw new InvalidOperationException($"Alias helper source '{id}' has a non-static shipped definition");
-    }
+    internal MethodInfo SelectedPhysicalAliasHelper(MethodInfo source) =>
+        MappedMember(source, requireCounterpart: true) is { IsStatic: true } helper ? helper :
+            throw new InvalidOperationException($"Alias helper source '{source}' has no static shipped definition");
 
     static (TypeNode[] Parameters, TypeNode Return) PhysicalDeclarationSignature(MemberBinding binding) =>
         (binding.SignatureParameters, binding.SignatureReturn);

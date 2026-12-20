@@ -1131,7 +1131,7 @@ sealed partial class ReferenceMetadataIndex
             using (var helpers = Build([typeof(object).Assembly.Location, slotRef, helperPath]))
             {
                 var original = helpers.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read");
-                if (helpers.SelectedPhysicalAliasHelper(original, "selected-override").Name != "ReadHelper"
+                if (helpers.SelectedPhysicalAliasHelper(original).Name != "ReadHelper"
                     || helpers.PhysicalTwinOf(original, requireCounterpart: false) != null)
                     throw new InvalidOperationException("An explicit-receiver helper cannot fill an instance slot");
             }
