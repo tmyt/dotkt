@@ -75,6 +75,11 @@ public static class Bir2Cir
         try
         {
             args = ResponseFileArguments.Expand(args);
+            if (args is ["--link-stdlib", var referenceImage, var runtimeImage])
+            {
+                StdlibLinkMap.Generate(referenceImage, runtimeImage);
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--selftest-carrier-transport")
             {
                 CarrierTransportTests.Run();
@@ -1584,6 +1589,8 @@ sealed class Pipeline
                 && !facadeHeaders.Contains(root))
                 root.RoundtripMetadataPending = default;
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild, typeVariance);
+            if ((_options.RefBuild || _options.SubstituteStdlibBuild) && facadeHeaders.Contains(root))
+                RoundtripMetadata.PublishFacadeDefinition(root);
             if (_options.SubstituteStdlibBuild)
                 runtimeRepresentationTypes |= RoundtripMetadata.HasRepresentationTypeAssociations(root);
         }

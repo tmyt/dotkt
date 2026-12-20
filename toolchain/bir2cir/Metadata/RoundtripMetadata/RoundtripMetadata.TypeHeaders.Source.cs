@@ -86,6 +86,12 @@ static partial class RoundtripMetadata
     static BirAttribute TypeMetadataAttribute(TypeMetadata facts) =>
         PlacementCarrier(TypeMetadataCodec.AttributeName, TypeMetadataCodec.Encode(facts));
 
+    // A file facade is a TypeDef too. It is materialized once for all files
+    // sharing that facade, not as an IBirTypeDeclaration in any of them.
+    internal static void PublishFacadeDefinition(BirFileDeclaration file) =>
+        file.Attrs = Add(file.Attrs, IdentityAttribute(new(
+            DeclarationIdentityBinding.PhysicalOnlyId(file.FileClass.Value, "stdlib-facade"), PhysicalOnly: true)));
+
     internal static bool PublishesDefinitionIdentity(IBirTypeDeclaration type) => type.Attrs.OrEmpty()
         .Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: AKDeclarationIdentity });
 

@@ -399,6 +399,14 @@ static partial class BirTypeLowering
                 var reference = !force && context.RefBuild;
                 var isStorage = reference || !InterfaceMethodSlotCarriers.Contains(selected.Name);
                 var arguments = selected.Args?.Select(a => LowerType(a, context, force, typeArg: isStorage)).ToArray();
+                if (!reference && representation.Alias == null &&
+                    DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin) != origin)
+                {
+                    var definition = context.References.ShippedDefinition(context.References.ResolveSelectedType(selected));
+                    return new TypeNode.Fqn(ClrDeclarationMatching.PhysicalTypeName(definition), arguments) {
+                        Assembly = context.References.LinkAssemblyName(definition.Assembly.GetName().Name),
+                    };
+                }
                 if (reference || representation.Alias == null)
                     return new TypeNode.Fqn(representation.MetadataName, arguments) {
                         Assembly = reference ? context.References.LinkAssemblyName(origin)

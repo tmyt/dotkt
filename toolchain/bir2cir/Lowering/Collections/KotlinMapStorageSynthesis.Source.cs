@@ -233,11 +233,14 @@ static partial class KotlinMapStorageSynthesis
         methods.Add(Define(Platform(refs, RawEnumerable), "GetEnumerator", Platform(refs, "System.Collections.IEnumerator"),
             Array.Empty<BirParameter>(), () => new IBirStatement[] { SourceReturn(Enumerator()) }));
         AppendNativeFacesSource(refs, projectReferencedValueType, declarationOnly, pair, methods, Slot);
-        return new() { Name = CarrierName, Kind = "interface", Vis = "public", Generated = true,
+        var carrier = new BirInterfaceDefinition { Name = CarrierName, Kind = "interface", Vis = "public", Generated = true,
             TypeParams = new[] { new BirTypeParameter { Name = "K" }, new BirTypeParameter { Name = "V" } },
             Base = OptionalField<TypeNode>.Null, Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
             Methods = methods.ToArray(), Interfaces = new TypeNode[] { SourceType(dictionary),
                 Platform(refs, "System.Collections.Generic.IReadOnlyDictionary", K, V),
                 Platform(refs, "System.Collections.IDictionary"), F(KotlinCollectionSlotSynthesis.MapSlots) } };
+        // Both images synthesize this public protocol after source classifiers are registered.
+        RoundtripMetadata.PublishTypeDefinitionIdentity(carrier, KotlinCollectionSlotSynthesis.MapSlots, "map-storage");
+        return carrier;
     }
 }

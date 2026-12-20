@@ -96,6 +96,7 @@
            same PE even when the implementation uses a different type-forwarding scope. -->
       <_DotKtCompileReference Include="@(ReferencePathWithRefAssemblies)" />
       <_DotKtCompileReference Include="@(ReferencePath)" Condition="'@(ReferencePathWithRefAssemblies)' == ''" />
+      <_DotKtStdlibReference Include="@(_DotKtCompileReference)" Condition="'%(Filename)%(Extension)' == 'DotKt.Private.Stdlib.dll'" />
       <_DotKtRuntimeReference Include="@(_DotKtEmitCopyWinners)" Condition="'%(Extension)' == '.dll'" />
       <_DotKtRuntimeReference Include="@(ReferenceCopyLocalPaths)" Exclude="@(_DotKtOriginalCopyPaths);@(_DotKtRuntimeReference)"
                               Condition="'%(Extension)' == '.dll'" />
@@ -319,8 +320,8 @@
     </PropertyGroup>
   </Target>
 
-  <!-- Incremental (#134): re-lower ONLY when the frontend recompiled
-       ($(DotKtIntermediateBirPath)/.stamp bumps) or the bir2cir tool itself changed (version proxy). A reference-set
+  <!-- Incremental (#134): re-lower when the frontend recompiled
+       ($(DotKtIntermediateBirPath)/.stamp bumps), the stdlib map changed or bir2cir changed. A reference-set
        change already retriggers KotlinCompile (its Inputs include the resolved refs) and thus the .stamp, so the
        cascade covers it. Keyed off the .stamp — not the selected BIR glob — because target-body items don't exist when
        MSBuild evaluates the Inputs, and the .stamp is the compile's single stable up-to-date marker.
@@ -328,7 +329,7 @@
        through an ordinary-build cache hit. -->
   <Target Name="DotKtBir2Cir" BeforeTargets="DotKtIlEmit"
           DependsOnTargets="KotlinCompile;DotKtResolveReferenceSets;DotKtComputeBir2CirModeStamp"
-          Inputs="$(DotKtIntermediateBirPath)/.stamp;$(DotKtBir2Cir)" Outputs="$(_DotKtBir2CirModeStamp)">
+          Inputs="$(DotKtIntermediateBirPath)/.stamp;$(DotKtBir2Cir);@(_DotKtStdlibReference->'%(FullPath).links')" Outputs="$(_DotKtBir2CirModeStamp)">
     <ItemGroup>
       <_DotKtBir Include="$(DotKtIntermediateBirPath)/*.bir.$(_DotKtBirFormat)" />
       <!-- Inputs only.  The exact compile-reference universe was materialized by DotKtResolveReferenceSets. -->

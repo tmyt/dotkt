@@ -129,7 +129,7 @@ cp -r "$ROOT/build/msbuild-bin"   "$TC/msbuild"
 # The compile-time stdlib REFERENCE assembly rides with the compiler (DotKt.Toolchain.props points
 # $(DotKtStdlibRefAsm) here; Sdk.props turns it into a non-copy <Reference>).
 mkdir -p "$TC/stdlib"
-cp "$STDLIB_REF_DLL" "$TC/stdlib/DotKt.Private.Stdlib.dll"
+cp "$STDLIB_REF_DLL" "$STDLIB_REF_DLL.links" "$TC/stdlib/"
 
 info "assemble DotKt.Stdlib/lib"
 SL="$ROOT/packaging/DotKt.Stdlib/lib/net10.0"; rm -rf "$ROOT/packaging/DotKt.Stdlib/lib"; mkdir -p "$SL"
