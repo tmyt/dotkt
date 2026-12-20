@@ -103,8 +103,9 @@ static partial class SharedSyntheticSynthesis
             {
                 if (!bound.TryGetValue(id, out var reference))
                 {
-                    var method = references.SelectMethodDeclaration(referencedOwner, id);
-                    reference = ClrMemberReferences.MethodOnPhysicalOwner(references, null, method, referencedOwner, []);
+                    var method = references.SelectedStdlibPublishedMethod(CharSeq, id)
+                        ?? throw new InvalidOperationException($"bir2cir: no selected shared interface slot for '{id}'");
+                    reference = ClrMemberReferences.MethodOnPhysicalOwner(references, null, method, method.DeclaringType, []);
                     bound.Add(id, reference);
                 }
                 call.MemberRef = BirMemberReference.FromPhysical(reference);
