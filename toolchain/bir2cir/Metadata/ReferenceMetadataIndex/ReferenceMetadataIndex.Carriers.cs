@@ -80,9 +80,11 @@ sealed partial class ReferenceMetadataIndex
         && string.Equals(source.AssemblyName, CompileStdlibName, StringComparison.OrdinalIgnoreCase)
             ? new(source.MetadataName, binding.DeclarationSourceName, binding.ParamCount, binding.IsStatic) : null;
 
-    internal MethodInfo SelectedStdlibPublishedMethod(string declaringType, string id) =>
-        TryPublishedMethodDefinition(ResolveRefTypeIn(declaringType, CompileStdlibName), id, out var selected)
-            ? SelectedReferenceMethod(selected) : null;
+    // First selection of a compiler-defined CLR protocol, never of a user
+    // overload. Its generated TypeDef owns one public method per operation.
+    internal MethodInfo SelectStdlibExport(string declaringType, string operation, bool isStatic) =>
+        ResolveRefTypeIn(declaringType, CompileStdlibName)?.GetMethod(operation, BindingFlags.DeclaredOnly |
+            BindingFlags.Public | (isStatic ? BindingFlags.Static : BindingFlags.Instance));
 
     internal string SelectedPrimaryConstructorId(TypeNode.Fqn owner) =>
         MetadataDeclaredMembers.Constructors(ResolveSelectedType(owner))

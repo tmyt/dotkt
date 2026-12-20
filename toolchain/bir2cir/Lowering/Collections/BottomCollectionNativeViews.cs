@@ -127,7 +127,7 @@ static partial class BottomCollectionNativeViews
                 && m.ParameterTypes.Select(Applied).SequenceEqual(parameters.Select(Key)));
     }
 
-    internal static Definitions SynthDefsFile(ReferenceMetadataIndex refs, bool release, bool publishMetadata, int firstMethodSlot, Func<int> allocateFieldSlot)
+    internal static Definitions SynthDefsFile(ReferenceMetadataIndex refs, int firstMethodSlot, Func<int> allocateFieldSlot)
     {
         var nextMethodSlot = firstMethodSlot;
         var sourceView = new CirMethod { Name = "get_Source", Static = false, Override = false, Virtual = true, Abstract = true,
@@ -314,15 +314,14 @@ static partial class BottomCollectionNativeViews
             // The metadata twin is built first and may have no paired input.
             // In the runtime build, a referenced use must find its exact twin
             // in this table; it cannot fall back to matching an export name.
-            if (refs.SelectedStdlibPublishedMethod(Runtime, id) is { } referenced)
+            if (refs.SelectStdlibExport(Runtime, method.Name, isStatic: true) is { } referenced)
             {
                 var reference = ClrMemberResolution.MemberRefOf(null, refs, referenced, "method", referenced.DeclaringType, null);
                 if (!IsRuntimeExport(reference))
                     throw new InvalidOperationException($"bir2cir: collection-view identity '{id}' is not owned by the compiler stdlib");
                 links.Add(reference, slot);
             }
-            return method with { LocalMethodDefinitionSlot = slot, DefinitionKey = id,
-                Attrs = publishMetadata ? new[] { RoundtripMetadata.PhysicalDeclarationIdentity(id, release) } : method.Attrs };
+            return method with { LocalMethodDefinitionSlot = slot, DefinitionKey = id };
         }
         types.Add(new CirTypeDeclaration { Name = Runtime, Kind = CirTypeKind.Class, Vis = "public", Generated = true,
             Abstract = true, Final = true, Base = Obj, Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(),

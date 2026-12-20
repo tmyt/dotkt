@@ -30,7 +30,6 @@ internal sealed class MetadataAttributes
     private readonly ConcurrentDictionary<EntityHandle, CompilerCarrier?> _carrierConstructors = new();
     private readonly Lazy<bool> _carrierAdmissions;
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
-    private readonly ConcurrentDictionary<EntityHandle, DeclarationIdentityMetadata?> _identities = new();
     private readonly ConcurrentDictionary<TypeDefinitionHandle, TypeMetadata?> _types = new();
     private readonly ConcurrentDictionary<EntityHandle, MemberMetadata?> _members = new();
     private readonly ConcurrentDictionary<EntityHandle, SlotMetadata?> _slots = new();
@@ -607,27 +606,13 @@ internal sealed class MetadataAttributes
         return result;
     }
 
-    internal DeclarationIdentityMetadata? DeclarationIdentity(EntityHandle owner)
-    {
-        if (owner.IsNil) return null;
-        if (owner.Kind == HandleKind.MethodDefinition && !IsStandardLibrary) return Member(owner)?.Callable;
-        return PhysicalIdentity(owner);
-    }
-
-    private DeclarationIdentityMetadata? PhysicalIdentity(EntityHandle owner) =>
-        DefinesTrustedCarrier(DeclarationIdentityCodec.AttributeName) ? _identities.GetOrAdd(owner, ReadIdentity) : null;
+    internal DeclarationIdentityMetadata? DeclarationIdentity(EntityHandle owner) =>
+        !owner.IsNil && owner.Kind == HandleKind.MethodDefinition ? Member(owner)?.Callable : null;
 
     // KLIB and the reference reader must use the same selected MethodDef. The
     // declaration key is opaque to kotc; the token includes the ECMA table tag.
     internal string MethodReference(MethodDefinitionHandle method) =>
         $"{_md.GetGuid(_md.GetModuleDefinition().Mvid):N}:{MetadataTokens.GetToken(method):X8}";
-
-    internal DeclarationIdentityMetadata? SelectedCallable(MethodDefinitionHandle method)
-    {
-        var declaration = DeclarationIdentity(method);
-        return declaration is { PhysicalOnly: false } && (!IsStandardLibrary || Member(method)?.Link != null)
-            ? declaration with { Id = MethodReference(method) } : declaration;
-    }
 
     internal FieldDefinitionHandle SelectedValueField(TypeDefinitionHandle owner, ValueStorageMetadata storage)
     {
@@ -730,16 +715,12 @@ internal sealed class MetadataAttributes
             var method = _md.GetMethodDefinition(handle);
             var physicalName = _md.GetString(method.Name);
             if (physicalName == ".cctor") throw new BadImageFormatException("no Kotlin member facts on a type initializer");
-            var identity = PhysicalIdentity(handle);
-            var arity = identity?.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count;
+            var arity = method.GetGenericParameters().Count;
             var target = physicalName == ".ctor" ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
             var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity, PhysicalMemberFrame(handle),
                 _md.GetGuid(_md.GetModuleDefinition().Mvid), MetadataTokens.GetToken(handle));
-            if (facts.Callable != null)
-            {
-                identity = facts.Callable;
-                arity = identity.NullableFrame?.SourceArity ?? arity;
-            }
+            var identity = facts.Callable;
+            arity = identity?.NullableFrame?.SourceArity ?? arity;
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
                 MemberInvocationCodec.ValidateAddressOperands(plan, NativeSignatureReader.Declaration(_md, handle).ParameterTypes);
 
@@ -871,56 +852,9 @@ internal sealed class MetadataAttributes
         return owners;
     }
 
-    internal void ValidateDeclarationIdentities()
-    {
-        const string name = DeclarationIdentityCodec.AttributeName;
-        ValidateCompilerCarriers();
-        if (!DefinesTrustedCarrier(name)) return;
-        foreach (var handle in _md.CustomAttributes)
-        {
-            var row = _md.GetCustomAttribute(handle);
-            if (!IsExactTrustedCarrier(row, name)) continue;
-            _ = PhysicalIdentity(row.Parent);
-        }
-    }
-
-    internal IReadOnlyDictionary<int, DeclarationIdentityMetadata> ReadIdentityTable()
-    {
-        ValidateDeclarationIdentities();
-        var identities = _identities.Where(pair => pair.Value is not null)
-            .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => IsStandardLibrary && pair.Key.Kind == HandleKind.MethodDefinition
-                ? SelectedCallable((MethodDefinitionHandle)pair.Key)! : pair.Value!);
-        foreach (var (row, member) in ReadMemberTable())
-            if (member.Callable != null) identities.Add(row, member.Callable);
-        return identities;
-    }
-
-    private DeclarationIdentityMetadata? ReadIdentity(EntityHandle owner)
-    {
-        const string name = DeclarationIdentityCodec.AttributeName;
-        var rows = _md.GetCustomAttributes(owner).Select(_md.GetCustomAttribute)
-            .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
-        if (rows.Length == 0) return null;
-        if (rows.Length != 1) throw new InvalidDataException($"duplicate trusted [{name}] carriers");
-        var attribute = rows[0];
-        try
-        {
-            var payload = Decode(name, attribute.Value);
-            if (owner.Kind is HandleKind.FieldDefinition or HandleKind.TypeDefinition)
-            {
-                var definition = DeclarationIdentityCodec.Decode(payload.StringValue!, payload.BytesValue!, 0, constructor: false);
-                return definition == new DeclarationIdentityMetadata(definition.Id, PhysicalOnly: true) ? definition
-                    : throw new InvalidDataException($"[{name}] on {owner.Kind} must carry only its physical identity");
-            }
-            var declaration = _md.GetMethodDefinition((MethodDefinitionHandle)owner);
-            return DeclarationIdentityCodec.Decode(payload.StringValue!, payload.BytesValue!,
-                declaration.GetGenericParameters().Count, _md.GetString(declaration.Name) == ".ctor");
-        }
-        catch (BadImageFormatException e)
-        {
-            throw new InvalidDataException($"malformed [{name}] carrier: {e.Message}", e);
-        }
-    }
+    internal IReadOnlyDictionary<int, DeclarationIdentityMetadata> ReadIdentityTable() =>
+        ReadMemberTable().Where(pair => pair.Value.Callable != null)
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Callable!);
 
     internal string? KotlinSourceMethodName(MethodDefinitionHandle method) => Member(method)?.Origin?.Name;
 

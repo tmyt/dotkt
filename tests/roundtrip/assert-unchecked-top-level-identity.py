@@ -2,6 +2,7 @@
 """Opaque generic results must retain their selected local or referenced declaration."""
 import json
 import sys
+from carrier_inspection import fixture_method
 
 
 def objects(node):
@@ -22,10 +23,10 @@ producer, bir, cir = documents
 source = {method["name"]: method for method in bir["methods"]}
 physical = {method["name"]: method for method in cir["methods"]}
 external = next(method for method in producer["methods"] if method["name"] == "read")
-assert external["declarationId"] != source["read"]["declarationId"]
-for caller, selected in (("local", source["read"]), ("referenced", external)):
+reference = fixture_method(sys.argv[1], {"name": producer["fileClass"]}, external)
+for caller, selected in (("local", source["read"]["declarationId"]), ("referenced", reference)):
     declaration = next(node for node in objects(source[caller]["body"]) if node.get("k") == "var")
-    assert declaration["init"]["target"]["declarationId"] == selected["declarationId"], declaration
+    assert declaration["init"]["target"]["declarationId"] == selected, declaration
     if caller == "referenced":
         owner = declaration["init"]["target"]["ownerType"]
         assert owner["kotlinAssembly"] == "RoundtripProducer" and owner["name"] == producer["fileClass"], owner

@@ -2362,15 +2362,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// name, owner, signature and constraints. BCL declarations have no separate shipped form.
     /// </remarks>
     readonly Dictionary<MemberInfo, MemberInfo> _shippedCache = new();
-    readonly Dictionary<Module, ILookup<(HandleKind Kind, string Id), int>> _physicalDefinitions = new();
-
-    int[] PhysicalDefinitionTokens(Module module, HandleKind kind, string identity)
-    {
-        if (!_physicalDefinitions.TryGetValue(module, out var definitions))
-            _physicalDefinitions.Add(module, definitions = IndexDefinitionTokens(module));
-        return definitions[(kind, identity)].ToArray();
-    }
-
     internal static T SelectDeclarationTwin<T>(IEnumerable<T> declarations, Func<T, string> identityOf,
         string identity)
     {
@@ -2443,16 +2434,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     int ShippedToken(MemberInfo member, Module runtime) =>
         StdlibLinks(member.Module, runtime).Lookup(member.MetadataToken);
 
-    MemberInfo ReadIdentifiedMember(Module module, MemberTypes memberType, string identity, bool requireCounterpart)
-    {
-        var kind = memberType == MemberTypes.Field ? HandleKind.FieldDefinition : HandleKind.MethodDefinition;
-        var matches = PhysicalDefinitionTokens(module, kind, identity);
-        if (matches.Length == 0 && !requireCounterpart) return null;
-        if (matches.Length != 1)
-            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} declarations in '{module.Name}'");
-        return ReadSelectedMember(module, memberType, matches[0]);
-    }
-
     internal MemberInfo ReadSelectedMember(Module module, MemberTypes memberType, int token)
     {
         // The physical declaration has already been selected. Reflection needs a
@@ -2486,9 +2467,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal FieldInfo ReadPublishedField(Type openOwner, string id, bool isStatic)
     {
         var module = openOwner.Module;
-        var field = (FieldInfo)(module.Assembly.GetName().Name == CompileStdlibName
-            ? ReadIdentifiedMember(module, MemberTypes.Field, id, requireCounterpart: true)
-            : ReadSelectedMember(module, MemberTypes.Field, PublishedToken(module, id)));
+        var field = (FieldInfo)ReadSelectedMember(module, MemberTypes.Field, PublishedToken(module, id));
         if (field.IsStatic != isStatic)
             throw new InvalidOperationException($"Published field identity '{id}' has the wrong storage kind");
         return field;
@@ -2560,7 +2539,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public void Dispose()
     {
         _shippedCache.Clear();
-        _physicalDefinitions.Clear();
         _awaitPlanCache.Clear();
         _nativeSignatures = null;
         _universe.Dispose();
@@ -4679,7 +4657,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     identity.Name ?? Path.GetFileNameWithoutExtension(reference),
                     identity.Version?.ToString() ?? "",
                     ReferenceMetadataReader.Read(reference, mlc, nativeSignatures, metadataBuild, scan,
-                        parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures, type => ScanTypeNode(type, scan)))));
+                        parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures, type => ScanTypeNode(type, scan)),
+                        bindSourceRows: runtimeStdlibBuild && catalog.PhysicalStdlibPath == null
+                            && identity.Name == catalog.CompileStdlibName)));
             }
 
             return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild, universe);

@@ -195,7 +195,7 @@ static partial class RoundtripMetadata
     internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode,
         IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null,
         PendingTypeVariance typeVariance = null, bool publishPhysicalFieldIdentities = false,
-        bool reportDefinitionRows = false, Dictionary<string, string> definitions = null, bool directRows = false)
+        bool reportDefinitionRows = false, Dictionary<string, string> definitions = null)
     {
         Methods(file.Methods.OrEmpty(), [], 0);
         Fields(file.Fields.OrEmpty());
@@ -210,11 +210,11 @@ static partial class RoundtripMetadata
                 var record = BuildIdentity(constructor.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
                 if (reportDefinitionRows && record != null) constructor.DefinitionKey = record.Id;
-                if (!runtimeMode && !directRows) constructor.Attrs = Add(constructor.Attrs, IdentityAttribute(record));
+
                 if (!runtimeMode)
                     constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
                         new MemberMetadata(Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis),
-                            Callable: directRows && record != null ? record with { Id = "" } : null)));
+                            Callable: record is { PhysicalOnly: false } ? record : null)));
                 constructor.RoundtripCallableVisibility = default;
                 constructor.RoundtripDeclarationIdentity = default;
             }
@@ -241,18 +241,25 @@ static partial class RoundtripMetadata
                 {
                     var source = origin.DeclarationId;
                     if (source == null && SelectedOverrideIds(origin.Lineage) is { Length: > 0 } lineage)
+                    {
                         source = DeclarationIdentityBinding.InheritedProjectionId(origin.Owner, lineage);
+                        // An inherited view without its own MethodDef projects the selected lineage.
+                        if (!definitions.ContainsKey(source))
+                        {
+                            role = MethodRole.InheritedProjection;
+                            inherited = lineage;
+                        }
+                    }
                     if (source != null && definitions.ContainsKey(source))
                     {
                         role = MethodRole.Projection;
                         inherited = [source];
                     }
                 }
-                if (!runtimeMode && !directRows && (inherited == null || record is { PhysicalOnly: false }))
-                    method.Attrs = Add(method.Attrs, IdentityAttribute(record));
+
                 var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
                     ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
-                FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, directRows);
+                FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions);
                 FinalizeMethodSlotMetadata(method, ownerFrame, record);
                 method.RoundtripDeclarationIdentity = default;
             }
@@ -266,7 +273,7 @@ static partial class RoundtripMetadata
                 if (identity != null)
                 {
                     if (reportDefinitionRows) field.DefinitionKey = identity;
-                    if (!runtimeMode && !directRows) field.Attrs = Add(field.Attrs, IdentityAttribute(new(identity, PhysicalOnly: true)));
+
                 }
                 field.DeclarationId = default;
                 if (!runtimeMode)
@@ -289,9 +296,6 @@ static partial class RoundtripMetadata
 
     static string SingletonStorageId(BirFieldDeclaration field) =>
         field.DeclarationId.OrDefault() ?? throw new InvalidOperationException("Selected singleton storage has no declaration identity");
-
-    static BirAttribute IdentityAttribute(DeclarationIdentityMetadata record) =>
-        record == null ? null : PlacementCarrier(AKDeclarationIdentity, DeclarationIdentityCodec.Encode(record));
 
     static DeclarationIdentityMetadata BuildIdentity(
         BirRoundtripDeclarationIdentity identity, bool runtimeMode, bool constructor, int physicalArity, string physicalName)

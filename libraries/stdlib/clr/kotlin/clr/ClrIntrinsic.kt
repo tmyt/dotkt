@@ -10,7 +10,7 @@ package kotlin.clr
 
 // CLR owner provenance attached by dll2klib to a projected CLR class or top-level declaration. bir2cir remains the
 // sole layer that interprets this owner and chooses a physical call/property/field/operator shape. Exact Kotlin
-// declaration identity is a separate compiler fact carried by KotlinDeclarationIdentity below.
+// declaration references travel separately as KLIB compiler plugin data.
 // physicalOwner is a representation fact for bir2cir.
 @Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY, AnnotationTarget.CONSTRUCTOR)
 @Retention(AnnotationRetention.BINARY)
@@ -73,7 +73,7 @@ public annotation class ClrAwaitBridge(val protocol: String)
 // Compiler-owned semantic role on metadata-only operations synthesized by dll2klib for an exact CLR [Flags] enum.
 // The declaration has no corresponding MethodDef: kotc carries the selected role to BIR without interpreting its CLR
 // representation, and bir2cir consumes it into explicit enum-width bit operations before CIR. User-authored use is
-// undefined compiler metadata, just like ClrExternal/KotlinDeclarationIdentity.
+// undefined compiler metadata, just like ClrExternal.
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.BINARY)
 public annotation class ClrFlagsOperation(val role: String)
@@ -95,11 +95,6 @@ internal annotation class ClrAttributeNamedArgument(val kind: String, val name: 
 @Target(AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.BINARY)
 public annotation class ClrField
-
-// Compiler-internal DLL -> KLIB linkage for members. Properties carry getter and setter identities separately.
-@Target(AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY, AnnotationTarget.CONSTRUCTOR)
-@Retention(AnnotationRetention.BINARY)
-public annotation class KotlinDeclarationIdentity(val id: String, val setterId: String)
 
 @Target(AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY)
 public annotation class ClrIntrinsic(val name: String)

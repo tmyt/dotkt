@@ -444,9 +444,9 @@ static partial class NullableRepresentationDemand
             TypeJson.OwnerName(attr["attr"]) == TypeMetadataCodec.AttributeName)["args"][1]["bytes"].GetValue<string>();
         var typePayload = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, Convert.FromBase64String(typeBytes), frame.PhysicalArity);
         var methodBytes = ((JsonArray)method["attrs"]).OfType<JsonObject>().Single(attr =>
-            TypeJson.OwnerName(attr["attr"]) == DeclarationIdentityCodec.AttributeName)["args"][1]["bytes"].GetValue<string>();
-        var methodPayload = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, Convert.FromBase64String(methodBytes),
-            frame.PhysicalArity, constructor: false);
+            TypeJson.OwnerName(attr["attr"]) == MemberMetadataCodec.AttributeName)["args"][1]["bytes"].GetValue<string>();
+        var methodPayload = MemberMetadataCodec.Decode(BirCarrier.MessagePackV1, Convert.FromBase64String(methodBytes),
+            MemberMetadataTarget.Method, frame.PhysicalArity).Callable;
         if (!JsonNode.DeepEquals(typePayload.Hierarchy?.NullableFrame?.ToJson(), frame.ToJson())
             || typePayload.Hierarchy?.Bounds is not { Count: > 0 }
             || !JsonNode.DeepEquals(methodPayload.NullableFrame?.ToJson(), frame.ToJson())

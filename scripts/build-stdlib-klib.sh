@@ -19,6 +19,7 @@ while (( $# )); do
 done
 
 need_kotc
+need_stdlib_ref
 cd "$ROOT"
 OUT="$ROOT/build/clr-stdlib-frontend-klib"
 KLIB="$FE_KLIB"
@@ -49,7 +50,7 @@ stdlib_fragment_args
 stdlib_reference_args
 
 info "frontend klib sources: ${#STDLIB_COMMON[@]}+${#STDLIB_SRC[@]}+${#STDLIB_UNSIGNED[@]} common + ${#STDLIB_CLR[@]} clr"
-DOTKT_BUILD_KLIB=1 run_stdlib_stage "$OUT/kotc.err" "$KOTC" \
+DOTKT_STDLIB_ROWS="$STDLIB_REF_DLL.definitions" DOTKT_BUILD_KLIB=1 run_stdlib_stage "$OUT/kotc.err" "$KOTC" \
 	"${STDLIB_COMMON[@]}" "${STDLIB_SRC[@]}" "${STDLIB_UNSIGNED[@]}" "${STDLIB_CLR[@]}" \
 	-Xallow-kotlin-package -Xexpect-actual-classes -Xstdlib-compilation -Xcontext-parameters \
 	-Xreturn-value-checker=check -XXLanguage:+UnnamedLocalVariables \

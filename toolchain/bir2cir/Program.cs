@@ -1643,7 +1643,7 @@ sealed class Pipeline
             referencedCarrier: refs.IsReferenceExistentialCarrierOf, references: refs);
         var nextLocalFieldSlot = 0;
         var nativeViews = _options.StdlibMode == BuildStdlibMode.App
-            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, _options.RefBuild, firstMethodSlot: refs.LocalCanonicalDelegates.NextMethodSlot,
+            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, firstMethodSlot: refs.LocalCanonicalDelegates.NextMethodSlot,
                 allocateFieldSlot: () => nextLocalFieldSlot++);
         foreach (var root in physicalDocuments)
         {
@@ -1694,11 +1694,10 @@ sealed class Pipeline
                 externalCanonicalTypes, publishedCompanions,
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
-                publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
-                directRows: _options.StdlibMode == BuildStdlibMode.App);
+                publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions);
         }
         RoundtripMetadata.PublishSourceDeclarations(physicalDocuments, definitions);
-        if (_options.StdlibMode == BuildStdlibMode.App)
+        if (!_options.SubstituteStdlibBuild)
             foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions);
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
 

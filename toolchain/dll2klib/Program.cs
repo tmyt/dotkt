@@ -1331,7 +1331,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         _attrs = SignatureDecoderSeeds.Attributes(md);
         _attrs.ValidateCompilerCarriers();
         _sourceViews = sourceViews;
-        _attrs.ValidateDeclarationIdentities();
+        _attrs.ValidateCompilerCarriers();
         _attrs.ValidateSlots();
         _attrs.ValidateMembers();
         _attrs.ValidateTypeMetadata();
@@ -1660,8 +1660,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         AttachMethodKey(function, names, handle, methodHandle);
         if (KlibCallableIdentity(methodHandle) is { } selectedId)
         {
-            function.FunctionAnnotation.Add(
-                KotlinDeclarationIdentityAnnotation(names, selectedId, ""));
+            BindMethod(names, function.CompilerPluginData, selectedId, "");
             function.Flags |= 1;
         }
         return function;
@@ -1940,7 +1939,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 };
                 Annotation? nativeBinding = null;
                 if (declarationIdentity is { } constructorIdentity)
-                    constructor.ConstructorAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, constructorIdentity.Id, ""));
+                    BindMethod(names, constructor.CompilerPluginData, constructorIdentity.Id, "");
                 else
                 {
                     // Even a required parameter may project only the Kotlin arguments of a physical CLR type.
@@ -2130,8 +2129,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var getterIdentity = KlibCallableIdentity(accessors.Getter);
             var setterIdentity = KlibCallableIdentity(accessors.Setter);
             if (getterIdentity is not null || setterIdentity is not null)
-                projected.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
-                    names, getterIdentity ?? "", setterIdentity ?? ""));
+                BindMethod(names, projected.CompilerPluginData, getterIdentity ?? "", setterIdentity ?? "");
             // A generated CLR view on a Kotlin type need not have a source
             // declaration. Like a method, its accessor keeps its own MethodDef.
             if ((!kotlinAbi || getterIdentity == null) && getter is { } selectedGetter
@@ -2642,8 +2640,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if ((pair.Getter is not null && getterIdentity is null) || (pair.Setter is not null && setterIdentity is null))
                     throw new InvalidDataException(
                         $"inherited property '{propertyName}' of '{MetadataTypeName(handle)}' mixes Kotlin and CLR accessors");
-                projectedProperty.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
-                    names, getterIdentity ?? "", setterIdentity ?? ""));
+                BindMethod(names, projectedProperty.CompilerPluginData, getterIdentity ?? "", setterIdentity ?? "");
                 projectedProperty.Flags |= 1;
             }
             else
@@ -3486,7 +3483,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var view = InheritedEventProperty(name, names, reader, decoder, selected, selectedAdder,
                 decoder.DecodeEntity(selected.Type, baseContext, platform: false), nativeOwner, arguments);
             view.Flags = Flags.AsOpen(view.Flags);
-            view.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, identity, ""));
+            BindMethod(names, view.CompilerPluginData, identity, "");
             return view;
         }
         // An exact interface event stays on its interface declaration. A missing
@@ -5048,8 +5045,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             ExternalMethodBinding(function, names, owner);
             AttachMethodKey(function, names, owner, entry.KotlinImplementation);
             if (declarationIdentity is { } identity)
-                function.FunctionAnnotation.Add(
-                    KotlinDeclarationIdentityAnnotation(names, identity.Id, ""));
+                BindMethod(names, function.CompilerPluginData, identity.Id, "");
             function.Flags |= 1;
             package.Function.Add(function);
             projectedFunctions.Add(new ProjectedFunction(
@@ -5439,8 +5435,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             ApplyPInvokeProjection(method, function, names);
             function.FunctionAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (declarationIdentity is { } identity)
-                function.FunctionAnnotation.Add(
-                    KotlinDeclarationIdentityAnnotation(names, identity.Id, ""));
+                BindMethod(names, function.CompilerPluginData, identity.Id, "");
             function.Flags |= 1;
             package.Function.Add(function);
         }
@@ -5512,8 +5507,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 : KotlinDeclarationIdentityCarrier(accessors.Setter)?.Id;
             projected.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (getterIdentity is not null || setterIdentity is not null)
-                projected.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
-                    names, getterIdentity ?? "", setterIdentity ?? ""));
+                BindMethod(names, projected.CompilerPluginData, getterIdentity ?? "", setterIdentity ?? "");
             projected.Flags |= 1;
             package.Property.Add(projected);
             propertyNames.Add(KotlinPropertySourceName(property, accessors));
@@ -5706,7 +5700,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 default: throw new InvalidDataException($"Kotlin property '{name}' has an unassociated custom accessor");
             }
         }
-        property.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, getter ?? "", setter ?? ""));
+        BindMethod(names, property.CompilerPluginData, getter ?? "", setter ?? "");
         property.Flags |= 1;
     }
 
@@ -6000,12 +5994,12 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     // A public view may be the only way to expose an inherited Kotlin signature.
     // Its selected MethodDef is distinct from the ID used for authored source metadata.
-    private string? KlibCallableIdentity(MethodDefinitionHandle method) => _attrs.SelectedCallable(method)?.Id;
+    private string? KlibCallableIdentity(MethodDefinitionHandle method) => _attrs.DeclarationIdentity(method)?.Id;
 
     private DeclarationIdentityCarrier? KotlinDeclarationIdentityCarrier(MethodDefinitionHandle methodHandle)
     {
         // Physical projections are selected by the backend, not by FIR.
-        if (_attrs.SelectedCallable(methodHandle) is not { PhysicalOnly: false } identity) return null;
+        if (_attrs.DeclarationIdentity(methodHandle) is not { PhysicalOnly: false } identity) return null;
         return new DeclarationIdentityCarrier(identity.Id,
             identity.DistinctName ?? _md.GetString(_md.GetMethodDefinition(methodHandle).Name),
             identity.Signature?.Parameters, identity.Signature?.ReturnType,
@@ -6071,8 +6065,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var getterIdentity = KlibCallableIdentity(getterHandle);
         var setterIdentity = KlibCallableIdentity(setterHandle);
         if (getterIdentity is not null || setterIdentity is not null)
-            property.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
-                names, getterIdentity ?? "", setterIdentity ?? ""));
+            BindMethod(names, property.CompilerPluginData, getterIdentity ?? "", setterIdentity ?? "");
         var contextStart = 0;
         // A COMPANION EXTENSION has no physical receiver slot at all — the frontend drops it — so its associated
         // type comes from the carrier rather than from a leading physical receiver parameter.
@@ -6173,7 +6166,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (identity?.Parameters is not { } semanticParameters) return physicalCount;
         if (semanticParameters.Count + identity.NullableWitnessTypeParameterIndices.Count != physicalCount)
             throw new InvalidDataException(
-                $"[KotlinDeclarationIdentity] signature parameter count does not match " +
+                $"[KotlinClrBinding] signature parameter count does not match " +
                 $"'{_md.GetString(_md.GetMethodDefinition(methodHandle).Name)}'");
         return semanticParameters.Count;
     }
@@ -6399,7 +6392,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         // named by its declaration identity; every other declaration by its MethodDef on the selected native owner.
         if (_attrs.IsDotKtAssembly && InheritedKotlinIdentity(inherited) is { } id)
         {
-            function.FunctionAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, id, ""));
+            BindMethod(names, function.CompilerPluginData, id, "");
             function.Flags |= 1;
             return;
         }
@@ -6408,7 +6401,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     }
 
     private static string? InheritedKotlinIdentity(InheritedDefaultImplementation inherited) =>
-        SignatureDecoderSeeds.Attributes(inherited.Reader).SelectedCallable(inherited.Declaration)?.Id;
+        SignatureDecoderSeeds.Attributes(inherited.Reader).DeclarationIdentity(inherited.Declaration)?.Id;
 
     private static void RecordProjectedMethod(Annotation binding, NameTable names, MetadataReader reader,
         MethodDefinitionHandle method, TypeNode.Fqn? selectedOwner)
@@ -6593,29 +6586,16 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
     }
 
-    private static Annotation KotlinDeclarationIdentityAnnotation(
-        NameTable names, string id, string setterId)
+    private static void BindMethod(NameTable names, Google.Protobuf.Collections.RepeatedField<CompilerPluginData> data,
+        string id, string setterId)
     {
-        var annotation = new Annotation { Id = names.Class("kotlin.clr.KotlinDeclarationIdentity") };
-        annotation.Argument.Add(new Annotation.Types.Argument
+        void Bind(string role, string reference)
         {
-            NameId = names.String("id"),
-            Value = new Annotation.Types.Argument.Types.Value
-            {
-                Type = Annotation.Types.Argument.Types.Value.Types.Type.String,
-                StringValue = names.String(id),
-            },
-        });
-        annotation.Argument.Add(new Annotation.Types.Argument
-        {
-            NameId = names.String("setterId"),
-            Value = new Annotation.Types.Argument.Types.Value
-            {
-                Type = Annotation.Types.Argument.Types.Value.Types.Type.String,
-                StringValue = names.String(setterId),
-            },
-        });
-        return annotation;
+            if (reference.Length != 0)
+                data.Add(new CompilerPluginData { PluginId = names.String(role), Data = ByteString.CopyFromUtf8(reference) });
+        }
+        Bind("dotkt.method", id);
+        Bind("dotkt.mutator", setterId);
     }
 
     private static Annotation ClrFlagsOperationAnnotation(NameTable names, string role)
@@ -7136,7 +7116,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         if (semanticTypes is not null && semanticTypes.Count + hiddenTrailingParameters != types.Length)
             throw new InvalidDataException(
-                $"[KotlinDeclarationIdentity] signature parameter count does not match '{_md.GetString(method.Name)}'");
+                $"[KotlinClrBinding] signature parameter count does not match '{_md.GetString(method.Name)}'");
         var rows = method.GetParameters().Select(h => (Handle: h, Row: _md.GetParameter(h)))
             .Where(p => p.Row.SequenceNumber > 0).ToDictionary(p => p.Row.SequenceNumber);
         var visibleCount = semanticTypes?.Count ?? types.Length;

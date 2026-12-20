@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import metadata_attribute, member_payloads_in_owners
+from carrier_inspection import member_payloads_in_owners
 from cir_operands import operand
 
 
@@ -17,13 +17,6 @@ def objects(node):
     elif isinstance(node, list):
         for child in node:
             yield from objects(child)
-
-
-def identity(method):
-    matches = [a for a in method.get("attrs", [])
-               if a["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute"]
-    assert len(matches) == 1, (method["name"], len(matches))
-    return metadata_attribute(matches[0], method, sys.argv[2])["id"]
 
 
 if len(sys.argv) != 3:
@@ -77,7 +70,7 @@ assert construction["args"] == [{"k": "this"}, *forwarded]
 
 slots = types["OwnerSuspendSink$star"]["methods"]
 for name in ("render", "echo"):
-    source_identity = identity(next(m for m in owner["methods"] if m["name"] == name))
+    source_identity = next(m for m in owner["methods"] if m["name"] == name)["definitionKey"]
     task_slots = [m for m in slots if members.get(id(m), {}).get("origin") == {
         "sourceDeclaration": source_identity, "name": name
     }]

@@ -941,6 +941,8 @@ sealed partial class ReferenceMetadataIndex
             File.WriteAllBytes(genericTwin, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.MessagePackV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
                 typeMetadata: new(), genericSubject: true, constructedSelfReturn: true));
+            using (var output = File.Create(genericTwin + ".definitions"))
+                DotKt.Cir.DefinitionRows.Write(output, genericTwin, []);
             using (var generic = Build([typeof(object).Assembly.Location, native, genericTwin, authored], runtimeStdlibBuild: true))
             {
                 var metadata = generic._assembliesByName["DotKt.Private.Stdlib"].DotKt;
@@ -1241,6 +1243,8 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("A consumer used a reference TypeDef when the runtime image was missing");
             }
             catch (InvalidOperationException error) when (error.Message.Contains("requires the shipped stdlib image", StringComparison.Ordinal)) { }
+            using (var output = File.Create(reference + ".definitions"))
+                DotKt.Cir.DefinitionRows.Write(output, reference, []);
             using var producer = Build([typeof(object).Assembly.Location, reference], runtimeStdlibBuild: true);
             if (producer.PhysicalTwinOf(producer.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read")) != null
                 || producer.PhysicalTypeForProof(selectedType) != null)

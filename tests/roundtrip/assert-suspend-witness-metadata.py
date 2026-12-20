@@ -1,5 +1,5 @@
 """Public suspend bridges retain the semantic/physical witness boundary."""
-from carrier_inspection import metadata_record
+from carrier_inspection import callable_records, type_payloads
 import json
 import sys
 
@@ -21,24 +21,20 @@ witness_indices = {
 }
 
 
+representations = type_payloads(document.get("types", []))
+
+
 def declarations(owner):
-    yield from owner.get("methods", [])
+    for method in owner.get("methods", []):
+        yield method, id(owner) in representations
     for nested in owner.get("types", []):
         yield from declarations(nested)
 
 
-for method in declarations(document):
-    for attribute in method.get("attrs", []):
-        if attribute["attr"].get("name") != "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute":
-            continue
-        arguments = attribute["args"]
-        assert arguments[0]["value"] == "bir-msgpack/1"
-        identity = metadata_record(arguments, declaration=method)
-        if "|clr-physical-only|existential-slot:" in identity["id"]:
-            assert set(identity) <= {"id", "name"}, "Generated existential slots must not publish another source declaration"
-            continue
-        if identity["id"].endswith("|cold"):
-            assert set(identity) <= {"id", "name"}, "Cold entries must not publish another source declaration"
+for method, projected in declarations(document):
+    for identity in callable_records(method):
+        if projected or method.get("generated"):
+            assert set(identity) <= {"id", "name"}, "A generated entry must not publish a second source signature"
             continue
         name = identity.get("name", method["name"])
         if name not in expected:

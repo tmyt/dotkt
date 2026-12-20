@@ -4,9 +4,8 @@
 # them and adds incremental file targets.
 # The artifact DAG:
 #
-#   kotc ──┬────────────────────────────────► stdlib-klib (frontend KLIB, kotc -classpath)
-#          ├─ ilemit/bir2cir/dll2klib
-#          └────────────► stdlib-ref ──► stdlib-rt ──► pack (5 NuGet packages -> build/nuget-feed)
+#   kotc + ilemit/bir2cir/dll2klib ──► stdlib-ref ──┬─► stdlib-klib (frontend KLIB, kotc -classpath)
+#                                                 └─► stdlib-rt
 #
 # Output paths are LOAD-BEARING (dotkt.sh, test runners, and eng/KotlinClr.targets hard-reference
 # build/<tool>-bin, build/clr-stdlib*/dll, build/clr-stdlib-frontend-klib) — do not rename them here.
@@ -84,7 +83,7 @@ force-stdlib-check:
 stdlib: stdlib-klib stdlib-ref stdlib-rt ## the CLR stdlib: frontend KLIB + reference dll + runtime dll
 
 stdlib-klib: $(FE_KLIB) ## kotlin-stdlib-clr-frontend.klib (kotc -classpath input)
-$(FE_KLIB): force-stdlib-check $(KOTC) $(STDLIB_SRC) scripts/build-stdlib-klib.sh scripts/lib.sh $(call tool_src,dll2klib) \
+$(FE_KLIB): force-stdlib-check $(STDLIB_REF) $(KOTC) $(STDLIB_SRC) scripts/build-stdlib-klib.sh scripts/lib.sh $(call tool_src,dll2klib) \
                | build/dll2klib-bin/dll2klib.dll
 	SCRIPT_NAME=make bash -c 'source scripts/lib.sh; need_fe_klib'
 

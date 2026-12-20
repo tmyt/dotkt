@@ -275,7 +275,7 @@ static partial class RoundtripMetadata
         if (type.Attrs.HasValue)
         {
             var kept = type.Attrs.Value.Where(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name is not string name
-                || name == AKDeclarationIdentity || !IsRuntimeStrippable(name)).ToArray();
+                || !IsRuntimeStrippable(name)).ToArray();
             type.Attrs = kept.Length == 0 ? default : OptionalField<BirAttribute[]>.Of(kept);
         }
         type.CompanionCarrier = default;

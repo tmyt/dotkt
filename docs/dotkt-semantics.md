@@ -90,7 +90,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   with the wrong classifier throws `ClassCastException`. Nullable targets accept null.
   A reified class literal can itself demand a witness; it does not require a full type descriptor. Calls construct a witness from a concrete source
   type and forward it when the argument is another reified parameter. The facts
-  are separate compiler-internal ABI: `[KotlinDeclarationIdentity]` carries semantic `reified` indices and physical
+  are separate compiler-internal ABI: `[KotlinClrBinding]` carries semantic `reified` indices and physical
   witness indices across a DLL boundary; `dll2klib` restores the former and hides the latter. If the
   lexical body moves into a closure, SAM shim, suspend-lambda state machine, or lifted object, that body captures the
   same witness in its generated representation; the explicit lifted type-argument correspondence selects the source
@@ -1767,7 +1767,7 @@ runtime.
 | `suspend` (a `suspend fun`) | Suspend flag and logical result in `[KotlinMemberMetadata]` |
 | source function overload priority | The low-priority flag in `[KotlinMemberMetadata]` preserves `@kotlin.internal.LowPriorityInOverloadResolution`; DLL import restores the standard Kotlin function annotation, so source and imported calls use the same frontend priority rule. |
 | a `suspend (…) -> T` **function TYPE** (parameter / return / property / field) | The suspend-function role in `[KotlinSlotMetadata]` carries the structured pre-erasure `fn` node because the CLR slot itself erases to `object`. bir2cir records it, ilemit stamps it, dll2klib reads it, and kotc restores `kotlin.coroutines.SuspendFunctionN`. All four positions are covered by the roundtrip NUnit suite. |
-| top-level functions | The file-facade role in `[KotlinTypeMetadata]` restores its package-level functions. The CLR facade is normally named `<File>Kt`. When that name belongs to a Kotlin classifier in the same assembly, the facade uses `<File>Kt_DotKtFile`, appending `_` until the name is free. This does not change Kotlin source names. `[KotlinDeclarationIdentity]` links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. Its optional `signatureAllocation: true` records the declaration-signature allocator's physical obligation independently of function-signature modifiers; reference and minimal runtime carriers retain it. |
+| top-level functions | The file-facade role in `[KotlinTypeMetadata]` restores its package-level functions. The CLR facade is normally named `<File>Kt`. When that name belongs to a Kotlin classifier in the same assembly, the facade uses `<File>Kt_DotKtFile`, appending `_` until the name is free. This does not change Kotlin source names. A module-local token in `[KotlinMetadata]` links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. The optional `signatureAllocation: true` in `[KotlinClrBinding]` records the declaration-signature allocator's physical obligation independently of function-signature modifiers; reference and minimal runtime carriers retain it. |
 | a Kotlin `companion object` | `kotc` preserves its semantic declaration; `bir2cir` creates a singleton carrier with source owner/name/visibility in `KotlinTypeMetadata` and links it using the physical owner's `KotlinCompanionInstance` attribute. `dll2klib` validates the exact link and writes the standard KLIB `companion_object_name` and nested-class link; no CLR suffix/name heuristic is used. |
 | `inline` (with a lambda) | `[KotlinInline("bir-msgpack/1", bytes)]` (only for cross-module non-local return; see §3) |
 | a **context parameter** (`context(s: S) fun f()`) | The context-parameter role in `[KotlinSlotMetadata]` on the emitted positional parameter. The parameter is physically ordinary (§5i), so without it the consumer would restore a plain leading value parameter and `with(s) { f() }` would stop resolving. Covers functions and property accessors, top-level and member. |
@@ -1775,7 +1775,7 @@ runtime.
 | **reference-type nullability** (`String?`) | **.NET's own NRT** `[Nullable]`/`[NullableContext]` (§9) — readable by C# too |
 | `final`/`open`/`abstract` | **none** — ride .NET virtual-ness |
 | source visibility differing from CLR accessibility | Visibility in `[KotlinTypeMetadata]` or `[KotlinMemberMetadata]` preserves Kotlin access independently of the public CLR ABI needed by `@PublishedApi internal` declarations. A property retains its accessor visibility as well; a public physical member does not grant ordinary Kotlin source access. |
-| generics, `reified` | `[KotlinDeclarationIdentity]` separately records semantic reified method-type-parameter indices and physical nullable-witness indices (§2) |
+| generics, `reified` | `[KotlinClrBinding]` separately records semantic reified method-type-parameter indices and physical nullable-witness indices (§2) |
 | parameter names (named-argument calls) | emitted via `DefineParameter` (were dropped before; not a FIR limitation) |
 
 Deep dive: `docs/design-kotlin-metadata-attributes.md`.
@@ -1795,8 +1795,7 @@ preferred name unless the final signatures collide. A disambiguated method is se
 irreconcilable fixed slots or explicit names are not silently renamed.
 Declarations and uses follow the same authoritative identity map, never a fresh search of the erased overload set.
 A declaration in an erased collision set additionally carries its pre-erasure Kotlin parameter and return types in
-`[KotlinDeclarationIdentity]`; `dll2klib` uses those facts to restore the original overload set and identity in a
-consuming module. The set includes pairs that live in different file facades and therefore do not collide as CLR
+`[KotlinClrBinding]`; the FIR metadata supplies the original overload set and points to each exact MethodDef. The set includes pairs that live in different file facades and therefore do not collide as CLR
 MethodDefs: dll2klib merges those facades back into one Kotlin package. Ordinary declarations continue through their
 existing specialized metadata paths. Older compiler-produced artifacts are not inferred or repaired.
 
@@ -3002,7 +3001,7 @@ that third one a consumer re-imports `class E : Sink<Int?>` as `Sink<Any?>` and 
 compiling, and `class Box<T : Sink<Int?>>` re-imports with the erased physical bound unless the carrier restores it,
 so `Box<BadSink>` can fail at the wrong layer. Both are Kotlin source breaks rather than internal ones. Method
 type-parameter bounds are preserved separately in `[KotlinMemberMetadata]`. Type frames travel in
-the hierarchy in `KotlinTypeMetadata`, while method frames and original signatures travel in `KotlinDeclarationIdentity`.
+the hierarchy in `KotlinTypeMetadata`, while method frames and original signatures travel in `KotlinClrBinding`.
 `dll2klib` consumes those facts to hide companions and restore source variables, rather than deriving a frame from
 parameter names or CLR arity. A class type parameter's ordinary CLR constraint rows are projected directly: an unmoved
 `class Box<T : Sink<String>>` retains that bound, while the carrier replaces only bounds whose Kotlin type arguments

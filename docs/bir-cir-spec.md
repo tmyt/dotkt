@@ -777,14 +777,14 @@ MethodDef. `sourceDeclaration` is never recovered from the CLR name.
 This association survives body stripping; neither consumer derives it from an erased signature, capitalization,
 a method-name table, or a body.
 
-Generated existential slots and other declarations shared by the stdlib twins carry their producer's
-declaration ID in `KotlinDeclarationIdentity`. After selecting a reference declaration, bir2cir uses
-the ID and metadata row kind to select the exact shipped TypeDef, MethodDef, or FieldDef in the runtime
-image. For a member, its shipped row supplies the declaring type, name, and open signature; the selected
+For declarations shared by the stdlib twins, including generated existential slots,
+the SDK joins the temporary definition keys at build time. After selecting a reference
+row, bir2cir uses the shipped link map to select its exact runtime TypeDef, MethodDef
+or FieldDef. For a member, its shipped row supplies the declaring type, name, and open signature; the selected
 use supplies the type arguments. Neither the reference name nor a compatible signature is a fallback.
 A reference-only Kotlin classifier that has no shipped TypeDef supplies no physical proof. Its methods
-do not contribute candidates to CLR slot selection unless the runtime image carries their exact IDs
-on relocated MethodDefs. An application binding against the reference stdlib must also supply the
+do not contribute candidates to CLR slot selection unless the link map names
+their relocated MethodDefs. An application binding against the reference stdlib must also supply the
 runtime image when linking those declarations; producing a stdlib image is a separate build mode.
 A physical-only ID does not introduce an additional Kotlin declaration.
 
@@ -1108,8 +1108,8 @@ declaration, closes it in the constructed owner's final
 physical frame, materializes any required representation conversion, retains the resulting use-site `argTypes` for
 argument coercion, and replaces the declaration fact with scalar `localCtorIndex`. For an external constructor, the
 resolved `memberRef` carries the physical parameter vector and `argTypes` is consumed. Neither `memberSignature` nor
-a constructor candidate set or selected source declaration ID reaches CIR. Constructor declaration IDs survive body
-stripping and DLL round-trip in the same trusted `[KotlinDeclarationIdentity]` carrier as method identities.
+a constructor candidate set or selected source declaration ID reaches CIR. References to constructor definitions survive body
+stripping as module-local MethodDef tokens, just like ordinary method references.
 Selection against `memberSignature` compares open declaration slots, without owner substitution or an alternate
 use-site match. This applies to referenced constructors as well: `.ctor(T)` and `.ctor(Int)` remain distinct when
 the constructed owner uses `T = Int`. Owner substitution occurs only after the selected declaration is known.

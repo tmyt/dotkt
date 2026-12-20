@@ -39,7 +39,7 @@ platform deviations.
   `ClrTypeAlias`, `ClrIntrinsic`, `ClrProperty`, `ClrConv`,
   `ClrRefArgument`, or `ClrArrayFactory` is undefined behavior. User-authored use of the compiler
   metadata carriers `ClrExternal`, `ClrEventDeclaration`, `ClrAwaitBridge`,
-  `ClrFlagsOperation`, `KotlinDeclarationIdentity`, and `KotlinDefault` is also
+  `ClrFlagsOperation`, and `KotlinDefault` is also
   undefined behavior.
   This does not apply to ordinary use of stdlib declarations carrying those
   annotations, nor to the supported user-facing `ClrName` and `ClrField`

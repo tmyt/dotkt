@@ -16,7 +16,7 @@ BUILDS = {
     "ref": ("build-stdlib-ref.sh", "need_stdlib_ref", "clr-stdlib/dll/DotKt.Private.Stdlib.dll"),
     "rt": ("build-stdlib-rt.sh", "need_stdlib_rt", "clr-stdlib-rt/dll/DotKt.Stdlib.dll"),
 }
-STAGES = ("klib:kotc", "ref:kotc", "ref:bir2cir", "ref:ilemit", "rt:kotc", "rt:bir2cir", "rt:ilemit", "rt:link")
+STAGES = ("ref:kotc", "ref:bir2cir", "ref:ilemit", "klib:kotc", "rt:kotc", "rt:bir2cir", "rt:ilemit", "rt:link")
 
 # Only compiler processes are replaced; script control flow, fingerprints and packaging remain real.
 COMPILER = r'''#!/usr/bin/env python3
@@ -31,6 +31,7 @@ if Path(sys.argv[0]).name == "kotc":
     stage = "kotc"
     if os.environ.get("DOTKT_BUILD_KLIB") == "1":
         kind = "klib"
+        assert Path(os.environ["DOTKT_STDLIB_ROWS"]).is_file()
     else:
         kind = "shared" if "clr-stdlib-shared" in output.parts else ("rt" if "clr-stdlib-rt" in output.parts else "ref")
         output = output / "partial.bir.json"
@@ -83,6 +84,8 @@ if name == os.environ.get("FAIL_STAGE"):
     sys.exit(41)
 if stage == "dll2klib":
     output.write_text("complete projection\n")
+if stage == "ilemit":
+    Path(str(output) + ".definitions").write_text(os.environ.get("DOTKT_TEST_SOURCE_REVISION", "rows"))
 '''
 
 
@@ -145,10 +148,9 @@ class StdlibBuildTests(unittest.TestCase):
         self.assertNotIn("pack", calls)
         # A completed reference-projection prerequisite may remain cached, but
         # a failed stdlib artifact itself must never receive a success stamp.
-        for _, _, artifact in BUILDS.values():
-            self.assertFalse(Path(str(self.root / "build" / artifact) + ".toolstamp").exists())
         kind = stage.split(":")[0]
         output = self.root / "build" / BUILDS.get(kind, BUILDS["ref"])[2]
+        self.assertFalse(Path(str(output) + ".toolstamp").exists())
         if stage.endswith("ilemit") or kind == "klib":
             self.assertTrue(output.is_file(), "the failing process must have left a partial artifact")
 
@@ -199,7 +201,7 @@ class StdlibBuildTests(unittest.TestCase):
                                                    kind + ":kotc"), kind + ":kotc")
 
     def test_unified_build_stops_at_each_failed_stage(self):
-        for stage in ("shared:kotc", *STAGES[2:4], *STAGES[5:]):
+        for stage in ("shared:kotc", *STAGES[1:3], *STAGES[5:]):
             with self.subTest(stage=stage):
                 self.assert_failed_at(self.run_bash("bash scripts/build-stdlib.sh --emit", stage), stage)
         self.assert_failed_at(self.run_bash("bash scripts/build-stdlib.sh", "shared:kotc"), "shared:kotc")
@@ -326,7 +328,7 @@ class StdlibBuildTests(unittest.TestCase):
         cases = ((1, "stdlib", ("klib", "ref", "rt"), "tools"),
                  (4, "stdlib", ("klib", "ref", "rt"), "tools"),
                  (1, "stdlib-ref", ("ref",), "tools"),
-                 (1, "stdlib-klib", ("klib",), "tools"),
+                 (1, "stdlib-klib", ("ref", "klib"), "tools"),
                  (4, "build/" + BUILDS["rt"][2], ("ref", "rt"), "tools"),
                  (4, "build/" + BUILDS["rt"][2], ("rt",), "reference"))
         for index, (jobs, goal, kinds, changed) in enumerate(cases):

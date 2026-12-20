@@ -145,13 +145,14 @@ _toolstamp_with_configuration() {
 	{ stdlib_build_configuration; _toolstamp_with_stdlib_references "$@"; } \
 		| sha256sum | awk '{print $1}'
 }
-_toolstamp_klib() { _toolstamp_with_stdlib_references "$KOTC_INSTALL_DIR" "$STDLIB_SRC_DIR" "$STDLIB_BUILD_LIB" "$ROOT/scripts/build-stdlib-klib.sh"; }
+_toolstamp_klib() { _toolstamp_with_stdlib_references "$KOTC_INSTALL_DIR" "$STDLIB_REF_DLL.definitions" "$STDLIB_SRC_DIR" "$STDLIB_BUILD_LIB" "$ROOT/scripts/build-stdlib-klib.sh"; }
 _toolstamp_ref()  { _toolstamp_with_configuration "$KOTC_INSTALL_DIR" "$BIR2CIR_DLL" "$ILEMIT_DLL" "$STDLIB_SRC_DIR" "$STDLIB_BUILD_LIB" "$ROOT/scripts/build-stdlib-ref.sh"; }
 _toolstamp_rt()   { _toolstamp_with_configuration "$KOTC_INSTALL_DIR" "$BIR2CIR_DLL" "$ILEMIT_DLL" "$STDLIB_REF_DLL" "$STDLIB_REF_DLL.links" "$STDLIB_SRC_DIR" "$STDLIB_BUILD_LIB" "$ROOT/scripts/build-stdlib-rt.sh"; }
 # _stamp_fresh <artifact> <fingerprint>: true iff the artifact exists AND its sidecar records this fingerprint.
 _stamp_fresh() { [[ -e "$1" && -f "$1.toolstamp" && "$(cat "$1.toolstamp" 2>/dev/null)" == "$2" ]]; }
 
 need_fe_klib() { # the CLR frontend stdlib KLIB (kotc -classpath input); rebuild if missing OR toolchain changed
+	need_stdlib_ref || return $?
 	_stamp_fresh "$FE_KLIB" "$(_toolstamp_klib)" && return 0
 	info "building CLR frontend stdlib klib (missing or toolchain fingerprint changed)" >&2
 	# Explicitly propagate failure even when a caller tests this function (disabling Bash errexit).
@@ -160,7 +161,7 @@ need_fe_klib() { # the CLR frontend stdlib KLIB (kotc -classpath input); rebuild
 	_toolstamp_klib > "$FE_KLIB.toolstamp"
 }
 need_stdlib_ref() { # the stdlib REFERENCE dll; rebuild if missing OR toolchain changed
-	_stamp_fresh "$STDLIB_REF_DLL" "$(_toolstamp_ref)" && return 0
+	[[ -f "$STDLIB_REF_DLL.definitions" ]] && _stamp_fresh "$STDLIB_REF_DLL" "$(_toolstamp_ref)" && return 0
 	info "building stdlib REFERENCE dll (missing or toolchain fingerprint changed)" >&2
 	bash "$ROOT/scripts/build-stdlib-ref.sh" --emit >/dev/null 2>&1 || return $?
 	_toolstamp_ref > "$STDLIB_REF_DLL.toolstamp"

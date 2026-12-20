@@ -103,6 +103,8 @@ object ClrMetadataKlibSerializerPhase : PipelinePhase<ClrMetadataKlibFir2IrArtif
 		val configuration = frontend.configuration
 		val destDir = configuration.metadataDestinationDirectory!!
 		val metadataVersion = configuration.metadataVersion()
+		if (configuration.get(compilerStdlibKlibKey) == true)
+			kotc.backend.bindStdlibRows(frontend, input.fir2IrResult, java.io.File(checkNotNull(System.getenv("DOTKT_STDLIB_ROWS"))))
 
 		// Upstream's actualization-aware serializer core: serializes each FirFile against the Fir2Ir-
 		// actualized session (input.fir2IrResult) and drops actualized `expect` declarations, so the klib

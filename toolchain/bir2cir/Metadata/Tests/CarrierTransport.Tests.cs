@@ -83,7 +83,7 @@ static class CarrierTransportTests
         var core = typeof(object).Assembly.Location;
         var refs = ReferenceMetadataIndex.Build([core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")]);
         var common = new[] {
-            "ClrBinding", "DeclarationIdentity",
+            "ClrBinding",
             "ClassifierIdentity", "CompanionInstance", "BasicEnum", "BasicEnumOrdinal", "EnumRuntimeApi",
         };
         var ordinary = new[] { "Metadata", "Body" };

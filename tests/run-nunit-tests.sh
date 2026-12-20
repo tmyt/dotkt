@@ -429,12 +429,15 @@ for proj in "${PROJECTS[@]}"; do
 		' "$dir/obj/$CONFIGURATION/net10.0/bir/InheritedGenericOwnerTests.bir.json" >/dev/null || {
 			echo "  Lifted property setter lost its declaring frame"; rc=1
 		}
-		if jq -e --slurpfile producer "$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/Ctxparams.bir.json" '
-			($producer[0].fields | map(select(.companionSourceName == "relocatedContextField")
-				| .companionGetterDeclarationId)) as $ids
-			| ($ids | length == 1 and (.[0] | type == "string"))
+		companion_owner="$(jq -er '.types[] | select(.nestedIn == null)
+			| select(.methods | any(.name == "get_relocatedContextField")) | .name' \
+			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/Ctxparams.cir.json")"
+		getter_ref="$(dotnet "$METADATA_INSPECTOR_DLL" --fixture-method \
+			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/RoundtripProducer.dll" "$companion_owner" get_relocatedContextField)"
+		if jq -e --arg getter "$getter_ref" '
+			($getter | length > 0)
 			and ([.. | objects | select(.method? == "relocatedContextField" or .name? == "relocatedContextField")]
-				| any(.k == "callStatic" and .prop == "get" and .target.declarationId == $ids[0] and .companionReceiver == null)
+				| any(.k == "callStatic" and .prop == "get" and .target.declarationId == $getter and .companionReceiver == null)
 				and all(.k != "staticField"))
 		' "$dir/obj/$CONFIGURATION/net10.0/bir/KotlinMetadataRoundtripTests.bir.json" \
 			>"$ROOT/build/nunit-$name.relocated-companion-getter.log" 2>&1; then

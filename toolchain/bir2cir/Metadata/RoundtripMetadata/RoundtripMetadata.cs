@@ -38,7 +38,6 @@ static partial class RoundtripMetadata
     internal const string RuntimeAliasedCompanionAttribute = CompilerCarrierCatalog.AliasedCompanionInstance;
     const string AKBasicEnum = CompilerCarrierCatalog.BasicEnum;
     const string AKBasicEnumOrdinal = CompilerCarrierCatalog.BasicEnumOrdinal;
-    const string AKDeclarationIdentity = DeclarationIdentityCodec.AttributeName;
     internal static void PublishAssemblyOrigin(BirFileDeclaration file)
     {
         if (!file.KotlinMetadata.HasValue) return;

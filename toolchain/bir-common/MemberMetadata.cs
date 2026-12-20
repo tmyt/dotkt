@@ -11,7 +11,7 @@ namespace DotKt.Bir;
 
 internal enum MemberMetadataTarget { Method, Constructor, Field }
 
-internal enum MethodRole { Inherited = 13, Projection = 14, Continuation = 15, ConstructorFactory = 16, ConstraintEntry = 17, ConstraintDispatch = 18, ConstructedDispatch = 19 }
+internal enum MethodRole { Inherited = 13, Projection = 14, Continuation = 15, ConstructorFactory = 16, ConstraintEntry = 17, ConstraintDispatch = 18, ConstructedDispatch = 19, InheritedProjection = 21 }
 internal sealed record MethodLink(MethodRole Role, byte[] Rows, string[]? Sources = null)
 {
     internal int Row(int index = 0) =>
@@ -99,7 +99,7 @@ internal static class MemberMetadataCodec
     internal const string AttributeName = CompilerCarrierCatalog.Binding;
     private const int Flags = 0, Visibility = 1, Origin = 2, Bounds = 3, SuspendResult = 4;
     private const int Accessor = 5, Storage = 6, LateinitState = 7, CompanionExtension = 8, ExtensionCore = 9;
-    private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = (int)MethodRole.ConstructedDispatch + 1, Last = Callable;
+    private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.InheritedProjection;
     private const MemberFlags SupportedFlags = MemberFlags.Suspend |
         MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
         MemberFlags.InheritedPublicDeclaration;
@@ -169,10 +169,11 @@ internal static class MemberMetadataCodec
                         sourceArity = callable.NullableFrame?.SourceArity ?? sourceArity;
                         break;
                     case (int)MethodRole.Inherited:
+                    case (int)MethodRole.InheritedProjection:
                         var sources = new string[reader.ReadArrayHeader()];
                         for (var index = 0; index < sources.Length; ++index)
                             sources[index] = DefinitionOperands.Read(ref reader, module);
-                        link = new(MethodRole.Inherited, [], sources);
+                        link = new((MethodRole)key, [], sources);
                         break;
                     case > FieldSlot: link = new((MethodRole)key, reader.ReadBytes()!.Value.ToArray()); break;
                 }

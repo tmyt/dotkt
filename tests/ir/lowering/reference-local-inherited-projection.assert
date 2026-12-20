@@ -1,2 +1,2 @@
 # Reference mode skips early abstract-obligation binding. The real inherited selection still publishes one carrier slot.
-?any(.[].types[]?; .name == "LocalView$star" and ([.methods[] | select(.name == "read")] | length == 1) and any(.methods[].attrs[]?; .attr.name == "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute"))
+?any(.[].types[]?; .name == "LocalView$star" and ([.methods[] | select(.name == "read")] | length == 1) and any(.methods[].attrs[]?; .attr.name == "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"))

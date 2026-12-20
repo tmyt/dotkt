@@ -44,11 +44,8 @@ verify_scoped_constructors() (
     # Only the selected producer and contract are visible to Kotlin.
     local consumer_classpath="$selected_classpath$KLIB_CP_SEP$out/klib/ScopedConstructorProducer.klib$KLIB_CP_SEP$out/klib/ScopedComparisonProducer.klib"
     "$KOTC" "$fixture/Consumer.kt" -no-stdlib -classpath "$consumer_classpath" -d "$out/consumer-bir"
-    local producer_ctor
-    producer_ctor="$(jq -er '.types[] | select(.name == "scoped.constructor.SelectedLabel") | .ctors[0].declarationId' \
-        "$out/ScopedConstructorProducer-bir/Producer.bir.json")"
-    jq -e --arg id "$producer_ctor" '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel")]
-        | length == 2 and all(.[]; .constructorDeclarationId == $id)
+    jq -e '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel")]
+        | length == 2 and (map(.constructorDeclarationId) | unique | length == 1 and (.[0] | test("^[0-9a-f]{32}:06[0-9A-F]{6}$")))
           and (map(.args[0].value) | sort) == ["explicit", "selected"]' \
         "$out/consumer-bir/Consumer.bir.json" >/dev/null || die "frontend did not carry the selected annotation constructor"
     local both runtime

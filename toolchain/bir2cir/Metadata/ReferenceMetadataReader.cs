@@ -223,7 +223,8 @@ static class ReferenceMetadataReader
     // reference cannot silently lose declaration linkage. An absent compile dependency is recorded against the
     // declaration that needs it; malformed trusted metadata still fails admission.
     internal static ReferenceDotKtMetadata Read(string reference, MetadataLoadContext mlc,
-        NativeSignatureReader signatures, bool metadataBuild, ScanScope scan, Func<ParameterInfo, TypeNode> signatureSlot)
+        NativeSignatureReader signatures, bool metadataBuild, ScanScope scan, Func<ParameterInfo, TypeNode> signatureSlot,
+        bool bindSourceRows)
     {
         TypeNode Declare(Type type) => ScanTypeNode(type, scan);
         var metadata = new ReferenceDotKtMetadata();
@@ -231,6 +232,16 @@ static class ReferenceMetadataReader
         try
         {
             var moduleFacts = ReadDeclarationMetadata(reference, out var moduleVersion, out trusted);
+            // The runtime producer lowers the same source as its reference
+            // image. Join its temporary keys once, before projecting any facts.
+            if (bindSourceRows)
+            {
+                var keys = DefinitionRows.Read(reference, moduleVersion).ToDictionary(row => row.Token, row => row.Key);
+                moduleFacts = moduleFacts with {
+                    Identities = moduleFacts.Identities.ToDictionary(pair => pair.Key,
+                        pair => pair.Value with { Id = keys[pair.Key] }),
+                };
+            }
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
             var hierarchyScope = ScanScope.Defining(mlc.CoreAssembly, scan.CompileStdlib);
@@ -615,9 +626,12 @@ static class ReferenceMetadataReader
                             FactoryFor = member?.Link is { Role: MethodRole.ConstructorFactory } factory
                                 ? $"{method.Module.ModuleVersionId:N}:{factory.Row():X8}" : null,
                             PublishedPhysicalId = member?.Link is { Role: MethodRole.Inherited } inherited
-                                ? InheritedProjection(method, ownerFqn, inherited.Sources)
+                                ? DeclarationIdentityBinding.InheritedProjectionId(ownerFqn, inherited.Sources)
                                 : dotKtAuthored && declarationIdentity == null ? ReadMethodDefinitionId(method) : null,
-                            SourceMethodDeclaration = sourceMethod?.SourceDeclaration,
+                            SourceMethodDeclaration = member?.Link is { Role: MethodRole.InheritedProjection } view
+                                ? DeclarationIdentityBinding.InheritedProjectionId(
+                                    StripGenericArity(DottedFqn(((TypeNode.Fqn)TypeFacts(type).Representation).Name)), view.Sources)
+                                : sourceMethod?.SourceDeclaration,
                             DeclaringReference = DeclaringReference.Of(method.DeclaringType),
                             SemanticOwnerTypeDef = semanticTypeDefByStaticCarrier.GetValueOrDefault(type) ?? exactPhysicalOwner,
                             IsFinal = method.IsFinal,
@@ -1509,16 +1523,6 @@ static class ReferenceMetadataReader
     internal static string ReadMethodDefinitionId(MethodBase declaration) =>
         DeclarationIdentityRecord(declaration)?.Id ?? (IsDotKtEmittedAssembly(declaration.Module.Assembly)
             ? $"{declaration.Module.ModuleVersionId:N}:{declaration.MetadataToken:X8}" : null);
-    static string InheritedProjection(MethodInfo method, string owner, string[] sources)
-    {
-        var module = method.Module;
-        var definitions = ModuleFacts.GetValue(module, ReadModuleFacts).Identities;
-        var prefix = $"{module.ModuleVersionId:N}:";
-        return DeclarationIdentityBinding.InheritedProjectionId(owner, sources.Select(id =>
-            id.StartsWith(prefix, StringComparison.Ordinal) &&
-            definitions.TryGetValue(Convert.ToInt32(id[prefix.Length..], 16), out var source) ? source.Id : id));
-    }
-
     internal static int GeneratedEntryToken(MethodInfo source, MethodRole role) =>
         ModuleFacts.GetValue(source.Module, ReadModuleFacts).GeneratedEntries.GetValueOrDefault((source.MetadataToken, role));
 
@@ -1537,10 +1541,6 @@ static class ReferenceMetadataReader
         DeclarationIdentityRecord(declaration) is { PhysicalOnly: false } identity && identity.ConstructorPrimary == primary
             ? identity.Id : null;
 
-
-    internal static ILookup<(HandleKind Kind, string Id), int> IndexDefinitionTokens(Module module) =>
-        ModuleFacts.GetValue(module, ReadModuleFacts).Identities
-            .ToLookup(pair => (MetadataTokens.EntityHandle(pair.Key).Kind, pair.Value.Id), pair => pair.Key);
 
     static DeclarationIdentityMetadata DeclarationIdentityRecord(MemberInfo declaration) =>
         ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities.GetValueOrDefault(declaration.MetadataToken);

@@ -20,7 +20,7 @@ existing attribute's site, multiplicity or runtime contract cannot serve it.
 Document the reader and test the observable result across a DLL boundary.
 
 The [carrier catalog](../toolchain/bir-common/CompilerCarrierCatalog.cs) is the
-wire contract. Nine kinds are available to ordinary producers. One more exists
+wire contract. Eight kinds are available to ordinary producers. One more exists
 only for the runtime standard library. Only definitions actually used are emitted.
 Names below omit the CLR `Attribute` suffix.
 
@@ -29,7 +29,6 @@ Names below omit the CLR `Attribute` suffix.
 | KotlinMetadata | One assembly record. The upstream FIR serializer owns Kotlin declarations, annotations, contracts, type aliases, modifiers and plugin data. These describe the source API, not the transformed IR. |
 | KotlinClrBinding | The selected TypeDef, member, property, parameter or return row determines the record schema. A field's slot belongs inside its member record. These describe how to use the physical representation, not a second Kotlin API. |
 | KotlinBody | The executable BIR needed across modules, not present in FIR metadata. On methods and constructors, index -1 denotes the whole body; on a parameter the index selects the source default. |
-| KotlinDeclarationIdentity | Currently joins FIR links to selected definitions and retains physical generic invocation facts. This is a transitional join, not a reason to add new source facts here. |
 | KotlinClassifierIdentity | Runtime KClass token, declaration, name and interface retention for erased or substituted classifiers. The declaration token has a trimming contract. |
 | KotlinCompanionInstance | The declaring type points to its companion carrier. The runtime can inspect the type directly. |
 | KotlinAliasedCompanionInstance | Repeated runtime assembly registrations for types owned by another assembly. Those types cannot carry the preceding local link. |
@@ -42,13 +41,21 @@ by a KLIB reader. They must remain usable without a compiler, protobuf or
 MessagePack decoder. Combining them into one tagged bag would lose typed
 constructor arguments, target restrictions or trimming information.
 
-The SDK does not use a distributed identity attribute to generate its stdlib
-link map. During the build, `bir2cir` assigns opaque CIR definition keys and
+A source declaration key lasts for the build. For an ordinary DLL, the FIR
+record and each local operand in a saved executable body refer directly to the
+selected definition in that image. After metadata allocation, `ilemit` fills
+producer-specified four-byte token sites before compression. It does not choose
+targets. `dll2klib` qualifies the row with the module MVID when projecting it
+to KLIB compiler plugin data. Neither a persistent declaration hash nor an
+external mapping file is needed for that DLL. Splice-local declarations without
+an emitted definition keep their local references.
+
+Only the SDK's stdlib has distinct compile and execution images. During its build, `bir2cir` assigns opaque CIR definition keys and
 `ilemit` reports their actual TypeDef, MethodDef and FieldDef tokens after
 metadata allocation. Each temporary `.definitions` file is tied to one MVID.
+The source-built frontend KLIB takes its selected rows from the reference report.
 The SDK joins the two reports once; only the row map (`.links`) accompanies
-the reference assembly in the package. This does not yet retire the separate
-identity dependency of ordinary DLL projection or executable body references.
+the reference assembly in the package.
 
 ### Native facts are authoritative
 
@@ -235,12 +242,12 @@ mapping comes from the selected reference declaration; the constraints come from
 projected MethodDef. The consumer does not reconstruct extra slots from the exact forwarder.
 
 The declaration-signature allocator additionally records `signatureAllocation: true` on the existing
-`KotlinDeclarationIdentity` payload for declarations whose physical parameter identity it allocated. Absence is
+`KotlinClrBinding` payload for declarations whose physical parameter identity it allocated. Absence is
 the current unallocated form. Full reference metadata and minimal runtime linkage retain this physical obligation;
 the DLL reader consumes it without exposing a Kotlin source annotation argument. An optional modifier alone is
 not this fact: function-signature modifiers have their own bridge owner and must not trigger another allocation bridge.
 
-Actual source constructors also carry `constructorPrimary: true|false` in this same identity payload, retaining
+Actual source constructors also carry `constructorPrimary: true|false` in this same callable record, retaining
 `IrConstructor.isPrimary` through both reference and runtime DLLs. The false value is explicit, not absence.
 The flag determines Kotlin metadata's secondary-constructor bit; ordinary native CLR constructors without Kotlin
 primary semantics are secondary.
@@ -293,7 +300,7 @@ not a reconstructed CLR classifier, without teaching dll2klib which transform pr
 ### Declaration-owned generic representation frames
 
 `nullableFrame` records the source/physical generic correspondence in `KotlinClrBinding` key 5
-or a method's `KotlinDeclarationIdentity` payload. Its current fields are `sourceArity`, `nullable`, `storage`,
+or a method's `KotlinClrBinding` payload. Its current fields are `sourceArity`, `nullable`, `storage`,
 `nullableStorage`, and `order`, with `element` and `nullableElement` when a Kotlin list construction needs
 those witnesses. The companion arrays contain sorted, distinct source indices. Canonical slots are ordinary
 parameters followed by nullable, storage, nullable-storage, element, and nullable-element companions; `order`
@@ -418,7 +425,7 @@ From the **consumer surface**, an imported inline body and a reified type parame
   (for example by `typeOf<T>()`). Without that demand it can still carry an erased collection's class
   token for `T::class`; otherwise a newly constructed witness leaves the slot null. Forwarding preserves
   the caller's shape rather than reconstructing it from the CLR storage type.
-  This preserves Kotlin identity when CLR storage is erased or native values cannot inherit a Kotlin class. `[KotlinDeclarationIdentity]` records semantic `reified` indices
+  This preserves Kotlin identity when CLR storage is erased or native values cannot inherit a Kotlin class. `[KotlinClrBinding]` records semantic `reified` indices
   and physical nullable-witness indices separately; `dll2klib` restores the former and hides the latter, while
   consumer `bir2cir` uses the trusted physical indices to pass or forward each witness. Consequently the ordinary
   Kotlin `TYPE_PARAMETER_AS_REIFIED` rule remains in force across DLL→KLIB boundaries. A body
@@ -431,7 +438,7 @@ From the **consumer surface**, an imported inline body and a reified type parame
   parameter**. Without the body we can't inline, so such a call simply won't compile on the consumer (a normal
   "return not allowed here") — not silent breakage.
 
-`[KotlinDeclarationIdentity]` and `[KotlinBody]` carry these separate facts. The inline matrix is:
+`[KotlinClrBinding]` and `[KotlinBody]` carry these separate facts. The inline matrix is:
 
 | case | result |
 |---|---|

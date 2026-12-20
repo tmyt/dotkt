@@ -36,7 +36,7 @@ static partial class RoundtripMetadata
 
     static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, int physicalOwnerArity,
         DeclarationIdentityMetadata identity, bool runtimeMode, MemberPropertyAccessor accessor, string[] inherited = null,
-        MethodRole role = MethodRole.Inherited, IReadOnlyDictionary<string, string> definitions = null, bool directRows = false)
+        MethodRole role = MethodRole.Inherited, IReadOnlyDictionary<string, string> definitions = null)
     {
         if (!runtimeMode)
         {
@@ -77,10 +77,10 @@ static partial class RoundtripMetadata
                 InnerFactory: method.ExistentialInnerConstructorFactory.OrDefault() is { } link
                     ? new(link.Inner.Value, link.Declaration.Value, link.TypeArgs.Value) : null,
                 InvocationPlan: method.RoundtripInvocationPlan is { Publish: true } invocation ? invocation.Plan : null,
-                Callable: directRows && identity is { PhysicalOnly: false } ? identity with { Id = "" } : null);
+                Callable: identity is { PhysicalOnly: false } ? identity : null);
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
                 MemberInvocationCodec.ValidateAddressOperands(plan, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray());
-            if (role == MethodRole.Inherited && inherited != null)
+            if (inherited != null && role is MethodRole.Inherited or MethodRole.InheritedProjection)
             {
                 facts = facts with { Link = new(role, [], inherited), Origin = null };
                 inherited = null;

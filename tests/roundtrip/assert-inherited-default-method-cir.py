@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pin selected source-default identities and their exact inherited native MethodImpl obligations."""
-from carrier_inspection import metadata_attribute, member_payloads
+from carrier_inspection import callable_records, member_payloads
 import json
 import sys
 
@@ -13,12 +13,6 @@ def objects(node):
     elif isinstance(node, list):
         for value in node:
             yield from objects(value)
-
-
-def carriers(method, name):
-    return [metadata_attribute(attribute, method)
-            for attribute in method.get("attrs", [])
-            if attribute.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
 
 
 with open(sys.argv[1], encoding="utf-8") as stream:
@@ -38,7 +32,7 @@ assert selected["declarationId"] != overload["declarationId"]
 physical_type = next(item for item in producer["types"] if item["name"] == owner)
 body = next(method for method in physical_type["methods"]
             if any(identity.get("id") == selected["declarationId"]
-                   for identity in carriers(method, "KotlinDeclarationIdentity")))
+                   for identity in callable_records(method)))
 members = member_payloads(physical_type)
 bridges = [method for method in physical_type["methods"]
            if members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == selected["declarationId"]]
@@ -97,13 +91,13 @@ assert exact_view in source_interface["interfaces"]
 # slot, not become a native comparison helper with an exact-view hint.
 source_methods = [method for method in source_interface["methods"]
                   if any(identity.get("name", method["name"]) == "compareTo"
-                         for identity in carriers(method, "KotlinDeclarationIdentity"))]
+                         for identity in callable_records(method))]
 assert len(source_methods) == 1
-source_id = carriers(source_methods[0], "KotlinDeclarationIdentity")[0]["id"]
+source_id = source_methods[0]["definitionKey"]
 source_contract = next(item for item in consumer["types"] if item["name"] == source_carrier["name"])
 source_members = member_payloads(source_contract)
 source_slots = [method for method in source_contract["methods"]
-                if source_members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == source_id]
+                if source_members.get(id(method), {}).get("projection") == source_id]
 assert len(source_slots) == 1
 direct_calls = [node for node in objects(consumer) if node.get("k") == "callInstance"
                 and node.get("ownerType") == source_carrier]

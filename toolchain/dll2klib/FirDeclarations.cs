@@ -95,7 +95,7 @@ internal sealed partial class AssemblyScanner
                     authored.Add(setterHandle);
                     setterKey = _attrs.MethodReference(setterHandle);
                 }
-                annotations.Add(KotlinDeclarationIdentityAnnotation(names, _attrs.MethodReference(method), setterKey));
+                BindMethod(names, data, _attrs.MethodReference(method), setterKey);
                 if (topLevel)
                     annotations.Add(ClrExternalFacadeAnnotation(names, _md.GetMethodDefinition(method).GetDeclaringType()));
                 return method;

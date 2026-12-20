@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A same-named generic slot consumes the selected source ID without reopening its signature."""
-from carrier_inspection import metadata_attribute, member_payloads
+from carrier_inspection import callable_records, member_payloads, fixture_method
 import json
 import sys
 from cir_operands import operand
@@ -17,30 +17,25 @@ def nodes(value):
             yield from nodes(child)
 
 
-def payloads(method, name):
-    return [metadata_attribute(attribute, method)
-            for attribute in method.get("attrs", [])
-            if attribute.get("attr", {}).get("name")
-            == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
-
-
 producer, source, consumer = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:4]]
 owner = "roundtrip.capturedgeneric.CapturedContextReader"
 selected = [node for node in nodes(source) if node.get("k") == "callInstance"
             and node["target"]["ownerType"].get("name") == owner + "`2"]
 assert len(selected) == 1 and len(selected[0]["typeArgs"]) == 1
-identity = selected[0]["target"]["declarationId"]
+reference = selected[0]["target"]["declarationId"]
 declaration = next(item for item in producer["types"] if item["name"] == owner)
 method = next(item for item in declaration["methods"]
-              if any(fact.get("id") == identity for fact in payloads(item, "KotlinDeclarationIdentity")))
-facts = payloads(method, "KotlinDeclarationIdentity")[0]
+              if item["name"] == "read" and callable_records(item))
+assert reference == fixture_method(sys.argv[1], declaration, method)
+identity = method["definitionKey"]
+facts = callable_records(method)[0]
 assert facts["nullableFrame"]["sourceArity"] == 1
 assert facts["signature"]["params"][2] == {"t": "tv", "scope": "method", "i": 0}
 assert facts["signature"]["params"][1]["name"].replace("+", ".") == "kotlin.coroutines.CoroutineContext.Element"
 carrier = next(item for item in producer["types"] if item["name"] == owner + "$star")
 members = member_payloads(carrier, sys.argv[4])
 slots = [item for item in carrier["methods"]
-         if members.get(id(item), {}).get("origin", {}).get("sourceDeclaration") == identity]
+         if members.get(id(item), {}).get("projection") == identity]
 assert len(slots) == 1
 slot = slots[0]
 assert slot["name"] == method["name"] == "read" and len(slot["typeParams"]) == 2

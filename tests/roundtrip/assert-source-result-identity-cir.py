@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Caller-frame results and source collection classifiers survive the ordinary-value carrier projection."""
-from carrier_inspection import metadata_attribute
+from carrier_inspection import callable_records
+import base64
 import json
 import sys
 from carrier_inspection import executable_payload, type_payloads, member_payloads, property_accessors
@@ -16,11 +17,13 @@ def nodes(value):
             yield from nodes(child)
 
 
+body_keys = {}
+
+
 def facts(declaration, name):
     if name == "representation":
         return [decoded_types[id(declaration)]] if id(declaration) in decoded_types else []
-    return [executable_payload(attr, sys.argv[5]) if name == "KotlinBody"
-            else metadata_attribute(attr, declaration) for attr in declaration.get("attrs", [])
+    return [executable_payload(attr, sys.argv[5], body_keys) for attr in declaration.get("attrs", [])
             if attr.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
 
 
@@ -47,9 +50,9 @@ cell_getter = next(method for method in cell["methods"] if getter_for(cell_acces
 selected = {}
 for name in ("readOwn", "readValue", "ownCell", "valueCell"):
     original = next(method for method in base["methods"] if method["name"] == name)
-    identity = facts(original, "KotlinDeclarationIdentity")[0]["id"]
+    identity = callable_records(original)[0]["id"]
     slot = next(method for method in carrier["methods"]
-                if members.get(id(method), {}).get("origin") == {"sourceDeclaration": identity, "name": name})
+                if members.get(id(method), {}).get("projection") == identity)
     selected[name] = slot["name"]
 for name in ("own", "value"):
     slot = next(method for method in carrier["methods"] if getter_for(carrier_accessors, method, name))
@@ -111,14 +114,15 @@ assert any(edge["name"] == "roundtrip.iterableidentity.ReadOnlyIterable$star" fo
 assert not any(edge["name"] == "DotKt.Runtime.CompilerServices.KotlinMutableIterableClassifier"
                for declaration in (child, view) for edge in declaration.get("interfaces", []))
 inline = next(method for method in iterable_producer["methods"] if any(
-    fact.get("name", method["name"]) == "inlineReadOnlyChild" for fact in facts(method, "KotlinDeclarationIdentity")))
+    fact.get("name", method["name"]) == "inlineReadOnlyChild" for fact in callable_records(method)))
 payload, = facts(inline, "KotlinBody")
 assert payload["params"][0]["type"]["t"] == "fn"
 selected_new, = [item for item in nodes(payload["body"]) if item.get("k") == "new"]
-selected_identity = selected_new["constructorDeclarationId"]
+token = int.from_bytes(base64.b64decode(selected_new["constructorDeclarationId"]), "little")
+selected_identity = body_keys[f"{0:032x}:{token:08X}"]
 declaration = next(item for item in iterable_producer["types"] if any(
     fact.get("id") == selected_identity for ctor in item.get("ctors", [])
-    for fact in facts(ctor, "KotlinDeclarationIdentity")))
+    for fact in callable_records(ctor)))
 assert declaration["base"]["name"] == "roundtrip.iterableidentity.ReadOnlyIterable"
 assert {"t": "fqn", "name": "DotKt.Runtime.CompilerServices.KotlinIterableClassifier",
         "assembly": "DotKt.Stdlib"} in declaration["interfaces"]

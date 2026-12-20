@@ -123,6 +123,11 @@ run_fixture() {
 	fi
 
 	mkdir -p "$out"
+	if [[ "$name" == exact-intrinsic-override-signature ]]; then
+		inputs=("$work/$name.bir.json")
+		dotnet "$work/metadata-inspector/CompanionMetadataInspector.dll" --bind-intrinsic-fixture \
+			"$exact_intrinsic_ref/DotKt.Tests.ExactIntrinsicOverloads.dll" "$fixture" "${inputs[0]}" || return 1
+	fi
 	if [[ "$name" == reject-* ]]; then
 		expected="$stem.expected"
 		if [[ ! -f "$expected" ]] || ! grep -q '[^[:space:]]' "$expected"; then
