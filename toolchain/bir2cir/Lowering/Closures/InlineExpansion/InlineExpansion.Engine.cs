@@ -111,7 +111,7 @@ sealed partial class InlineExpansion
     IBirExpression ExpandInline(BirCallInline call)
     {
         var owner = (call.Owner.OrDefault() as TypeNode.Fqn)?.Name;
-        var callee = (call.Callee.OrDefault() as TypeNode.Fqn)?.Name;
+        var callee = call.Callee.OrDefault();
         var name = callee?.Contains('.') == true ? callee[(callee.LastIndexOf('.') + 1)..] : callee;
         var pc = call.Pc.OrDefault(); var ga = call.Ga.OrDefault();
         void Fail(string reason) => FailInline(owner, name, pc, ga, reason);

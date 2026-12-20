@@ -5,6 +5,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.40-rc1 (2026-12-20)
+
+- Fix a 0.9.38 regression when a cross-assembly inline function shares its qualified name with a type, including `CoroutineExceptionHandler { … }` (#2584).
+- Project explicit CLR interface implementations as hidden declarations so Kotlin tooling recognizes implemented slots without exposing them for direct calls (#2476).
+- Add `Bir2Cir.Lower` for hosts lowering in-memory BIR modules with the same toolchain (#2555).
+
 ## 0.9.39 (2026-12-19)
 
 - Fix a 0.9.38 regression that prevented calls to inherited abstract methods and properties through generic interfaces, including `Deferred.start()` and `CancellableContinuation.context` (#2571).

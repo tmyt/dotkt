@@ -36,7 +36,7 @@ def main():
             identities[name].append(identity)
             calls = [node for node in objects(document)
                      if (node.get("k") in {"callStatic", "callInstance", "newDelegate"} and node.get("method") == name)
-                     or (node.get("k") == "callInline" and node["callee"]["name"] == f"privatefileidentity.probe.{name}")]
+                     or (node.get("k") == "callInline" and node["callee"] == f"privatefileidentity.probe.{name}")]
             assert calls, f"missing {side} selected private {name} call"
             assert all((node["target"] if node.get("k") in {"callInstance", "callStatic"} else node).get("declarationId") == identity for node in calls), f"{side} private {name} call changed declaration"
     assert all(len(set(pair)) == 2 for pair in identities.values()), "same facade must not conflate separate file-private declarations"

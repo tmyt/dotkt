@@ -20449,7 +20449,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        OptionalField<TypeNode> field0 = default;
+        OptionalField<string> field0 = default;
         OptionalField<TypeNode> field1 = default;
         OptionalField<int> field2 = default;
         OptionalField<int> field3 = default;
@@ -20468,7 +20468,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 case "k": Seen(ref seen, 1UL << 12); if (IrMessagePack.ReadString(ref reader) != "callInline") throw new FormatException(); break;
                 case "callee":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "owner":
                     Seen(ref seen, 1UL << 1);
@@ -20547,7 +20547,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.Callee.IsNull) writer.WriteNil();
             else
             {
-                CirMessagePack.WriteType(ref writer, value.Callee.Value, depth + 1);
+                IrMessagePack.WriteString(ref writer, value.Callee.Value);
             }
         }
         if (value.Owner.IsPresent)

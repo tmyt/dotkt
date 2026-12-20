@@ -90,7 +90,7 @@ static class InlineBirStashTests
             throw new InvalidOperationException("Executable stash lost physical/semantic owner association or receiver eligibility");
 
         BirCallInline Call(string identity = null) => new() {
-            Owner = new TypeNode.Fqn(facade), Callee = new TypeNode.Fqn(facade + ".pick"),
+            Owner = new TypeNode.Fqn(facade), Callee = facade + ".pick",
             Pc = 1, Ga = 0, DeclarationId = identity == null ? default : identity,
         };
         var exact = InlineSplice.ResolvePayload(Call("pick-int"), index, null);
@@ -161,7 +161,7 @@ static class InlineBirStashTests
             Ret = integer, Body = Array.Empty<IBirStatement>(),
         };
         var forwardCall = new BirCallInline {
-            Owner = new TypeNode.Fqn("Relay"), Callee = new TypeNode.Fqn("Relay.take"),
+            Owner = new TypeNode.Fqn("Relay"), Callee = "Relay.take",
             DeclarationId = take.DeclarationId, Pc = 1, Ga = 0, Args = new IBirExpression[] { null },
             SemanticOwner = "Relay", RetType = integer,
         };
