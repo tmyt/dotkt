@@ -19,7 +19,7 @@ def nodes(value):
 def facts(declaration, name):
     if name == "representation":
         return [decoded_types[id(declaration)]] if id(declaration) in decoded_types else []
-    return [executable_payload(attr, sys.argv[5]) if name == "KotlinInline"
+    return [executable_payload(attr, sys.argv[5]) if name == "KotlinBody"
             else metadata_attribute(attr, declaration) for attr in declaration.get("attrs", [])
             if attr.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
 
@@ -112,7 +112,7 @@ assert not any(edge["name"] == "DotKt.Runtime.CompilerServices.KotlinMutableIter
                for declaration in (child, view) for edge in declaration.get("interfaces", []))
 inline = next(method for method in iterable_producer["methods"] if any(
     fact.get("name", method["name"]) == "inlineReadOnlyChild" for fact in facts(method, "KotlinDeclarationIdentity")))
-payload, = facts(inline, "KotlinInline")
+payload, = facts(inline, "KotlinBody")
 assert payload["params"][0]["type"]["t"] == "fn"
 selected_new, = [item for item in nodes(payload["body"]) if item.get("k") == "new"]
 selected_identity = selected_new["constructorDeclarationId"]

@@ -99,7 +99,15 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
     }
     fun visit(container: IrDeclarationContainer) {
         for (declaration in container.declarations) when (declaration) {
-            is IrClass -> visit(declaration)
+            is IrClass -> {
+                val constructors = declaration.declarations.filterIsInstance<IrConstructor>()
+                when (declaration.name.asString()) {
+                    "ClearedConstructor" -> constructors.single().metadata = null
+                    "CopiedConstructor" -> constructors.single { !it.isPrimary }.metadata =
+                        constructors.single { it.isPrimary }.metadata
+                }
+                visit(declaration)
+            }
             is IrSimpleFunction -> lower(declaration)
             is IrProperty -> declaration.getter?.let { current ->
                 val getter = if (target(current) && declaration.parent is IrClass && declaration.backingField == null) {

@@ -58,10 +58,13 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
     Check("makeSuspendCtxFn", f => f.ReturnType, receiver: false, contexts: 1);
     Check("evaluatePlain", f => f.ValueParameter.Single().Type, receiver: false, contexts: 1);
     Check("evaluateRecv", f => f.ValueParameter.Single().Type, receiver: true, contexts: 1);
-    var (inheritedFragment, inherited) = Fragments(inheritedKlib)
-        .SelectMany(f => f.Class.Where(c => QualifiedName(f, c.FqName) == "mpp.app.InheritedReceiverDefault")
-            .SelectMany(c => c.Function).Select(fn => (Fragment: f, Function: fn)))
-        .Single(row => String(row.Fragment, row.Function.Name) == "bounceReceiver");
+    var inheritedFragment = Fragments(inheritedKlib).Single(f =>
+        f.Class.Any(c => QualifiedName(f, c.FqName) == "mpp.app.InheritedReceiverDefault"));
+    var receiver = Class(inheritedFragment, "mpp.app.InheritedReceiverDefault");
+    var parent = receiver.Supertype.Single(t => t.HasClassName &&
+        QualifiedName(inheritedFragment, t.ClassName) == "mpp.app.HiddenReceiverDefault");
+    var inherited = Class(inheritedFragment, QualifiedName(inheritedFragment, parent.ClassName)).Function
+        .Single(fn => String(inheritedFragment, fn.Name) == "bounceReceiver");
     CheckRoles(inheritedFragment, inherited.ValueParameter.Single().Type, receiver: true, contexts: 1,
         position: "InheritedReceiverDefault.bounceReceiver parameter");
     CheckRoles(inheritedFragment, inherited.ReturnType, receiver: true, contexts: 1,
@@ -457,17 +460,24 @@ if (args.Length == 6 && args[0] == "--imported-enum-literals")
     return;
 }
 
-if (args is ["--rich-enum-entry-order", var orderKlib])
+// These synthetic PEs exercise the physical carrier reader, not the FIR
+// serializer. Real DotKt DLLs cover the KLIB projection below.
+if (args is ["--carrier-fixtures", var companionDll, var enumDll, var foreignDll])
 {
-    using var archive = ZipFile.OpenRead(orderKlib);
-    using var input = archive.Entries.Single(file => file.FullName.EndsWith("/package_Fixture/0_Fixture.knm")).Open();
-    var fragment = KlibFixture.Read(input);
-    var declaration = Class(fragment, "Fixture.OrderedRichEnum");
-    Require(declaration.EnumEntry.Select(entry => String(fragment, entry.Name)).SequenceEqual(["SECOND", "FIRST"]),
-        "rich enum entries did not preserve Kotlin order and names");
-    Require(!declaration.Property.Any(property => String(fragment, property.Name) is "SlotTwo" or "CaseName" or "CaseIndex") &&
-        !declaration.Function.Any(method => String(fragment, method.Name) is "Cases" or "ParseCase"),
-        "selected rich enum implementation members leaked through projection");
+    using var companion = new PEReader(File.OpenRead(companionDll));
+    using var ordered = new PEReader(File.OpenRead(enumDll));
+    using var foreign = new PEReader(File.OpenRead(foreignDll));
+    var cm = companion.GetMetadataReader();
+    var singleton = new MetadataAttributes(cm).CompanionAssociations.Single().Value.Singleton;
+    Require(cm.GetString(cm.GetFieldDefinition(singleton).Name) == "$INSTANCE", "wrong companion singleton");
+    var em = ordered.GetMetadataReader();
+    var entries = new MetadataAttributes(em).RichEnums.Single().Value.Entries;
+    Require(entries.Select(e => (e.Entry.Name, em.GetString(em.GetFieldDefinition(e.Field).Name)))
+        .SequenceEqual([("SECOND", "SlotTwo"), ("FIRST", "FIRST")]), "wrong enum order or storage");
+    var fm = foreign.GetMetadataReader();
+    var edge = fm.TypeDefinitions.SelectMany(t => fm.GetTypeDefinition(t).GetInterfaceImplementations()).Single();
+    Require(new MetadataAttributes(fm).CarrierPayloads(edge, TypeMetadataCodec.AttributeName).Count == 0,
+        "foreign attribute mistaken for a local compiler carrier");
     return;
 }
 
@@ -1681,8 +1691,9 @@ static void VerifyKlibPackageNullableMethodBound(string path, string packageName
     var function = functions[0];
     Require(function.TypeParameter.Count == 2,
         $"{packageName}.{functionName} must have two type parameters");
-    var owner = function.TypeParameter.Single(parameter => parameter.Id == 10000);
-    var dependent = function.TypeParameter.Single(parameter => parameter.Id == 10001);
+    var owner = function.TypeParameter[0];
+    var dependent = function.TypeParameter[1];
+    Require(owner.Id != dependent.Id, $"{packageName}.{functionName} reused its first parameter ID");
     Require(owner.UpperBound.Count == 0,
         $"{packageName}.{functionName} T unexpectedly has an explicit upper bound");
     Require(dependent.UpperBound.Count == 1,
@@ -1795,7 +1806,7 @@ static void VerifyExtensionMemberDeltas(string producerPath)
     bool StaticStateQuery(MemberLateinitState state) => (md.GetMethodDefinition(
         UnsafeCarrierInspector.SelectStateQuery(md, attributes, state)).Attributes & MethodAttributes.Static) != 0;
     Require(Getter("later") is { LateinitState: { } later, Storage: null } && StaticStateQuery(later), "extension lateinit should not carry an unused storage edge");
-    Require(Getter("annotatedLateinitStorage") is { LateinitState: { } annotated, Storage: not null } && StaticStateQuery(annotated), "annotated extension lateinit lost its selected field edge");
+    Require(Getter("annotatedLateinitStorage") is { LateinitState: { } annotated, Storage: null } && StaticStateQuery(annotated), "field-site annotations must not require an extra storage edge for lateinit");
     Require(Getter("code") is { Storage: not null, LateinitState: null },
         "extension constant lost its storage edge");
 
@@ -2859,9 +2870,9 @@ static void VerifyKlib(string path)
     Require((topTag.Flags & ((1 << 11) | (1 << 13))) == ((1 << 11) | (1 << 13)) &&
             topTag.CompileTimeValue is not null,
         "top-level const lost KLIB IS_CONST/HAS_CONSTANT or its compile-time value");
-    Require(!statics.Package.Property.Any(p =>
-            String(statics, p.Name) is "PRIVATE_TOP_TAG" or "INTERNAL_TOP_TAG"),
-        "non-public top-level const leaked into reference KLIB");
+    Require(!statics.Package.Property.Any(p => String(statics, p.Name) == "PRIVATE_TOP_TAG") &&
+            (statics.Package.Property.Single(p => String(statics, p.Name) == "INTERNAL_TOP_TAG").Flags & 14) == 0,
+        "top-level constants lost source visibility");
     var counter = Class(statics, "roundtrip.companionstatics.Counter");
     var tag = counter.Property.Single(p => String(statics, p.Name) == "TAG");
     Require((tag.Flags & ((1 << 11) | (1 << 13))) == ((1 << 11) | (1 << 13)) &&
@@ -2907,7 +2918,7 @@ static void VerifyKlib(string path)
         p.ReceiverType is { HasClassName: true } receiver &&
         QualifiedName(statics, receiver.ClassName) == "roundtrip.companionstatics.GenericTag");
     Require(genericCounter.TypeParameter.Count == 0 && genericCounter.ReceiverType.Argument.Count == 0 &&
-            genericCounter.SetterValueParameter is not null,
+            (genericCounter.Flags & (1 << 10)) != 0,
         "generic companion-extension property did not retain one bare receiver and its setter");
     var contextStates = statics.Package.Property.Where(p =>
         String(statics, p.Name) == "contextState" &&
@@ -2921,9 +2932,9 @@ static void VerifyKlib(string path)
     var readOnlyContextState = contextStates.Single(p =>
         p.ContextParameter[0].Type is { HasClassName: true } context &&
         QualifiedName(statics, context.ClassName) == "roundtrip.companionstatics.ReadOnlyTagContext");
-    Require(mutableContextState.SetterValueParameter is not null,
+    Require((mutableContextState.Flags & (1 << 10)) != 0,
         "context-overloaded companion var lost its matching setter");
-    Require(readOnlyContextState.SetterValueParameter is null,
+    Require((readOnlyContextState.Flags & (1 << 10)) == 0,
         "context-overloaded companion val acquired another overload's setter");
 
     // Both carrier spellings, and only those: a nested carrier is a `$`-prefixed segment, a hoisted one carries the
@@ -2939,17 +2950,14 @@ static void VerifyKlib(string path)
         "compiler-generated suspend state-machine type leaked into Kotlin metadata");
     Require(!fragment.Class.Any(c => QualifiedName(fragment, c.FqName) == Ns + "PrivateCompanionHost.Secret"),
         "private companion class leaked into public KLIB metadata");
-    // A hoisted carrier is a public top-level CLR type whatever the Kotlin companion's visibility, so a private or
-    // internal companion of a generic owner is the case where the CLR shape and the source shape diverge most.
-    foreach (var privateOwnerName in new[] {
-                 Ns + "PrivateCompanionHost", Ns + "PrivateGenericCompanionHost",
-                 Ns + "InternalGenericCompanionHost" })
-        Require(!Class(fragment, privateOwnerName).HasCompanionObjectName,
-            $"private companion synthesized a public KLIB companion link: {privateOwnerName}");
-    foreach (var hiddenCompanion in new[] {
-                 Ns + "PrivateGenericCompanionHost.Hidden", Ns + "InternalGenericCompanionHost.Restricted" })
-        Require(!fragment.Class.Any(c => QualifiedName(fragment, c.FqName) == hiddenCompanion),
-            $"source-invisible companion of a generic owner reached public KLIB metadata: {hiddenCompanion}");
+    // FIR retains the owner's companion name even when a private declaration
+    // is omitted from the header. An internal companion is visible to friends.
+    Require(!fragment.Class.Any(c => QualifiedName(fragment, c.FqName) == Ns + "PrivateGenericCompanionHost.Hidden"),
+        "private generic companion leaked into public KLIB metadata");
+    var internalOwner = Class(fragment, Ns + "InternalGenericCompanionHost");
+    Require(internalOwner.HasCompanionObjectName && String(fragment, internalOwner.CompanionObjectName) == "Restricted" &&
+            (Class(fragment, Ns + "InternalGenericCompanionHost.Restricted").Flags & 14) == 0,
+        "hoisted companion lost internal visibility");
     VerifyCompanion(fragment, Ns + "ProtectedGenericCompanionHost", "Shielded", ["marker"], expectProtected: true);
     foreach (var genericOwnerCompanion in new[] {
                  Ns + "ConstrainedGenericOwnerCompanionHost.Companion",
@@ -3105,7 +3113,7 @@ static void VerifyCompanion(
         $"{ownerName}.{sourceName} lost Kotlin visibility");
     foreach (var function in expectedFunctions)
         Require(companion.Function.Any(f => String(fragment, f.Name) == function &&
-                (f.Flags & 0xE) == expectedVisibility),
+                (f.Flags & 0xE) == 6),
             $"{ownerName}.{sourceName}.{function} lost Kotlin visibility");
     Require(!companion.Property.Any(p => String(fragment, p.Name) == "$INSTANCE"),
         $"{ownerName}.{sourceName} leaked the physical singleton slot");

@@ -2507,6 +2507,12 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 var defaultName = DefaultIndexedMember((pair.Getter ?? pair.Setter)!.Interface);
                 var isOperator = defaultName is null || propertyName == defaultName;
+                // A hidden storage interface contributes CLR members, not a
+                // second Kotlin indexing protocol. The source operator (including
+                // its inherited or delegated modality) is already in FIR.
+                if (carrierViewsOnly && isOperator && accessorGroup.All(item =>
+                        item.NativeOwner != null && carrierSlots.Contains(item.NativeOwner)))
+                    continue;
                 if (pair.Getter is { } indexerGetter)
                 {
                     var function = InheritedFunction(indexerGetter, isOperator ? "get" : indexerGetter.Name,
@@ -7444,6 +7450,16 @@ internal sealed class NameTable
         Strings = fragment.Strings;
         QualifiedNames = fragment.QualifiedNames;
         for (var i = 0; i < Strings.String.Count; ++i) _strings.TryAdd(Strings.String[i], i);
+        // Reuse FIR's existing classifier rows without merging same-named
+        // classifiers from different assemblies or renumbering plugin data.
+        var scopes = new Dictionary<int, string>();
+        for (var i = 0; i < fragment.ClassifierAuthority.Count; i += 2)
+            scopes.Add(fragment.ClassifierAuthority[i], StringValue(fragment.ClassifierAuthority[i + 1]));
+        for (var i = 0; i < QualifiedNames.QualifiedName.Count; ++i)
+        {
+            var row = QualifiedNames.QualifiedName[i];
+            _qualified.TryAdd((row.ParentQualifiedName, row.ShortName, row.Kind, scopes.GetValueOrDefault(i)), i);
+        }
     }
 
     private readonly Dictionary<string, int> _strings = new(StringComparer.Ordinal);

@@ -34,6 +34,8 @@ fun main() {
     check(result == 73)
     check(pluginprobe.api.render(content = 19) == 19)
     check(pluginprobe.api.Sample().number == 73)
+    check(pluginprobe.api.ClearedConstructor(23).value == 23)
+    check(pluginprobe.api.CopiedConstructor(31).value == 31)
     val writable = pluginprobe.api.Writable()
     writable.number = 42
     check(!FixtureNative.CompositeRef.HasWritablePropertyRow())

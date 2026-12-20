@@ -27,10 +27,15 @@ private open class CollapsedText(val value: CharSequence?) {
 }
 private class DerivedText(a: String, b: String) : CollapsedText(a + b)
 private class ImportedText(value: BoundarySequence?) : CollapsedText(value)
+private class ImportedBase : roundtrip.portabletext.TextBase("base", arrayOf<CharSequence>("element"))
 
 class CharSequenceBoundaryTests {
     @TestAttribute
     fun collapsedArrayReturnsPreserveTheOriginalStorage() {
+        check(echoTextVector(arrayOf<CharSequence>("direct"))[0] == "direct")
+        check(echoTextVector(Array<CharSequence>(1) { "init" })[0] == "init")
+        val derived = ImportedBase()
+        check(derived.text == "base" && derived.vector[0] == "element")
         val builder = StringBuilder("before")
         val original = textVector(builder)
         builder.append("!")

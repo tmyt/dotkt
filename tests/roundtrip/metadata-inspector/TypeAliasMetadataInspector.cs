@@ -114,11 +114,12 @@ internal static class TypeAliasMetadataInspector
                 Require(fragments.SelectMany(part => part.Class.Where(klass => QualifiedName(part, klass.FqName) == "roundtrip.aliases.AliasOwner")).Single()
                     .TypeAlias.Count == 2, "nested-only file lost aliases");
             }
-            var actual = fragments.SingleOrDefault(fragment => QualifiedName(fragment, fragment.Package.PackageFqName) == "roundtrip.actualalias");
-            if (actual != null)
+            var actualParts = fragments.Where(fragment => fragment.FqName == "roundtrip.actualalias").ToArray();
+            if (actualParts.Length != 0)
             {
                 foreach (var name in new[] { "Cancellation", "CommonCancellation" })
                 {
+                    var actual = actualParts.Single(f => f.Package.TypeAlias.Any(a => f.Strings.String[a.Name] == name));
                     var alias = actual.Package.TypeAlias.Single(alias => actual.Strings.String[alias.Name] == name);
                     Require(QualifiedName(actual, alias.ExpandedType.ClassName) == "kotlin.coroutines.cancellation.CancellationException",
                         "actualized alias no longer expands to the canonical exception");

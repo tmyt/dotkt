@@ -19,19 +19,29 @@ internal static class KlibFixture
         IEnumerable<Property> properties, IEnumerable<TypeAlias> aliases, Class? klass = null)
     {
         if (table == null) return;
-        KType At(int id) => table.Type[id];
-        for (var i = 0; i < table.Type.Count; ++i)
+        // FIR encodes a declaration's own parameters by name and outer ones
+        // by ID. A shared table row can refer to different parameters in two
+        // declarations: expand it in the scope of each use.
+        IEnumerable<TypeParameter> scope = [];
+        KType At(int id)
         {
-            var type = At(i);
-            if (table.FirstNullable >= 0 && i >= table.FirstNullable) type.Nullable = true;
+            var type = table.Type[id].Clone();
+            if (type.HasTypeParameterName)
+            {
+                type.TypeParameter = scope.Single(p => p.Name == type.TypeParameterName).Id;
+                type.ClearTypeParameterName();
+            }
+            if (table.FirstNullable >= 0 && id >= table.FirstNullable) type.Nullable = true;
             foreach (var arg in type.Argument)
                 if (arg.HasTypeId) arg.Type = At(arg.TypeId);
             if (type.HasOuterTypeId) type.OuterType = At(type.OuterTypeId);
             if (type.HasAbbreviatedTypeId) type.AbbreviatedType = At(type.AbbreviatedTypeId);
             if (type.HasFlexibleUpperBoundId) type.FlexibleUpperBound = At(type.FlexibleUpperBoundId);
+            return type;
         }
         void Bounds(IEnumerable<TypeParameter> parameters)
         {
+            scope = parameters;
             foreach (var param in parameters) param.UpperBound.Add(param.UpperBoundId.Select(At));
         }
         void Value(ValueParameter param)

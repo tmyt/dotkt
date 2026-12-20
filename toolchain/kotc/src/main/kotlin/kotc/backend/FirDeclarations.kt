@@ -3,13 +3,18 @@ package kotc.backend
 import kotc.pipeline.ClrKlibScopeCodec
 import org.jetbrains.kotlin.cli.pipeline.metadata.MetadataFrontendPipelineArtifact
 import org.jetbrains.kotlin.config.languageVersionSettings
+import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.fir.backend.utils.extractFirDeclarations
 import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
+import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
 import org.jetbrains.kotlin.fir.pipeline.Fir2KlibMetadataSerializer
 import org.jetbrains.kotlin.fir.serialization.FirAdditionalMetadataProvider
+import org.jetbrains.kotlin.fir.serialization.FirElementSerializer
+import org.jetbrains.kotlin.fir.serialization.TypeApproximatorForMetadataSerializer
+import org.jetbrains.kotlin.fir.serialization.isNotPrivateOrShouldBeSerialized
 import org.jetbrains.kotlin.fir.serialization.FirKLibSerializerExtension
 import org.jetbrains.kotlin.fir.serialization.serializeSingleFirFile
 import org.jetbrains.kotlin.ir.declarations.IrFunction
@@ -24,7 +29,7 @@ import java.util.Base64
 
 /** Let the upstream serializer associate declarations with the selected IR symbols. No
  * matching by declaration order or by the (possibly plugin-modified) physical signature. */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
+@OptIn(UnsafeDuringIrConstructionAPI::class, org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess::class)
 internal fun serializeDeclarations(
     frontend: MetadataFrontendPipelineArtifact,
     result: Fir2IrActualizedResult,
@@ -60,8 +65,34 @@ internal fun serializeDeclarations(
     serializer.forEachFile { _, _, file, _, packageName ->
         val extension = FirKLibSerializerExtension(components.session, components.scopeSession, components.firProvider,
             configuration.metadataVersion(), false, links)
-        val fragment = serializeSingleFirFile(file, components.session, components.scopeSession,
+        // Header serialization skips private classes. An annotation and its
+        // enclosing classes can still participate in public API (e.g. opt-in
+        // and DSL markers). Serialize those declarations with the same tables,
+        // without exposing unrelated private callables or changing visibility.
+        val hidden = mutableListOf<FirRegularClass>()
+        fun collect(klass: FirRegularClass, enclosingHidden: Boolean): Boolean {
+            val omitted = enclosingHidden || !klass.isNotPrivateOrShouldBeSerialized(true)
+            var needed = klass.classKind == ClassKind.ANNOTATION_CLASS
+            for (member in klass.declarations)
+                if (member is FirRegularClass && collect(member, omitted)) needed = true
+            if (omitted && needed) hidden += klass
+            return needed
+        }
+        for (decl in file.declarations) if (decl is FirRegularClass) collect(decl, false)
+        val extra = hidden.map { klass ->
+            FirElementSerializer.create(components.session, components.scopeSession, klass, extension,
+                null, TypeApproximatorForMetadataSerializer(components.session), settings, produceHeaderKlib = true)
+                .classProto(klass, file).build()
+        }
+        val headerPart = serializeSingleFirFile(file, components.session, components.scopeSession,
             actualized, extension, settings, produceHeaderKlib = true)
+        val fragment = if (extra.isEmpty()) headerPart else headerPart.toBuilder().apply {
+            for (proto in extra) {
+                addClass_(proto)
+                addExtension(KlibMetadataProtoBuf.className, proto.fqName)
+            }
+            setExtension(KlibMetadataProtoBuf.isEmpty, false)
+        }.build()
         val selection = TypeAliasDeclarations.classifierIdentity(frontend, file.moduleData.session)
         val scoped = ClrKlibScopeCodec.encode(fragment, authority, selection)
         // Preserve UTF-16 code units before protobuf's UTF-8 writer can replace

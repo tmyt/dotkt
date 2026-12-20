@@ -36,9 +36,16 @@ internal sealed partial class AssemblyScanner
         // package/nested-type boundary. Do not search the reference universe or use
         // the CLR spelling of a lifted companion as its Kotlin classifier.
         var owners = new Dictionary<(string Package, string Classes), TypeDefinitionHandle>();
+        var native = new Dictionary<(string Package, string Name, int Arity), TypeDefinitionHandle>();
         foreach (var type in _md.TypeDefinitions)
         {
             var facts = _attrs.TypeFacts(type);
+            if (facts == null && _md.GetTypeDefinition(type) is var def &&
+                (def.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public)
+            {
+                var path = KotlinDefinitionPath(type);
+                native.Add((path.Package, path.Chain.Single(), def.GetGenericParameters().Count), type);
+            }
             if (facts?.Role != KotlinTypeRole.Authored && facts?.Companion == null) continue;
             var (package, chain) = KotlinDefinitionPath(type);
             owners.Add((package, string.Join('/', chain)), type);
@@ -57,6 +64,14 @@ internal sealed partial class AssemblyScanner
             .Where(row => row.Id != null).ToDictionary(row => row.Id!, row => row.Accessors, StringComparer.Ordinal);
         foreach (var (_, fragment) in parts)
         {
+            // The standalone compiler need not know the final PE name. Bind
+            // self references to this module; never retarget external scopes.
+            var scopes = fragment.ClassifierAuthority;
+            var self = _md.GetString(_md.GetAssemblyDefinition().Name);
+            int? module = null;
+            for (var i = 1; i < scopes.Count; i += 2)
+                if (self != fragment.DeclaringAssembly && fragment.Strings.String[scopes[i]] == fragment.DeclaringAssembly)
+                    scopes[i] = module ??= new NameTable(fragment).String(self);
             var names = new NameTable(fragment);
             var signatures = FragmentSignatures(names);
 
@@ -100,7 +115,10 @@ internal sealed partial class AssemblyScanner
                         var field = fields[key];
                         var owner = _md.GetFieldDefinition(field).GetDeclaringType();
                         if (topLevel) prop.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, owner));
-                        prop.PropertyAnnotation.Add(ClrFieldAnnotation(names));
+                        var marker = ClrFieldAnnotation(names);
+                        if (!prop.PropertyAnnotation.Any(a => a.Id == marker.Id ||
+                            a.Id == names.Class("kotlin.clr.ClrField", MetadataAttributes.StdlibClassifierAssembly)))
+                            prop.PropertyAnnotation.Add(marker);
                         AttachFieldKey(prop, names, owner, _md, field);
                         prop.Flags |= 1;
                     }
@@ -116,8 +134,9 @@ internal sealed partial class AssemblyScanner
             }
 
             Members(fragment.Package.Function, fragment.Package.Property, true);
-            foreach (var klass in fragment.Class)
+            for (var i = 0; i < fragment.Class.Count; ++i)
             {
+                var klass = fragment.Class[i];
                 var chain = new Stack<string>();
                 for (var index = klass.FqName; index >= 0;)
                 {
@@ -125,6 +144,15 @@ internal sealed partial class AssemblyScanner
                     if (row.Kind != QualifiedNameTable.Types.QualifiedName.Types.Kind.Class) break;
                     chain.Push(names.StringValue(row.ShortName));
                     index = row.ParentQualifiedName;
+                }
+                // @ClrClass publishes a top-level ordinary CLR type, even in a
+                // mixed assembly. Its methods carry no Kotlin declaration links.
+                if (chain.Count == 1 && klass.ClassAnnotation.Count != 0 &&
+                    klass.ClassAnnotation.Any(a => a.Id == names.Class("kotlin.clr.ClrClass", MetadataAttributes.StdlibClassifierAssembly)))
+                {
+                    var clr = native[(fragment.FqName, chain.Peek(), klass.TypeParameter.Count)];
+                    fragment.Class[i] = ReadClass(clr, _md.GetTypeDefinition(clr), names, signatures);
+                    continue;
                 }
                 Members(klass.Function, klass.Property, false);
                 if (owners.TryGetValue((fragment.FqName, string.Join('/', chain)), out var owner))
@@ -162,7 +190,8 @@ internal sealed partial class AssemblyScanner
                                 !_attrs.IsDotKtImplementationMethod(method) &&
                                 _attrs.DeclarationIdentity(method) is { PhysicalOnly: false };
                             foreach (var accessor in accessors)
-                                if (Obligation(accessor.Getter) || Obligation(accessor.Setter))
+                                if ((Obligation(accessor.Getter) || Obligation(accessor.Setter)) &&
+                                    (accessor.Getter.IsNil || KotlinPropertyAccessorCarrier(accessor.Getter)?.Inherited != true))
                                 {
                                     klass.Property.Add(KotlinAccessorProperty(owner, accessor.Declaration, accessor.Name,
                                         accessor.Getter, accessor.Setter, names, decoder, ids));

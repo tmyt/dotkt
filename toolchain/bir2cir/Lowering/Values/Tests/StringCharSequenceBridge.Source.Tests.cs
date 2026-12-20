@@ -191,7 +191,7 @@ static partial class StringCharSequenceBridge
             var ctorSlots = ConstructorSlots(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { local } } }, null);
             var localOwner = new TypeNode.Fqn("CtorOwner");
             var foreignOwner = localOwner with { KotlinAssembly = "Producer" };
-            Require(ctorSlots(localOwner, "selected-ctor") is [TypeNode.Fqn { Name: "kotlin.String" }]
+            Require(ctorSlots(localOwner, "selected-ctor", new[] { T(CharSeq) }) is [TypeNode.Fqn { Name: "kotlin.String" }]
                 && ctorSlots(foreignOwner, "selected-ctor", new[] { T(CharSeq) }) == null,
                 "a scoped constructor must not use the local declaration's slots");
             var asserted = new BirValueBlock { Result = new BirConditional {

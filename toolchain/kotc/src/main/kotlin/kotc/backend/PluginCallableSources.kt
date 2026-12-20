@@ -13,7 +13,7 @@ import org.jetbrains.kotlin.ir.declarations.*
 
 /** Associate FIR declarations with IR targets, even when a plugin replaces a callable. */
 class PluginCallableSources internal constructor(private val frontend: MetadataFrontendPipelineArtifact) : IrGenerationExtension {
-    private data class Original(val function: IrSimpleFunction, val property: IrProperty?)
+    private data class Original(val function: IrFunction, val property: IrProperty?)
     private val originals = mutableMapOf<FirCallableDeclaration, Original>()
 
     private fun IrFunction.fir(): FirCallableDeclaration? {
@@ -39,19 +39,18 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
 
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
         for (file in moduleFragment.files) visit(file) { fn ->
-            if (fn is IrSimpleFunction)
-                fn.fir()?.let { originals[it] = Original(fn, fn.correspondingPropertySymbol?.owner) }
+            fn.fir()?.let { originals[it] = Original(fn, (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner) }
         }
     }
 
     internal fun metadata(result: Fir2IrActualizedResult, emitter: BirEmitter): String {
         val live = mutableSetOf<IrFunction>()
         val bindings = mutableMapOf<FirCallableDeclaration, IrFunction>()
-        val representatives = mutableMapOf<FirCallableDeclaration, MutableList<IrSimpleFunction>>()
+        val representatives = mutableMapOf<FirCallableDeclaration, MutableList<IrFunction>>()
         for (file in result.irModuleFragment.files) visit(file) { fn ->
             live += fn
             fn.fir()?.let {
-                if (fn is IrSimpleFunction && originals.isNotEmpty()) representatives.getOrPut(it) { mutableListOf() }.add(fn)
+                if (it in originals) representatives.getOrPut(it) { mutableListOf() }.add(fn)
                 bindings[it] = fn
             }
         }
