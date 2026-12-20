@@ -8,7 +8,7 @@ import org.jetbrains.kotlin.cli.common.arguments.preprocessCommandLineArguments
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSourceLocation
 import org.jetbrains.kotlin.cli.common.messages.MessageCollectorWithDiagnosticId
-import org.jetbrains.kotlin.cli.common.messages.PlainTextMessageRenderer
+import org.jetbrains.kotlin.cli.common.messages.MessageRenderer
 import org.jetbrains.kotlin.config.Services
 import org.jetbrains.kotlin.platform.CommonPlatforms
 import org.jetbrains.kotlin.util.PerformanceManagerImpl
@@ -62,17 +62,13 @@ private class MsBuildMessageCollector(private val verbose: Boolean) : MessageCol
 	override fun clear() { errors = false }
 	override fun hasErrors() = errors
 
-	// Keep Kotlin's message casing, source excerpt and caret, but own the diagnostic header.
-	private val plain = object : PlainTextMessageRenderer(false) {
-		override fun getName() = "MSBuild"
-		override fun getPath(location: CompilerMessageSourceLocation): String? = null
-	}
-
 	override fun report(severity: CompilerMessageSeverity, message: String,
 		location: CompilerMessageSourceLocation?, diagnosticId: String?) {
 		if (!verbose && severity in CompilerMessageSeverity.VERBOSE) return
 		if (severity.isError) errors = true
-		val text = plain.render(severity, message, location)
+		// Exec parses each physical line as a new diagnostic. Keep Kotlin's message casing
+		// but omit the source excerpt (even "val error: String" would fail the build).
+		val text = MessageRenderer.PLAIN_RELATIVE_PATHS.render(severity, message, null)
 		System.err.println(buildString {
 			append(location?.path ?: "kotc")
 			if (location != null && location.line > 0) {
@@ -82,7 +78,8 @@ private class MsBuildMessageCollector(private val verbose: Boolean) : MessageCol
 			}
 			append(": ").append(severity.presentableName)
 			if (!diagnosticId.isNullOrEmpty()) append(' ').append(diagnosticId)
-			append(": ").append(text.removePrefix("${severity.presentableName}: "))
+			append(": ")
+			text.removePrefix("${severity.presentableName}: ").lineSequence().joinTo(this, " ")
 		})
 	}
 }

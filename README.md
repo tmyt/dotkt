@@ -167,7 +167,10 @@ Foo.kt(12,8): error NOTHING_TO_OVERRIDE: 'Post' overrides nothing.
 ```
 
 Editor integrations and log parsers should switch from `file:line:column:` to
-`file(line,column):`. The optional code after `error` or `warning` is the Kotlin
+`file(line,column):` and accept absolute paths. Each diagnostic occupies one line:
+message continuations are joined with spaces, and source excerpts and carets are omitted
+so that MSBuild cannot mistake them for separate errors or warnings.
+The optional code after `error` or `warning` is the Kotlin
 diagnostic name. If Kotlin assigns no code, `kotc` prints just `error:` or `warning:`.
 
 Starting with 0.9.20, the SDK supports

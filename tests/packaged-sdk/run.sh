@@ -467,6 +467,14 @@ fun main() {
 }
 EOF
 	cp "$ROOT/tests/packaged-sdk/fixtures/UnsignedOptIn.kt" "$d/UnsignedOptIn.kt"
+	# Neither a message continuation nor a source excerpt may turn into an MSBuild error.
+	cat > "$d/Diagnostics.kt" <<'EOF'
+@Deprecated("use replacement\nerror: not a second diagnostic") fun old() = "old"
+fun warn() {
+    val error: String = old()
+    println(error)
+}
+EOF
 	# Distinct directories keep these valid source paths even on a case-insensitive filesystem.
 	mkdir -p "$d/a" "$d/b" "$d/c"
 	printf '%s\n' 'package a' 'class One { fun value() = "A" }' > "$d/a/Probe.kt"
@@ -513,16 +521,12 @@ EOF
 	else fail exe "output mismatch" "$(printf -- '--- expected ---\n%s\n--- actual ---\n%s' "$expected" "$actual")"; fi
 
 	# Quiet output contains MSBuild's parsed events, not the compiler's raw stderr.
-	cat > "$d/Diagnostics.kt" <<'EOF'
-@Deprecated("use replacement") fun old() {}
-fun warn() = old()
-class C { override fun Post() {} }
-EOF
-	if (cd "$d" && dotnet build --no-restore -v:q -tl:off -clp:NoSummary -p:DotKtKotcOptions=-Xreport-all-warnings) \
+	echo 'class C { override fun Post() {} }' > "$d/Broken.kt"
+	if (cd "$d" && dotnet build --no-restore -v:q -tl:off -clp:NoSummary) \
 		>"$d/diagnostics.log" 2>&1; then
 		fail diagnostics "build succeeded despite an invalid override"
-	elif ! grep -Fq 'Diagnostics.kt(2,14): warning DEPRECATION:' "$d/diagnostics.log" \
-		|| ! grep -Fq "Diagnostics.kt(3,11): error NOTHING_TO_OVERRIDE: 'Post' overrides nothing." "$d/diagnostics.log"; then
+	elif ! grep -Fq 'Diagnostics.kt(3,25): warning DEPRECATION:' "$d/run.build.log" \
+		|| ! grep -Fq "Broken.kt(1,11): error NOTHING_TO_OVERRIDE: 'Post' overrides nothing." "$d/diagnostics.log"; then
 		fail diagnostics "MSBuild did not preserve Kotlin diagnostic codes and locations" "$(tail -20 "$d/diagnostics.log")"
 	else pass diagnostics; fi
 }
