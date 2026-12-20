@@ -458,7 +458,7 @@ sealed class Pipeline
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
                 foreach (var declaration in source.Types.OrEmpty())
-                    RoundtripMetadata.PublishTypeDefinitionIdentity(declaration, declaration.Name.Value, "stdlib-classifier");
+                    RoundtripMetadata.RecordTypeDefinition(declaration, declaration.Name.Value, "stdlib-classifier");
             // Only authored classifiers enter the dependency KLIB. Capture this before
             // lowering adds internal CLR implementation types with the same accessibility.
             foreach (var type in source.Types.OrEmpty())

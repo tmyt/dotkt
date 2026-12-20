@@ -86,15 +86,8 @@ static partial class RoundtripMetadata
     static BirAttribute TypeMetadataAttribute(TypeMetadata facts) =>
         PlacementCarrier(TypeMetadataCodec.AttributeName, TypeMetadataCodec.Encode(facts));
 
-    internal static bool PublishesDefinitionIdentity(IBirTypeDeclaration type) => type.Attrs.OrEmpty()
-        .Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: AKDeclarationIdentity });
-
-    internal static void PublishTypeDefinitionIdentity(IBirTypeDeclaration type, string sourceDeclaration, string role)
-    {
-        var key = DeclarationIdentityBinding.PhysicalOnlyId(sourceDeclaration, role);
-        type.DefinitionKey = key;
-        AppendHeader(type, IdentityAttribute(new(key, PhysicalOnly: true)));
-    }
+    internal static void RecordTypeDefinition(IBirTypeDeclaration type, string sourceDeclaration, string role) =>
+        type.DefinitionKey = DeclarationIdentityBinding.PhysicalOnlyId(sourceDeclaration, role);
 
     static void FinalizeTypeMetadata(IBirTypeDeclaration type, bool runtimeMode)
     {

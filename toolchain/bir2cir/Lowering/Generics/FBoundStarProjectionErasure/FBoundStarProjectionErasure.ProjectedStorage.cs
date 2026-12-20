@@ -161,8 +161,8 @@ static partial class FBoundStarProjectionErasure
                 () => witnessHierarchy.Value);
             storage.Attrs = storage.Attrs.OrEmpty().Where(a =>
                 a.Attr.OrDefault() is TypeNode.Fqn { Name: RoundtripMetadata.RuntimeClassifierAttribute }).ToArray();
-            if (RoundtripMetadata.PublishesDefinitionIdentity(exact))
-                RoundtripMetadata.PublishTypeDefinitionIdentity(storage, plan.Exact, "stdlib-projected-storage");
+            if (exact.DefinitionKey.HasValue)
+                RoundtripMetadata.RecordTypeDefinition(storage, plan.Exact, "stdlib-projected-storage");
             storage.Methods = storage.Methods.OrEmpty().Where(m => !m.Static.OrDefault()).ToArray();
             storage.Fields = storage.Fields.OrEmpty().Where(f => !f.Static.OrDefault()).ToArray();
             foreach (var field in storage.Fields.Value) field.DeclarationId = default;

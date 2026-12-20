@@ -247,7 +247,7 @@ static partial class SharedSyntheticSynthesis
             // This compiler-owned interface is authored independently in both
             // stdlib images. Publish the same definition roles without admitting
             // these synthesized slots to the Kotlin declaration table.
-            RoundtripMetadata.PublishTypeDefinitionIdentity(definition, CharSeq, "canonical-interface");
+            RoundtripMetadata.RecordTypeDefinition(definition, CharSeq, "canonical-interface");
         }
         return definition;
     }

@@ -146,8 +146,8 @@ static partial class FBoundStarProjectionErasure
             definition.Attrs = definition.Attrs.OrEmpty().Append(ClassifierIdentity()).ToArray();
         }
         erased.Attrs = new[] { ClassifierIdentity() };
-        if (RoundtripMetadata.PublishesDefinitionIdentity(definition))
-            RoundtripMetadata.PublishTypeDefinitionIdentity(erased, owner.Name, "stdlib-existential-carrier");
+        if (definition.DefinitionKey.HasValue)
+            RoundtripMetadata.RecordTypeDefinition(erased, owner.Name, "stdlib-existential-carrier");
         RegisterProjectedStorage(owner, definition, erased, context);
         if (scope != null) erased.NestedIn = scope;
         if (visibility != null) erased.Vis = visibility;

@@ -116,12 +116,12 @@ static partial class SharedSyntheticSynthesis
             "CharSequence builder changed the fixed declaration/association or absent-field contract");
         var shared = BuildCharSequence(publishSharedDefinitions: true);
         var sharedIds = shared.Methods.Value.Select(value => value.RoundtripDeclarationIdentity.Value.DeclarationId.Value).ToArray();
-        Require(RoundtripMetadata.PublishesDefinitionIdentity(shared)
+        Require(shared.DefinitionKey.HasValue
             && sharedIds.Distinct(StringComparer.Ordinal).Count() == shared.Methods.Value.Length
             && sharedIds.SequenceEqual(BuildCharSequence(publishSharedDefinitions: true).Methods.Value
                 .Select(value => value.RoundtripDeclarationIdentity.Value.DeclarationId.Value))
             && shared.Methods.Value.All(value => !value.DeclarationId.IsPresent)
-            && !RoundtripMetadata.PublishesDefinitionIdentity(charSequence)
+            && !charSequence.DefinitionKey.HasValue
             && charSequence.Methods.Value.All(value => !value.RoundtripDeclarationIdentity.IsPresent),
             "shared interface and slots need stable physical IDs, not source IDs or application template metadata");
 
