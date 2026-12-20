@@ -65,14 +65,20 @@ static partial class TypedExecutableFrames
             if (arguments[index] is TypeNode.Tv variable)
                 positions.TryAdd((variable.Scope, variable.I), index);
 
+        TypeNode Bind(TypeNode type) => RewriteType(type, variable =>
+            positions.TryGetValue((variable.Scope, variable.I), out var position)
+                ? new TypeNode.Tv("type", position) : null);
+
+        // The saved SAM supertype is frozen against representation changes, but
+        // still has to enter the same capture frame as the live interface.
+        if (clone is BirClassDefinition sam && sam.KotlinSupertypesPre.OrDefault() is { Interfaces.Count: > 0 } facts)
+            sam.KotlinSupertypesPre = facts.RewriteTypes(Bind);
         return Walk(clone);
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return node;
             return node.RewriteGenericFrame(
-                (role, type) => Rebinds(role) ? RewriteType(type, variable =>
-                    positions.TryGetValue((variable.Scope, variable.I), out var position)
-                        ? new TypeNode.Tv("type", position) : null) : type,
+                (role, type) => Rebinds(role) ? Bind(type) : type,
                 (role, child) => Rebinds(role) ? Walk(child) : child);
         }
     }

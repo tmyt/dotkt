@@ -130,6 +130,9 @@ fun <T> ogProduce(v: T): OgProducer<T> = OgProducer { v }
 // ---- il-gfac : a generic factory keeps State<T> constructed (gp:T), not the open type --------------------------
 class GfacState<T>(val value: T)
 fun <T> gfacState(i: T): GfacState<T> = GfacState(i)
+private fun interface StateHandler<T> { fun handle(value: T) }
+private fun <T> stateHandler(consume: (T) -> Unit): StateHandler<GfacState<T>> =
+    StateHandler { consume(it.value) }
 
 // ---- il-genextnew : constructing an EXTERNAL generic instantiated over a FREE type variable --------------------
 class GenAtomicRef<T>(val a: AtomicReference<T>)
@@ -233,6 +236,14 @@ class GenericTypesTests {
     fun genericFactory() {
         assertEquals(42, gfacState(42).value)      // 42
         assertEquals("hi", gfacState("hi").value)  // hi
+    }
+
+    @TestAttribute
+    fun samConsumesConstructedClass() {
+        val seen = mutableListOf<Int>()
+        StateHandler<GfacState<Int>> { seen.add(it.value) }.handle(gfacState(42))
+        stateHandler<Int> { seen.add(it) }.handle(gfacState(7))
+        assertEquals(listOf(42, 7), seen)
     }
 
     @TestAttribute

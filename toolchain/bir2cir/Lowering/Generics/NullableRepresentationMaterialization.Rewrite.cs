@@ -32,6 +32,10 @@ static partial class NullableRepresentationMaterialization
         var arguments = node.ApplicationTypeArguments.OrDefault();
         var synthetic = node switch { BirNewClosure value => (BirGraphValue)value.SynthClass.OrDefault(),
             BirNewSam value => value.SynthClass.OrDefault(), BirNewSuspendLambda value => value, _ => null };
+        // The SAM owner is admitted only after inlining. Preserve its interface
+        // before expanding the representation arguments in the recipe.
+        if (synthetic is BirClassDefinition sam)
+            PreserveEdges(new(sam), mapping, null);
         if (node is BirNewClosure or BirNewSam && synthetic == null && arguments != null)
         {
             var owner = node switch { BirNewClosure value => value.ClosureType.OrDefault(), BirNewSam value => value.SamType.OrDefault(), _ => null };

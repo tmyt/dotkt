@@ -80,6 +80,18 @@ suspend fun <T> flowTransformationCollectCount(flow: FlowTransformationFlow<T>):
 }
 
 class FlowTransformationTests {
+    private suspend fun <T> collectNested(source: FlowTransformationFlow<FlowTransformationFlow<T>>): List<T> {
+        val values = ArrayList<T>()
+        source.collect { inner -> inner.collect { values.add(it) } }
+        return values
+    }
+
+    @TestAttribute
+    fun suspendSamConsumesConstructedInterface() {
+        val source = flowTransformationUnsafeFlow { emit(flowTransformationFlowOf3(1, 2, 3)) }
+        assertEquals(listOf(1, 2, 3), blockOn { collectNested(source) })
+    }
+
     @TestAttribute
     fun nestedCrossinlineCaptureChain() {
         val base = flowTransformationFlowOf(1, 2, 3, 4, 5, 6)

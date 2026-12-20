@@ -77,6 +77,19 @@ static class SupertypeGraph
         return result;
     }
 
+    // A Kotlin SAM implements a single direct interface. Record the pair in the
+    // admitted owner's frame, not under the pre-inline recipe's name.
+    internal static void AdmitSyntheticSlotOwner(BirClassDefinition type, Dictionary<string, Def> hierarchy,
+        NullableEdgeProjections projections)
+    {
+        if (type.Interfaces.OrEmpty() is not [TypeNode.Fqn physical]) return;
+        var source = type.KotlinSupertypesPre.OrDefault()?.Interfaces is [TypeNode.Fqn original] ? original : physical;
+        var name = type.Name.Value;
+        if (!hierarchy.TryAdd(name, new Def { Name = name, Kind = type.Kind.OrDefault(),
+            Arity = type.TypeParams.OrEmpty().Length, Interfaces = [source] })) return;
+        if (source != physical) projections.Record(name, source, physical);
+    }
+
     static void CollectFrom(JsonNode node, Dictionary<string, Def> result)
     {
         if (node is not JsonObject obj || obj["types"] is not JsonArray types) return;
