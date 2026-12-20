@@ -27,5 +27,8 @@ class NullableSamTests {
         assertTrue(!importedSam<Int>().inspect(42))
         assertEquals(42, importedSupplier<Int>(42).get())
         assertEquals(null, importedSupplier<Int>(null).get())
+        val projected = inspecting<Int> { it == 42 }
+        assertTrue(projected.inspect(SlotValue(42)))
+        assertTrue(!projected.inspect(SlotValue(7)))
     }
 }

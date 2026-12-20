@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.40-rc4 (2026-12-20)
+
+- Fix a TypeLoadException when a generic Kotlin fun interface receives a user-defined generic type, including suspend SAMs used by Flow.flattenMerge (#2594).
+
 ## 0.9.40-rc3 (2026-12-20)
 
 - Fix cross-assembly calls to overloaded generic functions with nullable callbacks or nullable arrays of callbacks (#2592).
