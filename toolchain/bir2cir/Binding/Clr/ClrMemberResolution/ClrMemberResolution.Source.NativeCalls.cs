@@ -185,7 +185,7 @@ static partial class ClrMemberResolution
             : null;
         if (hot == null || hot.IsStatic == instance)
             throw new InvalidOperationException($"bir2cir: referenced suspend call on '{receiver?.Name}' has no selected hot MethodDef");
-        var cold = ReferenceMetadataIndex.PublishedColdEntry(hot);
+        var cold = refs.PublishedColdEntry(hot);
         var dispatch = !instance ? null : linkedHot == null ? Dispatch(cold, open, superCall) : linkedDispatch
             ?? throw new InvalidOperationException("bir2cir: linked suspend call has no selected dispatch");
         var plan = linkedHot == null ? NativeMethodSelection(localTypes, refs, cold, open, receiver.Args, dispatch)

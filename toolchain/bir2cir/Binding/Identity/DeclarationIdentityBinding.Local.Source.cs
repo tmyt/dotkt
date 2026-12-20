@@ -11,13 +11,23 @@ static partial class DeclarationIdentityBinding
     {
         ArgumentNullException.ThrowIfNull(onConsumedIdentity);
         var declarations = new List<(BirFileDeclaration File, IBirTypeDeclaration Owner, BirFunctionDeclaration Method)>();
+        // Generated slots and bridges also refer to physical-only definitions.
+        // Keep those targets addressable after their allocation keys are consumed.
+        var projectedSources = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in roots)
         {
             foreach (var method in file.Methods.OrEmpty())
                 if (method.DeclarationId.HasValue) declarations.Add((file, null, method));
             foreach (var owner in file.Types.OrEmpty())
                 foreach (var method in owner.Methods.OrEmpty())
+                {
+                    if (method.RoundtripMemberOrigin.OrDefault()?.SourceDeclaration.OrDefault() is { } source)
+                        projectedSources.Add(source);
+                    if (method.ExistentialCallable == ExistentialCallableRole.Slot &&
+                        method.LocalMethodDefinition?.OverrideOrigin?.DeclarationId is { } selected)
+                        projectedSources.Add(selected);
                     if (method.DeclarationId.HasValue) declarations.Add((file, owner, method));
+                }
         }
         // Preserve the old strict unique current-ID requirement before any ID
         // is consumed. Generated physical artifacts stay selected by this exact
@@ -54,6 +64,8 @@ static partial class DeclarationIdentityBinding
                     // Report the actual attached occurrence, with its original
                     // ID still present. This is consumption, not retirement.
                     onConsumedIdentity(file, owner, method, id);
+                    if (projectedSources.Contains(id) && !method.RoundtripDeclarationIdentity.HasValue)
+                        RoundtripMetadata.PublishPhysicalMethodDefinition(method, id);
                     method.DeclarationId = default;
                     method.DeclarationSourceName = default;
                 }

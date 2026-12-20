@@ -45,6 +45,7 @@
     <Compile Include="../cir-common/AttributeJson.cs" Link="AttributeJson.cs" />
     <Compile Include="../cir-common/AttributeSelfTest.cs" Link="AttributeSelfTest.cs" />
     <Compile Include="../cir-common/Declaration.Model.Generated.cs" Link="Declaration.Model.Generated.cs" />
+    <Compile Include="../cir-common/DefinitionRows.cs" Link="DefinitionRows.cs" />
     <Compile Include="../cir-common/Executable.Model.Generated.cs" Link="Executable.Model.Generated.cs" />
     <Compile Include="../cir-common/Executable.cs" Link="Executable.cs" />
     <Compile Include="../cir-common/ExecutableSelfTest.cs" Link="ExecutableSelfTest.cs" />

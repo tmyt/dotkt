@@ -23,6 +23,7 @@ static partial class FBoundStarProjectionErasure
             var slot = RuntimeMethodDefinitions.CloneForNewDefinitions(row.EmittedSlot);
             var id = source.DeclarationId.Value;
             slot.DeclarationId = ConstructionSlotId(id);
+            RuntimeMethodDefinitions.IdentityOf(slot).GeneratedFrom = (MethodRole.ConstructedDispatch, id);
             methods.Add(slot);
             context.NativeProofs.TransferIndependentMethodProofs(source, slot);
             var bridge = row.InterfaceForwarder;
@@ -40,8 +41,8 @@ static partial class FBoundStarProjectionErasure
             RoundtripTypeFacts = new TypeMetadata(Flags: KotlinTypeFlags.ConstructedDispatch),
             Interfaces = Array.Empty<TypeNode>(), Ctors = Array.Empty<BirConstructor>(), Fields = Array.Empty<BirFieldDeclaration>(),
             Properties = Array.Empty<BirPropertyDeclaration>() };
-        if (RoundtripMetadata.PublishesDefinitionIdentity(definition))
-            RoundtripMetadata.PublishTypeDefinitionIdentity(view, owner.Name, "stdlib-constructed-dispatch");
+        if (definition.DefinitionKey.HasValue)
+            RoundtripMetadata.RecordTypeDefinition(view, owner.Name, "stdlib-constructed-dispatch");
         context.AttachType(context.Root(owner), view);
         definition.Interfaces = definition.Interfaces.OrEmpty().Append(open).ToArray();
     }
@@ -59,18 +60,20 @@ static partial class FBoundStarProjectionErasure
                 || state.References.IsInterfaceType(owner)) ||
             !state.Projection.TryExistentialCarrier(owner, out var carrier)) return null;
         var id = call.DeclarationId.Value;
+        string slotId;
         TypeNode.Fqn target;
         string member;
         TypeNode[] parameters;
         if (owner.DeclarationAssembly == null && state.Declarations.ConstructedDispatch.TryGetValue(id, out var local))
         {
             target = new TypeNode.Fqn(local.Owner, owner.Args);
+            slotId = ConstructionSlotId(id);
             (member, parameters) = (local.Member, local.Parameters);
         }
         else
         {
-            var slotId = ConstructionSlotId(id);
-            if (!state.References.TryDeclarationSignatureSlot(slotId, out var imported)
+            slotId = state.References.ProjectedEntry(id, MethodRole.ConstructedDispatch);
+            if (slotId == null || !state.References.TryDeclarationSignatureSlot(slotId, out var imported)
                 || state.References.SelectedReferenceMemberOwner(slotId) is not { KotlinAssembly: { } scope } selected) return null;
             target = new TypeNode.Fqn(selected.Name, owner.Args) { Assembly = state.References.LinkAssemblyName(scope) };
             (member, parameters) = (imported.Name, imported.Parameters);
@@ -105,15 +108,15 @@ static partial class FBoundStarProjectionErasure
             exact.Method = member;
             // The exact arm targets the construction slot. Its declaration id is that slot's only identity; the
             // erased carrier MethodDef the cloned call was bound to is not its target.
-            exact.Target = BirInstanceTarget.Kotlin(target, ConstructionSlotId(id));
+            exact.Target = BirInstanceTarget.Kotlin(target, slotId);
             // The retargeted call names the construction slot. Identities of
             // the erased entry it was copied from no longer describe it.
             exact.LocalMethodDefinition = null;
-            if (exact.SelectedGenericCallable != null) exact.SelectedGenericCallable = ConstructionSlotId(id);
+            if (exact.SelectedGenericCallable != null) exact.SelectedGenericCallable = slotId;
             exact.Recv = new BirCast { Type = target, E = recv with { }, Sty = target, _exactBridgeCast = true, _physicalDeclarationSignature = true };
             exact.Args = locals.Select(a => (IBirExpression)(a with { })).ToArray();
             exact._exactExistentialBridgeOwnerCall = true;
-            state.SelectedMethodArgumentSlots[exact] = (id, ConstructionSlotId(id));
+            state.SelectedMethodArgumentSlots[exact] = (id, slotId);
             if (state.MethodWitnesses.TryGetValue(call, out var witnesses)) state.MethodWitnesses[exact] = witnesses;
             var choice = new BirConditional { Type = call.Ret.OrDefault() ?? result,
                 Cond = new BirIsInstance { Type = target, E = recv with { }, ExactDispatchOwner = true },

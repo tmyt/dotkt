@@ -99,7 +99,7 @@ static partial class InheritedMemberOwnerBinding
     {
         if (call.OwnerType.OrDefault() is not TypeNode.Fqn receiver || owner is not TypeNode.Fqn selected
             || !ConstructedOwners(receiver, selected, shapes, references, sourceFrames: true)
-                .Any(reached => (reached.Args ?? []).SequenceEqual(selected.Args ?? [])))
+                .Any(reached => FitsSelectedFrame(selected, reached, references)))
             throw new InvalidOperationException($"bir2cir: inherited call '{call.Method.OrDefault()}' "
                 + "selects a declaring application outside its receiver hierarchy");
     }

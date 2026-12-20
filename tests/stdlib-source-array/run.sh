@@ -35,7 +35,7 @@ env -u DOTKT_BUILD_KLIB "$KOTC" -no-stdlib -classpath "$FE_KLIB:${STDLIB_REFEREN
         tail -60 "$OUT/metadata-kotc.log"
         exit 1
     }
-python3 "$ROOT/tests/stdlib-source-array/check-bir.py" "$OUT/bir" "$OUT/metadata-bir"
+python3 "$ROOT/tests/stdlib-source-array/check-bir.py" "$OUT/bir" "$OUT/metadata-bir" "$STDLIB_REF_DLL.definitions"
 java --class-path "$ROOT/toolchain/kotc/build/install/kotc/lib/*" \
     "$ROOT/tests/stdlib-source-array/ArrayMetadataProbe.java" "$FE_KLIB"
 

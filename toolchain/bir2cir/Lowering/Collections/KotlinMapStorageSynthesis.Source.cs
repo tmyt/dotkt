@@ -240,7 +240,7 @@ static partial class KotlinMapStorageSynthesis
                 Platform(refs, "System.Collections.Generic.IReadOnlyDictionary", K, V),
                 Platform(refs, "System.Collections.IDictionary"), F(KotlinCollectionSlotSynthesis.MapSlots) } };
         // Both images synthesize this public protocol after source classifiers are registered.
-        RoundtripMetadata.PublishTypeDefinitionIdentity(carrier, KotlinCollectionSlotSynthesis.MapSlots, "map-storage");
+        RoundtripMetadata.RecordTypeDefinition(carrier, KotlinCollectionSlotSynthesis.MapSlots, "map-storage");
         return carrier;
     }
 }

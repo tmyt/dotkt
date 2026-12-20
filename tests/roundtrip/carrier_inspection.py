@@ -1,7 +1,10 @@
 """Inspect carriers through their shared typed codecs in the existing C# inspector."""
 import atexit
+import base64
+import struct
 import json
 import os
+from pathlib import Path
 import subprocess
 
 
@@ -24,7 +27,7 @@ def slot_payloads(sites, inspector, role="exact"):
         if method is not None:
             records = [value for value in method.get("attrs", [])
                        if value.get("attr", {}).get("name") ==
-                       "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute"]
+                       "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
             assert len(records) <= 1, "duplicate declaring identity"
             if records:
                 codec, content = records[0]["args"]
@@ -81,7 +84,20 @@ def member_payloads_in_owners(owners, inspector=None):
     return _member_payloads(((method, owner) for owner in owners for method in owner.get("methods", [])), inspector)
 
 
+def _prelink(content, keys):
+    """Give unlinked CIR operands test tokens, preserving their distinct targets."""
+    if not content.get("tokenKeys"):
+        return content["bytes"]
+    blob = bytearray(base64.b64decode(content["bytes"]))
+    for offset, key in zip(content["tokenOffsets"], content["tokenKeys"], strict=True):
+        token = 0x06000001 + len(keys)
+        keys[f"{0:032x}:{token:08X}"] = key
+        struct.pack_into("<I", blob, offset, token)
+    return base64.b64encode(blob).decode()
+
+
 def _member_payloads(sites, inspector):
+    keys = {}
     requests, owners = [], []
     prefix = "DotKt.Runtime.CompilerServices."
     for method, owner in sites:
@@ -91,15 +107,9 @@ def _member_payloads(sites, inspector):
             continue
         assert len(members) == 1, f"duplicate member record for {method['name']}"
         codec, content = members[0]["args"]
-        request = [codec["value"], content["bytes"], method["name"], len(method.get("typeParams", []))]
-        identities = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinDeclarationIdentityAttribute"]
-        assert len(identities) <= 1, f"duplicate declaration identity for {method['name']}"
-        identity = None
-        if identities:
-            codec, content = identities[0]["args"]
-            identity = [codec["value"], content["bytes"]]
+        request = [codec["value"], _prelink(content, keys), method["name"], len(method.get("typeParams", []))]
         owner_arity = len(owner.get("capturedTypeParams", [])) + len(owner.get("typeParams", []))
-        request.extend((identity, [len(method.get("params", [])), owner_arity, method.get("static", False)]))
+        request.append([len(method.get("params", [])), owner_arity, method.get("static", False)])
         owners.append(id(method))
         requests.append(request)
     if not requests:
@@ -108,6 +118,12 @@ def _member_payloads(sites, inspector):
                                                   "--decode-member-carriers"],
                                                  input=json.dumps(requests), text=True))
     assert len(owners) == len(results)
+    for member in results:
+        if "projection" in member:
+            member["projection"] = keys[member["projection"]]
+        origin = member.get("origin", {})
+        if origin.get("sourceDeclaration") in keys:
+            origin["sourceDeclaration"] = keys[origin["sourceDeclaration"]]
     return dict(zip(owners, results))
 
 
@@ -133,12 +149,12 @@ def property_accessors(owner, inspector=None):
             for method in methods}
 
 
-def executable_payload(attribute, inspector):
+def executable_payload(attribute, inspector, keys=None):
     assert attribute["args"][0]["value"] == -1
     codec = attribute["args"][1]["value"]
     assert codec == "bir-msgpack/1", "missing selected executable codec"
     return json.loads(subprocess.check_output([
-        "dotnet", inspector, "--decode-carrier", codec, attribute["args"][2]["bytes"],
+        "dotnet", inspector, "--decode-carrier", codec, _prelink(attribute["args"][2], keys if keys is not None else {}),
     ], text=True))
 
 _record_reader = None
@@ -162,7 +178,22 @@ def metadata_record(arguments, inspector=None, declaration=None):
 
 
 def metadata_attribute(attribute, owner, inspector=None):
-    declaration = owner if attribute["attr"]["name"] == (
-        "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute"
-    ) else None
-    return metadata_record(attribute["args"], inspector, declaration)
+    return metadata_record(attribute["args"], inspector)
+
+
+def fixture_method(cir_path, owner, method):
+    dll = Path(cir_path).parent.parent / "RoundtripProducer.dll"
+    arity = len(owner.get("typeParams", []))
+    name = owner["name"] + (f"`{arity}" if arity else "")
+    return subprocess.check_output(["dotnet", os.environ["METADATA_INSPECTOR_DLL"], "--fixture-method",
+                                    dll, name, method["name"]], text=True).strip()
+
+
+def callable_records(method, inspector=None):
+    for attribute in method.get("attrs", []):
+        if attribute["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute":
+            record = metadata_record(attribute["args"], inspector, method)
+            if record is not None:
+                record["id"] = method["definitionKey"]
+                return [record]
+    return []

@@ -60,6 +60,7 @@ internal static class BirGraphDom
             {
                 case "declarationId": break;
                 case "declarationSourceName": break;
+                case "inheritedSources": break;
                 case "declarationSignatureAllocation": break;
                 case "constructorPrimary": break;
                 case "declarationSemanticSignature": break;
@@ -73,6 +74,7 @@ internal static class BirGraphDom
         {
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             DeclarationSourceName = Field<string>(fields, "declarationSourceName", value => value!.GetValue<string>()),
+            InheritedSources = Field<string[]>(fields, "inheritedSources", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
             DeclarationSignatureAllocation = Field<bool>(fields, "declarationSignatureAllocation", value => value!.GetValue<bool>()),
             ConstructorPrimary = Field<bool>(fields, "constructorPrimary", value => value!.GetValue<bool>()),
             DeclarationSemanticSignature = Field<SourceDeclarationSignature>(fields, "declarationSemanticSignature", value => SourceDeclarationSignature.Read(value!)),
@@ -233,11 +235,15 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "bytes": break;
+                case "tokenOffsets": break;
+                case "tokenKeys": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirOpaqueBytes at {source.GetPath()}");
             }
         return new BirOpaqueBytes
         {
             Bytes = Field<byte[]>(fields, "bytes", value => Convert.FromBase64String(value!.GetValue<string>())),
+            TokenOffsets = Field<int[]>(fields, "tokenOffsets", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
+            TokenKeys = Field<string[]>(fields, "tokenKeys", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
         };
     }
 
@@ -311,6 +317,7 @@ internal static class BirGraphDom
                 case "kotlinMetadata": break;
                 case "declarationAssembly": break;
                 case "roundtripMetadataPending": break;
+                case "definitionKey": break;
                 case "assemblyAttrs": break;
                 case "attrs": break;
                 case "wellKnownRefs": break;
@@ -328,6 +335,7 @@ internal static class BirGraphDom
             KotlinMetadata = Field<string>(fields, "kotlinMetadata", value => value!.GetValue<string>()),
             DeclarationAssembly = Field<string>(fields, "declarationAssembly", value => value!.GetValue<string>()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
             AssemblyAttrs = Field<BirAttribute[]>(fields, "assemblyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             WellKnownRefs = Field<PhysicalMemberTable>(fields, "wellKnownRefs", value => PhysicalMemberTable.Read(value!)),
@@ -2263,6 +2271,7 @@ internal static class BirGraphDom
                 case "retNullableFlags": break;
                 case "retSuspendFnType": break;
                 case "entryPointAttrs": break;
+                case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirFunctionDeclaration at {source.GetPath()}");
             }
         return new BirFunctionDeclaration
@@ -2367,6 +2376,7 @@ internal static class BirGraphDom
             RetNullableFlags = Field<int[]>(fields, "retNullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             RetSuspendFnType = Field<TypeNode>(fields, "retSuspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             EntryPointAttrs = Field<BirAttribute[]>(fields, "entryPointAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
@@ -2398,6 +2408,7 @@ internal static class BirGraphDom
                 case "localCtorIndex": break;
                 case "preStmts": break;
                 case "pos": break;
+                case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirConstructor at {source.GetPath()}");
             }
         return new BirConstructor
@@ -2424,6 +2435,7 @@ internal static class BirGraphDom
             LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
             PreStmts = Field<IBirStatement[]>(fields, "preStmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
@@ -2480,6 +2492,7 @@ internal static class BirGraphDom
                 case "nullableFlags": break;
                 case "suspendFnType": break;
                 case "pos": break;
+                case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirFieldDeclaration at {source.GetPath()}");
             }
         return new BirFieldDeclaration
@@ -2531,6 +2544,7 @@ internal static class BirGraphDom
             NullableFlags = Field<int[]>(fields, "nullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             SuspendFnType = Field<TypeNode>(fields, "suspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
@@ -2655,6 +2669,7 @@ internal static class BirGraphDom
                 case "clrEvents": break;
                 case "underlying": break;
                 case "entries": break;
+                case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInterfaceDefinition at {source.GetPath()}");
             }
         return new BirInterfaceDefinition
@@ -2692,6 +2707,7 @@ internal static class BirGraphDom
             ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
             Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
@@ -2794,6 +2810,7 @@ internal static class BirGraphDom
                 case "mods": break;
                 case "clrEvents": break;
                 case "underlying": break;
+                case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirEnumDefinition at {source.GetPath()}");
             }
         return new BirEnumDefinition
@@ -2828,6 +2845,7 @@ internal static class BirGraphDom
             Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
             ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
@@ -2883,6 +2901,7 @@ internal static class BirGraphDom
                 case "capturedTypeParams": break;
                 case "underlying": break;
                 case "entries": break;
+                case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirClassDefinition at {source.GetPath()}");
             }
         return new BirClassDefinition
@@ -2933,6 +2952,7 @@ internal static class BirGraphDom
             CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
             Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 

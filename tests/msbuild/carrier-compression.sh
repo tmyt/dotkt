@@ -90,7 +90,7 @@ def read(configuration):
     return records
 debug,release=read('Debug'),read('Release')
 assert all(r['codec']=='bir-msgpack/1' for r in debug), 'Debug performed carrier compression'
-for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute','KotlinDeclarationIdentityAttribute'):
+for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
     assert any(r['name']==kind and r['codec']=='bir-msgpack+deflate/1' for r in release), kind+' missing compression'
 for index in (-1, 0):
     assert any(r['name']=='KotlinBodyAttribute' and r['index']==index and r['codec']=='bir-msgpack+deflate/1' for r in release), index

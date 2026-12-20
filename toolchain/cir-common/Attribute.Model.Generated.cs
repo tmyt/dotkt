@@ -48,7 +48,7 @@ public abstract partial record AttributeArgument
     public sealed partial record Float64Value([property: JsonPropertyName("bits")] long Bits) : AttributeArgument, IScalarValue;
     public sealed partial record TextValue([property: JsonPropertyName("value")] string Value) : AttributeArgument, IScalarValue;
     public sealed partial record Utf16Value([property: JsonPropertyName("units")] ushort[] Units) : AttributeArgument, IScalarValue;
-    public sealed partial record BytesValue([property: JsonPropertyName("bytes")] byte[] Bytes) : AttributeArgument;
+    public sealed partial record BytesValue([property: JsonPropertyName("bytes")] byte[] Bytes, [property: JsonPropertyName("tokenOffsets"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? TokenOffsets = null, [property: JsonPropertyName("tokenKeys"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? TokenKeys = null, [property: JsonPropertyName("deflateCodec"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DeflateCodec = null) : AttributeArgument;
     public sealed partial record TypeValue([property: JsonPropertyName("type"), JsonConverter(typeof(TypeNodeMetadataConverter))] TypeNode Type) : AttributeArgument;
     public sealed partial record ArrayValue([property: JsonPropertyName("elems")] AttributeArgument[] Elems, [property: JsonPropertyName("elem"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonConverter(typeof(TypeNodeMetadataConverter))] TypeNode? Elem = null) : AttributeArgument;
     public sealed partial record EnumValue([property: JsonPropertyName("underlying"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Underlying = null, [property: JsonPropertyName("physicalValue"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PhysicalValue = null, [property: JsonPropertyName("ordinal"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Ordinal = null, [property: JsonPropertyName("type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonConverter(typeof(TypeNodeMetadataConverter))] TypeNode? Type = null) : AttributeArgument;
@@ -77,7 +77,7 @@ internal static class AttributeWireContract
         ("f64", ["a", "bits"]),
         ("text", ["a", "value"]),
         ("utf16", ["a", "units"]),
-        ("bytes", ["a", "bytes"]),
+        ("bytes", ["a", "bytes", "tokenOffsets", "tokenKeys", "deflateCodec"]),
         ("type", ["a", "type"]),
         ("array", ["a", "elems", "elem"]),
         ("enum", ["a", "underlying", "physicalValue", "ordinal", "type"]),

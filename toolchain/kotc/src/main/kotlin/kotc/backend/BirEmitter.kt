@@ -220,16 +220,18 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			.getOrPut(capture, ::allocateSourceStorageId)
 	}
 
-	// Only the compiler's frontend KLIB supplies external Kotlin declarations
-	// without a projected CLR owner or a producer's callable identity.
-	internal fun isStdlibCallable(fn: IrSimpleFunction): Boolean =
-		if (ownsSourceCallable(fn)) compilerStdlibSource
-		else clrExternalOwner(fn) == null && carriedDeclarationId(fn) == null
+	// The selected KLIB supplies provenance independently of its CLR row binding.
+	internal fun isStdlibCallable(fn: IrSimpleFunction): Boolean {
+		if (ownsSourceCallable(fn)) return compilerStdlibSource
+		val fir = (fn as? org.jetbrains.kotlin.fir.lazy.Fir2IrLazySimpleFunction)?.fir
+			?: (fn.metadata as? org.jetbrains.kotlin.fir.backend.FirMetadataSource.Function)?.fir
+		return fir?.containerSource?.let { classifierIds?.isStdlibSource(it) } == true
+	}
 
 	internal fun ownsSourceCallable(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 		fn.getPackageFragment() in sourceFragments && (fn !is IrSimpleFunction || !isInheritedSynthetic(fn))
 	internal fun ownsInheritedAbstractDeclaration(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
-		fn is IrSimpleFunction && fn.modality == Modality.ABSTRACT && isInheritedSynthetic(fn) &&
+		fn is IrSimpleFunction && fn.modality == Modality.ABSTRACT && isInheritedSynthetic(fn) && fn.getPackageFragment() in sourceFragments &&
 			(fn.parent as? IrClass)?.let { it.kind != ClassKind.INTERFACE && !isExternalNetType(it) } == true
 
 	internal fun declarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String =
@@ -241,22 +243,15 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			}
 		}
 
+	internal var importedBinding: (org.jetbrains.kotlin.ir.declarations.IrDeclaration, String) -> ByteArray? = { _, _ -> null }
+
 	internal fun carriedDeclarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
+		// FIR copies plugin data onto fake overrides. Only the actual declaration
+		// owns that row; an inherited view must follow its selected edges.
+		if (ownsSourceCallable(fn) || fn is IrSimpleFunction && fn.isFakeOverride) return null
 		val property = (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
-		val annotations: List<IrConstructorCall> = fn.annotations + property?.annotations.orEmpty()
-		val carriers = annotations.filter { it.type.classFqName?.asString() == "kotlin.clr.KotlinDeclarationIdentity" }
-		check(carriers.size <= 1) { "Declaration '${fn.name}' carries ${carriers.size} identity carriers" }
-		val identity = carriers.singleOrNull() ?: return null
-		// Plugins can copy an overridden declaration's annotations. A real declaration
-		// in this compilation owns its identity; an inherited view can still carry it.
-		if (ownsSourceCallable(fn)) return null
-		val setter = property?.setter === fn
-		val identityArgument = regularArgs(identity).getOrNull(if (setter) 1 else 0)
-		val direct = (identityArgument as? IrConst)
-			?.value
-			?.let { it as? String }
-			?.takeIf { it.isNotEmpty() }
-		return direct
+		val role = if (property?.setter === fn) "dotkt.mutator" else "dotkt.method"
+		return importedBinding(property ?: fn, role)?.decodeToString()
 	}
 
 	/** Semantic identity for a Kotlin declaration, independent of its eventual CLR representation.
@@ -269,14 +264,7 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		val projectedClrOwner = clrExternalOwner(fn) ?: (fn.parent as? IrClass)?.let { clrExternalOwner(it) }
 		if (fn.parent is org.jetbrains.kotlin.ir.declarations.IrPackageFragment) {
 			val carried = carriedDeclarationId(fn)
-			// A source/KLIB Kotlin declaration has a stable Kotlin identity even when its frontend KLIB predates the
-			// physical CLR carrier (the compiler-owned stdlib frontend KLIB is the important case). A dll2klib-projected
-			// CLR declaration is different: [ClrExternal] says its identity is the CLR member itself, so only a trusted
-			// [KotlinDeclarationIdentity] carrier may opt it into this allocation. Never fingerprint an arbitrary C#
-			// extension and then ask bir2cir to find a DotKt MethodDef that cannot exist.
-			// A projected CLR declaration is identified only by dll2klib's trusted carrier. Its IR origin is not a
-			// reliable discriminator (some projected stubs report DEFINED); minting a Kotlin fingerprint for it creates
-			// an ID the referenced CLR MethodDef can never advertise.
+			// Projected CLR declarations have no local source key. Only an explicit KLIB binding can name a MethodDef.
 			if (projectedClrOwner != null) return carried
 			return carried ?: declarationId(fn)
 		}
@@ -291,8 +279,8 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		// interface/override slot. Its trusted metadata identity is nevertheless the exact FIR-selected declaration and
 		// must survive at every call site; rejecting it on modality sends the backend back to erased-signature overload
 		// resolution. Native Kotlin declarations likewise retain their identity independently of override allocation.
-		// A new local abstract obligation can inherit the producer's identity ANNOTATION through a fake override.
-		// That annotation still names the ancestor; this declaration owns its own Kotlin parent/signature instead.
+		// A new local abstract obligation can inherit the producer's identity through a fake override.
+		// That binding still names the ancestor; this declaration owns its own Kotlin parent/signature instead.
 		if (ownsInheritedAbstractDeclaration(fn)) return declarationId(fn)
 		if (projectedClrOwner == null && ownsInheritedOrdinaryGetter(fn)) return declarationId(fn)
 		val carried = carriedDeclarationId(fn)
@@ -300,7 +288,7 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		if (projectedClrOwner != null) return null
 		// Concrete inherited views resolve to the selected implementation. Retained abstract class obligations
 		// instead own a declaration signature, including its generic frame and any overload discriminator.
-		if (fn.isFakeOverride && (fn.modality != Modality.ABSTRACT || owner.kind == ClassKind.INTERFACE)) return null
+		if (fn.isFakeOverride) return null
 		// Kotlin supplies body-less primitive operations as built-in vocabulary, not emitted declarations.
 		// Keep real primitive declarations (e.g. source-authored conversion bodies) on the ordinary identity path.
 		if (owner.defaultType.isPrimitiveType() && fn.body == null && !fn.isExternal
@@ -324,6 +312,11 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		fn: org.jetbrains.kotlin.ir.declarations.IrFunction,
 		companionReceiver: TypeNode?,
 	): String {
+			// Built-in function interfaces have no defining DLL. Their canonical
+			// invocation protocol is identified by the selected kind and arity.
+			if (fn is IrSimpleFunction) functionProtocolOwner(fn)?.let {
+				return "invoke:" + it.fqNameWhenAvailable!!.asString()
+			}
 			val owner = when (val parent = fn.parent) {
 				is IrClass -> typeName(parent)
 				// A private callable belongs to its Kotlin source file, not the potentially shared CLR facade.

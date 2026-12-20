@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Keep selected delegated operators on their carrier without changing exact lexical super calls."""
-from carrier_inspection import metadata_attribute, member_payloads
+from carrier_inspection import callable_records, member_payloads, fixture_method
 import json
 import sys
 
@@ -15,13 +15,6 @@ def nodes(value):
             yield from nodes(child)
 
 
-def payloads(method, name):
-    return [metadata_attribute(attribute, method)
-            for attribute in method.get("attrs", [])
-            if attribute.get("attr", {}).get("name")
-            == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
-
-
 with open(sys.argv[1], encoding="utf-8") as stream:
     producer = json.load(stream)
 with open(sys.argv[2], encoding="utf-8") as stream:
@@ -32,19 +25,19 @@ with open(sys.argv[3], encoding="utf-8") as stream:
 owner = "roundtrip.operatorresults.MutationListBase"
 physical = next(item for item in producer["types"] if item["name"] == owner)
 source_method = next(method for method in physical["methods"]
-                     if any(identity.get("name", method["name"]) == "get" for identity in payloads(method, "KotlinDeclarationIdentity")))
-identity = payloads(source_method, "KotlinDeclarationIdentity")[0]["id"]
+                     if any(identity.get("name", method["name"]) == "get" for identity in callable_records(method)))
+identity = callable_records(source_method)[0]["id"]
 carrier = next(item for item in producer["types"] if item["name"] == owner + "$star")
 members = member_payloads(carrier)
 slots = [method for method in carrier["methods"]
-         if members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == identity]
+         if members.get(id(method), {}).get("projection") == identity]
 assert len(slots) == 1
 slot = slots[0]
-assert members[id(slot)]["origin"] == {"sourceDeclaration": identity, "name": "get"}
 assert [parameter["type"] for parameter in slot["params"]] == [{"t": "fqn", "name": "System.Int32"}]
 assert slot["ret"] == {"t": "fqn", "name": "System.Object"}
 selected = next(method for method in source["methods"] if method["name"] == "checkImportedSet")
-assert len([node for node in nodes(selected) if node.get("declarationId") == identity]) == 2
+reference = fixture_method(sys.argv[1], physical, source_method)
+assert len([node for node in nodes(selected) if node.get("declarationId") == reference]) == 2
 lowered = next(method for method in consumer["methods"] if method["name"] == selected["name"])
 calls = [node for node in nodes(lowered) if node.get("k") == "callInstance" and node.get("method") == slot["name"]]
 assert len(calls) == 2

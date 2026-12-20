@@ -7,7 +7,7 @@
   "type": "object",
   "$comment": "A BIR/CIR file is a compilation unit. All structured BIR metadata attributes use bir-msgpack/1 or Release-selected bir-msgpack+deflate/1. KotlinInline's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
   "properties": {
-    "kotlinMetadata": { "type": "string", "description": "Base64 of the module's MessagePack envelope containing the FIR module header and complete KLIB fragments." },
+    "kotlinMetadata": { "type": "string", "description": "Base64 of a MessagePack pair: the binary FIR module header/fragment envelope and a map of byte offsets within it to temporary declaration keys. The keys are consumed during lowering, never shipped in the FIR fragments." },
     "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" }, "description": "CIR assembly attribute applications, emitted literally after local constructors receive metadata tokens" },
     "types":    { "type": "array", "items": { "$ref": "#/$defs/typeDecl" } },
     "topLevel": { "type": "array", "items": { "$ref": "#/$defs/decl" }, "description": "top-level funs/props (the file-class members)" },
@@ -100,6 +100,7 @@
       "type": "object", "x-dotkt-model": { "name": "BirRoundtripDeclarationIdentity", "domain": "birLoweringValues" },
       "properties": {
         "declarationId": { "type": "string" }, "declarationSourceName": { "type": "string" },
+        "inheritedSources": { "type": "array", "items": { "type": "string" } },
         "declarationSignatureAllocation": { "type": "boolean" },
         "constructorPrimary": { "type": "boolean" },
         "declarationSemanticSignature": { "$ref": "#/$defs/sourceDeclarationSignature" },
@@ -164,7 +165,7 @@
     },
     "birOpaqueBytes": {
       "type": "object", "x-dotkt-model": { "name": "BirOpaqueBytes", "domain": "birLoweringValues", "attributeValue": true },
-      "properties": { "bytes": { "type": "string", "x-dotkt-csharp-type": "byte[]" } },
+      "properties": { "bytes": { "type": "string", "x-dotkt-csharp-type": "byte[]" }, "tokenOffsets": { "type": "array", "items": { "type": "integer" } }, "tokenKeys": { "type": "array", "items": { "type": "string" } } },
       "required": ["bytes"], "additionalProperties": false
     },
     "birStaticCarrier": {
@@ -200,6 +201,7 @@
         "consumedFields": ["kotlinSourceMember", "dotktValueReturn", "functionValueRestoration", "overrides", "fakeOverride", "inheritedImplementation", "inheritedDefaultAccessors", "inheritedDefaultMethods", "inheritedClassMethods", "iteratorImplementation", "suspendSourceParams", "suspendSourceRet", "suspendTaskResult", "existentialSourceMember", "sty", "suspendFnTypePre", "retSuspendFnTypePre"]
       }, "loweringProperties": {
         "roundtripMetadataPending": { "type": "boolean" },
+        "definitionKey": { "type": "string" },
         "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
         "wellKnownRefs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/memberRef" }, "x-dotkt-csharp-type": "PhysicalMemberTable", "x-dotkt-csharp-codec": "PhysicalMemberTable" },
@@ -2036,7 +2038,8 @@
         "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "wellKnownRefs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/memberRef" }, "x-dotkt-csharp-type": "System.Collections.Generic.Dictionary<string, MemberRefNode>" },
-        "pos": { "$ref": "#/$defs/pos" }
+        "pos": { "$ref": "#/$defs/pos" },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the materialized facade row." }
       }, "required": ["fileClass", "methods", "fields", "types"], "additionalProperties": false
     },
     "cirTypeKind": {
@@ -2062,7 +2065,8 @@
         "clrEvents": { "type": "array", "items": { "$ref": "#/$defs/cirEvent" } },
         "underlying": { "$ref": "#/$defs/type" },
         "entries": { "type": "array", "items": { "$ref": "#/$defs/cirEnumEntry" } },
-        "implementationOnly": { "type": "boolean", "x-dotkt-cir-only": true }
+        "implementationOnly": { "type": "boolean", "x-dotkt-cir-only": true },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
       }, "required": ["name", "kind"], "additionalProperties": false
     },
     "cirTypeParameter": {
@@ -2109,7 +2113,8 @@
         "retSuspendFnType": { "$ref": "#/$defs/type" }, "suspendRet": { "$ref": "#/$defs/type" }, "retCtxFnType": { "type": "integer" },
         "entryPoint": { "type": "boolean", "description": "Exact static method targeted by the executable startup wrapper." },
         "entryPointAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
-        "localMethodDefinitionSlot": { "type": "integer" }
+        "localMethodDefinitionSlot": { "type": "integer" },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
       }, "required": ["name", "static", "override", "virtual", "params", "ret"], "additionalProperties": false
     },
     "cirConstructor": {
@@ -2120,7 +2125,8 @@
         "delegationSig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "body": { "$ref": "#/$defs/cirStatementList" },
         "baseCtorRef": { "$ref": "#/$defs/memberRef" }, "localCtorIndex": { "type": "integer" },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
-        "preStmts": { "$ref": "#/$defs/cirStatementList" }, "pos": { "$ref": "#/$defs/pos" }
+        "preStmts": { "$ref": "#/$defs/cirStatementList" }, "pos": { "$ref": "#/$defs/pos" },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
       }, "required": ["params", "body"], "additionalProperties": false
     },
     "cirField": {
@@ -2133,7 +2139,8 @@
         "volatile": { "type": "boolean" }, "const": { "type": "boolean" }, "lateinit": { "type": "boolean" },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "nullableFlags": { "type": "array", "items": { "type": "integer" } }, "suspendFnType": { "$ref": "#/$defs/type" },
-        "pos": { "$ref": "#/$defs/pos" }
+        "pos": { "$ref": "#/$defs/pos" },
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
       }, "required": ["name", "type"], "additionalProperties": false
     },
     "cirProperty": {
@@ -3286,8 +3293,8 @@
         "baseCtorRef": { "$ref": "#/$defs/memberRef", "$comment": "CIR-only exact external base constructor invoked by this constructor delegation. No parallel owner/signature descriptor is permitted." },
         "delegationDeclarationId": { "type": "string", "$comment": "BIR-only frontend-selected Kotlin constructor identity for this/base delegation; consumed into exact localCtorIndex or baseCtorRef." },
         "delegationNativeKey": { "type": "string", "$comment": "Exact open declaration selected from a projected native constructor. Shared by optional-value reading and final baseCtorRef binding, never re-derived from an erased Kotlin signature." },
-        "declarationId": { "type": "string", "$comment": "#395 BIR-only frontend-authoritative stable Kotlin declaration fingerprint. bir2cir allocates the physical MethodDef and binds uses from this key after CLR erasure; RoundtripMetadata consumes it into [KotlinDeclarationIdentity]." },
-        "declarationSourceName": { "type": "string", "$comment": "#395 bir2cir hand-off preserving the Kotlin source name when declarationId receives a different physical CLR name. Consumed into [KotlinDeclarationIdentity] before CIR." },
+        "declarationId": { "type": "string", "$comment": "Frontend-selected declaration key within this build, or a module-qualified MethodDef reference for an imported Kotlin declaration. Local definition operands are linked at emission." },
+        "declarationSourceName": { "type": "string", "$comment": "#395 bir2cir hand-off preserving the Kotlin source name when declarationId receives a different physical CLR name. Retained as a callable fact in KotlinClrBinding when required." },
         "explicitClrName": { "type": "string", "$comment": "#402 BIR-only source-authored physical MethodDef name from @ClrName or its @JvmName compatibility alias. bir2cir validates and consumes it during final CLR signature allocation; it is forbidden in CIR." },
         "extern":     { "type": "boolean", "$comment": "CIR-only: bodyless CLR extern method. bir2cir uses this for caller-side UnsafeAccessor declarations; ilemit defines the signature/attributes one-to-one and emits no IL body." },
         "pinvoke":    { "$ref": "#/$defs/pinvoke", "$comment": "CIR-only normalized CLR MethodImport descriptor; requires extern:true and a bodyless static non-generic declaration." },
@@ -3594,7 +3601,7 @@
     "attributeFloat64": { "type": "object", "x-dotkt-model": { "name": "Float64Value" }, "properties": { "a": { "const": "f64" }, "bits": { "type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807, "x-dotkt-csharp-type": "long" } }, "required": ["a", "bits"], "additionalProperties": false },
     "attributeText": { "type": "object", "x-dotkt-model": { "name": "TextValue" }, "properties": { "a": { "const": "text" }, "value": { "type": "string" } }, "required": ["a", "value"], "additionalProperties": false },
     "attributeUtf16": { "type": "object", "x-dotkt-model": { "name": "Utf16Value" }, "properties": { "a": { "const": "utf16" }, "units": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 65535, "x-dotkt-csharp-type": "ushort" } } }, "required": ["a", "units"], "additionalProperties": false },
-    "attributeBytes": { "type": "object", "x-dotkt-model": { "name": "BytesValue" }, "properties": { "a": { "const": "bytes" }, "bytes": { "type": "string", "contentEncoding": "base64", "x-dotkt-csharp-type": "byte[]" } }, "required": ["a", "bytes"], "additionalProperties": false },
+    "attributeBytes": { "type": "object", "x-dotkt-model": { "name": "BytesValue" }, "properties": { "a": { "const": "bytes" }, "bytes": { "type": "string", "contentEncoding": "base64", "x-dotkt-csharp-type": "byte[]" }, "tokenOffsets": { "type": "array", "items": { "type": "integer" } }, "tokenKeys": { "type": "array", "items": { "type": "string" } }, "deflateCodec": { "type": "string" } }, "required": ["a", "bytes"], "additionalProperties": false },
     "attributeType": { "type": "object", "x-dotkt-model": { "name": "TypeValue" }, "properties": { "a": { "const": "type" }, "type": { "$ref": "#/$defs/type" } }, "required": ["a", "type"], "additionalProperties": false },
     "attributeArray": { "type": "object", "x-dotkt-model": { "name": "ArrayValue" }, "properties": { "a": { "const": "array" }, "elems": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeArgument" } }, "elem": { "$ref": "#/$defs/type" } }, "required": ["a", "elems"], "additionalProperties": false },
     "attributeEnum": { "type": "object", "x-dotkt-model": { "name": "EnumValue" }, "properties": { "a": { "const": "enum" }, "underlying": { "type": "string" }, "physicalValue": { "type": "string" }, "ordinal": { "type": "integer" }, "type": { "$ref": "#/$defs/type" } }, "required": ["a"], "additionalProperties": false },

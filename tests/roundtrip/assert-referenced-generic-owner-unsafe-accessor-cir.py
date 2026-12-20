@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-from carrier_inspection import metadata_attribute
+from carrier_inspection import callable_records
 import json
 import sys
 from cir_operands import result_value
@@ -45,9 +45,7 @@ assert not any(owner.get("name", "").startswith("dotkt$unsafe$holder$") for owne
 def facts(declaration, name):
     if name == "representation":
         return [decoded_types[id(declaration)]] if id(declaration) in decoded_types else []
-    return [metadata_attribute(attr, declaration)
-            for attr in declaration.get("attrs", [])
-            if attr.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
+    raise AssertionError(name)
 
 source_owner = "roundtrip.protectedgenericowner.ReferencedProtectedGenericOwnerBase"
 source = next(item for item in producer["types"] if item["name"] == source_owner)
@@ -56,12 +54,12 @@ assert source["typeParams"] == [
 original = next(method for method in source["methods"] if method["name"] == "snapshot")
 assert original["ret"] == storage and [param["type"] for param in original["params"]] == [storage]
 assert original["vis"] == "protected" and not member_payloads(source, sys.argv[3], methods=[original]).get(id(original), {}).get("visibility")
-identity = facts(original, "KotlinDeclarationIdentity")[0]["id"]
+identity = callable_records(original)[0]["id"]
 carrier = next(item for item in producer["types"]
                if any(fact.get("name") == source_owner for fact in facts(item, "representation")))
 members = member_payloads(carrier, sys.argv[3])
 slot = next(method for method in carrier["methods"]
-            if members.get(id(method), {}).get("origin") == {"sourceDeclaration": identity, "name": "snapshot"})
+            if members.get(id(method), {}).get("projection") == identity)
 assert slot["vis"] == "public" and slot["ret"] == {"t": "fqn", "name": "System.Object"}
 assert [p["type"] for p in slot["params"]] == [storage]
 selected, = [node for node in objects(root) if node.get("k") == "callInstance"

@@ -28,7 +28,7 @@ sealed partial class ProjectedCallableEntries
             if (projected && localSlots.TryGetValue(id, out var companion)) return companion.Projected;
             if (!projected && originalSlots.TryGetValue(id, out var local))
                 return new ReferencedDeclarationSlot.Local(local.Owner.Name.Value, local.Method, local.Owner.Kind.OrDefault() == "interface");
-            return references.TryDeclarationSignatureSlot(projected ? EntryId(id) : id, out var slot) ? slot : null;
+            return references.TryDeclarationSignatureSlot(projected ? references.ProjectedEntry(id) : id, out var slot) ? slot : null;
         }
         static TypeNode.Fqn DeclaringType(ReferencedDeclarationSlot slot)
         {
@@ -57,9 +57,24 @@ sealed partial class ProjectedCallableEntries
             var applications = SelectedConstructions(classHierarchy.Value, exact, method, edge.Parent, declaration.Owner,
                 declaration is ReferencedDeclarationSlot.Local ? null : declaration.RequireReference()).Where(f => removed.Contains(Key(f))).ToArray();
             if (applications.Length == 0) continue;
-            var parentSlot = FBoundStarProjectionErasure.ExistentialSlotIdentity(edge.Parent, semantic);
+            var external = declaration is not ReferencedDeclarationSlot.Local;
+            var original = external ? declaration.RequireReference() : null;
+            System.Reflection.MethodInfo projected = null;
+            if (external)
+            {
+                if (references.TryManagedReferenceContract(applications[0], original.GetGenericArguments().Length,
+                    original.GetParameters().Length, edge.Parent, out _, out var managed, out _))
+                    projected = references.SelectedReferenceMethod(managed);
+                else if (!references.TryProjectedMethodSlot(carrier, original, out _, out projected)) continue;
+            }
+            var parentSlot = external ? ReferenceMetadataReader.ReadMethodDefinitionId(projected)
+                : FBoundStarProjectionErasure.ExistentialSlotIdentity(edge.Parent, semantic);
             Bind(edge.Body, edge.OwnSlot, parentSlot, edge.Parent, applications);
-            if (edge.Suspend) Bind(edge.Body + "|cold", edge.OwnSlot + "|cold", parentSlot + "|cold", edge.Parent + "|cold", applications);
+            if (edge.Suspend)
+                Bind(edge.Body + "|cold", edge.OwnSlot + "|cold",
+                    external ? ReferenceMetadataReader.ReadMethodDefinitionId(references.ReferenceColdEntry(projected)) : parentSlot + "|cold",
+                    external ? ReferenceMetadataReader.ReadMethodDefinitionId(references.ReferenceColdEntry(original)) : edge.Parent + "|cold",
+                    applications);
         }
 
         void Bind(string bodyId, string ownId, string parentId, string exactId, TypeNode.Fqn[] applications)

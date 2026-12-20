@@ -6,12 +6,12 @@ using DotKt.Cir;
 using MessagePack;
 namespace DotKt.Bir.Lowering;
 
-internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayout
+internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayout
 {
-    internal static BirFileDeclaration Read(ref MessagePackReader reader) => ReadBirFileDeclaration(ref reader);
-    internal static void Write(ref MessagePackWriter writer, BirFileDeclaration value) => WriteBirFileDeclaration(ref writer, value, 0);
+    internal BirFileDeclaration Read(ref MessagePackReader reader) => ReadBirFileDeclaration(ref reader);
+    internal void Write(ref MessagePackWriter writer, BirFileDeclaration value) => WriteBirFileDeclaration(ref writer, value, 0);
 
-    internal static EventPropertySourceFacts ReadEventPropertySourceFacts(ref MessagePackReader reader)
+    internal EventPropertySourceFacts ReadEventPropertySourceFacts(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -70,7 +70,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteEventPropertySourceFacts(ref MessagePackWriter writer, EventPropertySourceFacts value, int depth)
+    internal void WriteEventPropertySourceFacts(ref MessagePackWriter writer, EventPropertySourceFacts value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Association.IsPresent ? 1 : 0) + (value.EventAdderId.IsPresent ? 1 : 0) + (value.Inherited.IsPresent ? 1 : 0) + (value.SourceAssociation.IsPresent ? 1 : 0) + (value.InheritedEventAdderKey.IsPresent ? 1 : 0));
@@ -139,7 +139,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInheritedEventGetter ReadBirInheritedEventGetter(ref MessagePackReader reader)
+    internal BirInheritedEventGetter ReadBirInheritedEventGetter(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -168,7 +168,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInheritedEventGetter(ref MessagePackWriter writer, BirInheritedEventGetter value, int depth)
+    internal void WriteBirInheritedEventGetter(ref MessagePackWriter writer, BirInheritedEventGetter value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.Selection.IsPresent ? 1 : 0));
@@ -192,58 +192,63 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirRoundtripDeclarationIdentity ReadBirRoundtripDeclarationIdentity(ref MessagePackReader reader)
+    internal BirRoundtripDeclarationIdentity ReadBirRoundtripDeclarationIdentity(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
         OptionalField<string> field0 = default;
         OptionalField<string> field1 = default;
-        OptionalField<bool> field2 = default;
+        OptionalField<string[]> field2 = default;
         OptionalField<bool> field3 = default;
-        OptionalField<SourceDeclarationSignature> field4 = default;
-        OptionalField<int[]> field5 = default;
+        OptionalField<bool> field4 = default;
+        OptionalField<SourceDeclarationSignature> field5 = default;
         OptionalField<int[]> field6 = default;
-        OptionalField<NullableRepresentationFrame> field7 = default;
-        OptionalField<int[]> field8 = default;
+        OptionalField<int[]> field7 = default;
+        OptionalField<NullableRepresentationFrame> field8 = default;
+        OptionalField<int[]> field9 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
                 case "declarationId":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "declarationSourceName":
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "declarationSignatureAllocation":
+                case "inheritedSources":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    field2 = reader.TryReadNil() ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray<string>(ref reader, (ref MessagePackReader reader) => IrMessagePack.ReadString(ref reader)));
                     break;
-                case "constructorPrimary":
+                case "declarationSignatureAllocation":
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "declarationSemanticSignature":
+                case "constructorPrimary":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<SourceDeclarationSignature>.Null : OptionalField<SourceDeclarationSignature>.Of(SourceDeclarationSignature.ReadMessagePack(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "declarationSemanticSignature":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<SourceDeclarationSignature>.Null : OptionalField<SourceDeclarationSignature>.Of(SourceDeclarationSignature.ReadMessagePack(ref reader));
                     break;
                 case "semanticReifiedIndices":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
-                    break;
-                case "nullableWitnessIndices":
                     Seen(ref seen, 1UL << 6);
                     field6 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
-                case "nullableRepresentationFrame":
+                case "nullableWitnessIndices":
                     Seen(ref seen, 1UL << 7);
-                    field7 = reader.TryReadNil() ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    field7 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
+                    break;
+                case "nullableRepresentationFrame":
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TryReadNil() ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "reflectedWitnessIndices":
-                    Seen(ref seen, 1UL << 8);
-                    field8 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
                 default: throw new FormatException();
             }
@@ -253,27 +258,28 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         {
             DeclarationId = field0,
             DeclarationSourceName = field1,
-            DeclarationSignatureAllocation = field2,
-            ConstructorPrimary = field3,
-            DeclarationSemanticSignature = field4,
-            SemanticReifiedIndices = field5,
-            NullableWitnessIndices = field6,
-            NullableRepresentationFrame = field7,
-            ReflectedWitnessIndices = field8,
+            InheritedSources = field2,
+            DeclarationSignatureAllocation = field3,
+            ConstructorPrimary = field4,
+            DeclarationSemanticSignature = field5,
+            SemanticReifiedIndices = field6,
+            NullableWitnessIndices = field7,
+            NullableRepresentationFrame = field8,
+            ReflectedWitnessIndices = field9,
         };
     }
 
-    internal static void WriteBirRoundtripDeclarationIdentity(ref MessagePackWriter writer, BirRoundtripDeclarationIdentity value, int depth)
+    internal void WriteBirRoundtripDeclarationIdentity(ref MessagePackWriter writer, BirRoundtripDeclarationIdentity value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.DeclarationId.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.DeclarationSignatureAllocation.IsPresent ? 1 : 0) + (value.ConstructorPrimary.IsPresent ? 1 : 0) + (value.DeclarationSemanticSignature.IsPresent ? 1 : 0) + (value.SemanticReifiedIndices.IsPresent ? 1 : 0) + (value.NullableWitnessIndices.IsPresent ? 1 : 0) + (value.NullableRepresentationFrame.IsPresent ? 1 : 0) + (value.ReflectedWitnessIndices.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.DeclarationId.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.InheritedSources.IsPresent ? 1 : 0) + (value.DeclarationSignatureAllocation.IsPresent ? 1 : 0) + (value.ConstructorPrimary.IsPresent ? 1 : 0) + (value.DeclarationSemanticSignature.IsPresent ? 1 : 0) + (value.SemanticReifiedIndices.IsPresent ? 1 : 0) + (value.NullableWitnessIndices.IsPresent ? 1 : 0) + (value.NullableRepresentationFrame.IsPresent ? 1 : 0) + (value.ReflectedWitnessIndices.IsPresent ? 1 : 0));
         if (value.DeclarationId.IsPresent)
         {
             writer.Write("declarationId");
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.DeclarationSourceName.IsPresent)
@@ -283,6 +289,20 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 IrMessagePack.WriteString(ref writer, value.DeclarationSourceName.Value);
+            }
+        }
+        if (value.InheritedSources.IsPresent)
+        {
+            writer.Write("inheritedSources");
+            if (value.InheritedSources.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.InheritedSources.Value.Length);
+                foreach (var item0 in value.InheritedSources.Value)
+                {
+                    IrMessagePack.WriteString(ref writer, item0);
+                }
             }
         }
         if (value.DeclarationSignatureAllocation.IsPresent)
@@ -365,7 +385,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPendingMemberOrigin ReadBirPendingMemberOrigin(ref MessagePackReader reader)
+    internal BirPendingMemberOrigin ReadBirPendingMemberOrigin(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -394,7 +414,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPendingMemberOrigin(ref MessagePackWriter writer, BirPendingMemberOrigin value, int depth)
+    internal void WriteBirPendingMemberOrigin(ref MessagePackWriter writer, BirPendingMemberOrigin value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.SourceDeclaration.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0));
@@ -418,7 +438,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPendingPropertyPlacement ReadBirPendingPropertyPlacement(ref MessagePackReader reader)
+    internal BirPendingPropertyPlacement ReadBirPendingPropertyPlacement(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -465,7 +485,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPendingPropertyPlacement(ref MessagePackWriter writer, BirPendingPropertyPlacement value, int depth)
+    internal void WriteBirPendingPropertyPlacement(ref MessagePackWriter writer, BirPendingPropertyPlacement value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.StorageOwner.IsPresent ? 1 : 0) + (value.StorageField.IsPresent ? 1 : 0) + (value.StateOwner.IsPresent ? 1 : 0) + (value.StateDeclaration.IsPresent ? 1 : 0) + (value.ExtensionCore.IsPresent ? 1 : 0));
@@ -516,7 +536,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPendingCompanionExtension ReadBirPendingCompanionExtension(ref MessagePackReader reader)
+    internal BirPendingCompanionExtension ReadBirPendingCompanionExtension(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -551,7 +571,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPendingCompanionExtension(ref MessagePackWriter writer, BirPendingCompanionExtension value, int depth)
+    internal void WriteBirPendingCompanionExtension(ref MessagePackWriter writer, BirPendingCompanionExtension value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Receiver.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0));
@@ -584,7 +604,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPendingSlotMetadata ReadBirPendingSlotMetadata(ref MessagePackReader reader)
+    internal BirPendingSlotMetadata ReadBirPendingSlotMetadata(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -643,7 +663,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPendingSlotMetadata(ref MessagePackWriter writer, BirPendingSlotMetadata value, int depth)
+    internal void WriteBirPendingSlotMetadata(ref MessagePackWriter writer, BirPendingSlotMetadata value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Exact.IsPresent ? 1 : 0) + (value.SuspendFunction.IsPresent ? 1 : 0) + (value.Erased.IsPresent ? 1 : 0) + (value.Role.IsPresent ? 1 : 0) + (value.ContextCount.IsPresent ? 1 : 0) + (value.Bottom.IsPresent ? 1 : 0) + (value.ReceiverFunction.IsPresent ? 1 : 0));
@@ -712,7 +732,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInnerConstructorFactory ReadBirInnerConstructorFactory(ref MessagePackReader reader)
+    internal BirInnerConstructorFactory ReadBirInnerConstructorFactory(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -747,7 +767,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInnerConstructorFactory(ref MessagePackWriter writer, BirInnerConstructorFactory value, int depth)
+    internal void WriteBirInnerConstructorFactory(ref MessagePackWriter writer, BirInnerConstructorFactory value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Inner.IsPresent ? 1 : 0) + (value.Declaration.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0));
@@ -785,7 +805,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirMethodWitness ReadBirMethodWitness(ref MessagePackReader reader)
+    internal BirMethodWitness ReadBirMethodWitness(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -820,7 +840,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirMethodWitness(ref MessagePackWriter writer, BirMethodWitness value, int depth)
+    internal void WriteBirMethodWitness(ref MessagePackWriter writer, BirMethodWitness value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Argument.IsPresent ? 1 : 0) + (value.Primary.IsPresent ? 1 : 0) + (value.Interfaces.IsPresent ? 1 : 0));
@@ -858,7 +878,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static CapturedGenericArgument ReadCapturedGenericArgument(ref MessagePackReader reader)
+    internal CapturedGenericArgument ReadCapturedGenericArgument(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -893,7 +913,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteCapturedGenericArgument(ref MessagePackWriter writer, CapturedGenericArgument value, int depth)
+    internal void WriteCapturedGenericArgument(ref MessagePackWriter writer, CapturedGenericArgument value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Argument.IsPresent ? 1 : 0) + (value.OwnerPositions.IsPresent ? 1 : 0) + (value.AppliedPositions.IsPresent ? 1 : 0));
@@ -936,11 +956,13 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirOpaqueBytes ReadBirOpaqueBytes(ref MessagePackReader reader)
+    internal BirOpaqueBytes ReadBirOpaqueBytes(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
         OptionalField<byte[]> field0 = default;
+        OptionalField<int[]> field1 = default;
+        OptionalField<string[]> field2 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -949,6 +971,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<byte[]>.Null : OptionalField<byte[]>.Of(reader.ReadBytes()?.ToArray() ?? throw new FormatException());
                     break;
+                case "tokenOffsets":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
+                    break;
+                case "tokenKeys":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray<string>(ref reader, (ref MessagePackReader reader) => IrMessagePack.ReadString(ref reader)));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -956,13 +986,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         return new BirOpaqueBytes
         {
             Bytes = field0,
+            TokenOffsets = field1,
+            TokenKeys = field2,
         };
     }
 
-    internal static void WriteBirOpaqueBytes(ref MessagePackWriter writer, BirOpaqueBytes value, int depth)
+    internal void WriteBirOpaqueBytes(ref MessagePackWriter writer, BirOpaqueBytes value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Bytes.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Bytes.IsPresent ? 1 : 0) + (value.TokenOffsets.IsPresent ? 1 : 0) + (value.TokenKeys.IsPresent ? 1 : 0));
         if (value.Bytes.IsPresent)
         {
             writer.Write("bytes");
@@ -972,9 +1004,37 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 writer.Write(value.Bytes.Value);
             }
         }
+        if (value.TokenOffsets.IsPresent)
+        {
+            writer.Write("tokenOffsets");
+            if (value.TokenOffsets.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.TokenOffsets.Value.Length);
+                foreach (var item0 in value.TokenOffsets.Value)
+                {
+                    writer.Write(item0);
+                }
+            }
+        }
+        if (value.TokenKeys.IsPresent)
+        {
+            writer.Write("tokenKeys");
+            if (value.TokenKeys.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.TokenKeys.Value.Length);
+                foreach (var item0 in value.TokenKeys.Value)
+                {
+                    IrMessagePack.WriteString(ref writer, item0);
+                }
+            }
+        }
     }
 
-    internal static BirStaticCarrier ReadBirStaticCarrier(ref MessagePackReader reader)
+    internal BirStaticCarrier ReadBirStaticCarrier(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -1003,7 +1063,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirStaticCarrier(ref MessagePackWriter writer, BirStaticCarrier value, int depth)
+    internal void WriteBirStaticCarrier(ref MessagePackWriter writer, BirStaticCarrier value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.ProtectedNested.IsPresent ? 1 : 0));
@@ -1032,7 +1092,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCompanionCarrier ReadBirCompanionCarrier(ref MessagePackReader reader)
+    internal BirCompanionCarrier ReadBirCompanionCarrier(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -1067,7 +1127,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCompanionCarrier(ref MessagePackWriter writer, BirCompanionCarrier value, int depth)
+    internal void WriteBirCompanionCarrier(ref MessagePackWriter writer, BirCompanionCarrier value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Visibility.IsPresent ? 1 : 0));
@@ -1100,7 +1160,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirAttributeLiteral ReadBirAttributeLiteral(ref MessagePackReader reader)
+    internal BirAttributeLiteral ReadBirAttributeLiteral(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -1135,7 +1195,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirAttributeLiteral(ref MessagePackWriter writer, BirAttributeLiteral value, int depth)
+    internal void WriteBirAttributeLiteral(ref MessagePackWriter writer, BirAttributeLiteral value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Value.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -1168,7 +1228,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirFileDeclaration ReadBirFileDeclaration(ref MessagePackReader reader)
+    internal BirFileDeclaration ReadBirFileDeclaration(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -1181,10 +1241,11 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field6 = default;
         OptionalField<string> field7 = default;
         OptionalField<bool> field8 = default;
-        OptionalField<BirAttribute[]> field9 = default;
+        OptionalField<string> field9 = default;
         OptionalField<BirAttribute[]> field10 = default;
-        OptionalField<PhysicalMemberTable> field11 = default;
-        OptionalField<BirDeclarationPosition> field12 = default;
+        OptionalField<BirAttribute[]> field11 = default;
+        OptionalField<PhysicalMemberTable> field12 = default;
+        OptionalField<BirDeclarationPosition> field13 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -1225,21 +1286,25 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 8);
                     field8 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "assemblyAttrs":
+                case "definitionKey":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader)));
+                    field9 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "attrs":
+                case "assemblyAttrs":
                     Seen(ref seen, 1UL << 10);
                     field10 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader)));
                     break;
-                case "wellKnownRefs":
+                case "attrs":
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<PhysicalMemberTable>.Null : OptionalField<PhysicalMemberTable>.Of(PhysicalMemberTable.ReadMessagePack(ref reader));
+                    field11 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader)));
+                    break;
+                case "wellKnownRefs":
+                    Seen(ref seen, 1UL << 12);
+                    field12 = reader.TryReadNil() ? OptionalField<PhysicalMemberTable>.Null : OptionalField<PhysicalMemberTable>.Of(PhysicalMemberTable.ReadMessagePack(ref reader));
                     break;
                 case "pos":
-                    Seen(ref seen, 1UL << 12);
-                    field12 = reader.TryReadNil() ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
+                    Seen(ref seen, 1UL << 13);
+                    field13 = reader.TryReadNil() ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -1256,17 +1321,18 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             KotlinMetadata = field6,
             DeclarationAssembly = field7,
             RoundtripMetadataPending = field8,
-            AssemblyAttrs = field9,
-            Attrs = field10,
-            WellKnownRefs = field11,
-            Pos = field12,
+            DefinitionKey = field9,
+            AssemblyAttrs = field10,
+            Attrs = field11,
+            WellKnownRefs = field12,
+            Pos = field13,
         };
     }
 
-    internal static void WriteBirFileDeclaration(ref MessagePackWriter writer, BirFileDeclaration value, int depth)
+    internal void WriteBirFileDeclaration(ref MessagePackWriter writer, BirFileDeclaration value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.FileClass.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Types.IsPresent ? 1 : 0) + (value.RefTypes.IsPresent ? 1 : 0) + (value.KotlinMetadata.IsPresent ? 1 : 0) + (value.DeclarationAssembly.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.AssemblyAttrs.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.WellKnownRefs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.FileClass.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Types.IsPresent ? 1 : 0) + (value.RefTypes.IsPresent ? 1 : 0) + (value.KotlinMetadata.IsPresent ? 1 : 0) + (value.DeclarationAssembly.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0) + (value.AssemblyAttrs.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.WellKnownRefs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0));
         if (value.FileClass.IsPresent)
         {
             writer.Write("fileClass");
@@ -1373,6 +1439,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 writer.Write(value.RoundtripMetadataPending.Value);
             }
         }
+        if (value.DefinitionKey.IsPresent)
+        {
+            writer.Write("definitionKey");
+            if (value.DefinitionKey.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DefinitionKey.Value);
+            }
+        }
         if (value.AssemblyAttrs.IsPresent)
         {
             writer.Write("assemblyAttrs");
@@ -1421,7 +1496,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirExpressionQuote ReadBirExpressionQuote(ref MessagePackReader reader)
+    internal BirExpressionQuote ReadBirExpressionQuote(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -1481,7 +1556,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirExpressionQuote(ref MessagePackWriter writer, BirExpressionQuote value, int depth)
+    internal void WriteBirExpressionQuote(ref MessagePackWriter writer, BirExpressionQuote value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Input.IsPresent ? 1 : 0) + (value.Result.IsPresent ? 1 : 0) + (value.ParameterName.IsPresent ? 1 : 0) + (value.Tree.IsPresent ? 1 : 0) + (value.Captures.IsPresent ? 1 : 0) + (value.Span.IsPresent ? 1 : 0));
@@ -1557,7 +1632,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirQuoteCapture ReadBirQuoteCapture(ref MessagePackReader reader)
+    internal BirQuoteCapture ReadBirQuoteCapture(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -1592,7 +1667,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirQuoteCapture(ref MessagePackWriter writer, BirQuoteCapture value, int depth)
+    internal void WriteBirQuoteCapture(ref MessagePackWriter writer, BirQuoteCapture value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Value.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Cell.IsPresent ? 1 : 0));
@@ -1625,7 +1700,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirQuotedOperation ReadBirQuotedOperation(ref MessagePackReader reader)
+    internal BirQuotedOperation ReadBirQuotedOperation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -1690,7 +1765,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirQuotedOperation(ref MessagePackWriter writer, BirQuotedOperation value, int depth)
+    internal void WriteBirQuotedOperation(ref MessagePackWriter writer, BirQuotedOperation value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Type.IsPresent ? 1 : 0) + (value.Span.IsPresent ? 1 : 0) + (value.Parameter.IsPresent ? 1 : 0) + (value.Constant.IsPresent ? 1 : 0) + (value.Capture.IsPresent ? 1 : 0) + (value.Call.IsPresent ? 1 : 0) + (value.Binary.IsPresent ? 1 : 0) + (value.Upcast.IsPresent ? 1 : 0));
@@ -1768,7 +1843,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirQuotedCall ReadBirQuotedCall(ref MessagePackReader reader)
+    internal BirQuotedCall ReadBirQuotedCall(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -1803,7 +1878,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "externalMember":
                     Seen(ref seen, 1UL << 5);
@@ -1839,7 +1914,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirQuotedCall(ref MessagePackWriter writer, BirQuotedCall value, int depth)
+    internal void WriteBirQuotedCall(ref MessagePackWriter writer, BirQuotedCall value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Property.IsPresent ? 1 : 0) + (value.MethodKey.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.ExternalMember.IsPresent ? 1 : 0) + (value.MethodTypeArgs.IsPresent ? 1 : 0) + (value.Receiver.IsPresent ? 1 : 0) + (value.Arguments.IsPresent ? 1 : 0));
@@ -1885,7 +1960,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.ExternalMember.IsPresent)
@@ -1936,7 +2011,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirQuotedBinary ReadBirQuotedBinary(ref MessagePackReader reader)
+    internal BirQuotedBinary ReadBirQuotedBinary(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -1971,7 +2046,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirQuotedBinary(ref MessagePackWriter writer, BirQuotedBinary value, int depth)
+    internal void WriteBirQuotedBinary(ref MessagePackWriter writer, BirQuotedBinary value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Operator.IsPresent ? 1 : 0) + (value.Left.IsPresent ? 1 : 0) + (value.Right.IsPresent ? 1 : 0));
@@ -2004,7 +2079,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirBinaryOperation ReadBirBinaryOperation(ref MessagePackReader reader)
+    internal BirBinaryOperation ReadBirBinaryOperation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -2040,7 +2115,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirBinaryOperation(ref MessagePackWriter writer, BirBinaryOperation value, int depth)
+    internal void WriteBirBinaryOperation(ref MessagePackWriter writer, BirBinaryOperation value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Op.IsPresent ? 1 : 0) + (value.Lhs.IsPresent ? 1 : 0) + (value.Rhs.IsPresent ? 1 : 0));
@@ -2075,7 +2150,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCast ReadBirCast(ref MessagePackReader reader)
+    internal BirCast ReadBirCast(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -2183,7 +2258,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCast(ref MessagePackWriter writer, BirCast value, int depth)
+    internal void WriteBirCast(ref MessagePackWriter writer, BirCast value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.ReifiedTypeOperand.IsPresent ? 1 : 0) + (value.ErasedTypeOperand.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0) + (value.ExactNativeCollectionTarget.IsPresent ? 1 : 0) + (value.DotktProjectedCollection.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value._exactBridgeCast.IsPresent ? 1 : 0) + (value.FunctionValueRestoration.IsPresent ? 1 : 0) + (value.KotlinTypeWitness.IsPresent ? 1 : 0) + (value.KotlinRuntimeTypeWitness.IsPresent ? 1 : 0) + (value.KotlinClassifierPredicate.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
@@ -2326,7 +2401,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirIsInstance ReadBirIsInstance(ref MessagePackReader reader)
+    internal BirIsInstance ReadBirIsInstance(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -2392,7 +2467,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirIsInstance(ref MessagePackWriter writer, BirIsInstance value, int depth)
+    internal void WriteBirIsInstance(ref MessagePackWriter writer, BirIsInstance value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.KotlinTypeWitness.IsPresent ? 1 : 0) + (value.KotlinRuntimeTypeWitness.IsPresent ? 1 : 0) + (value.KotlinClassifierPredicate.IsPresent ? 1 : 0) + (value.NullMatches.IsPresent ? 1 : 0) + (value.NullWitness.IsPresent ? 1 : 0));
@@ -2472,7 +2547,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInstanceOrNull ReadBirInstanceOrNull(ref MessagePackReader reader)
+    internal BirInstanceOrNull ReadBirInstanceOrNull(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -2544,7 +2619,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInstanceOrNull(ref MessagePackWriter writer, BirInstanceOrNull value, int depth)
+    internal void WriteBirInstanceOrNull(ref MessagePackWriter writer, BirInstanceOrNull value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.ReifiedTypeOperand.IsPresent ? 1 : 0) + (value.ErasedTypeOperand.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0) + (value.ExactNativeCollectionTarget.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.KotlinTypeWitness.IsPresent ? 1 : 0) + (value.KotlinRuntimeTypeWitness.IsPresent ? 1 : 0) + (value.KotlinClassifierPredicate.IsPresent ? 1 : 0));
@@ -2633,7 +2708,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSafeValueCast ReadBirSafeValueCast(ref MessagePackReader reader)
+    internal BirSafeValueCast ReadBirSafeValueCast(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -2669,7 +2744,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSafeValueCast(ref MessagePackWriter writer, BirSafeValueCast value, int depth)
+    internal void WriteBirSafeValueCast(ref MessagePackWriter writer, BirSafeValueCast value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Elem.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0) + (value.CtorRef.IsPresent ? 1 : 0));
@@ -2704,7 +2779,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirConcat ReadBirConcat(ref MessagePackReader reader)
+    internal BirConcat ReadBirConcat(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -2728,7 +2803,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirConcat(ref MessagePackWriter writer, BirConcat value, int depth)
+    internal void WriteBirConcat(ref MessagePackWriter writer, BirConcat value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Parts.IsPresent ? 1 : 0));
@@ -2750,7 +2825,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirRuntimeClass ReadBirRuntimeClass(ref MessagePackReader reader)
+    internal BirRuntimeClass ReadBirRuntimeClass(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -2774,7 +2849,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirRuntimeClass(ref MessagePackWriter writer, BirRuntimeClass value, int depth)
+    internal void WriteBirRuntimeClass(ref MessagePackWriter writer, BirRuntimeClass value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.E.IsPresent ? 1 : 0));
@@ -2791,7 +2866,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNullableWrap ReadBirNullableWrap(ref MessagePackReader reader)
+    internal BirNullableWrap ReadBirNullableWrap(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -2833,7 +2908,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNullableWrap(ref MessagePackWriter writer, BirNullableWrap value, int depth)
+    internal void WriteBirNullableWrap(ref MessagePackWriter writer, BirNullableWrap value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Elem.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value.CtorRef.IsPresent ? 1 : 0));
@@ -2877,7 +2952,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirArrayGet ReadBirArrayGet(ref MessagePackReader reader)
+    internal BirArrayGet ReadBirArrayGet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -2919,7 +2994,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirArrayGet(ref MessagePackWriter writer, BirArrayGet value, int depth)
+    internal void WriteBirArrayGet(ref MessagePackWriter writer, BirArrayGet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Array.IsPresent ? 1 : 0) + (value.Index.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0));
@@ -2963,7 +3038,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirArraySet ReadBirArraySet(ref MessagePackReader reader)
+    internal BirArraySet ReadBirArraySet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3005,7 +3080,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirArraySet(ref MessagePackWriter writer, BirArraySet value, int depth)
+    internal void WriteBirArraySet(ref MessagePackWriter writer, BirArraySet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Array.IsPresent ? 1 : 0) + (value.Index.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0));
@@ -3049,7 +3124,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirArrayLength ReadBirArrayLength(ref MessagePackReader reader)
+    internal BirArrayLength ReadBirArrayLength(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3073,7 +3148,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirArrayLength(ref MessagePackWriter writer, BirArrayLength value, int depth)
+    internal void WriteBirArrayLength(ref MessagePackWriter writer, BirArrayLength value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Array.IsPresent ? 1 : 0));
@@ -3090,7 +3165,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNewArray ReadBirNewArray(ref MessagePackReader reader)
+    internal BirNewArray ReadBirNewArray(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3126,7 +3201,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNewArray(ref MessagePackWriter writer, BirNewArray value, int depth)
+    internal void WriteBirNewArray(ref MessagePackWriter writer, BirNewArray value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Elem.IsPresent ? 1 : 0) + (value.Elems.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
@@ -3166,7 +3241,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNewArraySized ReadBirNewArraySized(ref MessagePackReader reader)
+    internal BirNewArraySized ReadBirNewArraySized(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3196,7 +3271,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNewArraySized(ref MessagePackWriter writer, BirNewArraySized value, int depth)
+    internal void WriteBirNewArraySized(ref MessagePackWriter writer, BirNewArraySized value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Elem.IsPresent ? 1 : 0) + (value.Size.IsPresent ? 1 : 0));
@@ -3222,7 +3297,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNewArrayInit ReadBirNewArrayInit(ref MessagePackReader reader)
+    internal BirNewArrayInit ReadBirNewArrayInit(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3270,7 +3345,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNewArrayInit(ref MessagePackWriter writer, BirNewArrayInit value, int depth)
+    internal void WriteBirNewArrayInit(ref MessagePackWriter writer, BirNewArrayInit value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Elem.IsPresent ? 1 : 0) + (value.Size.IsPresent ? 1 : 0) + (value.Init.IsPresent ? 1 : 0) + (value.InvokeRef.IsPresent ? 1 : 0) + (value.FuncType.IsPresent ? 1 : 0));
@@ -3323,7 +3398,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSpreadPart ReadBirSpreadPart(ref MessagePackReader reader)
+    internal BirSpreadPart ReadBirSpreadPart(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3352,7 +3427,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSpreadPart(ref MessagePackWriter writer, BirSpreadPart value, int depth)
+    internal void WriteBirSpreadPart(ref MessagePackWriter writer, BirSpreadPart value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Spread.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0));
@@ -3376,7 +3451,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSpreadConcat ReadBirSpreadConcat(ref MessagePackReader reader)
+    internal BirSpreadConcat ReadBirSpreadConcat(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3430,7 +3505,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSpreadConcat(ref MessagePackWriter writer, BirSpreadConcat value, int depth)
+    internal void WriteBirSpreadConcat(ref MessagePackWriter writer, BirSpreadConcat value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Elem.IsPresent ? 1 : 0) + (value.Parts.IsPresent ? 1 : 0) + (value.CtorRef.IsPresent ? 1 : 0) + (value.AddRef.IsPresent ? 1 : 0) + (value.AddRangeRef.IsPresent ? 1 : 0) + (value.ToArrayRef.IsPresent ? 1 : 0));
@@ -3497,7 +3572,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirDefaultValue ReadBirDefaultValue(ref MessagePackReader reader)
+    internal BirDefaultValue ReadBirDefaultValue(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3527,7 +3602,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirDefaultValue(ref MessagePackWriter writer, BirDefaultValue value, int depth)
+    internal void WriteBirDefaultValue(ref MessagePackWriter writer, BirDefaultValue value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -3553,7 +3628,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEnumName ReadBirEnumName(ref MessagePackReader reader)
+    internal BirEnumName ReadBirEnumName(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3589,7 +3664,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEnumName(ref MessagePackWriter writer, BirEnumName value, int depth)
+    internal void WriteBirEnumName(ref MessagePackWriter writer, BirEnumName value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -3624,7 +3699,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEnumOrdinal ReadBirEnumOrdinal(ref MessagePackReader reader)
+    internal BirEnumOrdinal ReadBirEnumOrdinal(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3666,7 +3741,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEnumOrdinal(ref MessagePackWriter writer, BirEnumOrdinal value, int depth)
+    internal void WriteBirEnumOrdinal(ref MessagePackWriter writer, BirEnumOrdinal value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.E.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.Values.IsPresent ? 1 : 0));
@@ -3715,7 +3790,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEnumParse ReadBirEnumParse(ref MessagePackReader reader)
+    internal BirEnumParse ReadBirEnumParse(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3751,7 +3826,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEnumParse(ref MessagePackWriter writer, BirEnumParse value, int depth)
+    internal void WriteBirEnumParse(ref MessagePackWriter writer, BirEnumParse value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Arg.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -3786,7 +3861,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirObjectMethod ReadBirObjectMethod(ref MessagePackReader reader)
+    internal BirObjectMethod ReadBirObjectMethod(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3834,7 +3909,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirObjectMethod(ref MessagePackWriter writer, BirObjectMethod value, int depth)
+    internal void WriteBirObjectMethod(ref MessagePackWriter writer, BirObjectMethod value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Method.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Arg.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.AnySlot.IsPresent ? 1 : 0));
@@ -3887,7 +3962,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirExternalMemberBinding ReadBirExternalMemberBinding(ref MessagePackReader reader)
+    internal BirExternalMemberBinding ReadBirExternalMemberBinding(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -3940,7 +4015,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirExternalMemberBinding(ref MessagePackWriter writer, BirExternalMemberBinding value, int depth)
+    internal void WriteBirExternalMemberBinding(ref MessagePackWriter writer, BirExternalMemberBinding value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.PairedMethodKey.IsPresent ? 1 : 0) + (value.ReadonlyOperands.IsPresent ? 1 : 0) + (value.ConversionTarget.IsPresent ? 1 : 0) + (value.IteratorProtocol.IsPresent ? 1 : 0));
@@ -4000,7 +4075,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCallBinding ReadBirCallBinding(ref MessagePackReader reader)
+    internal BirCallBinding ReadBirCallBinding(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -4065,7 +4140,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCallBinding(ref MessagePackWriter writer, BirCallBinding value, int depth)
+    internal void WriteBirCallBinding(ref MessagePackWriter writer, BirCallBinding value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Id.IsPresent ? 1 : 0) + (value.Phase.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Stable.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Role.IsPresent ? 1 : 0) + (value.Expr.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -4143,7 +4218,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCallEvaluation ReadBirCallEvaluation(ref MessagePackReader reader)
+    internal BirCallEvaluation ReadBirCallEvaluation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -4191,7 +4266,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCallEvaluation(ref MessagePackWriter writer, BirCallEvaluation value, int depth)
+    internal void WriteBirCallEvaluation(ref MessagePackWriter writer, BirCallEvaluation value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.Bindings.IsPresent ? 1 : 0) + (value.Expr.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -4249,7 +4324,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirDefaultArgument ReadBirDefaultArgument(ref MessagePackReader reader)
+    internal BirDefaultArgument ReadBirDefaultArgument(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -4263,7 +4338,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 case "k": Seen(ref seen, 1UL << 3); if (IrMessagePack.ReadString(ref reader) != "defaultArg") throw new FormatException(); break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "ownerType":
                     Seen(ref seen, 1UL << 1);
@@ -4285,7 +4360,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirDefaultArgument(ref MessagePackWriter writer, BirDefaultArgument value, int depth)
+    internal void WriteBirDefaultArgument(ref MessagePackWriter writer, BirDefaultArgument value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.DeclarationId.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0));
@@ -4297,7 +4372,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.OwnerType.IsPresent)
@@ -4320,7 +4395,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInheritedOverrideTarget ReadBirInheritedOverrideTarget(ref MessagePackReader reader)
+    internal BirInheritedOverrideTarget ReadBirInheritedOverrideTarget(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -4342,7 +4417,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 1);
-                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 2);
@@ -4385,7 +4460,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInheritedOverrideTarget(ref MessagePackWriter writer, BirInheritedOverrideTarget value, int depth)
+    internal void WriteBirInheritedOverrideTarget(ref MessagePackWriter writer, BirInheritedOverrideTarget value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.ProjectedDeclaringOwner.IsPresent ? 1 : 0) + (value.IteratorProtocol.IsPresent ? 1 : 0) + (value.AwaitBridge.IsPresent ? 1 : 0) + (value.NativeEvent.IsPresent ? 1 : 0) + (value.Indirect.IsPresent ? 1 : 0));
@@ -4404,7 +4479,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.NativeMethodKey.IsPresent)
@@ -4463,7 +4538,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirOverride ReadBirOverride(ref MessagePackReader reader)
+    internal BirOverride ReadBirOverride(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -4505,7 +4580,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "inheritedTargets":
                     Seen(ref seen, 1UL << 5);
@@ -4533,7 +4608,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "eventDeclarationId":
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeFieldKey":
                     Seen(ref seen, 1UL << 12);
@@ -4549,7 +4624,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "physicalDeclarationId":
                     Seen(ref seen, 1UL << 15);
-                    field15 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field15 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -4576,7 +4651,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirOverride(ref MessagePackWriter writer, BirOverride value, int depth)
+    internal void WriteBirOverride(ref MessagePackWriter writer, BirOverride value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Arity.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.InheritedTargets.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.ProjectedDeclaringOwner.IsPresent ? 1 : 0) + (value.SelectedPublicDeclaration.IsPresent ? 1 : 0) + (value.NativeClassEventOverride.IsPresent ? 1 : 0) + (value.NativeEvent.IsPresent ? 1 : 0) + (value.EventDeclarationId.IsPresent ? 1 : 0) + (value.NativeFieldKey.IsPresent ? 1 : 0) + (value.AwaitBridge.IsPresent ? 1 : 0) + (value.IteratorProtocol.IsPresent ? 1 : 0) + (value.PhysicalDeclarationId.IsPresent ? 1 : 0));
@@ -4622,7 +4697,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.InheritedTargets.IsPresent)
@@ -4690,7 +4765,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.EventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventDeclarationId.Value);
+                WriteDefinition(ref writer, value.EventDeclarationId.Value);
             }
         }
         if (value.NativeFieldKey.IsPresent)
@@ -4726,12 +4801,12 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.PhysicalDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.PhysicalDeclarationId.Value);
+                WriteDefinition(ref writer, value.PhysicalDeclarationId.Value);
             }
         }
     }
 
-    internal static BirStaticTarget ReadBirStaticTarget(ref MessagePackReader reader)
+    internal BirStaticTarget ReadBirStaticTarget(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -4768,7 +4843,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 5);
@@ -4801,7 +4876,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         return BirStaticTarget.Decode(field0, field1, field2, field3, field4, field5, field6, field7, field8, field9, field10);
     }
 
-    internal static void WriteBirStaticTarget(ref MessagePackWriter writer, BirStaticTarget value, int depth)
+    internal void WriteBirStaticTarget(ref MessagePackWriter writer, BirStaticTarget value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.CalleeOwner.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.ExternalMember.IsPresent ? 1 : 0) + (value.AwaitProtocol.IsPresent ? 1 : 0) + (value.AwaitResult.IsPresent ? 1 : 0) + (value.AnySlot.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0));
@@ -4847,7 +4922,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.NativeMethodKey.IsPresent)
@@ -4906,7 +4981,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCallStatic ReadBirCallStatic(ref MessagePackReader reader)
+    internal BirCallStatic ReadBirCallStatic(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -5101,7 +5176,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "_capturedGenericTarget":
                     Seen(ref seen, 1UL << 35);
-                    field35 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field35 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "reflectedArguments":
                     Seen(ref seen, 1UL << 36);
@@ -5189,7 +5264,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCallStatic(ref MessagePackWriter writer, BirCallStatic value, int depth)
+    internal void WriteBirCallStatic(ref MessagePackWriter writer, BirCallStatic value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(2 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Prop.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.ShapeTypes.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberMethodTypeParams.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._innerFactoryArguments.IsPresent ? 1 : 0) + (value.DeclarationReferencedIntrinsic.IsPresent ? 1 : 0) + (value.DeclarationReferencedFactory.IsPresent ? 1 : 0) + (value.DotktProjectedCollection.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.DotktKotlinSigId.IsPresent ? 1 : 0) + (value.ProjectedHelperReceiver.IsPresent ? 1 : 0) + (value.NullableWitnessCount.IsPresent ? 1 : 0) + (value.NullablePendingWitnesses.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.FunctionCallSignature.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._capturedGenericTarget.IsPresent ? 1 : 0) + (value.ReflectedArguments.IsPresent ? 1 : 0) + (value.ProjectedAddressOperands.IsPresent ? 1 : 0) + (value.CalleeRet.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.DynRet.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -5574,7 +5649,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value._capturedGenericTarget.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value._capturedGenericTarget.Value);
+                WriteDefinition(ref writer, value._capturedGenericTarget.Value);
             }
         }
         if (value.ReflectedArguments.IsPresent)
@@ -5671,7 +5746,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInstanceTarget ReadBirInstanceTarget(ref MessagePackReader reader)
+    internal BirInstanceTarget ReadBirInstanceTarget(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -5698,7 +5773,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 3);
@@ -5731,7 +5806,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         return BirInstanceTarget.Decode(field0, field1, field2, field3, field4, field5, field6, field7, field8);
     }
 
-    internal static void WriteBirInstanceTarget(ref MessagePackWriter writer, BirInstanceTarget value, int depth)
+    internal void WriteBirInstanceTarget(ref MessagePackWriter writer, BirInstanceTarget value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.ExternalMember.IsPresent ? 1 : 0) + (value.AwaitProtocol.IsPresent ? 1 : 0) + (value.AwaitResult.IsPresent ? 1 : 0) + (value.AnySlot.IsPresent ? 1 : 0));
@@ -5759,7 +5834,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.NativeMethodKey.IsPresent)
@@ -5823,7 +5898,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCallInstance ReadBirCallInstance(ref MessagePackReader reader)
+    internal BirCallInstance ReadBirCallInstance(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -6034,7 +6109,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "_capturedGenericTarget":
                     Seen(ref seen, 1UL << 38);
-                    field38 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field38 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "reflectedArguments":
                     Seen(ref seen, 1UL << 39);
@@ -6130,7 +6205,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCallInstance(ref MessagePackWriter writer, BirCallInstance value, int depth)
+    internal void WriteBirCallInstance(ref MessagePackWriter writer, BirCallInstance value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(2 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Prop.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.ShapeTypes.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.DynRet.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value.Super.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberMethodTypeParams.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._innerFactoryArguments.IsPresent ? 1 : 0) + (value.DeclarationReferencedIntrinsic.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.NullableWitnessCount.IsPresent ? 1 : 0) + (value.NullablePendingWitnesses.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.FunctionCallSignature.IsPresent ? 1 : 0) + (value._erasedConstraintDispatch.IsPresent ? 1 : 0) + (value._exactExistentialBridgeOwnerCall.IsPresent ? 1 : 0) + (value._foreignDeclarationSignature.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._capturedGenericTarget.IsPresent ? 1 : 0) + (value.ReflectedArguments.IsPresent ? 1 : 0) + (value.ProjectedAddressOperands.IsPresent ? 1 : 0) + (value.CalleeRet.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -6542,7 +6617,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value._capturedGenericTarget.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value._capturedGenericTarget.Value);
+                WriteDefinition(ref writer, value._capturedGenericTarget.Value);
             }
         }
         if (value.ReflectedArguments.IsPresent)
@@ -6648,7 +6723,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirIrOperation ReadBirIrOperation(ref MessagePackReader reader)
+    internal BirIrOperation ReadBirIrOperation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -6684,7 +6759,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirIrOperation(ref MessagePackWriter writer, BirIrOperation value, int depth)
+    internal void WriteBirIrOperation(ref MessagePackWriter writer, BirIrOperation value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Op.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
@@ -6724,7 +6799,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPrimitiveOperation ReadBirPrimitiveOperation(ref MessagePackReader reader)
+    internal BirPrimitiveOperation ReadBirPrimitiveOperation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -6784,7 +6859,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPrimitiveOperation(ref MessagePackWriter writer, BirPrimitiveOperation value, int depth)
+    internal void WriteBirPrimitiveOperation(ref MessagePackWriter writer, BirPrimitiveOperation value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Op.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
@@ -6865,7 +6940,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirFlagsOperation ReadBirFlagsOperation(ref MessagePackReader reader)
+    internal BirFlagsOperation ReadBirFlagsOperation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -6925,7 +7000,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirFlagsOperation(ref MessagePackWriter writer, BirFlagsOperation value, int depth)
+    internal void WriteBirFlagsOperation(ref MessagePackWriter writer, BirFlagsOperation value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Op.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
@@ -7006,7 +7081,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirFunctionInvoke ReadBirFunctionInvoke(ref MessagePackReader reader)
+    internal BirFunctionInvoke ReadBirFunctionInvoke(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -7048,7 +7123,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirFunctionInvoke(ref MessagePackWriter writer, BirFunctionInvoke value, int depth)
+    internal void WriteBirFunctionInvoke(ref MessagePackWriter writer, BirFunctionInvoke value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.InvokedType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
@@ -7097,7 +7172,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCallLocal ReadBirCallLocal(ref MessagePackReader reader)
+    internal BirCallLocal ReadBirCallLocal(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -7163,7 +7238,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCallLocal(ref MessagePackWriter writer, BirCallLocal value, int depth)
+    internal void WriteBirCallLocal(ref MessagePackWriter writer, BirCallLocal value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Id.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0));
@@ -7258,7 +7333,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirFieldGet ReadBirFieldGet(ref MessagePackReader reader)
+    internal BirFieldGet ReadBirFieldGet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -7314,7 +7389,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "sourceFieldId":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "outer":
                     Seen(ref seen, 1UL << 5);
@@ -7450,7 +7525,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirFieldGet(ref MessagePackWriter writer, BirFieldGet value, int depth)
+    internal void WriteBirFieldGet(ref MessagePackWriter writer, BirFieldGet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.GeneratedEqualsFieldRead.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberType.IsPresent ? 1 : 0) + (value.NativeFieldKey.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._nativeLocation.IsPresent ? 1 : 0) + (value._nativeFieldAddress.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Accessor.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -7498,7 +7573,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SourceFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SourceFieldId.Value);
+                WriteDefinition(ref writer, value.SourceFieldId.Value);
             }
         }
         if (value.Outer.IsPresent)
@@ -7739,7 +7814,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirStaticFieldGet ReadBirStaticFieldGet(ref MessagePackReader reader)
+    internal BirStaticFieldGet ReadBirStaticFieldGet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -7793,7 +7868,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "sourceFieldId":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "objectValue":
                     Seen(ref seen, 1UL << 7);
@@ -7871,7 +7946,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirStaticFieldGet(ref MessagePackWriter writer, BirStaticFieldGet value, int depth)
+    internal void WriteBirStaticFieldGet(ref MessagePackWriter writer, BirStaticFieldGet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.ObjectValue.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberType.IsPresent ? 1 : 0) + (value.NativeFieldKey.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._nativeLocation.IsPresent ? 1 : 0) + (value._nativeFieldAddress.IsPresent ? 1 : 0) + (value.PendingStdlibSingleton.IsPresent ? 1 : 0) + (value.FieldRef.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0) + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0));
@@ -7937,7 +8012,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SourceFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SourceFieldId.Value);
+                WriteDefinition(ref writer, value.SourceFieldId.Value);
             }
         }
         if (value.ObjectValue.IsPresent)
@@ -8055,7 +8130,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirFieldSetExpression ReadBirFieldSetExpression(ref MessagePackReader reader)
+    internal BirFieldSetExpression ReadBirFieldSetExpression(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -8114,7 +8189,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "sourceFieldId":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "memberVisibility":
                     Seen(ref seen, 1UL << 7);
@@ -8217,7 +8292,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirFieldSetExpression(ref MessagePackWriter writer, BirFieldSetExpression value, int depth)
+    internal void WriteBirFieldSetExpression(ref MessagePackWriter writer, BirFieldSetExpression value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberType.IsPresent ? 1 : 0) + (value.NativeFieldKey.IsPresent ? 1 : 0) + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Accessor.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -8283,7 +8358,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SourceFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SourceFieldId.Value);
+                WriteDefinition(ref writer, value.SourceFieldId.Value);
             }
         }
         if (value.MemberVisibility.IsPresent)
@@ -8461,7 +8536,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirStaticFieldSet ReadBirStaticFieldSet(ref MessagePackReader reader)
+    internal BirStaticFieldSet ReadBirStaticFieldSet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -8505,7 +8580,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "sourceFieldId":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "memberVisibility":
                     Seen(ref seen, 1UL << 6);
@@ -8557,7 +8632,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirStaticFieldSet(ref MessagePackWriter writer, BirStaticFieldSet value, int depth)
+    internal void WriteBirStaticFieldSet(ref MessagePackWriter writer, BirStaticFieldSet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberType.IsPresent ? 1 : 0) + (value.NativeFieldKey.IsPresent ? 1 : 0) + (value.FieldRef.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0) + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0));
@@ -8614,7 +8689,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SourceFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SourceFieldId.Value);
+                WriteDefinition(ref writer, value.SourceFieldId.Value);
             }
         }
         if (value.MemberVisibility.IsPresent)
@@ -8687,7 +8762,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirLateinitGet ReadBirLateinitGet(ref MessagePackReader reader)
+    internal BirLateinitGet ReadBirLateinitGet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -8739,7 +8814,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "sourceFieldId":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "memberVisibility":
                     Seen(ref seen, 1UL << 7);
@@ -8807,7 +8882,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirLateinitGet(ref MessagePackWriter writer, BirLateinitGet value, int depth)
+    internal void WriteBirLateinitGet(ref MessagePackWriter writer, BirLateinitGet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.OwnerType.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberType.IsPresent ? 1 : 0) + (value.LateinitSourceName.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.Exception.IsPresent ? 1 : 0) + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (value.FieldRef.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0));
@@ -8873,7 +8948,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SourceFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SourceFieldId.Value);
+                WriteDefinition(ref writer, value.SourceFieldId.Value);
             }
         }
         if (value.MemberVisibility.IsPresent)
@@ -8973,7 +9048,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirLateinitIsInitialized ReadBirLateinitIsInitialized(ref MessagePackReader reader)
+    internal BirLateinitIsInitialized ReadBirLateinitIsInitialized(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -8987,7 +9062,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 case "k": Seen(ref seen, 1UL << 3); if (IrMessagePack.ReadString(ref reader) != "lateinitIsInitialized") throw new FormatException(); break;
                 case "lateinitDeclarationId":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "ownerType":
                     Seen(ref seen, 1UL << 1);
@@ -9009,7 +9084,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirLateinitIsInitialized(ref MessagePackWriter writer, BirLateinitIsInitialized value, int depth)
+    internal void WriteBirLateinitIsInitialized(ref MessagePackWriter writer, BirLateinitIsInitialized value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.LateinitDeclarationId.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0));
@@ -9021,7 +9096,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.LateinitDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.LateinitDeclarationId.Value);
+                WriteDefinition(ref writer, value.LateinitDeclarationId.Value);
             }
         }
         if (value.OwnerType.IsPresent)
@@ -9044,7 +9119,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirModifiers ReadBirModifiers(ref MessagePackReader reader)
+    internal BirModifiers ReadBirModifiers(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -9217,7 +9292,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirModifiers(ref MessagePackWriter writer, BirModifiers value, int depth)
+    internal void WriteBirModifiers(ref MessagePackWriter writer, BirModifiers value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Inline.IsPresent ? 1 : 0) + (value.Infix.IsPresent ? 1 : 0) + (value.Operator.IsPresent ? 1 : 0) + (value.Tailrec.IsPresent ? 1 : 0) + (value.External.IsPresent ? 1 : 0) + (value.Ext.IsPresent ? 1 : 0) + (value.Override.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.Open.IsPresent ? 1 : 0) + (value.Suspend.IsPresent ? 1 : 0) + (value.InlineOnly.IsPresent ? 1 : 0) + (value.Vararg.IsPresent ? 1 : 0) + (value.Noinline.IsPresent ? 1 : 0) + (value.Crossinline.IsPresent ? 1 : 0) + (value.Context.IsPresent ? 1 : 0) + (value.ExtensionReceiver.IsPresent ? 1 : 0) + (value.Annotation.IsPresent ? 1 : 0) + (value.Fun.IsPresent ? 1 : 0) + (value.Sealed.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.Object.IsPresent ? 1 : 0) + (value.Inner.IsPresent ? 1 : 0) + (value.Data.IsPresent ? 1 : 0) + (value.Enum.IsPresent ? 1 : 0) + (value.Const.IsPresent ? 1 : 0) + (value.Lateinit.IsPresent ? 1 : 0));
@@ -9457,7 +9532,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirDefaultBody ReadBirDefaultBody(ref MessagePackReader reader)
+    internal BirDefaultBody ReadBirDefaultBody(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -9486,7 +9561,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirDefaultBody(ref MessagePackWriter writer, BirDefaultBody value, int depth)
+    internal void WriteBirDefaultBody(ref MessagePackWriter writer, BirDefaultBody value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Index.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0));
@@ -9510,7 +9585,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirConstructorAdapterPayload ReadBirConstructorAdapterPayload(ref MessagePackReader reader)
+    internal BirConstructorAdapterPayload ReadBirConstructorAdapterPayload(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -9563,7 +9638,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirConstructorAdapterPayload(ref MessagePackWriter writer, BirConstructorAdapterPayload value, int depth)
+    internal void WriteBirConstructorAdapterPayload(ref MessagePackWriter writer, BirConstructorAdapterPayload value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Parameters.IsPresent ? 1 : 0) + (value.Signature.IsPresent ? 1 : 0) + (value.Statements.IsPresent ? 1 : 0) + (value.Arguments.IsPresent ? 1 : 0) + (value.TerminalSignature.IsPresent ? 1 : 0) + (value.TerminalCollectionCopy.IsPresent ? 1 : 0));
@@ -9648,7 +9723,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInlinePayload ReadBirInlinePayload(ref MessagePackReader reader)
+    internal BirInlinePayload ReadBirInlinePayload(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -9725,7 +9800,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 13);
-                    field13 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field13 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "retSuspendFnTypePre":
                     Seen(ref seen, 1UL << 14);
@@ -9755,7 +9830,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInlinePayload(ref MessagePackWriter writer, BirInlinePayload value, int depth)
+    internal void WriteBirInlinePayload(ref MessagePackWriter writer, BirInlinePayload value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.V.IsPresent ? 1 : 0) + (value.Fqn.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.FileClass.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.ParameterStorage.IsPresent ? 1 : 0) + (value.DispatchType.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Lifted.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0));
@@ -9907,7 +9982,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.RetSuspendFnTypePre.IsPresent)
@@ -9921,7 +9996,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirAttributeNamedArgument ReadBirAttributeNamedArgument(ref MessagePackReader reader)
+    internal BirAttributeNamedArgument ReadBirAttributeNamedArgument(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -9968,7 +10043,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirAttributeNamedArgument(ref MessagePackWriter writer, BirAttributeNamedArgument value, int depth)
+    internal void WriteBirAttributeNamedArgument(ref MessagePackWriter writer, BirAttributeNamedArgument value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -10019,7 +10094,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirAttribute ReadBirAttribute(ref MessagePackReader reader)
+    internal BirAttribute ReadBirAttribute(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -10060,7 +10135,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "constructorDeclarationId":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "constructorNativeKey":
                     Seen(ref seen, 1UL << 6);
@@ -10102,7 +10177,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirAttribute(ref MessagePackWriter writer, BirAttribute value, int depth)
+    internal void WriteBirAttribute(ref MessagePackWriter writer, BirAttribute value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Attr.IsPresent ? 1 : 0) + (value.AttrClr.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.NamedArgs.IsPresent ? 1 : 0) + (value.ConstructorDeclarationId.IsPresent ? 1 : 0) + (value.ConstructorNativeKey.IsPresent ? 1 : 0) + (value.AttrExternal.IsPresent ? 1 : 0) + (value.AttrAssembly.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0));
@@ -10172,7 +10247,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.ConstructorDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.ConstructorDeclarationId.Value);
+                WriteDefinition(ref writer, value.ConstructorDeclarationId.Value);
             }
         }
         if (value.ConstructorNativeKey.IsPresent)
@@ -10222,7 +10297,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirParameter ReadBirParameter(ref MessagePackReader reader)
+    internal BirParameter ReadBirParameter(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -10353,7 +10428,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirParameter(ref MessagePackWriter writer, BirParameter value, int depth)
+    internal void WriteBirParameter(ref MessagePackWriter writer, BirParameter value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.Default.IsPresent ? 1 : 0) + (value.DefaultBir.IsPresent ? 1 : 0) + (value.CtxFnType.IsPresent ? 1 : 0) + (value.SharedCellType.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripSlot.IsPresent ? 1 : 0) + (value.FunctionSignatureType.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.NullableGeneric.IsPresent ? 1 : 0) + (value.NominalParameterSignatureIdentity.IsPresent ? 1 : 0) + (value.GenericParameterSignatureBounds.IsPresent ? 1 : 0) + (value.NullableFlags.IsPresent ? 1 : 0) + (value.SuspendFnType.IsPresent ? 1 : 0));
@@ -10545,7 +10620,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirDefaultCarrier ReadBirDefaultCarrier(ref MessagePackReader reader)
+    internal BirDefaultCarrier ReadBirDefaultCarrier(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -10575,7 +10650,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirDefaultCarrier(ref MessagePackWriter writer, BirDefaultCarrier value, int depth)
+    internal void WriteBirDefaultCarrier(ref MessagePackWriter writer, BirDefaultCarrier value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Expr.IsPresent ? 1 : 0) + (value.Lifted.IsPresent ? 1 : 0));
@@ -10606,7 +10681,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirLocalFunction ReadBirLocalFunction(ref MessagePackReader reader)
+    internal BirLocalFunction ReadBirLocalFunction(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -10636,7 +10711,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirLocalFunction(ref MessagePackWriter writer, BirLocalFunction value, int depth)
+    internal void WriteBirLocalFunction(ref MessagePackWriter writer, BirLocalFunction value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Id.IsPresent ? 1 : 0) + (value.Decl.IsPresent ? 1 : 0));
@@ -10662,7 +10737,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInheritedImplementation ReadBirInheritedImplementation(ref MessagePackReader reader)
+    internal BirInheritedImplementation ReadBirInheritedImplementation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -10709,7 +10784,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 7);
@@ -10757,7 +10832,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInheritedImplementation(ref MessagePackWriter writer, BirInheritedImplementation value, int depth)
+    internal void WriteBirInheritedImplementation(ref MessagePackWriter writer, BirInheritedImplementation value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Arity.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.AwaitProtocol.IsPresent ? 1 : 0) + (value.AwaitResult.IsPresent ? 1 : 0) + (value.NativeEvent.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0));
@@ -10831,7 +10906,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.NativeMethodKey.IsPresent)
@@ -10890,7 +10965,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirDeclarationPosition ReadBirDeclarationPosition(ref MessagePackReader reader)
+    internal BirDeclarationPosition ReadBirDeclarationPosition(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -10925,7 +11000,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirDeclarationPosition(ref MessagePackWriter writer, BirDeclarationPosition value, int depth)
+    internal void WriteBirDeclarationPosition(ref MessagePackWriter writer, BirDeclarationPosition value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.F.IsPresent ? 1 : 0) + (value.L.IsPresent ? 1 : 0) + (value.C.IsPresent ? 1 : 0));
@@ -10958,7 +11033,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirFunctionDeclaration ReadBirFunctionDeclaration(ref MessagePackReader reader)
+    internal BirFunctionDeclaration ReadBirFunctionDeclaration(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         UInt128 seen = 0;
@@ -11062,6 +11137,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<int[]> field97 = default;
         OptionalField<TypeNode> field98 = default;
         OptionalField<BirAttribute[]> field99 = default;
+        OptionalField<string> field100 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -11112,7 +11188,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, (UInt128)1 << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "mods":
                     Seen(ref seen, (UInt128)1 << 12);
@@ -11224,11 +11300,11 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "unsafeTargetDeclarationId":
                     Seen(ref seen, (UInt128)1 << 39);
-                    field39 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field39 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "unsafeSignatureTargetDeclarationId":
                     Seen(ref seen, (UInt128)1 << 40);
-                    field40 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field40 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nullableErasureOwnershipKnown":
                     Seen(ref seen, (UInt128)1 << 41);
@@ -11328,7 +11404,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "extensionCoreDeclarationId":
                     Seen(ref seen, (UInt128)1 << 65);
-                    field65 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field65 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nullableGenericRet":
                     Seen(ref seen, (UInt128)1 << 66);
@@ -11466,6 +11542,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, (UInt128)1 << 99);
                     field99 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader)));
                     break;
+                case "definitionKey":
+                    Seen(ref seen, (UInt128)1 << 100);
+                    field100 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -11572,13 +11652,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             RetNullableFlags = field97,
             RetSuspendFnType = field98,
             EntryPointAttrs = field99,
+            DefinitionKey = field100,
         };
     }
 
-    internal static void WriteBirFunctionDeclaration(ref MessagePackWriter writer, BirFunctionDeclaration value, int depth)
+    internal void WriteBirFunctionDeclaration(ref MessagePackWriter writer, BirFunctionDeclaration value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.SourceName.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Override.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.SuspendRet.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.ExplicitClrName.IsPresent ? 1 : 0) + (value.KotlinStatic.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.ObjectOverride.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.CompanionMemberKind.IsPresent ? 1 : 0) + (value.CompanionSourceName.IsPresent ? 1 : 0) + (value.RetCtxFnType.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.EntryPoint.IsPresent ? 1 : 0) + (value.InheritedEventGetter.IsPresent ? 1 : 0) + (value.FakeOverride.IsPresent ? 1 : 0) + (value.InheritedImplementation.IsPresent ? 1 : 0) + (value._syntheticTypeArgs.IsPresent ? 1 : 0) + (value.PayloadLift.IsPresent ? 1 : 0) + (value.LexicalOwnerTypeParamCount.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (value.ExistentialSourceMember.IsPresent ? 1 : 0) + (value.UnsafeTargetDeclarationId.IsPresent ? 1 : 0) + (value.UnsafeSignatureTargetDeclarationId.IsPresent ? 1 : 0) + (value.NullableErasureOwnershipKnown.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripDeclarationIdentity.IsPresent ? 1 : 0) + (value.RoundtripMethodBounds.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripMemberOrigin.IsPresent ? 1 : 0) + (value.RoundtripMemberFlags.IsPresent ? 1 : 0) + (value.RoundtripReturnSlot.IsPresent ? 1 : 0) + (value.RoundtripSuspend.IsPresent ? 1 : 0) + (value.ExistentialInnerConstructorFactory.IsPresent ? 1 : 0) + (value.SemanticReifiedIndices.IsPresent ? 1 : 0) + (value.NullableWitnessIndices.IsPresent ? 1 : 0) + (value.SuspendResult.IsPresent ? 1 : 0) + (value.SuspendTaskResult.IsPresent ? 1 : 0) + (value.SuspendTaskOnlyBridge.IsPresent ? 1 : 0) + (value.SuspendSourceParams.IsPresent ? 1 : 0) + (value.SuspendSourceRet.IsPresent ? 1 : 0) + (value.DotktValueReturn.IsPresent ? 1 : 0) + (value._ownerConstraintOverrideBounds.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value.RetKotlinType.IsPresent ? 1 : 0) + (value._preparedDelegateReturnArgument.IsPresent ? 1 : 0) + (value.Lateinit.IsPresent ? 1 : 0) + (value.ExtensionCoreDeclarationId.IsPresent ? 1 : 0) + (value.NullableGenericRet.IsPresent ? 1 : 0) + (value.NullableGenericSuspendRet.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.DeclarationSignatureAllocation.IsPresent ? 1 : 0) + (value.DeclarationSemanticSignature.IsPresent ? 1 : 0) + (value.KotlinSourceMember.IsPresent ? 1 : 0) + (value.PendingOverrideOwner.IsPresent ? 1 : 0) + (value.PendingOverrideNativeKey.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0) + (value.NullableRepresentationFrame.IsPresent ? 1 : 0) + (value.KotlinPropertyAccessorCarrier.IsPresent ? 1 : 0) + (value.SignatureOverrideDeclarations.IsPresent ? 1 : 0) + (value.ReflectedWitnessIndices.IsPresent ? 1 : 0) + (value.RoundtripPropertyPlacement.IsPresent ? 1 : 0) + (value.RoundtripCompanionExtension.IsPresent ? 1 : 0) + (value.RetAttrs.IsPresent ? 1 : 0) + (value.ClrFinal.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.SuspendBridge.IsPresent ? 1 : 0) + (value.ClrInterfaceSlotBridge.IsPresent ? 1 : 0) + (value.RequiresClrOverride.IsPresent ? 1 : 0) + (value.ClrOverrideRef.IsPresent ? 1 : 0) + (value.ClrInterfaceImpls.IsPresent ? 1 : 0) + (value.ClrBaseImpls.IsPresent ? 1 : 0) + (value.Extern.IsPresent ? 1 : 0) + (value.Pinvoke.IsPresent ? 1 : 0) + (value.BodyTerminates.IsPresent ? 1 : 0) + (value.IndependentAliasSlot.IsPresent ? 1 : 0) + (value.PhysicalSlotBridge.IsPresent ? 1 : 0) + (value.InlineBir.IsPresent ? 1 : 0) + (value.RetNothing.IsPresent ? 1 : 0) + (value.RetNullableFlags.IsPresent ? 1 : 0) + (value.RetSuspendFnType.IsPresent ? 1 : 0) + (value.EntryPointAttrs.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.SourceName.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Override.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.SuspendRet.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.ExplicitClrName.IsPresent ? 1 : 0) + (value.KotlinStatic.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.ObjectOverride.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.CompanionMemberKind.IsPresent ? 1 : 0) + (value.CompanionSourceName.IsPresent ? 1 : 0) + (value.RetCtxFnType.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.EntryPoint.IsPresent ? 1 : 0) + (value.InheritedEventGetter.IsPresent ? 1 : 0) + (value.FakeOverride.IsPresent ? 1 : 0) + (value.InheritedImplementation.IsPresent ? 1 : 0) + (value._syntheticTypeArgs.IsPresent ? 1 : 0) + (value.PayloadLift.IsPresent ? 1 : 0) + (value.LexicalOwnerTypeParamCount.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (value.ExistentialSourceMember.IsPresent ? 1 : 0) + (value.UnsafeTargetDeclarationId.IsPresent ? 1 : 0) + (value.UnsafeSignatureTargetDeclarationId.IsPresent ? 1 : 0) + (value.NullableErasureOwnershipKnown.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripDeclarationIdentity.IsPresent ? 1 : 0) + (value.RoundtripMethodBounds.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripMemberOrigin.IsPresent ? 1 : 0) + (value.RoundtripMemberFlags.IsPresent ? 1 : 0) + (value.RoundtripReturnSlot.IsPresent ? 1 : 0) + (value.RoundtripSuspend.IsPresent ? 1 : 0) + (value.ExistentialInnerConstructorFactory.IsPresent ? 1 : 0) + (value.SemanticReifiedIndices.IsPresent ? 1 : 0) + (value.NullableWitnessIndices.IsPresent ? 1 : 0) + (value.SuspendResult.IsPresent ? 1 : 0) + (value.SuspendTaskResult.IsPresent ? 1 : 0) + (value.SuspendTaskOnlyBridge.IsPresent ? 1 : 0) + (value.SuspendSourceParams.IsPresent ? 1 : 0) + (value.SuspendSourceRet.IsPresent ? 1 : 0) + (value.DotktValueReturn.IsPresent ? 1 : 0) + (value._ownerConstraintOverrideBounds.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value.RetKotlinType.IsPresent ? 1 : 0) + (value._preparedDelegateReturnArgument.IsPresent ? 1 : 0) + (value.Lateinit.IsPresent ? 1 : 0) + (value.ExtensionCoreDeclarationId.IsPresent ? 1 : 0) + (value.NullableGenericRet.IsPresent ? 1 : 0) + (value.NullableGenericSuspendRet.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.DeclarationSignatureAllocation.IsPresent ? 1 : 0) + (value.DeclarationSemanticSignature.IsPresent ? 1 : 0) + (value.KotlinSourceMember.IsPresent ? 1 : 0) + (value.PendingOverrideOwner.IsPresent ? 1 : 0) + (value.PendingOverrideNativeKey.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0) + (value.NullableRepresentationFrame.IsPresent ? 1 : 0) + (value.KotlinPropertyAccessorCarrier.IsPresent ? 1 : 0) + (value.SignatureOverrideDeclarations.IsPresent ? 1 : 0) + (value.ReflectedWitnessIndices.IsPresent ? 1 : 0) + (value.RoundtripPropertyPlacement.IsPresent ? 1 : 0) + (value.RoundtripCompanionExtension.IsPresent ? 1 : 0) + (value.RetAttrs.IsPresent ? 1 : 0) + (value.ClrFinal.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.SuspendBridge.IsPresent ? 1 : 0) + (value.ClrInterfaceSlotBridge.IsPresent ? 1 : 0) + (value.RequiresClrOverride.IsPresent ? 1 : 0) + (value.ClrOverrideRef.IsPresent ? 1 : 0) + (value.ClrInterfaceImpls.IsPresent ? 1 : 0) + (value.ClrBaseImpls.IsPresent ? 1 : 0) + (value.Extern.IsPresent ? 1 : 0) + (value.Pinvoke.IsPresent ? 1 : 0) + (value.BodyTerminates.IsPresent ? 1 : 0) + (value.IndependentAliasSlot.IsPresent ? 1 : 0) + (value.PhysicalSlotBridge.IsPresent ? 1 : 0) + (value.InlineBir.IsPresent ? 1 : 0) + (value.RetNothing.IsPresent ? 1 : 0) + (value.RetNullableFlags.IsPresent ? 1 : 0) + (value.RetSuspendFnType.IsPresent ? 1 : 0) + (value.EntryPointAttrs.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
         if (value.Name.IsPresent)
         {
             writer.Write("name");
@@ -11699,7 +11780,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.Mods.IsPresent)
@@ -11966,7 +12047,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.UnsafeTargetDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.UnsafeTargetDeclarationId.Value);
+                WriteDefinition(ref writer, value.UnsafeTargetDeclarationId.Value);
             }
         }
         if (value.UnsafeSignatureTargetDeclarationId.IsPresent)
@@ -11975,7 +12056,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.UnsafeSignatureTargetDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.UnsafeSignatureTargetDeclarationId.Value);
+                WriteDefinition(ref writer, value.UnsafeSignatureTargetDeclarationId.Value);
             }
         }
         if (value.NullableErasureOwnershipKnown.IsPresent)
@@ -12215,7 +12296,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.ExtensionCoreDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.ExtensionCoreDeclarationId.Value);
+                WriteDefinition(ref writer, value.ExtensionCoreDeclarationId.Value);
             }
         }
         if (value.NullableGenericRet.IsPresent)
@@ -12559,9 +12640,18 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 }
             }
         }
+        if (value.DefinitionKey.IsPresent)
+        {
+            writer.Write("definitionKey");
+            if (value.DefinitionKey.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DefinitionKey.Value);
+            }
+        }
     }
 
-    internal static BirConstructor ReadBirConstructor(ref MessagePackReader reader)
+    internal BirConstructor ReadBirConstructor(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -12587,6 +12677,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<int> field19 = default;
         OptionalField<IBirStatement[]> field20 = default;
         OptionalField<BirDeclarationPosition> field21 = default;
+        OptionalField<string> field22 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -12617,7 +12708,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "delegationDeclarationId":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "delegationNativeKey":
                     Seen(ref seen, 1UL << 7);
@@ -12625,7 +12716,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 8);
-                    field8 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field8 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "declarationSourceName":
                     Seen(ref seen, 1UL << 9);
@@ -12679,6 +12770,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 21);
                     field21 = reader.TryReadNil() ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
                     break;
+                case "definitionKey":
+                    Seen(ref seen, 1UL << 22);
+                    field22 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -12707,13 +12802,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             LocalCtorIndex = field19,
             PreStmts = field20,
             Pos = field21,
+            DefinitionKey = field22,
         };
     }
 
-    internal static void WriteBirConstructor(ref MessagePackWriter writer, BirConstructor value, int depth)
+    internal void WriteBirConstructor(ref MessagePackWriter writer, BirConstructor value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Params.IsPresent ? 1 : 0) + (value.BaseArgs.IsPresent ? 1 : 0) + (value.DelegationSig.IsPresent ? 1 : 0) + (value.ThisArgs.IsPresent ? 1 : 0) + (value.DelegationBindings.IsPresent ? 1 : 0) + (value.DelegationOuterSlot.IsPresent ? 1 : 0) + (value.DelegationDeclarationId.IsPresent ? 1 : 0) + (value.DelegationNativeKey.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Primary.IsPresent ? 1 : 0) + (value.DeclarationSignatureAllocation.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripDeclarationIdentity.IsPresent ? 1 : 0) + (value.BaseCtorRef.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.PreStmts.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Params.IsPresent ? 1 : 0) + (value.BaseArgs.IsPresent ? 1 : 0) + (value.DelegationSig.IsPresent ? 1 : 0) + (value.ThisArgs.IsPresent ? 1 : 0) + (value.DelegationBindings.IsPresent ? 1 : 0) + (value.DelegationOuterSlot.IsPresent ? 1 : 0) + (value.DelegationDeclarationId.IsPresent ? 1 : 0) + (value.DelegationNativeKey.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Primary.IsPresent ? 1 : 0) + (value.DeclarationSignatureAllocation.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripDeclarationIdentity.IsPresent ? 1 : 0) + (value.BaseCtorRef.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.PreStmts.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
         if (value.Params.IsPresent)
         {
             writer.Write("params");
@@ -12799,7 +12895,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DelegationDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DelegationDeclarationId.Value);
+                WriteDefinition(ref writer, value.DelegationDeclarationId.Value);
             }
         }
         if (value.DelegationNativeKey.IsPresent)
@@ -12817,7 +12913,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.DeclarationSourceName.IsPresent)
@@ -12952,9 +13048,18 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 WriteBirDeclarationPosition(ref writer, value.Pos.Value, depth + 1);
             }
         }
+        if (value.DefinitionKey.IsPresent)
+        {
+            writer.Write("definitionKey");
+            if (value.DefinitionKey.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DefinitionKey.Value);
+            }
+        }
     }
 
-    internal static BirFieldDeclaration ReadBirFieldDeclaration(ref MessagePackReader reader)
+    internal BirFieldDeclaration ReadBirFieldDeclaration(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -13005,6 +13110,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<int[]> field44 = default;
         OptionalField<TypeNode> field45 = default;
         OptionalField<BirDeclarationPosition> field46 = default;
+        OptionalField<string> field47 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -13023,11 +13129,11 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "sourceFieldId":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "objectSingleton":
                     Seen(ref seen, 1UL << 5);
@@ -13067,7 +13173,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "lateinitDeclarationId":
                     Seen(ref seen, 1UL << 14);
-                    field14 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field14 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "volatile":
                     Seen(ref seen, 1UL << 15);
@@ -13111,11 +13217,11 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "companionGetterDeclarationId":
                     Seen(ref seen, 1UL << 25);
-                    field25 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field25 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "companionSetterDeclarationId":
                     Seen(ref seen, 1UL << 26);
-                    field26 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field26 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "companionPropertyAttrs":
                     Seen(ref seen, 1UL << 27);
@@ -13197,6 +13303,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 46);
                     field46 = reader.TryReadNil() ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
                     break;
+                case "definitionKey":
+                    Seen(ref seen, 1UL << 47);
+                    field47 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -13250,13 +13360,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             NullableFlags = field44,
             SuspendFnType = field45,
             Pos = field46,
+            DefinitionKey = field47,
         };
     }
 
-    internal static void WriteBirFieldDeclaration(ref MessagePackWriter writer, BirFieldDeclaration value, int depth)
+    internal void WriteBirFieldDeclaration(ref MessagePackWriter writer, BirFieldDeclaration value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.ObjectSingleton.IsPresent ? 1 : 0) + (value.Init.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.ReadOnly.IsPresent ? 1 : 0) + (value.InitOnly.IsPresent ? 1 : 0) + (value.Const.IsPresent ? 1 : 0) + (value.KotlinStatic.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.Lateinit.IsPresent ? 1 : 0) + (value.LateinitDeclarationId.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.CompanionMemberKind.IsPresent ? 1 : 0) + (value.CompanionSourceName.IsPresent ? 1 : 0) + (value.CompanionPropertyMutable.IsPresent ? 1 : 0) + (value.CompanionStorageReadOnly.IsPresent ? 1 : 0) + (value.CompanionSetterVisibility.IsPresent ? 1 : 0) + (value.CompanionGetterExplicitClrName.IsPresent ? 1 : 0) + (value.CompanionSetterExplicitClrName.IsPresent ? 1 : 0) + (value.CompanionGetterDeclarationId.IsPresent ? 1 : 0) + (value.CompanionSetterDeclarationId.IsPresent ? 1 : 0) + (value.CompanionPropertyAttrs.IsPresent ? 1 : 0) + (value.AnnotationBackingGetter.IsPresent ? 1 : 0) + (value.AnnotationBackingRole.IsPresent ? 1 : 0) + (value.CtxFnType.IsPresent ? 1 : 0) + (value.ExecutableFieldId.IsPresent ? 1 : 0) + (value.ValueClassStorage.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripSlot.IsPresent ? 1 : 0) + (value._nativeLocation.IsPresent ? 1 : 0) + (value.Constant.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.NullableGeneric.IsPresent ? 1 : 0) + (value.RoundtripMemberFlags.IsPresent ? 1 : 0) + (value.RoundtripCompanionExtension.IsPresent ? 1 : 0) + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (value.NullableFlags.IsPresent ? 1 : 0) + (value.SuspendFnType.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.ObjectSingleton.IsPresent ? 1 : 0) + (value.Init.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.ReadOnly.IsPresent ? 1 : 0) + (value.InitOnly.IsPresent ? 1 : 0) + (value.Const.IsPresent ? 1 : 0) + (value.KotlinStatic.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.Lateinit.IsPresent ? 1 : 0) + (value.LateinitDeclarationId.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.CompanionMemberKind.IsPresent ? 1 : 0) + (value.CompanionSourceName.IsPresent ? 1 : 0) + (value.CompanionPropertyMutable.IsPresent ? 1 : 0) + (value.CompanionStorageReadOnly.IsPresent ? 1 : 0) + (value.CompanionSetterVisibility.IsPresent ? 1 : 0) + (value.CompanionGetterExplicitClrName.IsPresent ? 1 : 0) + (value.CompanionSetterExplicitClrName.IsPresent ? 1 : 0) + (value.CompanionGetterDeclarationId.IsPresent ? 1 : 0) + (value.CompanionSetterDeclarationId.IsPresent ? 1 : 0) + (value.CompanionPropertyAttrs.IsPresent ? 1 : 0) + (value.AnnotationBackingGetter.IsPresent ? 1 : 0) + (value.AnnotationBackingRole.IsPresent ? 1 : 0) + (value.CtxFnType.IsPresent ? 1 : 0) + (value.ExecutableFieldId.IsPresent ? 1 : 0) + (value.ValueClassStorage.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripSlot.IsPresent ? 1 : 0) + (value._nativeLocation.IsPresent ? 1 : 0) + (value.Constant.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.NullableGeneric.IsPresent ? 1 : 0) + (value.RoundtripMemberFlags.IsPresent ? 1 : 0) + (value.RoundtripCompanionExtension.IsPresent ? 1 : 0) + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (value.NullableFlags.IsPresent ? 1 : 0) + (value.SuspendFnType.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
         if (value.Name.IsPresent)
         {
             writer.Write("name");
@@ -13290,7 +13401,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.SourceFieldId.IsPresent)
@@ -13299,7 +13410,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SourceFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SourceFieldId.Value);
+                WriteDefinition(ref writer, value.SourceFieldId.Value);
             }
         }
         if (value.ObjectSingleton.IsPresent)
@@ -13389,7 +13500,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.LateinitDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.LateinitDeclarationId.Value);
+                WriteDefinition(ref writer, value.LateinitDeclarationId.Value);
             }
         }
         if (value.Volatile.IsPresent)
@@ -13493,7 +13604,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.CompanionGetterDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.CompanionGetterDeclarationId.Value);
+                WriteDefinition(ref writer, value.CompanionGetterDeclarationId.Value);
             }
         }
         if (value.CompanionSetterDeclarationId.IsPresent)
@@ -13502,7 +13613,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.CompanionSetterDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.CompanionSetterDeclarationId.Value);
+                WriteDefinition(ref writer, value.CompanionSetterDeclarationId.Value);
             }
         }
         if (value.CompanionPropertyAttrs.IsPresent)
@@ -13695,9 +13806,18 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 WriteBirDeclarationPosition(ref writer, value.Pos.Value, depth + 1);
             }
         }
+        if (value.DefinitionKey.IsPresent)
+        {
+            writer.Write("definitionKey");
+            if (value.DefinitionKey.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DefinitionKey.Value);
+            }
+        }
     }
 
-    internal static BirRefTypeDeclaration ReadBirRefTypeDeclaration(ref MessagePackReader reader)
+    internal BirRefTypeDeclaration ReadBirRefTypeDeclaration(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -13726,7 +13846,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "sourceFieldId":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "methodTypeParameterBoundsPre":
                     Seen(ref seen, 1UL << 4);
@@ -13756,7 +13876,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirRefTypeDeclaration(ref MessagePackWriter writer, BirRefTypeDeclaration value, int depth)
+    internal void WriteBirRefTypeDeclaration(ref MessagePackWriter writer, BirRefTypeDeclaration value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value._nativeLocation.IsPresent ? 1 : 0));
@@ -13798,7 +13918,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SourceFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SourceFieldId.Value);
+                WriteDefinition(ref writer, value.SourceFieldId.Value);
             }
         }
         if (value.MethodTypeParameterBoundsPre.IsPresent)
@@ -13830,7 +13950,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPropertyDeclaration ReadBirPropertyDeclaration(ref MessagePackReader reader)
+    internal BirPropertyDeclaration ReadBirPropertyDeclaration(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -13973,7 +14093,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPropertyDeclaration(ref MessagePackWriter writer, BirPropertyDeclaration value, int depth)
+    internal void WriteBirPropertyDeclaration(ref MessagePackWriter writer, BirPropertyDeclaration value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.KotlinAccessors.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.KotlinStatic.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.IndexParameters.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripSlot.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.NullableGeneric.IsPresent ? 1 : 0) + (value.GetSlot.IsPresent ? 1 : 0) + (value.SetSlot.IsPresent ? 1 : 0) + (value.NullableFlags.IsPresent ? 1 : 0) + (value.SuspendFnType.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0));
@@ -14193,7 +14313,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInterfaceDefinition ReadBirInterfaceDefinition(ref MessagePackReader reader)
+    internal BirInterfaceDefinition ReadBirInterfaceDefinition(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -14230,6 +14350,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<BirClrEventBacking[]> field30 = default;
         OptionalField<TypeNode> field31 = default;
         OptionalField<BirEnumEntryDeclaration[]> field32 = default;
+        OptionalField<string> field33 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -14366,6 +14487,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 32);
                     field32 = reader.TryReadNil() ? OptionalField<BirEnumEntryDeclaration[]>.Null : OptionalField<BirEnumEntryDeclaration[]>.Of(ReadArray<BirEnumEntryDeclaration>(ref reader, (ref MessagePackReader reader) => ReadBirEnumEntryDeclaration(ref reader)));
                     break;
+                case "definitionKey":
+                    Seen(ref seen, 1UL << 33);
+                    field33 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -14405,13 +14530,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             ClrEvents = field30,
             Underlying = field31,
             Entries = field32,
+            DefinitionKey = field33,
         };
     }
 
-    internal static void WriteBirInterfaceDefinition(ref MessagePackWriter writer, BirInterfaceDefinition value, int depth)
+    internal void WriteBirInterfaceDefinition(ref MessagePackWriter writer, BirInterfaceDefinition value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.Base.IsPresent ? 1 : 0) + (value.Interfaces.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Ctors.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value.StaticCarrier.IsPresent ? 1 : 0) + (value.CompanionCarrier.IsPresent ? 1 : 0) + (value.RoundtripSupertypesPre.IsPresent ? 1 : 0) + (value.RoundtripTypeHeaderPending.IsPresent ? 1 : 0) + (value.ManagedReferenceContract.IsPresent ? 1 : 0) + (value.InheritedDefaultMethods.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.Final.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.BeforeFieldInit.IsPresent ? 1 : 0) + (value.NestedIn.IsPresent ? 1 : 0) + (value.CapturedTypeParams.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.ClrEvents.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.Entries.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.Base.IsPresent ? 1 : 0) + (value.Interfaces.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Ctors.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value.StaticCarrier.IsPresent ? 1 : 0) + (value.CompanionCarrier.IsPresent ? 1 : 0) + (value.RoundtripSupertypesPre.IsPresent ? 1 : 0) + (value.RoundtripTypeHeaderPending.IsPresent ? 1 : 0) + (value.ManagedReferenceContract.IsPresent ? 1 : 0) + (value.InheritedDefaultMethods.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.Final.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.BeforeFieldInit.IsPresent ? 1 : 0) + (value.NestedIn.IsPresent ? 1 : 0) + (value.CapturedTypeParams.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.ClrEvents.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.Entries.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
         if (value.Name.IsPresent)
         {
             writer.Write("name");
@@ -14764,9 +14890,18 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 }
             }
         }
+        if (value.DefinitionKey.IsPresent)
+        {
+            writer.Write("definitionKey");
+            if (value.DefinitionKey.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DefinitionKey.Value);
+            }
+        }
     }
 
-    internal static BirEnumEntryDeclaration ReadBirEnumEntryDeclaration(ref MessagePackReader reader)
+    internal BirEnumEntryDeclaration ReadBirEnumEntryDeclaration(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -14819,7 +14954,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEnumEntryDeclaration(ref MessagePackWriter writer, BirEnumEntryDeclaration value, int depth)
+    internal void WriteBirEnumEntryDeclaration(ref MessagePackWriter writer, BirEnumEntryDeclaration value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Ordinal.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.PhysicalValue.IsPresent ? 1 : 0));
@@ -14884,7 +15019,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirManagedReferenceContract ReadBirManagedReferenceContract(ref MessagePackReader reader)
+    internal BirManagedReferenceContract ReadBirManagedReferenceContract(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -14931,7 +15066,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirManagedReferenceContract(ref MessagePackWriter writer, BirManagedReferenceContract value, int depth)
+    internal void WriteBirManagedReferenceContract(ref MessagePackWriter writer, BirManagedReferenceContract value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Declaration.IsPresent ? 1 : 0) + (value.SlotId.IsPresent ? 1 : 0) + (value.InvokerId.IsPresent ? 1 : 0) + (value.Slots.IsPresent ? 1 : 0));
@@ -14987,7 +15122,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirClrEnumDeclaration ReadBirClrEnumDeclaration(ref MessagePackReader reader)
+    internal BirClrEnumDeclaration ReadBirClrEnumDeclaration(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -15010,7 +15145,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirClrEnumDeclaration(ref MessagePackWriter writer, BirClrEnumDeclaration value, int depth)
+    internal void WriteBirClrEnumDeclaration(ref MessagePackWriter writer, BirClrEnumDeclaration value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Underlying.IsPresent ? 1 : 0));
@@ -15025,7 +15160,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEnumDefinition ReadBirEnumDefinition(ref MessagePackReader reader)
+    internal BirEnumDefinition ReadBirEnumDefinition(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -15059,6 +15194,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<BirModifiers> field27 = default;
         OptionalField<BirClrEventBacking[]> field28 = default;
         OptionalField<TypeNode> field29 = default;
+        OptionalField<string> field30 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -15183,6 +15319,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 29);
                     field29 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
+                case "definitionKey":
+                    Seen(ref seen, 1UL << 30);
+                    field30 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -15219,13 +15359,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             Mods = field27,
             ClrEvents = field28,
             Underlying = field29,
+            DefinitionKey = field30,
         };
     }
 
-    internal static void WriteBirEnumDefinition(ref MessagePackWriter writer, BirEnumDefinition value, int depth)
+    internal void WriteBirEnumDefinition(ref MessagePackWriter writer, BirEnumDefinition value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.ClrEnum.IsPresent ? 1 : 0) + (value.Entries.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value.StaticCarrier.IsPresent ? 1 : 0) + (value.CompanionCarrier.IsPresent ? 1 : 0) + (value.BasicEnum.IsPresent ? 1 : 0) + (value.RoundtripTypeHeaderPending.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.Final.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.BeforeFieldInit.IsPresent ? 1 : 0) + (value.NestedIn.IsPresent ? 1 : 0) + (value.Base.IsPresent ? 1 : 0) + (value.Interfaces.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.CapturedTypeParams.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Ctors.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.ClrEvents.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.ClrEnum.IsPresent ? 1 : 0) + (value.Entries.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value.StaticCarrier.IsPresent ? 1 : 0) + (value.CompanionCarrier.IsPresent ? 1 : 0) + (value.BasicEnum.IsPresent ? 1 : 0) + (value.RoundtripTypeHeaderPending.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.Final.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.BeforeFieldInit.IsPresent ? 1 : 0) + (value.NestedIn.IsPresent ? 1 : 0) + (value.Base.IsPresent ? 1 : 0) + (value.Interfaces.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.CapturedTypeParams.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Ctors.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.ClrEvents.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
         if (value.Name.IsPresent)
         {
             writer.Write("name");
@@ -15546,9 +15687,18 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 CirMessagePack.WriteType(ref writer, value.Underlying.Value, depth + 1);
             }
         }
+        if (value.DefinitionKey.IsPresent)
+        {
+            writer.Write("definitionKey");
+            if (value.DefinitionKey.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DefinitionKey.Value);
+            }
+        }
     }
 
-    internal static BirClassDefinition ReadBirClassDefinition(ref MessagePackReader reader)
+    internal BirClassDefinition ReadBirClassDefinition(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -15598,6 +15748,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<BirTypeParameter[]> field43 = default;
         OptionalField<TypeNode> field44 = default;
         OptionalField<BirEnumEntryDeclaration[]> field45 = default;
+        OptionalField<string> field46 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -15786,6 +15937,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 45);
                     field45 = reader.TryReadNil() ? OptionalField<BirEnumEntryDeclaration[]>.Null : OptionalField<BirEnumEntryDeclaration[]>.Of(ReadArray<BirEnumEntryDeclaration>(ref reader, (ref MessagePackReader reader) => ReadBirEnumEntryDeclaration(ref reader)));
                     break;
+                case "definitionKey":
+                    Seen(ref seen, 1UL << 46);
+                    field46 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -15838,13 +15993,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             CapturedTypeParams = field43,
             Underlying = field44,
             Entries = field45,
+            DefinitionKey = field46,
         };
     }
 
-    internal static void WriteBirClassDefinition(ref MessagePackWriter writer, BirClassDefinition value, int depth)
+    internal void WriteBirClassDefinition(ref MessagePackWriter writer, BirClassDefinition value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Base.IsPresent ? 1 : 0) + (value.LocalClassifierName.IsPresent ? 1 : 0) + (value.CompanionCaptureOwner.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.Interfaces.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Ctors.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.StaticSemanticOwner.IsPresent ? 1 : 0) + (value.OuterTypeParamCount.IsPresent ? 1 : 0) + (value.OuterTypeParamOffset.IsPresent ? 1 : 0) + (value.KotlinCompanion.IsPresent ? 1 : 0) + (value.InheritedDefaultAccessors.IsPresent ? 1 : 0) + (value.InheritedDefaultMethods.IsPresent ? 1 : 0) + (value.InheritedClassMethods.IsPresent ? 1 : 0) + (value.IteratorImplementation.IsPresent ? 1 : 0) + (value.ClrEvents.IsPresent ? 1 : 0) + (value.ClrEventForwarders.IsPresent ? 1 : 0) + (value.EnumRich.IsPresent ? 1 : 0) + (value.RichEnum.IsPresent ? 1 : 0) + (value.ClrClassAbi.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value._syntheticFrameBound.IsPresent ? 1 : 0) + (value.StaticCarrier.IsPresent ? 1 : 0) + (value.CompanionCarrier.IsPresent ? 1 : 0) + (value.RoundtripSupertypesPre.IsPresent ? 1 : 0) + (value.RoundtripTypeHeaderPending.IsPresent ? 1 : 0) + (value.DotktKotlinMutableCollectionContract.IsPresent ? 1 : 0) + (value.Final.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.BeforeFieldInit.IsPresent ? 1 : 0) + (value.NestedIn.IsPresent ? 1 : 0) + (value.CapturedTypeParams.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.Entries.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Kind.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Base.IsPresent ? 1 : 0) + (value.LocalClassifierName.IsPresent ? 1 : 0) + (value.CompanionCaptureOwner.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.Interfaces.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Ctors.IsPresent ? 1 : 0) + (value.Methods.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.Properties.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.StaticSemanticOwner.IsPresent ? 1 : 0) + (value.OuterTypeParamCount.IsPresent ? 1 : 0) + (value.OuterTypeParamOffset.IsPresent ? 1 : 0) + (value.KotlinCompanion.IsPresent ? 1 : 0) + (value.InheritedDefaultAccessors.IsPresent ? 1 : 0) + (value.InheritedDefaultMethods.IsPresent ? 1 : 0) + (value.InheritedClassMethods.IsPresent ? 1 : 0) + (value.IteratorImplementation.IsPresent ? 1 : 0) + (value.ClrEvents.IsPresent ? 1 : 0) + (value.ClrEventForwarders.IsPresent ? 1 : 0) + (value.EnumRich.IsPresent ? 1 : 0) + (value.RichEnum.IsPresent ? 1 : 0) + (value.ClrClassAbi.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value._syntheticFrameBound.IsPresent ? 1 : 0) + (value.StaticCarrier.IsPresent ? 1 : 0) + (value.CompanionCarrier.IsPresent ? 1 : 0) + (value.RoundtripSupertypesPre.IsPresent ? 1 : 0) + (value.RoundtripTypeHeaderPending.IsPresent ? 1 : 0) + (value.DotktKotlinMutableCollectionContract.IsPresent ? 1 : 0) + (value.Final.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.BeforeFieldInit.IsPresent ? 1 : 0) + (value.NestedIn.IsPresent ? 1 : 0) + (value.CapturedTypeParams.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.Entries.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
         if (value.Name.IsPresent)
         {
             writer.Write("name");
@@ -16329,9 +16485,18 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 }
             }
         }
+        if (value.DefinitionKey.IsPresent)
+        {
+            writer.Write("definitionKey");
+            if (value.DefinitionKey.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DefinitionKey.Value);
+            }
+        }
     }
 
-    internal static BirKotlinCompanion ReadBirKotlinCompanion(ref MessagePackReader reader)
+    internal BirKotlinCompanion ReadBirKotlinCompanion(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -16366,7 +16531,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirKotlinCompanion(ref MessagePackWriter writer, BirKotlinCompanion value, int depth)
+    internal void WriteBirKotlinCompanion(ref MessagePackWriter writer, BirKotlinCompanion value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Visibility.IsPresent ? 1 : 0));
@@ -16399,7 +16564,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirRichEnumEntry ReadBirRichEnumEntry(ref MessagePackReader reader)
+    internal BirRichEnumEntry ReadBirRichEnumEntry(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -16428,7 +16593,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirRichEnumEntry(ref MessagePackWriter writer, BirRichEnumEntry value, int depth)
+    internal void WriteBirRichEnumEntry(ref MessagePackWriter writer, BirRichEnumEntry value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Field.IsPresent ? 1 : 0));
@@ -16452,7 +16617,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirRichEnumDeclaration ReadBirRichEnumDeclaration(ref MessagePackReader reader)
+    internal BirRichEnumDeclaration ReadBirRichEnumDeclaration(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -16499,7 +16664,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirRichEnumDeclaration(ref MessagePackWriter writer, BirRichEnumDeclaration value, int depth)
+    internal void WriteBirRichEnumDeclaration(ref MessagePackWriter writer, BirRichEnumDeclaration value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Entries.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Ordinal.IsPresent ? 1 : 0) + (value.Values.IsPresent ? 1 : 0) + (value.ValueOf.IsPresent ? 1 : 0));
@@ -16555,7 +16720,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInheritedDefaultAccessor ReadBirInheritedDefaultAccessor(ref MessagePackReader reader)
+    internal BirInheritedDefaultAccessor ReadBirInheritedDefaultAccessor(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -16626,7 +16791,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInheritedDefaultAccessor(ref MessagePackWriter writer, BirInheritedDefaultAccessor value, int depth)
+    internal void WriteBirInheritedDefaultAccessor(ref MessagePackWriter writer, BirInheritedDefaultAccessor value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.Implementation.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value.NullableGenericRet.IsPresent ? 1 : 0) + (value.SignatureOverrideDeclarations.IsPresent ? 1 : 0));
@@ -16728,7 +16893,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInheritedDefaultMethod ReadBirInheritedDefaultMethod(ref MessagePackReader reader)
+    internal BirInheritedDefaultMethod ReadBirInheritedDefaultMethod(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -16793,7 +16958,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInheritedDefaultMethod(ref MessagePackWriter writer, BirInheritedDefaultMethod value, int depth)
+    internal void WriteBirInheritedDefaultMethod(ref MessagePackWriter writer, BirInheritedDefaultMethod value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Member.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.Implementation.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value.NullableGenericRet.IsPresent ? 1 : 0) + (value.SignatureOverrideDeclarations.IsPresent ? 1 : 0));
@@ -16886,7 +17051,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInheritedClassMethod ReadBirInheritedClassMethod(ref MessagePackReader reader)
+    internal BirInheritedClassMethod ReadBirInheritedClassMethod(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -16993,7 +17158,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInheritedClassMethod(ref MessagePackWriter writer, BirInheritedClassMethod value, int depth)
+    internal void WriteBirInheritedClassMethod(ref MessagePackWriter writer, BirInheritedClassMethod value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Member.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.InheritedImplementation.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value.NullableGenericRet.IsPresent ? 1 : 0) + (value.RetKotlinType.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0) + (value.SignatureOverrideDeclarations.IsPresent ? 1 : 0));
@@ -17154,7 +17319,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirClrEventBacking ReadBirClrEventBacking(ref MessagePackReader reader)
+    internal BirClrEventBacking ReadBirClrEventBacking(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -17195,7 +17360,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "eventDeclarationId":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "handlerType":
                     Seen(ref seen, 1UL << 5);
@@ -17207,7 +17372,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "classOverrideEventDeclarationId":
                     Seen(ref seen, 1UL << 7);
-                    field7 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field7 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "classOverrideOwner":
                     Seen(ref seen, 1UL << 8);
@@ -17219,7 +17384,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "eventRaiseDeclarationId":
                     Seen(ref seen, 1UL << 10);
-                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "delegateType":
                     Seen(ref seen, 1UL << 11);
@@ -17261,7 +17426,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirClrEventBacking(ref MessagePackWriter writer, BirClrEventBacking value, int depth)
+    internal void WriteBirClrEventBacking(ref MessagePackWriter writer, BirClrEventBacking value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.K.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.EventDeclarationId.IsPresent ? 1 : 0) + (value.HandlerType.IsPresent ? 1 : 0) + (value.Modality.IsPresent ? 1 : 0) + (value.ClassOverrideEventDeclarationId.IsPresent ? 1 : 0) + (value.ClassOverrideOwner.IsPresent ? 1 : 0) + (value.PolicyField.IsPresent ? 1 : 0) + (value.EventRaiseDeclarationId.IsPresent ? 1 : 0) + (value.DelegateType.IsPresent ? 1 : 0) + (value.AddSlot.IsPresent ? 1 : 0) + (value.RemoveSlot.IsPresent ? 1 : 0) + (value.RaiseSlot.IsPresent ? 1 : 0));
@@ -17307,7 +17472,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.EventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventDeclarationId.Value);
+                WriteDefinition(ref writer, value.EventDeclarationId.Value);
             }
         }
         if (value.HandlerType.IsPresent)
@@ -17334,7 +17499,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.ClassOverrideEventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.ClassOverrideEventDeclarationId.Value);
+                WriteDefinition(ref writer, value.ClassOverrideEventDeclarationId.Value);
             }
         }
         if (value.ClassOverrideOwner.IsPresent)
@@ -17361,7 +17526,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.EventRaiseDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventRaiseDeclarationId.Value);
+                WriteDefinition(ref writer, value.EventRaiseDeclarationId.Value);
             }
         }
         if (value.DelegateType.IsPresent)
@@ -17402,7 +17567,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirClrEventForwarder ReadBirClrEventForwarder(ref MessagePackReader reader)
+    internal BirClrEventForwarder ReadBirClrEventForwarder(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -17427,11 +17592,11 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "eventDeclarationId":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "targetEventDeclarationId":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "ownerType":
                     Seen(ref seen, 1UL << 4);
@@ -17461,7 +17626,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirClrEventForwarder(ref MessagePackWriter writer, BirClrEventForwarder value, int depth)
+    internal void WriteBirClrEventForwarder(ref MessagePackWriter writer, BirClrEventForwarder value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.EventDeclarationId.IsPresent ? 1 : 0) + (value.TargetEventDeclarationId.IsPresent ? 1 : 0) + (value.OwnerType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.NativeEvent.IsPresent ? 1 : 0));
@@ -17489,7 +17654,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.EventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventDeclarationId.Value);
+                WriteDefinition(ref writer, value.EventDeclarationId.Value);
             }
         }
         if (value.TargetEventDeclarationId.IsPresent)
@@ -17498,7 +17663,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.TargetEventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.TargetEventDeclarationId.Value);
+                WriteDefinition(ref writer, value.TargetEventDeclarationId.Value);
             }
         }
         if (value.OwnerType.IsPresent)
@@ -17530,7 +17695,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirClrEventAccessor ReadBirClrEventAccessor(ref MessagePackReader reader)
+    internal BirClrEventAccessor ReadBirClrEventAccessor(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -17547,7 +17712,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "eventDeclarationId":
                     Seen(ref seen, 1UL << 1);
-                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -17560,7 +17725,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirClrEventAccessor(ref MessagePackWriter writer, BirClrEventAccessor value, int depth)
+    internal void WriteBirClrEventAccessor(ref MessagePackWriter writer, BirClrEventAccessor value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Kind.IsPresent ? 1 : 0) + (value.EventDeclarationId.IsPresent ? 1 : 0));
@@ -17581,12 +17746,12 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.EventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventDeclarationId.Value);
+                WriteDefinition(ref writer, value.EventDeclarationId.Value);
             }
         }
     }
 
-    internal static BirNewSam ReadBirNewSam(ref MessagePackReader reader)
+    internal BirNewSam ReadBirNewSam(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -17634,7 +17799,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNewSam(ref MessagePackWriter writer, BirNewSam value, int depth)
+    internal void WriteBirNewSam(ref MessagePackWriter writer, BirNewSam value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.SamType.IsPresent ? 1 : 0) + (value.Captures.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.SynthClass.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0));
@@ -17697,7 +17862,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSamConversion ReadBirSamConversion(ref MessagePackReader reader)
+    internal BirSamConversion ReadBirSamConversion(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -17739,7 +17904,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSamConversion(ref MessagePackWriter writer, BirSamConversion value, int depth)
+    internal void WriteBirSamConversion(ref MessagePackWriter writer, BirSamConversion value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.FuncType.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -17783,7 +17948,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCaptureDescriptor ReadBirCaptureDescriptor(ref MessagePackReader reader)
+    internal BirCaptureDescriptor ReadBirCaptureDescriptor(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -17813,7 +17978,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "sourceFieldId":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "suspendFnTypePre":
                     Seen(ref seen, 1UL << 4);
@@ -17848,7 +18013,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCaptureDescriptor(ref MessagePackWriter writer, BirCaptureDescriptor value, int depth)
+    internal void WriteBirCaptureDescriptor(ref MessagePackWriter writer, BirCaptureDescriptor value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.NullableGeneric.IsPresent ? 1 : 0) + (value.NullableFlags.IsPresent ? 1 : 0));
@@ -17885,7 +18050,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SourceFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SourceFieldId.Value);
+                WriteDefinition(ref writer, value.SourceFieldId.Value);
             }
         }
         if (value.SuspendFnTypePre.IsPresent)
@@ -17931,7 +18096,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirClosureDefinition ReadBirClosureDefinition(ref MessagePackReader reader)
+    internal BirClosureDefinition ReadBirClosureDefinition(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -18038,7 +18203,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirClosureDefinition(ref MessagePackWriter writer, BirClosureDefinition value, int depth)
+    internal void WriteBirClosureDefinition(ref MessagePackWriter writer, BirClosureDefinition value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Fields.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._syntheticFrameBound.IsPresent ? 1 : 0) + (value.OuterTypeParamCount.IsPresent ? 1 : 0) + (value.OuterTypeParamOffset.IsPresent ? 1 : 0) + (value.NullableGenericRet.IsPresent ? 1 : 0) + (value.RetNullableFlags.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0) + (value.KotlinSupertypesPre.IsPresent ? 1 : 0));
@@ -18204,7 +18369,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNewClosure ReadBirNewClosure(ref MessagePackReader reader)
+    internal BirNewClosure ReadBirNewClosure(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -18270,7 +18435,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNewClosure(ref MessagePackWriter writer, BirNewClosure value, int depth)
+    internal void WriteBirNewClosure(ref MessagePackWriter writer, BirNewClosure value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.ClosureType.IsPresent ? 1 : 0) + (value.Captures.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.FuncType.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.SynthClass.IsPresent ? 1 : 0) + (value.DotktDelegateSlot.IsPresent ? 1 : 0) + (value.DelegateCtorRef.IsPresent ? 1 : 0));
@@ -18360,7 +18525,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNewDelegate ReadBirNewDelegate(ref MessagePackReader reader)
+    internal BirNewDelegate ReadBirNewDelegate(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -18412,7 +18577,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "projectedMethodWitnesses":
                     Seen(ref seen, 1UL << 7);
@@ -18480,7 +18645,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNewDelegate(ref MessagePackWriter writer, BirNewDelegate value, int depth)
+    internal void WriteBirNewDelegate(ref MessagePackWriter writer, BirNewDelegate value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Method.IsPresent ? 1 : 0) + (value.FuncType.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.CalleeOwner.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value.DotktDelegateSlot.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.DelegateCtorRef.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (value.CalleeRet.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -18556,7 +18721,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.ProjectedMethodWitnesses.IsPresent)
@@ -18671,7 +18836,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNewSuspendLambda ReadBirNewSuspendLambda(ref MessagePackReader reader)
+    internal BirNewSuspendLambda ReadBirNewSuspendLambda(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -18741,7 +18906,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "typeFrame":
                     Seen(ref seen, 1UL << 12);
@@ -18779,7 +18944,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNewSuspendLambda(ref MessagePackWriter writer, BirNewSuspendLambda value, int depth)
+    internal void WriteBirNewSuspendLambda(ref MessagePackWriter writer, BirNewSuspendLambda value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Arity.IsPresent ? 1 : 0) + (value.Captures.IsPresent ? 1 : 0) + (value.CapValues.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.SuspendRet.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.FuncType.IsPresent ? 1 : 0) + (value.ExternalCompanionOwner.IsPresent ? 1 : 0) + (value.CompanionCaptureOwner.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.TypeFrame.IsPresent ? 1 : 0) + (value._suspendDeclarationTypeArgs.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
@@ -18924,7 +19089,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.TypeFrame.IsPresent)
@@ -18961,7 +19126,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNativeEventBinding ReadBirNativeEventBinding(ref MessagePackReader reader)
+    internal BirNativeEventBinding ReadBirNativeEventBinding(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -19002,7 +19167,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNativeEventBinding(ref MessagePackWriter writer, BirNativeEventBinding value, int depth)
+    internal void WriteBirNativeEventBinding(ref MessagePackWriter writer, BirNativeEventBinding value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.AddKey.IsPresent ? 1 : 0) + (value.RemoveKey.IsPresent ? 1 : 0) + (value.RaiseKey.IsPresent ? 1 : 0) + (value.DeclaringOwner.IsPresent ? 1 : 0));
@@ -19044,7 +19209,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEventGet ReadBirEventGet(ref MessagePackReader reader)
+    internal BirEventGet ReadBirEventGet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -19068,7 +19233,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 case "k": Seen(ref seen, 1UL << 13); if (IrMessagePack.ReadString(ref reader) != "clrEventGet") throw new FormatException(); break;
                 case "eventDeclarationId":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeEvent":
                     Seen(ref seen, 1UL << 1);
@@ -19140,7 +19305,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEventGet(ref MessagePackWriter writer, BirEventGet value, int depth)
+    internal void WriteBirEventGet(ref MessagePackWriter writer, BirEventGet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.EventDeclarationId.IsPresent ? 1 : 0) + (value.NativeEvent.IsPresent ? 1 : 0) + (value.CompanionCall.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0));
@@ -19152,7 +19317,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.EventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventDeclarationId.Value);
+                WriteDefinition(ref writer, value.EventDeclarationId.Value);
             }
         }
         if (value.NativeEvent.IsPresent)
@@ -19270,7 +19435,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEventRaise ReadBirEventRaise(ref MessagePackReader reader)
+    internal BirEventRaise ReadBirEventRaise(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -19299,7 +19464,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "eventDeclarationId":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeEvent":
                     Seen(ref seen, 1UL << 3);
@@ -19348,7 +19513,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEventRaise(ref MessagePackWriter writer, BirEventRaise value, int depth)
+    internal void WriteBirEventRaise(ref MessagePackWriter writer, BirEventRaise value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Event.IsPresent ? 1 : 0) + (value.EventDeclarationId.IsPresent ? 1 : 0) + (value.NativeEvent.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Super.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.PackedArgs.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -19378,7 +19543,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.EventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventDeclarationId.Value);
+                WriteDefinition(ref writer, value.EventDeclarationId.Value);
             }
         }
         if (value.NativeEvent.IsPresent)
@@ -19451,7 +19616,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirLambdaParameter ReadBirLambdaParameter(ref MessagePackReader reader)
+    internal BirLambdaParameter ReadBirLambdaParameter(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -19564,7 +19729,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirLambdaParameter(ref MessagePackWriter writer, BirLambdaParameter value, int depth)
+    internal void WriteBirLambdaParameter(ref MessagePackWriter writer, BirLambdaParameter value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.Default.IsPresent ? 1 : 0) + (value.DefaultBir.IsPresent ? 1 : 0) + (value.CtxFnType.IsPresent ? 1 : 0) + (value.SharedCellType.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.FunctionSignatureType.IsPresent ? 1 : 0) + (value.KotlinType.IsPresent ? 1 : 0) + (value.NullableGeneric.IsPresent ? 1 : 0) + (value.NullableFlags.IsPresent ? 1 : 0) + (value.NominalParameterSignatureIdentity.IsPresent ? 1 : 0) + (value.GenericParameterSignatureBounds.IsPresent ? 1 : 0));
@@ -19729,7 +19894,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInlineCapture ReadBirInlineCapture(ref MessagePackReader reader)
+    internal BirInlineCapture ReadBirInlineCapture(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -19772,11 +19937,11 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "sharedCellStorageId":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "sharedCellConstructorId":
                     Seen(ref seen, 1UL << 7);
-                    field7 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field7 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "suspendFnTypePre":
                     Seen(ref seen, 1UL << 8);
@@ -19800,7 +19965,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInlineCapture(ref MessagePackWriter writer, BirInlineCapture value, int depth)
+    internal void WriteBirInlineCapture(ref MessagePackWriter writer, BirInlineCapture value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.SharedCellType.IsPresent ? 1 : 0) + (value.SharedCellTypeParams.IsPresent ? 1 : 0) + (value.SharedCellStorageId.IsPresent ? 1 : 0) + (value.SharedCellConstructorId.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -19869,7 +20034,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SharedCellStorageId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SharedCellStorageId.Value);
+                WriteDefinition(ref writer, value.SharedCellStorageId.Value);
             }
         }
         if (value.SharedCellConstructorId.IsPresent)
@@ -19878,7 +20043,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SharedCellConstructorId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SharedCellConstructorId.Value);
+                WriteDefinition(ref writer, value.SharedCellConstructorId.Value);
             }
         }
         if (value.SuspendFnTypePre.IsPresent)
@@ -19892,7 +20057,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInlineLambda ReadBirInlineLambda(ref MessagePackReader reader)
+    internal BirInlineLambda ReadBirInlineLambda(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -19934,7 +20099,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInlineLambda(ref MessagePackWriter writer, BirInlineLambda value, int depth)
+    internal void WriteBirInlineLambda(ref MessagePackWriter writer, BirInlineLambda value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Params.IsPresent ? 1 : 0) + (value.Captures.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Result.IsPresent ? 1 : 0));
@@ -19993,7 +20158,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirStackAllocation ReadBirStackAllocation(ref MessagePackReader reader)
+    internal BirStackAllocation ReadBirStackAllocation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -20023,7 +20188,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirStackAllocation(ref MessagePackWriter writer, BirStackAllocation value, int depth)
+    internal void WriteBirStackAllocation(ref MessagePackWriter writer, BirStackAllocation value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Count.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0));
@@ -20049,7 +20214,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirStackGet ReadBirStackGet(ref MessagePackReader reader)
+    internal BirStackGet ReadBirStackGet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -20091,7 +20256,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirStackGet(ref MessagePackWriter writer, BirStackGet value, int depth)
+    internal void WriteBirStackGet(ref MessagePackWriter writer, BirStackGet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Ptr.IsPresent ? 1 : 0) + (value.Len.IsPresent ? 1 : 0) + (value.Index.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0));
@@ -20135,7 +20300,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirStackSet ReadBirStackSet(ref MessagePackReader reader)
+    internal BirStackSet ReadBirStackSet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -20183,7 +20348,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirStackSet(ref MessagePackWriter writer, BirStackSet value, int depth)
+    internal void WriteBirStackSet(ref MessagePackWriter writer, BirStackSet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Ptr.IsPresent ? 1 : 0) + (value.Len.IsPresent ? 1 : 0) + (value.Index.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0));
@@ -20236,7 +20401,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirStackAsSpan ReadBirStackAsSpan(ref MessagePackReader reader)
+    internal BirStackAsSpan ReadBirStackAsSpan(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -20272,7 +20437,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirStackAsSpan(ref MessagePackWriter writer, BirStackAsSpan value, int depth)
+    internal void WriteBirStackAsSpan(ref MessagePackWriter writer, BirStackAsSpan value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Ptr.IsPresent ? 1 : 0) + (value.Len.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0));
@@ -20307,7 +20472,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirInlineReceivers ReadBirInlineReceivers(ref MessagePackReader reader)
+    internal BirInlineReceivers ReadBirInlineReceivers(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -20348,7 +20513,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirInlineReceivers(ref MessagePackWriter writer, BirInlineReceivers value, int depth)
+    internal void WriteBirInlineReceivers(ref MessagePackWriter writer, BirInlineReceivers value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Extension.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.DispatchTypeArgs.IsPresent ? 1 : 0) + (value.DispatchOwnerTypeArgs.IsPresent ? 1 : 0));
@@ -20400,7 +20565,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCallInline ReadBirCallInline(ref MessagePackReader reader)
+    internal BirCallInline ReadBirCallInline(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -20463,7 +20628,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 10);
-                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "preparedDefaults":
                     Seen(ref seen, 1UL << 11);
@@ -20490,7 +20655,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCallInline(ref MessagePackWriter writer, BirCallInline value, int depth)
+    internal void WriteBirCallInline(ref MessagePackWriter writer, BirCallInline value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Callee.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.Pc.IsPresent ? 1 : 0) + (value.Ga.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.Recvs.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.RetType.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.PreparedDefaults.IsPresent ? 1 : 0));
@@ -20606,7 +20771,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.PreparedDefaults.IsPresent)
@@ -20629,7 +20794,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNewBoundDelegate ReadBirNewBoundDelegate(ref MessagePackReader reader)
+    internal BirNewBoundDelegate ReadBirNewBoundDelegate(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -20711,7 +20876,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 10);
-                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "memberVisibility":
                     Seen(ref seen, 1UL << 11);
@@ -20833,7 +20998,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNewBoundDelegate(ref MessagePackWriter writer, BirNewBoundDelegate value, int depth)
+    internal void WriteBirNewBoundDelegate(ref MessagePackWriter writer, BirNewBoundDelegate value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.OwnerType.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.FuncType.IsPresent ? 1 : 0) + (value.AnySlot.IsPresent ? 1 : 0) + (value.CalleeOwner.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberMethodTypeParams.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value.DeclarationReferencedIntrinsic.IsPresent ? 1 : 0) + (value.CompanionCall.IsPresent ? 1 : 0) + (value.DotktDelegateSlot.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.DelegateCtorRef.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.CalleeRet.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.InvokeRef.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -20945,7 +21110,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.MemberVisibility.IsPresent)
@@ -21170,7 +21335,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirByRefOf ReadBirByRefOf(ref MessagePackReader reader)
+    internal BirByRefOf ReadBirByRefOf(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21194,7 +21359,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirByRefOf(ref MessagePackWriter writer, BirByRefOf value, int depth)
+    internal void WriteBirByRefOf(ref MessagePackWriter writer, BirByRefOf value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Inner.IsPresent ? 1 : 0));
@@ -21211,7 +21376,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirByRefLoad ReadBirByRefLoad(ref MessagePackReader reader)
+    internal BirByRefLoad ReadBirByRefLoad(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21259,7 +21424,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirByRefLoad(ref MessagePackWriter writer, BirByRefLoad value, int depth)
+    internal void WriteBirByRefLoad(ref MessagePackWriter writer, BirByRefLoad value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Ptr.IsPresent ? 1 : 0) + (value.Local.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0));
@@ -21312,7 +21477,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirByRefStore ReadBirByRefStore(ref MessagePackReader reader)
+    internal BirByRefStore ReadBirByRefStore(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21360,7 +21525,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirByRefStore(ref MessagePackWriter writer, BirByRefStore value, int depth)
+    internal void WriteBirByRefStore(ref MessagePackWriter writer, BirByRefStore value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Ptr.IsPresent ? 1 : 0) + (value.Local.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0));
@@ -21413,7 +21578,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirReturnExpression ReadBirReturnExpression(ref MessagePackReader reader)
+    internal BirReturnExpression ReadBirReturnExpression(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21437,7 +21602,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirReturnExpression(ref MessagePackWriter writer, BirReturnExpression value, int depth)
+    internal void WriteBirReturnExpression(ref MessagePackWriter writer, BirReturnExpression value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Value.IsPresent ? 1 : 0));
@@ -21454,7 +21619,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirUnsupportedExpression ReadBirUnsupportedExpression(ref MessagePackReader reader)
+    internal BirUnsupportedExpression ReadBirUnsupportedExpression(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21478,7 +21643,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirUnsupportedExpression(ref MessagePackWriter writer, BirUnsupportedExpression value, int depth)
+    internal void WriteBirUnsupportedExpression(ref MessagePackWriter writer, BirUnsupportedExpression value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Of.IsPresent ? 1 : 0));
@@ -21495,7 +21660,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPropertyFunction ReadBirPropertyFunction(ref MessagePackReader reader)
+    internal BirPropertyFunction ReadBirPropertyFunction(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21518,7 +21683,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPropertyFunction(ref MessagePackWriter writer, BirPropertyFunction value, int depth)
+    internal void WriteBirPropertyFunction(ref MessagePackWriter writer, BirPropertyFunction value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Iface.IsPresent ? 1 : 0));
@@ -21533,7 +21698,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirConstant ReadBirConstant(ref MessagePackReader reader)
+    internal BirConstant ReadBirConstant(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21569,7 +21734,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirConstant(ref MessagePackWriter writer, BirConstant value, int depth)
+    internal void WriteBirConstant(ref MessagePackWriter writer, BirConstant value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -21604,7 +21769,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirObjectEquals ReadBirObjectEquals(ref MessagePackReader reader)
+    internal BirObjectEquals ReadBirObjectEquals(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21634,7 +21799,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirObjectEquals(ref MessagePackWriter writer, BirObjectEquals value, int depth)
+    internal void WriteBirObjectEquals(ref MessagePackWriter writer, BirObjectEquals value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Lhs.IsPresent ? 1 : 0) + (value.Rhs.IsPresent ? 1 : 0));
@@ -21660,7 +21825,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirExpressionStatement ReadBirExpressionStatement(ref MessagePackReader reader)
+    internal BirExpressionStatement ReadBirExpressionStatement(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21684,7 +21849,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirExpressionStatement(ref MessagePackWriter writer, BirExpressionStatement value, int depth)
+    internal void WriteBirExpressionStatement(ref MessagePackWriter writer, BirExpressionStatement value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Expr.IsPresent ? 1 : 0));
@@ -21701,7 +21866,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirThrowExpression ReadBirThrowExpression(ref MessagePackReader reader)
+    internal BirThrowExpression ReadBirThrowExpression(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21725,7 +21890,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirThrowExpression(ref MessagePackWriter writer, BirThrowExpression value, int depth)
+    internal void WriteBirThrowExpression(ref MessagePackWriter writer, BirThrowExpression value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Value.IsPresent ? 1 : 0));
@@ -21742,7 +21907,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirUnaryOperation ReadBirUnaryOperation(ref MessagePackReader reader)
+    internal BirUnaryOperation ReadBirUnaryOperation(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21772,7 +21937,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirUnaryOperation(ref MessagePackWriter writer, BirUnaryOperation value, int depth)
+    internal void WriteBirUnaryOperation(ref MessagePackWriter writer, BirUnaryOperation value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Op.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0));
@@ -21798,7 +21963,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirConditional ReadBirConditional(ref MessagePackReader reader)
+    internal BirConditional ReadBirConditional(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21858,7 +22023,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirConditional(ref MessagePackWriter writer, BirConditional value, int depth)
+    internal void WriteBirConditional(ref MessagePackWriter writer, BirConditional value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.JoinNullBranch.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Cond.IsPresent ? 1 : 0) + (value.Then.IsPresent ? 1 : 0) + (value.Else.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -21929,7 +22094,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNullableHasValue ReadBirNullableHasValue(ref MessagePackReader reader)
+    internal BirNullableHasValue ReadBirNullableHasValue(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -21965,7 +22130,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNullableHasValue(ref MessagePackWriter writer, BirNullableHasValue value, int depth)
+    internal void WriteBirNullableHasValue(ref MessagePackWriter writer, BirNullableHasValue value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Elem.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0) + (value.HasValueRef.IsPresent ? 1 : 0));
@@ -22000,7 +22165,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNullableValue ReadBirNullableValue(ref MessagePackReader reader)
+    internal BirNullableValue ReadBirNullableValue(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22042,7 +22207,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNullableValue(ref MessagePackWriter writer, BirNullableValue value, int depth)
+    internal void WriteBirNullableValue(ref MessagePackWriter writer, BirNullableValue value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Elem.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value.ValueRef.IsPresent ? 1 : 0));
@@ -22086,7 +22251,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEnumValue ReadBirEnumValue(ref MessagePackReader reader)
+    internal BirEnumValue ReadBirEnumValue(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22140,7 +22305,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEnumValue(ref MessagePackWriter writer, BirEnumValue value, int depth)
+    internal void WriteBirEnumValue(ref MessagePackWriter writer, BirEnumValue value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Entry.IsPresent ? 1 : 0) + (value.Ordinal.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.PhysicalValue.IsPresent ? 1 : 0));
@@ -22202,7 +22367,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEnumValues ReadBirEnumValues(ref MessagePackReader reader)
+    internal BirEnumValues ReadBirEnumValues(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22238,7 +22403,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEnumValues(ref MessagePackWriter writer, BirEnumValues value, int depth)
+    internal void WriteBirEnumValues(ref MessagePackWriter writer, BirEnumValues value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.Values.IsPresent ? 1 : 0));
@@ -22278,7 +22443,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEnumEntries ReadBirEnumEntries(ref MessagePackReader reader)
+    internal BirEnumEntries ReadBirEnumEntries(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22302,7 +22467,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEnumEntries(ref MessagePackWriter writer, BirEnumEntries value, int depth)
+    internal void WriteBirEnumEntries(ref MessagePackWriter writer, BirEnumEntries value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0));
@@ -22319,7 +22484,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCompanionValue ReadBirCompanionValue(ref MessagePackReader reader)
+    internal BirCompanionValue ReadBirCompanionValue(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22355,7 +22520,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCompanionValue(ref MessagePackWriter writer, BirCompanionValue value, int depth)
+    internal void WriteBirCompanionValue(ref MessagePackWriter writer, BirCompanionValue value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.OwnerType.IsPresent ? 1 : 0) + (value.CompanionType.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0));
@@ -22390,7 +22555,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirClassReference ReadBirClassReference(ref MessagePackReader reader)
+    internal BirClassReference ReadBirClassReference(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22438,7 +22603,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirClassReference(ref MessagePackWriter writer, BirClassReference value, int depth)
+    internal void WriteBirClassReference(ref MessagePackWriter writer, BirClassReference value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.ReifiedLiteral.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.KotlinClassifierRef.IsPresent ? 1 : 0) + (value.DefinitionToken.IsPresent ? 1 : 0));
@@ -22491,7 +22656,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirReflectedType ReadBirReflectedType(ref MessagePackReader reader)
+    internal BirReflectedType ReadBirReflectedType(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22521,7 +22686,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirReflectedType(ref MessagePackWriter writer, BirReflectedType value, int depth)
+    internal void WriteBirReflectedType(ref MessagePackWriter writer, BirReflectedType value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Operand.IsPresent ? 1 : 0) + (value.ArgumentShapes.IsPresent ? 1 : 0));
@@ -22552,7 +22717,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirReflectedParameter ReadBirReflectedParameter(ref MessagePackReader reader)
+    internal BirReflectedParameter ReadBirReflectedParameter(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22575,7 +22740,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 1);
-                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "index":
                     Seen(ref seen, 1UL << 2);
@@ -22618,7 +22783,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirReflectedParameter(ref MessagePackWriter writer, BirReflectedParameter value, int depth)
+    internal void WriteBirReflectedParameter(ref MessagePackWriter writer, BirReflectedParameter value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Owner.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.Index.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Variance.IsPresent ? 1 : 0) + (value.Reified.IsPresent ? 1 : 0) + (value.Nullable.IsPresent ? 1 : 0) + (value.Bounds.IsPresent ? 1 : 0));
@@ -22639,7 +22804,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.Index.IsPresent)
@@ -22703,7 +22868,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirReflectedProjection ReadBirReflectedProjection(ref MessagePackReader reader)
+    internal BirReflectedProjection ReadBirReflectedProjection(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22732,7 +22897,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirReflectedProjection(ref MessagePackWriter writer, BirReflectedProjection value, int depth)
+    internal void WriteBirReflectedProjection(ref MessagePackWriter writer, BirReflectedProjection value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Variance.IsPresent ? 1 : 0) + (value.Shape.IsPresent ? 1 : 0));
@@ -22756,7 +22921,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNullableNull ReadBirNullableNull(ref MessagePackReader reader)
+    internal BirNullableNull ReadBirNullableNull(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22786,7 +22951,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNullableNull(ref MessagePackWriter writer, BirNullableNull value, int depth)
+    internal void WriteBirNullableNull(ref MessagePackWriter writer, BirNullableNull value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Elem.IsPresent ? 1 : 0) + (value.CtorRef.IsPresent ? 1 : 0));
@@ -22812,7 +22977,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirDefaultParameter ReadBirDefaultParameter(ref MessagePackReader reader)
+    internal BirDefaultParameter ReadBirDefaultParameter(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22836,7 +23001,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirDefaultParameter(ref MessagePackWriter writer, BirDefaultParameter value, int depth)
+    internal void WriteBirDefaultParameter(ref MessagePackWriter writer, BirDefaultParameter value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Idx.IsPresent ? 1 : 0));
@@ -22853,7 +23018,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirDefaultReceiver ReadBirDefaultReceiver(ref MessagePackReader reader)
+    internal BirDefaultReceiver ReadBirDefaultReceiver(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22877,7 +23042,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirDefaultReceiver(ref MessagePackWriter writer, BirDefaultReceiver value, int depth)
+    internal void WriteBirDefaultReceiver(ref MessagePackWriter writer, BirDefaultReceiver value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Kind.IsPresent ? 1 : 0));
@@ -22894,7 +23059,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirBindingReference ReadBirBindingReference(ref MessagePackReader reader)
+    internal BirBindingReference ReadBirBindingReference(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22924,7 +23089,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirBindingReference(ref MessagePackWriter writer, BirBindingReference value, int depth)
+    internal void WriteBirBindingReference(ref MessagePackWriter writer, BirBindingReference value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Id.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
@@ -22950,7 +23115,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirLocalFunctionReference ReadBirLocalFunctionReference(ref MessagePackReader reader)
+    internal BirLocalFunctionReference ReadBirLocalFunctionReference(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -22986,7 +23151,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirLocalFunctionReference(ref MessagePackWriter writer, BirLocalFunctionReference value, int depth)
+    internal void WriteBirLocalFunctionReference(ref MessagePackWriter writer, BirLocalFunctionReference value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Id.IsPresent ? 1 : 0) + (value.FuncType.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0));
@@ -23026,7 +23191,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirValueBlock ReadBirValueBlock(ref MessagePackReader reader)
+    internal BirValueBlock ReadBirValueBlock(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -23104,7 +23269,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirValueBlock(ref MessagePackWriter writer, BirValueBlock value, int depth)
+    internal void WriteBirValueBlock(ref MessagePackWriter writer, BirValueBlock value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.JoinNullBranch.IsPresent ? 1 : 0) + (value.SourceScope.IsPresent ? 1 : 0) + (value.TransparentScope.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Stmts.IsPresent ? 1 : 0) + (value.Result.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.SourceScopeContinuation.IsPresent ? 1 : 0));
@@ -23207,7 +23372,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNew ReadBirNew(ref MessagePackReader reader)
+    internal BirNew ReadBirNew(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -23250,7 +23415,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "constructorDeclarationId":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "constructorNativeKey":
                     Seen(ref seen, 1UL << 4);
@@ -23345,7 +23510,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNew(ref MessagePackWriter writer, BirNew value, int depth)
+    internal void WriteBirNew(ref MessagePackWriter writer, BirNew value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.ConstructorDeclarationId.IsPresent ? 1 : 0) + (value.ConstructorNativeKey.IsPresent ? 1 : 0) + (value.CompanionCaptureOwner.IsPresent ? 1 : 0) + (value.PropertyFunction.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberMethodTypeParams.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.KotlinCollectionCopy.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.NullableWitnessCount.IsPresent ? 1 : 0) + (value.NullablePendingWitnesses.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -23394,7 +23559,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.ConstructorDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.ConstructorDeclarationId.Value);
+                WriteDefinition(ref writer, value.ConstructorDeclarationId.Value);
             }
         }
         if (value.ConstructorNativeKey.IsPresent)
@@ -23568,7 +23733,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirThrow ReadBirThrow(ref MessagePackReader reader)
+    internal BirThrow ReadBirThrow(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -23592,7 +23757,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirThrow(ref MessagePackWriter writer, BirThrow value, int depth)
+    internal void WriteBirThrow(ref MessagePackWriter writer, BirThrow value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Value.IsPresent ? 1 : 0));
@@ -23609,7 +23774,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirIf ReadBirIf(ref MessagePackReader reader)
+    internal BirIf ReadBirIf(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -23633,7 +23798,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirIf(ref MessagePackWriter writer, BirIf value, int depth)
+    internal void WriteBirIf(ref MessagePackWriter writer, BirIf value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Branches.IsPresent ? 1 : 0));
@@ -23655,7 +23820,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirReturn ReadBirReturn(ref MessagePackReader reader)
+    internal BirReturn ReadBirReturn(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -23679,7 +23844,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirReturn(ref MessagePackWriter writer, BirReturn value, int depth)
+    internal void WriteBirReturn(ref MessagePackWriter writer, BirReturn value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Value.IsPresent ? 1 : 0));
@@ -23696,7 +23861,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSetLocal ReadBirSetLocal(ref MessagePackReader reader)
+    internal BirSetLocal ReadBirSetLocal(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -23726,7 +23891,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSetLocal(ref MessagePackWriter writer, BirSetLocal value, int depth)
+    internal void WriteBirSetLocal(ref MessagePackWriter writer, BirSetLocal value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Name.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0));
@@ -23752,7 +23917,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSetField ReadBirSetField(ref MessagePackReader reader)
+    internal BirSetField ReadBirSetField(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -23806,7 +23971,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "sourceFieldId":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "memberVisibility":
                     Seen(ref seen, 1UL << 6);
@@ -23908,7 +24073,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSetField(ref MessagePackWriter writer, BirSetField value, int depth)
+    internal void WriteBirSetField(ref MessagePackWriter writer, BirSetField value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.OwnerType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.SourceFieldId.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberType.IsPresent ? 1 : 0) + (value.NativeFieldKey.IsPresent ? 1 : 0) + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Accessor.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value._callEvalTemporary.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -23965,7 +24130,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.SourceFieldId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.SourceFieldId.Value);
+                WriteDefinition(ref writer, value.SourceFieldId.Value);
             }
         }
         if (value.MemberVisibility.IsPresent)
@@ -24143,7 +24308,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirBlock ReadBirBlock(ref MessagePackReader reader)
+    internal BirBlock ReadBirBlock(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -24167,7 +24332,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirBlock(ref MessagePackWriter writer, BirBlock value, int depth)
+    internal void WriteBirBlock(ref MessagePackWriter writer, BirBlock value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Body.IsPresent ? 1 : 0));
@@ -24189,7 +24354,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirBranchIf ReadBirBranchIf(ref MessagePackReader reader)
+    internal BirBranchIf ReadBirBranchIf(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -24231,7 +24396,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirBranchIf(ref MessagePackWriter writer, BirBranchIf value, int depth)
+    internal void WriteBirBranchIf(ref MessagePackWriter writer, BirBranchIf value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Id.IsPresent ? 1 : 0) + (value.On.IsPresent ? 1 : 0) + (value.Cond.IsPresent ? 1 : 0) + (value.Leave.IsPresent ? 1 : 0));
@@ -24275,7 +24440,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirCatch ReadBirCatch(ref MessagePackReader reader)
+    internal BirCatch ReadBirCatch(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -24310,7 +24475,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirCatch(ref MessagePackWriter writer, BirCatch value, int depth)
+    internal void WriteBirCatch(ref MessagePackWriter writer, BirCatch value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.ExcType.IsPresent ? 1 : 0) + (value.Var.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0));
@@ -24348,7 +24513,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirTry ReadBirTry(ref MessagePackReader reader)
+    internal BirTry ReadBirTry(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -24396,7 +24561,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirTry(ref MessagePackWriter writer, BirTry value, int depth)
+    internal void WriteBirTry(ref MessagePackWriter writer, BirTry value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Catches.IsPresent ? 1 : 0) + (value.Finally.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0));
@@ -24464,7 +24629,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirForArray ReadBirForArray(ref MessagePackReader reader)
+    internal BirForArray ReadBirForArray(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -24518,7 +24683,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirForArray(ref MessagePackWriter writer, BirForArray value, int depth)
+    internal void WriteBirForArray(ref MessagePackWriter writer, BirForArray value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Label.IsPresent ? 1 : 0) + (value.Var.IsPresent ? 1 : 0) + (value.Array.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value.LoopId.IsPresent ? 1 : 0));
@@ -24585,7 +24750,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirForIn ReadBirForIn(ref MessagePackReader reader)
+    internal BirForIn ReadBirForIn(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -24645,7 +24810,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirForIn(ref MessagePackWriter writer, BirForIn value, int depth)
+    internal void WriteBirForIn(ref MessagePackWriter writer, BirForIn value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Label.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value.Src.IsPresent ? 1 : 0) + (value.SrcType.IsPresent ? 1 : 0) + (value.Var.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Fallback.IsPresent ? 1 : 0));
@@ -24721,7 +24886,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirVariable ReadBirVariable(ref MessagePackReader reader)
+    internal BirVariable ReadBirVariable(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -24793,7 +24958,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirVariable(ref MessagePackWriter writer, BirVariable value, int depth)
+    internal void WriteBirVariable(ref MessagePackWriter writer, BirVariable value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Name.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Init.IsPresent ? 1 : 0) + (value.JoinNullBranch.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.SourceLocal.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value._callEvalTemporary.IsPresent ? 1 : 0) + (value.Role.IsPresent ? 1 : 0));
@@ -24882,7 +25047,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirLocal ReadBirLocal(ref MessagePackReader reader)
+    internal BirLocal ReadBirLocal(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -24924,7 +25089,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirLocal(ref MessagePackWriter writer, BirLocal value, int depth)
+    internal void WriteBirLocal(ref MessagePackWriter writer, BirLocal value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Name.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0));
@@ -24968,7 +25133,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirThis ReadBirThis(ref MessagePackReader reader)
+    internal BirThis ReadBirThis(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -24998,7 +25163,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirThis(ref MessagePackWriter writer, BirThis value, int depth)
+    internal void WriteBirThis(ref MessagePackWriter writer, BirThis value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Sty.IsPresent ? 1 : 0) + (value.Outer.IsPresent ? 1 : 0));
@@ -25024,7 +25189,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSourcePoint ReadBirSourcePoint(ref MessagePackReader reader)
+    internal BirSourcePoint ReadBirSourcePoint(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25054,7 +25219,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSourcePoint(ref MessagePackWriter writer, BirSourcePoint value, int depth)
+    internal void WriteBirSourcePoint(ref MessagePackWriter writer, BirSourcePoint value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Span.IsPresent ? 1 : 0) + (value.Scope.IsPresent ? 1 : 0));
@@ -25080,7 +25245,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirBreak ReadBirBreak(ref MessagePackReader reader)
+    internal BirBreak ReadBirBreak(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25116,7 +25281,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirBreak(ref MessagePackWriter writer, BirBreak value, int depth)
+    internal void WriteBirBreak(ref MessagePackWriter writer, BirBreak value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Label.IsPresent ? 1 : 0) + (value.LoopId.IsPresent ? 1 : 0) + (value.Leave.IsPresent ? 1 : 0));
@@ -25151,7 +25316,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirContinue ReadBirContinue(ref MessagePackReader reader)
+    internal BirContinue ReadBirContinue(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25187,7 +25352,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirContinue(ref MessagePackWriter writer, BirContinue value, int depth)
+    internal void WriteBirContinue(ref MessagePackWriter writer, BirContinue value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Label.IsPresent ? 1 : 0) + (value.LoopId.IsPresent ? 1 : 0) + (value.Leave.IsPresent ? 1 : 0));
@@ -25222,7 +25387,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirGoto ReadBirGoto(ref MessagePackReader reader)
+    internal BirGoto ReadBirGoto(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25252,7 +25417,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirGoto(ref MessagePackWriter writer, BirGoto value, int depth)
+    internal void WriteBirGoto(ref MessagePackWriter writer, BirGoto value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Id.IsPresent ? 1 : 0) + (value.Leave.IsPresent ? 1 : 0));
@@ -25278,7 +25443,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirLabel ReadBirLabel(ref MessagePackReader reader)
+    internal BirLabel ReadBirLabel(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25302,7 +25467,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirLabel(ref MessagePackWriter writer, BirLabel value, int depth)
+    internal void WriteBirLabel(ref MessagePackWriter writer, BirLabel value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Id.IsPresent ? 1 : 0));
@@ -25319,7 +25484,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirConstrainedTarget ReadBirConstrainedTarget(ref MessagePackReader reader)
+    internal BirConstrainedTarget ReadBirConstrainedTarget(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25342,7 +25507,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 3);
@@ -25359,7 +25524,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         return BirConstrainedTarget.Decode(field0, field1, field2, field3, field4);
     }
 
-    internal static void WriteBirConstrainedTarget(ref MessagePackWriter writer, BirConstrainedTarget value, int depth)
+    internal void WriteBirConstrainedTarget(ref MessagePackWriter writer, BirConstrainedTarget value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.Iface.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0));
@@ -25387,7 +25552,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.NativeMethodKey.IsPresent)
@@ -25410,7 +25575,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirBasicEnumCarrier ReadBirBasicEnumCarrier(ref MessagePackReader reader)
+    internal BirBasicEnumCarrier ReadBirBasicEnumCarrier(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25439,7 +25604,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirBasicEnumCarrier(ref MessagePackWriter writer, BirBasicEnumCarrier value, int depth)
+    internal void WriteBirBasicEnumCarrier(ref MessagePackWriter writer, BirBasicEnumCarrier value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Underlying.IsPresent ? 1 : 0) + (value.Entries.IsPresent ? 1 : 0));
@@ -25468,7 +25633,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirBasicEnumCarrierEntry ReadBirBasicEnumCarrierEntry(ref MessagePackReader reader)
+    internal BirBasicEnumCarrierEntry ReadBirBasicEnumCarrierEntry(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25503,7 +25668,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirBasicEnumCarrierEntry(ref MessagePackWriter writer, BirBasicEnumCarrierEntry value, int depth)
+    internal void WriteBirBasicEnumCarrierEntry(ref MessagePackWriter writer, BirBasicEnumCarrierEntry value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Ordinal.IsPresent ? 1 : 0) + (value.PhysicalValue.IsPresent ? 1 : 0));
@@ -25536,7 +25701,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSourceLocal ReadBirSourceLocal(ref MessagePackReader reader)
+    internal BirSourceLocal ReadBirSourceLocal(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25571,7 +25736,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSourceLocal(ref MessagePackWriter writer, BirSourceLocal value, int depth)
+    internal void WriteBirSourceLocal(ref MessagePackWriter writer, BirSourceLocal value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Id.IsPresent ? 1 : 0) + (value.SourceName.IsPresent ? 1 : 0) + (value.ScopeId.IsPresent ? 1 : 0));
@@ -25604,7 +25769,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSourceScope ReadBirSourceScope(ref MessagePackReader reader)
+    internal BirSourceScope ReadBirSourceScope(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25633,7 +25798,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSourceScope(ref MessagePackWriter writer, BirSourceScope value, int depth)
+    internal void WriteBirSourceScope(ref MessagePackWriter writer, BirSourceScope value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Id.IsPresent ? 1 : 0) + (value.Enter.IsPresent ? 1 : 0));
@@ -25657,7 +25822,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirSourceSpan ReadBirSourceSpan(ref MessagePackReader reader)
+    internal BirSourceSpan ReadBirSourceSpan(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25704,7 +25869,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirSourceSpan(ref MessagePackWriter writer, BirSourceSpan value, int depth)
+    internal void WriteBirSourceSpan(ref MessagePackWriter writer, BirSourceSpan value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.F.IsPresent ? 1 : 0) + (value.L.IsPresent ? 1 : 0) + (value.C.IsPresent ? 1 : 0) + (value.El.IsPresent ? 1 : 0) + (value.Ec.IsPresent ? 1 : 0));
@@ -25755,7 +25920,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirWhile ReadBirWhile(ref MessagePackReader reader)
+    internal BirWhile ReadBirWhile(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25797,7 +25962,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirWhile(ref MessagePackWriter writer, BirWhile value, int depth)
+    internal void WriteBirWhile(ref MessagePackWriter writer, BirWhile value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Cond.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.LoopId.IsPresent ? 1 : 0) + (value.Label.IsPresent ? 1 : 0));
@@ -25846,7 +26011,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirFor ReadBirFor(ref MessagePackReader reader)
+    internal BirFor ReadBirFor(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -25912,7 +26077,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirFor(ref MessagePackWriter writer, BirFor value, int depth)
+    internal void WriteBirFor(ref MessagePackWriter writer, BirFor value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Var.IsPresent ? 1 : 0) + (value.From.IsPresent ? 1 : 0) + (value.To.IsPresent ? 1 : 0) + (value.Cmp.IsPresent ? 1 : 0) + (value.Step.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.LoopId.IsPresent ? 1 : 0) + (value.Label.IsPresent ? 1 : 0));
@@ -25997,7 +26162,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirForRange ReadBirForRange(ref MessagePackReader reader)
+    internal BirForRange ReadBirForRange(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -26075,7 +26240,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirForRange(ref MessagePackWriter writer, BirForRange value, int depth)
+    internal void WriteBirForRange(ref MessagePackWriter writer, BirForRange value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Var.IsPresent ? 1 : 0) + (value.Range.IsPresent ? 1 : 0) + (value.AccessOwner.IsPresent ? 1 : 0) + (value.FirstSlot.IsPresent ? 1 : 0) + (value.LastSlot.IsPresent ? 1 : 0) + (value.StepSlot.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.LoopId.IsPresent ? 1 : 0) + (value.Label.IsPresent ? 1 : 0) + (value.RangeType.IsPresent ? 1 : 0));
@@ -26178,7 +26343,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirConvert ReadBirConvert(ref MessagePackReader reader)
+    internal BirConvert ReadBirConvert(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -26208,7 +26373,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirConvert(ref MessagePackWriter writer, BirConvert value, int depth)
+    internal void WriteBirConvert(ref MessagePackWriter writer, BirConvert value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.To.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0));
@@ -26234,7 +26399,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirMethodDefinition ReadBirMethodDefinition(ref MessagePackReader reader)
+    internal BirMethodDefinition ReadBirMethodDefinition(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -26276,7 +26441,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirMethodDefinition(ref MessagePackWriter writer, BirMethodDefinition value, int depth)
+    internal void WriteBirMethodDefinition(ref MessagePackWriter writer, BirMethodDefinition value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0));
@@ -26320,7 +26485,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirConstructedMethodInfo ReadBirConstructedMethodInfo(ref MessagePackReader reader)
+    internal BirConstructedMethodInfo ReadBirConstructedMethodInfo(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -26368,7 +26533,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirConstructedMethodInfo(ref MessagePackWriter writer, BirConstructedMethodInfo value, int depth)
+    internal void WriteBirConstructedMethodInfo(ref MessagePackWriter writer, BirConstructedMethodInfo value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.MemberRef.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0));
@@ -26431,7 +26596,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirFieldInfo ReadBirFieldInfo(ref MessagePackReader reader)
+    internal BirFieldInfo ReadBirFieldInfo(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -26485,7 +26650,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirFieldInfo(ref MessagePackWriter writer, BirFieldInfo value, int depth)
+    internal void WriteBirFieldInfo(ref MessagePackWriter writer, BirFieldInfo value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.FieldType.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0));
@@ -26547,7 +26712,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNewClr ReadBirNewClr(ref MessagePackReader reader)
+    internal BirNewClr ReadBirNewClr(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -26625,7 +26790,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNewClr(ref MessagePackWriter writer, BirNewClr value, int depth)
+    internal void WriteBirNewClr(ref MessagePackWriter writer, BirNewClr value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.KotlinCollectionCopy.IsPresent ? 1 : 0) + (value.ConstructorNativeKey.IsPresent ? 1 : 0) + (value.KotlinHashStorageSignature.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -26743,7 +26908,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirConstrainedCall ReadBirConstrainedCall(ref MessagePackReader reader)
+    internal BirConstrainedCall ReadBirConstrainedCall(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -26990,7 +27155,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirConstrainedCall(ref MessagePackWriter writer, BirConstrainedCall value, int depth)
+    internal void WriteBirConstrainedCall(ref MessagePackWriter writer, BirConstrainedCall value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(2 + (value.Method.IsPresent ? 1 : 0) + (value.RecvType.IsPresent ? 1 : 0) + (value.CalleeRet.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value.Super.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberMethodTypeParams.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.Prop.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.ShapeTypes.IsPresent ? 1 : 0) + (value._exactExistentialBridgeOwnerCall.IsPresent ? 1 : 0) + (value.DeclarationReferencedIntrinsic.IsPresent ? 1 : 0) + (value.NullablePendingWitnesses.IsPresent ? 1 : 0) + (value.ReflectedArguments.IsPresent ? 1 : 0) + (value.FunctionCallSignature.IsPresent ? 1 : 0) + (value.NullableWitnessCount.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._foreignDeclarationSignature.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.ProjectedAddressOperands.IsPresent ? 1 : 0));
@@ -27418,7 +27583,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirGenericStatic ReadBirGenericStatic(ref MessagePackReader reader)
+    internal BirGenericStatic ReadBirGenericStatic(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -27526,7 +27691,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirGenericStatic(ref MessagePackWriter writer, BirGenericStatic value, int depth)
+    internal void WriteBirGenericStatic(ref MessagePackWriter writer, BirGenericStatic value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.TypeArgs.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0));
@@ -27699,7 +27864,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirGenericInstance ReadBirGenericInstance(ref MessagePackReader reader)
+    internal BirGenericInstance ReadBirGenericInstance(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -27843,7 +28008,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirGenericInstance(ref MessagePackWriter writer, BirGenericInstance value, int depth)
+    internal void WriteBirGenericInstance(ref MessagePackWriter writer, BirGenericInstance value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.ReceiverMode.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Super.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._erasedConstraintDispatch.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value._foreignDeclarationSignature.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0));
@@ -28070,7 +28235,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirClrStaticField ReadBirClrStaticField(ref MessagePackReader reader)
+    internal BirClrStaticField ReadBirClrStaticField(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -28094,7 +28259,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirClrStaticField(ref MessagePackWriter writer, BirClrStaticField value, int depth)
+    internal void WriteBirClrStaticField(ref MessagePackWriter writer, BirClrStaticField value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.FieldRef.IsPresent ? 1 : 0));
@@ -28111,7 +28276,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEventAccessorBody ReadBirEventAccessorBody(ref MessagePackReader reader)
+    internal BirEventAccessorBody ReadBirEventAccessorBody(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -28177,7 +28342,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEventAccessorBody(ref MessagePackWriter writer, BirEventAccessorBody value, int depth)
+    internal void WriteBirEventAccessorBody(ref MessagePackWriter writer, BirEventAccessorBody value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Kind.IsPresent ? 1 : 0) + (value.LocalFieldDefinitionSlot.IsPresent ? 1 : 0) + (value.DelegateType.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.InvokeRef.IsPresent ? 1 : 0) + (value.CombineRef.IsPresent ? 1 : 0) + (value.RemoveRef.IsPresent ? 1 : 0) + (value.CompareExchangeRef.IsPresent ? 1 : 0));
@@ -28257,7 +28422,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEventAdd ReadBirEventAdd(ref MessagePackReader reader)
+    internal BirEventAdd ReadBirEventAdd(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -28333,7 +28498,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "eventDeclarationId":
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 12);
@@ -28353,7 +28518,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 16);
-                    field16 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field16 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "memberVisibility":
                     Seen(ref seen, 1UL << 17);
@@ -28401,7 +28566,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEventAdd(ref MessagePackWriter writer, BirEventAdd value, int depth)
+    internal void WriteBirEventAdd(ref MessagePackWriter writer, BirEventAdd value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Accessor.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Handler.IsPresent ? 1 : 0) + (value.HandlerExact.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.EventDeclarationId.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.NativeDeclaringOwner.IsPresent ? 1 : 0) + (value.Event.IsPresent ? 1 : 0) + (value.DelegateType.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -28522,7 +28687,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.EventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventDeclarationId.Value);
+                WriteDefinition(ref writer, value.EventDeclarationId.Value);
             }
         }
         if (value.NativeMethodKey.IsPresent)
@@ -28567,7 +28732,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.MemberVisibility.IsPresent)
@@ -28613,7 +28778,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEventRemove ReadBirEventRemove(ref MessagePackReader reader)
+    internal BirEventRemove ReadBirEventRemove(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -28689,7 +28854,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "eventDeclarationId":
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "nativeMethodKey":
                     Seen(ref seen, 1UL << 12);
@@ -28709,7 +28874,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 16);
-                    field16 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field16 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "memberVisibility":
                     Seen(ref seen, 1UL << 17);
@@ -28757,7 +28922,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEventRemove(ref MessagePackWriter writer, BirEventRemove value, int depth)
+    internal void WriteBirEventRemove(ref MessagePackWriter writer, BirEventRemove value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Accessor.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Handler.IsPresent ? 1 : 0) + (value.HandlerExact.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.EventDeclarationId.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.NativeDeclaringOwner.IsPresent ? 1 : 0) + (value.Event.IsPresent ? 1 : 0) + (value.DelegateType.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -28878,7 +29043,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.EventDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.EventDeclarationId.Value);
+                WriteDefinition(ref writer, value.EventDeclarationId.Value);
             }
         }
         if (value.NativeMethodKey.IsPresent)
@@ -28923,7 +29088,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value.MemberVisibility.IsPresent)
@@ -28969,7 +29134,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNativeInstance ReadBirNativeInstance(ref MessagePackReader reader)
+    internal BirNativeInstance ReadBirNativeInstance(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -29137,7 +29302,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNativeInstance(ref MessagePackWriter writer, BirNativeInstance value, int depth)
+    internal void WriteBirNativeInstance(ref MessagePackWriter writer, BirNativeInstance value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.Super.IsPresent ? 1 : 0) + (value.Prop.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._erasedConstraintDispatch.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value._foreignDeclarationSignature.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0));
@@ -29410,7 +29575,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirNativeStatic ReadBirNativeStatic(ref MessagePackReader reader)
+    internal BirNativeStatic ReadBirNativeStatic(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -29554,7 +29719,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirNativeStatic(ref MessagePackWriter writer, BirNativeStatic value, int depth)
+    internal void WriteBirNativeStatic(ref MessagePackWriter writer, BirNativeStatic value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Args.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0) + (value._foreignDeclarationSignature.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0));
@@ -29791,7 +29956,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPropertyGet ReadBirPropertyGet(ref MessagePackReader reader)
+    internal BirPropertyGet ReadBirPropertyGet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -29916,7 +30081,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 22);
-                    field22 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field22 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "_foreignDeclarationSignature":
                     Seen(ref seen, 1UL << 23);
@@ -29965,7 +30130,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPropertyGet(ref MessagePackWriter writer, BirPropertyGet value, int depth)
+    internal void WriteBirPropertyGet(ref MessagePackWriter writer, BirPropertyGet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Accessor.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Super.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.SelectedStorage.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._erasedConstraintDispatch.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value._foreignDeclarationSignature.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -30190,7 +30355,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value._foreignDeclarationSignature.IsPresent)
@@ -30227,7 +30392,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPropertySet ReadBirPropertySet(ref MessagePackReader reader)
+    internal BirPropertySet ReadBirPropertySet(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -30352,7 +30517,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "declarationId":
                     Seen(ref seen, 1UL << 22);
-                    field22 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field22 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "_foreignDeclarationSignature":
                     Seen(ref seen, 1UL << 23);
@@ -30401,7 +30566,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPropertySet(ref MessagePackWriter writer, BirPropertySet value, int depth)
+    internal void WriteBirPropertySet(ref MessagePackWriter writer, BirPropertySet value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Accessor.IsPresent ? 1 : 0) + (value.Dispatch.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Super.IsPresent ? 1 : 0) + (value.SelectedStorage.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._erasedConstraintDispatch.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value._foreignDeclarationSignature.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -30626,7 +30791,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.DeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
+                WriteDefinition(ref writer, value.DeclarationId.Value);
             }
         }
         if (value._foreignDeclarationSignature.IsPresent)
@@ -30663,7 +30828,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirDelegateInvoke ReadBirDelegateInvoke(ref MessagePackReader reader)
+    internal BirDelegateInvoke ReadBirDelegateInvoke(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -30711,7 +30876,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirDelegateInvoke(ref MessagePackWriter writer, BirDelegateInvoke value, int depth)
+    internal void WriteBirDelegateInvoke(ref MessagePackWriter writer, BirDelegateInvoke value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.FuncType.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.InvokeRef.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0));
@@ -30769,7 +30934,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirEnumBits ReadBirEnumBits(ref MessagePackReader reader)
+    internal BirEnumBits ReadBirEnumBits(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -30805,7 +30970,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirEnumBits(ref MessagePackWriter writer, BirEnumBits value, int depth)
+    internal void WriteBirEnumBits(ref MessagePackWriter writer, BirEnumBits value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.E.IsPresent ? 1 : 0));
@@ -30840,7 +31005,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirBoundClrDelegate ReadBirBoundClrDelegate(ref MessagePackReader reader)
+    internal BirBoundClrDelegate ReadBirBoundClrDelegate(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -30966,7 +31131,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirBoundClrDelegate(ref MessagePackWriter writer, BirBoundClrDelegate value, int depth)
+    internal void WriteBirBoundClrDelegate(ref MessagePackWriter writer, BirBoundClrDelegate value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.FuncType.IsPresent ? 1 : 0) + (value.ClrType.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Recv.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.DelegateCtorRef.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.ClrOwnerResolved.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.DotktDelegateSlot.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -31161,7 +31326,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirClrStaticDelegate ReadBirClrStaticDelegate(ref MessagePackReader reader)
+    internal BirClrStaticDelegate ReadBirClrStaticDelegate(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -31275,7 +31440,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirClrStaticDelegate(ref MessagePackWriter writer, BirClrStaticDelegate value, int depth)
+    internal void WriteBirClrStaticDelegate(ref MessagePackWriter writer, BirClrStaticDelegate value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.FuncType.IsPresent ? 1 : 0) + (value.ClrType.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.DelegateCtorRef.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.AccessorOwner.IsPresent ? 1 : 0) + (value.Type.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.NativeMethodKey.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.DotktDelegateSlot.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
@@ -31457,7 +31622,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirConstructorDefinition ReadBirConstructorDefinition(ref MessagePackReader reader)
+    internal BirConstructorDefinition ReadBirConstructorDefinition(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -31494,7 +31659,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "constructorDeclarationId":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -31511,7 +31676,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirConstructorDefinition(ref MessagePackWriter writer, BirConstructorDefinition value, int depth)
+    internal void WriteBirConstructorDefinition(ref MessagePackWriter writer, BirConstructorDefinition value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(1 + (value.Owner.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.ConstructorDeclarationId.IsPresent ? 1 : 0));
@@ -31568,12 +31733,12 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.ConstructorDeclarationId.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.ConstructorDeclarationId.Value);
+                WriteDefinition(ref writer, value.ConstructorDeclarationId.Value);
             }
         }
     }
 
-    internal static BirPInvoke ReadBirPInvoke(ref MessagePackReader reader)
+    internal BirPInvoke ReadBirPInvoke(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -31668,7 +31833,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPInvoke(ref MessagePackWriter writer, BirPInvoke value, int depth)
+    internal void WriteBirPInvoke(ref MessagePackWriter writer, BirPInvoke value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Module.IsPresent ? 1 : 0) + (value.EntryPoint.IsPresent ? 1 : 0) + (value.CallingConvention.IsPresent ? 1 : 0) + (value.CallingConventionType.IsPresent ? 1 : 0) + (value.CharSet.IsPresent ? 1 : 0) + (value.CharSetType.IsPresent ? 1 : 0) + (value.ExactSpelling.IsPresent ? 1 : 0) + (value.SetLastError.IsPresent ? 1 : 0) + (value.PreserveSig.IsPresent ? 1 : 0) + (value.BestFitMapping.IsPresent ? 1 : 0) + (value.ThrowOnUnmappableChar.IsPresent ? 1 : 0) + (value.PseudoFields.IsPresent ? 1 : 0) + (value.AttributeCtorRef.IsPresent ? 1 : 0));
@@ -31796,7 +31961,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirMethodImpl ReadBirMethodImpl(ref MessagePackReader reader)
+    internal BirMethodImpl ReadBirMethodImpl(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -31873,7 +32038,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirMethodImpl(ref MessagePackWriter writer, BirMethodImpl value, int depth)
+    internal void WriteBirMethodImpl(ref MessagePackWriter writer, BirMethodImpl value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.Arity.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0) + (value.DotktValueReturn.IsPresent ? 1 : 0));
@@ -31979,7 +32144,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirBranch ReadBirBranch(ref MessagePackReader reader)
+    internal BirBranch ReadBirBranch(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -32014,7 +32179,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirBranch(ref MessagePackWriter writer, BirBranch value, int depth)
+    internal void WriteBirBranch(ref MessagePackWriter writer, BirBranch value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Cond.IsPresent ? 1 : 0) + (value.Else.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0));
@@ -32052,7 +32217,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirPhysicalEnumValue ReadBirPhysicalEnumValue(ref MessagePackReader reader)
+    internal BirPhysicalEnumValue ReadBirPhysicalEnumValue(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -32087,7 +32252,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirPhysicalEnumValue(ref MessagePackWriter writer, BirPhysicalEnumValue value, int depth)
+    internal void WriteBirPhysicalEnumValue(ref MessagePackWriter writer, BirPhysicalEnumValue value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Ordinal.IsPresent ? 1 : 0) + (value.Underlying.IsPresent ? 1 : 0) + (value.PhysicalValue.IsPresent ? 1 : 0));
@@ -32120,7 +32285,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirTypeParameter ReadBirTypeParameter(ref MessagePackReader reader)
+    internal BirTypeParameter ReadBirTypeParameter(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -32179,7 +32344,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirTypeParameter(ref MessagePackWriter writer, BirTypeParameter value, int depth)
+    internal void WriteBirTypeParameter(ref MessagePackWriter writer, BirTypeParameter value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.Reified.IsPresent ? 1 : 0) + (value.Variance.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Constraints.IsPresent ? 1 : 0) + (value.ErasedInnerConstraints.IsPresent ? 1 : 0) + (value.SpecialConstraints.IsPresent ? 1 : 0));
@@ -32268,7 +32433,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirMemberReference ReadBirMemberReference(ref MessagePackReader reader)
+    internal BirMemberReference ReadBirMemberReference(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
@@ -32333,7 +32498,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         };
     }
 
-    internal static void WriteBirMemberReference(ref MessagePackWriter writer, BirMemberReference value, int depth)
+    internal void WriteBirMemberReference(ref MessagePackWriter writer, BirMemberReference value, int depth)
     {
         CheckDepth(depth);
         writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.Assembly.IsPresent ? 1 : 0) + (value.DeclaringType.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.GenericArity.IsPresent ? 1 : 0) + (value.CallingConvention.IsPresent ? 1 : 0) + (value.ParameterTypes.IsPresent ? 1 : 0) + (value.ReturnType.IsPresent ? 1 : 0));
@@ -32416,7 +32581,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirGraphNode ReadNode(ref MessagePackReader reader) => Discriminator(reader, "k") switch
+    internal BirGraphNode ReadNode(ref MessagePackReader reader) => Discriminator(reader, "k") switch
     {
         "expressionQuote" => ReadBirExpressionQuote(ref reader),
         "binOp" => ReadBirBinaryOperation(ref reader),
@@ -32543,7 +32708,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         _ => throw new FormatException(),
     };
 
-    internal static void WriteNode(ref MessagePackWriter writer, BirGraphNode value, int depth)
+    internal void WriteNode(ref MessagePackWriter writer, BirGraphNode value, int depth)
     {
         switch (value)
         {
@@ -32673,23 +32838,23 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static IBirExpression ReadBirExpression(ref MessagePackReader reader) => ReadNode(ref reader) as IBirExpression ?? throw new FormatException();
-    internal static void WriteBirExpression(ref MessagePackWriter writer, IBirExpression value, int depth) => WriteNode(ref writer, (BirGraphNode)value, depth);
+    internal IBirExpression ReadBirExpression(ref MessagePackReader reader) => ReadNode(ref reader) as IBirExpression ?? throw new FormatException();
+    internal void WriteBirExpression(ref MessagePackWriter writer, IBirExpression value, int depth) => WriteNode(ref writer, (BirGraphNode)value, depth);
 
-    internal static IBirStatement ReadBirStatement(ref MessagePackReader reader) => ReadNode(ref reader) as IBirStatement ?? throw new FormatException();
-    internal static void WriteBirStatement(ref MessagePackWriter writer, IBirStatement value, int depth) => WriteNode(ref writer, (BirGraphNode)value, depth);
+    internal IBirStatement ReadBirStatement(ref MessagePackReader reader) => ReadNode(ref reader) as IBirStatement ?? throw new FormatException();
+    internal void WriteBirStatement(ref MessagePackWriter writer, IBirStatement value, int depth) => WriteNode(ref writer, (BirGraphNode)value, depth);
 
-    internal static IBirAttributeValue ReadBirAttributeValue(ref MessagePackReader reader) =>
+    internal IBirAttributeValue ReadBirAttributeValue(ref MessagePackReader reader) =>
         HasProperty(reader, "k") ? ReadBirExpression(ref reader) :
         HasProperty(reader, "bytes") ? ReadBirOpaqueBytes(ref reader) : ReadBirAttributeLiteral(ref reader);
-    internal static void WriteBirAttributeValue(ref MessagePackWriter writer, IBirAttributeValue value, int depth)
+    internal void WriteBirAttributeValue(ref MessagePackWriter writer, IBirAttributeValue value, int depth)
     {
-        if (value is BirOpaqueBytes bytes) WriteBirOpaqueBytes(ref writer, bytes, depth);
+        if (value is BirOpaqueBytes bytes) WriteAttributeBytes(ref writer, bytes, depth);
         else if (value is BirAttributeLiteral literal) WriteBirAttributeLiteral(ref writer, literal, depth);
         else WriteBirExpression(ref writer, (IBirExpression)value, depth);
     }
 
-    internal static IBirTypeDeclaration ReadBirTypeDeclaration(ref MessagePackReader reader) => Discriminator(reader, "kind") switch
+    internal IBirTypeDeclaration ReadBirTypeDeclaration(ref MessagePackReader reader) => Discriminator(reader, "kind") switch
     {
         "class" => ReadBirClassDefinition(ref reader),
         "struct" => ReadBirClassDefinition(ref reader),
@@ -32698,7 +32863,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         "enum" => ReadBirEnumDefinition(ref reader),
         _ => throw new FormatException(),
     };
-    internal static void WriteBirTypeDeclaration(ref MessagePackWriter writer, IBirTypeDeclaration value, int depth)
+    internal void WriteBirTypeDeclaration(ref MessagePackWriter writer, IBirTypeDeclaration value, int depth)
     {
         switch (value)
         {

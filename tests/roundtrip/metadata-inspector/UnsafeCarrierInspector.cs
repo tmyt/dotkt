@@ -22,7 +22,7 @@ static class UnsafeCarrierInspector
         var owner = md.TypeDefinitions.Single(handle =>
             Strip(Name(md, handle)).Replace('+', '.') == edge.Owner.Replace('+', '.'));
         return md.GetTypeDefinition(owner).GetMethods().Single(handle =>
-            attributes.DeclarationIdentity(handle)?.Id == edge.Declaration);
+            attributes.MethodReference(handle) == edge.Declaration);
     }
 
     public static void Verify(string consumerPath, string producerPath)
@@ -122,10 +122,9 @@ static class UnsafeCarrierInspector
             var name = "roundtrip.nc." + owner;
             var original = producer.GetTypeDefinition(Source(name)).GetMethods()
                 .Single(handle => producer.GetString(producer.GetMethodDefinition(handle).Name) == member);
-            var identity = producerAttributes.DeclarationIdentity(original)!.Id;
             VerifyPath(name, original, handle =>
-                producerAttributes.Member(handle)?.Origin is { } origin &&
-                origin.Name == member && origin.SourceDeclaration == identity, generic);
+                producerAttributes.Member(handle)?.Link is { Role: MethodRole.Projection } link &&
+                link.Row() == MetadataTokens.GetToken(original), generic);
         }
         foreach (var name in new[] { "ConstrainedPrivateDefaultOwner", "GenericPrivateCallableDefaultOwner" })
             Require(producer.GetTypeDefinition(Source("roundtrip.nc." + name)).GetGenericParameters()
@@ -142,7 +141,8 @@ static class UnsafeCarrierInspector
         var definition = producer.GetMethodDefinition(query);
         Require((definition.Attributes & MethodAttributes.Static) == 0, "lateinit state query is not an instance method");
         VerifyPath(lateinit, query, handle =>
-            producerAttributes.Member(handle)?.Origin?.SourceDeclaration == edge!.Declaration, state: true);
+            producerAttributes.Member(handle)?.Link is { Role: MethodRole.Projection } link &&
+            link.Row() == MetadataTokens.GetToken(query), state: true);
     }
 
     static void Signature(MetadataReader md, BlobHandle handle, bool generic, bool state)

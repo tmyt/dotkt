@@ -171,7 +171,7 @@ static partial class ClrEventImplBinding
             if (owner.KotlinAssembly != null && raise.EventDeclarationId.OrDefault() is { } published)
             {
                 declaring = owner;
-                method = refs.ReadPublishedMethodDefinition(owner, RaiseIdentity(published));
+                method = refs.SelectedEventAccessor(owner, published, "raise");
             }
             else
             {

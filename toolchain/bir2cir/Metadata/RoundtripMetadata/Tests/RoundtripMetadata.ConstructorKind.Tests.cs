@@ -36,14 +36,21 @@ static partial class RoundtripMetadata
                 || constructors[2].RoundtripDeclarationIdentity.IsPresent)
                 throw new InvalidOperationException("Constructor kind did not move to exact metadata custody before physical projection");
             CompleteMetadata(file, runtime);
-            FinalizeDeclarationRecords(file, runtime);
+            FinalizeDeclarationRecords(file, runtime, reportDefinitionRows: true);
+            if (constructors[0].DefinitionKey.OrDefault() != "primary" || constructors[1].DefinitionKey.OrDefault() != "secondary"
+                || constructors[2].DefinitionKey.HasValue || constructors.Any(row => row.RoundtripDeclarationIdentity.IsPresent))
+                throw new InvalidOperationException("Constructor linkage did not retain the two selected definitions");
+            if (runtime)
+            {
+                if (constructors.Any(row => row.Attrs.OrEmpty().Length != 0))
+                    throw new InvalidOperationException("Runtime constructor retained source metadata");
+                continue;
+            }
             for (var index = 0; index < 2; index++)
             {
                 var payload = IdentityPayload(constructors[index].Attrs.Value.Single(), constructor: true);
-                if (payload.ConstructorPrimary != (index == 0)
-                    || constructors[index].RoundtripDeclarationIdentity.IsPresent
-                    || payload.DistinctName != null)
-                    throw new InvalidOperationException("Reference/runtime constructor metadata lost the exact source classification");
+                if (payload.ConstructorPrimary != (index == 0) || payload.DistinctName != null)
+                    throw new InvalidOperationException("Reference constructor metadata lost the exact source classification");
             }
         }
         Console.WriteLine("[constructor kind metadata] self-test OK (source true/false, absent synthetic, both codecs and reference/runtime custody)");

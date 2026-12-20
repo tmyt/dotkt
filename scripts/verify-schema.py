@@ -176,6 +176,8 @@ MEMBER_REF_CONDITIONAL_KEYS = {
 # strings (spec §2.2.1 — a type IDENTITY used as a resolution key, not a document value-type
 # slot). A bare string at any OTHER key = a type node that regressed to a string.
 STR_OK = {
+    "deflateCodec",                             # codec label for a linked metadata payload, not a type
+    "definitionKey",                            # opaque build-time association between CIR declarations and PE rows
     "lateinitDeclarationId",                    # BIR-only exact property declaration identity for initialization queries.
     "awaitProtocol",                            # BIR-only opaque @ClrAwaitBridge protocol (base64 MessagePack of the
                                                 # dll2klib-selected GetAwaiter/ConfigureAwait/awaiter member keys);
@@ -300,6 +302,7 @@ CLR_OWNER_KINDS = {
 # String arrays carry explicit flags or roles. Generic declarations are records;
 # references to their slots are TypeNode.Tv values, not declaration names.
 STRARR_OK = {
+    "tokenKeys",                                # build-time definition keys paired with payload fixup offsets
     "specialConstraints",                      # CIR-only CLR generic-param flags (class/struct/new/allows-ref-struct), copied from a
                                                 # referenced receiver onto a C# 14 extension grouping/wrapper.
     "kotlinAccessors",                          # #397: BIR-only Property declaration roles (get/set), not Type usages.

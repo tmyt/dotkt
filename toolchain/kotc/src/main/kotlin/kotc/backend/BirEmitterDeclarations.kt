@@ -540,7 +540,7 @@ private fun publiclyAccessible(declaration: IrDeclarationWithVisibility): Boolea
 
 internal fun BirEmitter.selectInheritedPublicEdge(fn: IrSimpleFunction, edges: List<kotc.bir.BirOverride>,
 	receiver: IrType? = null): List<kotc.bir.BirOverride>? {
-	if (fn.correspondingPropertySymbol != null) return null
+	if (fn.correspondingPropertySymbol != null && receiver == null) return null
 	if (!fn.isFakeOverride || fn.modality != Modality.ABSTRACT || (fn.parent as? IrClass)?.kind != ClassKind.INTERFACE)
 		return null
 	val targets = fn.collectRealOverrides()

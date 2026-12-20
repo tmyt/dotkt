@@ -17,15 +17,15 @@ static class CanonicalDelegateSynthesis
         internal int NextMethodSlot => Types.Count;
     }
 
-    internal static Definitions Synthesize(bool release)
+    internal static Definitions Synthesize()
     {
         var types = new List<CirTypeDeclaration>();
         for (var arity = BirTypeLowering.CanonicalDelegateMinArity;
              arity <= BirTypeLowering.CanonicalDelegateMaxArity;
              arity++)
         {
-            types.Add(Delegate("KAction", arity, returnsValue: false, release, types.Count));
-            types.Add(Delegate("KFunc", arity, returnsValue: true, release, types.Count));
+            types.Add(Delegate("KAction", arity, returnsValue: false, types.Count));
+            types.Add(Delegate("KFunc", arity, returnsValue: true, types.Count));
         }
 
         var file = new CirFileDeclaration
@@ -35,7 +35,7 @@ static class CanonicalDelegateSynthesis
         return new(file, types.ToDictionary(type => type.Name, StringComparer.Ordinal));
     }
 
-    static CirTypeDeclaration Delegate(string family, int kotlinArity, bool returnsValue, bool release, int methodSlot)
+    static CirTypeDeclaration Delegate(string family, int kotlinArity, bool returnsValue, int methodSlot)
     {
         var genericArity = kotlinArity + (returnsValue ? 1 : 0);
         var typeParams = new List<CirTypeParameter>();
@@ -52,6 +52,6 @@ static class CanonicalDelegateSynthesis
 
         return PhysicalDelegateDeclarations.Define(Ns + family + "`" + genericArity, "public", typeParams.ToArray(),
             parameters.ToArray(), returnsValue ? new TypeNode.Tv("type", genericArity - 1) : new TypeNode.Fqn("System.Void"),
-            shared: true, release: release, methodSlot: methodSlot);
+            shared: true, methodSlot: methodSlot);
     }
 }

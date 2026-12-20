@@ -103,8 +103,12 @@ static partial class SharedSyntheticSynthesis
             {
                 if (!bound.TryGetValue(id, out var reference))
                 {
-                    var method = references.SelectMethodDeclaration(referencedOwner, id);
-                    reference = ClrMemberReferences.MethodOnPhysicalOwner(references, null, method, referencedOwner, []);
+                    var operation = slot.PropertyAccessor.OrDefault() is { } accessor
+                        ? KotlinPropertyAccessors.PhysicalName(slot.PropertyName.Value, accessor)
+                        : slot.Name.Value;
+                    var method = references.SelectStdlibExport(CharSeq, operation, isStatic: false)
+                        ?? throw new InvalidOperationException($"bir2cir: no selected shared interface slot for '{id}'");
+                    reference = ClrMemberReferences.MethodOnPhysicalOwner(references, null, method, method.DeclaringType, []);
                     bound.Add(id, reference);
                 }
                 call.MemberRef = BirMemberReference.FromPhysical(reference);
@@ -247,7 +251,7 @@ static partial class SharedSyntheticSynthesis
             // This compiler-owned interface is authored independently in both
             // stdlib images. Publish the same definition roles without admitting
             // these synthesized slots to the Kotlin declaration table.
-            RoundtripMetadata.PublishTypeDefinitionIdentity(definition, CharSeq, "canonical-interface");
+            RoundtripMetadata.RecordTypeDefinition(definition, CharSeq, "canonical-interface");
         }
         return definition;
     }

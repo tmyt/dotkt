@@ -73,7 +73,7 @@ static partial class UnsafeAccessorLowering
         var body = raise with { Recv = OptionalField<IBirExpression>.Of(new BirThis()) };
         if (raise.PackedArgs.HasValue) body.PackedArgs = OptionalField<IBirExpression>.Of(reads[0]);
         else body.Args = reads;
-        var name = "dotkt$inlineSuper$" + identity;
+        var name = SuperForwarderName("raise");
         host.Append(new BirFunctionDeclaration {
             Name = name, DeclarationId = identity, Generated = true, Static = false, Virtual = false, Vis = "private",
             Params = parameters, Ret = unit, Body = SourceReturningBody(body, unit), Attrs = Array.Empty<BirAttribute>(),
@@ -209,7 +209,7 @@ static partial class UnsafeAccessorLowering
         var cacheKey = (key, targetId == null ? target?.LocalMethodDefinition : null);
         if (!context.SuperForwarders.TryGetValue(cacheKey, out var forwarder))
         {
-            var name = publishedIdentity == null ? SuperForwarderName(edge.Method) : "dotkt$inlineSuper$" + publishedIdentity;
+            var name = SuperForwarderName(edge.Method);
             var parameters = signature.Select((type, index) => SourceParameter("arg" + index, type)).ToArray();
             // Copy only the call header. Original executable operands move to
             // the continuing outer call; the forwarder gets fresh this/locals.

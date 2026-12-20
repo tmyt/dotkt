@@ -14,6 +14,7 @@ import org.jetbrains.kotlin.fir.extensions.declarationGenerators
 import org.jetbrains.kotlin.fir.extensions.extensionService
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
 import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.serialization.deserialization.descriptors.DeserializedContainerSource
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtClassLikeDeclaration
 import org.jetbrains.kotlin.psi.KtFile
@@ -27,6 +28,10 @@ internal class ClrFirClassifierIds {
     private val roots = mutableMapOf<Identity, String>()
     private val logicalIds = mutableMapOf<ClassId, Identity>()
     private val boundSymbols = java.util.IdentityHashMap<FirClassLikeSymbol<*>, Identity>()
+    private val stdlibSources = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<DeserializedContainerSource, Boolean>())
+
+    fun registerStdlibSource(source: DeserializedContainerSource) { stdlibSources.add(source) }
+    fun isStdlibSource(source: DeserializedContainerSource): Boolean = source in stdlibSources
     private val displayNames = mutableMapOf<String, String>()
     private val sourceRoots = hashSetOf<ClassId>()
     private val earlyCanonicalRoots = hashSetOf<ClassId>()
@@ -67,6 +72,7 @@ internal class ClrFirClassifierIds {
         roots.clear()
         logicalIds.clear()
         boundSymbols.clear()
+        stdlibSources.clear()
         displayNames.clear()
         displayMatcher = null
         next = 0

@@ -22,7 +22,7 @@ public static class AttributeSelfTest
             new A.Float32Value(unchecked((int)0x80000000)), new A.Float32Value(0x7fc12345),
             new A.Float64Value(unchecked((long)0x8000000000000000)), new A.Float64Value(0x7ff8123456789abc),
             new A.TextValue("metadata \"\\\nκ😀"), new A.Utf16Value([0xd800, 0x0000, 0xdfff]),
-            new A.BytesValue([0, 1, 127, 128, 255]),
+            new A.BytesValue([0, 1, 127, 128, 255], [1], ["definition"], "compressed"),
             new A.TypeValue(new TypeNode.Fqn("Generic", [new TypeNode.Tv("method", 2)])),
             new A.ArrayValue([new A.NullValue(), new A.BooleanValue(true)], new TypeNode.Fqn("System.Object")),
             new A.EnumValue("System.UInt64", "18446744073709551615", 1, new TypeNode.Fqn("Physical.Enum")),

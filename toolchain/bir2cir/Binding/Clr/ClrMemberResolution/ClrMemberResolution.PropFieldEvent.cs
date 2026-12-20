@@ -127,7 +127,7 @@ static partial class ClrMemberResolution
         if (key != null && eventId == null) return SelectedEventAccessor(refs, owner, isStatic, key);
         if (key == null && eventId != null && owner is TypeNode.Fqn { KotlinAssembly: not null } publisher)
         {
-            var method = refs.ReadPublishedMethodDefinition(publisher, ClrEventImplBinding.EventAccessorIdentity(eventId, role));
+            var method = refs.SelectedEventAccessor(publisher, eventId, role);
             if (method.IsStatic != isStatic)
                 throw new InvalidOperationException($"bir2cir: the published event accessor '{method}' has the wrong dispatch kind");
             return (method.DeclaringType, method);

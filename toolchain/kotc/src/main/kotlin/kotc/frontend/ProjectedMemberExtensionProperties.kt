@@ -9,8 +9,7 @@ import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.declarations.FirProperty
-import org.jetbrains.kotlin.fir.declarations.getAnnotationWithResolvedArgumentsByClassId
-import org.jetbrains.kotlin.fir.declarations.getStringArgument
+import org.jetbrains.kotlin.fir.declarations.utils.compilerPluginMetadata
 import org.jetbrains.kotlin.fir.declarations.utils.isCompanionExtension
 import org.jetbrains.kotlin.fir.expressions.FirDesugaredAssignmentValueReferenceExpression
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
@@ -18,9 +17,6 @@ import org.jetbrains.kotlin.fir.expressions.FirVariableAssignment
 import org.jetbrains.kotlin.fir.expressions.unwrapLValue
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
-import org.jetbrains.kotlin.name.ClassId
-import org.jetbrains.kotlin.name.FqName
-import org.jetbrains.kotlin.name.Name
 
 /**
  * Frontend-resolved identity for a DLL -> KLIB member-extension property access.
@@ -44,9 +40,6 @@ object ClrProjectedMemberExtensionProperties {
 	>()
 	private val poisoned = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-	private val identityClassId = ClassId.topLevel(FqName("kotlin.clr.KotlinDeclarationIdentity"))
-	private val idName = Name.identifier("id")
-	private val setterIdName = Name.identifier("setterId")
 
 	private fun accessKey(end: Int, accessorKind: String) = "$end|$accessorKind"
 	private fun poisonKey(file: String, end: Int, accessorKind: String) = "$file|$end|$accessorKind"
@@ -117,9 +110,8 @@ object ClrProjectedMemberExtensionProperties {
 			target.isCompanionExtension) return
 		val callableId = target.symbol.callableId ?: return
 		if (callableId.classId == null) return
-		val annotation = target.symbol.getAnnotationWithResolvedArgumentsByClassId(identityClassId, session) ?: return
-		val declarationId = annotation.getStringArgument(if (accessorKind == "set") setterIdName else idName)
-			?.takeIf { it.isNotEmpty() } ?: return
+		val role = if (accessorKind == "set") "dotkt.mutator" else "dotkt.method"
+		val declarationId = target.compilerPluginMetadata?.get(role)?.decodeToString() ?: return
 		val source = use.source ?: return
 		if (source.startOffset < 0 || source.endOffset < source.startOffset) return
 		val access = AccessFact(callableId.callableName.asString(), accessorKind, declarationId)

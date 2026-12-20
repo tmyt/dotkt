@@ -24,8 +24,11 @@ static partial class FBoundStarProjectionErasure
         if (sourceIdentity != null)
         {
             var slotIdentity = ExistentialSlotIdentity(sourceIdentity, semanticOwner);
-            if (method.LocalMethodDefinition?.ProjectedField != null)
+            if (method.LocalMethodDefinition?.ProjectedField is { PublishedExecutableId: { } field })
+            {
+                RuntimeMethodDefinitions.IdentityOf(slot).GeneratedFrom = (MethodRole.Projection, field);
                 RoundtripMetadata.PublishPhysicalMethodDefinition(slot, slotIdentity);
+            }
             else
             {
                 slot.DeclarationId = slotIdentity;
@@ -77,6 +80,7 @@ static partial class FBoundStarProjectionErasure
             owner.Length + ":" + owner + string.Concat(applications.Select(application => application.Length + ":" + application))));
         var identity = DeclarationIdentityBinding.PhysicalOnlyId(Convert.ToHexString(hash), DeclarationIdentityBinding.NativeViewRole);
         RoundtripMetadata.PublishPhysicalMethodDefinition(view, identity);
+        RuntimeMethodDefinitions.IdentityOf(slot).GeneratedFrom = (MethodRole.Projection, identity);
         RoundtripMetadata.PublishPhysicalMethodDefinition(slot, ExistentialSlotIdentity(identity, owner));
     }
 

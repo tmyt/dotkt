@@ -108,7 +108,7 @@ static partial class SuspendColdLowering
                         true, call.Super.OrDefault(), call.Dispatch.OrDefault(), call.ReceiverMode.OrDefault());
                     break;
                 case BirCallInstance call:
-                    var target = NamedColdTarget();
+                    var target = NamedColdTarget(call.OwnerType.OrDefault());
                     var instance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(ExplicitCallType(call.OwnerType), target.Id), Virtual = call.Virtual.OrDefault(),
                         Method = target.Method, LocalMethodDefinition = target.Definition,
                         Recv = SourceOperandField(receiver), Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
@@ -136,7 +136,7 @@ static partial class SuspendColdLowering
                     result = instance;
                     break;
                 case BirCallStatic call:
-                    var entry = NamedColdTarget();
+                    var entry = NamedColdTarget(call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault());
                     var plain = new BirCallStatic {
                         Target = BirStaticTarget.Kotlin(entry.Id, owner: ExplicitCallType(call.Owner), calleeOwner: call.CalleeOwner),
                         Method = entry.Method, LocalMethodDefinition = entry.Definition,
@@ -162,12 +162,17 @@ static partial class SuspendColdLowering
 
             // A Kotlin cold entry is the image of the selected hot declaration.
             // Native calls instead use the published entry of their linked MethodDef.
-            (string Method, OptionalField<string> Id, MethodDefinitionIdentity Definition) NamedColdTarget()
+            (string Method, OptionalField<string> Id, MethodDefinitionIdentity Definition) NamedColdTarget(TypeNode owner)
             {
                 var id = source.DeclarationIdentityFact.OrDefault();
                 var local = source.LocalMethodDefinition;
                 if (id == null && local == null)
                     throw new InvalidOperationException("Named suspend call has no selected hot declaration");
+                if (local == null && _refs?.SelectedSuspendEntry(owner, id) is { } hot)
+                {
+                    var cold = _refs.ReferenceColdEntry(hot);
+                    return (cold.Name, ReferenceMetadataReader.ReadMethodDefinitionId(cold), null);
+                }
                 return (SourceOperandMethod(source) + "$dotkt_suspend",
                     id == null ? default(OptionalField<string>) : id + "|cold",
                     local == null ? null : _module.ColdDefinitionOf(local));

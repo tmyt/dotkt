@@ -132,6 +132,7 @@ internal abstract record BirGraphValue
     // Direct structural leaves only; callers own graph descent. Field names
     // distinguish explicit phase facts without reflecting over CLR properties.
     public abstract void VisitOwnTypeFields(Action<string, TypeNode> visit);
+    // Only selected declaration operands. Never rewrite a literal or a local name.
     // Field context is generated from the owning record's maintained schema;
     // callers choose policy without rediscovering a serialized graph shape.
     public abstract void RewriteOwnTypeFieldsInPlace(
@@ -319,6 +320,7 @@ internal interface IBirExpression : IBirAttributeValue;
 internal interface IBirStatement;
 internal interface IBirTypeDeclaration
 {
+    OptionalField<string> DefinitionKey { get; set; }
     TypeMetadata? RoundtripTypeFacts { get; set; }
     OptionalField<string> Name { get; set; }
     OptionalField<string> Kind { get; set; }

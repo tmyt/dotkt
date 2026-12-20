@@ -8,6 +8,35 @@ using MessagePack;
 
 namespace DotKt.Bir;
 
+// The owner of the serialized blob provides the module. A reference into
+// that image needs just the typed token; ilemit fills it after assigning rows.
+internal sealed class DefinitionOperands(IReadOnlyDictionary<string, string> keys)
+{
+    internal readonly ArrayBufferWriter<byte> Output = new();
+    internal readonly List<(int Offset, string Key)> Fixups = new();
+
+    internal bool TryWrite(ref MessagePackWriter writer, string id)
+    {
+        if (!keys.TryGetValue(id, out var key)) return false;
+        writer.Write(new byte[sizeof(int)]);
+        writer.Flush();
+        Fixups.Add((Output.WrittenCount - sizeof(int), key));
+        return true;
+    }
+
+    internal static void Write(ref MessagePackWriter writer, string id, DefinitionOperands? operands)
+    {
+        if (operands?.TryWrite(ref writer, id) != true) IrMessagePack.WriteString(ref writer, id);
+    }
+
+    internal static string Read(ref MessagePackReader reader, Guid module)
+    {
+        if (reader.NextMessagePackType != MessagePackType.Binary) return IrMessagePack.ReadString(ref reader);
+        var token = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(reader.ReadBytes()!.Value.FirstSpan);
+        return $"{module:N}:{token:X8}";
+    }
+}
+
 internal sealed record DeclarationIdentityMetadata(
     string Id,
     string? DistinctName = null,
@@ -24,7 +53,6 @@ internal sealed record DeclarationIdentitySignature(TypeNode[] Parameters, TypeN
 
 internal static class DeclarationIdentityCodec
 {
-    internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute";
     internal const string PhysicalOnlySuffix = "|clr-physical-only";
     internal static string PhysicalOnlyId(string declarationId, string role) =>
         declarationId + PhysicalOnlySuffix + "|" + role;
@@ -32,20 +60,15 @@ internal static class DeclarationIdentityCodec
     internal static string EventAccessorId(string declarationId, string role) =>
         PhysicalOnlyId(declarationId, "event-" + role);
 
-    internal const int CodecArgument = 0;
-    private const string HashPrefix = "dotkt-declaration-v1:";
 
-    internal static byte[] Encode(DeclarationIdentityMetadata value) => BirCarrier.EncodeMetadata(value, Write);
+    internal static byte[] Encode(DeclarationIdentityMetadata value) => BirCarrier.EncodeMetadata(value, WriteFacts);
 
-    private static void Write(ref MessagePackWriter writer, DeclarationIdentityMetadata value)
+    internal static void WriteFacts(ref MessagePackWriter writer, DeclarationIdentityMetadata value)
     {
-        writer.WriteMapHeader(1 + (value.DistinctName is null ? 0 : 1) + (value.SignatureAllocated ? 1 : 0)
+        writer.WriteMapHeader((value.DistinctName is null ? 0 : 1) + (value.SignatureAllocated ? 1 : 0)
             + (value.ConstructorPrimary.HasValue ? 1 : 0) + (value.Signature is null ? 0 : 1)
             + (value.Reified is null ? 0 : 1) + (value.NullableWitness is null ? 0 : 1)
-            + (value.ReflectedWitness is null ? 0 : 1) + (value.NullableFrame is null ? 0 : 1)
-            + (value.PhysicalOnly ? 1 : 0));
-        writer.Write(0);
-        WriteId(ref writer, value.Id);
+            + (value.ReflectedWitness is null ? 0 : 1) + (value.NullableFrame is null ? 0 : 1));
         if (value.DistinctName is { } name) { writer.Write(1); IrMessagePack.WriteString(ref writer, name); }
         if (value.SignatureAllocated) { writer.Write(2); writer.Write(true); }
         if (value.ConstructorPrimary is bool primary) { writer.Write(3); writer.Write(primary); }
@@ -63,18 +86,17 @@ internal static class DeclarationIdentityCodec
         if (value.NullableWitness is { } witness) { writer.Write(6); WriteIndices(ref writer, witness); }
         if (value.ReflectedWitness is { } reflected) { writer.Write(7); WriteIndices(ref writer, reflected); }
         if (value.NullableFrame is { } frame) { writer.Write(8); WriteFrame(ref writer, frame); }
-        if (value.PhysicalOnly) { writer.Write(9); writer.Write(true); }
     }
 
-    internal static DeclarationIdentityMetadata Decode(string codec, byte[] content, int physicalArity, bool constructor)
+    internal static DeclarationIdentityMetadata Decode(string codec, byte[] content, int physicalArity, bool constructor, string selected = "")
     {
         try
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
             var count = reader.ReadMapHeader();
-            if (count is < 1 or > 10) throw new FormatException("invalid field count");
-            string? id = null, name = null;
-            bool allocated = false, physicalOnly = false;
+            if (count > 8) throw new FormatException("invalid field count");
+            string? name = null;
+            bool allocated = false;
             bool? primary = null;
             DeclarationIdentitySignature? signature = null;
             int[]? reified = null, witness = null, reflected = null;
@@ -83,12 +105,11 @@ internal static class DeclarationIdentityCodec
             for (var i = 0; i < count; i++)
             {
                 var key = reader.ReadInt32();
-                if (key is < 0 or > 9 || (seen & (1 << key)) != 0)
+                if (key is < 1 or > 8 || (seen & (1 << key)) != 0)
                     throw new FormatException("unknown or duplicate field");
                 seen |= 1 << key;
                 switch (key)
                 {
-                    case 0: id = ReadId(ref reader); break;
                     case 1: name = NonemptyString(ref reader); break;
                     case 2: if (!(allocated = reader.ReadBoolean())) throw new FormatException("allocation must be true"); break;
                     case 3: primary = reader.ReadBoolean(); break;
@@ -97,10 +118,9 @@ internal static class DeclarationIdentityCodec
                     case 6: witness = ReadIndices(ref reader); break;
                     case 7: reflected = ReadIndices(ref reader); break;
                     case 8: frame = ReadFrame(ref reader, physicalArity); break;
-                    case 9: if (!(physicalOnly = reader.ReadBoolean())) throw new FormatException("physical identity flag must be true"); break;
                 }
             }
-            if (id is null || !reader.End) throw new FormatException("missing identity or trailing data");
+            if (!reader.End) throw new FormatException("trailing data");
             if (primary.HasValue && !constructor || constructor && frame is not null)
                 throw new FormatException("constructor facts used on the wrong declaration");
             if (signature is null && (frame is not null || witness is { Length: > 0 }))
@@ -116,45 +136,14 @@ internal static class DeclarationIdentityCodec
                 CheckSignatureVariables(semantic.ReturnType, sourceArity);
                 foreach (var parameter in semantic.Parameters) CheckSignatureVariables(parameter, sourceArity);
             }
-            return new(id, name, allocated, primary, signature, reified, witness, reflected, frame, physicalOnly);
+            return new(selected, name, allocated, primary, signature, reified, witness, reflected, frame);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
             or OverflowException or NotSupportedException or EndOfStreamException or MessagePackSerializationException)
         {
-            throw new InvalidDataException("malformed [KotlinDeclarationIdentity] payload: " + ex.Message, ex);
+            throw new InvalidDataException("malformed callable binding: " + ex.Message, ex);
         }
     }
-
-    internal static void WriteId(ref MessagePackWriter writer, string value)
-    {
-        if (value.Length == 0) throw new FormatException("empty identity");
-        if (value.Length == HashPrefix.Length + 64 && value.StartsWith(HashPrefix, StringComparison.Ordinal))
-        {
-            Span<byte> digits = stackalloc byte[32];
-            var hex = value.AsSpan(HashPrefix.Length);
-            var i = 0;
-            for (; i < digits.Length; i++)
-            {
-                var high = HexDigit(hex[2 * i]);
-                var low = HexDigit(hex[2 * i + 1]);
-                if (high < 0 || low < 0) break;
-                digits[i] = (byte)((high << 4) | low);
-            }
-            if (i == digits.Length) { writer.Write(digits); return; }
-        }
-        IrMessagePack.WriteString(ref writer, value);
-    }
-
-    internal static string ReadId(ref MessagePackReader reader)
-    {
-        if (reader.NextMessagePackType != MessagePackType.Binary) return NonemptyString(ref reader);
-        if (reader.ReadBytes() is not { Length: 32 } bytes) throw new FormatException("invalid binary identity width");
-        Span<byte> digest = stackalloc byte[32];
-        bytes.CopyTo(digest);
-        return HashPrefix + Convert.ToHexStringLower(digest);
-    }
-
-    private static int HexDigit(char c) => c is >= '0' and <= '9' ? c - '0' : c is >= 'a' and <= 'f' ? c - 'a' + 10 : -1;
 
     private static string NonemptyString(ref MessagePackReader reader) =>
         IrMessagePack.ReadString(ref reader) is { Length: > 0 } value ? value : throw new FormatException("empty text");

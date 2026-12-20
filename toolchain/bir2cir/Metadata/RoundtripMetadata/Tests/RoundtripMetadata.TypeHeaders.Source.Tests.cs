@@ -85,7 +85,7 @@ static partial class RoundtripMetadata
             || !ReferenceEquals(methods[0], member) || !ReferenceEquals(enumeration.Entries.Value, entries)
             || !ReferenceEquals(entries[0], entry) || !ReferenceEquals(owner.Attrs.Value[1], user)
             || !ReferenceEquals(entry.Attrs.Value[0], user) || late.Attrs.IsPresent
-            || owner.RoundtripTypeHeaderPending.IsPresent || contract.ManagedReferenceContract.IsPresent
+            || owner.RoundtripTypeHeaderPending.IsPresent
             || owner.RoundtripSupertypesPre.IsPresent || contract.KotlinType.IsPresent
             || companion.CompanionCarrier.IsPresent || rich.RichEnum.IsPresent || rich.EnumRich.IsPresent
             || enumeration.BasicEnum.IsPresent || owner.StaticCarrier.IsPresent)
@@ -96,6 +96,9 @@ static partial class RoundtripMetadata
         ExpectNames(owner.Attrs.Value, ANullableCtx, "Probe.UserAttribute", typeCarrier);
         ExpectNames(companion.Attrs.Value, ANullableCtx, typeCarrier);
         ExpectNames(contract.Attrs.Value, ANullableCtx, typeCarrier);
+        if (contract.ManagedReferenceContract.IsPresent ||
+            contract.Attrs.Value[^1].Args.Value[1] is not BirOpaqueBytes { TokenKeys.Value: ["slot", "invoker"] })
+            throw new InvalidOperationException("The reference contract lost its selected slot or invoker before linking");
         ExpectNames(rich.Attrs.Value, ANullableCtx, AKEnumRuntimeApi, typeCarrier);
         ExpectNames(value.Attrs.Value, ANullableCtx, typeCarrier);
         ExpectNames(enumeration.Attrs.Value, AKBasicEnum, typeCarrier);
@@ -107,9 +110,11 @@ static partial class RoundtripMetadata
             Companion: new("Probe.Owner", "Named", "internal")));
         ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.ConstructedDispatch,
             Representation: new TypeNode.Fqn("Probe.Source", [new TypeNode.Star()]),
-            ManagedReference: new("Probe.Source", null, [1], "slot", "invoker")));
+            ManagedReference: new("Probe.Source", null, [1], 0, 0)));
         ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value,
-            ValueStorage: new("data", "selected-storage", "selected-getter")));
+            ValueStorage: new("data", 0, 0)));
+        if (value.Attrs.Value[^1].Args.Value[1] is not BirOpaqueBytes { TokenKeys.Value: ["selected-storage", "selected-getter"] })
+            throw new InvalidOperationException("The value class lost its selected storage or getter before linking");
         ExpectTypeMetadata(rich, new(KotlinTypeRole.Authored, RichEntries: [new("SECOND", "SlotTwo"), new("FIRST")]));
         ExpectTypeMetadata(enumeration, new(KotlinTypeRole.Authored));
         var context = owner.Attrs.Value[0];

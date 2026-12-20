@@ -40,7 +40,7 @@ sealed partial class ProjectedCallableEntries
     internal static bool TryReferencedOverrideSlot(ReferenceMetadataIndex references, string id,
         out string slotId, out ReferencedDeclarationSlot slot)
     {
-        slotId = EntryId(id);
+        slotId = references.ProjectedEntry(id);
         if (references.TryDeclarationSignatureSlot(slotId, out slot)) return true;
         slotId = id;
         return references.TryDeclarationSignatureSlot(slotId, out slot) && slot.IsInterface;
@@ -51,7 +51,7 @@ sealed partial class ProjectedCallableEntries
     internal static bool HasFixedAbi(BirFunctionDeclaration local, string id, ReferenceMetadataIndex references) =>
         local != null ? local.HasNativeOverrideSlot || local.RequiresClrOverride.OrDefault()
         : references.TryDeclarationIdentity(id, out _, out _, out _, out _) &&
-          !references.TryDeclarationIdentity(EntryId(id), out _, out _, out _, out _);
+          references.ProjectedEntry(id) == null;
 
     internal ProjectedCallableEntries(BirFileDeclaration[] files, ReferenceMetadataIndex references, bool referenceBuild,
         CapturedGenericInvocation.PreparedInvocation invocations,
@@ -94,7 +94,7 @@ sealed partial class ProjectedCallableEntries
             {
                 if (m.ProjectedAccessBinding is not { } binding) continue;
                 var target = binding.Referenced
-                    ? references.DeclarationsShareProducer(binding.Target, EntryId(binding.Target)) ? FindReferenced(binding.Target) : null
+                    ? FindReferenced(binding.Target)
                     : entries.GetValueOrDefault(binding.Target);
                 if (target == null) continue;
                 result ??= new(methods);
@@ -163,7 +163,7 @@ sealed partial class ProjectedCallableEntries
                     else if (!local && references.TryDeclarationSignatureSlot(id, out var facade)
                         && references.EmittedMethodOf(facade.RequireReference()) is { IsVirtual: false } or { IsFinal: true })
                         RetireSlotForwarder(owner, constructed, facade, id);
-                    var contract = (local ? entries[id].Plan : references.ProjectedMethod(EntryId(id))).OnOwner(constructed.Args ?? []);
+                    var contract = (local ? entries[id].Plan : references.ProjectedMethod(references.ProjectedEntry(id))).OnOwner(constructed.Args ?? []);
                     if (entry == null)
                     {
                         ImplementConstrainedSlot(files, owner, method, constructed, id, contract.AddressOperands, local ? entries[id].Representations :
@@ -339,14 +339,17 @@ sealed partial class ProjectedCallableEntries
 
     void WireCompletionInvocation(BirCallInstance c, BirFunctionDeclaration bridge, TypeNode.Fqn instance, ProjectedMethodPlan contract, string id)
     {
-        var coldId = id + "|cold";
+        var hot = references.SelectedSuspendEntry(instance, id);
+        var linked = hot == null ? null : references.ReferenceColdEntry(hot);
+        var coldId = linked == null ? id + "|cold" : ReferenceMetadataReader.ReadMethodDefinitionId(linked);
         var projection = contract == null ? null : Find(coldId);
-        var physicalId = projection == null ? coldId : EntryId(coldId);
+        var physicalId = projection == null ? coldId : linked == null ? EntryId(coldId) : references.ProjectedEntry(coldId);
         ReferencedDeclarationSlot cold = projection != null ? localSlots.GetValueOrDefault(coldId).Projected
             : originalSlots.TryGetValue(coldId, out var original)
                 ? new ReferencedDeclarationSlot.Local(original.Owner.Name.Value, original.Method, true) : null;
-        if (cold == null && !references.TryDeclarationSignatureSlot(physicalId, out cold))
-            throw new InvalidOperationException("Projected suspend declaration lacks its selected cold slot");
+        if (cold == null && !references.TryDeclarationSignatureSlot(physicalId, out cold,
+            selectedMethod: projection == null ? linked : null))
+            throw new InvalidOperationException($"Projected suspend declaration '{instance.Name}' lacks its selected cold slot '{physicalId}'");
         var selected = cold is ReferencedDeclarationSlot.Local ? null : cold.RequireReference();
         var actual = (projection == null ? null : contract.ForwardTo(projection.Plan.OnOwner(instance.Args ?? []), references.WitnessConstraintKey)) ??
             Enumerable.Range(0, cold.Arity).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
@@ -458,7 +461,7 @@ sealed partial class ProjectedCallableEntries
             foreach (var i in IndependentVirtualArguments(m)) Need(id,i);
         }
         foreach (var id in relays.Select(r => r.Target).Distinct().Where(id => !local.ContainsKey(id)))
-            if (references.ProjectedMethod(EntryId(id)) is {} target)
+            if (references.ProjectedMethod(references.ProjectedEntry(id)) is {} target)
                 foreach (var i in target.NativeIndices) Need(id,i);
         while (pending.TryDequeue(out var key))
             foreach (var r in uses[key])
@@ -543,13 +546,13 @@ sealed partial class ProjectedCallableEntries
         // override point; interface MethodImpls can adapt to that frame.
         bool IsInterface(string id) => originalSlots.TryGetValue(id, out var local)
             ? local.Owner.Kind.OrDefault() == "interface" :
-                references.TryDeclarationSignatureSlot(EntryId(id), out var slot) && slot.IsInterface;
+                references.TryDeclarationSignatureSlot(references.ProjectedEntry(id), out var slot) && slot.IsInterface;
         var interfaces = new List<ProjectedMethodPlan>();
         IEnumerable<string> contracts = method.SelectedGenericOverrides ?? [];
         // An inherited forwarding body calls the selected base MethodDef;
         // it must meet that entry's constraints without overriding its slot.
         if (method.LocalBodyEntry.HasValue && method.MaterialFrameOrigin is { } body &&
-            references.TryDeclarationSignatureSlot(EntryId(body), out var selectedBody) && !selectedBody.IsInterface)
+            references.TryDeclarationSignatureSlot(references.ProjectedEntry(body), out var selectedBody) && !selectedBody.IsInterface)
             contracts = contracts.Prepend(body);
         foreach (var id in contracts.OrderBy(IsInterface))
         {
@@ -565,9 +568,9 @@ sealed partial class ProjectedCallableEntries
                 if (plan == null) continue;
                 declaringOwner = local.Owner.Name.Value;
             }
-            else if (references.TryDeclarationSignatureSlot(EntryId(id), out var slot))
+            else if (references.ProjectedEntry(id) is { } projected && references.TryDeclarationSignatureSlot(projected, out var slot))
             {
-                plan = references.ProjectedMethod(EntryId(id));
+                plan = references.ProjectedMethod(projected);
                 declaringOwner = slot.Owner;
                 reference = slot.RequireReference();
             }
@@ -691,7 +694,13 @@ sealed partial class ProjectedCallableEntries
             copy.RoundtripCallableVisibility = default;
             copy.RoundtripMemberOrigin = default;
             RoundtripMetadata.StampProjectedMethod(copy, entry.Plan);
-            if (bodyEntry is { } local) copy.LocalBodyEntry = (EntryId(id), local.Frame);
+            RuntimeMethodDefinitions.IdentityOf(copy).GeneratedFrom = (MethodRole.ConstraintEntry, id);
+            if (bodyEntry is { } local)
+            {
+                copy.LocalBodyEntry = (EntryId(id), local.Frame);
+                // A copy of a published local body owns a distinct MethodDef.
+                if (identity != null) RoundtripMetadata.PublishPhysicalMethodDefinition(copy, EntryId(id));
+            }
             else copy.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
                 DeclarationId = EntryId(id), DeclarationSourceName = name };
             if (owner != null && !m.Static.OrDefault())
@@ -743,6 +752,7 @@ sealed partial class ProjectedCallableEntries
             RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
                 DeclarationId = ConstrainedSlotId(id), DeclarationSourceName = name },
         };
+        RuntimeMethodDefinitions.IdentityOf(slot).GeneratedFrom = (MethodRole.ConstraintDispatch, id);
         constrainedSlots.Add(id, slot);
         if (!referenceBuild)
             exact.Body = ForwardBody(owner, exact, slot, Enumerable.Range(0, slot.TypeParams.Value.Length)
@@ -753,7 +763,6 @@ sealed partial class ProjectedCallableEntries
     void ImplementConstrainedSlot(BirFileDeclaration[] files, IBirTypeDeclaration owner, BirFunctionDeclaration target, TypeNode.Fqn construction,
         string id, int[] locations, NullableRepresentationFrame frame)
     {
-        var selected = ConstrainedSlotId(id);
         ReferencedDeclarationSlot slot;
         BirTypeParameter[] parameters;
         if (constrainedSlots.TryGetValue(id, out var local))
@@ -763,6 +772,7 @@ sealed partial class ProjectedCallableEntries
         }
         else
         {
+            var selected = references.ProjectedEntry(id, MethodRole.ConstraintDispatch);
             if (!references.TryDeclarationSignatureSlot(selected, out slot)) return;
             parameters = references.PhysicalMethodTypeParametersInPhysicalFrame(selected);
         }
@@ -1100,7 +1110,7 @@ sealed partial class ProjectedCallableEntries
     Entry FindReferenced(string id)
     {
         if (referencedEntries.TryGetValue(id, out var found)) return found;
-        var entryId = EntryId(id);
+        var entryId = references.ProjectedEntry(id);
         if (!references.TryDeclarationIdentity(entryId, out var name, out _, out _, out _) ||
             references.PhysicalMethodTypeParametersInPhysicalFrame(id) is not { } parameters ||
             references.ProjectedMethod(entryId) is not { } plan) return null;
@@ -1421,7 +1431,7 @@ sealed partial class ProjectedCallableEntries
             if (target.Plan.AddressOperands.Length != 0 && node is (BirCallStatic or BirCallInstance or BirConstrainedCall))
                 node.LocationOperandFacts = target.Plan.AddressOperands;
         }
-        var selected = member == null ? null : references.SelectedPhysicalMethod(EntryId(id)) as System.Reflection.MethodInfo;
+        var selected = member == null ? null : references.SelectedPhysicalMethod(references.ProjectedEntry(id)) as System.Reflection.MethodInfo;
         if (member != null && selected == null)
             throw new InvalidOperationException("Selected projected MethodDef is absent");
         var reference = selected == null ? default(OptionalField<BirMemberReference>) :

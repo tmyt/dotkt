@@ -2,6 +2,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from stdlib_rows import definition_rows
+
 
 def nodes(value):
     if isinstance(value, dict):
@@ -67,7 +70,8 @@ stub_name = "kotlin.reflect.ClrPropertyStub"
 stub = [declaration for path in root.glob("ClrPropertyStub.bir.json")
         for declaration in json.loads(path.read_text())["types"] if declaration["name"] == stub_name]
 assert len(stub) == 1 and len(stub[0]["ctors"]) == 1, stub
-ctor_id = stub[0]["ctors"][0]["declarationId"]
+bindings = dict(definition_rows(sys.argv[3]))
+ctor_id = bindings[stub[0]["ctors"][0]["declarationId"]]
 properties = json.loads((Path(sys.argv[2]) / "MetadataPropertyReference.bir.json").read_text())
 delegations = [ctor for declaration in properties["types"]
                if (declaration.get("base") or {}).get("name") == stub_name for ctor in declaration["ctors"]]

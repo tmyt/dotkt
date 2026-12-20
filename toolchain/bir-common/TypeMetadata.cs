@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
@@ -27,13 +29,13 @@ internal sealed record TypeMetadata(
     CompanionTypeMetadata? Companion = null,
     StaticTypeMetadata? Statics = null,
     ImmutableArray<RichEnumEntryMetadata> RichEntries = default,
-    string? SingletonFieldId = null,
+    int? SingletonField = null,
     ValueStorageMetadata? ValueStorage = null)
 {
     internal bool IsEmpty => Role == KotlinTypeRole.None && Flags == KotlinTypeFlags.None &&
         Visibility is null && InnerCaptured is null && Representation is null && Hierarchy is null &&
         ManagedReference is null && Companion is null && Statics is null && RichEntries.IsDefault
-        && SingletonFieldId is null && ValueStorage is null;
+        && SingletonField is null && ValueStorage is null;
     internal bool HasFlag(KotlinTypeFlags flag) => (Flags & flag) != 0;
 }
 
@@ -60,11 +62,11 @@ internal sealed record TypeHierarchyMetadata(
 
 // Parameter i of the physical interface uses slot Slots[i] of the semantic owner.
 // Synthetic contracts need not correspond to a source declaration ID.
-internal sealed record ManagedReferenceTypeMetadata(string Owner, string? Declaration, ImmutableArray<int> Slots,
-    string SlotId, string InvokerId);
+internal sealed record ManagedReferenceTypeMetadata(string Owner, int? Declaration, ImmutableArray<int> Slots,
+    int SlotMethod, int InvokerMethod);
 internal sealed record CompanionTypeMetadata(string Owner, string Name, string Visibility);
 internal sealed record StaticTypeMetadata(string Owner, ImmutableArray<string> ProtectedNested = default);
-internal sealed record ValueStorageMetadata(string Property, string FieldId, string? GetterId);
+internal sealed record ValueStorageMetadata(string Property, int FieldToken, int? GetterToken);
 internal sealed record RichEnumEntryMetadata(string Name, string? Field = null)
 {
     internal string PhysicalField => Field ?? Name;
@@ -93,7 +95,7 @@ internal static class TypeMetadataCodec
             (value.InnerCaptured.HasValue ? 1 : 0) + (value.Representation is null ? 0 : 1) +
             (value.Hierarchy is null ? 0 : 1) + (value.Companion is null ? 0 : 1) +
             (value.Statics is null ? 0 : 1) + (value.ManagedReference is null ? 0 : 1) +
-            (value.RichEntries.IsDefault ? 0 : 1) + (value.SingletonFieldId is null ? 0 : 1)
+            (value.RichEntries.IsDefault ? 0 : 1) + (value.SingletonField is null ? 0 : 1)
             + (value.ValueStorage is null ? 0 : 1));
         if (value.Role != KotlinTypeRole.None) { writer.Write(Role); writer.Write((int)value.Role); }
         if (value.Flags != KotlinTypeFlags.None) { writer.Write(Flags); writer.Write((int)value.Flags); }
@@ -118,16 +120,6 @@ internal static class TypeMetadataCodec
                 foreach (var name in statics.ProtectedNested) IrMessagePack.WriteString(ref writer, name);
             }
         }
-        if (value.ManagedReference is { } reference)
-        {
-            writer.Write(ManagedReference);
-            writer.WriteMapHeader(reference.Declaration is null ? 4 : 5);
-            writer.Write("owner"); IrMessagePack.WriteString(ref writer, reference.Owner);
-            if (reference.Declaration is { } id) { writer.Write("declaration"); DeclarationIdentityCodec.WriteId(ref writer, id); }
-            writer.Write("slots"); DeclarationIdentityCodec.WriteIndices(ref writer, reference.Slots);
-            writer.Write("slotId"); DeclarationIdentityCodec.WriteId(ref writer, reference.SlotId);
-            writer.Write("invokerId"); DeclarationIdentityCodec.WriteId(ref writer, reference.InvokerId);
-        }
         if (!value.RichEntries.IsDefault)
         {
             writer.Write(RichEntries); writer.WriteArrayHeader(value.RichEntries.Length);
@@ -138,21 +130,34 @@ internal static class TypeMetadataCodec
                 if (entry.Field is { } field) { writer.Write("field"); IrMessagePack.WriteString(ref writer, field); }
             }
         }
-        if (value.SingletonFieldId is { } singleton)
+        if (value.SingletonField is { } singleton)
         {
             writer.Write(SingletonField);
-            DeclarationIdentityCodec.WriteId(ref writer, singleton);
+            var row = new byte[sizeof(int)];
+            BinaryPrimitives.WriteInt32LittleEndian(row, singleton);
+            writer.Write(row);
         }
         if (value.ValueStorage is { } storage)
         {
             writer.Write(ValueStorage);
-            writer.WriteArrayHeader(storage.GetterId is null ? 3 : 4);
+            writer.WriteArrayHeader(2);
             IrMessagePack.WriteString(ref writer, storage.Property);
-            DeclarationIdentityCodec.WriteId(ref writer, storage.FieldId);
-            // Field storage and an accessor with a missing selection are not
-            // the same state. The producer explicitly chooses the storage role.
-            writer.Write(storage.GetterId is not null);
-            if (storage.GetterId is { } getter) DeclarationIdentityCodec.WriteId(ref writer, getter);
+            var rows = new byte[storage.GetterToken == null ? sizeof(int) : 2 * sizeof(int)];
+            BinaryPrimitives.WriteInt32LittleEndian(rows, storage.FieldToken);
+            if (storage.GetterToken is { } getter) BinaryPrimitives.WriteInt32LittleEndian(rows.AsSpan(sizeof(int)), getter);
+            writer.Write(rows);
+        }
+        if (value.ManagedReference is { } reference)
+        {
+            writer.Write(ManagedReference);
+            writer.WriteArrayHeader(3);
+            IrMessagePack.WriteString(ref writer, reference.Owner);
+            DeclarationIdentityCodec.WriteIndices(ref writer, reference.Slots);
+            var rows = new byte[(reference.Declaration == null ? 2 : 3) * sizeof(int)];
+            BinaryPrimitives.WriteInt32LittleEndian(rows, reference.SlotMethod);
+            BinaryPrimitives.WriteInt32LittleEndian(rows.AsSpan(sizeof(int)), reference.InvokerMethod);
+            if (reference.Declaration is { } selected) BinaryPrimitives.WriteInt32LittleEndian(rows.AsSpan(2 * sizeof(int)), selected);
+            writer.Write(rows);
         }
     }
 
@@ -173,7 +178,7 @@ internal static class TypeMetadataCodec
             CompanionTypeMetadata? companion = null;
             StaticTypeMetadata? statics = null;
             ImmutableArray<RichEnumEntryMetadata> richEntries = default;
-            string? singleton = null;
+            int? singleton = null;
             ValueStorageMetadata? valueStorage = null;
             var seen = 0;
             for (var i = 0; i < count; i++)
@@ -200,15 +205,13 @@ internal static class TypeMetadataCodec
                     case Statics: statics = ReadStatics(ref reader); break;
                     case ManagedReference: managedReference = ReadManagedReference(ref reader); break;
                     case RichEntries: richEntries = ReadRichEntries(ref reader); break;
-                    case SingletonField: singleton = DeclarationIdentityCodec.ReadId(ref reader); break;
+                    case SingletonField: singleton = BinaryPrimitives.ReadInt32LittleEndian(reader.ReadBytes()!.Value.ToArray()); break;
                     case ValueStorage:
-                        var width = reader.ReadArrayHeader();
-                        if (width is not (3 or 4)) throw new FormatException("invalid value-class storage shape");
+                        if (reader.ReadArrayHeader() != 2) throw new FormatException("invalid value-class storage");
                         var property = IrMessagePack.ReadString(ref reader);
-                        var fieldId = DeclarationIdentityCodec.ReadId(ref reader);
-                        var hasGetter = reader.ReadBoolean();
-                        if (hasGetter != (width == 4)) throw new FormatException("value-class storage disagrees with its accessor role");
-                        valueStorage = new(property, fieldId, hasGetter ? DeclarationIdentityCodec.ReadId(ref reader) : null);
+                        var rows = reader.ReadBytes()!.Value.ToArray();
+                        valueStorage = new(property, BinaryPrimitives.ReadInt32LittleEndian(rows),
+                            rows.Length == sizeof(int) ? null : BinaryPrimitives.ReadInt32LittleEndian(rows.AsSpan(sizeof(int))));
                         break;
                 }
             }
@@ -407,23 +410,12 @@ internal static class TypeMetadataCodec
 
     private static ManagedReferenceTypeMetadata ReadManagedReference(ref MessagePackReader reader)
     {
-        var count = reader.ReadMapHeader();
-        if (count is < 4 or > 5) throw new FormatException("invalid managed-reference contract field count");
-        string? owner = null, declaration = null, slot = null, invoker = null;
-        int[]? slots = null;
-        for (var i = 0; i < count; i++)
-            switch (IrMessagePack.ReadString(ref reader))
-            {
-                case "owner" when owner is null: owner = IrMessagePack.ReadString(ref reader); break;
-                case "declaration" when declaration is null: declaration = DeclarationIdentityCodec.ReadId(ref reader); break;
-                case "slots" when slots is null: slots = DeclarationIdentityCodec.ReadIndices(ref reader); break;
-                case "slotId" when slot is null: slot = DeclarationIdentityCodec.ReadId(ref reader); break;
-                case "invokerId" when invoker is null: invoker = DeclarationIdentityCodec.ReadId(ref reader); break;
-                default: throw new FormatException("unknown or duplicate managed-reference contract field");
-            }
-        if (owner is null || slots is null || slot is null || invoker is null)
-            throw new FormatException("incomplete managed-reference contract");
-        return new(owner, declaration, ImmutableArray.CreateRange(slots), slot, invoker);
+        if (reader.ReadArrayHeader() != 3) throw new FormatException("invalid managed-reference contract");
+        var owner = IrMessagePack.ReadString(ref reader);
+        var slots = DeclarationIdentityCodec.ReadIndices(ref reader);
+        var rows = reader.ReadBytes()!.Value.ToArray();
+        return new(owner, rows.Length == 2 * sizeof(int) ? null : BinaryPrimitives.ReadInt32LittleEndian(rows.AsSpan(2 * sizeof(int))), ImmutableArray.CreateRange(slots),
+            BinaryPrimitives.ReadInt32LittleEndian(rows), BinaryPrimitives.ReadInt32LittleEndian(rows.AsSpan(sizeof(int))));
     }
 
     private static void Validate(TypeMetadata value)
@@ -434,8 +426,7 @@ internal static class TypeMetadataCodec
         if (value.Visibility is not (null or "private" or "protected" or "internal" or "public" or "protectedInternal"))
             throw new FormatException("invalid type visibility");
         if (value.ValueStorage is { } storage && (!value.HasFlag(KotlinTypeFlags.Value)
-            || string.IsNullOrEmpty(storage.Property) || string.IsNullOrEmpty(storage.FieldId)
-            || storage.GetterId is "" || storage.GetterId == storage.FieldId))
+            || string.IsNullOrEmpty(storage.Property)))
             throw new FormatException("invalid value-class storage");
         if (value.Companion is { } companion)
         {
@@ -456,8 +447,7 @@ internal static class TypeMetadataCodec
             hierarchy.InterfaceAliasTargets?.Any(pair => pair.Key.Length == 0 || string.IsNullOrEmpty(pair.Value)) == true))
             throw new FormatException("invalid type hierarchy");
         if (value.ManagedReference is { } reference &&
-            (string.IsNullOrEmpty(reference.Owner) || string.IsNullOrEmpty(reference.SlotId) ||
-             string.IsNullOrEmpty(reference.InvokerId) || reference.SlotId == reference.InvokerId || reference.Declaration is "" ||
+            (string.IsNullOrEmpty(reference.Owner) ||
              reference.Slots.IsDefaultOrEmpty || reference.Slots.Any(slot => slot < 0) || reference.Slots.Distinct().Count() != reference.Slots.Length))
             throw new FormatException("invalid managed-reference contract");
         if (!value.RichEntries.IsDefault && (value.RichEntries.Any(entry =>

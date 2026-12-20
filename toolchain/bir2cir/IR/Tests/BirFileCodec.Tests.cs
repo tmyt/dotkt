@@ -114,10 +114,10 @@ static partial class BirFileCodec
                 constrained.Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "selected");
             var buffer = new ArrayBufferWriter<byte>();
             var writer = new MessagePackWriter(buffer);
-            FileBirMessagePack.WriteNode(ref writer, node, 0);
+            FileBirMessagePack.Plain.WriteNode(ref writer, node, 0);
             writer.Flush();
             var reader = new MessagePackReader(buffer.WrittenMemory);
-            var restored = FileBirMessagePack.ReadNode(ref reader);
+            var restored = FileBirMessagePack.Plain.ReadNode(ref reader);
             if (!reader.End || restored.GetType() != type)
                 throw new InvalidOperationException("Missing BIR binary kind: " + node.Tag);
         }

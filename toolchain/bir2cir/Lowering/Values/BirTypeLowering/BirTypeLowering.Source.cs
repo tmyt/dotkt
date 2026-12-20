@@ -36,8 +36,7 @@ static partial class BirTypeLowering
                     if (slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault() && !slot.DeclarationId.HasValue
                         && !slot.RoundtripDeclarationIdentity.HasValue
                         && RoundtripMetadata.SelectedOverrideIds(slot) is { Length: > 0 } selected)
-                        RoundtripMetadata.PublishPhysicalMethodDefinition(slot,
-                            DeclarationIdentityBinding.InheritedProjectionId(owner, selected));
+                        RoundtripMetadata.PublishInheritedMethod(slot, owner, selected);
             if (node is BirNew construction)
             {
                 if (!construction.Args.HasValue || !construction.ArgTypes.HasValue)

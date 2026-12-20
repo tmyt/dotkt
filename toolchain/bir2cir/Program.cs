@@ -417,7 +417,7 @@ sealed class Pipeline
         using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
             metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
         if (_options.StdlibMode != BuildStdlibMode.App)
-            refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize(_options.Release);
+            refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize();
         // Report foreign scan failures here. Corrupt trusted metadata fails
         // admission; an unavailable dependency on a trusted declaration is
         // reported if a consumer selects that declaration.
@@ -458,7 +458,7 @@ sealed class Pipeline
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
                 foreach (var declaration in source.Types.OrEmpty())
-                    RoundtripMetadata.PublishTypeDefinitionIdentity(declaration, declaration.Name.Value, "stdlib-classifier");
+                    RoundtripMetadata.RecordTypeDefinition(declaration, declaration.Name.Value, "stdlib-classifier");
             // Only authored classifiers enter the dependency KLIB. Capture this before
             // lowering adds internal CLR implementation types with the same accessibility.
             foreach (var type in source.Types.OrEmpty())
@@ -563,10 +563,10 @@ sealed class Pipeline
         RoundtripMetadata.FreezeSuspendResults(captured);
         var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
         bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
-            edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
+            edge.Kind.OrDefault() is "method" or "getter" or "setter" && edge.DeclarationId.OrDefault() is { } id
             && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner)
-            && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name,
-                refs.NullableMethodFrame(id)?.PhysicalArity ?? arity, false) != null);
+            && (sourceIndex.DeclarationIds.Contains(id) || refs.HasSourceInstanceDeclaration(owner, id,
+                refs.NullableMethodFrame(id)?.PhysicalArity ?? arity));
         InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
         KotlinCollectionSlotSynthesis.EraseGenericQueryParameters(captured, refs, sourceIndex.CollisionAliases);
@@ -1590,7 +1590,7 @@ sealed class Pipeline
                 root.RoundtripMetadataPending = default;
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild, typeVariance);
             if ((_options.RefBuild || _options.SubstituteStdlibBuild) && facadeHeaders.Contains(root))
-                RoundtripMetadata.PublishFacadeDefinition(root);
+                root.DefinitionKey = DeclarationIdentityBinding.PhysicalOnlyId(root.FileClass.Value, "stdlib-facade");
             if (_options.SubstituteStdlibBuild)
                 runtimeRepresentationTypes |= RoundtripMetadata.HasRepresentationTypeAssociations(root);
         }
@@ -1643,7 +1643,7 @@ sealed class Pipeline
             referencedCarrier: refs.IsReferenceExistentialCarrierOf, references: refs);
         var nextLocalFieldSlot = 0;
         var nativeViews = _options.StdlibMode == BuildStdlibMode.App
-            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, firstMethodSlot: refs.LocalCanonicalDelegates.NextMethodSlot,
+            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, firstMethodSlot: refs.LocalCanonicalDelegates.NextMethodSlot,
                 allocateFieldSlot: () => nextLocalFieldSlot++);
         foreach (var root in physicalDocuments)
         {
@@ -1683,8 +1683,8 @@ sealed class Pipeline
             RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs);
             RoundtripMetadata.FreezeSourceDeclarations(root);
         }
-        var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
         var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments);
+        var definitions = RoundtripMetadata.LocalDefinitions(physicalDocuments);
         var publishedCompanions = physicalDocuments.SelectMany(file => file.Types.OrEmpty())
             .Where(type => type.RoundtripTypeFacts?.Companion != null)
             .ToDictionary(type => type.Name.Value, type => type.RoundtripTypeFacts.Companion, StringComparer.Ordinal);
@@ -1694,8 +1694,12 @@ sealed class Pipeline
                 externalCanonicalTypes, publishedCompanions,
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
-                publishPhysicalFieldIdentities: true);
+                publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions);
         }
+        RoundtripMetadata.PublishSourceDeclarations(physicalDocuments, definitions);
+        if (!_options.SubstituteStdlibBuild)
+            foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions);
+        var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
         // Kotlin body which slot it fills, and the answer is a pass-to-pass record on the declaration that must not
@@ -1717,7 +1721,8 @@ sealed class Pipeline
             // An otherwise empty fragment may still carry the shared header
             // or applied attributes of a facade materialized by a sibling.
             if (!_options.RefBuild && IsEmptyCir(lowered)
-                && (lowered.Attrs.OrEmpty().Length == 0 || !survivingFacades.Contains(lowered.FileClass.OrDefault()))) continue;
+                && ((!lowered.DefinitionKey.HasValue && lowered.Attrs.OrEmpty().Length == 0)
+                    || !survivingFacades.Contains(lowered.FileClass.OrDefault()))) continue;
             pendingOutput.Add((lowered, outputName));
         }
 

@@ -61,7 +61,7 @@ static partial class BottomCollectionNativeViews
             "a generated platform call must distinguish equal-arity overloads");
         var nextStorage = 7;
         const int sourceSlot = 31;
-        var synthesized = SynthDefsFile(refs, release: true, firstMethodSlot: sourceSlot, allocateFieldSlot: () => nextStorage++);
+        var synthesized = SynthDefsFile(refs, firstMethodSlot: sourceSlot, allocateFieldSlot: () => nextStorage++);
         var definitions = synthesized.File;
         var fieldSlots = definitions.Types.SelectMany(type => type.Fields.OrEmpty()).Select(field => field.LocalFieldDefinitionSlot.Value);
         Require(fieldSlots.Order().SequenceEqual(System.Linq.Enumerable.Range(7, nextStorage - 7)),
@@ -86,16 +86,9 @@ static partial class BottomCollectionNativeViews
             .Select(variable => variable.Init.OrDefault()).OfType<CirCallStatic>().ToArray();
         Require(reads.Length > 0 && reads.All(read => read.LocalMethodDefinitionSlot == recovery.LocalMethodDefinitionSlot),
             "native view source recovery lost the selected export");
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var method in exports)
-        {
-            var identity = method.Attrs.Value.Single();
-            Require(identity.Attr == Face(DeclarationIdentityCodec.AttributeName)
-                && identity.Args is [AttributeArgument.TextValue codec, AttributeArgument.BytesValue payload]
-                && ids.Add(DeclarationIdentityCodec.Decode(codec.Value, payload.Bytes,
-                    method.TypeParams.OrEmpty().Length, constructor: false).Id),
-                "a synthetic runtime export has no unique physical declaration identity");
-        }
+        Require(exports.All(method => method.DefinitionKey.HasValue)
+            && exports.Select(method => method.DefinitionKey.Value).Distinct().Count() == exports.Length,
+            "a synthetic runtime export has no unique build-time definition key");
         foreach (var method in exports.Where(method => method.Name.StartsWith("TrySource", StringComparison.Ordinal)))
             Require(method.Body.Value.Last() is CirReturn { Value.Value: CirIsInstanceReference },
                 "a safe canonical cast returned a Boolean test instead of its reference");

@@ -155,6 +155,7 @@ sealed partial class Emitter
         RecordMethodSignature(invoke, method, result, parameters);
         invoke.SetImplementationFlags(MethodImplAttributes.Runtime | MethodImplAttributes.Managed);
         ti.Ctors.Add(ctor);
+        ti.CtorDefs.Add(constructor);
         RecordMethodDefinition(ti, method, invoke);
     }
 

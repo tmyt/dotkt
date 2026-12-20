@@ -95,7 +95,7 @@ internal static class MemberInvocationCodec
         }
     }
 
-    internal static MemberInnerFactory ReadInner(ref MessagePackReader reader)
+    internal static MemberInnerFactory ReadInner(ref MessagePackReader reader, Guid module)
     {
         if (reader.ReadMapHeader() != 3) throw new FormatException("invalid inner factory field count");
         string? inner = null, declaration = null;
@@ -105,7 +105,7 @@ internal static class MemberInvocationCodec
             switch (IrMessagePack.ReadString(ref reader))
             {
                 case "inner" when inner is null: inner = IrMessagePack.ReadString(ref reader); break;
-                case "declaration" when declaration is null: declaration = DeclarationIdentityCodec.ReadId(ref reader); break;
+                case "declaration" when declaration is null: declaration = DefinitionOperands.Read(ref reader, module); break;
                 case "typeArgs" when arguments is null: arguments = ReadVector(ref reader); break;
                 default: throw new FormatException("unknown or duplicate inner factory field");
             }
@@ -113,7 +113,7 @@ internal static class MemberInvocationCodec
         return new(inner!, declaration!, arguments!);
     }
 
-    internal static MemberInvocationPlan ReadPlan(ref MessagePackReader reader)
+    internal static MemberInvocationPlan ReadPlan(ref MessagePackReader reader, Guid module)
     {
         var count = reader.ReadMapHeader();
         if (count is < 4 or > 6) throw new FormatException("invalid invocation plan field count");
@@ -126,7 +126,7 @@ internal static class MemberInvocationCodec
             switch (IrMessagePack.ReadString(ref reader))
             {
                 case "kind" when kind is null: kind = IrMessagePack.ReadString(ref reader); break;
-                case "representationDeclaration" when declaration is null: declaration = DeclarationIdentityCodec.ReadId(ref reader); break;
+                case "representationDeclaration" when declaration is null: declaration = DefinitionOperands.Read(ref reader, module); break;
                 case "primary" when primary is null: primary = reader.ReadInt32(); break;
                 case "captured" when captured is null: captured = reader.ReadInt32(); break;
                 case "addresses" when addresses is null: addresses = ReadVector(ref reader); break;
@@ -172,15 +172,15 @@ internal static class MemberInvocationCodec
         return result;
     }
 
-    internal static void WriteInner(ref MessagePackWriter writer, MemberInnerFactory value)
+    internal static void WriteInner(ref MessagePackWriter writer, MemberInnerFactory value, DefinitionOperands? operands)
     {
         writer.WriteMapHeader(3);
         writer.Write("inner"); IrMessagePack.WriteString(ref writer, value.Inner);
-        writer.Write("declaration"); DeclarationIdentityCodec.WriteId(ref writer, value.Declaration);
+        writer.Write("declaration"); DefinitionOperands.Write(ref writer, value.Declaration, operands);
         WriteVector(ref writer, "typeArgs", value.TypeArguments);
     }
 
-    internal static void WritePlan(ref MessagePackWriter writer, MemberInvocationPlan value)
+    internal static void WritePlan(ref MessagePackWriter writer, MemberInvocationPlan value, DefinitionOperands? operands)
     {
         switch (value)
         {
@@ -189,7 +189,7 @@ internal static class MemberInvocationCodec
                     (method.ReferenceArguments.Length == 0 ? 0 : 1));
                 writer.Write("kind"); writer.Write("method");
                 if (method.RepresentationDeclaration is { } declaration)
-                { writer.Write("representationDeclaration"); DeclarationIdentityCodec.WriteId(ref writer, declaration); }
+                { writer.Write("representationDeclaration"); DefinitionOperands.Write(ref writer, declaration, operands); }
                 WriteFacets(ref writer, method.Facets);
                 WriteVector(ref writer, "addresses", method.Addresses);
                 WriteVector(ref writer, "nativeArguments", method.NativeArguments);

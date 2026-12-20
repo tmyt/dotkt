@@ -23,6 +23,8 @@ import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.library.metadata.KlibMetadataHeaderFlags
 import org.jetbrains.kotlin.library.metadata.KlibMetadataProtoBuf
+import org.jetbrains.kotlin.metadata.ProtoBuf
+import org.jetbrains.kotlin.protobuf.CodedInputStream
 import org.jetbrains.kotlin.util.metadataVersion
 import org.msgpack.core.MessagePack
 import java.util.Base64
@@ -40,6 +42,12 @@ internal fun serializeDeclarations(
     val authority = configuration.getNotNull(declarationModuleKey)
     val components = result.components
     val plugins = components.annotationsFromPluginRegistrar.createAdditionalMetadataProvider()
+    val targetsByIndex = mutableListOf<String>()
+    fun reference(id: String): ByteArray {
+        val index = targetsByIndex.size
+        targetsByIndex += id
+        return java.nio.ByteBuffer.allocate(Int.SIZE_BYTES).putInt(index).array()
+    }
     val links = object : FirAdditionalMetadataProvider() {
         override fun findGeneratedAnnotationsFor(declaration: FirDeclaration) = plugins.findGeneratedAnnotationsFor(declaration)
         override fun hasGeneratedAnnotationsFor(declaration: FirDeclaration) = plugins.hasGeneratedAnnotationsFor(declaration)
@@ -50,17 +58,18 @@ internal fun serializeDeclarations(
             if (property != null && emitter.companionReceiverType(property) == null &&
                 (if (property.parent is IrFile) !emitter.accessorRoutedTopLevelProperty(property)
                  else property.isConst || emitter.isClrField(property)))
-                return data + ("dotkt.field" to emitter.storageDeclarationId(property, "property").encodeToByteArray())
+                return data + ("dotkt.field" to reference(emitter.storageDeclarationId(property, "property")))
             val id = emitter.declarationIdForPhysicalAllocation(target) ?: return data
             val setter = property?.setter?.let { emitter.declarationIdForPhysicalAllocation(it) }
-            val bound = data + ("dotkt.binding" to id.encodeToByteArray())
-            return if (setter == null) bound else bound + ("dotkt.setter" to setter.encodeToByteArray())
+            val bound = data + ("dotkt.binding" to reference(id))
+            return if (setter == null) bound else bound + ("dotkt.setter" to reference(setter))
         }
     }
     val settings = configuration.languageVersionSettings
     val actualized = result.irActualizedResult?.actualizedExpectDeclarations?.extractFirDeclarations()
     val serializer = Fir2KlibMetadataSerializer(configuration, frontend.frontendOutput.outputs, result, produceHeaderKlib = true)
-    val parts = mutableListOf<ByteArray>()
+    class Fragment(val bytes: ByteArray, val offsets: List<Int>)
+    val parts = mutableListOf<Fragment>()
     val packages = sortedSetOf<String>()
     serializer.forEachFile { _, _, file, _, packageName ->
         val extension = FirKLibSerializerExtension(components.session, components.scopeSession, components.firProvider,
@@ -109,18 +118,99 @@ internal fun serializeDeclarations(
             escaped += index
         }
         strings.addString(escaped.joinToString(","))
-        parts += scoped.toBuilder().setStrings(strings).build().toByteArray()
+        val part = scoped.toBuilder().setStrings(strings).build()
+        val bytes = part.toByteArray()
+        parts += Fragment(bytes, buildList { declarationOffsets(part, bytes) { add(it) } })
         packages += packageName.asString()
     }
     val header = KlibMetadataProtoBuf.Header.newBuilder()
     header.moduleName = components.session.moduleData.name.asString()
     if (settings.isPreRelease()) header.flags = KlibMetadataHeaderFlags.PRE_RELEASE
     header.addAllPackageFragmentName(packages)
-    return MessagePack.newDefaultBufferPacker().use { packer ->
+    val locations = mutableMapOf<Int, String>()
+    val payload = MessagePack.newDefaultBufferPacker().use { packer ->
         packer.packArrayHeader(1 + parts.size)
         fun binary(bytes: ByteArray) { packer.packBinaryHeader(bytes.size).writePayload(bytes) }
         binary(header.build().toByteArray())
-        parts.forEach(::binary)
+        for (part in parts) {
+            val bytes = part.bytes
+            packer.packBinaryHeader(bytes.size)
+            val base = packer.totalWrittenBytes.toInt()
+            for (offset in part.offsets) {
+                val placeholder = java.nio.ByteBuffer.wrap(bytes, offset, Int.SIZE_BYTES)
+                locations[base + offset] = targetsByIndex[placeholder.int]
+                placeholder.putInt(offset, 0)
+            }
+            packer.writePayload(bytes)
+        }
+        packer.toByteArray()
+    }
+    // Only BIR carries the temporary selection keys. The declaration fragment
+    // itself has a fixed-width operand, independent of the lowering target.
+    return MessagePack.newDefaultBufferPacker().use { packer ->
+        packer.packArrayHeader(2).packBinaryHeader(payload.size).writePayload(payload)
+        packer.packMapHeader(locations.size)
+        for ((offset, key) in locations) packer.packInt(offset).packString(key)
         Base64.getEncoder().encodeToString(packer.toByteArray())
+    }
+}
+
+// The upstream serializer owns field order and extensions. Visit only the
+// compiler-plugin records of callable declarations, never arbitrary byte strings.
+private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray, record: (Int) -> Unit) {
+    val input = CodedInputStream.newInstance(bytes)
+    fun fields(visit: (Int) -> Boolean) {
+        while (true) {
+            val tag = input.readTag()
+            if (tag == 0) return
+            if (!visit(tag ushr 3)) input.skipField(tag)
+        }
+    }
+    fun nested(visit: (Int) -> Boolean): Boolean {
+        val limit = input.pushLimit(input.readRawVarint32())
+        fields(visit)
+        input.popLimit(limit)
+        return true
+    }
+    fun callable(pluginField: Int) = nested { field ->
+        if (field != pluginField) return@nested false
+        var plugin = -1
+        var offset = -1
+        nested pluginData@{ key ->
+            when (key) {
+                ProtoBuf.CompilerPluginData.PLUGIN_ID_FIELD_NUMBER -> plugin = input.readInt32()
+                ProtoBuf.CompilerPluginData.DATA_FIELD_NUMBER -> {
+                    val size = input.readRawVarint32()
+                    offset = input.totalBytesRead
+                    input.skipRawBytes(size)
+                }
+                else -> return@pluginData false
+            }
+            true
+        }
+        when (part.strings.getString(plugin)) {
+            "dotkt.binding", "dotkt.setter", "dotkt.field" -> record(offset)
+        }
+        true
+    }
+    fields { outer ->
+        when (outer) {
+            ProtoBuf.PackageFragment.PACKAGE_FIELD_NUMBER -> nested {
+                when (it) {
+                    ProtoBuf.Package.FUNCTION_FIELD_NUMBER -> callable(ProtoBuf.Function.COMPILER_PLUGIN_DATA_FIELD_NUMBER)
+                    ProtoBuf.Package.PROPERTY_FIELD_NUMBER -> callable(ProtoBuf.Property.COMPILER_PLUGIN_DATA_FIELD_NUMBER)
+                    else -> false
+                }
+            }
+            ProtoBuf.PackageFragment.CLASS_FIELD_NUMBER -> nested {
+                when (it) {
+                    ProtoBuf.Class.CONSTRUCTOR_FIELD_NUMBER -> callable(ProtoBuf.Constructor.COMPILER_PLUGIN_DATA_FIELD_NUMBER)
+                    ProtoBuf.Class.FUNCTION_FIELD_NUMBER -> callable(ProtoBuf.Function.COMPILER_PLUGIN_DATA_FIELD_NUMBER)
+                    ProtoBuf.Class.PROPERTY_FIELD_NUMBER -> callable(ProtoBuf.Property.COMPILER_PLUGIN_DATA_FIELD_NUMBER)
+                    else -> false
+                }
+            }
+            else -> false
+        }
     }
 }

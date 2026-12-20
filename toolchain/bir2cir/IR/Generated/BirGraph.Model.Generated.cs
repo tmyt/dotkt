@@ -248,6 +248,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
 {
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> DeclarationSourceName { get; set; }
+    public OptionalField<string[]> InheritedSources { get; set; }
     public OptionalField<bool> DeclarationSignatureAllocation { get; set; }
     public OptionalField<bool> ConstructorPrimary { get; set; }
     public OptionalField<SourceDeclarationSignature> DeclarationSemanticSignature { get; set; }
@@ -278,6 +279,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
     {
         if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
         if (DeclarationSourceName.HasValue) { visit((string)DeclarationSourceName.Value); }
+        if (InheritedSources.HasValue) { foreach (var item0 in InheritedSources.Value) { visit((string)item0); } }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -297,6 +299,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
     };
     public override BirGraphValue DeepClone() => this with
     {
+        InheritedSources = InheritedSources.HasValue ? OptionalField<string[]>.Of(InheritedSources.Value.Select(item0 => item0).ToArray()) : InheritedSources,
         SemanticReifiedIndices = SemanticReifiedIndices.HasValue ? OptionalField<int[]>.Of(SemanticReifiedIndices.Value.Select(item0 => item0).ToArray()) : SemanticReifiedIndices,
         NullableWitnessIndices = NullableWitnessIndices.HasValue ? OptionalField<int[]>.Of(NullableWitnessIndices.Value.Select(item0 => item0).ToArray()) : NullableWitnessIndices,
         ReflectedWitnessIndices = ReflectedWitnessIndices.HasValue ? OptionalField<int[]>.Of(ReflectedWitnessIndices.Value.Select(item0 => item0).ToArray()) : ReflectedWitnessIndices,
@@ -305,6 +308,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
     {
         var result = this with
         {
+            InheritedSources = InheritedSources.HasValue ? OptionalField<string[]>.Of(InheritedSources.Value.Select(item0 => item0).ToArray()) : InheritedSources,
             SemanticReifiedIndices = SemanticReifiedIndices.HasValue ? OptionalField<int[]>.Of(SemanticReifiedIndices.Value.Select(item0 => item0).ToArray()) : SemanticReifiedIndices,
             NullableWitnessIndices = NullableWitnessIndices.HasValue ? OptionalField<int[]>.Of(NullableWitnessIndices.Value.Select(item0 => item0).ToArray()) : NullableWitnessIndices,
             ReflectedWitnessIndices = ReflectedWitnessIndices.HasValue ? OptionalField<int[]>.Of(ReflectedWitnessIndices.Value.Select(item0 => item0).ToArray()) : ReflectedWitnessIndices,
@@ -347,6 +351,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
         => other is BirRoundtripDeclarationIdentity value
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DeclarationSourceName, value.DeclarationSourceName, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(InheritedSources, value.InheritedSources, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<string>.Default.Equals(left0, right0)))
             && EqualField(DeclarationSignatureAllocation, value.DeclarationSignatureAllocation, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ConstructorPrimary, value.ConstructorPrimary, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(DeclarationSemanticSignature, value.DeclarationSemanticSignature, (left, right) => left.SameContent(right))
@@ -359,6 +364,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
         writer.WriteStartObject();
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "declarationSourceName", DeclarationSourceName, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "inheritedSources", InheritedSources, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteStringValue(item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "declarationSignatureAllocation", DeclarationSignatureAllocation, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "constructorPrimary", ConstructorPrimary, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "declarationSemanticSignature", DeclarationSemanticSignature, (writer, value) => { SourceDeclarationSignature.Write(writer, value); });
@@ -373,6 +379,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
         var result = new JsonObject();
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (DeclarationSourceName.IsPresent) result["declarationSourceName"] = DeclarationSourceName.IsNull ? null : JsonValue.Create(DeclarationSourceName.Value);
+        if (InheritedSources.IsPresent) result["inheritedSources"] = InheritedSources.IsNull ? null : new JsonArray(InheritedSources.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
         if (DeclarationSignatureAllocation.IsPresent) result["declarationSignatureAllocation"] = DeclarationSignatureAllocation.IsNull ? null : JsonValue.Create(DeclarationSignatureAllocation.Value);
         if (ConstructorPrimary.IsPresent) result["constructorPrimary"] = ConstructorPrimary.IsNull ? null : JsonValue.Create(ConstructorPrimary.Value);
         if (DeclarationSemanticSignature.IsPresent) result["declarationSemanticSignature"] = DeclarationSemanticSignature.IsNull ? null : SourceDeclarationSignature.ToDom(DeclarationSemanticSignature.Value);
@@ -1273,6 +1280,8 @@ internal sealed record CapturedGenericArgument : BirGraphValue
 internal sealed record BirOpaqueBytes : BirGraphValue, IBirAttributeValue
 {
     public OptionalField<byte[]> Bytes { get; set; }
+    public OptionalField<int[]> TokenOffsets { get; set; }
+    public OptionalField<string[]> TokenKeys { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -1293,6 +1302,7 @@ internal sealed record BirOpaqueBytes : BirGraphValue, IBirAttributeValue
     }
     public override void VisitStringFields(Action<string> visit)
     {
+        if (TokenKeys.HasValue) { foreach (var item0 in TokenKeys.Value) { visit((string)item0); } }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -1313,12 +1323,16 @@ internal sealed record BirOpaqueBytes : BirGraphValue, IBirAttributeValue
     public override BirGraphValue DeepClone() => this with
     {
         Bytes = Bytes.HasValue ? OptionalField<byte[]>.Of(Bytes.Value.ToArray()) : Bytes,
+        TokenOffsets = TokenOffsets.HasValue ? OptionalField<int[]>.Of(TokenOffsets.Value.Select(item0 => item0).ToArray()) : TokenOffsets,
+        TokenKeys = TokenKeys.HasValue ? OptionalField<string[]>.Of(TokenKeys.Value.Select(item0 => item0).ToArray()) : TokenKeys,
     };
     public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)
     {
         var result = this with
         {
             Bytes = Bytes.HasValue ? OptionalField<byte[]>.Of(Bytes.Value.ToArray()) : Bytes,
+            TokenOffsets = TokenOffsets.HasValue ? OptionalField<int[]>.Of(TokenOffsets.Value.Select(item0 => item0).ToArray()) : TokenOffsets,
+            TokenKeys = TokenKeys.HasValue ? OptionalField<string[]>.Of(TokenKeys.Value.Select(item0 => item0).ToArray()) : TokenKeys,
         };
         born(this, result);
         return result;
@@ -1356,17 +1370,23 @@ internal sealed record BirOpaqueBytes : BirGraphValue, IBirAttributeValue
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirOpaqueBytes value
-            && EqualField(Bytes, value.Bytes, (left, right) => left.AsSpan().SequenceEqual(right));
+            && EqualField(Bytes, value.Bytes, (left, right) => left.AsSpan().SequenceEqual(right))
+            && EqualField(TokenOffsets, value.TokenOffsets, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)))
+            && EqualField(TokenKeys, value.TokenKeys, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<string>.Default.Equals(left0, right0)));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         WriteOptional(writer, "bytes", Bytes, (writer, value) => { writer.WriteBase64StringValue(value); });
+        WriteOptional(writer, "tokenOffsets", TokenOffsets, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteNumberValue(item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "tokenKeys", TokenKeys, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteStringValue(item0); } writer.WriteEndArray(); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
     {
         var result = new JsonObject();
         if (Bytes.IsPresent) result["bytes"] = Bytes.IsNull ? null : JsonValue.Create(Convert.ToBase64String(Bytes.Value));
+        if (TokenOffsets.IsPresent) result["tokenOffsets"] = TokenOffsets.IsNull ? null : new JsonArray(TokenOffsets.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
+        if (TokenKeys.IsPresent) result["tokenKeys"] = TokenKeys.IsNull ? null : new JsonArray(TokenKeys.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
         projected?.Invoke(this, result);
         return result;
     }
@@ -1738,6 +1758,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
     public OptionalField<string> KotlinMetadata { get; set; }
     public OptionalField<string> DeclarationAssembly { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
+    public OptionalField<string> DefinitionKey { get; set; }
     public OptionalField<BirAttribute[]> AssemblyAttrs { get; set; }
     public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<PhysicalMemberTable> WellKnownRefs { get; set; }
@@ -1781,6 +1802,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         if (FileClass.HasValue) { visit((string)FileClass.Value); }
         if (KotlinMetadata.HasValue) { visit((string)KotlinMetadata.Value); }
         if (DeclarationAssembly.HasValue) { visit((string)DeclarationAssembly.Value); }
+        if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -1939,6 +1961,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
             && EqualField(KotlinMetadata, value.KotlinMetadata, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DeclarationAssembly, value.DeclarationAssembly, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(AssemblyAttrs, value.AssemblyAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(WellKnownRefs, value.WellKnownRefs, (left, right) => left.StructurallyEquals(right))
@@ -1955,6 +1978,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         WriteOptional(writer, "kotlinMetadata", KotlinMetadata, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "declarationAssembly", DeclarationAssembly, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "assemblyAttrs", AssemblyAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "wellKnownRefs", WellKnownRefs, (writer, value) => { PhysicalMemberTable.Write(writer, value); });
@@ -1973,6 +1997,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         if (KotlinMetadata.IsPresent) result["kotlinMetadata"] = KotlinMetadata.IsNull ? null : JsonValue.Create(KotlinMetadata.Value);
         if (DeclarationAssembly.IsPresent) result["declarationAssembly"] = DeclarationAssembly.IsNull ? null : JsonValue.Create(DeclarationAssembly.Value);
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
+        if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
         if (AssemblyAttrs.IsPresent) result["assemblyAttrs"] = AssemblyAttrs.IsNull ? null : new JsonArray(AssemblyAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (WellKnownRefs.IsPresent) result["wellKnownRefs"] = WellKnownRefs.IsNull ? null : PhysicalMemberTable.ToDom(WellKnownRefs.Value);
@@ -14129,6 +14154,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<int[]> RetNullableFlags { get; set; }
     public OptionalField<TypeNode> RetSuspendFnType { get; set; }
     public OptionalField<BirAttribute[]> EntryPointAttrs { get; set; }
+    public OptionalField<string> DefinitionKey { get; set; }
     public override OptionalField<string> DeclarationIdentityFact => DeclarationId;
     public override void ConsumeFinalPropertyFacts(Func<string?, string?, bool> hasIdentity)
     {
@@ -14273,6 +14299,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (PendingOverrideNativeKey.HasValue) { visit((string)PendingOverrideNativeKey.Value); }
         if (SignatureOverrideDeclarations.HasValue) { foreach (var item0 in SignatureOverrideDeclarations.Value) { visit((string)item0); } }
         if (RetSuspendFnType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)RetSuspendFnType.Value, visit); }
+        if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
     }
     public override void ClearSyntheticFrameFacts()
     {
@@ -14844,7 +14871,8 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(RetNothing, value.RetNothing, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(RetNullableFlags, value.RetNullableFlags, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)))
             && EqualField(RetSuspendFnType, value.RetSuspendFnType, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(EntryPointAttrs, value.EntryPointAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)));
+            && EqualField(EntryPointAttrs, value.EntryPointAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
+            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -14948,6 +14976,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "retNullableFlags", RetNullableFlags, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteNumberValue(item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "retSuspendFnType", RetSuspendFnType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "entryPointAttrs", EntryPointAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
+        WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -15053,6 +15082,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (RetNullableFlags.IsPresent) result["retNullableFlags"] = RetNullableFlags.IsNull ? null : new JsonArray(RetNullableFlags.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
         if (RetSuspendFnType.IsPresent) result["retSuspendFnType"] = RetSuspendFnType.IsNull ? null : TypeNode.Write(RetSuspendFnType.Value);
         if (EntryPointAttrs.IsPresent) result["entryPointAttrs"] = EntryPointAttrs.IsNull ? null : new JsonArray(EntryPointAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
+        if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -15082,6 +15112,7 @@ internal sealed record BirConstructor : BirGraphValue
     public OptionalField<int> LocalCtorIndex { get; set; }
     public OptionalField<IBirStatement[]> PreStmts { get; set; }
     public OptionalField<BirDeclarationPosition> Pos { get; set; }
+    public OptionalField<string> DefinitionKey { get; set; }
     public override OptionalField<string> DeclarationIdentityFact => DeclarationId;
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
@@ -15134,6 +15165,7 @@ internal sealed record BirConstructor : BirGraphValue
         if (DeclarationSourceName.HasValue) { visit((string)DeclarationSourceName.Value); }
         if (Vis.HasValue) { visit((string)Vis.Value); }
         if (RoundtripCallableVisibility.HasValue) { visit((string)RoundtripCallableVisibility.Value); }
+        if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -15358,7 +15390,8 @@ internal sealed record BirConstructor : BirGraphValue
             && EqualField(BaseCtorRef, value.BaseCtorRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(LocalCtorIndex, value.LocalCtorIndex, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(PreStmts, value.PreStmts, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(Pos, value.Pos, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right));
+            && EqualField(Pos, value.Pos, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
+            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -15384,6 +15417,7 @@ internal sealed record BirConstructor : BirGraphValue
         WriteOptional(writer, "localCtorIndex", LocalCtorIndex, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "preStmts", PreStmts, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "pos", Pos, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
+        WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -15411,6 +15445,7 @@ internal sealed record BirConstructor : BirGraphValue
         if (LocalCtorIndex.IsPresent) result["localCtorIndex"] = LocalCtorIndex.IsNull ? null : JsonValue.Create(LocalCtorIndex.Value);
         if (PreStmts.IsPresent) result["preStmts"] = PreStmts.IsNull ? null : new JsonArray(PreStmts.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Pos.IsPresent) result["pos"] = Pos.IsNull ? null : ((BirGraphValue)Pos.Value).ToDom(projected);
+        if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -15465,6 +15500,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<int[]> NullableFlags { get; set; }
     public OptionalField<TypeNode> SuspendFnType { get; set; }
     public OptionalField<BirDeclarationPosition> Pos { get; set; }
+    public OptionalField<string> DefinitionKey { get; set; }
     public override OptionalField<string> DeclarationIdentityFact => DeclarationId;
     public override OptionalField<TypeNode> SuspendFunctionTypeFact { get => SuspendFnTypePre; set => SuspendFnTypePre = value; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
@@ -15531,6 +15567,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (RoundtripCallableVisibility.HasValue) { visit((string)RoundtripCallableVisibility.Value); }
         if (Constant.HasValue && Constant.Value is BirLiteral.TextLiteral text) visit(text.Value);
         if (SuspendFnType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)SuspendFnType.Value, visit); }
+        if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -15751,7 +15788,8 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             && EqualField(LocalFieldDefinitionSlot, value.LocalFieldDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(NullableFlags, value.NullableFlags, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)))
             && EqualField(SuspendFnType, value.SuspendFnType, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(Pos, value.Pos, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right));
+            && EqualField(Pos, value.Pos, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
+            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -15802,6 +15840,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         WriteOptional(writer, "nullableFlags", NullableFlags, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteNumberValue(item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "suspendFnType", SuspendFnType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "pos", Pos, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
+        WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -15854,6 +15893,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (NullableFlags.IsPresent) result["nullableFlags"] = NullableFlags.IsNull ? null : new JsonArray(NullableFlags.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
         if (SuspendFnType.IsPresent) result["suspendFnType"] = SuspendFnType.IsNull ? null : TypeNode.Write(SuspendFnType.Value);
         if (Pos.IsPresent) result["pos"] = Pos.IsNull ? null : ((BirGraphValue)Pos.Value).ToDom(projected);
+        if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -16391,6 +16431,7 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
     public OptionalField<BirClrEventBacking[]> ClrEvents { get; set; }
     public OptionalField<TypeNode> Underlying { get; set; }
     public OptionalField<BirEnumEntryDeclaration[]> Entries { get; set; }
+    public OptionalField<string> DefinitionKey { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
         if (Base.HasValue) { visit("base", (TypeNode)Base.Value); }
@@ -16464,6 +16505,7 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
         if (Interfaces.HasValue) { foreach (var item0 in Interfaces.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (NestedIn.HasValue) { visit((string)NestedIn.Value); }
         if (Underlying.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Underlying.Value, visit); }
+        if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -16759,7 +16801,8 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
             && EqualField(Pos, value.Pos, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(ClrEvents, value.ClrEvents, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Underlying, value.Underlying, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(Entries, value.Entries, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)));
+            && EqualField(Entries, value.Entries, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
+            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -16796,6 +16839,7 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
         WriteOptional(writer, "clrEvents", ClrEvents, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "underlying", Underlying, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "entries", Entries, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
+        WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -16834,6 +16878,7 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
         if (ClrEvents.IsPresent) result["clrEvents"] = ClrEvents.IsNull ? null : new JsonArray(ClrEvents.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Underlying.IsPresent) result["underlying"] = Underlying.IsNull ? null : TypeNode.Write(Underlying.Value);
         if (Entries.IsPresent) result["entries"] = Entries.IsNull ? null : new JsonArray(Entries.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
+        if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -17247,6 +17292,7 @@ internal sealed record BirEnumDefinition : BirGraphValue, IBirTypeDeclaration
     public OptionalField<BirModifiers> Mods { get; set; }
     public OptionalField<BirClrEventBacking[]> ClrEvents { get; set; }
     public OptionalField<TypeNode> Underlying { get; set; }
+    public OptionalField<string> DefinitionKey { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
         if (Base.HasValue) { visit("base", (TypeNode)Base.Value); }
@@ -17317,6 +17363,7 @@ internal sealed record BirEnumDefinition : BirGraphValue, IBirTypeDeclaration
         if (Base.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Base.Value, visit); }
         if (Interfaces.HasValue) { foreach (var item0 in Interfaces.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (Underlying.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Underlying.Value, visit); }
+        if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -17603,7 +17650,8 @@ internal sealed record BirEnumDefinition : BirGraphValue, IBirTypeDeclaration
             && EqualField(Properties, value.Properties, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Mods, value.Mods, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(ClrEvents, value.ClrEvents, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(Underlying, value.Underlying, (left, right) => TypeNodeDataEquality.Equal(left, right));
+            && EqualField(Underlying, value.Underlying, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -17637,6 +17685,7 @@ internal sealed record BirEnumDefinition : BirGraphValue, IBirTypeDeclaration
         WriteOptional(writer, "mods", Mods, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "clrEvents", ClrEvents, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "underlying", Underlying, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -17672,6 +17721,7 @@ internal sealed record BirEnumDefinition : BirGraphValue, IBirTypeDeclaration
         if (Mods.IsPresent) result["mods"] = Mods.IsNull ? null : ((BirGraphValue)Mods.Value).ToDom(projected);
         if (ClrEvents.IsPresent) result["clrEvents"] = ClrEvents.IsNull ? null : new JsonArray(ClrEvents.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Underlying.IsPresent) result["underlying"] = Underlying.IsNull ? null : TypeNode.Write(Underlying.Value);
+        if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -17726,6 +17776,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
     public OptionalField<BirTypeParameter[]> CapturedTypeParams { get; set; }
     public OptionalField<TypeNode> Underlying { get; set; }
     public OptionalField<BirEnumEntryDeclaration[]> Entries { get; set; }
+    public OptionalField<string> DefinitionKey { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
         if (Base.HasValue) { visit("base", (TypeNode)Base.Value); }
@@ -17816,6 +17867,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (StaticSemanticOwner.HasValue) { visit((string)StaticSemanticOwner.Value); }
         if (NestedIn.HasValue) { visit((string)NestedIn.Value); }
         if (Underlying.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Underlying.Value, visit); }
+        if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -18183,7 +18235,8 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
             && EqualField(NestedIn, value.NestedIn, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CapturedTypeParams, value.CapturedTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Underlying, value.Underlying, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(Entries, value.Entries, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)));
+            && EqualField(Entries, value.Entries, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
+            && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -18233,6 +18286,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         WriteOptional(writer, "capturedTypeParams", CapturedTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "underlying", Underlying, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "entries", Entries, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
+        WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -18284,6 +18338,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (CapturedTypeParams.IsPresent) result["capturedTypeParams"] = CapturedTypeParams.IsNull ? null : new JsonArray(CapturedTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Underlying.IsPresent) result["underlying"] = Underlying.IsNull ? null : TypeNode.Write(Underlying.Value);
         if (Entries.IsPresent) result["entries"] = Entries.IsNull ? null : new JsonArray(Entries.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
+        if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
         projected?.Invoke(this, result);
         return result;
     }

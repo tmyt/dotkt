@@ -37,7 +37,7 @@ sealed partial class ReferenceMetadataIndex
     // cannot satisfy this slot.
     internal bool HasProjectedMethodEntry(TypeNode.Fqn owner, string sourceId) =>
         owner.DeclarationAssembly != null && sourceId != null
-        && TrySelectedMethodInDeclaringFrame(owner, ProjectedCallableEntries.EntryId(sourceId), out _);
+        && TrySelectedMethodInDeclaringFrame(owner, ProjectedEntry(sourceId), out _);
 
     internal ProjectedMethodPlan ProjectedMethod(string id)
     {
@@ -59,7 +59,7 @@ sealed partial class ReferenceMetadataIndex
         // TypeDef's carrier can publish the corresponding factory MethodDef.
         if (id == null || owner.DeclarationAssembly == null || !TryReferenceExistentialCarrier(owner, out var carrier)
             || !TryMembersOnExactOwner(carrier, out var declarations)
-            || declarations.SingleOrDefault(member => member.DeclarationId == id) is not { } binding) return null;
+            || declarations.SingleOrDefault(member => member.FactoryFor == id && member.IsStatic) is not { } binding) return null;
         var declaration = SelectedReferenceMethod(binding)
             ?? throw new InvalidOperationException($"No selected constructor factory '{id}'");
         if (ShippedMethod(declaration) is not MethodInfo { IsStatic: true } shipped)

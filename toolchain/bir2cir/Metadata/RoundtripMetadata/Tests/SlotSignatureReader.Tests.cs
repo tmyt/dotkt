@@ -48,7 +48,6 @@ static class SlotSignatureReaderTests
             [ReferenceMetadataReader.DotKtAssemblyMarkerKey, ReferenceMetadataReader.DotKtAssemblyMarkerValue]));
         var module = assembly.DefineDynamicModule("SlotOwners.dll");
         var slot = Carrier(SlotMetadataCodec.AttributeName);
-        var identity = Carrier(DeclarationIdentityCodec.AttributeName);
         var owner = module.DefineType("Owner", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
         if (kind == "padded-frame")
         {
@@ -69,8 +68,9 @@ static class SlotSignatureReaderTests
             [new TypeNode.Fqn("kotlin.Int"), kind is "wrong-frame" or "padded-frame"
                 ? new TypeNode.Tv("type", 1) : new TypeNode.Fqn("kotlin.String")],
             new TypeNode.Fqn(kind == "return" ? "kotlin.String" : "kotlin.Unit"));
-        var payload = DeclarationIdentityCodec.Encode(new("source", Signature: signature, NullableWitness: hidden ? [0] : null));
-        (kind == "missing" ? sibling : read).SetCustomAttribute(new(identity, [TypeNodeCarrier.Codec, payload]));
+        var payload = MemberMetadataCodec.Encode(new(Callable: new("", Signature: signature,
+            NullableWitness: hidden ? [0] : null)), MemberMetadataTarget.Method);
+        (kind == "missing" ? sibling : read).SetCustomAttribute(new(slot, [TypeNodeCarrier.Codec, payload]));
         var param = read.DefineParameter(kind == "return" ? 0 : hidden ? 2 : 1, ParameterAttributes.None, "argument");
         var shared = BirCarrier.EncodeMetadata(kind == "return" ? (int?)null : kind == "outside" ? 2 : hidden ? 0 : 1,
             static (ref MessagePackWriter writer, int? index) =>

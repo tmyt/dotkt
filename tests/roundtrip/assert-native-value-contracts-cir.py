@@ -89,9 +89,9 @@ proof = {"t": "fqn", "name": "roundtrip.dependentnative.ForeignBoundBase`1",
 bridge_owner = next(item for item in native["types"] if item["name"].endswith(".GenericNativeProofBridge"))
 bridge_carrier = next(item for item in native["types"] if item["name"] == bridge_owner["name"] + "$star")
 members = member_payloads(bridge_carrier)
-slot = next(item for item in bridge_carrier["methods"]
-            if (origin := members.get(id(item), {}).get("origin", {})).get("name") == "checked"
-            and origin.get("sourceDeclaration"))
+checked = next(item for item in bridge_owner["methods"] if item["name"] == "checked")
+slot, = (item for item in bridge_carrier["methods"]
+         if members.get(id(item), {}).get("projection") == checked["definitionKey"])
 forwarder = next(item for item in bridge_owner["methods"] if item.get("clrInterfaceImpls")
                  and any(edge.get("owner", {}).get("name") == bridge_carrier["name"]
                          and edge.get("member") == slot["name"] for edge in item["clrInterfaceImpls"]))

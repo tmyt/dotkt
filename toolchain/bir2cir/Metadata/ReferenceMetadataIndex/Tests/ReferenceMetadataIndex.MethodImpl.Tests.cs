@@ -1,5 +1,8 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -79,7 +82,8 @@ sealed partial class ReferenceMetadataIndex
                     if (constraints is not [var parameter] || !parameter.SpecialConstraints.HasValue
                         || !parameter.SpecialConstraints.Value.SequenceEqual(new[] { scope == first ? "class" : "new" }))
                         throw new InvalidOperationException("MethodImpl constraints came from a competing declaration");
-                    var sourceId = scope + "-read";
+                    var read = selected.DeclaringType.GetMethod("Read");
+                    var sourceId = $"{read.Module.ModuleVersionId:N}:{read.MetadataToken:X8}";
                     if (!index.TrySelectedInheritedKotlinDeclaration(owner, sourceId, out var callable))
                         throw new InvalidOperationException("Fixture's selected Kotlin MethodDef is missing");
                     var linked = index.ReferencedMethodImpls(callable).Single();
@@ -105,7 +109,8 @@ sealed partial class ReferenceMetadataIndex
                     }
                     try
                     {
-                        index.ReferencedMethodImpls(callable with { DeclarationId = (scope == first ? second : first) + "-read" });
+                        var other = index.ResolveRefTypeIn(bodyOwner, scope == first ? second : first).GetMethod("Read");
+                        index.ReferencedMethodImpls(callable with { DeclarationId = $"{other.Module.ModuleVersionId:N}:{other.MetadataToken:X8}" });
                         throw new InvalidOperationException("Accepted an unrelated Kotlin declaration ID on a selected MethodDef");
                     }
                     catch (InvalidOperationException error) when (error.Message.Contains("has no matching referenced MethodDef")) { }
@@ -247,27 +252,24 @@ sealed partial class ReferenceMetadataIndex
             il.Emit(OpCodes.Ldc_I4_1);
             il.Emit(OpCodes.Ret);
             provider.DefineMethodOverride(body, TypeBuilder.GetMethod(application, method));
-            var sourceId = scope + "-read";
             var source = provider.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
                 typeof(int), Type.EmptyTypes);
             var readIl = source.GetILGenerator();
             readIl.Emit(OpCodes.Ldc_I4_1);
             readIl.Emit(OpCodes.Ret);
-            var identity = Carrier("KotlinDeclarationIdentityAttribute");
-            source.SetCustomAttribute(new CustomAttributeBuilder(identity,
-                [BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(new(sourceId))]));
-            foreach (var (name, id) in new[] { ("ContinueRead", sourceId + "|cold"), ("Read$dotkt_suspend", sourceId + "-other") })
+            var bindingCtor = Carrier("KotlinClrBindingAttribute");
+            source.SetCustomAttribute(new CustomAttributeBuilder(bindingCtor,
+                [BirCarrier.MessagePackV1, MemberMetadataCodec.Encode(new(Callable: new("")), MemberMetadataTarget.Method)]));
+            MethodBuilder continuation = null;
+            foreach (var name in new[] { "ContinueRead", "Read$dotkt_suspend" })
             {
                 var entry = provider.DefineMethod(name, MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
                     typeof(object), [typeof(object)]);
-                entry.SetCustomAttribute(new CustomAttributeBuilder(identity,
-                    [BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(new(id, PhysicalOnly: true))]));
+                if (name == "ContinueRead") continuation = entry;
                 var entryIl = entry.GetILGenerator();
                 entryIl.Emit(OpCodes.Ldnull);
                 entryIl.Emit(OpCodes.Ret);
             }
-            body.SetCustomAttribute(new CustomAttributeBuilder(Carrier("KotlinClrBindingAttribute"),
-                [BirCarrier.MessagePackV1, MemberMetadataCodec.Encode(new(Origin: new(SourceDeclaration: sourceId)), MemberMetadataTarget.Method)]));
             var shadowApplication = foreign.MakeGenericType(argument.MakeArrayType(2));
             provider.AddInterfaceImplementation(shadowApplication);
             var shadowBody = provider.DefineMethod("ShadowBridge", MethodAttributes.Private | MethodAttributes.Virtual
@@ -327,7 +329,29 @@ sealed partial class ReferenceMetadataIndex
             both.DefineMethodOverride(modifiedBridge, modifiedSlot);
             both.CreateType();
             var path = Path.Combine(directory.FullName, scope + ".dll");
-            assembly.Save(path);
+            var metadata = assembly.GenerateMetadata(out var codeStream, out var fields);
+            var target = new byte[sizeof(int)];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(target, source.MetadataToken);
+            Attach(continuation, MemberMetadataCodec.Encode(new(Link: new(MethodRole.Continuation, target)), MemberMetadataTarget.Method));
+            var operands = new DefinitionOperands(new Dictionary<string, string> { ["source"] = "source" });
+            var origin = MemberMetadataCodec.Encode(new(Origin: new(SourceDeclaration: "source")), MemberMetadataTarget.Method, operands: operands);
+            target.CopyTo(origin, operands.Fixups.Single().Offset);
+            Attach(body, origin);
+            void Attach(MethodBuilder method, byte[] payload)
+            {
+                var blob = new BlobBuilder();
+                blob.WriteUInt16(1);
+                blob.WriteSerializedString(BirCarrier.MessagePackV1);
+                blob.WriteInt32(payload.Length);
+                blob.WriteBytes(payload);
+                blob.WriteUInt16(0);
+                metadata.AddCustomAttribute(MetadataTokens.EntityHandle(method.MetadataToken),
+                    MetadataTokens.EntityHandle(bindingCtor.MetadataToken), metadata.GetOrAddBlob(blob));
+            }
+            var image = new BlobBuilder();
+            new ManagedPEBuilder(PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata),
+                codeStream, mappedFieldData: fields).Serialize(image);
+            File.WriteAllBytes(path, image.ToArray());
             return path;
         }
     }

@@ -66,7 +66,7 @@ foreach (var (inputIndex, typeName, expected) in cases) {
         var annotation = Items(view, "FunctionAnnotation").Single(a => ClassName(Get(a, "Id")) == "kotlin.clr.ClrExternal");
         var facts = Items(annotation, "Argument").ToDictionary(a => Text(Get(a, "NameId")), a => Text(Get(Get(a, "Value"), "StringValue")));
         if (facts["memberName"] != "CompareTo") throw new Exception("Native declaration target changed");
-        if (Items(view, "FunctionAnnotation").Any(a => ClassName(Get(a, "Id")) == "kotlin.clr.KotlinDeclarationIdentity"))
+        if (Items(view, "CompilerPluginData").Any(a => Text(Get(a, "PluginId")) == "dotkt.method"))
             throw new Exception("A source-only view was assigned a fabricated declaration identity");
         using var target = JsonDocument.Parse(facts["memberOwner"]);
         if (target.RootElement.GetProperty("name").GetString() != "System.IComparable`1") throw new Exception("Target lost its exact native owner");

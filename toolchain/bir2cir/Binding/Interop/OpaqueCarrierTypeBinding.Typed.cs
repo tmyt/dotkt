@@ -84,7 +84,7 @@ static partial class OpaqueCarrierTypeBinding
         }
     }
 
-    internal static void BindImportedExecutablePayload(BirGraphValue payload, string producerAssembly)
+    internal static void BindImportedExecutablePayload(BirGraphValue payload, string producerAssembly, Guid? module = null)
     {
         if (string.IsNullOrEmpty(producerAssembly)) throw new ArgumentException("Missing executable carrier assembly", nameof(producerAssembly));
         Walk(payload);
@@ -92,7 +92,7 @@ static partial class OpaqueCarrierTypeBinding
         {
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
             {
-                DefaultBirCarrier.Rewrite(attribute, expression => { Walk((BirGraphValue)expression); return expression; });
+                DefaultBirCarrier.Rewrite(attribute, expression => { Walk((BirGraphValue)expression); return expression; }, module);
                 return;
             }
             RewriteExecutableTypes(node, type => SourceDeclarationSignature.RewriteType(type, classifier => classifier switch {

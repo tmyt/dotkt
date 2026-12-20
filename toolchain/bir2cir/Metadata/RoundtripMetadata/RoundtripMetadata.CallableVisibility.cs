@@ -18,11 +18,25 @@ static partial class RoundtripMetadata
     }
 
     static BirAttribute MemberAttribute(MemberMetadataTarget target, MemberMetadata value, int sourceArity = 0,
-        MemberPhysicalFrame? physicalFrame = null) => value.IsEmpty ? null :
-        PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity, physicalFrame));
+        MemberPhysicalFrame? physicalFrame = null, DefinitionOperands operands = null) => value.IsEmpty ? null :
+        PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity, physicalFrame, operands));
+
+    // Both binding codecs place their local definition rows in a final binary vector.
+    static void LinkRows(BirAttribute binding, params string[] keys) => LinkRows(binding, keys, null);
+
+    static void LinkRows(BirAttribute binding, string[] keys, DefinitionOperands operands)
+    {
+        var bytes = (BirOpaqueBytes)binding.Args.Value[1];
+        var fixups = operands?.Fixups ?? [];
+        for (int i = 0; i < keys.Length; ++i)
+            fixups.Add((bytes.Bytes.Value.Length - sizeof(int) * (keys.Length - i), keys[i]));
+        bytes.TokenKeys = fixups.Select(f => f.Key).ToArray();
+        bytes.TokenOffsets = fixups.Select(f => f.Offset).ToArray();
+    }
 
     static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, int physicalOwnerArity,
-        DeclarationIdentityMetadata identity, bool runtimeMode, MemberPropertyAccessor accessor)
+        DeclarationIdentityMetadata identity, bool runtimeMode, MemberPropertyAccessor accessor, string[] inherited = null,
+        MethodRole role = MethodRole.Inherited, IReadOnlyDictionary<string, string> definitions = null)
     {
         if (!runtimeMode)
         {
@@ -62,11 +76,22 @@ static partial class RoundtripMetadata
                 ExtensionCore: placement?.ExtensionCore.OrDefault(),
                 InnerFactory: method.ExistentialInnerConstructorFactory.OrDefault() is { } link
                     ? new(link.Inner.Value, link.Declaration.Value, link.TypeArgs.Value) : null,
-                InvocationPlan: method.RoundtripInvocationPlan is { Publish: true } invocation ? invocation.Plan : null);
+                InvocationPlan: method.RoundtripInvocationPlan is { Publish: true } invocation ? invocation.Plan : null,
+                Callable: identity is { PhysicalOnly: false } ? identity : null);
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
                 MemberInvocationCodec.ValidateAddressOperands(plan, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray());
-            method.Attrs = Add(method.Attrs, MemberAttribute(MemberMetadataTarget.Method, facts, arity,
-                new(method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, physicalOwnerArity, method.Static.OrDefault())));
+            if (inherited != null && role is MethodRole.Inherited or MethodRole.InheritedProjection)
+            {
+                facts = facts with { Link = new(role, [], inherited), Origin = null };
+                inherited = null;
+            }
+            else if (inherited != null)
+                facts = facts with { Link = new(role, new byte[sizeof(int) * inherited.Length]), Origin = null };
+            var operands = definitions == null || facts.IsEmpty ? null : new DefinitionOperands(definitions);
+            var binding = MemberAttribute(MemberMetadataTarget.Method, facts, arity,
+                new(method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, physicalOwnerArity, method.Static.OrDefault()), operands);
+            if (inherited != null || operands?.Fixups.Count > 0) LinkRows(binding, inherited ?? [], operands);
+            method.Attrs = Add(method.Attrs, binding);
         }
         method.RoundtripCallableVisibility = default;
         method.RoundtripMemberFlags = default;

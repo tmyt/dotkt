@@ -333,6 +333,7 @@ sealed partial class Emitter
                     if (hasR)
                     {
                         var retPb = mb.DefineParameter(0, ParameterAttributes.None, null);
+                        _definedParameters.Add((mb, retPb));
                         StampMemberAttrs(retPb.SetCustomAttribute, m.RetAttrs);
                     }
                 }
@@ -416,6 +417,7 @@ sealed partial class Emitter
         foreach (var file in files)
                 foreach (var attribute in file.AssemblyAttrs.OrEmpty())
                 {
+                    if (DeferTokenOperands(attribute, null)) continue;
                     var encoded = BuildAttribute(attribute);
                     if (encoded == null) continue;
                     if (encoded.Constructor is ConstructorBuilder) localAssemblyAttrs.Add(encoded);
@@ -836,6 +838,7 @@ sealed partial class Emitter
         // the gate — the enforcement is at the call sites, which compare before every legacy resolution.
         MetadataBuilder metadata = ab.GenerateMetadata(out BlobBuilder ilStream, out BlobBuilder fieldData);
         WriteExactMethodImpls(metadata);
+        WriteLinkedAttributes(metadata);
         foreach (var attribute in localAssemblyAttrs)
             metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),
                 MetadataTokens.EntityHandle(attribute.Constructor.MetadataToken), metadata.GetOrAddBlob(attribute.Blob));
@@ -886,7 +889,26 @@ sealed partial class Emitter
         // so a reader always sees either the whole old file or the whole new one — never a torn write.
         var dllPath = _referenceAssemblyPath ?? Path.Combine(_outDir, _asmName + ".dll");
         AtomicFile.Write(dllPath, writeImage);
+        if (_stdlibAssembly)
+            AtomicFile.Write(dllPath + ".definitions", stream => DefinitionRows.Write(stream, dllPath, EmittedRows()));
         Console.WriteLine(_referenceAssemblyPath == null ? $"emitted {_asmName}.dll" : $"emitted reference assembly {dllPath}");
     }
 
+    IEnumerable<(int Token, string Key)> EmittedRows()
+    {
+        foreach (var type in _types.Values)
+        {
+            if (type.Def.DefinitionKey.OrDefault() is { } classifier)
+                yield return (type.AsType.MetadataToken, classifier);
+            foreach (var (field, builder) in type.DeclaredFields)
+                if (field.DefinitionKey.OrDefault() is { } storage)
+                    yield return (builder.MetadataToken, storage);
+            foreach (var (method, builder) in type.DeclaredMethods)
+                if (method.DefinitionKey.OrDefault() is { } callable)
+                    yield return (builder.MetadataToken, callable);
+            for (int i = 0; i < type.CtorDefs.Count; i++)
+                if (type.CtorDefs[i].DefinitionKey.OrDefault() is { } constructor)
+                    yield return (type.Ctors[i].MetadataToken, constructor);
+        }
+    }
 }

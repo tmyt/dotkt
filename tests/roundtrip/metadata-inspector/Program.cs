@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -19,6 +20,51 @@ const int IsInfixFunctionFlag = 1 << 9;
 // A hoisted companion carrier's reserved separator keeps compiler companion types disjoint from ordinary source
 // names. Star-projection existential association is metadata-authoritative and does not depend on this spelling.
 const string HoistedMarker = "$companion$";
+
+// Check an imported BIR operand against a known, unique method in the actual fixture PE.
+if (args is ["--fixture-method", var fixtureImage, var typeName, var methodName])
+{
+    using var image = new PEReader(File.OpenRead(fixtureImage));
+    var metadata = image.GetMetadataReader();
+    var owner = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+        .Single(t => metadata.GetString(t.Namespace) + "." + metadata.GetString(t.Name) == typeName);
+    var row = owner.GetMethods().Single(h => metadata.StringComparer.Equals(metadata.GetMethodDefinition(h).Name, methodName));
+    Console.WriteLine($"{metadata.GetGuid(metadata.GetModuleDefinition().Mvid):N}:{MetadataTokens.GetToken(row):X8}");
+    return;
+}
+
+// The fixture labels stand for the MethodDefs selected by the frontend.
+// Resolve them in the test harness, never in the compiler under test.
+if (args is ["--bind-intrinsic-fixture", var library, var template, var destination])
+{
+    using var image = new PEReader(File.OpenRead(library));
+    var metadata = image.GetMetadataReader();
+    var mvid = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
+    var input = JsonNode.Parse(File.ReadAllText(template))!;
+    var keys = new Dictionary<string, string>();
+    foreach (var handle in metadata.MethodDefinitions)
+    foreach (var attributeHandle in metadata.GetMethodDefinition(handle).GetCustomAttributes())
+    {
+        var attr = metadata.GetCustomAttribute(attributeHandle);
+        if (attr.Constructor.Kind != HandleKind.MemberReference) continue;
+        var parent = metadata.GetMemberReference((MemberReferenceHandle)attr.Constructor).Parent;
+        if (parent.Kind != HandleKind.TypeReference ||
+            metadata.GetString(metadata.GetTypeReference((TypeReferenceHandle)parent).Name) != "DescriptionAttribute") continue;
+        var blob = metadata.GetBlobReader(attr.Value);
+        blob.ReadUInt16();
+        keys.Add(blob.ReadSerializedString()!, $"{mvid:N}:{MetadataTokens.GetToken(handle):X8}");
+    }
+    void Bind(JsonNode? node)
+    {
+        if (node is JsonArray array) foreach (var item in array) Bind(item);
+        if (node is not JsonObject obj) return;
+        if (obj["declarationId"] is JsonValue id && keys.TryGetValue(id.ToString(), out var row)) obj["declarationId"] = row;
+        foreach (var property in obj) Bind(property.Value);
+    }
+    Bind(input);
+    File.WriteAllText(destination, input.ToJsonString());
+    return;
+}
 
 if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inheritedKlib])
 {
@@ -115,15 +161,14 @@ if (args is ["--value-storage-identity", var storageDll])
         && md.StringComparer.Equals(md.GetTypeDefinition(handle).Name, "Token"));
     var storage = attributes.TypeFacts(owner)?.ValueStorage
         ?? throw new InvalidOperationException("Value-class TypeDef did not publish its underlying storage");
-    Require(storage.Property == "raw" && storage.GetterId != null, "unexpected source property or storage role");
+    Require(storage.Property == "raw" && storage.GetterToken != null, "unexpected source property or storage role");
     _ = attributes.SelectedValueField(owner, storage);
     var decoy = md.GetTypeDefinition(owner).GetProperties().Single(handle =>
         md.StringComparer.Equals(md.GetPropertyDefinition(handle).Name, "computed"));
-    var decoyGetter = attributes.DeclarationIdentity(md.GetPropertyDefinition(decoy).GetAccessors().Getter)
-        ?? throw new InvalidOperationException("Decoy getter has no declaration identity");
+    var decoyGetter = md.GetPropertyDefinition(decoy).GetAccessors().Getter;
     try
     {
-        _ = attributes.SelectedValueField(owner, storage with { GetterId = decoyGetter.Id });
+        _ = attributes.SelectedValueField(owner, storage with { GetterToken = MetadataTokens.GetToken(decoyGetter) });
         throw new InvalidOperationException("The reader accepted an unrelated getter from the same value class");
     }
     catch (InvalidDataException error) when (error.Message.Contains("does not belong to the underlying Kotlin property"))
@@ -247,10 +292,12 @@ if (args is ["--decode-metadata-lines"])
         var fields = JsonSerializer.Deserialize<string[]>(line)!;
         var content = Convert.FromBase64String(fields[1]);
         var decoded = fields.Length == 4
-            ? IdentityForInspection(DeclarationIdentityCodec.Decode(fields[0], content,
-                int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), bool.Parse(fields[3])))
+            ? MemberMetadataCodec.Decode(fields[0], content, bool.Parse(fields[3])
+                ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method,
+                int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture)).Callable is { } callable
+                ? IdentityForInspection(callable) : null
             : BirCarrier.DecodeMetadata(fields[0], content);
-        Console.WriteLine(decoded.ToJsonString());
+        Console.WriteLine(decoded?.ToJsonString() ?? "null");
     }
     return;
 }
@@ -264,14 +311,15 @@ if (args is ["--decode-member-carriers"])
         var name = request[2].GetString()!;
         var arity = request[3].GetInt32();
         var constructor = name == ".ctor";
-        var identity = request[4].ValueKind != JsonValueKind.Null ? DeclarationIdentityCodec.Decode(request[4][0].GetString()!,
-            Convert.FromBase64String(request[4][1].GetString()!), arity, constructor) : null;
-        var frame = request[5];
+        var frame = request[4];
         var member = MemberMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
-            constructor ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method, identity?.NullableFrame?.SourceArity ?? arity,
+            constructor ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method, arity,
             new(arity, frame[0].GetInt32(), frame[1].GetInt32(), frame[2].GetBoolean()));
+        var identity = member.Callable;
         var record = new JsonObject { ["flags"] = (int)member.Flags };
         if (member.Visibility is { } visibility) record["visibility"] = visibility;
+        if (member.Link is { Role: MethodRole.Projection } projection)
+            record["projection"] = $"{Guid.Empty:N}:{projection.Row():X8}";
         if (member.Origin is { } origin)
         {
             var link = new JsonObject { ["name"] = origin.ResolveName(name, identity) };
@@ -379,8 +427,8 @@ if (args is ["--decode-slot-carriers"])
                 if (request.GetArrayLength() == 3) throw new FormatException("missing slot's declaring signature");
                 var method = request[3];
                 if (method[5].GetBoolean()) throw new FormatException("generated slot has a source signature reference");
-                var identity = DeclarationIdentityCodec.Decode(method[0].GetString()!,
-                    Convert.FromBase64String(method[1].GetString()!), method[2].GetInt32(), constructor: false);
+                var identity = MemberMetadataCodec.Decode(method[0].GetString()!,
+                    Convert.FromBase64String(method[1].GetString()!), MemberMetadataTarget.Method, method[2].GetInt32()).Callable!;
                 return occurrence.Resolve(identity, method[3].GetInt32(), method[4].GetInt32());
             });
         output.WriteStartObject();
@@ -582,6 +630,7 @@ if (args.Length == 3 && args[0] == "--continuation-source-supertypes")
 
 if (args.Length == 3 && args[0] == "--suspend-inline-declarations")
 {
+    VerifyGeneratedSuspendLinks(args[1]);
     VerifySuspendInlineDeclarations(args[1], args[2]);
     Console.WriteLine("suspend inline source carrier and KLIB declaration flags: OK");
     return;
@@ -988,7 +1037,7 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
     var sourceIds = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
     var queryMethods = new[] { "contains", "containsAll", "isEmpty" };
     var sourceQueryIds = new Dictionary<(string Owner, string Method), string>();
-    var helperDeclarationIds = new HashSet<string>(StringComparer.Ordinal);
+    var helperDeclarations = new HashSet<MethodDefinitionHandle>();
     foreach (var owner in new[] { "kotlin.UByteArray", "kotlin.UShortArray", "kotlin.UIntArray", "kotlin.ULongArray" })
     {
         var type = reference.TypeDefinitions.Single(handle => DefinitionName(reference, handle) == owner);
@@ -1009,7 +1058,7 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
             var methodName = reference.GetString(reference.GetMethodDefinition(method).Name);
             if (queryMethods.Contains(methodName, StringComparer.Ordinal)) sourceQueryIds.Add((owner, methodName), identity!);
             if (method == sizeGetter || methodName is "get" or "set" or "iterator" or "contains" or "containsAll" or "isEmpty")
-                helperDeclarationIds.Add(identity!);
+                helperDeclarations.Add(method);
         }
         sourceIds.Add(owner, identities);
     }
@@ -1019,14 +1068,11 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
     using var runtimeStream = File.OpenRead(runtimePath);
     using var runtimePe = new PEReader(runtimeStream);
     var runtime = runtimePe.GetMetadataReader();
-    var runtimeAttributes = new MetadataAttributes(runtime);
-    var helperIds = new HashSet<string>(StringComparer.Ordinal);
-    foreach (var method in runtime.MethodDefinitions)
-    {
-        if (runtimeAttributes.DeclarationIdentity(method)?.Id is string identity) helperIds.Add(identity);
-    }
-    Require(helperDeclarationIds.Count == 28 && helperDeclarationIds.All(identity => helperIds.Contains(identity + "|alias-helper")),
-        "native-array access/iteration/query helpers lost their selected source declaration correspondence");
+    var links = StdlibLinkMap.Load(StdlibLinkMap.PathFor(referencePath), reference, runtime);
+    var helpers = helperDeclarations.Select(method => links.Lookup(MetadataTokens.GetToken(method))).ToHashSet();
+    Require(helpers.Count == 28 && helpers.All(token => token != 0 &&
+        (runtime.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token)).Attributes & MethodAttributes.Static) != 0),
+        "native-array helpers must link to distinct static methods in the shipped image");
 
     var bir = JsonNode.Parse(File.ReadAllText(birPath))!;
     var selectedOwners = new HashSet<string>(StringComparer.Ordinal);
@@ -1056,6 +1102,28 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
         "fixture must exercise all three selected query members for all four unsigned arrays");
 }
 
+static void VerifyGeneratedSuspendLinks(string dllPath)
+{
+    using var dll = File.OpenRead(dllPath);
+    using var pe = new PEReader(dll);
+    var md = pe.GetMetadataReader();
+    var attributes = new MetadataAttributes(md);
+    MethodDefinitionHandle Method(string owner, string name)
+    {
+        var type = md.TypeDefinitions.Single(h => StripArities(DefinitionName(md, h)) == owner);
+        return md.GetTypeDefinition(type).GetMethods().Single(h => md.GetString(md.GetMethodDefinition(h).Name) == name);
+    }
+    const string projected = "roundtrip.inheritedsuspend.Produced";
+    var slot = attributes.Member(Method(projected + "$star", "$star$read$0"));
+    Require(slot?.Link is { Role: MethodRole.Projection } link &&
+            link.Row() == MetadataTokens.GetToken(Method(projected, "fetchSuspend")),
+        $"inherited suspend projection does not reference the selected hot MethodDef: {slot?.Link} vs {MetadataTokens.GetToken(Method(projected, "fetchSuspend")):X8}");
+    const string inherited = "roundtrip.suspendunitslot.InheritedUnitBody";
+    var bridge = attributes.Member(Method(inherited, "dotkt$ovslot$read$0"));
+    Require(bridge?.Origin?.SourceDeclaration == attributes.MethodReference(Method(inherited, "read")),
+        "inherited suspend override bridge lost its implementation MethodDef");
+}
+
 static void VerifySuspendInlineDeclarations(string dllPath, string path)
 {
     const string package = "roundtrip.suspendinlineactions";
@@ -1063,7 +1131,6 @@ static void VerifySuspendInlineDeclarations(string dllPath, string path)
     using var dll = File.OpenRead(dllPath);
     using var pe = new PEReader(dll);
     var md = pe.GetMetadataReader();
-    var attributes = new MetadataAttributes(md);
     foreach (var (owner, name, parameterCount) in new[] {
         ("SuspendInlineActionsKt", "withGuard", 3), ("MemberActions", "guardedAction", 1),
     })
@@ -1075,8 +1142,8 @@ static void VerifySuspendInlineDeclarations(string dllPath, string path)
         Require(HasMethodAttribute(md, hot, inlineAttribute), $"{owner}.{name} lost its inline carrier");
         Require(!HasMethodAttribute(md, cold, inlineAttribute), $"{owner}.{name} cold entry became a second inline declaration");
         using var payload = DecodeCarrierDocument(md, md.GetMethodDefinition(hot).GetCustomAttributes(), inlineAttribute);
-        Require(payload.RootElement.GetProperty("declarationId").GetString() ==
-            attributes.DeclarationIdentity(hot)?.Id, $"{owner}.{name} inline source identity changed");
+        Require(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(
+            payload.RootElement.GetProperty("declarationId").GetBytesFromBase64()) == MetadataTokens.GetToken(hot), $"{owner}.{name} inline source identity changed");
         Require(payload.RootElement.GetProperty("params").GetArrayLength() == parameterCount &&
             payload.RootElement.GetProperty("ret").GetProperty("t").GetString() == "tv" &&
             payload.RootElement.GetProperty("body").GetArrayLength() > 0,
@@ -1348,7 +1415,7 @@ static void VerifyKlibEventProperties(string assembly, string klib, string class
         foreach (var role in new[] { "add", "remove", "raise" })
         {
             var expectedMethod = methods[role + "_" + name].Single();
-            var expected = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(md, expectedMethod);
+            var expected = DotKt.Toolchain.RawSignatureTypeProvider<object>.EventAccessorReference(md, expectedMethod);
             var argument = annotation.Argument.Single(value => String(fragment, value.NameId) == role + "Key");
             Require(argument.Value.HasStringValue && String(fragment, argument.Value.StringValue) == expected,
                 $"{className}.{name} did not retain its selected {role} accessor");
@@ -1369,7 +1436,7 @@ static void VerifyKlibInheritedEvent(string klib, string className, string name,
         .SelectMany(f => f.Class.Select(c => (Fragment: f, Declaration: c)))
         .Single(row => QualifiedName(row.Fragment, row.Declaration.FqName) == className);
     var property = declaration.Property.Single(candidate => String(fragment, candidate.Name) == name);
-    Require(property.PropertyAnnotation.Any(item => QualifiedName(fragment, item.Id) == "kotlin.clr.KotlinDeclarationIdentity"),
+    Require(property.CompilerPluginData.Any(item => String(fragment, item.PluginId) == "dotkt.method"),
         $"{className}.{name} did not publish its distinct ordinary getter declaration");
     var binding = property.PropertyAnnotation.Single(item => QualifiedName(fragment, item.Id) == "kotlin.clr.ClrEventDeclaration");
     foreach (var (role, row) in new[] { ("addKey", accessors.Adder), ("removeKey", accessors.Remover) })
@@ -3343,7 +3410,8 @@ static JsonDocument DecodeCarrierDocument(
 {
     var (version, payload) = CarrierPayload(md, handles, attributeName);
     if (attributeName == "DotKt.Runtime.CompilerServices.KotlinBodyAttribute")
-        Require(version == BirCarrier.MessagePackV1, "executable inline carrier is not MessagePack");
+        Require(version is BirCarrier.MessagePackV1 or BirCarrier.MessagePackDeflateV1,
+            "executable inline carrier is not MessagePack");
     return DecodeCarrierContent(version, payload);
 }
 

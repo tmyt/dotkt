@@ -48,7 +48,7 @@ static partial class RoundtripMetadata
         CompleteMetadata(normalFile, runtimeMode: false);
         FinalizeDeclarationRecords(normalFile, runtimeMode: false);
         var normalPayload = IdentityPayload(normalConstructor.Attrs.Value.Single(), constructor: true);
-        if (normalPayload != new DeclarationIdentityMetadata("constructor", SignatureAllocated: true)
+        if (normalPayload is not { SignatureAllocated: true, DistinctName: null }
             || !ReferenceEquals(normalConstructor.Params.Value, normalSlots) || !ReferenceEquals(normalSlots[0], normalSlot)
             || !ReferenceEquals(normalSlot.Type.Value, normalSignature) || normalConstructor.RoundtripDeclarationIdentity.IsPresent
             || normalConstructor.RoundtripMetadataPending.IsPresent)
@@ -56,19 +56,13 @@ static partial class RoundtripMetadata
         var owner = new BirClassDefinition { Name = "Probe", Methods = new[] { first, second }, Ctors = new[] { constructor } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } };
         CompleteMetadata(file, runtimeMode: true);
-        FinalizeDeclarationRecords(file, runtimeMode: true);
-        var firstPayload = IdentityPayload(first.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity));
-        var secondPayload = IdentityPayload(second.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity));
-        var constructorPayload = IdentityPayload(constructor.Attrs.Value.Single(), constructor: true);
-        if (firstPayload != new DeclarationIdentityMetadata("first", SignatureAllocated: true)
-            || secondPayload != new DeclarationIdentityMetadata("second", DistinctName: "overloaded")
-            || !ReferenceEquals(first, ReferenceMetadataIndex.SelectDeclarationTwin(new[] { second, first },
-                method => IdentityPayload(method.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity)).Id, "first"))
+        FinalizeDeclarationRecords(file, runtimeMode: true, reportDefinitionRows: true);
+        if (first.DefinitionKey.OrDefault() != "first" || second.DefinitionKey.OrDefault() != "second"
             || !ReferenceEquals(first.Params.Value, slots) || !ReferenceEquals(slots[0].Type.Value, signature)
             || !slots[0].NullableGeneric.HasValue || slots[0].Mods.IsPresent || slots[0].Attrs.Value.Length != 1
             || !ReferenceEquals(slots[0].Attrs.Value[0], user) || first.RoundtripDeclarationIdentity.IsPresent
             || !first.Mods.HasValue || !first.Mods.Value.StructurallyEquals(new BirModifiers())
-            || constructorPayload != new DeclarationIdentityMetadata("constructor", "sourceConstructor", SignatureAllocated: true)
+            || constructor.DefinitionKey.OrDefault() != "constructor" || constructor.Attrs.OrEmpty().Length != 0
             || !ReferenceEquals(constructor.Params.Value, constructorSlots) || !ReferenceEquals(constructorSlots[0], constructorSlot)
             || !ReferenceEquals(constructorSlot.Type.Value, signature) || constructor.RoundtripDeclarationIdentity.IsPresent)
             throw new InvalidOperationException("Typed runtime metadata lost exact declaration linkage, opaque slots, or nullable source facts");
@@ -80,34 +74,9 @@ static partial class RoundtripMetadata
 
     static void DeclarationIdentityCodecSelfTest()
     {
-        const string digest = "00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f";
-        const string id = "dotkt-declaration-v1:" + digest;
-        var encoded = DeclarationIdentityCodec.Encode(new(id));
-        var wire = new MessagePackReader(encoded);
-        if (wire.ReadMapHeader() != 1 || wire.ReadInt32() != 0 || wire.NextMessagePackType != MessagePackType.Binary
-            || wire.ReadBytes() is not { Length: 32 } hash || !wire.End
-            || !hash.ToArray().SequenceEqual(Convert.FromHexString(digest))
-            || DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, encoded, 0, constructor: false).Id != id)
-            throw new InvalidOperationException("Declaration ID wire format changed the original hash or retained its textual prefix");
-        foreach (var text in new[] { "helper|alias", "dotkt-declaration-v1:" + digest.ToUpperInvariant(), "\ud800" })
-        {
-            var source = new DeclarationIdentityMetadata(text, ConstructorPrimary: false);
-            var bytes = DeclarationIdentityCodec.Encode(source);
-            var decoded = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, bytes, 0, constructor: true);
-            if (decoded != source) throw new InvalidOperationException("Text ID or explicit secondary constructor did not roundtrip");
-        }
-        var physical = BuildIdentity(new BirRoundtripDeclarationIdentity { DeclarationId = "generated" },
-            runtimeMode: false, constructor: false, physicalArity: 0, physicalName: "generated");
-        if (IdentityPayload(IdentityAttribute(physical)) != new DeclarationIdentityMetadata("generated", PhysicalOnly: true))
-            throw new InvalidOperationException("A physical ID must survive the binary carrier without becoming a source declaration");
-        foreach (var malformed in new byte[][] {
-            [0x81, 0, 0xc4, 1, 0],                    // wrong bin length
-            [0x82, 0, 0xa1, 0x61, 0, 0xa1, 0x62],   // duplicate identity
-            [0x81, 0, 0xa1, 0x61, 0xc0],           // trailing value
-            [0x82, 0, 0xa1, 0x61, 10, 0xc3],        // unknown key
-        })
-            MustReject(malformed, 0);
-
+        const string id = "compile-only";
+        if (!DeclarationIdentityCodec.Encode(new(id)).SequenceEqual(new byte[] { 0x80 }))
+            throw new InvalidOperationException("Callable payload serialized the producer's temporary key");
         var sourceVariable = new TypeNode.Tv("method", 0);
         var companion = new TypeNode.Tv("method", 1);
         var framed = new DeclarationIdentityMetadata(id,
@@ -178,12 +147,12 @@ static partial class RoundtripMetadata
             || !file.StructurallyEquals(BirFileCodec.Decode(BirFileCodec.Encode(file))))
             throw new InvalidOperationException("Callable metadata handoffs lost current JSON/MessagePack source facts or explicit vectors");
         CompleteMetadata(file, runtimeMode: false);
-        if (!method.RoundtripDeclarationIdentity.HasValue || method.Attrs.Value.Any(a => AttributeName(a) == AKDeclarationIdentity))
+        if (!method.RoundtripDeclarationIdentity.HasValue || method.Attrs.Value.Any(a => AttributeName(a) == MemberMetadataCodec.AttributeName))
             throw new InvalidOperationException("Identity serialized before native annotation selection");
         if (!parameter.RoundtripSlot.HasValue || parameter.Attrs.Value.Any(a => AttributeName(a) == SlotMetadataCodec.AttributeName))
             throw new InvalidOperationException("Slot serialized before native annotation selection");
         FinalizeDeclarationRecords(file, runtimeMode: false);
-        ExpectNames(method.Attrs.Value, "Probe.User", AKDeclarationIdentity, MemberMetadataCodec.AttributeName);
+        ExpectNames(method.Attrs.Value, "Probe.User", MemberMetadataCodec.AttributeName);
         ExpectNames(parameter.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
         ExpectNames(property.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
         ExpectNames(field.Attrs.Value, ANullable, "Probe.User", MemberMetadataCodec.AttributeName);
@@ -213,7 +182,7 @@ static partial class RoundtripMetadata
         FinalizeDeclarationRecords(suspendFile, runtimeMode: false);
         if (suspend.SuspendResult.IsPresent || MemberPayload(suspend.Attrs.Value.Single()).SuspendResult?.Resolve(null) != sourceType)
             throw new InvalidOperationException("Logical suspend payload was not consumed by its metadata writer");
-        var identity = IdentityPayload(method.Attrs.Value[1], arity: 1);
+        var identity = MemberPayload(method.Attrs.Value[1], arity: 1, physical: new(1, 1, 0, true)).Callable;
         if (identity.SignatureAllocated || identity.Reified is not { Length: 0 }
             || identity.NullableFrame == null || identity.Signature?.ReturnType != sourceType
             || method.RoundtripMethodBounds.IsPresent || method.RoundtripSuspend.IsPresent
@@ -288,8 +257,7 @@ static partial class RoundtripMetadata
             ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target);
 
     static DeclarationIdentityMetadata IdentityPayload(BirAttribute attribute, int arity = 0, bool constructor = false) =>
-        DeclarationIdentityCodec.Decode(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,
-            ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, arity, constructor);
+        MemberPayload(attribute, arity, constructor ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method).Callable;
 
     static void PreparationClockSelfTest(TypeNode type)
     {
@@ -376,11 +344,9 @@ static partial class RoundtripMetadata
             throw new InvalidOperationException("Local allocation erased the producer's separately published physical declaration identity");
         if (inheritedSlot.DeclarationId.IsPresent)
             throw new InvalidOperationException("An inherited CLR slot acquired its own Kotlin declaration");
-        FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { physicalExport, inheritedSlot } }, runtimeMode: false);
-        if (IdentityPayload(physicalExport.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity))
-            != new DeclarationIdentityMetadata(exportedId, PhysicalOnly: true)
-            || IdentityPayload(inheritedSlot.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity))
-            != new DeclarationIdentityMetadata(inheritedId, PhysicalOnly: true))
+        FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { physicalExport, inheritedSlot } },
+            runtimeMode: false, reportDefinitionRows: true);
+        if (physicalExport.DefinitionKey.OrDefault() != exportedId || inheritedSlot.DefinitionKey.OrDefault() != inheritedId)
             throw new InvalidOperationException("An exported physical ID acquired Kotlin source declaration metadata");
         var enumMethod = new BirFunctionDeclaration { Name = "enumMember", Static = true, DeclarationId = "enum-id",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, MethodTypeParameterBoundsPre = bounds };

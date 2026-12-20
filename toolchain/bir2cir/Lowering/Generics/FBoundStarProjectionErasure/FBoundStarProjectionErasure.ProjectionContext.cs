@@ -361,7 +361,7 @@ static partial class FBoundStarProjectionErasure
                     }
                     else
                     {
-                        var factory = References.SelectProjectedConstructor(use.Application, StorageFactoryId(use.Id));
+                        var factory = References.SelectProjectedConstructor(use.Application, use.Id);
                         entry = References.ConstructorPlan(factory, nativeNames: false);
                         if (entry == null && !Values.OwnsValueSlots(use.Application)) continue;
                     }

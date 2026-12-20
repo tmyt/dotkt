@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A source/native shared implementation forwards to its selected physical declaration, not itself."""
-from carrier_inspection import metadata_attribute
+from carrier_inspection import callable_records
 import json
 import sys
 
@@ -15,15 +15,10 @@ def nodes(value):
             yield from nodes(child)
 
 
-def facts(method, name):
-    return [metadata_attribute(attr, method) for attr in method.get("attrs", [])
-            if attr.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
-
-
 root = json.load(open(sys.argv[1], encoding="utf-8"))
 owner = next(item for item in root["types"] if item["name"] == "roundtriptests.parameterslots.SharedReceiver")
-implementation = next(method for method in owner["methods"] if facts(method, "KotlinDeclarationIdentity"))
-identity = facts(implementation, "KotlinDeclarationIdentity")[0]
+implementation = next(method for method in owner["methods"] if callable_records(method))
+identity = callable_records(implementation)[0]
 assert "name" not in identity, "A matching MethodDef name is not a source override"
 assert implementation["vis"] == "public" and implementation["virtual"]
 physical = [parameter["type"] for parameter in implementation["params"]]

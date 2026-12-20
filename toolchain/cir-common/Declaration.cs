@@ -8,6 +8,7 @@ namespace DotKt.Cir;
 
 public interface ICirContainer
 {
+    OptionalField<string> DefinitionKey { get; }
     CirMethod[] DeclaredMethods { get; }
     CirConstructor[] DeclaredConstructors { get; }
     CirField[] DeclaredFields { get; }

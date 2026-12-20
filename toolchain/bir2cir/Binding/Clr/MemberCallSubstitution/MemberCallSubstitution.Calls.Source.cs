@@ -345,7 +345,10 @@ static partial class MemberCallSubstitution
         var inlineConversion = instance
             ? refs.InlineFieldGetterConversion(memberOwner, selectedId, inlineProperty, inlineKind, arguments.Length) : null;
         if (instance && arguments.Length == 0 && hasExact && bindingExact.Conv && bindingExact.ConvTo != null)
-            return new BirConvert { To = CopyCallType(bindingExact.ConvTo), E = CopyCallExpression(node.Receiver.OrDefault()) };
+            // A conversion consumes the value in the selected receiver's
+            // domain. An inline expression may still produce boxed storage.
+            return new BirConvert { To = CopyCallType(bindingExact.ConvTo),
+                E = new BirCast { Type = CopyCallType(memberOwner), E = CopyCallExpression(node.Receiver.OrDefault()) } };
         if (inlineConversion != null)
             return new BirConvert { To = new TypeNode.Fqn(inlineConversion), E = CopyCallExpression(node.Receiver.OrDefault()) };
         if (instance && CollectionCall(node, owner, refs, context, CollectionCallKind.Static) is { } collection)

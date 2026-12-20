@@ -44,7 +44,7 @@ public static class DeclarationSelfTest
             CallingConventionType = integer, CharSet = "unicode", CharSetType = integer, ExactSpelling = false,
             SetLastError = true, PreserveSig = false, BestFitMapping = false, ThrowOnUnmappableChar = true,
             PseudoFields = ["EntryPoint"], AttributeCtorRef = constructor };
-        var method = new CirMethod { Name = "M", Static = false, Override = true, Virtual = true,
+        var method = new CirMethod { DefinitionKey = "key-Method", Name = "M", Static = false, Override = true, Virtual = true,
             LocalMethodDefinitionSlot = 0,
             Abstract = false, Vis = "protected", Params = [parameter], Ret = integer,
             Body = new ICirStatement[] { new CirReturn { Value = new CirLocal { Name = "value" } } },
@@ -56,12 +56,12 @@ public static class DeclarationSelfTest
             InlineBir = new byte[] { 0, 1, 128, 255 }, RetNothing = false, RetNullableFlags = new[] { 1, 2 },
             RetSuspendFnType = owner, SuspendRet = integer, RetCtxFnType = 1,
         };
-        var ctor = new CirConstructor { Vis = "public", Params = [parameter],
+        var ctor = new CirConstructor { DefinitionKey = "key-Constructor", Vis = "public", Params = [parameter],
             BaseArgs = Array.Empty<ICirExpression>(), ThisArgs = OptionalField<ICirExpression[]>.Null,
             DelegationSig = new TypeNode[] { integer }, Body = [],
             BaseCtorRef = constructor, LocalCtorIndex = 0, Attrs = attributes,
             PreStmts = Array.Empty<ICirStatement>(), Pos = position };
-        var field = new CirField { Name = "F", Type = integer, Static = false, ReadOnly = false, InitOnly = false,
+        var field = new CirField { DefinitionKey = "key-Field", Name = "F", Type = integer, Static = false, ReadOnly = false, InitOnly = false,
             Vis = "private", Init = new CirConstant { Type = integer, Value = new AttributeArgument.Int32Value(42) },
             Constant = new AttributeArgument.Int32Value(42), Volatile = false, Const = false, Lateinit = false,
             Attrs = attributes, NullableFlags = new[] { 2 }, SuspendFnType = owner, Pos = position, LocalFieldDefinitionSlot = 7 };
@@ -72,7 +72,7 @@ public static class DeclarationSelfTest
             PhysicalValue = "-19", Attrs = attributes };
         var @event = new CirEvent { K = "clrEventDecl", Name = "Changed", DelegateType = new TypeNode.Fqn("Physical.Handler"),
             AddSlot = 0, RemoveSlot = 1, RaiseSlot = 2 };
-        var type = new CirTypeDeclaration { Name = "Nested", Kind = CirTypeKind.Class, Vis = "internal",
+        var type = new CirTypeDeclaration { DefinitionKey = "key-TypeDeclaration", Name = "Nested", Kind = CirTypeKind.Class, Vis = "internal",
             Generated = false, Abstract = false, Final = false, SpecialName = false, BeforeFieldInit = false,
             NestedIn = "Parent", Base = owner, Interfaces = new TypeNode[] { owner }, TypeParams = new[] { generic },
             CapturedTypeParams = new[] { generic }, Fields = new[] { field }, Ctors = new[] { ctor },
@@ -80,7 +80,7 @@ public static class DeclarationSelfTest
             Pos = position, ClrEvents = new[] { @event }, Underlying = integer,
             Entries = new[] { entry },
             ImplementationOnly = true };
-        var file = new CirFileDeclaration { FileClass = "Facade", Methods = [method],
+        var file = new CirFileDeclaration { FileClass = "Facade", DefinitionKey = "key-Facade", Methods = [method],
             Fields = [field], Types = [type], Properties = new[] { property }, AssemblyAttrs = attributes,
             Attrs = attributes, WellKnownRefs = new Dictionary<string, MemberRefNode> { ["physical"] = reference }, Pos = position };
         var json = DeclarationJson.Write(file);

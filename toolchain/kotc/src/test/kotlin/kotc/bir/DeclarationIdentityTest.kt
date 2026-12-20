@@ -81,19 +81,26 @@ class DeclarationIdentityTest {
                 arguments[1] = IrConstImpl.string(0, 1, stringType, second)
             }
         }
-        fun identity(first: String, second: String) = carrier("KotlinDeclarationIdentity", first, second)
         val method = IrFactoryImpl.buildFun { name = Name.identifier("read"); returnType = t.defaultType }.apply {
             parent = container
-            annotations = listOf(identity("carried-method", ""))
         }
         val property = IrFactoryImpl.buildProperty { name = Name.identifier("value"); isVar = true }.apply {
             parent = container
-            annotations = listOf(identity("carried-getter", "carried-setter"))
         }
         val getter = property.addGetter { returnType = t.defaultType }
         val setter = property.addSetter { returnType = unitType }.apply { addValueParameter("value", t.defaultType) }
+        fun emitterFor(sourceFragments: Set<IrExternalPackageFragmentImpl> = emptySet()) =
+            BirEmitter(sourceFragments = sourceFragments).apply {
+                importedBinding = { target, role ->
+                    when {
+                        target === property -> if (role == "dotkt.mutator") "carried-setter" else "carried-getter"
+                        target is org.jetbrains.kotlin.ir.declarations.IrSimpleFunction && target.name == method.name -> "carried-method"
+                        else -> "imported-top-level"
+                    }.encodeToByteArray()
+                }
+            }
         for ((declaration, expected) in listOf(method to "carried-method", getter to "carried-getter", setter to "carried-setter")) {
-            val emitter = BirEmitter()
+            val emitter = emitterFor()
             emitter.typeArgSubst[t] = TypeNode.Fqn("identitytest.CallerOnly")
             emitter.liftedTypeArgSubst[container to 0] = TypeNode.Tv("method", 7)
             val defaults = DefaultTypeFrame(values = { stringType })
@@ -102,7 +109,7 @@ class DeclarationIdentityTest {
             assertEquals(TypeNode.Fqn("identitytest.CallerOnly"), emitter.typeArgSubst[t])
             assertEquals(TypeNode.Tv("method", 7), emitter.liftedTypeArgSubst[container to 0])
             assertSame(defaults, emitter.defaultTypeFrame)
-            val source = BirEmitter(sourceFragments = setOf(pkg))
+            val source = emitterFor(sourceFragments = setOf(pkg))
             val own = source.declarationId(declaration)
             assertNotEquals(expected, own)
             assertEquals(own, source.declarationIdForPhysicalAllocation(declaration))
@@ -114,12 +121,11 @@ class DeclarationIdentityTest {
                 createThisReceiverParameter()
             }
             overriddenSymbols = listOf(method.symbol)
-            annotations = method.annotations
         }
-        val source = BirEmitter(sourceFragments = setOf(sourcePkg))
+        val source = emitterFor(sourceFragments = setOf(sourcePkg))
         val copied = IrFactoryImpl.buildFun { name = Name.identifier("copied"); returnType = stringType }.apply {
             parent = sourcePkg
-            annotations = listOf(identity("imported-top-level", ""), carrier("ClrExternal", "Host", "Host"))
+            annotations = listOf(carrier("ClrExternal", "Host", "Host"))
         }
         assertEquals(source.declarationId(copied), source.declarationIdForPhysicalAllocation(copied))
         assertEquals(null, source.clrExternalOwner(copied))
@@ -129,25 +135,25 @@ class DeclarationIdentityTest {
         assertNotEquals(source.declarationId(first), source.declarationId(second))
         assertEquals(source.declarationId(first), source.declarationIdForPhysicalAllocation(first))
         method.isFakeOverride = true
-        assertEquals("carried-method", BirEmitter(sourceFragments = setOf(pkg)).declarationId(method))
+        assertEquals("carried-method", emitterFor(sourceFragments = setOf(pkg)).declarationId(method))
         val materialized = IrFactoryImpl.buildFun {
             name = method.name; returnType = stringType; origin = IrDeclarationOrigin.FAKE_OVERRIDE
-        }.apply { parent = first.parent; annotations = method.annotations; isFakeOverride = false }
+        }.apply { parent = first.parent; isFakeOverride = false }
         assertEquals("carried-method", source.declarationId(materialized))
         materialized.modality = Modality.ABSTRACT
         val dispatch = materialized.buildReceiverParameter {
             type = container.symbol.typeWith(stringType)
         }
         materialized.parameters = listOf(dispatch)
-        val producerId = requireNotNull(BirEmitter(sourceFragments = setOf(sourcePkg)).declarationIdForPhysicalAllocation(materialized))
+        val producerId = requireNotNull(emitterFor(sourceFragments = setOf(sourcePkg)).declarationIdForPhysicalAllocation(materialized))
         assertNotEquals("carried-method", producerId)
         materialized.isFakeOverride = true
         dispatch.type = (materialized.parent as IrClass).symbol.typeWith()
-        assertEquals(producerId, BirEmitter().declarationIdForPhysicalAllocation(materialized))
+        assertEquals(producerId, emitterFor(setOf(sourcePkg)).declarationIdForPhysicalAllocation(materialized))
         method.modality = Modality.ABSTRACT
-        val ownObligation = BirEmitter().declarationId(method)
+        val ownObligation = emitterFor(setOf(pkg)).declarationId(method)
         assertNotEquals("carried-method", ownObligation)
-        val caller = BirEmitter().apply { typeArgSubst[t] = TypeNode.Fqn("identitytest.CallerOnly") }
+        val caller = emitterFor(setOf(pkg)).apply { typeArgSubst[t] = TypeNode.Fqn("identitytest.CallerOnly") }
         assertEquals(ownObligation, caller.declarationIdForPhysicalAllocation(method))
     }
 

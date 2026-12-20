@@ -14,6 +14,35 @@ static class ExecutableBirCodec
     // additionally carry the source argument index, not the physical sequence.
     internal const int DeclarationBody = -1;
 
+    internal static void LinkBodies(BirFileDeclaration file, IReadOnlyDictionary<string, string> definitions)
+    {
+        void Link(BirAttribute[] attributes, bool constructor = false)
+        {
+            foreach (var attribute in attributes)
+            {
+                if (attribute.Attr.OrDefault() is not TypeNode.Fqn { Name: CompilerCarrierCatalog.Body } ||
+                    attribute.AttrExternal.OrDefault()) continue;
+                var bytes = (BirOpaqueBytes)attribute.Args.Value[2];
+                var content = bytes.Bytes.Value;
+                BirGraphValue body = constructor ? ConstructorAdapterCarrier.Decode(Codec, content)
+                    : DefaultBirCarrier.IsDefault(attribute) ? (BirGraphValue)ReadExpression(Codec, content)
+                    : ReadInline(Codec, content);
+                new EmbeddedBirMessagePack(definitions).Publish(bytes, body);
+            }
+        }
+        var types = file.Types.OrEmpty();
+        foreach (var method in file.Methods.OrEmpty().Concat(types.SelectMany(t => t.Methods.OrEmpty())))
+        {
+            Link(method.Attrs.OrEmpty());
+            foreach (var parameter in method.Params.OrEmpty()) Link(parameter.Attrs.OrEmpty());
+        }
+        foreach (var ctor in types.SelectMany(t => t.Ctors.OrEmpty()))
+        {
+            Link(ctor.Attrs.OrEmpty(), constructor: true);
+            foreach (var parameter in ctor.Params.OrEmpty()) Link(parameter.Attrs.OrEmpty());
+        }
+    }
+
     internal static BirAttribute Carrier(byte[] payload, int parameter = DeclarationBody) => new()
     {
         Attr = new TypeNode.Fqn(CompilerCarrierCatalog.Body),
@@ -29,17 +58,17 @@ static class ExecutableBirCodec
 
     internal static byte[] EncodeExpression(string codec, IBirExpression body) => BirCarrier.EncodeBody(
         codec, body, (writer, value) => ((BirGraphValue)value).WriteJson(writer),
-        (ref MessagePackWriter writer, IBirExpression value) => EmbeddedBirMessagePack.WriteBirExpression(ref writer, value, 0));
+        (ref MessagePackWriter writer, IBirExpression value) => EmbeddedBirMessagePack.Plain.WriteBirExpression(ref writer, value, 0));
 
-    internal static IBirExpression ReadExpression(string codec, byte[] content) => BirCarrier.DecodeBody(
-        codec, content, BirGraphJson.ReadBirExpression, EmbeddedBirMessagePack.ReadBirExpression);
+    internal static IBirExpression ReadExpression(string codec, byte[] content, Guid? module = null) => BirCarrier.DecodeBody(
+        codec, content, BirGraphJson.ReadBirExpression, new EmbeddedBirMessagePack(module).ReadBirExpression);
 
     internal static byte[] EncodeInline(string codec, BirInlinePayload body) => BirCarrier.EncodeBody(
         codec, body, (writer, value) => value.WriteJson(writer),
-        (ref MessagePackWriter writer, BirInlinePayload value) => EmbeddedBirMessagePack.WriteBirInlinePayload(ref writer, value, 0));
+        (ref MessagePackWriter writer, BirInlinePayload value) => EmbeddedBirMessagePack.Plain.WriteBirInlinePayload(ref writer, value, 0));
 
-    internal static BirInlinePayload ReadInline(string codec, byte[] content) => BirCarrier.DecodeBody(
-        codec, content, BirGraphJson.ReadBirInlinePayload, EmbeddedBirMessagePack.ReadBirInlinePayload);
+    internal static BirInlinePayload ReadInline(string codec, byte[] content, Guid? module = null) => BirCarrier.DecodeBody(
+        codec, content, BirGraphJson.ReadBirInlinePayload, new EmbeddedBirMessagePack(module).ReadBirInlinePayload);
 
     // Conflict checks are not graph hand-offs. Compare the canonical logical
     // encoding only when duplicate declarations actually need to be compared.
@@ -66,7 +95,7 @@ static class ExecutableBirCodec
         var spelling = TypeNode.ToJson(frame);
         var typedParameter = new BirParameter { Name = spelling, KotlinType = frame };
         var wire = BirCarrier.EncodeMetadata(typedParameter, (ref MessagePackWriter writer, BirParameter parameter) =>
-            EmbeddedBirMessagePack.WriteBirParameter(ref writer, parameter, 0));
+            EmbeddedBirMessagePack.Plain.WriteBirParameter(ref writer, parameter, 0));
         var fields = BirCarrier.DecodeMetadata(Codec, wire);
         if (fields["name"]?.GetValue<string>() != spelling || fields["kotlinType"] is not JsonObject typeMap
             || typeMap["t"]?.GetValue<string>() != "tv")

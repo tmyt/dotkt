@@ -1,42 +1,17 @@
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
 
 // Only the SDK build sees declaration IDs on both sides. Consumption follows
 // the selected reference row into exactly one runtime module.
-internal sealed class StdlibLinkMap
+internal sealed partial class StdlibLinkMap
 {
     static readonly TableIndex[] Tables = [TableIndex.TypeDef, TableIndex.MethodDef, TableIndex.Field];
     readonly int[][] _rows;
-    readonly int[] _referenceFields;
-    StdlibLinkMap(int[][] rows, int[] referenceFields) => (_rows, _referenceFields) = (rows, referenceFields);
+    readonly int[] _referenceFields, _referenceMethods;
+    StdlibLinkMap(int[][] rows, int[] fields, int[] methods) =>
+        (_rows, _referenceFields, _referenceMethods) = (rows, fields, methods);
     internal static string PathFor(string reference) => reference + ".links";
     static Guid Mvid(MetadataReader reader) => reader.GetGuid(reader.GetModuleDefinition().Mvid);
-
-    internal static void Generate(string reference, string runtime)
-    {
-        using var source = new PEReader(File.OpenRead(reference), PEStreamOptions.PrefetchMetadata);
-        using var target = new PEReader(File.OpenRead(runtime), PEStreamOptions.PrefetchMetadata);
-        var from = source.GetMetadataReader();
-        var to = target.GetMetadataReader();
-        var shipped = new MetadataAttributes(to).ReadIdentityTable()
-            .ToDictionary(pair => (MetadataTokens.EntityHandle(pair.Key).Kind, pair.Value.Id), pair => pair.Key);
-        var rows = Tables.Select(table => new int[from.GetTableRowCount(table) + 1]).ToArray();
-        foreach (var (token, declaration) in new MetadataAttributes(from).ReadIdentityTable())
-        {
-            var handle = MetadataTokens.EntityHandle(token);
-            // A hoisted instance method is represented by its static helper on the shipped alias.
-            var physical = shipped.GetValueOrDefault((handle.Kind, declaration.Id));
-            if (handle.Kind == HandleKind.MethodDefinition &&
-                shipped.TryGetValue((handle.Kind, AliasHelperHoist.DeclarationIdentity(declaration.Id)), out var helper))
-            {
-                if (physical != 0) throw new InvalidDataException("Conflicting shipped method and alias helper");
-                physical = helper;
-            }
-            rows[Slot(handle.Kind)][MetadataTokens.GetRowNumber(handle)] = physical;
-        }
-        Write(PathFor(reference), from, to, rows);
-    }
 
     internal static void Write(string path, MetadataReader from, MetadataReader to, int[][] rows)
     {
@@ -79,18 +54,24 @@ internal sealed class StdlibLinkMap
         }
         if (reader.BaseStream.Position != reader.BaseStream.Length)
             throw new InvalidDataException("Trailing data in stdlib link map");
-        // A projected accessor can start from an already linked runtime field.
-        // Invert just this table once, including when the field moved owners.
-        var fields = rows[Slot(HandleKind.FieldDefinition)];
-        var referenceFields = new int[to.GetTableRowCount(TableIndex.Field) + 1];
-        for (var rid = 1; rid < fields.Length; rid++)
+        // A projected accessor or a suspend call can already be linked to the
+        // runtime image. Its related declarations are described on the source side.
+        return new(rows, Reverse(HandleKind.FieldDefinition), Reverse(HandleKind.MethodDefinition));
+
+        int[] Reverse(HandleKind kind)
         {
-            if (fields[rid] == 0) continue;
-            ref var source = ref referenceFields[fields[rid] & 0xffffff];
-            if (source != 0) throw new InvalidDataException($"Ambiguous stdlib field link to 0x{fields[rid]:X8}");
-            source = MetadataTokens.GetToken(MetadataTokens.FieldDefinitionHandle(rid));
+            var table = Tables[Slot(kind)];
+            var forward = rows[Slot(kind)];
+            var reverse = new int[to.GetTableRowCount(table) + 1];
+            for (var rid = 1; rid < forward.Length; rid++)
+            {
+                if (forward[rid] == 0) continue;
+                ref var source = ref reverse[forward[rid] & 0xffffff];
+                if (source != 0) throw new InvalidDataException($"Ambiguous stdlib {table} link to 0x{forward[rid]:X8}");
+                source = ((int)table << 24) | rid;
+            }
+            return reverse;
         }
-        return new(rows, referenceFields);
     }
 
     internal int Lookup(int token)
@@ -99,5 +80,10 @@ internal sealed class StdlibLinkMap
         return _rows[Slot(handle.Kind)][MetadataTokens.GetRowNumber(handle)];
     }
 
-    internal int ReferenceField(int runtimeToken) => _referenceFields[runtimeToken & 0xffffff];
+    internal int ReferenceMember(int runtimeToken) => MetadataTokens.EntityHandle(runtimeToken).Kind switch
+    {
+        HandleKind.FieldDefinition => _referenceFields[runtimeToken & 0xffffff],
+        HandleKind.MethodDefinition => _referenceMethods[runtimeToken & 0xffffff],
+        _ => throw new ArgumentOutOfRangeException(nameof(runtimeToken)),
+    };
 }

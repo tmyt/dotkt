@@ -5,6 +5,68 @@ using MessagePack;
 
 namespace DotKt.Bir.Lowering;
 
+// In a published executable, an operand bound to this image is the actual
+// metadata token. Only the selected declaration fields use this codec; text
+// and splice-local declarations keep their ordinary BIR representation.
+internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayout
+{
+    internal static readonly BirGraphMessagePack<TLayout> Plain = new();
+    readonly Guid? _module;
+    readonly DefinitionOperands? _operands;
+    readonly IReadOnlyDictionary<string, string>? _definitions;
+
+    internal BirGraphMessagePack(Guid? module = null) => _module = module;
+    internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions)
+    {
+        _definitions = definitions;
+        _operands = new(definitions);
+    }
+
+    string ReadDefinition(ref MessagePackReader reader) =>
+        reader.NextMessagePackType == MessagePackType.Binary
+            ? DefinitionOperands.Read(ref reader, _module!.Value)
+            : IrMessagePack.ReadString(ref reader);
+
+    void WriteDefinition(ref MessagePackWriter writer, string id)
+    {
+        if (_operands?.TryWrite(ref writer, id) != true) IrMessagePack.WriteString(ref writer, id);
+    }
+
+    internal void Publish(BirOpaqueBytes bytes, BirGraphValue body)
+    {
+        // A saved inline body can itself own parameters with opaque defaults.
+        body.Visit(node => {
+            if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
+                new EmbeddedBirMessagePack(_definitions!).Publish((BirOpaqueBytes)attribute.Args.Value[2],
+                    (BirGraphValue)DefaultBirCarrier.Decode(attribute));
+        });
+        var writer = new MessagePackWriter(_operands!.Output);
+        if (body is BirInlinePayload inline) WriteBirInlinePayload(ref writer, inline, 0);
+        else if (body is BirConstructorAdapterPayload adapter) WriteBirConstructorAdapterPayload(ref writer, adapter, 0);
+        else WriteBirExpression(ref writer, (IBirExpression)body, 0);
+        writer.Flush();
+        if (_operands!.Fixups.Count == 0) return;
+        bytes.Bytes = _operands!.Output.WrittenSpan.ToArray();
+        bytes.TokenOffsets = _operands.Fixups.Select(r => r.Offset).ToArray();
+        bytes.TokenKeys = _operands.Fixups.Select(r => r.Key).ToArray();
+    }
+
+    void WriteAttributeBytes(ref MessagePackWriter writer, BirOpaqueBytes bytes, int depth)
+    {
+        if (_operands == null || !bytes.TokenKeys.HasValue)
+        {
+            WriteBirOpaqueBytes(ref writer, bytes, depth);
+            return;
+        }
+        // The containing blob owns these fixups; never persist compiler keys.
+        WriteBirOpaqueBytes(ref writer, new BirOpaqueBytes { Bytes = bytes.Bytes }, depth);
+        writer.Flush();
+        int start = _operands.Output.WrittenCount - bytes.Bytes.Value.Length;
+        for (int i = 0; i < bytes.TokenKeys.Value.Length; ++i)
+            _operands.Fixups.Add((start + bytes.TokenOffsets.Value[i], bytes.TokenKeys.Value[i]));
+    }
+}
+
 // The annotated leaves are strings in the inter-stage file schema. Attributes
 // carry their structures; ordinary BIR string fields never pass through here.
 internal interface IBirLeafLayout

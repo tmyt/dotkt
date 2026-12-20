@@ -88,7 +88,7 @@ sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLow
 
     internal static A ProjectAttributeArgument(IBirAttributeValue value) => value switch
     {
-        BirOpaqueBytes bytes => new A.BytesValue(Require(bytes.Bytes)),
+        BirOpaqueBytes bytes => new A.BytesValue(Require(bytes.Bytes), bytes.TokenOffsets.OrDefault(), bytes.TokenKeys.OrDefault()),
         // A declaration token names its final physical definition, not one constructed
         // storage use of it. Keep any ownership/nesting renames, omit use-site arguments.
         BirClassReference reference when reference.DefinitionToken.OrDefault() && reference.Type.OrDefault() is TypeNode.Fqn physical
