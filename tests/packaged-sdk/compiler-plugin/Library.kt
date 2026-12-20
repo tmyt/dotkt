@@ -28,6 +28,10 @@ internal sealed class CodeGroup : Versioned {
 }
 internal object InternalCodes : CodeGroup() { const val version = 43 }
 class Sample { @get:Marker val number: Int get() = 19 }
+class ClearedConstructor(val value: Int)
+class CopiedConstructor(val value: Int) {
+    constructor() : this(-1)
+}
 class Writable { @get:Marker var number: Int = 19 }
 @get:Marker val transformedDefault: Int = 19
 var customRead: Int = 10

@@ -39,8 +39,13 @@ static partial class CharSeqStringLowering
             if (method.DeclarationId.OrDefault() is string id)
                 declarations[id] = (method, collapsedResult);
         }
-        internal BirParameter[] Parameters(string id) =>
-            id != null && declarations.TryGetValue(id, out var declaration) ? declaration.Method.Params.OrDefault() : null;
+        internal TypeNode[] Parameters(string id, TypeNode[] signature, ReferenceMetadataIndex refs)
+        {
+            if (id == null) return null;
+            if (declarations.TryGetValue(id, out var declaration))
+                return declaration.Method.Params.OrDefault()?.Select(p => p.Type.OrDefault()).ToArray();
+            return signature?.Any(IsCharSeqT) == true ? refs?.PhysicalDeclarationSignature(id).Parameters : null;
+        }
         internal static bool Bind(MemberSlots locals, ReferenceMetadataIndex refs, BirGraphValue call,
             IReadOnlyDictionary<string, TypeNode> vars)
         {
