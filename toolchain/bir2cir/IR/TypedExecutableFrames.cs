@@ -60,27 +60,26 @@ static partial class TypedExecutableFrames
         if (arguments == null || arguments.Length != arity)
             throw new InvalidOperationException(
                 $"generic synthetic class `{name}` has {arity} type params but {arguments?.Length ?? 0} construction type args");
-        var positions = new Dictionary<(string Scope, int Index), int>();
-        for (var index = 0; index < arguments.Length; index++)
-            if (arguments[index] is TypeNode.Tv variable)
-                positions.TryAdd((variable.Scope, variable.I), index);
-
-        TypeNode Bind(TypeNode type) => RewriteType(type, variable =>
-            positions.TryGetValue((variable.Scope, variable.I), out var position)
-                ? new TypeNode.Tv("type", position) : null);
-
-        // The saved SAM supertype is frozen against representation changes, but
-        // still has to enter the same capture frame as the live interface.
-        if (clone is BirClassDefinition sam && sam.KotlinSupertypesPre.OrDefault() is { Interfaces.Count: > 0 } facts)
-            sam.KotlinSupertypesPre = facts.RewriteTypes(Bind);
+        var bind = CaptureBinding(arguments);
         return Walk(clone);
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return node;
             return node.RewriteGenericFrame(
-                (role, type) => Rebinds(role) ? Bind(type) : type,
+                (role, type) => Rebinds(role) ? bind(type) : type,
                 (role, child) => Rebinds(role) ? Walk(child) : child);
         }
+    }
+
+    internal static Func<TypeNode, TypeNode> CaptureBinding(TypeNode[] arguments)
+    {
+        var positions = new Dictionary<(string Scope, int Index), int>();
+        for (var index = 0; index < arguments.Length; index++)
+            if (arguments[index] is TypeNode.Tv variable)
+                positions.TryAdd((variable.Scope, variable.I), index);
+        return type => RewriteType(type, variable =>
+            positions.TryGetValue((variable.Scope, variable.I), out var position)
+                ? new TypeNode.Tv("type", position) : null);
     }
 
     static bool Rebinds(BirGenericFrameRole role) => role is not (

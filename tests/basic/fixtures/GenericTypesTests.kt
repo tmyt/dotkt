@@ -131,8 +131,13 @@ fun <T> ogProduce(v: T): OgProducer<T> = OgProducer { v }
 class GfacState<T>(val value: T)
 fun <T> gfacState(i: T): GfacState<T> = GfacState(i)
 private fun interface StateHandler<T> { fun handle(value: T) }
-private fun <T> stateHandler(consume: (T) -> Unit): StateHandler<GfacState<T>> =
-    StateHandler { consume(it.value) }
+private class StateHandlers<A, B>(val seed: A) {
+    fun second(consume: (B?) -> Unit): StateHandler<GfacState<B?>> =
+        StateHandler { consume(it.value) }
+
+    inline fun <reified T> create(crossinline consume: (T) -> Unit): StateHandler<GfacState<T>> =
+        StateHandler { consume(it.value) }
+}
 
 // ---- il-genextnew : constructing an EXTERNAL generic instantiated over a FREE type variable --------------------
 class GenAtomicRef<T>(val a: AtomicReference<T>)
@@ -242,8 +247,11 @@ class GenericTypesTests {
     fun samConsumesConstructedClass() {
         val seen = mutableListOf<Int>()
         StateHandler<GfacState<Int>> { seen.add(it.value) }.handle(gfacState(42))
-        stateHandler<Int> { seen.add(it) }.handle(gfacState(7))
-        assertEquals(listOf(42, 7), seen)
+        val handlers = StateHandlers<String, Int>("seed")
+        handlers.second { seen.add(it ?: 0) }.handle(gfacState(7))
+        handlers.create<Int> { seen.add(it) }.handle(gfacState(9))
+        StateHandler<CharSequence> { seen.add(it.length) }.handle("ok")
+        assertEquals(listOf(42, 7, 9, 2), seen)
     }
 
     @TestAttribute

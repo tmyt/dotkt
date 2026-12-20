@@ -32,10 +32,15 @@ static partial class NullableRepresentationMaterialization
         var arguments = node.ApplicationTypeArguments.OrDefault();
         var synthetic = node switch { BirNewClosure value => (BirGraphValue)value.SynthClass.OrDefault(),
             BirNewSam value => value.SynthClass.OrDefault(), BirNewSuspendLambda value => value, _ => null };
-        // The SAM owner is admitted only after inlining. Preserve its interface
-        // before expanding the representation arguments in the recipe.
-        if (synthetic is BirClassDefinition sam)
-            PreserveEdges(new(sam), mapping, null);
+        // Freeze the interface in the SAM's source capture frame, before owner
+        // capture rebases it and before physical companion slots are appended.
+        if (synthetic is BirClassDefinition sam && sam.Interfaces.OrEmpty() is [var contract]
+            && mapping.Slot(contract) != contract)
+        {
+            var source = arguments is { Length: > 0 } && !ClosureSynthesis.HasPreboundFrame(sam)
+                ? TypedExecutableFrames.CaptureBinding(arguments)(contract) : contract;
+            sam.KotlinSupertypesPre = (sam.KotlinSupertypesPre.OrDefault() ?? SourceTypeFacts.Empty).Merge(null, [source], null);
+        }
         if (node is BirNewClosure or BirNewSam && synthetic == null && arguments != null)
         {
             var owner = node switch { BirNewClosure value => value.ClosureType.OrDefault(), BirNewSam value => value.SamType.OrDefault(), _ => null };

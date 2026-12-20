@@ -83,11 +83,21 @@ static class SupertypeGraph
         NullableEdgeProjections projections)
     {
         if (type.Interfaces.OrEmpty() is not [TypeNode.Fqn physical]) return;
-        var source = type.KotlinSupertypesPre.OrDefault()?.Interfaces is [TypeNode.Fqn original] ? original : physical;
+        var facts = type.KotlinSupertypesPre.OrDefault();
+        var source = physical;
+        if (facts?.Interfaces is [TypeNode.Fqn original])
+        {
+            // The selected override now uses the materialized owner's indices.
+            // Rebase only its variables, not the source interface's argument list.
+            source = facts.NullableFrame is { } frame
+                ? (TypeNode.Fqn)TypedExecutableFrames.RewriteType(original, variable =>
+                    variable.Scope == "type" ? new TypeNode.Tv("type", frame.SourcePosition(variable.I)) : null)
+                : original;
+        }
         var name = type.Name.Value;
         if (!hierarchy.TryAdd(name, new Def { Name = name, Kind = type.Kind.OrDefault(),
             Arity = type.TypeParams.OrEmpty().Length, Interfaces = [source] })) return;
-        if (source != physical) projections.Record(name, source, physical);
+        if (projections.Physical(name, source) != physical) projections.Record(name, source, physical);
     }
 
     static void CollectFrom(JsonNode node, Dictionary<string, Def> result)
