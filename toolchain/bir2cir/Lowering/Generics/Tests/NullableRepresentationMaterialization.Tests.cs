@@ -222,18 +222,29 @@ static partial class NullableRepresentationMaterialization
                 publicSignature ? "Public inherited descriptor lost its accessed-owner frame"
                     : "Inherited declaration identity replaced the explicit accessed-owner frame");
         }
+        var superRoot = Descriptor(true);
+        var view = (BirClassDefinition)superRoot.Types.Value[2];
+        var superCall = (BirCallInstance)((BirExpressionStatement)view.Methods.Value[0].Body.Value[0]).Expr.Value;
+        superCall.Super = true;
+        superCall.Virtual = false;
+        superCall.MemberOwnerTypeParams = new[] { TestParameter("T") };
+        superCall.MemberSignature = new TypeNode[] { TestType("DescriptorBox", TestNullable(TestTv(0, "type"))) };
+        Apply(new[] { superRoot }, _ => false);
+        TestRequire(superCall.Sig.Value[0] is TypeNode.Fqn { Args: { } viewArgs } && TestSame(viewArgs[0], TestTv(2, "type"))
+            && superCall.MemberSignature.Value[0] is TypeNode.Fqn { Args: { } memberArgs } && TestSame(memberArgs[0], TestTv(1, "type"))
+            && superCall.MemberOwnerTypeParams.Value.Length == 2, "Super call mixed view and declaring frames");
         var descriptorTypes = new Dictionary<string, NullableRepresentationFrame> { ["ImportedStore"] = new(1, new[] { 0 }) };
         var mapping = new NullableRepresentationTypes(null, null, descriptorTypes, _ => false);
         var declaredType = TestType("ImportedStore", TestType("kotlin.String"));
         var owned = new BirCallStatic { Sig = new TypeNode[] { declaredType } };
         var foreign = (BirCallStatic)owned.DeepClone();
         static void NoCapture(BirTypeParameter _, TypeNode.Tv __) => throw new Exception("Unexpected capture in descriptor");
-        Rewrite(owned, mapping, new Dictionary<string, NullableRepresentationFrame>(), _ => mapping, NoCapture);
-        Rewrite(foreign, mapping, new Dictionary<string, NullableRepresentationFrame>(), _ => null, NoCapture);
+        Rewrite(owned, mapping, new Dictionary<string, NullableRepresentationFrame>(), (_, _) => mapping, NoCapture);
+        Rewrite(foreign, mapping, new Dictionary<string, NullableRepresentationFrame>(), (_, _) => null, NoCapture);
         var ownedConstructor = new BirConstructor { DelegationSig = new TypeNode[] { declaredType } };
         var foreignConstructor = (BirConstructor)ownedConstructor.DeepClone();
-        Rewrite(ownedConstructor, mapping, new Dictionary<string, NullableRepresentationFrame>(), _ => mapping, NoCapture);
-        Rewrite(foreignConstructor, mapping, new Dictionary<string, NullableRepresentationFrame>(), _ => null, NoCapture);
+        Rewrite(ownedConstructor, mapping, new Dictionary<string, NullableRepresentationFrame>(), (_, _) => mapping, NoCapture);
+        Rewrite(foreignConstructor, mapping, new Dictionary<string, NullableRepresentationFrame>(), (_, _) => null, NoCapture);
         TestRequire(owned.Sig.Value[0] is TypeNode.Fqn { Args.Length: 2 } && foreign.Sig.Value[0] is TypeNode.Fqn { Args.Length: 1 }
             && ownedConstructor.DelegationSig.Value[0] is TypeNode.Fqn { Args.Length: 2 }
             && foreignConstructor.DelegationSig.Value[0] is TypeNode.Fqn { Args.Length: 1 },
