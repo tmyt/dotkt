@@ -51,6 +51,7 @@ static partial class RoundtripMetadata
                     throw new InvalidOperationException("Published physical declaration identity changed during allocation");
                 var identity = new BirRoundtripDeclarationIdentity {
                     DeclarationId = published == null ? method.DeclarationId : OptionalField<string>.Of(published),
+                    InheritedSources = method.RoundtripDeclarationIdentity.OrDefault()?.InheritedSources ?? default,
                     DeclarationSourceName = method.DeclarationSourceName,
                     DeclarationSignatureAllocation = method.DeclarationSignatureAllocation,
                     DeclarationSemanticSignature = method.DeclarationSemanticSignature,

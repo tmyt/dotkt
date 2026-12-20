@@ -60,6 +60,7 @@ internal static class BirGraphDom
             {
                 case "declarationId": break;
                 case "declarationSourceName": break;
+                case "inheritedSources": break;
                 case "declarationSignatureAllocation": break;
                 case "constructorPrimary": break;
                 case "declarationSemanticSignature": break;
@@ -73,6 +74,7 @@ internal static class BirGraphDom
         {
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             DeclarationSourceName = Field<string>(fields, "declarationSourceName", value => value!.GetValue<string>()),
+            InheritedSources = Field<string[]>(fields, "inheritedSources", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
             DeclarationSignatureAllocation = Field<bool>(fields, "declarationSignatureAllocation", value => value!.GetValue<bool>()),
             ConstructorPrimary = Field<bool>(fields, "constructorPrimary", value => value!.GetValue<bool>()),
             DeclarationSemanticSignature = Field<SourceDeclarationSignature>(fields, "declarationSemanticSignature", value => SourceDeclarationSignature.Read(value!)),
@@ -233,11 +235,15 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "bytes": break;
+                case "tokenOffsets": break;
+                case "tokenKeys": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirOpaqueBytes at {source.GetPath()}");
             }
         return new BirOpaqueBytes
         {
             Bytes = Field<byte[]>(fields, "bytes", value => Convert.FromBase64String(value!.GetValue<string>())),
+            TokenOffsets = Field<int[]>(fields, "tokenOffsets", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
+            TokenKeys = Field<string[]>(fields, "tokenKeys", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
         };
     }
 

@@ -101,7 +101,10 @@ sealed partial class ReferenceMetadataIndex
         else if (TryReadSourceMethod(identity, out var binding))
             selected = SelectedReferenceMethod(binding);
         else if (IsSeparateShippedImage(definition.Assembly))
-            selected = (MethodInfo)ReferenceMemberOf(MemberTypes.Method, identity);
+        {
+            var referenceModule = _universe.Assemblies.Single(a => a.GetName().Name == CompileStdlibName).ManifestModule;
+            selected = (MethodInfo)ReadSelectedMember(referenceModule, MemberTypes.Method, PublishedToken(referenceModule, identity));
+        }
         else
             selected = TryPublishedMethodDefinition(definition, identity, out binding) ? SelectedReferenceMethod(binding) : null;
         return selected != null && IsSelectedMethodImplOperand(reference, selected) ? selected : null;

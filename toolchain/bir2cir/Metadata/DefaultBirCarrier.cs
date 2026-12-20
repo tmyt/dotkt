@@ -31,26 +31,29 @@ static class DefaultBirCarrier
         return ExecutableBirCodec.Carrier(ExecutableBirCodec.EncodeExpression(ExecutableBirCodec.Codec, (IBirExpression)body), index);
     }
 
-    internal static IBirExpression Decode(BirAttribute attribute)
+    internal static IBirExpression Decode(BirAttribute attribute) => Decode(attribute, null);
+
+    static IBirExpression Decode(BirAttribute attribute, Guid? module)
     {
         var arguments = attribute.Args.Value;
         var codec = ((BirLiteral.TextLiteral)((BirConstant)arguments[1]).Value.Value).Value;
-        return ExecutableBirCodec.ReadExpression(codec, ((BirOpaqueBytes)arguments[2]).Bytes.Value);
+        return ExecutableBirCodec.ReadExpression(codec, ((BirOpaqueBytes)arguments[2]).Bytes.Value, module);
     }
 
-    internal static IBirExpression Import(string codec, byte[] content, string producerAssembly, string path) =>
+    internal static IBirExpression Import(string codec, byte[] content, string producerAssembly, string path,
+        Guid? module = null) =>
         (IBirExpression)MaterializedBirPayload.AdmitImported(
-            (BirGraphValue)ExecutableBirCodec.ReadExpression(codec, content), producerAssembly, path);
+            (BirGraphValue)ExecutableBirCodec.ReadExpression(codec, content, module), producerAssembly, path);
 
     internal static IBirExpression OfParameter(BirParameter parameter) => parameter.Attrs.OrEmpty()
         .Where(IsDefault)
         .Select(Decode).SingleOrDefault();
 
-    internal static void Rewrite(BirAttribute attribute, Func<IBirExpression, IBirExpression> rewrite)
+    internal static void Rewrite(BirAttribute attribute, Func<IBirExpression, IBirExpression> rewrite, Guid? module = null)
     {
         var arguments = attribute.Args.Value;
         var codec = ((BirLiteral.TextLiteral)((BirConstant)arguments[1]).Value.Value).Value;
-        var payload = rewrite(Decode(attribute));
+        var payload = rewrite(Decode(attribute, module));
         DeclarationSelectionCustody.Publish((BirGraphValue)payload, "default payload");
         ((BirOpaqueBytes)arguments[2]).Bytes = ExecutableBirCodec.EncodeExpression(codec, payload);
     }

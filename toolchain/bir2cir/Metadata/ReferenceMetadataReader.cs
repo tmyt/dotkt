@@ -19,8 +19,9 @@ static class ReferenceMetadataReader
     sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members,
         IReadOnlyDictionary<int, TypeMetadata> Types, IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions,
         IReadOnlyDictionary<int, MetadataAttributes.RichEnumAssociation> RichEnums,
-        IReadOnlyDictionary<int, BasicEnumMetadata> BasicEnums, IReadOnlyDictionary<int, int> ValueFields,
+        IReadOnlyDictionary<int, BasicEnumMetadata> BasicEnums,
         IReadOnlyDictionary<int, DeclarationIdentityMetadata> Identities,
+        IReadOnlyDictionary<(int Source, MethodRole Role), int> GeneratedEntries,
         IReadOnlyDictionary<(int Token, string Name), MetadataAttributes.Attr> ExecutableCarriers)
     {
         internal static readonly ModuleMetadata Empty = new(ImmutableDictionary<int, SlotMetadata>.Empty,
@@ -28,8 +29,8 @@ static class ReferenceMetadataReader
             ImmutableDictionary<int, MetadataAttributes.CompanionAssociation>.Empty,
             ImmutableDictionary<int, MetadataAttributes.RichEnumAssociation>.Empty,
             ImmutableDictionary<int, BasicEnumMetadata>.Empty,
-            ImmutableDictionary<int, int>.Empty,
             ImmutableDictionary<int, DeclarationIdentityMetadata>.Empty,
+            ImmutableDictionary<(int, MethodRole), int>.Empty,
             ImmutableDictionary<(int, string), MetadataAttributes.Attr>.Empty);
     }
 
@@ -361,15 +362,10 @@ static class ReferenceMetadataReader
                         var semantic = StripGenericArity(DottedFqn(referenceContract.Owner));
                         if (!metadata.ManagedReferenceContracts.TryGetValue(semantic, out var contracts))
                             metadata.ManagedReferenceContracts.Add(semantic, contracts = new());
-                        var methods = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
-                            BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
-                            .Select(method => (Id: ReadMethodDefinitionId(method), Method: method)).ToArray();
-                        int Selected(string id, bool isStatic) => methods
-                            .Where(row => row.Id == id && row.Method.IsStatic == isStatic)
-                            .Select(row => row.Method.MetadataToken).Single();
-                        contracts.Add((exactPhysicalOwner, referenceContract.Slots.ToArray(), referenceContract.Declaration,
-                            new ManagedReferenceMethods(DeclaringReference.Of(type), Selected(referenceContract.SlotId, false),
-                                Selected(referenceContract.InvokerId, true))));
+                        contracts.Add((exactPhysicalOwner, referenceContract.Slots.ToArray(),
+                            referenceContract.Declaration is { } row ? $"{type.Module.ModuleVersionId:N}:{row:X8}" : null,
+                            new ManagedReferenceMethods(DeclaringReference.Of(type), referenceContract.SlotMethod,
+                                referenceContract.InvokerMethod)));
                     }
                     if (dotKtAuthored && type.IsInterface && !type.IsGenericType
                         && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr)
@@ -471,11 +467,11 @@ static class ReferenceMetadataReader
 
                     if (typeFacts?.ValueStorage is { } storage)
                     {
-                        var token = ModuleFacts.GetValue(type.Module, ReadModuleFacts).ValueFields[type.MetadataToken];
                         var backing = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                            .Single(field => field.MetadataToken == token);
-                        if (storage.GetterId != null && InlineFieldConv(backing.FieldType) is { } conv)
-                            metadata.InlineBacking.Add(exactPhysicalOwner, (storage.Property, storage.GetterId, conv));
+                            .Single(field => field.MetadataToken == storage.FieldToken);
+                        if (storage.GetterToken is { } getter && InlineFieldConv(backing.FieldType) is { } conv)
+                            metadata.InlineBacking.Add(exactPhysicalOwner, (storage.Property,
+                                ModuleFacts.GetValue(type.Module, ReadModuleFacts).Identities[getter].Id, conv));
                     }
 
                     // MethodSemantics is an association table. Index it once per Type instead of rescanning every
@@ -614,8 +610,13 @@ static class ReferenceMetadataReader
                             innerConstructorFactory?.TypeArguments,
                             SemanticMethodTypeParameters(method, dotKtAuthored, declarationIdentity?.NullableFrame, scan), declarationIdentity?.NullableFrame)
                         {
-                            PublishedPhysicalId = dotKtAuthored && DeclarationIdentityRecord(method) is { PhysicalOnly: true } published
-                                ? published.Id : null,
+                            ProjectedDefinition = member?.Link is { Role: MethodRole.Projection } projection
+                                ? projection.Row() : null,
+                            FactoryFor = member?.Link is { Role: MethodRole.ConstructorFactory } factory
+                                ? $"{method.Module.ModuleVersionId:N}:{factory.Row():X8}" : null,
+                            PublishedPhysicalId = member?.Link is { Role: MethodRole.Inherited } inherited
+                                ? InheritedProjection(method, ownerFqn, inherited.Sources)
+                                : dotKtAuthored && declarationIdentity == null ? ReadMethodDefinitionId(method) : null,
                             SourceMethodDeclaration = sourceMethod?.SourceDeclaration,
                             DeclaringReference = DeclaringReference.Of(method.DeclaringType),
                             SemanticOwnerTypeDef = semanticTypeDefByStaticCarrier.GetValueOrDefault(type) ?? exactPhysicalOwner,
@@ -641,8 +642,8 @@ static class ReferenceMetadataReader
                         if (declarationIdentity?.Id is string declarationId
                             && ExecutableCarrier(method.Module, method.MetadataToken, CompilerCarrierCatalog.Body) is { } inline)
                         {
-                            var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!);
-                            OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!);
+                            var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!, method.Module.ModuleVersionId);
+                            OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!, method.Module.ModuleVersionId);
                             metadata.InlinePayloadsByDeclarationId.Add(declarationId, decoded);
                         }
                     }
@@ -991,7 +992,7 @@ static class ReferenceMetadataReader
         try
         {
             return ConstructorAdapterCarrier.Import(carrier.StringValue!, carrier.BytesValue!,
-                ctor.Module.Assembly.GetName().Name!, $"constructor adapter of {ctor.DeclaringType!.FullName}");
+                ctor.Module.Assembly.GetName().Name!, $"constructor adapter of {ctor.DeclaringType!.FullName}", ctor.Module.ModuleVersionId);
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {
@@ -1052,9 +1053,6 @@ static class ReferenceMetadataReader
             Hierarchy = pair.Value.Hierarchy?.RewriteTypes(BindProducer),
             Representation = BindProducer(pair.Value.Representation),
         });
-        var valueFields = types.Where(pair => pair.Value.HasFlag(KotlinTypeFlags.Value)).ToDictionary(pair => pair.Key, pair =>
-            MetadataTokens.GetToken(attributes.SelectedValueField((TypeDefinitionHandle)MetadataTokens.Handle(pair.Key),
-                pair.Value.ValueStorage ?? throw new InvalidDataException("Kotlin value class has no selected underlying storage"))));
         var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
             Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
             SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
@@ -1064,10 +1062,14 @@ static class ReferenceMetadataReader
             CompanionExtension = pair.Value.CompanionExtension is { } extension
                 ? extension with { Receiver = (TypeNode.Fqn)BindProducer(extension.Receiver) } : null,
         });
+        var generated = members.Where(p => p.Value.Link?.Role is MethodRole.Continuation or MethodRole.ConstraintEntry
+                or MethodRole.ConstraintDispatch or MethodRole.ConstructedDispatch)
+            .ToDictionary(p => (p.Value.Link.Row(), p.Value.Link.Role), p => p.Key);
         return new(slots, members, types,
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
-            enums, valueFields, identities, attributes.ReadExecutableCarrierTable());
+            enums, identities, generated,
+            attributes.ReadExecutableCarrierTable());
     }
 
     // Most modules were seeded by reference admission. A later exact
@@ -1504,7 +1506,21 @@ static class ReferenceMetadataReader
         int[] NullableWitnessTypeParameterIndices, NullableRepresentationFrame NullableFrame, bool SignatureAllocated,
         int[] ReflectedWitnessIndices = null);
 
-    internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
+    internal static string ReadMethodDefinitionId(MethodBase declaration) =>
+        DeclarationIdentityRecord(declaration)?.Id ?? (IsDotKtEmittedAssembly(declaration.Module.Assembly)
+            ? $"{declaration.Module.ModuleVersionId:N}:{declaration.MetadataToken:X8}" : null);
+    static string InheritedProjection(MethodInfo method, string owner, string[] sources)
+    {
+        var module = method.Module;
+        var definitions = ModuleFacts.GetValue(module, ReadModuleFacts).Identities;
+        var prefix = $"{module.ModuleVersionId:N}:";
+        return DeclarationIdentityBinding.InheritedProjectionId(owner, sources.Select(id =>
+            id.StartsWith(prefix, StringComparison.Ordinal) &&
+            definitions.TryGetValue(Convert.ToInt32(id[prefix.Length..], 16), out var source) ? source.Id : id));
+    }
+
+    internal static int GeneratedEntryToken(MethodInfo source, MethodRole role) =>
+        ModuleFacts.GetValue(source.Module, ReadModuleFacts).GeneratedEntries.GetValueOrDefault((source.MetadataToken, role));
 
     internal static (string Identity, string Name)? ReadRuntimeInstanceRole(MethodInfo declaration, string getterProperty)
     {
@@ -1521,7 +1537,6 @@ static class ReferenceMetadataReader
         DeclarationIdentityRecord(declaration) is { PhysicalOnly: false } identity && identity.ConstructorPrimary == primary
             ? identity.Id : null;
 
-    internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
     internal static ILookup<(HandleKind Kind, string Id), int> IndexDefinitionTokens(Module module) =>
         ModuleFacts.GetValue(module, ReadModuleFacts).Identities
@@ -1666,7 +1681,8 @@ static class ReferenceMetadataReader
             var a = ExecutableCarrier(method.Module, p.MetadataToken, CompilerCarrierCatalog.Body);
             if (a == null) continue;
             var bir = DefaultBirCarrier.Import(a.StringValue!, a.BytesValue!, method.Module.Assembly.GetName().Name!,
-                $"default payload of {method.DeclaringType!.FullName}.{method.Name} parameter {p.Position}");
+                $"default payload of {method.DeclaringType!.FullName}.{method.Name} parameter {p.Position}",
+                method.Module.ModuleVersionId);
             (map ??= new()).Add(a.Int32Value!.Value, bir);
         }
         return map;

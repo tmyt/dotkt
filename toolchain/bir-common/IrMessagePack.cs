@@ -2,6 +2,8 @@
 using System;
 using System.Buffers;
 using System.Buffers.Binary;
+using System.IO;
+using System.IO.Compression;
 using System.Text;
 using MessagePack;
 
@@ -13,6 +15,27 @@ namespace DotKt.Bir;
 public static class IrMessagePack
 {
     public const sbyte Utf16Extension = 1;
+
+    // Called once, after any embedded metadata tokens have been assigned.
+    // Include the cost of changing the codec label in the net savings.
+    internal static byte[]? TryDeflate(byte[] content, int labelOverhead)
+    {
+        if (content.Length < 128) return null;
+        var compressed = Deflate(content);
+        var saved = (long)content.Length - compressed.Length - labelOverhead;
+        return saved >= 32 && saved * 10 >= content.Length ? compressed : null;
+    }
+
+    internal static byte[] Deflate(byte[] content)
+    {
+        using var output = new MemoryStream();
+        // DeflateStream writes RFC 1951, without a zlib or gzip wrapper. Quality
+        // is an encoder policy, independent of the logical BIR schema/codec ID.
+        using (var stream = new DeflateStream(output, CompressionLevel.Optimal, leaveOpen: true))
+            stream.Write(content);
+        return output.ToArray();
+    }
+
     static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
 
     public static void WriteString(ref MessagePackWriter writer, string value)

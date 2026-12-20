@@ -8,6 +8,35 @@ using MessagePack;
 
 namespace DotKt.Bir;
 
+// The owner of the serialized blob provides the module. A reference into
+// that image needs just the typed token; ilemit fills it after assigning rows.
+internal sealed class DefinitionOperands(IReadOnlyDictionary<string, string> keys)
+{
+    internal readonly ArrayBufferWriter<byte> Output = new();
+    internal readonly List<(int Offset, string Key)> Fixups = new();
+
+    internal bool TryWrite(ref MessagePackWriter writer, string id)
+    {
+        if (!keys.TryGetValue(id, out var key)) return false;
+        writer.Write(new byte[sizeof(int)]);
+        writer.Flush();
+        Fixups.Add((Output.WrittenCount - sizeof(int), key));
+        return true;
+    }
+
+    internal static void Write(ref MessagePackWriter writer, string id, DefinitionOperands? operands)
+    {
+        if (operands?.TryWrite(ref writer, id) != true) IrMessagePack.WriteString(ref writer, id);
+    }
+
+    internal static string Read(ref MessagePackReader reader, Guid module)
+    {
+        if (reader.NextMessagePackType != MessagePackType.Binary) return IrMessagePack.ReadString(ref reader);
+        var token = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(reader.ReadBytes()!.Value.FirstSpan);
+        return $"{module:N}:{token:X8}";
+    }
+}
+
 internal sealed record DeclarationIdentityMetadata(
     string Id,
     string? DistinctName = null,
@@ -35,17 +64,16 @@ internal static class DeclarationIdentityCodec
     internal const int CodecArgument = 0;
     private const string HashPrefix = "dotkt-declaration-v1:";
 
-    internal static byte[] Encode(DeclarationIdentityMetadata value) => BirCarrier.EncodeMetadata(value, Write);
+    internal static byte[] Encode(DeclarationIdentityMetadata value) => BirCarrier.EncodeMetadata(value, WriteFacts);
 
-    private static void Write(ref MessagePackWriter writer, DeclarationIdentityMetadata value)
+    internal static void WriteFacts(ref MessagePackWriter writer, DeclarationIdentityMetadata value)
     {
-        writer.WriteMapHeader(1 + (value.DistinctName is null ? 0 : 1) + (value.SignatureAllocated ? 1 : 0)
+        writer.WriteMapHeader((value.Id.Length == 0 ? 0 : 1) + (value.DistinctName is null ? 0 : 1) + (value.SignatureAllocated ? 1 : 0)
             + (value.ConstructorPrimary.HasValue ? 1 : 0) + (value.Signature is null ? 0 : 1)
             + (value.Reified is null ? 0 : 1) + (value.NullableWitness is null ? 0 : 1)
             + (value.ReflectedWitness is null ? 0 : 1) + (value.NullableFrame is null ? 0 : 1)
             + (value.PhysicalOnly ? 1 : 0));
-        writer.Write(0);
-        WriteId(ref writer, value.Id);
+        if (value.Id.Length != 0) { writer.Write(0); WriteId(ref writer, value.Id); }
         if (value.DistinctName is { } name) { writer.Write(1); IrMessagePack.WriteString(ref writer, name); }
         if (value.SignatureAllocated) { writer.Write(2); writer.Write(true); }
         if (value.ConstructorPrimary is bool primary) { writer.Write(3); writer.Write(primary); }
@@ -66,14 +94,14 @@ internal static class DeclarationIdentityCodec
         if (value.PhysicalOnly) { writer.Write(9); writer.Write(true); }
     }
 
-    internal static DeclarationIdentityMetadata Decode(string codec, byte[] content, int physicalArity, bool constructor)
+    internal static DeclarationIdentityMetadata Decode(string codec, byte[] content, int physicalArity, bool constructor, string? selected = null)
     {
         try
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
             var count = reader.ReadMapHeader();
-            if (count is < 1 or > 10) throw new FormatException("invalid field count");
-            string? id = null, name = null;
+            if (count > 10) throw new FormatException("invalid field count");
+            string? id = selected, name = null;
             bool allocated = false, physicalOnly = false;
             bool? primary = null;
             DeclarationIdentitySignature? signature = null;

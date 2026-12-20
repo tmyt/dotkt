@@ -17,6 +17,60 @@ using DotKt.Cir;
 sealed partial class Emitter
 {
     sealed record EncodedAttribute(ConstructorInfo Constructor, byte[] Blob);
+    readonly List<(object? Parent, AttributeApplication Application)> _linkedAttributes = new();
+    readonly List<(MethodBase Owner, ParameterBuilder Parameter)> _definedParameters = new();
+
+    bool DeferTokenOperands(AttributeApplication attribute, object? parent)
+    {
+        if (!attribute.Args.Any(arg => arg is AttributeArgument.BytesValue { TokenKeys: not null })) return false;
+        _linkedAttributes.Add((parent, attribute));
+        return true;
+    }
+
+    void WriteLinkedAttributes(MetadataBuilder metadata)
+    {
+        if (_linkedAttributes.Count == 0) return;
+        var rows = EmittedRows().ToDictionary(row => row.Key, row => row.Token, StringComparer.Ordinal);
+        // ParameterBuilder does not expose a token. PersistedAssemblyBuilder emits
+        // only the parameters we defined, in MethodDef and then sequence order.
+        // Include explicit return rows (0) and omit unnamed, unannotated gaps.
+        Dictionary<ParameterBuilder, EntityHandle>? parameterRows = null;
+        if (_linkedAttributes.Any(a => a.Parent is ParameterBuilder))
+        {
+            if (metadata.GetRowCount(TableIndex.Param) != _definedParameters.Count)
+                throw new InvalidOperationException("The emitted parameter table disagrees with the declared parameters");
+            int row = 0;
+            parameterRows = _definedParameters.OrderBy(p => p.Owner.MetadataToken).ThenBy(p => p.Parameter.Position)
+                .ToDictionary(p => p.Parameter, _ => (EntityHandle)MetadataTokens.ParameterHandle(++row));
+        }
+        foreach (var (parent, attribute) in _linkedAttributes)
+        {
+            var args = attribute.Args.ToArray();
+            for (var index = 0; index < args.Length; ++index)
+            {
+                if (args[index] is not AttributeArgument.BytesValue { TokenKeys: { } keys, TokenOffsets: { } offsets } value)
+                    continue;
+                // Each output image assigns its own tokens, even when both share the same CIR.
+                var bytes = value.Bytes.ToArray();
+                for (var i = 0; i < keys.Length; i++)
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offsets[i]), rows[keys[i]]);
+                if (value.DeflateCodec is { } label && args[index - 1] is AttributeArgument.TextValue codec &&
+                    IrMessagePack.TryDeflate(bytes, label.Length - codec.Value.Length) is { } compressed)
+                {
+                    args[index - 1] = new AttributeArgument.TextValue(label);
+                    bytes = compressed;
+                }
+                args[index] = new AttributeArgument.BytesValue(bytes);
+            }
+            var resolved = attribute with { Args = args };
+            var encoded = BuildAttribute(resolved) ?? throw new InvalidOperationException("Cannot encode a linked custom attribute");
+            var target = parent is ParameterBuilder parameter ? parameterRows![parameter]
+                : MetadataTokens.EntityHandle(((MemberInfo?)parent)?.MetadataToken ?? 0x20000001);
+            metadata.AddCustomAttribute(target,
+                MetadataTokens.EntityHandle(encoded.Constructor.MetadataToken), metadata.GetOrAddBlob(encoded.Blob));
+        }
+
+    }
     sealed record NamedAttributeArg(bool Field, string Name, Type Type, object Value);
 
     // Fields carrying `@kotlin.concurrent.Volatile` (kotc emits `"volatile":true`). Emitted with a REQUIRED
@@ -82,6 +136,7 @@ sealed partial class Emitter
     {
         foreach (var a in attributes.OrEmpty())
         {
+            if (DeferTokenOperands(a, set.Target)) continue;
             var encoded = BuildAttribute(a); if (encoded != null) set(encoded.Constructor, encoded.Blob);
         }
     }
@@ -385,6 +440,7 @@ sealed partial class Emitter
             // A constant default -> [Optional] + DefaultParameterValue, so a cross-module caller can omit the arg.
             var attrs = hasDefault ? ParameterAttributes.Optional | ParameterAttributes.HasDefault : ParameterAttributes.None;
             var pb = defineParam(i, attrs, name.Length > 0 ? name : null);
+            _definedParameters.Add(((MethodBase)defineParam.Target!, pb));
             // `vararg xs: T` -> [ParamArray] so the .NET signature is a params array (a C# OR Kotlin consumer can spread).
             if (vararg) SetAttribute(pb.SetCustomAttribute,
                 // member-lookup-residual: metadata the output format obliges: an attribute the emitter stamps to DESCRIBE the assembly, not a call any program makes

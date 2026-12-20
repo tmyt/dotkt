@@ -42,6 +42,7 @@ static partial class FBoundStarProjectionErasure
             Body = Array.Empty<IBirStatement>(), Attrs = Array.Empty<BirAttribute>(),
         };
         while (!used.Add(SourceMethodKey(slot))) { slot.Name = slot.Name.Value + "$"; slot.DeclarationSourceName = slot.Name; }
+        RuntimeMethodDefinitions.IdentityOf(slot).GeneratedFrom = (MethodRole.ConstructorFactory, ctor.DeclarationId.Value);
         var reference = CreateReferenceContractSource(outer, parameters, id, slot, context);
         if (reference == null) methods.Add(slot);
         context.Declarations.ProjectedInnerFactories.Add(id, reference == null

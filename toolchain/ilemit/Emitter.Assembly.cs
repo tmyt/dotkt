@@ -333,6 +333,7 @@ sealed partial class Emitter
                     if (hasR)
                     {
                         var retPb = mb.DefineParameter(0, ParameterAttributes.None, null);
+                        _definedParameters.Add((mb, retPb));
                         StampMemberAttrs(retPb.SetCustomAttribute, m.RetAttrs);
                     }
                 }
@@ -416,6 +417,7 @@ sealed partial class Emitter
         foreach (var file in files)
                 foreach (var attribute in file.AssemblyAttrs.OrEmpty())
                 {
+                    if (DeferTokenOperands(attribute, null)) continue;
                     var encoded = BuildAttribute(attribute);
                     if (encoded == null) continue;
                     if (encoded.Constructor is ConstructorBuilder) localAssemblyAttrs.Add(encoded);
@@ -836,6 +838,7 @@ sealed partial class Emitter
         // the gate — the enforcement is at the call sites, which compare before every legacy resolution.
         MetadataBuilder metadata = ab.GenerateMetadata(out BlobBuilder ilStream, out BlobBuilder fieldData);
         WriteExactMethodImpls(metadata);
+        WriteLinkedAttributes(metadata);
         foreach (var attribute in localAssemblyAttrs)
             metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),
                 MetadataTokens.EntityHandle(attribute.Constructor.MetadataToken), metadata.GetOrAddBlob(attribute.Blob));

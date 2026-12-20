@@ -141,7 +141,7 @@ static partial class FBoundStarProjectionErasure
             // Binding clears the source ctor ID before physical method/class clones
             // exist. Keep its producer-selected factory for calls forwarding a TV.
             if (owner.Args.Any(a => a is TypeNode.Tv) && construction.ConstructorDeclarationId.OrDefault() is string ctor)
-                construction.ReferencedProjectedFactory = state.References.SelectProjectedConstructor(owner, StorageFactoryId(ctor));
+                construction.ReferencedProjectedFactory = state.References.SelectProjectedConstructor(owner, ctor);
             return BindOuter();
         }
         var signature = construction.MemberSignature.Value;
@@ -149,7 +149,7 @@ static partial class FBoundStarProjectionErasure
         var factoryId = id == null ? null : StorageFactoryId(id);
         var factory = factoryId == null || owner.DeclarationAssembly != null ? default
             : state.Declarations.ProjectedConstructors.GetValueOrDefault(factoryId);
-        var referencedFactory = factory.Plan == null ? state.References.SelectProjectedConstructor(owner, factoryId) : null;
+        var referencedFactory = factory.Plan == null ? state.References.SelectProjectedConstructor(owner, id) : null;
         var plan = factory.Plan ?? state.References.ConstructorPlan(referencedFactory, nativeNames: false);
         if (id != null && state.Projection.ProjectedConstructorArguments(
             state.Projection.SelectPhysicalClassApplication(owner), plan) is { } physicalArguments)
@@ -158,7 +158,7 @@ static partial class FBoundStarProjectionErasure
             if (plan.Captured > 0 && signature[0] is TypeNode.Fqn selectedOuter &&
                 (owner.DeclarationAssembly == null
                     ? state.Declarations.ProjectedInnerFactories.TryGetValue(innerFactoryId, out var innerFactory)
-                    : state.References.TryPhysicalInstanceFactory(selectedOuter, innerFactoryId, out innerFactory)))
+                    : state.References.TryPhysicalInstanceFactory(selectedOuter, id, out innerFactory)))
             {
                 var methodArgsOnly = plan.InnerSlots()
                     .Select(i => physicalArguments[i]).ToArray();

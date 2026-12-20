@@ -51,6 +51,7 @@ static partial class FBoundStarProjectionErasure
                 Body = Array.Empty<IBirStatement>(),
             };
             var link = RuntimeMethodDefinitions.IdentityOf(factory);
+            link.GeneratedFrom = (MethodRole.ConstructorFactory, id);
             ids.Add(id, link);
             context.Declarations.ProjectedConstructors.Add(factoryId,
                 (owner.ErasedName, name, entry, link));

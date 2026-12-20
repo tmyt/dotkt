@@ -109,13 +109,14 @@ internal static partial class BirGraphJson
         ulong seen = 0;
         OptionalField<string> field0 = default;
         OptionalField<string> field1 = default;
-        OptionalField<bool> field2 = default;
+        OptionalField<string[]> field2 = default;
         OptionalField<bool> field3 = default;
-        OptionalField<SourceDeclarationSignature> field4 = default;
-        OptionalField<int[]> field5 = default;
+        OptionalField<bool> field4 = default;
+        OptionalField<SourceDeclarationSignature> field5 = default;
         OptionalField<int[]> field6 = default;
-        OptionalField<NullableRepresentationFrame> field7 = default;
-        OptionalField<int[]> field8 = default;
+        OptionalField<int[]> field7 = default;
+        OptionalField<NullableRepresentationFrame> field8 = default;
+        OptionalField<int[]> field9 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -131,33 +132,37 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "declarationSignatureAllocation":
+                case "inheritedSources":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadString(ref reader)));
                     break;
-                case "constructorPrimary":
+                case "declarationSignatureAllocation":
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "declarationSemanticSignature":
+                case "constructorPrimary":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceDeclarationSignature>.Null : OptionalField<SourceDeclarationSignature>.Of(SourceDeclarationSignature.Read(ref reader));
+                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
+                case "declarationSemanticSignature":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceDeclarationSignature>.Null : OptionalField<SourceDeclarationSignature>.Of(SourceDeclarationSignature.Read(ref reader));
                     break;
                 case "semanticReifiedIndices":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
-                    break;
-                case "nullableWitnessIndices":
                     Seen(ref seen, 1UL << 6);
                     field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
                     break;
-                case "nullableRepresentationFrame":
+                case "nullableWitnessIndices":
                     Seen(ref seen, 1UL << 7);
-                    field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.Read(ref reader));
+                    field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
+                    break;
+                case "nullableRepresentationFrame":
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.Read(ref reader));
                     break;
                 case "reflectedWitnessIndices":
-                    Seen(ref seen, 1UL << 8);
-                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -167,13 +172,14 @@ internal static partial class BirGraphJson
         {
             DeclarationId = field0,
             DeclarationSourceName = field1,
-            DeclarationSignatureAllocation = field2,
-            ConstructorPrimary = field3,
-            DeclarationSemanticSignature = field4,
-            SemanticReifiedIndices = field5,
-            NullableWitnessIndices = field6,
-            NullableRepresentationFrame = field7,
-            ReflectedWitnessIndices = field8,
+            InheritedSources = field2,
+            DeclarationSignatureAllocation = field3,
+            ConstructorPrimary = field4,
+            DeclarationSemanticSignature = field5,
+            SemanticReifiedIndices = field6,
+            NullableWitnessIndices = field7,
+            NullableRepresentationFrame = field8,
+            ReflectedWitnessIndices = field9,
         };
     }
 
@@ -478,6 +484,8 @@ internal static partial class BirGraphJson
         Require(reader, JsonTokenType.StartObject);
         ulong seen = 0;
         OptionalField<byte[]> field0 = default;
+        OptionalField<int[]> field1 = default;
+        OptionalField<string[]> field2 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -489,6 +497,14 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<byte[]>.Null : OptionalField<byte[]>.Of(Convert.FromBase64String(ReadString(ref reader)));
                     break;
+                case "tokenOffsets":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
+                    break;
+                case "tokenKeys":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadString(ref reader)));
+                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -496,6 +512,8 @@ internal static partial class BirGraphJson
         return new BirOpaqueBytes
         {
             Bytes = field0,
+            TokenOffsets = field1,
+            TokenKeys = field2,
         };
     }
 

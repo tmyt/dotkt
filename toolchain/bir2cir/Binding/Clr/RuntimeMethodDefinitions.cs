@@ -10,6 +10,8 @@ internal sealed class MethodDefinitionIdentity
     internal FieldDefinitionIdentity ProjectedField { get; set; }
     internal string CompilerOverrideKey { get; set; }
     internal ProjectedOverrideOrigin OverrideOrigin { get; set; }
+    internal (MethodRole Role, string Source)? GeneratedFrom { get; set; }
+    internal string EventDeclaration { get; set; }
 }
 internal sealed record ProjectedOverrideOrigin(string Owner, string DeclarationId, BirOverride[] Lineage);
 internal sealed record LocalEventAccessors(MethodDefinitionIdentity Add, MethodDefinitionIdentity Remove, MethodDefinitionIdentity Raise);

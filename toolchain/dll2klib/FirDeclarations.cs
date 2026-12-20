@@ -50,18 +50,9 @@ internal sealed partial class AssemblyScanner
             var (package, chain) = KotlinDefinitionPath(type);
             owners.Add((package, string.Join('/', chain)), type);
         }
-        var methods = new Dictionary<string, MethodDefinitionHandle>(StringComparer.Ordinal);
-        var fields = new Dictionary<string, FieldDefinitionHandle>(StringComparer.Ordinal);
         var authored = new HashSet<MethodDefinitionHandle>();
-        foreach (var field in _md.FieldDefinitions)
-            if (_attrs.DeclarationIdentity(field) is { } fieldIdentity)
-                fields.Add(fieldIdentity.Id, field);
-        foreach (var method in _md.MethodDefinitions)
-            if (_attrs.DeclarationIdentity(method) is { PhysicalOnly: false } identity)
-                methods.Add(identity.Id, method);
         var events = _md.EventDefinitions.Select(handle => _md.GetEventDefinition(handle).GetAccessors())
-            .Select(row => (Id: PublishedEventAdderId(row.Adder), Accessors: row))
-            .Where(row => row.Id != null).ToDictionary(row => row.Id!, row => row.Accessors, StringComparer.Ordinal);
+            .Where(row => !row.Adder.IsNil).ToDictionary(row => row.Adder);
         foreach (var (_, fragment) in parts)
         {
             // The standalone compiler need not know the final PE name. Bind
@@ -75,29 +66,36 @@ internal sealed partial class AssemblyScanner
             var names = new NameTable(fragment);
             var signatures = FragmentSignatures(names);
 
-            string? Take(RepeatedField<CompilerPluginData> data, string role)
+            EntityHandle Take(RepeatedField<CompilerPluginData> data, string role)
             {
                 var link = data.SingleOrDefault(record => names.StringValue(record.PluginId) == role);
                 if (link == null) return default;
                 data.Remove(link);
-                return link.Data.ToStringUtf8();
+                var token = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(link.Data.Span);
+                return token == 0 ? default : MetadataTokens.EntityHandle(token);
             }
 
             MethodDefinitionHandle Bind(RepeatedField<CompilerPluginData> data, RepeatedField<Annotation> annotations,
                 bool topLevel, bool property = false)
             {
-                var id = Take(data, "dotkt.binding");
-                var setter = Take(data, "dotkt.setter") ?? "";
-                if (id == null) return default;
-                if (!methods.TryGetValue(id, out var method))
+                var target = Take(data, "dotkt.binding");
+                var setter = Take(data, "dotkt.setter");
+                if (target.IsNil) return default;
+                var method = (MethodDefinitionHandle)target;
+                if (property && events.TryGetValue(method, out var accessors))
                 {
-                    if (property && events.TryGetValue(DeclarationIdentityCodec.EventAccessorId(id, "add"), out var accessors))
-                        annotations.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: true));
+                    annotations.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: true));
                     return default;
                 }
-                annotations.Add(KotlinDeclarationIdentityAnnotation(names, id, setter));
                 authored.Add(method);
-                if (methods.TryGetValue(setter, out var setterHandle)) authored.Add(setterHandle);
+                var setterKey = "";
+                if (!setter.IsNil)
+                {
+                    var setterHandle = (MethodDefinitionHandle)setter;
+                    authored.Add(setterHandle);
+                    setterKey = _attrs.MethodReference(setterHandle);
+                }
+                annotations.Add(KotlinDeclarationIdentityAnnotation(names, _attrs.MethodReference(method), setterKey));
                 if (topLevel)
                     annotations.Add(ClrExternalFacadeAnnotation(names, _md.GetMethodDefinition(method).GetDeclaringType()));
                 return method;
@@ -110,9 +108,9 @@ internal sealed partial class AssemblyScanner
                         fn.Flags |= 1;
                 foreach (var prop in properties)
                 {
-                    if (Take(prop.CompilerPluginData, "dotkt.field") is { } key)
+                    if (Take(prop.CompilerPluginData, "dotkt.field") is { IsNil: false } key)
                     {
-                        var field = fields[key];
+                        var field = (FieldDefinitionHandle)key;
                         var owner = _md.GetFieldDefinition(field).GetDeclaringType();
                         if (topLevel) prop.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, owner));
                         var marker = ClrFieldAnnotation(names);

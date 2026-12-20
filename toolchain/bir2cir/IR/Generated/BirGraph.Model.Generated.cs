@@ -248,6 +248,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
 {
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> DeclarationSourceName { get; set; }
+    public OptionalField<string[]> InheritedSources { get; set; }
     public OptionalField<bool> DeclarationSignatureAllocation { get; set; }
     public OptionalField<bool> ConstructorPrimary { get; set; }
     public OptionalField<SourceDeclarationSignature> DeclarationSemanticSignature { get; set; }
@@ -278,6 +279,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
     {
         if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
         if (DeclarationSourceName.HasValue) { visit((string)DeclarationSourceName.Value); }
+        if (InheritedSources.HasValue) { foreach (var item0 in InheritedSources.Value) { visit((string)item0); } }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -297,6 +299,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
     };
     public override BirGraphValue DeepClone() => this with
     {
+        InheritedSources = InheritedSources.HasValue ? OptionalField<string[]>.Of(InheritedSources.Value.Select(item0 => item0).ToArray()) : InheritedSources,
         SemanticReifiedIndices = SemanticReifiedIndices.HasValue ? OptionalField<int[]>.Of(SemanticReifiedIndices.Value.Select(item0 => item0).ToArray()) : SemanticReifiedIndices,
         NullableWitnessIndices = NullableWitnessIndices.HasValue ? OptionalField<int[]>.Of(NullableWitnessIndices.Value.Select(item0 => item0).ToArray()) : NullableWitnessIndices,
         ReflectedWitnessIndices = ReflectedWitnessIndices.HasValue ? OptionalField<int[]>.Of(ReflectedWitnessIndices.Value.Select(item0 => item0).ToArray()) : ReflectedWitnessIndices,
@@ -305,6 +308,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
     {
         var result = this with
         {
+            InheritedSources = InheritedSources.HasValue ? OptionalField<string[]>.Of(InheritedSources.Value.Select(item0 => item0).ToArray()) : InheritedSources,
             SemanticReifiedIndices = SemanticReifiedIndices.HasValue ? OptionalField<int[]>.Of(SemanticReifiedIndices.Value.Select(item0 => item0).ToArray()) : SemanticReifiedIndices,
             NullableWitnessIndices = NullableWitnessIndices.HasValue ? OptionalField<int[]>.Of(NullableWitnessIndices.Value.Select(item0 => item0).ToArray()) : NullableWitnessIndices,
             ReflectedWitnessIndices = ReflectedWitnessIndices.HasValue ? OptionalField<int[]>.Of(ReflectedWitnessIndices.Value.Select(item0 => item0).ToArray()) : ReflectedWitnessIndices,
@@ -347,6 +351,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
         => other is BirRoundtripDeclarationIdentity value
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DeclarationSourceName, value.DeclarationSourceName, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(InheritedSources, value.InheritedSources, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<string>.Default.Equals(left0, right0)))
             && EqualField(DeclarationSignatureAllocation, value.DeclarationSignatureAllocation, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ConstructorPrimary, value.ConstructorPrimary, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(DeclarationSemanticSignature, value.DeclarationSemanticSignature, (left, right) => left.SameContent(right))
@@ -359,6 +364,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
         writer.WriteStartObject();
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "declarationSourceName", DeclarationSourceName, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "inheritedSources", InheritedSources, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteStringValue(item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "declarationSignatureAllocation", DeclarationSignatureAllocation, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "constructorPrimary", ConstructorPrimary, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "declarationSemanticSignature", DeclarationSemanticSignature, (writer, value) => { SourceDeclarationSignature.Write(writer, value); });
@@ -373,6 +379,7 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
         var result = new JsonObject();
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (DeclarationSourceName.IsPresent) result["declarationSourceName"] = DeclarationSourceName.IsNull ? null : JsonValue.Create(DeclarationSourceName.Value);
+        if (InheritedSources.IsPresent) result["inheritedSources"] = InheritedSources.IsNull ? null : new JsonArray(InheritedSources.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
         if (DeclarationSignatureAllocation.IsPresent) result["declarationSignatureAllocation"] = DeclarationSignatureAllocation.IsNull ? null : JsonValue.Create(DeclarationSignatureAllocation.Value);
         if (ConstructorPrimary.IsPresent) result["constructorPrimary"] = ConstructorPrimary.IsNull ? null : JsonValue.Create(ConstructorPrimary.Value);
         if (DeclarationSemanticSignature.IsPresent) result["declarationSemanticSignature"] = DeclarationSemanticSignature.IsNull ? null : SourceDeclarationSignature.ToDom(DeclarationSemanticSignature.Value);
@@ -1273,6 +1280,8 @@ internal sealed record CapturedGenericArgument : BirGraphValue
 internal sealed record BirOpaqueBytes : BirGraphValue, IBirAttributeValue
 {
     public OptionalField<byte[]> Bytes { get; set; }
+    public OptionalField<int[]> TokenOffsets { get; set; }
+    public OptionalField<string[]> TokenKeys { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -1293,6 +1302,7 @@ internal sealed record BirOpaqueBytes : BirGraphValue, IBirAttributeValue
     }
     public override void VisitStringFields(Action<string> visit)
     {
+        if (TokenKeys.HasValue) { foreach (var item0 in TokenKeys.Value) { visit((string)item0); } }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -1313,12 +1323,16 @@ internal sealed record BirOpaqueBytes : BirGraphValue, IBirAttributeValue
     public override BirGraphValue DeepClone() => this with
     {
         Bytes = Bytes.HasValue ? OptionalField<byte[]>.Of(Bytes.Value.ToArray()) : Bytes,
+        TokenOffsets = TokenOffsets.HasValue ? OptionalField<int[]>.Of(TokenOffsets.Value.Select(item0 => item0).ToArray()) : TokenOffsets,
+        TokenKeys = TokenKeys.HasValue ? OptionalField<string[]>.Of(TokenKeys.Value.Select(item0 => item0).ToArray()) : TokenKeys,
     };
     public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)
     {
         var result = this with
         {
             Bytes = Bytes.HasValue ? OptionalField<byte[]>.Of(Bytes.Value.ToArray()) : Bytes,
+            TokenOffsets = TokenOffsets.HasValue ? OptionalField<int[]>.Of(TokenOffsets.Value.Select(item0 => item0).ToArray()) : TokenOffsets,
+            TokenKeys = TokenKeys.HasValue ? OptionalField<string[]>.Of(TokenKeys.Value.Select(item0 => item0).ToArray()) : TokenKeys,
         };
         born(this, result);
         return result;
@@ -1356,17 +1370,23 @@ internal sealed record BirOpaqueBytes : BirGraphValue, IBirAttributeValue
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirOpaqueBytes value
-            && EqualField(Bytes, value.Bytes, (left, right) => left.AsSpan().SequenceEqual(right));
+            && EqualField(Bytes, value.Bytes, (left, right) => left.AsSpan().SequenceEqual(right))
+            && EqualField(TokenOffsets, value.TokenOffsets, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)))
+            && EqualField(TokenKeys, value.TokenKeys, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<string>.Default.Equals(left0, right0)));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         WriteOptional(writer, "bytes", Bytes, (writer, value) => { writer.WriteBase64StringValue(value); });
+        WriteOptional(writer, "tokenOffsets", TokenOffsets, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteNumberValue(item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "tokenKeys", TokenKeys, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteStringValue(item0); } writer.WriteEndArray(); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
     {
         var result = new JsonObject();
         if (Bytes.IsPresent) result["bytes"] = Bytes.IsNull ? null : JsonValue.Create(Convert.ToBase64String(Bytes.Value));
+        if (TokenOffsets.IsPresent) result["tokenOffsets"] = TokenOffsets.IsNull ? null : new JsonArray(TokenOffsets.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
+        if (TokenKeys.IsPresent) result["tokenKeys"] = TokenKeys.IsNull ? null : new JsonArray(TokenKeys.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
         projected?.Invoke(this, result);
         return result;
     }

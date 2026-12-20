@@ -23,6 +23,13 @@ static partial class RoundtripMetadata
         if (slot < 0) return attribute;
         var codec = (A.TextValue)attribute.Args[slot];
         var bytes = (A.BytesValue)attribute.Args[slot + 1];
+        if (bytes.TokenKeys != null)
+        {
+            // The bytes become final only after the emitter has allocated the requested rows.
+            if (codec.Value == BirCarrier.MessagePackV1)
+                attribute.Args[slot + 1] = bytes with { DeflateCodec = BirCarrier.MessagePackDeflateV1 };
+            return attribute;
+        }
         var selected = BirCarrier.SelectTransport(codec.Value, bytes.Bytes, release);
         if (selected.Codec == codec.Value) return attribute;
         attribute.Args[slot] = new A.TextValue(selected.Codec);

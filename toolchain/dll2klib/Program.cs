@@ -2151,8 +2151,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             // Suppress the selected singleton slot, not a declaration picked
             // by spelling. Authored properties and fields named INSTANCE survive.
             if (_singletonInstanceFields.Contains(fieldHandle)
-                || typeFacts?.SingletonFieldId is { } singleton
-                    && _attrs.DeclarationIdentity(fieldHandle) is { PhysicalOnly: true } fieldIdentity && fieldIdentity.Id == singleton)
+                || typeFacts?.SingletonField == MetadataTokens.GetToken(fieldHandle))
                 continue;
             if (richEntryIndices?.TryGetValue(fieldHandle, out var entryIndex) == true)
             {
@@ -5962,7 +5961,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     }
 
     private string? PublishedEventAdderId(MethodDefinitionHandle adder) =>
-        !adder.IsNil && _attrs.DeclarationIdentity(adder) is { PhysicalOnly: true } identity ? identity.Id : null;
+        adder.IsNil ? null : _attrs.MethodReference(adder);
 
     private string KotlinPropertySourceName(PropertyDefinition property, PropertyAccessors accessors) =>
         KotlinPropertySourceName(_md, _attrs, property, accessors);
@@ -6001,12 +6000,12 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     // A public view may be the only way to expose an inherited Kotlin signature.
     // Its selected MethodDef is distinct from the ID used for authored source metadata.
-    private string? KlibCallableIdentity(MethodDefinitionHandle method) => _attrs.DeclarationIdentity(method)?.Id;
+    private string? KlibCallableIdentity(MethodDefinitionHandle method) => _attrs.SelectedCallable(method)?.Id;
 
     private DeclarationIdentityCarrier? KotlinDeclarationIdentityCarrier(MethodDefinitionHandle methodHandle)
     {
         // Physical projections are selected by the backend, not by FIR.
-        if (_attrs.DeclarationIdentity(methodHandle) is not { PhysicalOnly: false } identity) return null;
+        if (_attrs.SelectedCallable(methodHandle) is not { PhysicalOnly: false } identity) return null;
         return new DeclarationIdentityCarrier(identity.Id,
             identity.DistinctName ?? _md.GetString(_md.GetMethodDefinition(methodHandle).Name),
             identity.Signature?.Parameters, identity.Signature?.ReturnType,
@@ -6409,7 +6408,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     }
 
     private static string? InheritedKotlinIdentity(InheritedDefaultImplementation inherited) =>
-        SignatureDecoderSeeds.Attributes(inherited.Reader).DeclarationIdentity(inherited.Declaration)?.Id;
+        SignatureDecoderSeeds.Attributes(inherited.Reader).SelectedCallable(inherited.Declaration)?.Id;
 
     private static void RecordProjectedMethod(Annotation binding, NameTable names, MetadataReader reader,
         MethodDefinitionHandle method, TypeNode.Fqn? selectedOwner)

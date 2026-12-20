@@ -199,10 +199,9 @@ static partial class ClrMemberResolution
         var facts = ReferenceMetadataReader.TypeFacts(definition);
         var field = facts?.Companion != null
             ? ReferenceMetadataReader.SelectedCompanionSingleton(definition)
-            : refs.ReadPublishedField(definition, facts?.SingletonFieldId
-                ?? throw new InvalidOperationException($"The selected object '{owner.Name}' has no published singleton storage"),
-                isStatic: true);
-        if (field.DeclaringType != definition || field.IsLiteral)
+            : (FieldInfo)refs.ReadSelectedMember(definition.Module, MemberTypes.Field, facts?.SingletonField
+                ?? throw new InvalidOperationException($"The selected object '{owner.Name}' has no published singleton storage"));
+        if (field.DeclaringType != definition || !field.IsStatic || field.IsLiteral)
             throw new InvalidOperationException($"The singleton storage selected by '{owner.Name}' is not a field on that declaration");
         return metadataBuild
             ? ClrMemberReferences.MetadataDeclaration(refs, field,

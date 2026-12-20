@@ -72,8 +72,9 @@ static partial class SuspendColdLowering
             var selected = _overrideMarkers.Where(marker => marker.DeclarationId.HasValue)
                 .Select(marker => marker.DeclarationId.Value);
             var id = DeclarationIdentityBinding.InheritedProjectionId(_ownerClass, selected);
-            RoundtripMetadata.PublishPhysicalMethodDefinition(task, id);
+            RoundtripMetadata.PublishInheritedMethod(task, _ownerClass, selected.ToArray());
             RoundtripMetadata.PublishPhysicalMethodDefinition(cold, id + "|cold");
+            RuntimeMethodDefinitions.IdentityOf(cold).GeneratedFrom = (MethodRole.Continuation, id);
             // These MethodDefs now own the physical slots. They are not
             // source declarations, but late bridges still need the view's
             // selected lineage instead of inferring an override from a name.
@@ -124,7 +125,13 @@ static partial class SuspendColdLowering
             var markers = _overrideMarkers.Select(marker => (BirOverride)marker.DeepClone()).ToArray();
             if (coldEntry)
                 foreach (var marker in markers)
-                    if (marker.DeclarationId.HasValue) marker.PhysicalDeclarationId = marker.DeclarationId.Value + "|cold";
+                    if (marker.DeclarationId.OrDefault() is { } source)
+                    {
+                        var refs = _module.References;
+                        marker.PhysicalDeclarationId = refs?.SelectedSuspendEntry(marker.Owner.OrDefault(), source) is { } hot
+                            ? ReferenceMetadataReader.ReadMethodDefinitionId(refs.ReferenceColdEntry(hot))
+                            : source + "|cold";
+                    }
             method.Overrides = markers;
             // Each entry implements the corresponding entry of the selected source
             // declaration. A generated carrier forwarder is not another source override.
@@ -184,6 +191,8 @@ static partial class SuspendColdLowering
         void CarryPhysicalSlotFacts(BirFunctionDeclaration method, bool coldEntry)
         {
             method.ExistentialCallable = _m.ExistentialCallable;
+            if (coldEntry && (_declarationId ?? _m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault()) is { } task)
+                RuntimeMethodDefinitions.IdentityOf(method).GeneratedFrom = (MethodRole.Continuation, task);
             // A published synthetic MethodDef has no source ID to copy. Its
             // two physical entries still belong to the same selected slot.
             if (_declarationId == null && _m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } published)

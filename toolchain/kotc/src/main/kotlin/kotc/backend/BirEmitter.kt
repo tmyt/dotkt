@@ -324,6 +324,11 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		fn: org.jetbrains.kotlin.ir.declarations.IrFunction,
 		companionReceiver: TypeNode?,
 	): String {
+			// Built-in function interfaces have no defining DLL. Their canonical
+			// invocation protocol is identified by the selected kind and arity.
+			if (fn is IrSimpleFunction) functionProtocolOwner(fn)?.let {
+				return "invoke:" + it.fqNameWhenAvailable!!.asString()
+			}
 			val owner = when (val parent = fn.parent) {
 				is IrClass -> typeName(parent)
 				// A private callable belongs to its Kotlin source file, not the potentially shared CLR facade.

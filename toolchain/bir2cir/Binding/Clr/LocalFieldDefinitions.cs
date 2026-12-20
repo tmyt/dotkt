@@ -8,7 +8,8 @@ internal sealed class FieldDefinitionIdentity
     internal MethodDefinitionIdentity CanonicalGetter { get; set; }
     internal MethodDefinitionIdentity ProjectedGetter { get; set; }
     internal MethodDefinitionIdentity ProjectedSetter { get; set; }
-    internal ValueStorageMetadata ValueStorage { get; set; }
+    internal sealed record ValueStorageSelection(string Property, string FieldId, string GetterId);
+    internal ValueStorageSelection ValueStorage { get; set; }
 }
 
 static class LocalFieldDefinitions

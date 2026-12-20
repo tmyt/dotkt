@@ -404,7 +404,7 @@ internal sealed class MetadataAttributes
                 ((definition.Attributes & TypeAttributes.Interface) == 0 ||
                  !Has(owner, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false) ||
                  parameters.Any(handle => (_md.GetGenericParameter(handle).Attributes & GenericParameterAttributes.VarianceMask) != 0) ||
-                 !HasExactManagedReferenceMethods(definition, contract)))
+                 !HasExactManagedReferenceMethods(owner, contract)))
                 throw new BadImageFormatException("managed-reference contract requires its selected methods on a generated invariant interface");
             return facts;
         }
@@ -414,15 +414,11 @@ internal sealed class MetadataAttributes
         }
     }
 
-    private bool HasExactManagedReferenceMethods(TypeDefinition definition, ManagedReferenceTypeMetadata contract)
+    private bool HasExactManagedReferenceMethods(TypeDefinitionHandle owner, ManagedReferenceTypeMetadata contract)
     {
-        var methods = definition.GetMethods().Select(handle => (Id: DeclarationIdentity(handle)?.Id,
-            Method: _md.GetMethodDefinition(handle))).ToArray();
-        var slots = methods.Where(method => method.Id == contract.SlotId).Take(2).ToArray();
-        var invokers = methods.Where(method => method.Id == contract.InvokerId).Take(2).ToArray();
-        if (slots.Length != 1 || invokers.Length != 1) return false;
-        if ((slots[0].Method.Attributes & MethodAttributes.Static) != 0
-            || (invokers[0].Method.Attributes & MethodAttributes.Static) == 0) return false;
+        var slotMethod = _md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(contract.SlotMethod));
+        var invokerMethod = _md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(contract.InvokerMethod));
+        if (slotMethod.GetDeclaringType() != owner || invokerMethod.GetDeclaringType() != owner) return false;
 
         // Compare in the same declaring PE, including class/value kind,
         // exact nominal scope, custom modifiers and separate !/!! binders.
@@ -430,8 +426,8 @@ internal sealed class MetadataAttributes
             handle.Kind == HandleKind.TypeReference
                 ? RawSignatureTypeProvider<object?>.ScopedReferenceIdentity(reader, (TypeReferenceHandle)handle)
                 : MetadataTokens.GetToken(handle).ToString(CultureInfo.InvariantCulture));
-        var slot = slots[0].Method.DecodeSignature(shape, genericContext: null);
-        var invoke = invokers[0].Method.DecodeSignature(shape, genericContext: null);
+        var slot = slotMethod.DecodeSignature(shape, genericContext: null);
+        var invoke = invokerMethod.DecodeSignature(shape, genericContext: null);
         return slot.Header.IsInstance && !invoke.Header.IsInstance &&
             (slot.Header.RawValue & ~0x20) == invoke.Header.RawValue &&
             slot.GenericParameterCount == invoke.GenericParameterCount &&
@@ -613,22 +609,35 @@ internal sealed class MetadataAttributes
 
     internal DeclarationIdentityMetadata? DeclarationIdentity(EntityHandle owner)
     {
-        if (owner.IsNil || !DefinesTrustedCarrier(DeclarationIdentityCodec.AttributeName)) return null;
-        return _identities.GetOrAdd(owner, ReadIdentity);
+        if (owner.IsNil) return null;
+        if (owner.Kind == HandleKind.MethodDefinition && !IsStandardLibrary) return Member(owner)?.Callable;
+        return PhysicalIdentity(owner);
+    }
+
+    private DeclarationIdentityMetadata? PhysicalIdentity(EntityHandle owner) =>
+        DefinesTrustedCarrier(DeclarationIdentityCodec.AttributeName) ? _identities.GetOrAdd(owner, ReadIdentity) : null;
+
+    // KLIB and the reference reader must use the same selected MethodDef. The
+    // declaration key is opaque to kotc; the token includes the ECMA table tag.
+    internal string MethodReference(MethodDefinitionHandle method) =>
+        $"{_md.GetGuid(_md.GetModuleDefinition().Mvid):N}:{MetadataTokens.GetToken(method):X8}";
+
+    internal DeclarationIdentityMetadata? SelectedCallable(MethodDefinitionHandle method)
+    {
+        var declaration = DeclarationIdentity(method);
+        return declaration is { PhysicalOnly: false } && (!IsStandardLibrary || Member(method)?.Link != null)
+            ? declaration with { Id = MethodReference(method) } : declaration;
     }
 
     internal FieldDefinitionHandle SelectedValueField(TypeDefinitionHandle owner, ValueStorageMetadata storage)
     {
-        var definition = _md.GetTypeDefinition(owner);
-        var fields = definition.GetFields().Where(handle =>
-            DeclarationIdentity(handle) is { PhysicalOnly: true } id && id.Id == storage.FieldId).ToArray();
-        if (fields is not [var field] || (_md.GetFieldDefinition(field).Attributes & FieldAttributes.Static) != 0)
+        var field = (FieldDefinitionHandle)MetadataTokens.EntityHandle(storage.FieldToken);
+        if (_md.GetFieldDefinition(field).GetDeclaringType() != owner || (_md.GetFieldDefinition(field).Attributes & FieldAttributes.Static) != 0)
             throw new InvalidDataException("The Kotlin value-class storage has no exact instance FieldDef");
-        if (storage.GetterId is { } getterId)
+        if (storage.GetterToken is { } getterToken)
         {
-            var getters = definition.GetMethods().Where(handle =>
-                DeclarationIdentity(handle) is { PhysicalOnly: false } id && id.Id == getterId).ToArray();
-            if (getters is not [var getter] || PhysicalMemberFrame(getter) is not { Static: false, MethodArity: 0, OperandCount: 0 })
+            var getter = (MethodDefinitionHandle)MetadataTokens.EntityHandle(getterToken);
+            if (_md.GetMethodDefinition(getter).GetDeclaringType() != owner || PhysicalMemberFrame(getter) is not { Static: false, MethodArity: 0, OperandCount: 0 })
                 throw new InvalidDataException("The Kotlin value-class storage has no exact instance getter MethodDef");
             var accessor = Member(getter)?.Accessor;
             var association = NativePropertyAccessor(getter);
@@ -721,10 +730,16 @@ internal sealed class MetadataAttributes
             var method = _md.GetMethodDefinition(handle);
             var physicalName = _md.GetString(method.Name);
             if (physicalName == ".cctor") throw new BadImageFormatException("no Kotlin member facts on a type initializer");
-            var identity = DeclarationIdentity(handle);
+            var identity = PhysicalIdentity(handle);
             var arity = identity?.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count;
             var target = physicalName == ".ctor" ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
-            var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity, PhysicalMemberFrame(handle));
+            var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity, PhysicalMemberFrame(handle),
+                _md.GetGuid(_md.GetModuleDefinition().Mvid), MetadataTokens.GetToken(handle));
+            if (facts.Callable != null)
+            {
+                identity = facts.Callable;
+                arity = identity.NullableFrame?.SourceArity ?? arity;
+            }
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
                 MemberInvocationCodec.ValidateAddressOperands(plan, NativeSignatureReader.Declaration(_md, handle).ParameterTypes);
 
@@ -865,15 +880,19 @@ internal sealed class MetadataAttributes
         {
             var row = _md.GetCustomAttribute(handle);
             if (!IsExactTrustedCarrier(row, name)) continue;
-            _ = DeclarationIdentity(row.Parent);
+            _ = PhysicalIdentity(row.Parent);
         }
     }
 
     internal IReadOnlyDictionary<int, DeclarationIdentityMetadata> ReadIdentityTable()
     {
         ValidateDeclarationIdentities();
-        return _identities.Where(pair => pair.Value is not null)
-            .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
+        var identities = _identities.Where(pair => pair.Value is not null)
+            .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => IsStandardLibrary && pair.Key.Kind == HandleKind.MethodDefinition
+                ? SelectedCallable((MethodDefinitionHandle)pair.Key)! : pair.Value!);
+        foreach (var (row, member) in ReadMemberTable())
+            if (member.Callable != null) identities.Add(row, member.Callable);
+        return identities;
     }
 
     private DeclarationIdentityMetadata? ReadIdentity(EntityHandle owner)

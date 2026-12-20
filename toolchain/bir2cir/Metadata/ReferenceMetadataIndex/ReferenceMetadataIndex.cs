@@ -130,8 +130,26 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner.KotlinAssembly == null || selectedSourceIds.Length == 0 || IsAliasedOwner(owner)) return null;
         var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner),
             selectedSourceIds);
-        if (cold) id += "|cold";
-        return TryPublishedMethodDefinition(DefinitionOf(owner), id, out _) ? id : null;
+        if (!TryPublishedMethodDefinition(DefinitionOf(owner), id, out var binding)) return null;
+        return cold ? ReferenceMetadataReader.ReadMethodDefinitionId(ReferenceColdEntry(SelectedReferenceMethod(binding))) : id;
+    }
+
+    internal MethodInfo SelectedEventAccessor(TypeNode.Fqn owner, string eventId, string role)
+    {
+        var type = DefinitionOf(owner);
+        var reader = _universe.ModuleMetadata(type.Module);
+        var adder = PublishedToken(type.Module, eventId);
+        var accessors = reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.MetadataToken))
+            .GetEvents().Select(handle => reader.GetEventDefinition(handle).GetAccessors())
+            .Single(row => MetadataTokens.GetToken(row.Adder) == adder);
+        var target = role switch
+        {
+            "add" => accessors.Adder,
+            "remove" => accessors.Remover,
+            "raise" => accessors.Raiser,
+            _ => throw new ArgumentOutOfRangeException(nameof(role))
+        };
+        return (MethodInfo)ReadSelectedMember(type.Module, MemberTypes.Method, MetadataTokens.GetToken(target));
     }
 
     internal MethodInfo ReadPublishedMethodDefinition(TypeNode.Fqn owner, string id)
@@ -432,10 +450,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && binding.MethodArity == methodArity && binding.IsStatic == isStatic
                 ? binding.ReturnTypeNode : null;
 
-    internal bool DeclarationsShareProducer(string left, string right) =>
-        TryReadSourceMethod(left, out var source) && source.DeclaringReference is { } declared
-        && TryReadSourceMethod(right, out var companion) && companion.DeclaringReference is { } projected
-        && declared.AssemblyName == projected.AssemblyName;
+    internal string ProjectedEntry(string source, MethodRole role = MethodRole.ConstraintEntry)
+    {
+        if (SelectedReferenceMethod(source) is not { } method) return null;
+        var row = ReferenceMetadataReader.GeneratedEntryToken(method, role);
+        return row == 0 ? null : $"{method.Module.ModuleVersionId:N}:{row:X8}";
+    }
 
     internal TypeNode SelectedCarrierInvocationResult(string id, TypeNode.Fqn owner, int methodArity, bool isStatic)
     {
@@ -477,8 +497,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         factory = default;
         foreach (var contract in SelectedReferenceContracts(semanticOwner))
         {
-            if (contract.Declaration != id) continue;
             var member = ManagedReferenceSlot(contract.Owner, contract.Methods);
+            if (member.FactoryFor != id) continue;
             var owner = contract.Owner with { Args = contract.Slots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray() };
             var reference = ImportManagedReferenceContract(owner, member, contract.Methods);
             factory = new FBoundStarProjectionErasure.ProjectedInnerEntry.Managed(reference);
@@ -486,7 +506,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (!TryReferenceExistentialCarrier(semanticOwner, out var carrier)
             || !TryMembersByBirOwner(carrier, out var slots)) return false;
-        var binding = slots.SingleOrDefault(m => m.DeclarationId == id && !m.IsStatic);
+        var binding = slots.SingleOrDefault(m => m.FactoryFor == id && !m.IsStatic);
         if (binding?.ParamTypeNodes == null || binding.ReturnTypeNode == null) return false;
         factory = new FBoundStarProjectionErasure.ProjectedInnerEntry.Imported(carrier, binding);
         return true;
@@ -505,13 +525,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // A preserved override edge selects this declaration before signature erasure. Return its complete open CLR
     // signature, including modifiers; the consumer closes the selected declaring owner through its supertype graph.
-    internal bool TryDeclarationSignatureSlot(string id, out ReferencedDeclarationSlot declaration, bool requireOverridable = false)
+    internal bool TryDeclarationSignatureSlot(string id, out ReferencedDeclarationSlot declaration, bool requireOverridable = false,
+        MethodInfo selectedMethod = null)
     {
         declaration = null;
-        if (id == null || !TryReadSourceMethod(id, out var binding) || binding.IsStatic
+        var binding = selectedMethod != null ? BindingOfMethodDef(selectedMethod)
+            : id != null && TryReadSourceMethod(id, out var source) ? source : null;
+        if (binding == null || binding.IsStatic
             || (requireOverridable && (!binding.IsVirtual || binding.IsFinal))) return false;
         var owner = binding.DeclarationPhysicalOwner ?? binding.Owner;
-        var method = SelectedReferenceMethod(binding);
+        var method = selectedMethod ?? SelectedReferenceMethod(binding);
         var emitted = method == null ? null : EmittedMethodOf(method, requireCounterpart: false);
         if (method != null && emitted == null) return false;
         var signature = emitted == null ? null : LinkMethodSignature(emitted, required: true);
@@ -1100,6 +1123,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 }
                 if (m.PublishedPhysicalId is { } published && m.DeclaringReference is { } physicalDeclaring)
                 {
+                    var rowKey = $"{physicalDeclaring.ModuleVersionId:N}:{m.MetadataToken:X8}";
+                    if (rowKey != published) _publishedMethodById.TryAdd(rowKey, new() { [physicalDeclaring] = m });
                     if (!_publishedMethodById.TryGetValue(published, out var physicalDefinitions))
                         _publishedMethodById.Add(published, physicalDefinitions = new());
                     if (!physicalDefinitions.TryAdd(physicalDeclaring, m)
@@ -1304,11 +1329,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal MethodInfo PublishedColdEntry(MethodInfo hot)
     {
         var source = SourceDeclarationOf(hot);
-        var id = (source == null ? null : ReadMethodDefinitionId(source)) ?? throw new InvalidOperationException(
-            $"bir2cir: selected suspend MethodDef '{hot.DeclaringType}::{hot}' has no declaration identity");
-        var cold = SelectDeclarationTwin(source.DeclaringType.GetMethods(MemberProbeFlags)
-            .Where(candidate => candidate.IsStatic == source.IsStatic), ReadMethodDefinitionId, id + "|cold");
+        var cold = ReferenceColdEntry(source);
         return source == hot ? cold : MappedMember(cold, requireCounterpart: true);
+    }
+
+    internal MethodInfo ReferenceColdEntry(MethodInfo hot) =>
+        (MethodInfo)ReadSelectedMember(hot.Module, MemberTypes.Method, ReferenceMetadataReader.GeneratedEntryToken(hot, MethodRole.Continuation));
+
+    internal MethodInfo SelectedSuspendEntry(TypeNode owner, string id)
+    {
+        // When building the implementation, the reference image supplies
+        // source facts; its MethodDefs are not external call targets.
+        var hot = owner is TypeNode.Fqn scoped && HasPublishedMethodDefinition(scoped, id)
+            ? ReadPublishedMethodDefinition(scoped, id) : SelectedReferenceMethod(id);
+        return hot != null && _runtimeStdlibBuild && hot.Module.Assembly.GetName().Name == CompileStdlibName
+            ? null : hot;
     }
 
     internal bool HasRestrictsSuspension(TypeNode.Fqn receiver)
@@ -2418,7 +2453,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return ReadSelectedMember(module, memberType, matches[0]);
     }
 
-    MemberInfo ReadSelectedMember(Module module, MemberTypes memberType, int token)
+    internal MemberInfo ReadSelectedMember(Module module, MemberTypes memberType, int token)
     {
         // The physical declaration has already been selected. Reflection needs a
         // Type to expose it; read its actual TypeDef from that row, not the
@@ -2450,10 +2485,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal FieldInfo ReadPublishedField(Type openOwner, string id, bool isStatic)
     {
-        var field = (FieldInfo)ReadIdentifiedMember(openOwner.Module, MemberTypes.Field, id, requireCounterpart: true);
+        var module = openOwner.Module;
+        var field = (FieldInfo)(module.Assembly.GetName().Name == CompileStdlibName
+            ? ReadIdentifiedMember(module, MemberTypes.Field, id, requireCounterpart: true)
+            : ReadSelectedMember(module, MemberTypes.Field, PublishedToken(module, id)));
         if (field.IsStatic != isStatic)
             throw new InvalidOperationException($"Published field identity '{id}' has the wrong storage kind");
         return field;
+    }
+
+    static int PublishedToken(Module module, string id)
+    {
+        if (id.Length != 41 || id[32] != ':' || Guid.ParseExact(id.AsSpan(0, 32), "N") != module.ModuleVersionId)
+            throw new InvalidOperationException($"Selected definition '{id}' does not belong to '{module.Name}'");
+        return int.Parse(id.AsSpan(33), System.Globalization.NumberStyles.HexNumber);
     }
 
     /// <summary>
@@ -2977,14 +3022,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     bool IsSeparateShippedImage(Assembly assembly) =>
         assembly == _universe.PhysicalStdlib && CompileStdlibName != assembly.GetName().Name;
 
-    // A shipped link can name a different TypeDef and member. Only the published
-    // definition ID identifies the corresponding row in the reference image.
-    MemberInfo ReferenceMemberOf(MemberTypes kind, string identity)
-    {
-        var reference = _universe.Assemblies.SingleOrDefault(assembly => assembly.GetName().Name == CompileStdlibName);
-        return reference == null ? null : ReadIdentifiedMember(reference.ManifestModule, kind, identity, requireCounterpart: false);
-    }
-
     T SourceDeclarationOf<T>(T selected) where T : MemberInfo
     {
         if (!IsSeparateShippedImage(selected.Module.Assembly)) return selected;
@@ -2993,18 +3030,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return token == 0 ? null : (T)ReadSelectedMember(reference, selected.MemberType, token);
     }
 
-    // The field's producer publishes the identifier of the exact carrier
-    // method for this storage and role. Names belong to the selected rows.
+    // Accessors on the carrier project the selected FieldDef in the same PE.
     internal ReferencedFieldProjection ProjectedFieldSlot(FieldInfo field, bool setter)
     {
         if (field == null || field.IsStatic || setter && field.IsInitOnly
-            || SourceDeclarationOf(field) is not { } source || ReadMemberDefinitionId(source) is not { } identity
+            || SourceDeclarationOf(field) is not { } source
             || !TryReferenceExistentialCarrier(ClrDefinitionType(source.DeclaringType), out var carrier)
-            || !TryExistentialSemanticOwner(carrier, out var semanticOwner)
-            || DefinitionOf(carrier) is not { } declaring) return null;
-        var accessor = FBoundStarProjectionErasure.FieldProjectionAccessorIdentity(identity, setter ? "set" : "get");
-        var slotId = FBoundStarProjectionErasure.ExistentialSlotIdentity(accessor, semanticOwner);
-        if (!TryPublishedMethodDefinition(declaring, slotId, out var slot)) return null;
+            || DefinitionOf(carrier) is not { } declaring || declaring.Module != source.Module
+            || TypeKeyOf(declaring) is not { } key) return null;
+        var slot = DeclaredMembersOf(key)?.SingleOrDefault(m => m.ProjectedDefinition == source.MetadataToken
+            && m.AccessorKind == (setter ? "set" : "get"));
+        if (slot == null) return null;
         if (!slot.IsPublic || slot.IsStatic || slot.MethodArity != 0 || slot.ParamCount != (setter ? 1 : 0)
             || slot.ParamTypeNodes == null || slot.ReturnTypeNode == null)
             throw new InvalidOperationException("The selected existential field accessor has an invalid declaration shape");
@@ -3090,7 +3126,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (!TryReadSourceMethod(id, out var source) || source.IsStatic
             || source.MethodArity != arity || source.ParamCount != parameterCount) return false;
         sourceResult = source.NullableGenericRet ?? source.SuspendReturnType ?? source.KotlinReturnType ?? source.ReturnTypeNode;
-        return sourceResult != null && TrySelectedStarSlot(receiver, id, arity, parameterCount, out owner, out slot);
+        return sourceResult != null && TrySelectedStarSlot(receiver, id, MethodDefinitionOf(source), arity, parameterCount, out owner, out slot);
     }
 
     internal bool TryProjectedMethodSlot(TypeNode.Fqn receiver, MethodInfo selected,
@@ -3098,13 +3134,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         owner = null; slot = null;
         if (selected.IsStatic || SourceDeclarationOf(selected) is not { } source || ReadMethodDefinitionId(source) is not { } id
-            || !TrySelectedStarSlot(receiver, id, selected.GetGenericArguments().Length, selected.GetParameters().Length,
+            || !TrySelectedStarSlot(receiver, id, new MethodDefOrigin(source.Module.Assembly.GetName().Name,
+                source.Module.ModuleVersionId, source.MetadataToken), selected.GetGenericArguments().Length, selected.GetParameters().Length,
                 out owner, out var binding)) return false;
         slot = SelectedReferenceMethod(binding);
         return slot != null;
     }
 
-    bool TrySelectedStarSlot(TypeNode.Fqn receiver, string id, int arity, int parameterCount,
+    static bool ProjectsDefinition(MemberBinding slot, MethodDefOrigin? source, string physicalId) =>
+        slot.ProjectedDefinition is { } token
+            ? slot.DeclaringReference is { } owner && new MethodDefOrigin(owner.AssemblyName, owner.ModuleVersionId, token) == source
+            : (slot.PublishedPhysicalId ?? slot.DeclarationId) == physicalId;
+
+    bool TrySelectedStarSlot(TypeNode.Fqn receiver, string id, MethodDefOrigin? source, int arity, int parameterCount,
         out TypeNode.Fqn owner, out MemberBinding slot)
     {
         owner = null; slot = null;
@@ -3119,7 +3161,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             // Both publication forms live on this TypeDef. The global source-ID
             // index cannot supply a different module's slot or its application.
             foreach (var member in declarations.Where(member =>
-                (member.PublishedPhysicalId == physicalId || member.DeclarationId == physicalId)
+                ProjectsDefinition(member, source, physicalId)
                 && member.IsPublic && !member.IsStatic && member.MethodArity == arity
                 && member.ParamCount == parameterCount && member.ParamTypeNodes != null && member.ReturnTypeNode != null))
             {
@@ -3183,8 +3225,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             throw new InvalidOperationException($"Existential carrier '{candidateOwner.Name}' has no semantic owner");
         var slotIdentity = FBoundStarProjectionErasure.ExistentialSlotIdentity(declarationId, semanticOwner);
         var candidates = members.Where(m => !m.IsStatic
-            && ((m.PublishedPhysicalId ?? m.DeclarationId) == slotIdentity
-                || !publishedNativeView && m.SourcePropertyName == null && m.SourceMethodDeclaration == declarationId)).Distinct().ToList();
+            && (ProjectsDefinition(m, MethodDefinitionOf(declaration), slotIdentity)
+                || m.ProjectedDefinition == null && !publishedNativeView && m.SourcePropertyName == null
+                    && m.SourceMethodDeclaration == declarationId)).Distinct().ToList();
         if (candidates.Count > 1)
             throw new InvalidOperationException($"Declaration '{declarationId}' has {candidates.Count} existential slots on '{candidateOwner.Name}'");
         if (candidates.Count == 0) return MissingProjection();
@@ -5341,6 +5384,8 @@ sealed record MemberBinding(string Owner, string Name, int ParamCount, string In
     public TypeNode[] SignatureParameters { get; init; }
     public string SourceMethodDeclaration { get; init; }
     public string PublishedPhysicalId { get; init; }
+    public int? ProjectedDefinition { get; init; }
+    public string FactoryFor { get; init; }
     public int[] ReflectedWitnessIndices { get; init; }
     public string ValueAdapter { get; init; }
     public string ValueSlot { get; init; }

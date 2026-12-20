@@ -11,6 +11,13 @@ namespace DotKt.Bir;
 
 internal enum MemberMetadataTarget { Method, Constructor, Field }
 
+internal enum MethodRole { Inherited = 13, Projection = 14, Continuation = 15, ConstructorFactory = 16, ConstraintEntry = 17, ConstraintDispatch = 18, ConstructedDispatch = 19 }
+internal sealed record MethodLink(MethodRole Role, byte[] Rows, string[]? Sources = null)
+{
+    internal int Row(int index = 0) =>
+        System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(Rows.AsSpan(index * sizeof(int)));
+}
+
 [Flags]
 internal enum MemberFlags
 {
@@ -77,12 +84,14 @@ internal sealed record MemberMetadata(
     string? ExtensionCore = null,
     MemberInnerFactory? InnerFactory = null,
     MemberInvocationPlan? InvocationPlan = null,
-    SlotMetadata? FieldSlot = null)
+    SlotMetadata? FieldSlot = null,
+    MethodLink? Link = null,
+    DeclarationIdentityMetadata? Callable = null)
 {
     internal bool IsEmpty => Flags == MemberFlags.None && Visibility is null && Origin is null &&
         Bounds is null && SuspendResult is null && Accessor is null && Storage is null &&
         LateinitState is null && CompanionExtension is null && ExtensionCore is null &&
-        InnerFactory is null && InvocationPlan is null && FieldSlot is null;
+        InnerFactory is null && InvocationPlan is null && FieldSlot is null && Link is null && Callable is null;
 }
 
 internal static class MemberMetadataCodec
@@ -90,26 +99,31 @@ internal static class MemberMetadataCodec
     internal const string AttributeName = CompilerCarrierCatalog.Binding;
     private const int Flags = 0, Visibility = 1, Origin = 2, Bounds = 3, SuspendResult = 4;
     private const int Accessor = 5, Storage = 6, LateinitState = 7, CompanionExtension = 8, ExtensionCore = 9;
-    private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12;
+    private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = (int)MethodRole.ConstructedDispatch + 1, Last = Callable;
     private const MemberFlags SupportedFlags = MemberFlags.Suspend |
         MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
         MemberFlags.InheritedPublicDeclaration;
 
     internal static byte[] Encode(MemberMetadata value, MemberMetadataTarget target, int sourceArity = 0,
-        MemberPhysicalFrame? physicalFrame = null)
+        MemberPhysicalFrame? physicalFrame = null, DefinitionOperands? operands = null)
     {
         Validate(value, target, sourceArity, physicalFrame);
-        return BirCarrier.EncodeMetadata(value, Write);
+        if (operands == null) return BirCarrier.EncodeMetadata(value,
+            (ref MessagePackWriter writer, MemberMetadata facts) => Write(ref writer, facts, null));
+        var writer = new MessagePackWriter(operands.Output);
+        Write(ref writer, value, operands);
+        writer.Flush();
+        return operands.Output.WrittenSpan.ToArray();
     }
 
     internal static MemberMetadata Decode(string codec, byte[] content, MemberMetadataTarget target, int sourceArity = 0,
-        MemberPhysicalFrame? physicalFrame = null)
+        MemberPhysicalFrame? physicalFrame = null, Guid module = default, int token = 0)
     {
         try
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
             var count = reader.ReadMapHeader();
-            if (count < 1 || count > FieldSlot + 1) throw new FormatException("invalid field count");
+            if (count < 1 || count > Last + 1) throw new FormatException("invalid field count");
             var seen = 0;
             var flags = MemberFlags.None;
             string? visibility = null;
@@ -124,34 +138,48 @@ internal static class MemberMetadataCodec
             MemberInnerFactory? innerFactory = null;
             MemberInvocationPlan? invocationPlan = null;
             SlotMetadata? fieldSlot = null;
+            MethodLink? link = null;
+            DeclarationIdentityMetadata? callable = null;
             for (var i = 0; i < count; i++)
             {
                 var key = reader.ReadInt32();
-                if (key is < 0 or > FieldSlot || (seen & (1 << key)) != 0)
+                if (key is < 0 or > Last || (seen & (1 << key)) != 0)
                     throw new FormatException("unknown or duplicate field");
                 seen |= 1 << key;
                 switch (key)
                 {
                     case Flags: flags = ReadFlags(ref reader); break;
                     case Visibility: visibility = IrMessagePack.ReadString(ref reader); break;
-                    case Origin: origin = ReadOrigin(ref reader); break;
+                    case Origin: origin = ReadOrigin(ref reader, module); break;
                     case Bounds: bounds = ReadBounds(ref reader, sourceArity); break;
                     case SuspendResult: suspendResult = ReadSuspendResult(ref reader); break;
-                    case Accessor: accessor = ReadAccessor(ref reader); break;
+                    case Accessor: accessor = ReadAccessor(ref reader, module); break;
                     case Storage: storage = ReadStorage(ref reader); break;
-                    case LateinitState: lateinitState = ReadLateinitState(ref reader); break;
+                    case LateinitState: lateinitState = ReadLateinitState(ref reader, module); break;
                     case CompanionExtension: companionExtension = ReadCompanionExtension(ref reader); break;
                     case ExtensionCore: extensionCore = IrMessagePack.ReadString(ref reader); break;
-                    case InnerFactory: innerFactory = MemberInvocationCodec.ReadInner(ref reader); break;
+                    case InnerFactory: innerFactory = MemberInvocationCodec.ReadInner(ref reader, module); break;
                     case FieldSlot:
                         fieldSlot = SlotMetadataCodec.Decode(BirCarrier.MessagePackV1, reader.ReadRaw().ToArray(), SlotMetadataTarget.Field);
                         break;
-                    case InvocationPlan: invocationPlan = MemberInvocationCodec.ReadPlan(ref reader); break;
+                    case InvocationPlan: invocationPlan = MemberInvocationCodec.ReadPlan(ref reader, module); break;
+                    case Callable:
+                        callable = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, reader.ReadRaw().ToArray(),
+                            physicalFrame?.MethodArity ?? sourceArity, target == MemberMetadataTarget.Constructor, $"{module:N}:{token:X8}");
+                        sourceArity = callable.NullableFrame?.SourceArity ?? sourceArity;
+                        break;
+                    case (int)MethodRole.Inherited:
+                        var sources = new string[reader.ReadArrayHeader()];
+                        for (var index = 0; index < sources.Length; ++index)
+                            sources[index] = DefinitionOperands.Read(ref reader, module);
+                        link = new(MethodRole.Inherited, [], sources);
+                        break;
+                    case > FieldSlot: link = new((MethodRole)key, reader.ReadBytes()!.Value.ToArray()); break;
                 }
             }
             if (!reader.End) throw new FormatException("trailing member data");
             var value = new MemberMetadata(flags, visibility, origin, bounds, suspendResult,
-                accessor, storage, lateinitState, companionExtension, extensionCore, innerFactory, invocationPlan, fieldSlot);
+                accessor, storage, lateinitState, companionExtension, extensionCore, innerFactory, invocationPlan, fieldSlot, link, callable);
             Validate(value, target, sourceArity, physicalFrame);
             return value;
         }
@@ -209,14 +237,19 @@ internal static class MemberMetadataCodec
         MemberInvocationCodec.Validate(value.InnerFactory, value.InvocationPlan, physicalFrame);
     }
 
-    private static void Write(ref MessagePackWriter writer, MemberMetadata value)
+    private static void Write(ref MessagePackWriter writer, MemberMetadata value, DefinitionOperands? operands)
     {
         writer.WriteMapHeader((value.Flags != MemberFlags.None ? 1 : 0) + (value.Visibility is null ? 0 : 1)
             + (value.Origin is null ? 0 : 1) + (value.Bounds is null ? 0 : 1) + (value.SuspendResult is null ? 0 : 1)
             + (value.Accessor is null ? 0 : 1) + (value.Storage is null ? 0 : 1) + (value.LateinitState is null ? 0 : 1)
             + (value.CompanionExtension is null ? 0 : 1) + (value.ExtensionCore is null ? 0 : 1)
             + (value.InnerFactory is null ? 0 : 1) + (value.InvocationPlan is null ? 0 : 1)
-            + (value.FieldSlot is null ? 0 : 1));
+            + (value.FieldSlot is null ? 0 : 1) + (value.Link is null ? 0 : 1) + (value.Callable is null ? 0 : 1));
+        if (value.Callable is { } callable)
+        {
+            writer.Write(Callable);
+            DeclarationIdentityCodec.WriteFacts(ref writer, callable);
+        }
         if (value.Flags != MemberFlags.None) { writer.Write(Flags); writer.Write((int)value.Flags); }
         if (value.Visibility is { } visibility) { writer.Write(Visibility); IrMessagePack.WriteString(ref writer, visibility); }
         if (value.Origin is { } origin)
@@ -224,7 +257,7 @@ internal static class MemberMetadataCodec
             writer.Write(Origin);
             writer.WriteMapHeader((origin.SourceDeclaration is null ? 0 : 1) + (origin.Name is null ? 0 : 1)
                 + (origin.UseOwnName ? 1 : 0));
-            if (origin.SourceDeclaration is { } id) { writer.Write("sourceDeclaration"); DeclarationIdentityCodec.WriteId(ref writer, id); }
+            if (origin.SourceDeclaration is { } id) { writer.Write("sourceDeclaration"); DefinitionOperands.Write(ref writer, id, operands); }
             if (origin.Name is { } name) { writer.Write("name"); IrMessagePack.WriteString(ref writer, name); }
             if (origin.UseOwnName) { writer.Write("useOwnName"); writer.Write(true); }
         }
@@ -256,7 +289,11 @@ internal static class MemberMetadataCodec
             WriteText(ref writer, "kind", accessor.Kind);
             WriteText(ref writer, "association", accessor.Association);
             WriteText(ref writer, "sourceAssociation", accessor.SourceAssociation);
-            WriteText(ref writer, "eventAdderId", accessor.EventAdderId);
+            if (accessor.EventAdderId is { } adder)
+            {
+                writer.Write("eventAdderId");
+                DefinitionOperands.Write(ref writer, adder, operands);
+            }
             if (accessor.Inherited) { writer.Write("inherited"); writer.Write(true); }
             WriteText(ref writer, "inheritedEventAdderKey", accessor.InheritedEventAdderKey);
         }
@@ -272,7 +309,7 @@ internal static class MemberMetadataCodec
             writer.Write(LateinitState);
             writer.WriteMapHeader(2);
             WriteText(ref writer, "owner", state.Owner);
-            WriteText(ref writer, "declaration", state.Declaration);
+            writer.Write("declaration"); DefinitionOperands.Write(ref writer, state.Declaration, operands);
         }
         if (value.CompanionExtension is { } extension)
         {
@@ -283,9 +320,19 @@ internal static class MemberMetadataCodec
             WriteText(ref writer, "kind", extension.Kind);
         }
         if (value.ExtensionCore is { } core) { writer.Write(ExtensionCore); IrMessagePack.WriteString(ref writer, core); }
-        if (value.InnerFactory is { } inner) { writer.Write(InnerFactory); MemberInvocationCodec.WriteInner(ref writer, inner); }
-        if (value.InvocationPlan is { } plan) { writer.Write(InvocationPlan); MemberInvocationCodec.WritePlan(ref writer, plan); }
+        if (value.InnerFactory is { } inner) { writer.Write(InnerFactory); MemberInvocationCodec.WriteInner(ref writer, inner, operands); }
+        if (value.InvocationPlan is { } plan) { writer.Write(InvocationPlan); MemberInvocationCodec.WritePlan(ref writer, plan, operands); }
         if (value.FieldSlot is { } slot) { writer.Write(FieldSlot); SlotMetadataCodec.WriteField(ref writer, slot); }
+        if (value.Link is { } link)
+        {
+            writer.Write((int)link.Role);
+            if (link.Sources is { } sources)
+            {
+                writer.WriteArrayHeader(sources.Length);
+                foreach (var source in sources) DefinitionOperands.Write(ref writer, source, operands);
+            }
+            else writer.Write(link.Rows);
+        }
     }
 
     private static void WriteText(ref MessagePackWriter writer, string key, string? value)
@@ -295,7 +342,7 @@ internal static class MemberMetadataCodec
         IrMessagePack.WriteString(ref writer, value);
     }
 
-    private static MemberPropertyAccessor ReadAccessor(ref MessagePackReader reader)
+    private static MemberPropertyAccessor ReadAccessor(ref MessagePackReader reader, Guid module)
     {
         var count = reader.ReadMapHeader();
         if (count is < 1 or > 7) throw new FormatException("invalid accessor field count");
@@ -308,7 +355,7 @@ internal static class MemberMetadataCodec
                 case "kind" when kind is null: kind = IrMessagePack.ReadString(ref reader); break;
                 case "association" when association is null: association = IrMessagePack.ReadString(ref reader); break;
                 case "sourceAssociation" when source is null: source = IrMessagePack.ReadString(ref reader); break;
-                case "eventAdderId" when eventAdderId is null: eventAdderId = IrMessagePack.ReadString(ref reader); break;
+                case "eventAdderId" when eventAdderId is null: eventAdderId = DefinitionOperands.Read(ref reader, module); break;
                 case "inherited" when !inherited && reader.ReadBoolean(): inherited = true; break;
                 case "inheritedEventAdderKey" when inheritedAdderKey is null: inheritedAdderKey = IrMessagePack.ReadString(ref reader); break;
                 default: throw new FormatException("unknown or duplicate accessor field");
@@ -330,7 +377,7 @@ internal static class MemberMetadataCodec
         return new(owner ?? throw new FormatException("missing storage owner"), field ?? throw new FormatException("missing storage field"));
     }
 
-    private static MemberLateinitState ReadLateinitState(ref MessagePackReader reader)
+    private static MemberLateinitState ReadLateinitState(ref MessagePackReader reader, Guid module)
     {
         if (reader.ReadMapHeader() != 2) throw new FormatException("invalid lateinit state field count");
         string? owner = null, declaration = null;
@@ -338,7 +385,7 @@ internal static class MemberMetadataCodec
             switch (IrMessagePack.ReadString(ref reader))
             {
                 case "owner" when owner is null: owner = IrMessagePack.ReadString(ref reader); break;
-                case "declaration" when declaration is null: declaration = IrMessagePack.ReadString(ref reader); break;
+                case "declaration" when declaration is null: declaration = DefinitionOperands.Read(ref reader, module); break;
                 default: throw new FormatException("unknown or duplicate lateinit state field");
             }
         return new(owner ?? throw new FormatException("missing lateinit state owner"),
@@ -369,7 +416,7 @@ internal static class MemberMetadataCodec
             ? flags : throw new FormatException("invalid member flags");
     }
 
-    private static MemberOrigin ReadOrigin(ref MessagePackReader reader)
+    private static MemberOrigin ReadOrigin(ref MessagePackReader reader, Guid module)
     {
         var count = reader.ReadMapHeader();
         if (count > 2) throw new FormatException("invalid origin field count");
@@ -378,7 +425,7 @@ internal static class MemberMetadataCodec
         for (var i = 0; i < count; i++)
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "sourceDeclaration" when id is null: id = DeclarationIdentityCodec.ReadId(ref reader); break;
+                case "sourceDeclaration" when id is null: id = DefinitionOperands.Read(ref reader, module); break;
                 case "name" when name is null && !useOwnName: name = IrMessagePack.ReadString(ref reader); break;
                 case "useOwnName" when name is null && !useOwnName && reader.ReadBoolean(): useOwnName = true; break;
                 default: throw new FormatException("unknown, contradictory or duplicate origin field");

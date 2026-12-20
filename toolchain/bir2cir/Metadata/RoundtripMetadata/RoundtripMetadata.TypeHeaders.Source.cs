@@ -91,13 +91,41 @@ static partial class RoundtripMetadata
 
     static void FinalizeTypeMetadata(IBirTypeDeclaration type, bool runtimeMode)
     {
-        if (type.RoundtripTypeFacts is not { } value) return;
+        var value = type.RoundtripTypeFacts;
+        string[] storageKeys = null;
+        if (type.Fields.OrEmpty().SingleOrDefault(field => field.ObjectSingleton.OrDefault()) is { } singleton)
+        {
+            value = TypeRecord(type) with { SingletonField = 0 };
+            storageKeys = [SingletonStorageId(singleton)];
+        }
+        else if (!runtimeMode && value?.HasFlag(KotlinTypeFlags.Value) == true)
+        {
+            var selection = type.Fields.OrEmpty().Select(field => field.LocalFieldDefinition?.ValueStorage).Single(v => v != null);
+            value = value with { ValueStorage = new(selection.Property, 0, selection.GetterId != null ? 0 : null) };
+            storageKeys = selection.GetterId is { } getter ? [selection.FieldId, getter] : [selection.FieldId];
+        }
+        if (value == null) return;
         type.RoundtripTypeFacts = null;
         if (runtimeMode)
             value = new TypeMetadata(value.Role == KotlinTypeRole.Authored ? value.Role : KotlinTypeRole.None,
                 Representation: value.Representation, RichEntries: value.RichEntries,
-                SingletonFieldId: value.SingletonFieldId);
-        if (!value.IsEmpty) AppendHeader(type, TypeMetadataAttribute(value));
+                SingletonField: value.SingletonField);
+        if (!runtimeMode && type is BirInterfaceDefinition { ManagedReferenceContract.HasValue: true } contract)
+        {
+            var fact = contract.ManagedReferenceContract.Value;
+            var binding = TypeMetadataAttribute(value with { ManagedReference = new(fact.Owner.Value,
+                fact.Declaration.HasValue ? 0 : null, fact.Slots.Value.ToImmutableArray(), 0, 0) });
+            LinkRows(binding, fact.Declaration.HasValue ? [fact.SlotId.Value, fact.InvokerId.Value, fact.Declaration.Value]
+                : [fact.SlotId.Value, fact.InvokerId.Value]);
+            AppendHeader(type, binding);
+            contract.ManagedReferenceContract = default;
+        }
+        else if (!value.IsEmpty)
+        {
+            var binding = TypeMetadataAttribute(value);
+            if (storageKeys != null) LinkRows(binding, storageKeys);
+            AppendHeader(type, binding);
+        }
     }
 
     internal static bool IsConstructedDispatchView(IBirTypeDeclaration owner) =>
@@ -115,13 +143,6 @@ static partial class RoundtripMetadata
 
     static void StampTypeHeader(IBirTypeDeclaration type, PendingTypeVariance typeVariance)
     {
-        if (type is BirInterfaceDefinition { ManagedReferenceContract.HasValue: true } contract)
-        {
-            var fact = contract.ManagedReferenceContract.Value;
-            type.RoundtripTypeFacts = TypeRecord(type) with { ManagedReference = new(fact.Owner.Value,
-                fact.Declaration.OrDefault(), fact.Slots.Value.ToImmutableArray(), fact.SlotId.Value, fact.InvokerId.Value) };
-            contract.ManagedReferenceContract = default;
-        }
         // Preserve producer-owned ordinals before the CLR-enum early return;
         // downstream consumers must not infer them from FieldDef ordering.
         StampBasicEnumHeader(type);
@@ -142,7 +163,6 @@ static partial class RoundtripMetadata
                 || identity.PublishedExecutableId is { } published && published != selection.FieldId)
                 throw new InvalidOperationException($"Value class '{type.Name.OrDefault()}' has no exact emitted storage");
             identity.PublishedExecutableId = selection.FieldId;
-            type.RoundtripTypeFacts = TypeRecord(type) with { ValueStorage = selection };
         }
         if (mods?.Object.OrDefault() == true) flags |= KotlinTypeFlags.Object;
         AddTypeFlags(type, flags);

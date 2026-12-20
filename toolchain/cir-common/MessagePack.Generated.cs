@@ -3384,6 +3384,9 @@ public static class CirMessagePack
         var count = ReadMap(ref reader);
         ulong seen = 0;
         byte[] field_bytes = default!;
+        int[]? field_tokenOffsets = default!;
+        string[]? field_tokenKeys = default!;
+        string? field_deflateCodec = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -3396,23 +3399,50 @@ public static class CirMessagePack
                     Seen(ref seen, 2UL);
                     field_bytes = Read_value27(ref reader);
                     break;
+                case "tokenOffsets":
+                    Seen(ref seen, 4UL);
+                    field_tokenOffsets = Read_value28(ref reader);
+                    break;
+                case "tokenKeys":
+                    Seen(ref seen, 8UL);
+                    field_tokenKeys = Read_value104(ref reader);
+                    break;
+                case "deflateCodec":
+                    Seen(ref seen, 16UL);
+                    field_deflateCodec = Read_value1(ref reader);
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 3UL) != 3UL) throw new FormatException();
         reader.Depth--;
-        var value = new AttributeArgument.BytesValue(field_bytes);
+        var value = new AttributeArgument.BytesValue(field_bytes, field_tokenOffsets, field_tokenKeys, field_deflateCodec);
         return value;
     }
 
     private static void Write_attributeBytes(ref MessagePackWriter writer, AttributeArgument.BytesValue node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(2);
+        writer.WriteMapHeader(2 + ((node.TokenOffsets) is null ? 0 : 1) + ((node.TokenKeys) is null ? 0 : 1) + ((node.DeflateCodec) is null ? 0 : 1));
         writer.Write("a");
         writer.Write("bytes");
         writer.Write("bytes");
         Write_value27(ref writer, node.Bytes, depth + 1);
+        if ((node.TokenOffsets) is { } child_tokenOffsets)
+        {
+            writer.Write("tokenOffsets");
+            Write_value28(ref writer, child_tokenOffsets, depth + 1);
+        }
+        if ((node.TokenKeys) is { } child_tokenKeys)
+        {
+            writer.Write("tokenKeys");
+            Write_value104(ref writer, child_tokenKeys, depth + 1);
+        }
+        if ((node.DeflateCodec) is { } child_deflateCodec)
+        {
+            writer.Write("deflateCodec");
+            Write_value1(ref writer, child_deflateCodec, depth + 1);
+        }
     }
 
     private static AttributeArgument.TypeValue Read_attributeType(ref MessagePackReader reader)

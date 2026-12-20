@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -63,10 +64,59 @@ static partial class RoundtripMetadata
             field.AnnotationBackingRole = default;
         }
         file.DeclarationAssembly = default;
-        if (!file.KotlinMetadata.HasValue) return;
-        var payload = Convert.FromBase64String(file.KotlinMetadata.Value);
-        file.AssemblyAttrs = Add(file.AssemblyAttrs, PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, payload));
-        file.KotlinMetadata = default;
+    }
+
+    internal static Dictionary<string, string> LocalDefinitions(IEnumerable<BirFileDeclaration> files)
+    {
+        var definitions = new Dictionary<string, string>(StringComparer.Ordinal);
+        var events = new List<(string Source, string Adder)>();
+        foreach (var file in files)
+        {
+            var types = file.Types.OrEmpty();
+            foreach (var field in file.Fields.OrEmpty().Concat(types.SelectMany(t => t.Fields.OrEmpty())))
+                if (FieldDefinitionKey(field, true) is { } fieldKey)
+                    definitions.Add(fieldKey, fieldKey);
+            foreach (var method in file.Methods.OrEmpty().Concat(types.SelectMany(t => t.Methods.OrEmpty())))
+                if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key)
+                {
+                    definitions.Add(key, key);
+                    if (method.LocalMethodDefinition?.EventDeclaration is { } source) events.Add((source, key));
+                }
+            foreach (var ctor in types.SelectMany(t => t.Ctors.OrEmpty()))
+                if (ctor.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key)
+                    definitions.Add(key, key);
+        }
+        // A mixed event/property implements a real getter. Only a field-like
+        // event needs its adder as the FIR property's physical operand.
+        foreach (var (source, adder) in events) definitions.TryAdd(source, adder);
+        return definitions;
+    }
+
+    internal static void PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions)
+    {
+        foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
+        {
+            var reader = new MessagePack.MessagePackReader(Convert.FromBase64String(file.KotlinMetadata.Value));
+            reader.ReadArrayHeader();
+            var payload = reader.ReadBytes().Value.ToArray();
+            var carrier = PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, payload);
+            var references = new List<(int Offset, string Key)>();
+            for (int i = reader.ReadMapHeader(); i > 0; --i)
+            {
+                var offset = reader.ReadInt32();
+                var key = reader.ReadString();
+                // A source-only declaration has no physical operand.
+                if (definitions.TryGetValue(key, out var selected)) references.Add((offset, selected));
+            }
+            if (references.Count != 0)
+            {
+                var bytes = (BirOpaqueBytes)carrier.Args.Value[1];
+                bytes.TokenOffsets = references.Select(r => r.Offset).ToArray();
+                bytes.TokenKeys = references.Select(r => r.Key).ToArray();
+            }
+            file.AssemblyAttrs = Add(file.AssemblyAttrs, carrier);
+            file.KotlinMetadata = default;
+        }
     }
 
     const string ANullable      = ClrNs + "NullableAttribute";

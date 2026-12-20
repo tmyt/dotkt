@@ -7,7 +7,7 @@
   "type": "object",
   "$comment": "A BIR/CIR file is a compilation unit. All structured BIR metadata attributes use bir-msgpack/1 or Release-selected bir-msgpack+deflate/1. KotlinInline's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
   "properties": {
-    "kotlinMetadata": { "type": "string", "description": "Base64 of the module's MessagePack envelope containing the FIR module header and complete KLIB fragments." },
+    "kotlinMetadata": { "type": "string", "description": "Base64 of a MessagePack pair: the binary FIR module header/fragment envelope and a map of byte offsets within it to temporary declaration keys. The keys are consumed during lowering, never shipped in the FIR fragments." },
     "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" }, "description": "CIR assembly attribute applications, emitted literally after local constructors receive metadata tokens" },
     "types":    { "type": "array", "items": { "$ref": "#/$defs/typeDecl" } },
     "topLevel": { "type": "array", "items": { "$ref": "#/$defs/decl" }, "description": "top-level funs/props (the file-class members)" },
@@ -100,6 +100,7 @@
       "type": "object", "x-dotkt-model": { "name": "BirRoundtripDeclarationIdentity", "domain": "birLoweringValues" },
       "properties": {
         "declarationId": { "type": "string" }, "declarationSourceName": { "type": "string" },
+        "inheritedSources": { "type": "array", "items": { "type": "string" } },
         "declarationSignatureAllocation": { "type": "boolean" },
         "constructorPrimary": { "type": "boolean" },
         "declarationSemanticSignature": { "$ref": "#/$defs/sourceDeclarationSignature" },
@@ -164,7 +165,7 @@
     },
     "birOpaqueBytes": {
       "type": "object", "x-dotkt-model": { "name": "BirOpaqueBytes", "domain": "birLoweringValues", "attributeValue": true },
-      "properties": { "bytes": { "type": "string", "x-dotkt-csharp-type": "byte[]" } },
+      "properties": { "bytes": { "type": "string", "x-dotkt-csharp-type": "byte[]" }, "tokenOffsets": { "type": "array", "items": { "type": "integer" } }, "tokenKeys": { "type": "array", "items": { "type": "string" } } },
       "required": ["bytes"], "additionalProperties": false
     },
     "birStaticCarrier": {
@@ -3600,7 +3601,7 @@
     "attributeFloat64": { "type": "object", "x-dotkt-model": { "name": "Float64Value" }, "properties": { "a": { "const": "f64" }, "bits": { "type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807, "x-dotkt-csharp-type": "long" } }, "required": ["a", "bits"], "additionalProperties": false },
     "attributeText": { "type": "object", "x-dotkt-model": { "name": "TextValue" }, "properties": { "a": { "const": "text" }, "value": { "type": "string" } }, "required": ["a", "value"], "additionalProperties": false },
     "attributeUtf16": { "type": "object", "x-dotkt-model": { "name": "Utf16Value" }, "properties": { "a": { "const": "utf16" }, "units": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 65535, "x-dotkt-csharp-type": "ushort" } } }, "required": ["a", "units"], "additionalProperties": false },
-    "attributeBytes": { "type": "object", "x-dotkt-model": { "name": "BytesValue" }, "properties": { "a": { "const": "bytes" }, "bytes": { "type": "string", "contentEncoding": "base64", "x-dotkt-csharp-type": "byte[]" } }, "required": ["a", "bytes"], "additionalProperties": false },
+    "attributeBytes": { "type": "object", "x-dotkt-model": { "name": "BytesValue" }, "properties": { "a": { "const": "bytes" }, "bytes": { "type": "string", "contentEncoding": "base64", "x-dotkt-csharp-type": "byte[]" }, "tokenOffsets": { "type": "array", "items": { "type": "integer" } }, "tokenKeys": { "type": "array", "items": { "type": "string" } }, "deflateCodec": { "type": "string" } }, "required": ["a", "bytes"], "additionalProperties": false },
     "attributeType": { "type": "object", "x-dotkt-model": { "name": "TypeValue" }, "properties": { "a": { "const": "type" }, "type": { "$ref": "#/$defs/type" } }, "required": ["a", "type"], "additionalProperties": false },
     "attributeArray": { "type": "object", "x-dotkt-model": { "name": "ArrayValue" }, "properties": { "a": { "const": "array" }, "elems": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeArgument" } }, "elem": { "$ref": "#/$defs/type" } }, "required": ["a", "elems"], "additionalProperties": false },
     "attributeEnum": { "type": "object", "x-dotkt-model": { "name": "EnumValue" }, "properties": { "a": { "const": "enum" }, "underlying": { "type": "string" }, "physicalValue": { "type": "string" }, "ordinal": { "type": "integer" }, "type": { "$ref": "#/$defs/type" } }, "required": ["a"], "additionalProperties": false },

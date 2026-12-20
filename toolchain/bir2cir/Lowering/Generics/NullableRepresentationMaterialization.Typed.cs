@@ -166,8 +166,8 @@ static partial class NullableRepresentationMaterialization
                     if (methodFrame.RequiresMetadata && method.View.Function is { } function
                         && function.FakeOverride.OrDefault() && !function.DeclarationId.HasValue)
                     {
-                        RoundtripMetadata.PublishPhysicalDeclaration(function,
-                            DeclarationIdentityBinding.InheritedProjectionId(view.Name, RoundtripMetadata.SelectedOverrideIds(function)));
+                        RoundtripMetadata.PublishInheritedMethod(function, view.Name,
+                            RoundtripMetadata.SelectedOverrideIds(function), allocate: true);
                         function.DeclarationSourceName = function.Name;
                         function.Generated = true;
                     }

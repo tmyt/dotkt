@@ -63,7 +63,7 @@ public static partial class BirCarrier
         if (codec is not (MessagePackV1 or MessagePackDeflateV1))
             throw new NotSupportedException($"unknown carrier codec `{codec}`");
         var content = Pack(body, binary);
-        return codec == MessagePackDeflateV1 ? Deflate(content) : content;
+        return codec == MessagePackDeflateV1 ? IrMessagePack.Deflate(content) : content;
     }
 
     static byte[] Pack<T>(T body, MessagePackBodyWriter<T> binary)
@@ -92,10 +92,8 @@ public static partial class BirCarrier
     // net savings after accounting for the longer declared codec ID.
     public static (string Codec, byte[] Content) SelectTransport(string codec, byte[] content, bool release)
     {
-        if (!release || codec != MessagePackV1 || content.Length < 128) return (codec, content);
-        var compressed = Deflate(content);
-        var saved = (long)content.Length - compressed.Length - (MessagePackDeflateV1.Length - MessagePackV1.Length);
-        return saved >= 32 && saved * 10 >= content.Length
+        return release && codec == MessagePackV1 &&
+            IrMessagePack.TryDeflate(content, MessagePackDeflateV1.Length - codec.Length) is { } compressed
             ? (MessagePackDeflateV1, compressed) : (codec, content);
     }
 
@@ -104,16 +102,6 @@ public static partial class BirCarrier
         MessagePackDeflateV1 => Inflate(content),
         _ => throw new NotSupportedException($"unknown carrier codec `{codec}`"),
     };
-
-    static byte[] Deflate(byte[] content)
-    {
-        using var output = new MemoryStream();
-        // DeflateStream writes RFC 1951, without a zlib or gzip wrapper. Quality
-        // is an encoder policy, independent of the logical BIR schema/codec ID.
-        using (var stream = new DeflateStream(output, CompressionLevel.Optimal, leaveOpen: true))
-            stream.Write(content);
-        return output.ToArray();
-    }
 
     static byte[] Inflate(byte[] content)
     {

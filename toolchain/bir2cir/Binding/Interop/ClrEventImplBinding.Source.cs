@@ -189,6 +189,7 @@ static partial class ClrEventImplBinding
     {
         var id = EventAccessorIdentity(declarationId, role);
         RoundtripMetadata.PublishPhysicalDeclaration(method, id);
+        if (role == "add") RuntimeMethodDefinitions.IdentityOf(method).EventDeclaration = declarationId;
         return id;
     }
 

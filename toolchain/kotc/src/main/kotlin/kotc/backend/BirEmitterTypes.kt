@@ -93,7 +93,7 @@ private val standardFunctionClasses = FunctionTypeKindExtractor(listOf(
     FunctionTypeKind.Function, FunctionTypeKind.KFunction, FunctionTypeKind.SuspendFunction, FunctionTypeKind.KSuspendFunction,
 ))
 
-internal fun BirEmitter.selectedFunctionApplication(view: IrSimpleFunction, selected: IrSimpleFunction, receiverType: IrType?): TypeNode.Fn? {
+internal fun BirEmitter.functionProtocolOwner(view: IrSimpleFunction): IrClass? {
     if (!view.isOperator || view.name != org.jetbrains.kotlin.util.OperatorNameConventions.INVOKE) return null
     val builtins = irBuiltIns ?: return null
     val owner = view.parent as? IrClass ?: return null
@@ -108,8 +108,12 @@ internal fun BirEmitter.selectedFunctionApplication(view: IrSimpleFunction, sele
     }
     if (owner.symbol != canonical.symbol) return null
     val operator = canonical.declarations.filterIsInstance<IrSimpleFunction>().single { it.name == view.name && it.isOperator }
-    if (operator.symbol != view.symbol || selected.symbol != operator.symbol && operator.overriddenSymbols.none { it == selected.symbol })
-        return null
+    return canonical.takeIf { operator.symbol == view.symbol }
+}
+
+internal fun BirEmitter.selectedFunctionApplication(view: IrSimpleFunction, selected: IrSimpleFunction, receiverType: IrType?): TypeNode.Fn? {
+    val canonical = functionProtocolOwner(view) ?: return null
+    if (selected.symbol != view.symbol && view.overriddenSymbols.none { it == selected.symbol }) return null
     return birType(selectedMemberOwnerType(canonical, checkNotNull(receiverType))) as TypeNode.Fn
 }
 
