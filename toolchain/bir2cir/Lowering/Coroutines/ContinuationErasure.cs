@@ -28,6 +28,8 @@ static partial class ContinuationErasure
         return roots.Select(root => (BirFileDeclaration)root.Rewrite(CaptureSupertypes)).ToArray();
     }
 
+    internal static void ResetModule() => SetTypeNames(new Dictionary<string, string>());
+
     static void SetTypeNames(IReadOnlyDictionary<string, string> physicalTypeNames)
     {
         _physicalTypeNames = physicalTypeNames;

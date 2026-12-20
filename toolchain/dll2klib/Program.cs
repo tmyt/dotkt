@@ -27,7 +27,7 @@ internal sealed record Dll2KlibProjectionInput(
 
 internal static class Program
 {
-    private const int ProjectionStateVersion = 8;
+    private const int ProjectionStateVersion = 9;
 
     public static async Task<int> Main(string[] args)
     {
@@ -2256,8 +2256,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 // A compiler-generated interface MethodDef is a physical slot (for example a suspend cold entry), not
                 // another Kotlin declaration. Likewise, a private suspend MethodImpl body carrying the logical suspend
                 // metadata is the exact-return bridge for an already-projected public override. The ordinary non-suspend
-                // private MethodImpl path remains intact for interfaces whose hidden implementation must be surfaced as
-                // a fake override (#451).
+                // private MethodImpl path records satisfaction as a declaration. Readers may discard fake overrides
+                // and reconstruct them from the interface, losing both the implementation and its HIDDEN annotation.
                 if (declarationAttrs.IsDotKtAssembly && declarationAttrs.Has(
                         declarationHandle,
                         "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
@@ -2459,7 +2459,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                     declared.Flags = Flags.AsOpen(declared.Flags);
             }
             var propertyIsAbstract = pair.Getter?.IsAbstract == true || pair.Setter?.IsAbstract == true;
-            var propertyIsExplicit = hiddenCompletion;
             var projectedProperty = new Property
             {
                 Name = names.String(propertyName),
@@ -2467,15 +2466,14 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Flags = Flags.Property(
                     MethodAttributes.Public |
                         (propertyIsAbstract ? MethodAttributes.Abstract : 0) |
-                        (propertyIsExplicit && !propertyIsAbstract ? MethodAttributes.Virtual : 0),
+                        (hiddenCompletion && !propertyIsAbstract ? MethodAttributes.Virtual : 0),
                     pair.Setter is not null,
-                    isStatic: false,
-                    memberKind: propertyIsExplicit ? Flags.FakeOverride : Flags.DeclarationMember),
+                    isStatic: false),
                 SetterValueParameter = pair.Setter is null
                     ? null
                     : new ValueParameter { Name = names.String("value"), Type = propertyType.Clone() },
             };
-            if (propertyIsExplicit)
+            if (hiddenCompletion)
             {
                 projectedProperty.PropertyAnnotation.Add(ExplicitSlotAnnotations(names));
                 projectedProperty.Flags |= 1;
@@ -2612,10 +2610,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                             ? MethodAttributes.Virtual
                             : 0),
                     canWrite: false,
-                    isStatic: false,
-                    memberKind: hiddenCompletion
-                        ? Flags.FakeOverride
-                        : Flags.DeclarationMember),
+                    isStatic: false),
             };
             var accessors = reader.GetEventDefinition(inherited.EventDefinition).GetAccessors();
             projectedEvent.PropertyAnnotation.Add(EventDeclarationAnnotation(names, reader, accessors, inherited.NativeOwner));
@@ -3625,8 +3620,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             Flags = (isOperator ? Flags.Operator : 0) | Flags.Callable(
                 MethodAttributes.Public,
                 modality: inherited.IsAbstract ? 2 : inherited.IsExplicit ? 1 : 0,
-                kotlinFlags,
-                memberKind: inherited.IsExplicit ? Flags.FakeOverride : Flags.DeclarationMember),
+                kotlinFlags),
             ReturnType = logicalSuspendReturn is TypeNode suspendReturn
                 ? SubstituteTypeParameters(
                     ProjectSemanticReturn(reader, declaration, suspendReturn, inherited.Signatures), inherited.InterfaceArguments)
@@ -7348,8 +7342,6 @@ internal static class Flags
 {
     public const int Operator = 1 << 8;
     public const int Infix = 1 << 9;
-    public const int DeclarationMember = 0;
-    public const int FakeOverride = 1;
     public const int NotDefaultAccessor = 1 << 6;
 
     // metadata.proto: hasAnnotations(1), visibility(3), modality(2), then class kind/member kind.
@@ -7358,11 +7350,9 @@ internal static class Flags
         6 | (modality << 4) | (kind << 6)
         | (isInner ? 1 << 9 : 0) | (isValue ? 1 << 13 : 0) | (isFun ? 1 << 14 : 0)
         | (hasEnumEntries ? 1 << 15 : 0);
-    public static int Callable(MethodAttributes attrs, int modality, int kotlinFlags = 0, bool isInline = false,
-        int memberKind = DeclarationMember) =>
+    public static int Callable(MethodAttributes attrs, int modality, int kotlinFlags = 0, bool isInline = false) =>
         Visibility(attrs) | (((kotlinFlags & (int)MemberFlags.FacadeAbstract) != 0 ? 2 :
             (kotlinFlags & (int)MemberFlags.FacadeOpen) != 0 ? 1 : modality) << 4)
-        | (memberKind << 6)
         | (isInline ? 1 << 10 : 0)
         | ((kotlinFlags & (int)MemberFlags.Suspend) != 0 ? 1 << 13 : 0)
         // Kotlin 2.4 metadata Flags.IS_STATIC_FUNCTION. This is a frontend fact
@@ -7377,11 +7367,9 @@ internal static class Flags
     public static int AsOpen(int flags) => (flags & ~(3 << 4)) | (1 << 4);
 
     public static bool IsStaticFunction(int flags) => (flags & (1 << 18)) != 0;
-    public static int Property(MethodAttributes attrs, bool canWrite, bool isStatic,
-        int memberKind = DeclarationMember) =>
+    public static int Property(MethodAttributes attrs, bool canWrite, bool isStatic) =>
         Visibility(attrs) | (((attrs & MethodAttributes.Abstract) != 0 ? 2
             : (attrs & MethodAttributes.Virtual) != 0 && (attrs & MethodAttributes.Final) == 0 ? 1 : 0) << 4)
-        | (memberKind << 6)
         | (canWrite ? 1 << 8 : 0) | 1 << 9 | (canWrite ? 1 << 10 : 0)
         | (isStatic ? 1 << 19 : 0);
     public static int Property(FieldAttributes attrs, bool canWrite) =>
