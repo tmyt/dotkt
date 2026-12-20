@@ -250,8 +250,10 @@ class GenericTypesTests {
         val handlers = StateHandlers<String, Int>("seed")
         handlers.second { seen.add(it ?: 0) }.handle(gfacState(7))
         handlers.create<Int> { seen.add(it) }.handle(gfacState(9))
-        StateHandler<CharSequence> { seen.add(it.length) }.handle("ok")
-        assertEquals(listOf(42, 7, 9, 2), seen)
+        val text = StateHandler<CharSequence> { seen.add(it.length) }
+        text.handle("ok")
+        text.handle(StrSeqS("abc"))
+        assertEquals(listOf(42, 7, 9, 2, 3), seen)
     }
 
     @TestAttribute
