@@ -55,6 +55,8 @@ enum class OwnedRichLambdaEnum {
 enum class PlainNestedEnum {
     ONLY;
 
+    // A CLR attribute does not turn an authored Kotlin classifier into an implementation type.
+    @System.Runtime.CompilerServices.CompilerGeneratedAttribute
     class Helper(val value: Int)
 }
 
