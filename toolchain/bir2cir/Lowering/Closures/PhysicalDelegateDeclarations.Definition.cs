@@ -22,23 +22,16 @@ sealed partial class PhysicalDelegateDeclarations
     }
 
     internal static CirTypeDeclaration Define(string name, string visibility, CirTypeParameter[] generics,
-        CirParameter[] parameters, TypeNode result, bool shared = false, bool release = false,
+        CirParameter[] parameters, TypeNode result, bool shared = false,
         OptionalField<int> methodSlot = default)
     {
-        (OptionalField<string> Key, OptionalField<AttributeApplication[]> Attrs) Identity(string role)
-        {
-            if (!shared) return default;
-            var key = DeclarationIdentityBinding.PhysicalOnlyId(name, role);
-            return (key, new[] { RoundtripMetadata.PhysicalDeclarationIdentity(key, release) });
-        }
-        var type = Identity("delegate-type");
-        var constructor = Identity("delegate-constructor");
-        var invoke = Identity("delegate-invoke");
+        OptionalField<string> Key(string role) => shared
+            ? OptionalField<string>.Of(DeclarationIdentityBinding.PhysicalOnlyId(name, role)) : default;
         return new CirTypeDeclaration {
             Name = name, Kind = CirTypeKind.Delegate, Vis = visibility, Generated = true, TypeParams = generics,
-            DefinitionKey = type.Key, Attrs = type.Attrs,
+            DefinitionKey = Key("delegate-type"),
             Ctors = new[] { new CirConstructor {
-                Vis = "public", Body = [], DefinitionKey = constructor.Key, Attrs = constructor.Attrs,
+                Vis = "public", Body = [], DefinitionKey = Key("delegate-constructor"),
                 Params = [
                     new CirParameter { Type = new TypeNode.Fqn("System.Object") },
                     new CirParameter { Type = new TypeNode.Fqn("System.IntPtr") },
@@ -46,7 +39,7 @@ sealed partial class PhysicalDelegateDeclarations
             } },
             Methods = new[] { new CirMethod {
                 Name = "Invoke", Vis = "public", Static = false, Override = false, Virtual = true,
-                Params = parameters, Ret = result, DefinitionKey = invoke.Key, Attrs = invoke.Attrs,
+                Params = parameters, Ret = result, DefinitionKey = Key("delegate-invoke"),
                 LocalMethodDefinitionSlot = methodSlot,
             } },
         };

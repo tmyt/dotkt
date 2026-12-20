@@ -8,7 +8,7 @@ static class CirFinalizationTests
     {
         MetadataConstructorLiterals();
         AttributeDefinitionLiveness();
-        var synthesis = CanonicalDelegateSynthesis.Synthesize(release: false);
+        var synthesis = CanonicalDelegateSynthesis.Synthesize();
         var delegates = synthesis.File;
         LocalDelegateSelection(synthesis);
         var expectedTypes = 2 * (BirTypeLowering.CanonicalDelegateMaxArity - BirTypeLowering.CanonicalDelegateMinArity + 1);
@@ -29,11 +29,9 @@ static class CirFinalizationTests
                         new TypeNode.Fqn("System.Object"), new TypeNode.Fqn("System.IntPtr"),
                     }))
                     throw new InvalidOperationException("A synthesized delegate lost physical declaration facts");
-                string Identity(AttributeApplication carrier) => DeclarationIdentityCodec.Decode(
-                    ((AttributeArgument.TextValue)carrier.Args[0]).Value,
-                    ((AttributeArgument.BytesValue)carrier.Args[1]).Bytes, 0, false).Id;
-                if (Identity(delegateConstructor.Attrs.Value.Single()) != DeclarationIdentityBinding.PhysicalOnlyId(type.Name, "delegate-constructor")
-                    || Identity(invoke.Attrs.Value.Single()) != DeclarationIdentityBinding.PhysicalOnlyId(type.Name, "delegate-invoke"))
+                if (type.DefinitionKey.Value != DeclarationIdentityBinding.PhysicalOnlyId(type.Name, "delegate-type")
+                    || delegateConstructor.DefinitionKey.Value != DeclarationIdentityBinding.PhysicalOnlyId(type.Name, "delegate-constructor")
+                    || invoke.DefinitionKey.Value != DeclarationIdentityBinding.PhysicalOnlyId(type.Name, "delegate-invoke"))
                     throw new InvalidOperationException("A declaration shared by both stdlib images lost its producer-owned identity");
                 for (var index = 0; index < arity; index++)
                     if (invoke.Params[index].Type != new TypeNode.Tv("type", index)
@@ -46,7 +44,8 @@ static class CirFinalizationTests
             }
         var localDelegate = PhysicalDelegateDeclarations.Define("ByRefDispatch", "internal", [],
             [new CirParameter { Type = new TypeNode.ByRef(new TypeNode.Fqn("System.Int32")) }], new TypeNode.Fqn("System.Void"));
-        if (localDelegate.Methods.Value.Single().Attrs.IsPresent || localDelegate.Ctors.Value.Single().Attrs.IsPresent)
+        if (localDelegate.DefinitionKey.IsPresent || localDelegate.Methods.Value.Single().DefinitionKey.IsPresent
+            || localDelegate.Ctors.Value.Single().DefinitionKey.IsPresent)
             throw new InvalidOperationException("A local dispatch delegate must not publish a twin identity");
 
         // Exercise the production projection seam before the reference-only

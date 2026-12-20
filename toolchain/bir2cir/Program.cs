@@ -417,7 +417,7 @@ sealed class Pipeline
         using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
             metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
         if (_options.StdlibMode != BuildStdlibMode.App)
-            refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize(_options.Release);
+            refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize();
         // Report foreign scan failures here. Corrupt trusted metadata fails
         // admission; an unavailable dependency on a trusted declaration is
         // reported if a consumer selects that declaration.
