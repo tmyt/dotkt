@@ -13,6 +13,16 @@ fun boxed(): Holder<(Any?) -> Any?> = Holder { it }
 class Callbacks(var callback: (Any?) -> Any?, val optional: ((String?) -> String?)?)
 class GenericCallbacks<T>(var callback: (T?) -> T?)
 
+fun <T> selectItem(item: T, index: Int, onClick: ((Int) -> Unit)? = null): String {
+    onClick?.invoke(index)
+    return "single"
+}
+
+fun <T> selectItem(item: T, indices: Set<Int>, onClick: ((Int) -> Unit)? = null): String {
+    onClick?.invoke(indices.size)
+    return "many"
+}
+
 fun verifyLocalFunctionNullability() {
     check(predicate()(null))
     check(identity()(null) == null)
