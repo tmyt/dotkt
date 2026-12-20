@@ -7,6 +7,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## 0.9.40-rc1 (2026-12-20)
 
+- Fix referencing Kotlin libraries that capture a mutable function variable by keeping compiler implementation types out of KLIB declarations (#2586).
 - Fix a 0.9.38 regression when a cross-assembly inline function shares its qualified name with a type, including `CoroutineExceptionHandler { … }` (#2584).
 - Project explicit CLR interface implementations as hidden declarations so Kotlin tooling recognizes implemented slots without exposing them for direct calls (#2476).
 - Add `Bir2Cir.Lower` for hosts lowering in-memory BIR modules with the same toolchain (#2555).

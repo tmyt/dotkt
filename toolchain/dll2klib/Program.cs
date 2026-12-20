@@ -1442,12 +1442,15 @@ internal sealed partial class AssemblyScanner : IDisposable
             ValidateCompanionExtensionPhysicalMembers(handle, md.GetTypeDefinition(handle));
     }
 
+    private bool HasProjectedVisibility(TypeDefinitionHandle handle) =>
+        _hiddenAnnotationDependencies.ContainsKey(handle) ||
+        PublicTypeCatalog.HasProjectedVisibility(_md, handle);
+
     public IReadOnlyList<Fragment> Scan(SemaphoreSlim workers)
     {
         var visible = _md.TypeDefinitions
             .Select(h => (Handle: h, Definition: _md.GetTypeDefinition(h)))
-            .Where(x => x.Definition.GetDeclaringType().IsNil &&
-                (_hiddenAnnotationDependencies.ContainsKey(x.Handle) || PublicTypeCatalog.HasProjectedVisibility(_md, x.Handle)))
+            .Where(x => x.Definition.GetDeclaringType().IsNil && HasProjectedVisibility(x.Handle))
             .Where(x => !_physicalCompanionCarriers.Contains(x.Handle))
             .Where(x => !_existentialCarriers.Contains(x.Handle))
             .Where(x => !_genericStaticCarriers.ContainsKey(x.Handle))
@@ -1531,11 +1534,20 @@ internal sealed partial class AssemblyScanner : IDisposable
 
             foreach (var (handle, def) in package.OrderBy(x => _md.GetString(x.Definition.Name), StringComparer.Ordinal))
             {
-                if (_attrs.TypeFacts(handle)?.Role == KotlinTypeRole.FileFacade)
+                var role = _attrs.TypeFacts(handle)?.Role;
+                if (role == KotlinTypeRole.FileFacade)
                 {
                     ReadFileFacade(handle, def, fragment.Package, names, signatures);
                     continue;
                 }
+                // A generated container can publish source extensions without
+                // being a source classifier itself.
+                if (!_hiddenAnnotationDependencies.ContainsKey(handle))
+                {
+                    ReadCSharpExtensions(handle, def, fragment.Package, names, signatures);
+                    ReadCSharp14StaticExtensions(handle, fragment.Package, names, signatures);
+                }
+                if (role == KotlinTypeRole.Implementation) continue;
                 var semanticName = _semanticOwnerNames.GetValueOrDefault(handle);
                 var klass = ReadClass(
                     handle,
@@ -1555,11 +1567,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ReadNestedClasses(handle, klass, fragment, names, signatures);
                 if (_genericStaticCarrierByOwner.TryGetValue(handle, out var staticCarrier))
                     ReadNestedClasses(staticCarrier, klass, fragment, names, signatures);
-                if (!_hiddenAnnotationDependencies.ContainsKey(handle))
-                {
-                    ReadCSharpExtensions(handle, def, fragment.Package, names, signatures);
-                    ReadCSharp14StaticExtensions(handle, fragment.Package, names, signatures);
-                }
             }
             foreach (var (semanticName, klass) in projectedBySemanticName)
             {
@@ -5268,15 +5275,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 continue;
             if (_csharp14Extensions.IsInfrastructure(childHandle))
                 continue;
+            if (!HasProjectedVisibility(childHandle) ||
+                _attrs.TypeFacts(childHandle)?.Role == KotlinTypeRole.Implementation) continue;
             var childDef = _md.GetTypeDefinition(childHandle);
-            // Generated implementation types are not source classifiers. An internal source
-            // declaration may itself have a user-authored CompilerGenerated attribute.
-            var generated = _attrs.IsDotKtAssembly && _attrs.Has(childHandle,
-                "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false);
-            if (!_hiddenAnnotationDependencies.ContainsKey(childHandle) &&
-                (!PublicTypeCatalog.HasProjectedVisibility(_md, childHandle) ||
-                (generated && _attrs.SourceTypeVisibility(childHandle) != "internal")))
-                continue;
             var child = ReadClass(childHandle, childDef, names, signatures, operatorPackage: fragment.Package);
             MergeGenericStaticCarrier(childHandle, child, names, signatures);
             parent.NestedClassName.Add(names.String(KotlinDefinitionPath(childHandle).Chain[^1]));
