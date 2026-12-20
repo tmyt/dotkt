@@ -76,6 +76,9 @@ internal sealed class MetadataAttributes
 
     public bool IsDotKtAssembly => _dotKtAssembly;
 
+    internal bool IsDotKtImplementationMethod(MethodDefinitionHandle method) => IsDotKtAssembly &&
+        Has(method, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false);
+
     public bool IsStandardLibrary => _standardLibrary.Value;
     // The two CLR stdlib twins share the compiler-supplied KLIB authority.
     internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
@@ -384,7 +387,7 @@ internal sealed class MetadataAttributes
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
-            if (!IsExactTrustedCarrier(row, name)) continue;
+            if (row.Parent.Kind != HandleKind.TypeDefinition || !IsExactTrustedCarrier(row, name)) continue;
             _ = TypeFacts((TypeDefinitionHandle)row.Parent);
         }
     }
@@ -635,9 +638,14 @@ internal sealed class MetadataAttributes
         return field;
     }
 
+    // A base or interface edge may supply a nullability context, but its
+    // TypeDef or InterfaceImpl is not a value slot in the shared binding.
+    private static bool IsSlot(EntityHandle owner) =>
+        owner.Kind is HandleKind.Parameter or HandleKind.PropertyDefinition or HandleKind.FieldDefinition;
+
     internal SlotMetadata? Slot(EntityHandle owner)
     {
-        if (owner.IsNil || !DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return null;
+        if (owner.IsNil || !IsSlot(owner) || !DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return null;
         return _slots.GetOrAdd(owner, ReadSlot);
     }
 
@@ -661,7 +669,8 @@ internal sealed class MetadataAttributes
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
-            if (IsExactTrustedCarrier(row, MemberMetadataCodec.AttributeName)) _ = Member(row.Parent);
+            if (row.Parent.Kind is HandleKind.MethodDefinition or HandleKind.FieldDefinition &&
+                IsExactTrustedCarrier(row, MemberMetadataCodec.AttributeName)) _ = Member(row.Parent);
         }
     }
 
@@ -771,7 +780,8 @@ internal sealed class MetadataAttributes
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
-            if (!IsExactTrustedCarrier(row, SlotMetadataCodec.AttributeName)) continue;
+            if (!IsSlot(row.Parent)
+                || !IsExactTrustedCarrier(row, SlotMetadataCodec.AttributeName)) continue;
             _ = Slot(row.Parent);
         }
     }
@@ -785,6 +795,7 @@ internal sealed class MetadataAttributes
 
     private SlotMetadata? ReadSlot(EntityHandle owner)
     {
+        if (owner.Kind == HandleKind.FieldDefinition) return Member(owner)?.FieldSlot;
         const string name = SlotMetadataCodec.AttributeName;
         try
         {
@@ -921,13 +932,12 @@ internal sealed class MetadataAttributes
     {
         ValidateCompilerCarriers();
         var result = new Dictionary<(int, string), Attr>();
-        if (!DefinesTrustedCarrier(CompilerCarrierCatalog.Inline) && !DefinesTrustedCarrier(CompilerCarrierCatalog.Default)
-            && !DefinesTrustedCarrier(CompilerCarrierCatalog.ConstructorAdapter)) return result;
+        if (!DefinesTrustedCarrier(CompilerCarrierCatalog.Body)) return result;
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
             var name = CarrierConstructor(row.Constructor)?.Name;
-            if (name is CompilerCarrierCatalog.Inline or CompilerCarrierCatalog.Default or CompilerCarrierCatalog.ConstructorAdapter)
+            if (name == CompilerCarrierCatalog.Body)
             {
                 try { result.Add((MetadataTokens.GetToken(row.Parent), name), Decode(name, row.Value)); }
                 catch (BadImageFormatException ex)

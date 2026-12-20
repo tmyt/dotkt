@@ -26,33 +26,28 @@ internal sealed record CompilerCarrier(string Name, ImmutableArray<CarrierArgume
 internal static class CompilerCarrierCatalog
 {
     internal const string Namespace = "DotKt.Runtime.CompilerServices.";
-    internal const string TypeAlias = Namespace + "KotlinTypeAliasAttribute";
-    internal const string SourceCallable = Namespace + "KotlinSourceCallableAttribute";
-    internal const string SourceAnnotations = Namespace + "KotlinSourceAnnotationsAttribute";
+    internal const string Binding = Namespace + "KotlinClrBindingAttribute";
+    internal const string KotlinMetadata = Namespace + "KotlinMetadataAttribute";
     internal const string ClassifierIdentity = Namespace + "KotlinClassifierIdentityAttribute";
     internal const string CompanionInstance = Namespace + "KotlinCompanionInstanceAttribute";
     internal const string AliasedCompanionInstance = Namespace + "KotlinAliasedCompanionInstanceAttribute";
-    internal const string Inline = Namespace + "KotlinInlineAttribute";
-    internal const string Default = Namespace + "KotlinDefaultAttribute";
-    internal const string ConstructorAdapter = Namespace + "KotlinConstructorAdapterAttribute";
+    internal const string Body = Namespace + "KotlinBodyAttribute";
     internal const string BasicEnum = Namespace + "KotlinBasicEnumAttribute";
     internal const string BasicEnumOrdinal = Namespace + "KotlinBasicEnumOrdinalAttribute";
     internal const string EnumRuntimeApi = Namespace + "KotlinEnumRuntimeApiAttribute";
 
     private static readonly ImmutableArray<CarrierArgument> Payload = [CarrierArgument.String, CarrierArgument.Bytes];
     internal static readonly ImmutableArray<CompilerCarrier> Definitions = [
-        new(TypeAlias, Payload, CarrierSite.Assembly, CarrierMode.Both, CodecSlot: 0, Repeated: true),
-        new(SourceCallable, Payload, CarrierSite.Assembly, CarrierMode.Both, CodecSlot: 0, Repeated: true),
-        new(SourceAnnotations, Payload, CarrierSite.Assembly, CarrierMode.Both, CodecSlot: 0, Repeated: true),
-        new(MemberMetadataCodec.AttributeName, Payload, CarrierSite.Method | CarrierSite.Constructor |
-            CarrierSite.Field | CarrierSite.LiteralField, CarrierMode.Ordinary, CodecSlot: 0),
-        new(TypeMetadataCodec.AttributeName, Payload, CarrierSite.Type, CarrierMode.Both, CodecSlot: 0),
+        new(KotlinMetadata, Payload, CarrierSite.Assembly, CarrierMode.Ordinary, CodecSlot: 0),
+        // The CLR row determines the schema. A field owns one member record including its slot.
+        new(Binding, Payload, CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor |
+            CarrierSite.Field | CarrierSite.LiteralField | CarrierSite.Parameter | CarrierSite.Return |
+            CarrierSite.Property, CarrierMode.Both, CodecSlot: 0),
         new(ClassifierIdentity, [CarrierArgument.Type, CarrierArgument.Type, CarrierArgument.String, CarrierArgument.Boolean],
             CarrierSite.Type, CarrierMode.Both, TrimInterfacesSlot: 1),
         new(CompanionInstance, [CarrierArgument.Type], CarrierSite.Type, CarrierMode.Both),
-        new(Inline, Payload, CarrierSite.Method, CarrierMode.Ordinary, CodecSlot: 0),
-        new(Default, [CarrierArgument.Int32, CarrierArgument.String, CarrierArgument.Bytes],
-            CarrierSite.Parameter, CarrierMode.Ordinary, CodecSlot: 1),
+        new(Body, [CarrierArgument.Int32, CarrierArgument.String, CarrierArgument.Bytes],
+            CarrierSite.Method | CarrierSite.Constructor | CarrierSite.Parameter, CarrierMode.Ordinary, CodecSlot: 1),
         new(EnumRuntimeApi, [CarrierArgument.String, CarrierArgument.String, CarrierArgument.String, CarrierArgument.String],
             CarrierSite.Type, CarrierMode.Both),
         new(BasicEnum, [], CarrierSite.Type, CarrierMode.Both),
@@ -60,10 +55,6 @@ internal static class CompilerCarrierCatalog
         new(DeclarationIdentityCodec.AttributeName, Payload,
             CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor | CarrierSite.Field | CarrierSite.LiteralField,
             CarrierMode.Both, CodecSlot: DeclarationIdentityCodec.CodecArgument),
-        new(ConstructorAdapter, Payload, CarrierSite.Constructor, CarrierMode.Ordinary, CodecSlot: 0),
-        new(SlotMetadataCodec.AttributeName, Payload,
-            CarrierSite.Parameter | CarrierSite.Return | CarrierSite.Field | CarrierSite.LiteralField | CarrierSite.Property,
-            CarrierMode.Ordinary, CodecSlot: SlotMetadataCodec.CodecArgument),
         new(AliasedCompanionInstance, [CarrierArgument.Type, CarrierArgument.Type],
             CarrierSite.Assembly, CarrierMode.Runtime, Repeated: true),
     ];

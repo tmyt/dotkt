@@ -26,7 +26,7 @@ assert len(methods) == 5 and {method["name"] for method in methods} == wrappers,
     "missing or duplicated array-content inline producer methods"
 for method in methods:
     payloads = [attr for attr in method.get("attrs", []) if attr.get("attr", {}).get("name") ==
-                "DotKt.Runtime.CompilerServices.KotlinInlineAttribute"]
+                "DotKt.Runtime.CompilerServices.KotlinBodyAttribute"]
     assert len(payloads) == 1, f"{method['name']} lost its actual inline payload"
     payload = executable_payload(payloads[0], sys.argv[4])
     assert payload.get("body"), f"{method['name']} has no inline body"

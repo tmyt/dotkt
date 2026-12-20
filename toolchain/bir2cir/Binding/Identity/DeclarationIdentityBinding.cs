@@ -23,7 +23,7 @@ static partial class DeclarationIdentityBinding
     internal const string SemanticSignatureKey = "declarationSemanticSignature";
     internal const string ReferencedIntrinsicKey = "declarationReferencedIntrinsic";
     internal const string ReferencedFactoryKey = "declarationReferencedFactory";
-    internal const string PhysicalOnlySuffix = "|clr-physical-only";
+    internal const string PhysicalOnlySuffix = DeclarationIdentityCodec.PhysicalOnlySuffix;
     internal const string ExistentialSlotMarker = PhysicalOnlySuffix + "|existential-slot:";
     internal const string NativeViewRole = "inherited-native-view";
     internal const string ProjectedConstructorRole = "projected-constructor";
@@ -31,7 +31,7 @@ static partial class DeclarationIdentityBinding
     internal const string IndependentAliasSlotKey = "independentAliasSlot";
 
     internal static string PhysicalOnlyId(string declarationId, string role) =>
-        declarationId + PhysicalOnlySuffix + "|" + role;
+        DeclarationIdentityCodec.PhysicalOnlyId(declarationId, role);
 
     // Every override edge names the base declaration it selects (birOverride in docs/bir-cir.schema.json). An edge
     // that names no Kotlin declaration and no imported MethodDef is an inherited view, an imported field or

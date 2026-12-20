@@ -155,7 +155,7 @@ static partial class ClrEventImplBinding
     static TypeNode Copy(TypeNode type) => BirGraphValue.CopyType(type);
 
     internal static string EventAccessorIdentity(string declarationId, string role) =>
-        DeclarationIdentityBinding.PhysicalOnlyId(declarationId, "event-" + role);
+        DeclarationIdentityCodec.EventAccessorId(declarationId, role);
 
     static string RaiseIdentity(string declarationId) => EventAccessorIdentity(declarationId, "raise");
 

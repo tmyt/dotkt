@@ -3,9 +3,8 @@ SCRIPT_NAME="$(basename -- "$0")"
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)/scripts/lib.sh"
 
 FIXTURE="$ROOT/tests/roundtrip/metadata-fixtures/MetadataFixtures.csproj"
-need_tool dll2klib
 need_tool bir2cir
-DLL2KLIB="$DLL2KLIB_DLL"
+INSPECTOR="${1:?metadata inspector DLL required}"
 BIR2CIR="$BIR2CIR_DLL"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -19,14 +18,7 @@ BIR="$WORK/probe.bir.json"
 printf '%s\n' '{"fileClass":"MetadataProbeKt","fields":[],"methods":[],"types":[]}' >"$BIR"
 
 run_probe() {
-    local tool="$1"
-    local dll="$2"
-    if [[ "$tool" == "dll2klib" ]]; then
-        printf '%s\n' "$dll" >"$WORK/refs.rsp"
-        dotnet "$DLL2KLIB" --out "$WORK/klib" "@$WORK/refs.rsp"
-    else
-        dotnet "$BIR2CIR" "$WORK/cir" --compile-refs "$CORE_REF;$dll" "$BIR"
-    fi
+    dotnet "$BIR2CIR" "$WORK/cir" --compile-refs "$CORE_REF;$1" "$BIR"
 }
 
 build_fixture() {
@@ -41,18 +33,14 @@ build_fixture() {
 build_fixture ValidCompanionCarrier ''
 VALID="$WORK/ValidCompanionCarrier/bin/ValidCompanionCarrier.dll"
 sed -i 's/XINSTANCE/$INSTANCE/g' "$VALID"
-run_probe dll2klib "$VALID"
-run_probe bir2cir "$VALID"
-if [[ $# == 1 ]]; then
-    build_fixture RichEnumOrder RICH_ENUM_ORDER
-    run_probe dll2klib "$WORK/RichEnumOrder/bin/RichEnumOrder.dll"
-    run_probe bir2cir "$WORK/RichEnumOrder/bin/RichEnumOrder.dll"
-    dotnet "$1" --rich-enum-entry-order "$WORK/klib/RichEnumOrder.klib"
-fi
+run_probe "$VALID"
+build_fixture RichEnumOrder RICH_ENUM_ORDER
+ordered="$WORK/RichEnumOrder/bin/RichEnumOrder.dll"
+run_probe "$ordered"
 
 # Both importers must ignore a foreign attribute with the same name as a local carrier.
 foreign="$WORK/ForeignAttribute.dll"
 dotnet run --project "$ROOT/tests/roundtrip/metadata-fixtures/ForeignAttribute.csproj" \
     -v:q -- "$foreign"
-run_probe dll2klib "$foreign"
-run_probe bir2cir "$foreign"
+run_probe "$foreign"
+dotnet "$INSPECTOR" --carrier-fixtures "$VALID" "$ordered" "$foreign"

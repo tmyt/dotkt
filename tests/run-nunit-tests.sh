@@ -443,14 +443,17 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  RELOCATED COMPANION GETTER IDENTITY FAIL"
 			tail -25 "$ROOT/build/nunit-$name.relocated-companion-getter.log"; rc=1
 		fi
-		# Both call forms must keep the imported list declaration's second type slot.
+		# Inherited calls select the constructed public owner. The authored
+		# override's lineage is relative to the declaration (IndexedRows<K,T>).
 		jq -e '[.. | objects | select(.target.ownerType.classifier.name? == "IndexedRows"
 			and (.method? == "removeAt" or (.method? == "set" and .prop? == "index-set")))
 			| .method as $method | .target.overrides[] | select(.owner.name == "kotlin.collections.MutableList")
-			| [$method, .owner.args]] | sort_by(.[0])
-			| . == [["removeAt", [{"t":"tv","scope":"type","i":1}]], ["set", [{"t":"tv","scope":"type","i":1}]]]' \
+			| [$method, .selectedPublicDeclaration == true, .owner.args]] | sort_by(.[0], .[2][0].t)
+			| . == [["removeAt", true, [{"t":"fqn","name":"kotlin.String"}]],
+			        ["removeAt", true, [{"t":"tv","scope":"type","i":0}]],
+			        ["set", false, [{"t":"tv","scope":"type","i":1}]]]' \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/InheritedAbstractCollectionTests.bir.json" >/dev/null || {
-			echo "  IMPORTED MUTATION FAIL — expected the element in the selected list's declaration frame"; rc=1; }
+			echo "  IMPORTED MUTATION FAIL — list element escaped its selected frame"; rc=1; }
 		if jq -e --slurpfile cir "$dir/obj/$CONFIGURATION/net10.0/cir/PortableMutableRenderingTests.cir.json" '
 			([.. | objects | select(.k? == "callInline" and
 				.callee? == "roundtrip.mutablepolicy.renderMutableInline")] | length >= 2) and
@@ -623,9 +626,9 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  UNCHECKED TOP-LEVEL IDENTITY FAIL — see build/nunit-$name.unchecked-top-level-identity.log"
 			tail -25 "$ROOT/build/nunit-$name.unchecked-top-level-identity.log"; rc=1
 		fi
-		if dotnet "$METADATA_INSPECTOR_DLL" --overload-priority "$producer_dll" "$producer_klib" "$STDLIB_REF_DLL" \
+		if dotnet "$METADATA_INSPECTOR_DLL" --overload-priority "$producer_dll" "$producer_klib" \
 			>"$ROOT/build/nunit-$name.overload-priority.log" 2>&1; then
-			echo "  source function priority survives PE/KLIB projection and reference body stripping"
+			echo "  source function priority survives PE/KLIB projection"
 		else
 			echo "  SOURCE OVERLOAD PRIORITY FAIL"
 			tail -25 "$ROOT/build/nunit-$name.overload-priority.log"; rc=1
@@ -658,7 +661,6 @@ for proj in "${PROJECTS[@]}"; do
 				"$dir/obj/$CONFIGURATION/net10.0/klib/PropertyMetadata.klib" \
 				>>"$ROOT/build/nunit-$name.callable-visibility.log" 2>&1 \
 			&& bash "$ROOT/tests/roundtrip/assert-reference-callable-visibility.sh" \
-				"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/PublishedCallableMetadata.bir.json" \
 				"$METADATA_INSPECTOR_DLL" >>"$ROOT/build/nunit-$name.callable-visibility.log" 2>&1; then
 			echo "  callable source visibility survives public inline ABI and reference body stripping"
 		else
@@ -870,6 +872,8 @@ for proj in "${PROJECTS[@]}"; do
 				dotnet "$ROOT/build/dll2klib-bin/dll2klib.dll" --out "$annotation_obj/annotation-reference-probe" \
 					@"$annotation_obj/annotation-reference-probe.rsp"
 			) >>"$annotation_log" 2>&1 && \
+			dotnet "$METADATA_INSPECTOR_DLL" --overload-priority "$annotation_ref" "$annotation_klib" "$annotation_ref" \
+				>>"$annotation_log" 2>&1 && \
 			dotnet "$METADATA_INSPECTOR_DLL" --declaration-annotations "$producer_dll" \
 				"$annotation_ref" "$producer_klib" "$annotation_klib" \
 				>>"$annotation_log" 2>&1 && ( \

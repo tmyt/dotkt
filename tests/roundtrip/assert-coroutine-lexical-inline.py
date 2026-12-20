@@ -20,7 +20,7 @@ methods = ("aliasValue", "closureValue")
 declaration, = [node for node in producer["types"] if node.get("name") == owner]
 for name in methods:
     method, = [node for node in declaration["methods"] if node.get("name") == name]
-    assert any(attr.get("attr", {}).get("name", "").endswith(".KotlinInlineAttribute")
+    assert any(attr.get("attr", {}).get("name", "").endswith(".KotlinBodyAttribute")
                for attr in method.get("attrs", [])), f"missing producer inline payload: {name}"
     calls = [node for node in walk(source) if node.get("k") == "callInline"
              and node.get("callee") == f"{owner}.{name}"]

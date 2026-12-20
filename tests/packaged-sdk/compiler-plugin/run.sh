@@ -59,12 +59,10 @@ jq -e '.methods[] | select(.name == "platformReadsImportedBox")
     | [.. | objects | select(.t? == "fqn" and (.name | startswith("pluginprobe.api.CompositeBox")))] as $types
     | ($types | length) > 0 and all($types[]; .kotlinAssembly == "Library" and (.name | contains("$dotkt$") | not))' \
     classifier-identity/IdentityPlatform.bir.json >/dev/null
+# localBox uses LocalGeneratedBox in both slots. Its expansion must select the
+# generated classifier in this module, not the namesake imported from Library.
 jq -e '.methods[] | select(.name == "localBox") | .ret.of
     | .name == "pluginprobe.api.CompositeBox" and .kotlinAssembly == null and .assembly == null' \
-    classifier-identity/IdentityPlatform.bir.json >/dev/null
-jq -e '.typeAliases[] | select(.name == "LocalGeneratedBox")
-    | all(.underlyingType.classifier, .expandedType.classifier;
-        .name == "CompositeBox" and .declaringAssembly == "IdentityClient")' \
     classifier-identity/IdentityPlatform.bir.json >/dev/null
 dotnet msbuild app/App.ktproj -getItem:UpToDateCheckInput | grep -F 'compiler plugin.jar' >/dev/null
 rsp=app/obj/Debug/net10.0/dotkt-plugins.rsp

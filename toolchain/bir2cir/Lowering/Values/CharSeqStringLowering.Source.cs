@@ -39,30 +39,52 @@ static partial class CharSeqStringLowering
             if (method.DeclarationId.OrDefault() is string id)
                 declarations[id] = (method, collapsedResult);
         }
-        internal BirParameter[] Parameters(string id) =>
-            id != null && declarations.TryGetValue(id, out var declaration) ? declaration.Method.Params.OrDefault() : null;
-        internal bool Bind(BirGraphValue call, IReadOnlyDictionary<string, TypeNode> vars)
+        internal TypeNode[] Parameters(string id, TypeNode[] signature, ReferenceMetadataIndex refs)
         {
-            var (id, sig, args) = call switch {
-                BirCallInstance c => (c.DeclarationId.OrDefault(), c.Sig.OrDefault() ?? c.ShapeTypes.OrDefault(), c.Args.OrDefault()),
-                BirCallStatic c => (c.DeclarationId.OrDefault(), c.Sig.OrDefault() ?? c.ShapeTypes.OrDefault(), c.Args.OrDefault()),
+            if (id == null) return null;
+            if (declarations.TryGetValue(id, out var declaration))
+                return declaration.Method.Params.OrDefault()?.Select(p => p.Type.OrDefault()).ToArray();
+            return signature?.Any(IsCharSeqT) == true ? refs?.PhysicalDeclarationSignature(id).Parameters : null;
+        }
+        internal static bool Bind(MemberSlots locals, ReferenceMetadataIndex refs, BirGraphValue call,
+            IReadOnlyDictionary<string, TypeNode> vars)
+        {
+            var (id, sig, args, result) = call switch {
+                BirCallInstance c => (c.DeclarationId.OrDefault(), c.Sig.OrDefault() ?? c.ShapeTypes.OrDefault(), c.Args.OrDefault(), c.Ret.OrDefault()),
+                BirCallStatic c => (c.DeclarationId.OrDefault(), c.Sig.OrDefault() ?? c.ShapeTypes.OrDefault(), c.Args.OrDefault(), c.Ret.OrDefault()),
                 _ => default,
             };
-            if (id == null || !declarations.TryGetValue(id, out var declaration)) return false;
-            var parameters = declaration.Method.Params.OrEmpty();
-            if (sig != null && args != null && parameters.Length == sig.Length)
+            if (id == null) return false;
+            // A FIR signature describes the Kotlin view even when the selected
+            // MethodDef has already collapsed CharSequence to System.String.
+            BirParameter[] parameters = null;
+            TypeNode[] referenced = null;
+            bool collapsed;
+            if (locals != null && locals.declarations.TryGetValue(id, out var declaration))
+            {
+                parameters = declaration.Method.Params.OrEmpty();
+                collapsed = declaration.CollapsedResult;
+            }
+            else
+            {
+                if (refs == null || (sig?.Any(IsCharSeqT) != true && !IsCharSeqT(result))) return false;
+                var signature = refs.PhysicalDeclarationSignature(id);
+                referenced = signature.Parameters;
+                collapsed = MatchesCollapsedSlot(result, signature.Return);
+            }
+            if (sig != null && args != null && (parameters?.Length ?? referenced?.Length) == sig.Length)
                 for (var i = 0; i < Math.Min(sig.Length, args.Length); i++)
-                    if (MatchesCollapsedSlot(sig[i], parameters[i].Type.OrDefault()))
+                    if (MatchesCollapsedSlot(sig[i], parameters != null ? parameters[i].Type.OrDefault() : referenced[i]))
                     {
                         var scalar = IsScalarSequence(sig[i]);
                         sig[i] = LowerTokT(sig[i]);
                         if (scalar && args[i] is { } argument && SnapshotForStringSlot(argument, vars, sig[i] is TypeNode.Nullable) is { } value)
                             args[i] = value;
                     }
-            if (declaration.CollapsedResult)
+            if (collapsed)
                 call.RewriteOwnTypeFieldsInPlace((field, _, type) =>
                     (field is "sty" or "ret" or "dynRet" or "memberReturnType") && IsCharSeqT(type) ? LowerTokT(type) : type);
-            return declaration.CollapsedResult;
+            return collapsed;
         }
         internal static bool BindResultBlock(BirValueBlock block)
         {

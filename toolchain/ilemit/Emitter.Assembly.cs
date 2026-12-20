@@ -59,15 +59,7 @@ sealed partial class Emitter
             var constructor = Bcl("System.Diagnostics.DebuggableAttribute").GetConstructor(parameters);
             SetAttribute(ab.SetCustomAttribute, constructor, parameters, jitDebugging, jitDebugging);
         }
-        // Assembly provenance: the emitter owns the final assembly in BOTH SDK and direct-CLI flows, so it stamps an
-        // explicit, versioned DotKt protocol marker here (not in MSBuild-only SDK plumbing). The readers identify
-        // the assembly by this marker and validate each carrier independently.
-        const string dotKtMarkerKey = "DotKt.Compiler";
-        const string dotKtMarkerValue = "metadata-v1";
-        // member-lookup-residual: metadata the output format obliges: an attribute the emitter stamps to DESCRIBE the assembly, not a call any program makes
-        var assemblyMetadataCtor = Bcl("System.Reflection.AssemblyMetadataAttribute").GetConstructor(new[] { Bcl("System.String"), Bcl("System.String") });
-        SetAttribute(ab.SetCustomAttribute, assemblyMetadataCtor,
-            new[] { Bcl("System.String"), Bcl("System.String") }, dotKtMarkerKey, dotKtMarkerValue);
+
         // The project/direct driver owns the target framework fact. Stamp it only when explicitly supplied; deriving
         // it from ilemit's net10 host would make cross-target output lie about its contract.
         if (_targetFrameworkMoniker != null)
@@ -100,8 +92,14 @@ sealed partial class Emitter
         // The frontend stdlib KLIB is the authoritative Kotlin declaration surface. Mark both CLR stdlib twins so
         // generic CLR-reference projectors can route them away from dll2klib without guessing from assembly names.
         if (_stdlibAssembly)
+        {
+            // member-lookup-residual: SDK assembly provenance; app provenance travels in CIR assembly attributes.
+            var assemblyMetadataCtor = Bcl("System.Reflection.AssemblyMetadataAttribute").GetConstructor(new[] { Bcl("System.String"), Bcl("System.String") });
+            SetAttribute(ab.SetCustomAttribute, assemblyMetadataCtor,
+                new[] { Bcl("System.String"), Bcl("System.String") }, "DotKt.Compiler", "metadata-v1");
             SetAttribute(ab.SetCustomAttribute, assemblyMetadataCtor,
                 new[] { Bcl("System.String"), Bcl("System.String") }, "DotKt.LibraryKind", "stdlib");
+        }
         _mod = ab.DefineDynamicModule(_asmName);
         // #71 S2: DotKt.Runtime.CompilerServices.* carrier classes are ordinary CIR type declarations. Standard
         // nullable metadata attributes resolve from the target BCL and are never redefined in user assemblies.
@@ -722,7 +720,7 @@ sealed partial class Emitter
 
     // Define a type's constructors from its CIR (idempotent). Normally runs in pass 3, but BuildAttribute pulls it EARLY when
     // stamping a param/method attribute whose attribute type is emitted in THIS assembly (e.g. the generated
-    // `KotlinDefaultAttribute(int,string,byte[])` on a defaulted parameter). Pass 3 declares members type-by-type,
+    // `KotlinBodyAttribute(int,string,byte[])` on a defaulted parameter). Pass 3 declares members type-by-type,
     // so an attribute on an earlier type may need a constructor declared by a later type. Defining constructors
     // on demand makes that exact constructor available at its first use. Interfaces/enums/file classes have no CIR ctors.
     void EnsureCtorsDefined(TypeInfo ti)

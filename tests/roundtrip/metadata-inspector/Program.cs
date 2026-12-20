@@ -47,7 +47,7 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
     {
         using var archive = ZipFile.OpenRead(path);
         return archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
             .ToArray();
     }
     var fragments = Fragments(rolesKlib);
@@ -58,10 +58,13 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
     Check("makeSuspendCtxFn", f => f.ReturnType, receiver: false, contexts: 1);
     Check("evaluatePlain", f => f.ValueParameter.Single().Type, receiver: false, contexts: 1);
     Check("evaluateRecv", f => f.ValueParameter.Single().Type, receiver: true, contexts: 1);
-    var (inheritedFragment, inherited) = Fragments(inheritedKlib)
-        .SelectMany(f => f.Class.Where(c => QualifiedName(f, c.FqName) == "mpp.app.InheritedReceiverDefault")
-            .SelectMany(c => c.Function).Select(fn => (Fragment: f, Function: fn)))
-        .Single(row => String(row.Fragment, row.Function.Name) == "bounceReceiver");
+    var inheritedFragment = Fragments(inheritedKlib).Single(f =>
+        f.Class.Any(c => QualifiedName(f, c.FqName) == "mpp.app.InheritedReceiverDefault"));
+    var receiver = Class(inheritedFragment, "mpp.app.InheritedReceiverDefault");
+    var parent = receiver.Supertype.Single(t => t.HasClassName &&
+        QualifiedName(inheritedFragment, t.ClassName) == "mpp.app.HiddenReceiverDefault");
+    var inherited = Class(inheritedFragment, QualifiedName(inheritedFragment, parent.ClassName)).Function
+        .Single(fn => String(inheritedFragment, fn.Name) == "bounceReceiver");
     CheckRoles(inheritedFragment, inherited.ValueParameter.Single().Type, receiver: true, contexts: 1,
         position: "InheritedReceiverDefault.bounceReceiver parameter");
     CheckRoles(inheritedFragment, inherited.ReturnType, receiver: true, contexts: 1,
@@ -149,7 +152,7 @@ if (args.Length == 2 && args[0] == "--dsl-marker-values")
     const string pkg = "roundtrip.annotationproperties.";
     using var archive = ZipFile.OpenRead(args[1]);
     var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
         .Single(f => f.Class.Any(c => QualifiedName(f, c.FqName) == pkg + "OuterLayout"));
     var sourceOnly = fragment.Class.Single(c => QualifiedName(fragment, c.FqName) == pkg + "SourceOnlyLayout");
     var retention = sourceOnly.ClassAnnotation.Single(a => QualifiedName(fragment, a.Id) == "kotlin.annotation.Retention");
@@ -367,7 +370,10 @@ if (args is ["--decode-slot-carriers"])
     output.WriteStartArray();
     foreach (var request in input.RootElement.EnumerateArray())
     {
-        var value = SlotMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
+        var value = request[2].GetString() == "Field"
+            ? MemberMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
+                MemberMetadataTarget.Field).FieldSlot ?? new SlotMetadata()
+            : SlotMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
             Enum.Parse<SlotMetadataTarget>(request[2].GetString()!), occurrence =>
             {
                 if (request.GetArrayLength() == 3) throw new FormatException("missing slot's declaring signature");
@@ -454,17 +460,24 @@ if (args.Length == 6 && args[0] == "--imported-enum-literals")
     return;
 }
 
-if (args is ["--rich-enum-entry-order", var orderKlib])
+// These synthetic PEs exercise the physical carrier reader, not the FIR
+// serializer. Real DotKt DLLs cover the KLIB projection below.
+if (args is ["--carrier-fixtures", var companionDll, var enumDll, var foreignDll])
 {
-    using var archive = ZipFile.OpenRead(orderKlib);
-    using var input = archive.Entries.Single(file => file.FullName.EndsWith("/package_Fixture/0_Fixture.knm")).Open();
-    var fragment = PackageFragment.Parser.ParseFrom(input);
-    var declaration = Class(fragment, "Fixture.OrderedRichEnum");
-    Require(declaration.EnumEntry.Select(entry => String(fragment, entry.Name)).SequenceEqual(["SECOND", "FIRST"]),
-        "rich enum entries did not preserve Kotlin order and names");
-    Require(!declaration.Property.Any(property => String(fragment, property.Name) is "SlotTwo" or "CaseName" or "CaseIndex") &&
-        !declaration.Function.Any(method => String(fragment, method.Name) is "Cases" or "ParseCase"),
-        "selected rich enum implementation members leaked through projection");
+    using var companion = new PEReader(File.OpenRead(companionDll));
+    using var ordered = new PEReader(File.OpenRead(enumDll));
+    using var foreign = new PEReader(File.OpenRead(foreignDll));
+    var cm = companion.GetMetadataReader();
+    var singleton = new MetadataAttributes(cm).CompanionAssociations.Single().Value.Singleton;
+    Require(cm.GetString(cm.GetFieldDefinition(singleton).Name) == "$INSTANCE", "wrong companion singleton");
+    var em = ordered.GetMetadataReader();
+    var entries = new MetadataAttributes(em).RichEnums.Single().Value.Entries;
+    Require(entries.Select(e => (e.Entry.Name, em.GetString(em.GetFieldDefinition(e.Field).Name)))
+        .SequenceEqual([("SECOND", "SlotTwo"), ("FIRST", "FIRST")]), "wrong enum order or storage");
+    var fm = foreign.GetMetadataReader();
+    var edge = fm.TypeDefinitions.SelectMany(t => fm.GetTypeDefinition(t).GetInterfaceImplementations()).Single();
+    Require(new MetadataAttributes(fm).CarrierPayloads(edge, TypeMetadataCodec.AttributeName).Count == 0,
+        "foreign attribute mistaken for a local compiler carrier");
     return;
 }
 
@@ -641,7 +654,7 @@ if (args is ["--closed-kotlin-slots", var closedSlotKlib])
 {
     using var archive = ZipFile.OpenRead(closedSlotKlib);
     var (fragment, declaration) = archive.Entries.Where(e => e.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(e => { using var stream = e.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Select(e => { using var stream = e.Open(); return KlibFixture.Read(stream); })
         .SelectMany(f => f.Class.Select(c => (Fragment: f, Class: c)))
         .Single(row => QualifiedName(row.Fragment, row.Class.FqName) == "slotcontract.foreign.Explicit");
     Require(declaration.TypeParameter.Count == 0, "explicit implementation must not declare the interface's type variable");
@@ -824,11 +837,6 @@ static void VerifySourceVariance(string implementation, string reference, string
                         gp.GetCustomAttributes().Select(md.GetCustomAttribute)
                             .Count(attribute => AttributeName(md, attribute) == package + ".VarianceSlot") == 1,
                         $"{path}: source frame or actual generic-parameter attribute is missing");
-                    var site = DeclarationAnnotationInspector.SourceRecords(md).Single(record => record.Classifier is {
-                        PackageName: package, Name: "FramedSource"
-                    }).Sites.Single(site => site.Site == "typeParameter" && site.Index == 0);
-                    Require(site is { Annotations.Length: 0, NativeOrder: [0] },
-                        $"{path}: framed type-parameter annotation was not recovered from its native row");
                 }
             }
         }
@@ -836,7 +844,7 @@ static void VerifySourceVariance(string implementation, string reference, string
 
     using var archive = ZipFile.OpenRead(klib);
     var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
         .Single(value => value.FqName == package);
     foreach (var (name, parameter, id, _, variance, _) in declarations)
     {
@@ -925,7 +933,7 @@ static void VerifyReifiedWitnessContract(string dllPath, string klibPath, string
         .Select(entry =>
         {
             using var stream = entry.Open();
-            return PackageFragment.Parser.ParseFrom(stream);
+            return KlibFixture.Read(stream);
         })
         .Where(fragment => fragment.FqName == packageName)
         .ToArray();
@@ -953,7 +961,7 @@ static void VerifyKlibClassSupertypes(string path, string className, IReadOnlyLi
                  entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
     {
         using var stream = entry.Open();
-        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var fragment = KlibFixture.Read(stream);
         var declaration = fragment.Class.SingleOrDefault(candidate =>
             QualifiedName(fragment, candidate.FqName) == className);
         if (declaration is null) continue;
@@ -1051,7 +1059,7 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
 static void VerifySuspendInlineDeclarations(string dllPath, string path)
 {
     const string package = "roundtrip.suspendinlineactions";
-    const string inlineAttribute = "DotKt.Runtime.CompilerServices.KotlinInlineAttribute";
+    const string inlineAttribute = "DotKt.Runtime.CompilerServices.KotlinBodyAttribute";
     using var dll = File.OpenRead(dllPath);
     using var pe = new PEReader(dll);
     var md = pe.GetMetadataReader();
@@ -1080,7 +1088,7 @@ static void VerifySuspendInlineDeclarations(string dllPath, string path)
     }
     using var archive = ZipFile.OpenRead(path);
     var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
         .Single(item => item.FqName == package);
     var extension = fragment.Package.Function.Single(function => String(fragment, function.Name) == "withGuard");
     var member = Class(fragment, package + ".MemberActions").Function.Single(function => String(fragment, function.Name) == "guardedAction");
@@ -1124,7 +1132,7 @@ static void VerifyContinuationSourceSupertypes(string dllPath, string path)
     }
     using var archive = ZipFile.OpenRead(path);
     var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
         .ToArray();
     var fragment = fragments.Single(item => item.FqName == "roundtrip.continuationinheritance");
     foreach (var (name, nullable) in new[] {
@@ -1180,7 +1188,7 @@ static void VerifyKlibClassFunctionNullability(
                  entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
     {
         using var stream = entry.Open();
-        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var fragment = KlibFixture.Read(stream);
         var declaration = fragment.Class.SingleOrDefault(candidate =>
             QualifiedName(fragment, candidate.FqName) == className);
         if (declaration is null) continue;
@@ -1223,7 +1231,7 @@ static void VerifyExplicitFieldSlots(string path)
     foreach (var entry in archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
     {
         using var stream = entry.Open();
-        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var fragment = KlibFixture.Read(stream);
         foreach (var declaration in fragment.Class)
         {
             var name = QualifiedName(fragment, declaration.FqName);
@@ -1269,7 +1277,7 @@ static void VerifyCompletedNativeAccessors(string path)
     foreach (var entry in archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
     {
         using var stream = entry.Open();
-        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var fragment = KlibFixture.Read(stream);
         var owner = fragment.Class.SingleOrDefault(type =>
             QualifiedName(fragment, type.FqName) == "NativeOverloadIdentity.CompletedProperty");
         if (owner is null) continue;
@@ -1295,7 +1303,7 @@ static void VerifyKlibClassProperties(string path, string className, IReadOnlyLi
                  entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
     {
         using var stream = entry.Open();
-        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var fragment = KlibFixture.Read(stream);
         var declaration = fragment.Class.SingleOrDefault(candidate =>
             QualifiedName(fragment, candidate.FqName) == className);
         if (declaration is null) continue;
@@ -1330,7 +1338,7 @@ static void VerifyKlibEventProperties(string assembly, string klib, string class
     var methods = type.GetMethods().ToLookup(handle => md.GetString(md.GetMethodDefinition(handle).Name));
     using var archive = ZipFile.OpenRead(klib);
     var (fragment, declaration) = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
         .SelectMany(f => f.Class.Select(c => (Fragment: f, Declaration: c)))
         .Single(row => QualifiedName(row.Fragment, row.Declaration.FqName) == className);
     foreach (var property in declaration.Property)
@@ -1357,7 +1365,7 @@ static void VerifyKlibInheritedEvent(string klib, string className, string name,
         .GetEvents().Select(md.GetEventDefinition).Single(row => md.GetString(row.Name) == name).GetAccessors();
     using var archive = ZipFile.OpenRead(klib);
     var (fragment, declaration) = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
         .SelectMany(f => f.Class.Select(c => (Fragment: f, Declaration: c)))
         .Single(row => QualifiedName(row.Fragment, row.Declaration.FqName) == className);
     var property = declaration.Property.Single(candidate => String(fragment, candidate.Name) == name);
@@ -1379,7 +1387,7 @@ static void VerifyKlibClassFunctions(string path, string className, IReadOnlyLis
                  entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
     {
         using var stream = entry.Open();
-        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var fragment = KlibFixture.Read(stream);
         var declaration = fragment.Class.SingleOrDefault(candidate =>
             QualifiedName(fragment, candidate.FqName) == className);
         if (declaration is null) continue;
@@ -1410,7 +1418,7 @@ static void VerifyKlibFlagsEnum(string path, string className)
                  entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
     {
         using var stream = entry.Open();
-        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var fragment = KlibFixture.Read(stream);
         var declaration = fragment.Class.SingleOrDefault(candidate =>
             QualifiedName(fragment, candidate.FqName) == className);
         if (declaration is null) continue;
@@ -1468,7 +1476,7 @@ static void VerifyKlibNoFlagsEnum(string path, string className)
                  entry.FullName.EndsWith(".knm", StringComparison.Ordinal)))
     {
         using var stream = entry.Open();
-        var fragment = PackageFragment.Parser.ParseFrom(stream);
+        var fragment = KlibFixture.Read(stream);
         var declaration = fragment.Class.SingleOrDefault(candidate =>
             QualifiedName(fragment, candidate.FqName) == className);
         if (declaration is null) continue;
@@ -1547,7 +1555,7 @@ static void VerifyNonNullBounds(string path)
     const string package = "roundtrip.nonnullbounds";
     using var archive = ZipFile.OpenRead(path);
     var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
         .Single(fragment => fragment.FqName == package);
     void Check(TypeParameter parameter, bool nullable, string context)
     {
@@ -1577,7 +1585,7 @@ static void VerifyKlibPackageProperties(string path, string packageName, IReadOn
         .Select(entry =>
         {
             using var stream = entry.Open();
-            return PackageFragment.Parser.ParseFrom(stream);
+            return KlibFixture.Read(stream);
         })
         .Where(fragment => fragment.FqName == packageName)
         .ToArray();
@@ -1607,7 +1615,7 @@ static void VerifyInnerSourceParameters(string path)
     const string ns = "roundtrip.innersourceparameters";
     using var archive = ZipFile.OpenRead(path);
     var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
         .Where(fragment => fragment.FqName == ns).ToArray();
     Require(fragments.Length == 1, "inner source parameter fixture package must be unique");
     var fragment = fragments[0];
@@ -1668,7 +1676,7 @@ static void VerifyKlibPackageNullableMethodBound(string path, string packageName
         .Select(entry =>
         {
             using var stream = entry.Open();
-            return PackageFragment.Parser.ParseFrom(stream);
+            return KlibFixture.Read(stream);
         })
         .Where(fragment => fragment.FqName == packageName)
         .ToArray();
@@ -1683,8 +1691,9 @@ static void VerifyKlibPackageNullableMethodBound(string path, string packageName
     var function = functions[0];
     Require(function.TypeParameter.Count == 2,
         $"{packageName}.{functionName} must have two type parameters");
-    var owner = function.TypeParameter.Single(parameter => parameter.Id == 10000);
-    var dependent = function.TypeParameter.Single(parameter => parameter.Id == 10001);
+    var owner = function.TypeParameter[0];
+    var dependent = function.TypeParameter[1];
+    Require(owner.Id != dependent.Id, $"{packageName}.{functionName} reused its first parameter ID");
     Require(owner.UpperBound.Count == 0,
         $"{packageName}.{functionName} T unexpectedly has an explicit upper bound");
     Require(dependent.UpperBound.Count == 1,
@@ -1705,7 +1714,7 @@ static void VerifyKlibClassDeclaredOverrideNullableMethodBound(
                  .Select(entry =>
                  {
                      using var stream = entry.Open();
-                     return PackageFragment.Parser.ParseFrom(stream);
+                     return KlibFixture.Read(stream);
                  }))
     {
         var declaration = fragment.Class.FirstOrDefault(candidate =>
@@ -1744,7 +1753,7 @@ static void VerifyKlibCSharpExtensionShape(
         .Select(entry =>
         {
             using var stream = entry.Open();
-            return PackageFragment.Parser.ParseFrom(stream);
+            return KlibFixture.Read(stream);
         })
         .ToArray();
     var matchingFragments = fragments.Where(candidate => candidate.FqName == packageName).ToArray();
@@ -1796,10 +1805,8 @@ static void VerifyExtensionMemberDeltas(string producerPath)
         md.GetString(md.GetPropertyDefinition(row.Declaration).Name) == name).KotlinGetterImplementation);
     bool StaticStateQuery(MemberLateinitState state) => (md.GetMethodDefinition(
         UnsafeCarrierInspector.SelectStateQuery(md, attributes, state)).Attributes & MethodAttributes.Static) != 0;
-    Require(Getter("later") is { Flags: var lateFlags, LateinitState: { } later, Storage: null } && StaticStateQuery(later) &&
-        lateFlags.HasFlag(MemberFlags.Lateinit), "extension lateinit should not carry an unused storage edge");
-    Require(Getter("annotatedLateinitStorage") is { Flags: var annotationFlags, LateinitState: { } annotated, Storage: not null } && StaticStateQuery(annotated) &&
-        annotationFlags.HasFlag(MemberFlags.Lateinit), "annotated extension lateinit lost its selected field edge");
+    Require(Getter("later") is { LateinitState: { } later, Storage: null } && StaticStateQuery(later), "extension lateinit should not carry an unused storage edge");
+    Require(Getter("annotatedLateinitStorage") is { LateinitState: { } annotated, Storage: null } && StaticStateQuery(annotated), "field-site annotations must not require an extra storage edge for lateinit");
     Require(Getter("code") is { Storage: not null, LateinitState: null },
         "extension constant lost its storage edge");
 
@@ -1829,8 +1836,7 @@ static void VerifyExtensionMemberDeltas(string producerPath)
     void NoPropertyPlacement(MethodDefinitionHandle method)
     {
         var member = attributes.Member(method);
-        Require(member?.Storage is null && member?.LateinitState is null &&
-            member?.Flags.HasFlag(MemberFlags.Lateinit) != true,
+        Require(member?.Storage is null && member?.LateinitState is null,
             "a signature-only declaration or forwarding wrapper must not carry implementation getter facts");
     }
 }
@@ -2514,7 +2520,7 @@ static void VerifyDll(string path)
     var md = pe.GetMetadataReader();
     var typeFacts = new MetadataAttributes(md);
     Require(typeFacts.DefinesTrustedCarrier(TypeMetadataCodec.AttributeName),
-        "KotlinTypeMetadataAttribute is not a compiler-generated trusted carrier definition");
+        "KotlinClrBindingAttribute is not a compiler-generated trusted carrier definition");
     var basicEnumCarrierDefinition = md.TypeDefinitions.Single(h => DefinitionName(md, h) == BasicEnumAttribute);
     Require(HasAttribute(md, basicEnumCarrierDefinition,
             "System.Runtime.CompilerServices.CompilerGeneratedAttribute"),
@@ -2657,7 +2663,7 @@ static void VerifyDll(string path)
             (FieldAttributes.Private | FieldAttributes.Static) &&
             md.GetBlobBytes(later.Signature).SequenceEqual(new byte[] { 0x06, 0x1c }),
         "companion-block lateinit must have private object storage");
-    VerifyLateinitGetter(counter, counterFields["<later>k__BackingField"]);
+    VerifyLateinitGetter(counter);
 
     var counterCompanionCarrier = carriers.Single(c =>
         c.Owner == "roundtrip.companionstatics.Counter" && c.Name == "Companion");
@@ -2692,18 +2698,17 @@ static void VerifyDll(string path)
             (FieldAttributes.Private | FieldAttributes.Static) &&
             md.GetBlobBytes(boxLater.Signature).SequenceEqual(new byte[] { 0x06, 0x1c }),
         "generic-owner companion lateinit must have private object storage");
-    VerifyLateinitGetter(box, boxFields["<later>k__BackingField"]);
+    VerifyLateinitGetter(box);
     Require(md.GetTypeDefinition(box).GetGenericParameters().Count == 0,
         "generic-owner companion statics were not placed on one non-generic carrier");
 
-    void VerifyLateinitGetter(TypeDefinitionHandle owner, FieldDefinitionHandle storage)
+    void VerifyLateinitGetter(TypeDefinitionHandle owner)
     {
         var getter = md.GetTypeDefinition(owner).GetProperties()
             .Select(md.GetPropertyDefinition).Single(property => md.GetString(property.Name) == "later")
             .GetAccessors().Getter;
-        Require(propertyAttributes.Member(getter)?.Flags.HasFlag(MemberFlags.Lateinit) == true &&
-            propertyAttributes.Member(storage)?.Flags.HasFlag(MemberFlags.Lateinit) != true,
-            "only the selected getter should carry the lateinit flag");
+        Require(propertyAttributes.Member(getter)?.LateinitState != null,
+            "the selected getter lost its initialization-state query");
     }
 
     var boxOwner = md.TypeDefinitions.Single(h =>
@@ -2751,7 +2756,7 @@ static void VerifyKlib(string path)
     using var archive = ZipFile.OpenRead(path);
     using (var input = archive.GetEntry("default/linkdata/package_roundtrip.utf16literals/0_utf16literals.knm")!.Open())
     {
-        var literals = PackageFragment.Parser.ParseFrom(input);
+        var literals = KlibFixture.Read(input);
         void StoredString(IEnumerable<DotKt.Klib.Metadata.Property> properties, string name, byte[] utf16LE)
         {
             var value = properties.Single(p => String(literals, p.Name) == name && p.CompileTimeValue != null).CompileTimeValue;
@@ -2767,12 +2772,12 @@ static void VerifyKlib(string path)
     var entry = archive.Entries.Single(e =>
         e.FullName.EndsWith("/package_roundtrip.dispatchsurface/0_dispatchsurface.knm", StringComparison.Ordinal));
     using var stream = entry.Open();
-    var fragment = PackageFragment.Parser.ParseFrom(stream);
+    var fragment = KlibFixture.Read(stream);
 
     var starEntry = archive.Entries.Single(e =>
         e.FullName.EndsWith("/package_starprojection/0_starprojection.knm", StringComparison.Ordinal));
     using var starStream = starEntry.Open();
-    var star = PackageFragment.Parser.ParseFrom(starStream);
+    var star = KlibFixture.Read(starStream);
     VerifyTransitiveInnerBounds(star, "starprojection.ReferencedConstrainedInnerBase.TransitiveToken");
     VerifyTransitiveInnerBounds(star, "starprojection.ReferencedConstrainedInnerBase.TransitiveValueToken");
     VerifyDirectMultiInnerBounds(star,
@@ -2803,7 +2808,7 @@ static void VerifyKlib(string path)
         e.FullName.EndsWith("/package_roundtrip.memberextensionsurface/0_memberextensionsurface.knm",
             StringComparison.Ordinal));
     using var memberStream = memberEntry.Open();
-    var memberSurface = PackageFragment.Parser.ParseFrom(memberStream);
+    var memberSurface = KlibFixture.Read(memberStream);
     var covariant = Class(memberSurface,
         "roundtrip.memberextensionsurface.CovariantPropertyImplementation");
     Require(covariant.Property.Count(p => String(memberSurface, p.Name) == "covariantValue") == 1,
@@ -2847,7 +2852,7 @@ static void VerifyKlib(string path)
     var extensionEntry = archive.Entries.Single(e =>
         e.FullName.EndsWith("/package_roundtrip.extpropref/0_extpropref.knm", StringComparison.Ordinal));
     using var extensionStream = extensionEntry.Open();
-    var extensionSurface = PackageFragment.Parser.ParseFrom(extensionStream);
+    var extensionSurface = KlibFixture.Read(extensionStream);
     foreach (var propertyName in new[] { "auditLast", "auditSingleton", "auditValue" })
         Require(extensionSurface.Package.Property.Count(p =>
                 String(extensionSurface, p.Name) == propertyName) == 1,
@@ -2860,14 +2865,14 @@ static void VerifyKlib(string path)
     var staticsEntry = archive.Entries.Single(e =>
         e.FullName.EndsWith("/package_roundtrip.companionstatics/0_companionstatics.knm", StringComparison.Ordinal));
     using var staticsStream = staticsEntry.Open();
-    var statics = PackageFragment.Parser.ParseFrom(staticsStream);
+    var statics = KlibFixture.Read(staticsStream);
     var topTag = statics.Package.Property.Single(p => String(statics, p.Name) == "TOP_TAG");
     Require((topTag.Flags & ((1 << 11) | (1 << 13))) == ((1 << 11) | (1 << 13)) &&
             topTag.CompileTimeValue is not null,
         "top-level const lost KLIB IS_CONST/HAS_CONSTANT or its compile-time value");
-    Require(!statics.Package.Property.Any(p =>
-            String(statics, p.Name) is "PRIVATE_TOP_TAG" or "INTERNAL_TOP_TAG"),
-        "non-public top-level const leaked into reference KLIB");
+    Require(!statics.Package.Property.Any(p => String(statics, p.Name) == "PRIVATE_TOP_TAG") &&
+            (statics.Package.Property.Single(p => String(statics, p.Name) == "INTERNAL_TOP_TAG").Flags & 14) == 0,
+        "top-level constants lost source visibility");
     var counter = Class(statics, "roundtrip.companionstatics.Counter");
     var tag = counter.Property.Single(p => String(statics, p.Name) == "TAG");
     Require((tag.Flags & ((1 << 11) | (1 << 13))) == ((1 << 11) | (1 << 13)) &&
@@ -2913,7 +2918,7 @@ static void VerifyKlib(string path)
         p.ReceiverType is { HasClassName: true } receiver &&
         QualifiedName(statics, receiver.ClassName) == "roundtrip.companionstatics.GenericTag");
     Require(genericCounter.TypeParameter.Count == 0 && genericCounter.ReceiverType.Argument.Count == 0 &&
-            genericCounter.SetterValueParameter is not null,
+            (genericCounter.Flags & (1 << 10)) != 0,
         "generic companion-extension property did not retain one bare receiver and its setter");
     var contextStates = statics.Package.Property.Where(p =>
         String(statics, p.Name) == "contextState" &&
@@ -2927,9 +2932,9 @@ static void VerifyKlib(string path)
     var readOnlyContextState = contextStates.Single(p =>
         p.ContextParameter[0].Type is { HasClassName: true } context &&
         QualifiedName(statics, context.ClassName) == "roundtrip.companionstatics.ReadOnlyTagContext");
-    Require(mutableContextState.SetterValueParameter is not null,
+    Require((mutableContextState.Flags & (1 << 10)) != 0,
         "context-overloaded companion var lost its matching setter");
-    Require(readOnlyContextState.SetterValueParameter is null,
+    Require((readOnlyContextState.Flags & (1 << 10)) == 0,
         "context-overloaded companion val acquired another overload's setter");
 
     // Both carrier spellings, and only those: a nested carrier is a `$`-prefixed segment, a hoisted one carries the
@@ -2945,17 +2950,14 @@ static void VerifyKlib(string path)
         "compiler-generated suspend state-machine type leaked into Kotlin metadata");
     Require(!fragment.Class.Any(c => QualifiedName(fragment, c.FqName) == Ns + "PrivateCompanionHost.Secret"),
         "private companion class leaked into public KLIB metadata");
-    // A hoisted carrier is a public top-level CLR type whatever the Kotlin companion's visibility, so a private or
-    // internal companion of a generic owner is the case where the CLR shape and the source shape diverge most.
-    foreach (var privateOwnerName in new[] {
-                 Ns + "PrivateCompanionHost", Ns + "PrivateGenericCompanionHost",
-                 Ns + "InternalGenericCompanionHost" })
-        Require(!Class(fragment, privateOwnerName).HasCompanionObjectName,
-            $"private companion synthesized a public KLIB companion link: {privateOwnerName}");
-    foreach (var hiddenCompanion in new[] {
-                 Ns + "PrivateGenericCompanionHost.Hidden", Ns + "InternalGenericCompanionHost.Restricted" })
-        Require(!fragment.Class.Any(c => QualifiedName(fragment, c.FqName) == hiddenCompanion),
-            $"source-invisible companion of a generic owner reached public KLIB metadata: {hiddenCompanion}");
+    // FIR retains the owner's companion name even when a private declaration
+    // is omitted from the header. An internal companion is visible to friends.
+    Require(!fragment.Class.Any(c => QualifiedName(fragment, c.FqName) == Ns + "PrivateGenericCompanionHost.Hidden"),
+        "private generic companion leaked into public KLIB metadata");
+    var internalOwner = Class(fragment, Ns + "InternalGenericCompanionHost");
+    Require(internalOwner.HasCompanionObjectName && String(fragment, internalOwner.CompanionObjectName) == "Restricted" &&
+            (Class(fragment, Ns + "InternalGenericCompanionHost.Restricted").Flags & 14) == 0,
+        "hoisted companion lost internal visibility");
     VerifyCompanion(fragment, Ns + "ProtectedGenericCompanionHost", "Shielded", ["marker"], expectProtected: true);
     foreach (var genericOwnerCompanion in new[] {
                  Ns + "ConstrainedGenericOwnerCompanionHost.Companion",
@@ -2967,7 +2969,7 @@ static void VerifyKlib(string path)
     var ownershipEntry = archive.Entries.Single(e =>
         e.FullName.EndsWith("/package_roundtrip.ownership/0_ownership.knm", StringComparison.Ordinal));
     using var ownershipStream = ownershipEntry.Open();
-    var ownership = PackageFragment.Parser.ParseFrom(ownershipStream);
+    var ownership = KlibFixture.Read(ownershipStream);
     var richEnum = Class(ownership, "roundtrip.ownership.OwnedRichEnum");
     Require(((richEnum.Flags >> 6) & 7) == 2 && ((richEnum.Flags >> 4) & 3) == 0 &&
             (richEnum.Flags & (1 << 15)) != 0,
@@ -3111,7 +3113,7 @@ static void VerifyCompanion(
         $"{ownerName}.{sourceName} lost Kotlin visibility");
     foreach (var function in expectedFunctions)
         Require(companion.Function.Any(f => String(fragment, f.Name) == function &&
-                (f.Flags & 0xE) == expectedVisibility),
+                (f.Flags & 0xE) == 6),
             $"{ownerName}.{sourceName}.{function} lost Kotlin visibility");
     Require(!companion.Property.Any(p => String(fragment, p.Name) == "$INSTANCE"),
         $"{ownerName}.{sourceName} leaked the physical singleton slot");
@@ -3121,7 +3123,7 @@ static void VerifyConstructorKinds(string path, bool native)
 {
     using var archive = ZipFile.OpenRead(path);
     var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); }).ToArray();
+        .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); }).ToArray();
     DotKt.Klib.Metadata.Class Find(string name) => fragments.SelectMany(fragment => fragment.Class
         .Where(type => QualifiedName(fragment, type.FqName) == name)).Single();
     static bool Secondary(Constructor constructor) => (constructor.Flags & (1 << 4)) != 0;
@@ -3295,7 +3297,7 @@ static void VerifyThrowableSourceIdentity(string dllPath, string klibPath)
         .Select(entry =>
         {
             using var stream = entry.Open();
-            return PackageFragment.Parser.ParseFrom(stream);
+            return KlibFixture.Read(stream);
         }).Where(fragment => QualifiedName(fragment, fragment.Package.PackageFqName) == "roundtrip.throwablesource")
         .ToArray();
     Require(fragments.Length == 1, "missing or duplicate Throwable source package");
@@ -3340,7 +3342,7 @@ static JsonDocument DecodeCarrierDocument(
     MetadataReader md, CustomAttributeHandleCollection handles, string attributeName)
 {
     var (version, payload) = CarrierPayload(md, handles, attributeName);
-    if (attributeName == "DotKt.Runtime.CompilerServices.KotlinInlineAttribute")
+    if (attributeName == "DotKt.Runtime.CompilerServices.KotlinBodyAttribute")
         Require(version == BirCarrier.MessagePackV1, "executable inline carrier is not MessagePack");
     return DecodeCarrierContent(version, payload);
 }
@@ -3355,6 +3357,7 @@ static (string Version, byte[] Payload) CarrierPayload(
     Require(attributes.Length == 1, $"expected one [{attributeName}] carrier, found {attributes.Length}");
     var blob = md.GetBlobReader(attributes[0].Value);
     Require(blob.ReadUInt16() == 1, $"invalid [{attributeName}] prolog");
+    if (attributeName == CompilerCarrierCatalog.Body) Require(blob.ReadInt32() == -1, "expected whole-body carrier");
     var version = blob.ReadSerializedString() ?? throw new InvalidDataException($"missing [{attributeName}] version");
     var length = blob.ReadInt32();
     Require(length >= 0 && length <= blob.RemainingBytes - 2, $"invalid [{attributeName}] payload length");

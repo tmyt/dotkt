@@ -7,7 +7,7 @@ using MessagePack;
 // ordinary lowering; no body text or legacy carrier probing is involved.
 static class ConstructorAdapterCarrier
 {
-    internal const string AttributeName = CompilerCarrierCatalog.ConstructorAdapter;
+    internal const string AttributeName = CompilerCarrierCatalog.Body;
     internal const string Codec = BirCarrier.MessagePackV1;
 
     internal static byte[] Encode(string codec, BirConstructorAdapterPayload payload) => BirCarrier.EncodeBody(codec, payload,
@@ -41,8 +41,8 @@ static class ConstructorAdapterCarrier
     internal static void Rewrite(BirAttribute attribute, Action<BirConstructorAdapterPayload> rewrite)
     {
         var arguments = attribute.Args.Value;
-        var codec = ((BirLiteral.TextLiteral)((BirAttributeLiteral)arguments[0]).Value.Value).Value;
-        var bytes = (BirOpaqueBytes)arguments[1];
+        var codec = ((BirLiteral.TextLiteral)((BirConstant)arguments[1]).Value.Value).Value;
+        var bytes = (BirOpaqueBytes)arguments[2];
         var payload = Decode(codec, bytes.Bytes.Value);
         rewrite(payload);
         bytes.Bytes = Publish(codec, payload);
@@ -52,15 +52,7 @@ static class ConstructorAdapterCarrier
     {
         var outgoing = (BirConstructorAdapterPayload)source.DeepClone();
         MaterializedBirPayload.HideSourceSpans(outgoing);
-        return new BirAttribute {
-            Attr = new TypeNode.Fqn(AttributeName),
-            LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
-            ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
-            Args = new IBirAttributeValue[] {
-                new BirAttributeLiteral { Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(Codec) },
-                new BirOpaqueBytes { Bytes = Publish(Codec, outgoing) },
-            },
-        };
+        return ExecutableBirCodec.Carrier(Publish(Codec, outgoing));
     }
 
 }

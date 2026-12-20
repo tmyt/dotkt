@@ -55,7 +55,7 @@ static partial class UnsafeAccessorLowering
             foreach (var statement in method.Body.OrEmpty()) Walk((BirGraphValue)statement);
             foreach (var parameter in method.Params.OrEmpty())
             foreach (var attribute in parameter.Attrs.OrEmpty())
-                if (attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
+                if (DefaultBirCarrier.IsDefault(attribute))
                     DefaultBirCarrier.Rewrite(attribute, expression => (IBirExpression)Walk((BirGraphValue)expression));
         }
     }

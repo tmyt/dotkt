@@ -8,7 +8,9 @@ using DotKt.Cir;
 // before ordinary walkers can lower it, and owns the physical compiler-metadata attribute just as for inline BIR.
 static class DefaultBirCarrier
 {
-    internal const string AttributeName = CompilerCarrierCatalog.Default;
+    internal static bool IsDefault(BirAttribute attribute) =>
+        !attribute.AttrExternal.OrDefault() && attribute.Attr.OrDefault() is TypeNode.Fqn { Name: CompilerCarrierCatalog.Body }
+        && attribute.Args.Value[0] is BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: >= 0 } };
 
     internal static BirFileDeclaration FreezeSourceDefaults(BirFileDeclaration root)
     {
@@ -26,21 +28,8 @@ static class DefaultBirCarrier
     internal static BirAttribute Create(int index, BirGraphValue body)
     {
         DeclarationSelectionCustody.Publish(body, $"default payload {index}");
-        return Carrier(index, body);
+        return ExecutableBirCodec.Carrier(ExecutableBirCodec.EncodeExpression(ExecutableBirCodec.Codec, (IBirExpression)body), index);
     }
-
-    static BirAttribute Carrier(int index, BirGraphValue body) => new()
-    {
-        Attr = new TypeNode.Fqn(AttributeName),
-        LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
-        ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Int32"), new TypeNode.Fqn("System.String"),
-            new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
-        Args = new IBirAttributeValue[] {
-            new BirConstant { Type = new TypeNode.Fqn("System.Int32"), Value = new BirLiteral.IntegerLiteral(index) },
-            new BirConstant { Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(ExecutableBirCodec.Codec) },
-            new BirOpaqueBytes { Bytes = ExecutableBirCodec.EncodeExpression(ExecutableBirCodec.Codec, (IBirExpression)body) },
-        },
-    };
 
     internal static IBirExpression Decode(BirAttribute attribute)
     {
@@ -54,7 +43,7 @@ static class DefaultBirCarrier
             (BirGraphValue)ExecutableBirCodec.ReadExpression(codec, content), producerAssembly, path);
 
     internal static IBirExpression OfParameter(BirParameter parameter) => parameter.Attrs.OrEmpty()
-        .Where(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: AttributeName })
+        .Where(IsDefault)
         .Select(Decode).SingleOrDefault();
 
     internal static void Rewrite(BirAttribute attribute, Func<IBirExpression, IBirExpression> rewrite)

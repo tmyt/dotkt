@@ -19,7 +19,7 @@ paths = sys.argv[2:] if polymorphic else sys.argv[1:]
 producer, bir, cir = [json.loads(Path(path).read_text()) for path in paths[:3]]
 method, = [method for method in producer["methods"] if method.get("name") == "inlineSequenceIndex"]
 attribute, = [attribute for attribute in method.get("attrs", [])
-              if attribute.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices.KotlinInlineAttribute"]
+              if attribute.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices.KotlinBodyAttribute"]
 payload = executable_payload(attribute, paths[3])
 assert payload.get("body"), "missing producer inline body"
 assert any(node.get("k") == "callInline" and node.get("callee", "").endswith(".inlineSequenceIndex")

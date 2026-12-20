@@ -53,7 +53,7 @@ static class SlotSignatureReaderTests
         if (kind == "padded-frame")
         {
             owner.DefineGenericParameters("T", "TNullable");
-            var typeMetadata = Carrier(TypeMetadataCodec.AttributeName);
+            var typeMetadata = slot;
             var content = TypeMetadataCodec.Encode(new TypeMetadata(Hierarchy: new(NullableFrame: new(1, [0]))));
             owner.SetCustomAttribute(new(typeMetadata, [BirCarrier.MessagePackV1, content]));
         }

@@ -49,7 +49,7 @@ verify_scoped_constructors() (
         "$out/ScopedConstructorProducer-bir/Producer.bir.json")"
     jq -e --arg id "$producer_ctor" '[.. | objects | select(.attr.name? == "scoped.constructor.SelectedLabel")]
         | length == 2 and all(.[]; .constructorDeclarationId == $id)
-          and ([.[] | select(.args[0].k? == "defaultArg")] | length) == 1' \
+          and (map(.args[0].value) | sort) == ["explicit", "selected"]' \
         "$out/consumer-bir/Consumer.bir.json" >/dev/null || die "frontend did not carry the selected annotation constructor"
     local both runtime
     both="$(refset_join "$frameworks" "$comparison_namesake" "$namesake" "$contract" "$producer" "$comparison")"

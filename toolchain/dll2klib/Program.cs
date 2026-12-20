@@ -317,7 +317,8 @@ internal static class Program
         using var scanner = new AssemblyScanner(
             input, pe, md, arityNames, inheritedArityClashes,
             delegateCatalog, companionCatalog, innerCatalog, publicTypeCatalog, sourceViews);
-        var fragments = scanner.Scan(workers);
+        var source = scanner.KotlinModule();
+        var fragments = source?.Parts ?? scanner.Scan(workers);
         var hasEncodedStringTables = KlibStringTables.EncodeIfNeeded(fragments);
 
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
@@ -330,9 +331,10 @@ internal static class Program
                 Write(zip, "default/manifest", Manifest(uniqueName, hasEncodedStringTables, publicTypeCatalog.DefinesCoreLibrary(md)));
                 // The manifest owns the ordinary unique name. KlibMetadataProtoBuf.Header carries Kotlin's Name
                 // spelling instead, and the standard loader requires a special name (`<...>`) for a module.
-                var header = new Header { ModuleName = $"<{uniqueName}>" };
-                header.PackageFragmentName.Add(fragments.Select(x => x.PackageName));
+                var header = source?.Header ?? new Header { ModuleName = $"<{uniqueName}>" };
+                if (source == null) header.PackageFragmentName.Add(fragments.Select(x => x.PackageName));
                 Write(zip, "default/linkdata/module", header.ToByteArray());
+                var partIndices = new Dictionary<string, int>(StringComparer.Ordinal);
                 foreach (var fragment in fragments)
                 {
                     fragment.Message.DeclaringAssembly = assemblyName;
@@ -340,7 +342,9 @@ internal static class Program
                         ? "default/linkdata/root_package"
                         : "default/linkdata/package_" + fragment.PackageName;
                     var shortName = fragment.PackageName.Split('.').LastOrDefault() ?? "";
-                    Write(zip, $"{dir}/0_{shortName}.knm", fragment.Message.ToByteArray());
+                    var index = partIndices.GetValueOrDefault(fragment.PackageName);
+                    partIndices[fragment.PackageName] = index + 1;
+                    Write(zip, $"{dir}/{index}_{shortName}.knm", fragment.Message.ToByteArray());
                 }
             }
             File.Move(temp, output, overwrite: true);
@@ -1291,8 +1295,6 @@ internal sealed partial class AssemblyScanner : IDisposable
     private readonly MetadataReader _md;
     private readonly string _definitionPath;
     private readonly MetadataAttributes _attrs;
-    private readonly KotlinSourceMetadata _sourceMetadata;
-    private readonly Dictionary<TypeDefinitionHandle, string> _hiddenAnnotationDependencies;
     private readonly SourceInterfaceViews _sourceViews;
     private readonly ArityNames _arityNames;
     private readonly DelegateReferenceCatalog _delegateCatalog;
@@ -1327,7 +1329,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         _definitionPath = Path.GetFullPath(definitionPath);
         _md = md;
         _attrs = SignatureDecoderSeeds.Attributes(md);
-        _sourceMetadata = new KotlinSourceMetadata(md, _attrs);
+        _attrs.ValidateCompilerCarriers();
         _sourceViews = sourceViews;
         _attrs.ValidateDeclarationIdentities();
         _attrs.ValidateSlots();
@@ -1336,7 +1338,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         _ = _attrs.RichEnums;
         ValidateKotlinExtensionReceiverCarriers();
         _arityNames = arityNames;
-        _hiddenAnnotationDependencies = _sourceMetadata.HiddenAnnotationDependencies(md, KotlinDefinitionPath);
         _externalSignatureDecoders = new ExternalSignatureDecoderCache(inheritedArityClashes, publicTypeCatalog);
         _delegateCatalog = delegateCatalog;
         _companionCatalog = companionCatalog;
@@ -1442,15 +1443,29 @@ internal sealed partial class AssemblyScanner : IDisposable
             ValidateCompanionExtensionPhysicalMembers(handle, md.GetTypeDefinition(handle));
     }
 
-    private bool HasProjectedVisibility(TypeDefinitionHandle handle) =>
-        _hiddenAnnotationDependencies.ContainsKey(handle) ||
-        PublicTypeCatalog.HasProjectedVisibility(_md, handle);
+    private SignatureDecoder FragmentSignatures(NameTable names) =>
+        new(_md, names, _attrs, _arityNames, _delegateCatalog, _companionCatalog, _innerCatalog,
+            _signatureSeeds, _externalSignatureDecoders, _publicTypeCatalog, SemanticCompanionTypeNames(names));
+
+    private Dictionary<GenericParameterHandle, int> SourceTypeParameters(
+        TypeDefinition def, NullableRepresentationFrame? frame)
+    {
+        var ids = new Dictionary<GenericParameterHandle, int>();
+        foreach (var parameter in def.GetGenericParameters())
+        {
+            var index = _md.GetGenericParameter(parameter).Index;
+            if (frame == null) ids.Add(parameter, index);
+            else if (frame.SourceIndex(index) is int source) ids.Add(parameter, source);
+        }
+        return ids;
+    }
 
     public IReadOnlyList<Fragment> Scan(SemaphoreSlim workers)
     {
         var visible = _md.TypeDefinitions
             .Select(h => (Handle: h, Definition: _md.GetTypeDefinition(h)))
-            .Where(x => x.Definition.GetDeclaringType().IsNil && HasProjectedVisibility(x.Handle))
+            .Where(x => x.Definition.GetDeclaringType().IsNil &&
+                PublicTypeCatalog.HasProjectedVisibility(_md, x.Handle))
             .Where(x => !_physicalCompanionCarriers.Contains(x.Handle))
             .Where(x => !_existentialCarriers.Contains(x.Handle))
             .Where(x => !_genericStaticCarriers.ContainsKey(x.Handle))
@@ -1458,7 +1473,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             .GroupBy(x => _md.GetString(x.Definition.Namespace), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
 
-        var packages = visible.Keys.Concat(_sourceMetadata.Packages).Distinct(StringComparer.Ordinal)
+        var packages = visible.Keys
             .OrderBy(name => name, StringComparer.Ordinal).ToArray();
         var projected = new Fragment?[packages.Length];
         var failures = new Exception?[packages.Length];
@@ -1524,12 +1539,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 FqName = packageName,
             };
             fragment.Package.PackageFqName = names.Package(packageName);
-            var signatures = new SignatureDecoder(
-                _md, names, _attrs, _arityNames, _delegateCatalog, _companionCatalog, _innerCatalog,
-                _signatureSeeds,
-                _externalSignatureDecoders,
-                _publicTypeCatalog,
-                SemanticCompanionTypeNames(names));
+            var signatures = FragmentSignatures(names);
             var projectedBySemanticName = new Dictionary<string, Class>(StringComparer.Ordinal);
 
             foreach (var (handle, def) in package.OrderBy(x => _md.GetString(x.Definition.Name), StringComparer.Ordinal))
@@ -1542,11 +1552,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
                 // A generated container can publish source extensions without
                 // being a source classifier itself.
-                if (!_hiddenAnnotationDependencies.ContainsKey(handle))
-                {
-                    ReadCSharpExtensions(handle, def, fragment.Package, names, signatures);
-                    ReadCSharp14StaticExtensions(handle, fragment.Package, names, signatures);
-                }
+                ReadCSharpExtensions(handle, def, fragment.Package, names, signatures);
+                ReadCSharp14StaticExtensions(handle, fragment.Package, names, signatures);
                 if (role == KotlinTypeRole.Implementation) continue;
                 var semanticName = _semanticOwnerNames.GetValueOrDefault(handle);
                 var klass = ReadClass(
@@ -1582,7 +1589,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             RemoveShadowedComparisonViews(fragment.Package, names);
             MarkLowPriorityDelegateOverloads(fragment.Package.Function, names);
-            _sourceMetadata.Project(packageName, fragment, names, NativeKotlinSiteAnnotations);
             fragment.Strings = names.Strings;
             fragment.QualifiedNames = names.QualifiedNames;
             fragment.ClassifierAuthority.Add(names.ClassifierAuthorities);
@@ -1593,6 +1599,72 @@ internal sealed partial class AssemblyScanner : IDisposable
                 return new Fragment(packageName, fragment);
             return null;
         }
+    }
+
+    private Function? ProjectMethod(int ownerName, GenericContext context, NameTable names,
+        SignatureDecoder signatures, MethodSignature<KType> sig, DeclarationIdentityCarrier? declarationIdentity,
+        bool isClrDelegate = false, Action<Function, MethodDefinitionHandle, GenericContext>? reconcile = null)
+    {
+        var handle = context.Type;
+        var def = _md.GetTypeDefinition(handle);
+        var methodHandle = context.Method;
+        var method = _md.GetMethodDefinition(methodHandle);
+        var clrMethodName = _md.GetString(method.Name);
+        var name = isClrDelegate ? "invoke" : declarationIdentity?.Name ?? clrMethodName;
+        var modalityForMethod = isClrDelegate ? 2
+            : (method.Attributes & MethodAttributes.Abstract) != 0 ? 2
+            : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
+        var kotlinFlags = isClrDelegate ? 0
+            : _attrs.KotlinMemberFlags(methodHandle);
+        if ((kotlinFlags & (int)MemberFlags.InheritedPublicDeclaration) != 0) return null;
+        var suspendResult = (kotlinFlags & (int)MemberFlags.Suspend) != 0
+            ? _attrs.KotlinSuspendResult(methodHandle)
+                ?? throw new InvalidDataException(
+                    $"suspend MethodDef '{_md.GetString(method.Name)}' has no trusted logical-result carrier")
+            : null;
+        var sourceMethodName = _attrs.KotlinSourceMethodName(methodHandle);
+        var isComparableSlot = _attrs.IsDotKtAssembly &&
+            name == "CompareTo" &&
+            sig.ParameterTypes.Length == 1 &&
+            IsSelfType(sig.ParameterTypes[0], ownerName);
+        var function = new Function
+        {
+            Name = names.String(sourceMethodName ?? (isComparableSlot ? "compareTo" : name)),
+            Flags = (isClrDelegate || isComparableSlot ? Flags.Operator : 0) | Flags.Callable(method.Attributes, modalityForMethod,
+                kotlinFlags,
+                isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Body)),
+            ReturnType = suspendResult is TypeNode logicalSuspendReturn
+                ? ProjectSemanticReturn(_md, method, logicalSuspendReturn, signatures)
+                : declarationIdentity?.ReturnType is TypeNode semanticReturn
+                ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
+                : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
+            ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
+                declarationIdentity?.Parameters,
+                declarationIdentity?.NullableWitnessTypeParameterIndices.Count ?? 0) },
+        };
+        function.Flags = CallableVisibility(methodHandle, function.Flags);
+        reconcile?.Invoke(function, methodHandle, context);
+        PromoteContextParameters(method, function);
+        // A C# extension MethodDef has two CLR meanings: it remains an ordinary callable static member of
+        // its declaring class, while ReadCSharpExtensions separately publishes the namespace-scoped Kotlin
+        // extension view. Do not turn this class member into a second extension declaration. DotKt member
+        // extensions carry a compiler-owned receiver-role marker and are still restored here.
+        PromoteReceiver(methodHandle, method, function, recognizeClrExtension: false);
+        AddMethodTypeParameters(methodHandle, method, function, names, signatures, context,
+            declarationIdentity?.SemanticReifiedTypeParameterIndices);
+        if ((method.Attributes & (MethodAttributes.Static | MethodAttributes.SpecialName)) ==
+            (MethodAttributes.Static | MethodAttributes.SpecialName) &&
+            (def.GetGenericParameters().Count != 0 || clrMethodName is "op_Equality" or "op_Inequality"))
+            ProjectStaticOwnerParameters(handle, methodHandle, function, names, signatures, context);
+        ApplyPInvokeProjection(method, function, names);
+        AttachMethodKey(function, names, handle, methodHandle);
+        if (KlibCallableIdentity(methodHandle) is { } selectedId)
+        {
+            function.FunctionAnnotation.Add(
+                KotlinDeclarationIdentityAnnotation(names, selectedId, ""));
+            function.Flags |= 1;
+        }
+        return function;
     }
 
     private Class ReadClass(
@@ -1632,13 +1704,11 @@ internal sealed partial class AssemblyScanner : IDisposable
             metadataName == "Exception";
         var typeFacts = _attrs.TypeFacts(handle);
         var isObject = typeFacts?.HasFlag(KotlinTypeFlags.Object) == true;
-        var isKotlinSealed = typeFacts?.HasFlag(KotlinTypeFlags.Sealed) == true;
         var isKotlinValue = typeFacts?.HasFlag(KotlinTypeFlags.Value) == true;
         var capturedOuterTypeParameters = typeFacts?.InnerCaptured;
         var isKotlinInner = capturedOuterTypeParameters is not null;
         var kind = semanticKind ?? (isKotlinRichEnum ? 2 : isObject ? 5 : isInterface ? 1 : isEnum ? 2 : isAnnotation ? 4 : 0);
         var modality = isKotlinRichEnum ? 0
-            : isKotlinSealed ? 3
             : kind == 1 || (def.Attributes & TypeAttributes.Abstract) != 0 ? 2
             : (def.Attributes & TypeAttributes.Sealed) == 0 ? 1 : 0;
         var result = new Class
@@ -1648,8 +1718,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 modality,
                 kind,
                 isValue: isKotlinValue,
-                isData: typeFacts?.HasFlag(KotlinTypeFlags.Data) == true,
-                isFun: isClrDelegate || typeFacts?.HasFlag(KotlinTypeFlags.FunInterface) == true,
+                isFun: isClrDelegate,
                 hasEnumEntries: isEnum || isKotlinRichEnum,
                 isInner: isKotlinInner),
         };
@@ -1657,14 +1726,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (clrVisibility is TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem
             || _protectedStaticNested.Contains(handle))
             result.Flags = Flags.AsProtected(result.Flags);
-        if ((_hiddenAnnotationDependencies.GetValueOrDefault(handle) ?? _attrs.SourceTypeVisibility(handle)) is { } visibility)
+        if (_attrs.SourceTypeVisibility(handle) is { } visibility)
             result.Flags = (result.Flags & ~0xE) | KotlinSourceMetadata.Visibility(visibility);
         var binding = ScopedExternalAnnotation(names, handle);
         result.ClassAnnotation.Add(binding);
         if (isAnnotation)
             result.ClassAnnotation.Add(KotlinMarkerAnnotations(handle, names));
-        if (kotlinAbi)
-            ApplyNativeKotlinTypeAnnotations(handle, names, result);
         result.Flags |= 1;
         if (_sourceViews.View(_definitionPath, ExactMetadataTypeName(handle)) is { } sourceView)
         {
@@ -1674,19 +1741,15 @@ internal sealed partial class AssemblyScanner : IDisposable
             binding.Argument.Add(SourceViewArgument(names, sourceView.Name, sourceView.Assembly));
         }
 
-        var typeParameterIds = new Dictionary<GenericParameterHandle, int>();
         var retainedTypeParameters = new Dictionary<GenericParameterHandle, TypeParameter>();
         var nullableTypeFrame = NullableFrameMetadata.TypeFrame(_attrs, handle);
+        var typeParameterIds = SourceTypeParameters(def, nullableTypeFrame);
         var capturedSourceIndices = Enumerable.Range(0, capturedOuterTypeParameters.GetValueOrDefault())
             .Select(index => nullableTypeFrame is null ? (int?)index : nullableTypeFrame.SourceIndex(index))
             .Where(index => index.HasValue).Select(index => index!.Value).ToHashSet();
-        foreach (var gpHandle in def.GetGenericParameters())
+        foreach (var (gpHandle, id) in typeParameterIds)
         {
             var gp = _md.GetGenericParameter(gpHandle);
-            var sourceIndex = nullableTypeFrame?.SourceIndex(gp.Index);
-            if (nullableTypeFrame is not null && sourceIndex is null) continue;
-            var id = sourceIndex ?? gp.Index;
-            typeParameterIds[gpHandle] = id;
             if (capturedSourceIndices.Contains(id)) continue;
             var parameter = new TypeParameter
             {
@@ -1826,22 +1889,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 capturedSourceIndices,
                 projectedBaseIndex);
         }
-        if (isKotlinSealed)
-        {
-            foreach (var candidateHandle in _md.TypeDefinitions)
-            {
-                var candidate = _md.GetTypeDefinition(candidateHandle);
-                if (candidate.BaseType.IsNil || !PublicTypeCatalog.HasProjectedVisibility(_md, candidateHandle)) continue;
-                var candidateContext = new GenericContext(
-                    candidateHandle,
-                    default,
-                    candidate.GetGenericParameters().ToDictionary(
-                        h => h, h => _md.GetGenericParameter(h).Index));
-                var baseType = signatures.DecodeEntity(candidate.BaseType, candidateContext, platform: false);
-                if (IsSelfType(baseType, result.FqName))
-                    result.SealedSubclassFqName.Add(ClassName(candidateHandle, names));
-            }
-        }
 
         var projectedFunctions = new List<ProjectedFunction>();
         var projectedConstructors = new List<ProjectedConstructor>();
@@ -1859,8 +1906,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             // Compiler implementation methods (local functions, state-machine helpers, bridges) are executable CLR
             // details, not Kotlin declarations. Their MethodDefs stay in the assembly but never re-enter the source
             // API on round-trip.
-            if (_attrs.IsDotKtAssembly && _attrs.Has(methodHandle,
-                    "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false))
+            if (_attrs.IsDotKtImplementationMethod(methodHandle))
                 continue;
             if (!IsPublicOrProtected(method.Attributes)) continue;
             var declarationIdentity = KotlinDeclarationIdentityCarrier(methodHandle);
@@ -1952,65 +1998,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             else if (!name.StartsWith('<') && ((method.Attributes & MethodAttributes.SpecialName) == 0 ||
                 IsExplicitOperatorMethod(clrMethodName, method.Attributes) && HasOperatorSurface(nativeSignature)))
             {
-                var modalityForMethod = isClrDelegate ? 2
-                    : (method.Attributes & MethodAttributes.Abstract) != 0 ? 2
-                    : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
-                var kotlinFlags = isClrDelegate ? 2
-                    : _attrs.KotlinMemberFlags(methodHandle);
-                if ((kotlinFlags & (int)MemberFlags.InheritedPublicDeclaration) != 0) continue;
-                var suspendResult = (kotlinFlags & (int)MemberFlags.Suspend) != 0
-                    ? _attrs.KotlinSuspendResult(methodHandle)
-                        ?? throw new InvalidDataException(
-                            $"suspend MethodDef '{_md.GetString(method.Name)}' has no trusted logical-result carrier")
-                    : null;
-                var sourceMethodName = _attrs.KotlinSourceMethodName(methodHandle);
-                var isComparableSlot = _attrs.IsDotKtAssembly &&
-                    name == "CompareTo" &&
-                    sig.ParameterTypes.Length == 1 &&
-                    IsSelfType(sig.ParameterTypes[0], result.FqName);
-                if (isComparableSlot) kotlinFlags |= 2;
-                var function = _sourceMetadata.Callable(declarationIdentity?.Id, names);
-                if (function == null)
-                {
-                    function = new Function
-                    {
-                        Name = names.String(sourceMethodName ?? (isComparableSlot ? "compareTo" : name)),
-                        Flags = Flags.Callable(method.Attributes, modalityForMethod,
-                            kotlinFlags,
-                            isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Inline)),
-                        ReturnType = suspendResult is TypeNode logicalSuspendReturn
-                            ? ProjectSemanticReturn(_md, method, logicalSuspendReturn, signatures)
-                            : declarationIdentity?.ReturnType is TypeNode semanticReturn
-                            ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
-                            : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
-                        ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
-                            declarationIdentity?.Parameters,
-                            declarationIdentity?.NullableWitnessTypeParameterIndices.Count ?? 0) },
-                    };
-                    function.Flags = CallableVisibility(methodHandle, function.Flags);
-                    ReconcileOverride(function, methodHandle, context);
-                    PromoteContextParameters(method, function);
-                    ApplySourceFunctionPriority(function, kotlinFlags, names);
-                    // A C# extension MethodDef has two CLR meanings: it remains an ordinary callable static member of
-                    // its declaring class, while ReadCSharpExtensions separately publishes the namespace-scoped Kotlin
-                    // extension view. Do not turn this class member into a second extension declaration. DotKt member
-                    // extensions carry a compiler-owned receiver-role marker and are still restored here.
-                    PromoteReceiver(methodHandle, method, function, recognizeClrExtension: false);
-                    AddMethodTypeParameters(methodHandle, method, function, names, signatures, context,
-                        declarationIdentity?.SemanticReifiedTypeParameterIndices);
-                    if ((method.Attributes & (MethodAttributes.Static | MethodAttributes.SpecialName)) ==
-                        (MethodAttributes.Static | MethodAttributes.SpecialName) &&
-                        (def.GetGenericParameters().Count != 0 || clrMethodName is "op_Equality" or "op_Inequality"))
-                        ProjectStaticOwnerParameters(handle, methodHandle, function, names, signatures, context);
-                }
-                ApplyPInvokeProjection(method, function, names);
-                AttachMethodKey(function, names, handle, methodHandle);
-                if (KlibCallableIdentity(methodHandle) is { } selectedId)
-                {
-                    function.FunctionAnnotation.Add(
-                        KotlinDeclarationIdentityAnnotation(names, selectedId, ""));
-                    function.Flags |= 1;
-                }
+                var function = ProjectMethod(result.FqName, context, names, signatures, sig,
+                    declarationIdentity, isClrDelegate, ReconcileOverride);
+                if (function == null) continue;
                 result.Function.Add(function);
                 var projected = new ProjectedFunction(methodHandle, function, PhysicalParameterKeys(method, context));
                 projectedFunctions.Add(projected);
@@ -2061,13 +2051,11 @@ internal sealed partial class AssemblyScanner : IDisposable
             var function = new Function
             {
                 Name = names.String(operatorName),
-                Flags = Flags.Callable(method.Attributes, modality: 0, kotlinFlags: 2) & ~(1 << 18),
+                Flags = Flags.Operator | (Flags.Callable(method.Attributes, modality: 0) & ~(1 << 18)),
                 ReturnType = ProjectReturn(methodHandle, method, signature.ReturnType, names, signatures, context),
                 ValueParameter = { parameters.Skip(1) },
             };
             AttachMethodKey(function, names, handle, methodHandle);
-            ApplySourceFunctionPriority(function,
-                _attrs.KotlinMemberFlags(methodHandle), names);
             result.Function.Add(function);
         }
         if (isFlagsEnum)
@@ -2102,13 +2090,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             // declaration. Project it below from the authoritative interface Property/MethodSemantics row so NRT,
             // defaults, parameter names and generic metadata cannot drift with the private implementation signature.
             if (explicitInterfaceProperty || !IsPublicOrProtected(representative.Attributes)) continue;
-            if (PluginSourceProperty(accessors.Getter, accessors.Setter, names) is { } sourceProperty)
-            {
-                result.Property.Add(sourceProperty);
-                if (sourceProperty.ReceiverType == null && sourceProperty.ContextParameter.Count == 0)
-                    propertyNames.Add(sourcePropertyName);
-                continue;
-            }
             var context = new GenericContext(handle, accessors.Getter.IsNil ? accessors.Setter : accessors.Getter, typeParameterIds);
             var signature = property.DecodeProjectedSignature(signatures, context);
             var name = explicitInterfaceProperty
@@ -2195,8 +2176,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var fieldType = ProjectType(fieldHandle, field.DecodeProjectedSignature(signatures, typeContext), handle, names, signatures, typeContext);
             var hasCustomAccessors = customFieldAccessors.TryGetValue(name, out var custom);
             var canWrite = hasCustomAccessors && (custom.Access & 2) != 0 ||
-                (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0 &&
-                !MemberHasFlag(_attrs, fieldHandle, MemberFlags.ReadOnly);
+                (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0;
             var projected = new Property
             {
                 Name = names.String(name),
@@ -2224,7 +2204,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
                 AttachFieldKey(projected, names, handle, _md, fieldHandle);
-                ReadNativeFieldPropertyAnnotations(projected, handle, fieldHandle, names);
                 projected.Flags |= 1;
             }
             result.Property.Add(projected);
@@ -2234,6 +2213,114 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         if (richEntries is not null) result.EnumEntry.AddRange(richEntries);
 
+        var (rawEnumerable, declaredEvents, explicitEventShapes) = ProjectInterfaceSlots(
+            handle, def, result, names, signatures, typeContext, propertyNames, fieldNames);
+
+        if (basicEnum is { } sourceEnum)
+            foreach (var entry in sourceEnum.Entries)
+                result.EnumEntry.Add(new EnumEntry { Name = names.String(entry.Name) });
+
+        var propertyEventAdders = accessorPairs.Where(pair => !pair.Getter.IsNil)
+            .Select(pair => KotlinPropertyAccessorCarrier(pair.Getter))
+            .Where(carrier => carrier is { Inherited: false })
+            .Select(carrier => carrier?.EventAdderId)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var (ev, accessorHandle) in declaredEvents)
+        {
+            var eventAccessors = ev.GetAccessors();
+            // One Kotlin declaration can own both the event and a separate getter slot.
+            if (PublishedEventAdderId(eventAccessors.Adder) is { } adderId && propertyEventAdders.Contains(adderId)) continue;
+            var accessor = _md.GetMethodDefinition(accessorHandle);
+            var eventAttributes = accessor.Attributes;
+            if ((!eventAccessors.Adder.IsNil &&
+                    (_md.GetMethodDefinition(eventAccessors.Adder).Attributes & MethodAttributes.Abstract) != 0) ||
+                (!eventAccessors.Remover.IsNil &&
+                    (_md.GetMethodDefinition(eventAccessors.Remover).Attributes & MethodAttributes.Abstract) != 0))
+                eventAttributes |= MethodAttributes.Abstract;
+            var physicalHandler = signatures.DecodeEntity(ev.Type, typeContext, platform: false);
+            var handler = physicalHandler;
+            if (_attrs.IsDotKtAssembly)
+            {
+                // The Event row owns the native delegate identity; the accessor parameter carries Kotlin's H.
+                var parameter = accessor.GetParameters().FirstOrDefault(parameterHandle =>
+                    _md.GetParameter(parameterHandle).SequenceNumber == 1);
+                handler = ProjectType(parameter, physicalHandler, accessorHandle, names, signatures, typeContext);
+            }
+            var eventType = signatures.NamedType("kotlin.clr.ClrEvent");
+            eventType.Argument.Add(new KType.Types.Argument
+            {
+                Projection = KType.Types.Argument.Types.Projection.Inv,
+                Type = handler,
+            });
+            var projectedEvent = new Property
+            {
+                Name = names.String(_md.GetString(ev.Name)),
+                ReturnType = eventType,
+                Flags = CallableVisibility(accessorHandle, Flags.Property(
+                    (accessor.Attributes & MethodAttributes.Static) == 0 &&
+                    explicitEventShapes.Contains(_md.GetString(ev.Name) + ":" + TypeKey(physicalHandler))
+                        ? eventAttributes | MethodAttributes.Virtual
+                        : eventAttributes,
+                    canWrite: false,
+                    (accessor.Attributes & MethodAttributes.Static) != 0)),
+            };
+            projectedEvent.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md, eventAccessors,
+                allowRaise: _attrs.IsDotKtAssembly));
+            result.Property.Add(projectedEvent);
+            propertyNames.Add(_md.GetString(ev.Name));
+        }
+        foreach (var pair in accessorPairs)
+        {
+            // This MethodDef only fills an inherited event's ordinary CLR property slot. When a base class supplies the
+            // event, publish its inherited event view, still selected at its native owner, and name the getter this
+            // class allocated for that slot, so a downstream implementation of the slot binds it by identity. An event
+            // reached only through interfaces stays with the interface views the frontend already sees; publishing a
+            // class-level view of it would redeclare an interface member.
+            if (!pair.Getter.IsNil && KotlinPropertyAccessorCarrier(pair.Getter)?.Inherited == true)
+            {
+                if (!propertyNames.Contains(pair.Name)
+                    && InheritedEventGetterView(def, pair.Name, pair.Getter, names, signatures, typeContext) is { } view)
+                {
+                    result.Property.Add(view);
+                    propertyNames.Add(pair.Name);
+                }
+                continue;
+            }
+            var representative = pair.Getter.IsNil ? pair.Setter : pair.Getter;
+            result.Property.Add(KotlinAccessorProperty(handle, pair.Declaration, pair.Name,
+                pair.Getter, pair.Setter, names, signatures, typeParameterIds,
+                isStatic: (_md.GetMethodDefinition(representative).Attributes & MethodAttributes.Static) != 0));
+        }
+        // Kotlin-authored types already contribute their source members and supertypes.
+        // Project their native ancestors at those declarations, not again from the
+        // CLR enumeration bridges emitted for the Kotlin type itself.
+        if (!kotlinAbi) AddEnumerableIterator(handle, def, result, names, signatures, rawEnumerable);
+        AddNativeComparableViews(handle, def, result, names, signatures, typeContext);
+        MarkLowPriorityDelegateOverloads(result.Constructor, names);
+        MarkLowPriorityDelegateOverloads(result.Function, names);
+        if (_companionCarriers.TryGetValue(handle, out var projectedCompanion) &&
+            projectedCompanion.Visibility == "protected")
+        {
+            result.Flags = Flags.AsProtected(result.Flags);
+            foreach (var constructor in result.Constructor) constructor.Flags = Flags.AsProtected(constructor.Flags);
+            foreach (var function in result.Function) function.Flags = Flags.AsProtected(function.Flags);
+            foreach (var property in result.Property)
+            {
+                property.Flags = Flags.AsProtected(property.Flags);
+                if (property.HasGetterFlags) property.GetterFlags = Flags.AsProtected(property.GetterFlags);
+                if (property.HasSetterFlags) property.SetterFlags = Flags.AsProtected(property.SetterFlags);
+            }
+        }
+        return result;
+    }
+
+    private (ResolvedTypeDefinition? Enumerable, (EventDefinition Event, MethodDefinitionHandle Accessor)[] Events,
+        HashSet<string> ExplicitEvents) ProjectInterfaceSlots(
+        TypeDefinitionHandle handle, TypeDefinition def, Class result, NameTable names,
+        SignatureDecoder signatures, GenericContext typeContext, HashSet<string> propertyNames,
+        HashSet<string> fieldNames, bool carrierViewsOnly = false)
+    {
         // ECMA MethodImpl rows are the physical form of explicit interface
         // implementations. Kotlin still needs the public interface member on
         // the concrete class so a subclass does not inherit a fictional
@@ -2242,6 +2329,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         // binding concern.
         var carrierSlots = new HashSet<TypeNode.Fqn>();
         var inheritedDefaults = InheritedHiddenInterfaceDefaults(def, names, signatures, typeContext, carrierSlots).ToArray();
+        // FIR owns source interfaces and their defaults, but not the native
+        // contracts introduced by hidden storage and public CLR forwarders.
+        if (carrierViewsOnly && carrierSlots.Count == 0 && def.GetMethodImplementations().Count == 0)
+            return (null, [], []);
+        var isInterface = (def.Attributes & TypeAttributes.Interface) != 0 ||
+            IsSystemType(def.BaseType, "System", "MulticastDelegate");
         var explicitImplementations = new List<InheritedDefaultImplementation>();
         ResolvedTypeDefinition? rawEnumerable = null;
         var interfaceKeys = ProjectedPublicInterfaces(
@@ -2271,9 +2364,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             // possibly inherited from a base class. Re-projecting the interface signature here would introduce
             // a second, wider source member and hide that inherited declaration. Apply the same provenance
             // rule as the ordinary MethodDef projection; foreign explicit implementations still surface below.
-            if (_attrs.IsDotKtAssembly && _attrs.Has(bodyHandle,
-                    "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
-                    requireTrust: false))
+            if (_attrs.IsDotKtImplementationMethod(bodyHandle))
                 continue;
             // An exact Kotlin accessor association says this MethodImpl body is a physical implementation of an
             // already-declared Kotlin property, not another declaration to surface. Public/protected accessor bodies
@@ -2301,15 +2392,16 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var declarationReader = declarationOwner.Reader;
                 var declaration = declarationReader.GetMethodDefinition(declarationHandle);
                 var declarationAttrs = declarationSignatures.Attributes;
+                if (carrierViewsOnly && !carrierSlots.Contains(nativeOwner) &&
+                    (declarationAttrs.IsDotKtAssembly || !IsPublicOrProtected(body.Attributes) ||
+                     KlibCallableIdentity(bodyHandle) != null))
+                    continue;
                 // A compiler-generated interface MethodDef is a physical slot (for example a suspend cold entry), not
                 // another Kotlin declaration. Likewise, a private suspend MethodImpl body carrying the logical suspend
                 // metadata is the exact-return bridge for an already-projected public override. The ordinary non-suspend
                 // private MethodImpl path records satisfaction as a declaration. Readers may discard fake overrides
                 // and reconstruct them from the interface, losing both the implementation and its HIDDEN annotation.
-                if (declarationAttrs.IsDotKtAssembly && declarationAttrs.Has(
-                        declarationHandle,
-                        "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
-                        requireTrust: false))
+                if (declarationAttrs.IsDotKtImplementationMethod(declarationHandle))
                     continue;
                 var bodyKotlinFlags = _attrs.KotlinMemberFlags(bodyHandle);
                 if (!IsPublicOrProtected(body.Attributes) && (bodyKotlinFlags & 4) != 0)
@@ -2348,7 +2440,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     // A slot contributed by internal storage has no Kotlin supertype
                     // to inherit it from. Surface the selected declaration just as for
                     // a default implementation on the omitted carrier itself.
-                    IsExplicit: !isInterface && !carrierSlots.Contains(nativeOwner),
+                    IsExplicit: !carrierViewsOnly && !isInterface && !carrierSlots.Contains(nativeOwner),
                     NativeOwner: nativeOwner,
                     EventDefinition: accessor?.Association.Kind == HandleKind.EventDefinition
                         ? (EventDefinitionHandle)accessor.Value.Association : default));
@@ -2375,7 +2467,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         // A class-level MethodImpl is the authoritative implementation of its exact interface slot. If the same slot
         // is also reachable through an omitted non-public default provider, retain the class MethodImpl rather than
         // whichever hierarchy walk happened to be enumerated first.
-        var surfacedImplementations = explicitImplementations.Concat(inheritedDefaults)
+        var surfacedImplementations = explicitImplementations.Concat(inheritedDefaults
+            .Where(item => !carrierViewsOnly || item.NativeOwner != null && carrierSlots.Contains(item.NativeOwner)))
             .GroupBy(item => item.SlotKey, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToArray();
@@ -2414,10 +2507,16 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 var defaultName = DefaultIndexedMember((pair.Getter ?? pair.Setter)!.Interface);
                 var isOperator = defaultName is null || propertyName == defaultName;
+                // A hidden storage interface contributes CLR members, not a
+                // second Kotlin indexing protocol. The source operator (including
+                // its inherited or delegated modality) is already in FIR.
+                if (carrierViewsOnly && isOperator && accessorGroup.All(item =>
+                        item.NativeOwner != null && carrierSlots.Contains(item.NativeOwner)))
+                    continue;
                 if (pair.Getter is { } indexerGetter)
                 {
                     var function = InheritedFunction(indexerGetter, isOperator ? "get" : indexerGetter.Name,
-                        kotlinFlags: isOperator ? 2 : 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
+                        isOperator: isOperator, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
                     AttachInheritedMethodKey(function, names, handle, indexerGetter);
                     if (indexerGetter.IsExplicit)
                     {
@@ -2433,7 +2532,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (pair.Setter is { } indexerSetter)
                 {
                     var function = InheritedFunction(indexerSetter, isOperator ? "set" : indexerSetter.Name,
-                        kotlinFlags: isOperator ? 2 : 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
+                        isOperator: isOperator, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
                     AttachInheritedMethodKey(function, names, handle, indexerSetter);
                     if (indexerSetter.IsExplicit)
                     {
@@ -2673,7 +2772,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         foreach (var inherited in surfacedImplementations.Where(item => item.AccessorKind == 0))
         {
-            var function = InheritedFunction(inherited, inherited.Name, kotlinFlags: 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
+            var function = InheritedFunction(inherited, inherited.Name, isOperator: false, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
             AttachInheritedMethodKey(function, names, handle, inherited);
             if (inherited.IsExplicit)
             {
@@ -2687,103 +2786,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 result.Function.Add(function);
         }
 
-        if (basicEnum is { } sourceEnum)
-            foreach (var entry in sourceEnum.Entries)
-                result.EnumEntry.Add(new EnumEntry { Name = names.String(entry.Name) });
-
-        var propertyEventAdders = accessorPairs.Where(pair => !pair.Getter.IsNil)
-            .Select(pair => KotlinPropertyAccessorCarrier(pair.Getter))
-            .Where(carrier => carrier is { Inherited: false })
-            .Select(carrier => carrier?.EventAdderId)
-            .OfType<string>()
-            .ToHashSet(StringComparer.Ordinal);
-        foreach (var (ev, accessorHandle) in declaredEvents)
-        {
-            var eventAccessors = ev.GetAccessors();
-            // One Kotlin declaration can own both the event and a separate getter slot.
-            if (PublishedEventAdderId(eventAccessors.Adder) is { } adderId && propertyEventAdders.Contains(adderId)) continue;
-            var accessor = _md.GetMethodDefinition(accessorHandle);
-            var eventAttributes = accessor.Attributes;
-            if ((!eventAccessors.Adder.IsNil &&
-                    (_md.GetMethodDefinition(eventAccessors.Adder).Attributes & MethodAttributes.Abstract) != 0) ||
-                (!eventAccessors.Remover.IsNil &&
-                    (_md.GetMethodDefinition(eventAccessors.Remover).Attributes & MethodAttributes.Abstract) != 0))
-                eventAttributes |= MethodAttributes.Abstract;
-            var physicalHandler = signatures.DecodeEntity(ev.Type, typeContext, platform: false);
-            var handler = physicalHandler;
-            if (_attrs.IsDotKtAssembly)
-            {
-                // The Event row owns the native delegate identity; the accessor parameter carries Kotlin's H.
-                var parameter = accessor.GetParameters().FirstOrDefault(parameterHandle =>
-                    _md.GetParameter(parameterHandle).SequenceNumber == 1);
-                handler = ProjectType(parameter, physicalHandler, accessorHandle, names, signatures, typeContext);
-            }
-            var eventType = signatures.NamedType("kotlin.clr.ClrEvent");
-            eventType.Argument.Add(new KType.Types.Argument
-            {
-                Projection = KType.Types.Argument.Types.Projection.Inv,
-                Type = handler,
-            });
-            var projectedEvent = new Property
-            {
-                Name = names.String(_md.GetString(ev.Name)),
-                ReturnType = eventType,
-                Flags = CallableVisibility(accessorHandle, Flags.Property(
-                    (accessor.Attributes & MethodAttributes.Static) == 0 &&
-                    explicitEventShapes.Contains(_md.GetString(ev.Name) + ":" + TypeKey(physicalHandler))
-                        ? eventAttributes | MethodAttributes.Virtual
-                        : eventAttributes,
-                    canWrite: false,
-                    (accessor.Attributes & MethodAttributes.Static) != 0)),
-            };
-            projectedEvent.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md, eventAccessors,
-                allowRaise: _attrs.IsDotKtAssembly));
-            result.Property.Add(projectedEvent);
-            propertyNames.Add(_md.GetString(ev.Name));
-        }
-        foreach (var pair in accessorPairs)
-        {
-            // This MethodDef only fills an inherited event's ordinary CLR property slot. When a base class supplies the
-            // event, publish its inherited event view, still selected at its native owner, and name the getter this
-            // class allocated for that slot, so a downstream implementation of the slot binds it by identity. An event
-            // reached only through interfaces stays with the interface views the frontend already sees; publishing a
-            // class-level view of it would redeclare an interface member.
-            if (!pair.Getter.IsNil && KotlinPropertyAccessorCarrier(pair.Getter)?.Inherited == true)
-            {
-                if (!propertyNames.Contains(pair.Name)
-                    && InheritedEventGetterView(def, pair.Name, pair.Getter, names, signatures, typeContext) is { } view)
-                {
-                    result.Property.Add(view);
-                    propertyNames.Add(pair.Name);
-                }
-                continue;
-            }
-            var representative = pair.Getter.IsNil ? pair.Setter : pair.Getter;
-            result.Property.Add(KotlinAccessorProperty(handle, pair.Declaration, pair.Name,
-                pair.Getter, pair.Setter, names, signatures, typeParameterIds,
-                isStatic: (_md.GetMethodDefinition(representative).Attributes & MethodAttributes.Static) != 0));
-        }
-        // Kotlin-authored types already contribute their source members and supertypes.
-        // Project their native ancestors at those declarations, not again from the
-        // CLR enumeration bridges emitted for the Kotlin type itself.
-        if (!kotlinAbi) AddEnumerableIterator(handle, def, result, names, signatures, rawEnumerable);
-        AddNativeComparableViews(handle, def, result, names, signatures, typeContext);
-        MarkLowPriorityDelegateOverloads(result.Constructor, names);
-        MarkLowPriorityDelegateOverloads(result.Function, names);
-        if (_companionCarriers.TryGetValue(handle, out var projectedCompanion) &&
-            projectedCompanion.Visibility == "protected")
-        {
-            result.Flags = Flags.AsProtected(result.Flags);
-            foreach (var constructor in result.Constructor) constructor.Flags = Flags.AsProtected(constructor.Flags);
-            foreach (var function in result.Function) function.Flags = Flags.AsProtected(function.Flags);
-            foreach (var property in result.Property)
-            {
-                property.Flags = Flags.AsProtected(property.Flags);
-                if (property.HasGetterFlags) property.GetterFlags = Flags.AsProtected(property.GetterFlags);
-                if (property.HasSetterFlags) property.SetterFlags = Flags.AsProtected(property.SetterFlags);
-            }
-        }
-        return result;
+        return (rawEnumerable, declaredEvents, explicitEventShapes);
     }
 
     private static string SimpleMethodName(string metadataName)
@@ -3393,8 +3396,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var fieldType = ProjectInheritedType(reader, fieldHandle,
                     field.DecodeProjectedSignature(decoder, baseContext), resolved.Handle, decoder);
                 fieldType = SubstituteTypeParameters(fieldType, arguments);
-                var canWrite = (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0 &&
-                    !MemberHasFlag(decoder.Attributes, fieldHandle, MemberFlags.ReadOnly);
+                var canWrite = (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0;
                 var projected = new Property
                 {
                     Name = names.String(name),
@@ -3637,7 +3639,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Name = names.String(string.IsNullOrEmpty(name) ? $"arg{i}" : name),
                 Type = type,
                 Flags = (entry.Row.Attributes & (ParameterAttributes.Optional | ParameterAttributes.HasDefault)) != 0 ||
-                    attrs.Has(entry.Handle, CompilerCarrierCatalog.Default)
+                    attrs.Has(entry.Handle, CompilerCarrierCatalog.Body)
                         ? 1 << 1
                         : 0,
             };
@@ -3651,7 +3653,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private Function InheritedFunction(
         InheritedDefaultImplementation inherited,
         string name,
-        int kotlinFlags,
+        bool isOperator,
         NameTable names,
         ImmutableArray<SignatureDecoder> argumentSignatures = default, IReadOnlySet<int>? valueOwnerParameters = null)
     {
@@ -3662,7 +3664,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var signature = declaration.DecodeProjectedSignature(inherited.Signatures, context);
         var returnType = SubstituteTypeParameters(signature.ReturnType, inherited.InterfaceArguments);
         var attrs = inherited.Signatures.Attributes;
-        kotlinFlags |= attrs.KotlinMemberFlags(declarationHandle);
+        var kotlinFlags = attrs.KotlinMemberFlags(declarationHandle);
         var logicalSuspendReturn = (kotlinFlags & (int)MemberFlags.Suspend) != 0
             ? attrs.KotlinSuspendResult(declarationHandle)
                 ?? throw new InvalidDataException(
@@ -3674,7 +3676,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var function = new Function
         {
             Name = names.String(name),
-            Flags = Flags.Callable(
+            Flags = (isOperator ? Flags.Operator : 0) | Flags.Callable(
                 MethodAttributes.Public,
                 modality: inherited.IsAbstract ? 2 : inherited.IsExplicit ? 1 : 0,
                 kotlinFlags),
@@ -3705,7 +3707,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             inherited.Signatures,
             context,
             inherited.InterfaceArguments);
-        ApplySourceFunctionPriority(function, kotlinFlags, names);
         if (inherited.IsExplicit)
         {
             function.FunctionAnnotation.Add(ExplicitSlotAnnotations(names));
@@ -4290,7 +4291,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             Flags = Flags.Callable(
                 MethodAttributes.Public,
                 modality: 0,
-                kotlinFlags: 4),
+                kotlinFlags: (int)MemberFlags.Suspend),
             ReturnType = resultType.Clone(),
             ReceiverType = receiver is null ? null : signatures.AsNonNull(receiver),
         };
@@ -4372,15 +4373,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         var function = new Function
         {
             Name = names.String("iterator"),
-            Flags = Flags.Callable(
+            Flags = Flags.Operator | Flags.Callable(
                 MethodAttributes.Public |
                     ((def.Attributes & TypeAttributes.Interface) != 0
                         ? MethodAttributes.Abstract
                         : 0),
                 modality: (def.Attributes & TypeAttributes.Interface) != 0
                     ? 2
-                    : (def.Attributes & TypeAttributes.Sealed) == 0 ? 1 : 0,
-                kotlinFlags: 2),
+                    : (def.Attributes & TypeAttributes.Sealed) == 0 ? 1 : 0),
             ReturnType = iterator,
         };
         if (selection is not null)
@@ -4696,13 +4696,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (!annotations.Any(a => a.Id == id)) annotations.Add(new Annotation { Id = id });
     }
 
-    private static void ApplySourceFunctionPriority(Function function, int kotlinFlags, NameTable names)
-    {
-        if ((kotlinFlags & (int)MemberFlags.LowPriority) == 0) return;
-        AddLowPriorityAnnotation(function.FunctionAnnotation, names);
-        function.Flags |= 1; // Standard Kotlin HAS_ANNOTATIONS, not another protobuf function flag.
-    }
-
     private ImmutableArray<string> PhysicalParameterKeys(MethodDefinition method, GenericContext context) =>
         method.DecodeProjectedSignature(RawSignatureTypeProvider.Instance, context).ParameterTypes;
 
@@ -4953,8 +4946,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context) },
             };
             PromoteContextParameters(method, function);
-            ApplySourceFunctionPriority(function,
-                _attrs.KotlinMemberFlags(methodHandle), names);
             PromoteReceiver(methodHandle, method, function);
             foreach (var gpHandle in SourceMethodParameters(methodHandle))
             {
@@ -5022,44 +5013,39 @@ internal sealed partial class AssemblyScanner : IDisposable
             var context = new GenericContext(owner, entry.KotlinImplementation, typeParameterIds);
             var signature = method.DecodeProjectedSignature(signatures, context);
             var kotlinFlags = _attrs.KotlinMemberFlags(entry.KotlinImplementation);
-            var function = _sourceMetadata.Callable(declarationIdentity?.Id, names);
-            if (function == null)
+            var function = new Function
             {
-                function = new Function
-                {
-                    Name = names.String(declarationIdentity?.Name ??
-                        _md.GetString(_md.GetMethodDefinition(entry.Declaration).Name)),
-                    Flags = (Flags.Callable(
-                        method.Attributes,
-                        CallableModality(method.Attributes),
-                        kotlinFlags,
-                        isInline: _attrs.Has(
-                            entry.KotlinImplementation,
-                            CompilerCarrierCatalog.Inline)) & ~(1 << 18)) |
-                        (1 << 18),
-                    ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
-                        ? ProjectReturn(
-                            entry.KotlinImplementation, method, signature.ReturnType, names, signatures, context)
-                        : declarationIdentity?.ReturnType is TypeNode semanticReturn
-                            ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
-                            : ProjectReturn(
-                                entry.KotlinImplementation, method, signature.ReturnType, names, signatures, context),
-                    ValueParameter = {
-                        Parameters(entry.KotlinImplementation, method, signature.ParameterTypes, names, signatures, context,
-                            declarationIdentity?.Parameters,
-                            declarationIdentity?.NullableWitnessTypeParameterIndices.Count ?? 0)
-                    },
-                    ReceiverType = CSharp14ExtensionReceiver(
-                        entry.ReceiverMarker, entry.BlockArity, names, signatures,
-                        eraseBlockArguments: entry.KotlinImplementation != entry.Implementation),
-                };
-                function.Flags = CallableVisibility(entry.KotlinImplementation, function.Flags);
-                PromoteContextParameters(method, function);
-                AddCSharp14MethodTypeParameters(
-                    entry.KotlinImplementation, method, function.TypeParameter, names, signatures, context,
-                    declarationIdentity?.SemanticReifiedTypeParameterIndices);
-                ApplySourceFunctionPriority(function, kotlinFlags, names);
-            }
+                Name = names.String(declarationIdentity?.Name ??
+                    _md.GetString(_md.GetMethodDefinition(entry.Declaration).Name)),
+                Flags = (Flags.Callable(
+                    method.Attributes,
+                    CallableModality(method.Attributes),
+                    kotlinFlags,
+                    isInline: _attrs.Has(
+                        entry.KotlinImplementation,
+                        CompilerCarrierCatalog.Body)) & ~(1 << 18)) |
+                    (1 << 18),
+                ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
+                    ? ProjectReturn(
+                        entry.KotlinImplementation, method, signature.ReturnType, names, signatures, context)
+                    : declarationIdentity?.ReturnType is TypeNode semanticReturn
+                        ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
+                        : ProjectReturn(
+                            entry.KotlinImplementation, method, signature.ReturnType, names, signatures, context),
+                ValueParameter = {
+                    Parameters(entry.KotlinImplementation, method, signature.ParameterTypes, names, signatures, context,
+                        declarationIdentity?.Parameters,
+                        declarationIdentity?.NullableWitnessTypeParameterIndices.Count ?? 0)
+                },
+                ReceiverType = CSharp14ExtensionReceiver(
+                    entry.ReceiverMarker, entry.BlockArity, names, signatures,
+                    eraseBlockArguments: entry.KotlinImplementation != entry.Implementation),
+            };
+            function.Flags = CallableVisibility(entry.KotlinImplementation, function.Flags);
+            PromoteContextParameters(method, function);
+            AddCSharp14MethodTypeParameters(
+                entry.KotlinImplementation, method, function.TypeParameter, names, signatures, context,
+                declarationIdentity?.SemanticReifiedTypeParameterIndices);
             ExternalMethodBinding(function, names, owner);
             AttachMethodKey(function, names, owner, entry.KotlinImplementation);
             if (declarationIdentity is { } identity)
@@ -5283,7 +5269,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 continue;
             if (_csharp14Extensions.IsInfrastructure(childHandle))
                 continue;
-            if (!HasProjectedVisibility(childHandle) ||
+            if (!PublicTypeCatalog.HasProjectedVisibility(_md, childHandle) ||
                 _attrs.TypeFacts(childHandle)?.Role == KotlinTypeRole.Implementation) continue;
             var childDef = _md.GetTypeDefinition(childHandle);
             var child = ReadClass(childHandle, childDef, names, signatures, operatorPackage: fragment.Package);
@@ -5406,56 +5392,51 @@ internal sealed partial class AssemblyScanner : IDisposable
             var companion = CompanionExtension(methodHandle, signatures, "function");
             var sourceMethodName = _attrs.KotlinSourceMethodName(methodHandle);
             var kotlinFlags = _attrs.KotlinMemberFlags(methodHandle);
-            var function = _sourceMetadata.Callable(declarationIdentity?.Id, names);
-            if (function == null)
+            var function = new Function
             {
-                function = new Function
-                {
-                    Name = names.String(companion?.Name ?? sourceMethodName ?? name),
-                    Flags = Flags.Callable(method.Attributes, modality,
-                        kotlinFlags,
-                        isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Inline)) & ~(1 << 18),
-                    ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
-                        ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
-                        : declarationIdentity?.ReturnType is TypeNode semanticReturn
-                            ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
-                            : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
-                    ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
-                        declarationIdentity?.Parameters,
-                        declarationIdentity?.NullableWitnessTypeParameterIndices.Count ?? 0) },
-                };
-                function.Flags = CallableVisibility(methodHandle, function.Flags);
-                PromoteContextParameters(method, function);
-                // A Kotlin 2.4 COMPANION EXTENSION (`companion fun C.foo()`) is physically an ordinary receiverless static
-                // of this facade; the trusted carrier holds the type it is associated with. Restoring it needs no new
-                // encoding — a static callable with a receiver IS the standard shape (`isStatic && receiverParameter`), so
-                // put the static flag back and take the receiver from the carrier instead of from a physical parameter,
-                // which a companion extension does not have.
-                if (companion is not null)
-                {
-                    function.Flags |= 1 << 18;
-                    function.ReceiverType = companion.Receiver;
-                }
-                else PromoteReceiver(methodHandle, method, function);
-                foreach (var gpHandle in SourceMethodParameters(methodHandle))
-                {
-                    var gp = _md.GetGenericParameter(gpHandle);
-                    var tp = new TypeParameter
-                    {
-                        Id = 10000 + gp.Index,
-                        Name = names.String(_md.GetString(gp.Name)),
-                        Variance = TypeParameter.Types.Variance.Inv,
-                        Reified = declarationIdentity?.SemanticReifiedTypeParameterIndices.Contains(gp.Index) == true,
-                    };
-                    foreach (var constraint in KotlinNominalConstraints(_md, gp))
-                    {
-                        tp.UpperBound.Add(signatures.DecodeEntity(constraint.Type, context, platform: false));
-                    }
-                    function.TypeParameter.Add(tp);
-                }
-                RestoreErasedMethodBounds(methodHandle, function.TypeParameter, signatures);
-                ApplySourceFunctionPriority(function, kotlinFlags, names);
+                Name = names.String(companion?.Name ?? sourceMethodName ?? name),
+                Flags = Flags.Callable(method.Attributes, modality,
+                    kotlinFlags,
+                    isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Body)) & ~(1 << 18),
+                ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
+                    ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
+                    : declarationIdentity?.ReturnType is TypeNode semanticReturn
+                        ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
+                        : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
+                ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
+                    declarationIdentity?.Parameters,
+                    declarationIdentity?.NullableWitnessTypeParameterIndices.Count ?? 0) },
+            };
+            function.Flags = CallableVisibility(methodHandle, function.Flags);
+            PromoteContextParameters(method, function);
+            // A Kotlin 2.4 COMPANION EXTENSION (`companion fun C.foo()`) is physically an ordinary receiverless static
+            // of this facade; the trusted carrier holds the type it is associated with. Restoring it needs no new
+            // encoding — a static callable with a receiver IS the standard shape (`isStatic && receiverParameter`), so
+            // put the static flag back and take the receiver from the carrier instead of from a physical parameter,
+            // which a companion extension does not have.
+            if (companion is not null)
+            {
+                function.Flags |= 1 << 18;
+                function.ReceiverType = companion.Receiver;
             }
+            else PromoteReceiver(methodHandle, method, function);
+            foreach (var gpHandle in SourceMethodParameters(methodHandle))
+            {
+                var gp = _md.GetGenericParameter(gpHandle);
+                var tp = new TypeParameter
+                {
+                    Id = 10000 + gp.Index,
+                    Name = names.String(_md.GetString(gp.Name)),
+                    Variance = TypeParameter.Types.Variance.Inv,
+                    Reified = declarationIdentity?.SemanticReifiedTypeParameterIndices.Contains(gp.Index) == true,
+                };
+                foreach (var constraint in KotlinNominalConstraints(_md, gp))
+                {
+                    tp.UpperBound.Add(signatures.DecodeEntity(constraint.Type, context, platform: false));
+                }
+                function.TypeParameter.Add(tp);
+            }
+            RestoreErasedMethodBounds(methodHandle, function.TypeParameter, signatures);
             ApplyPInvokeProjection(method, function, names);
             function.FunctionAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (declarationIdentity is { } identity)
@@ -5480,14 +5461,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (separatelyProjectedPropertyAccessors.Contains(methodHandle)) continue;
             var method = _md.GetMethodDefinition(methodHandle);
             if (!IsPublicOrProtected(method.Attributes)) continue;
-            if (PluginSourceProperty(accessors.Getter, accessors.Setter, names) is { } sourceProperty)
-            {
-                sourceProperty.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
-                package.Property.Add(sourceProperty);
-                if (sourceProperty.ReceiverType == null && sourceProperty.ContextParameter.Count == 0)
-                    propertyNames.Add(KotlinPropertySourceName(property, accessors));
-                continue;
-            }
             var context = new GenericContext(handle, methodHandle, typeParameterIds);
             var sig = property.DecodeProjectedSignature(signatures, context);
             var type = !accessors.Getter.IsNil
@@ -5555,8 +5528,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var type = ProjectType(fieldHandle, field.DecodeProjectedSignature(signatures, context), handle, names, signatures, context);
             var hasCustomAccessors = customFieldAccessors.TryGetValue(name, out var custom);
             var canWrite = hasCustomAccessors && (custom.Access & 2) != 0 ||
-                (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0 &&
-                !MemberHasFlag(_attrs, fieldHandle, MemberFlags.ReadOnly);
+                (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0;
             // `companion val C.bar = 1` stores into a plain static field of this facade; its carrier restores both the
             // static declaration flag and the associated type, exactly as the method path above does.
             var fieldCompanion = CompanionExtension(fieldHandle, signatures, "field");
@@ -5583,7 +5555,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
                 AttachFieldKey(projected, names, handle, _md, fieldHandle);
-                ReadNativeFieldPropertyAnnotations(projected, handle, fieldHandle, names, facade: true);
             }
             projected.Flags |= 1;
             package.Property.Add(projected);
@@ -5705,16 +5676,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         return value;
     }
 
-    private Property? PluginSourceProperty(MethodDefinitionHandle getterHandle, MethodDefinitionHandle setterHandle, NameTable names)
-    {
-        if (getterHandle.IsNil || KotlinDeclarationIdentityCarrier(getterHandle)?.Id is not { } getter ||
-            _sourceMetadata.Property(getter, names) is not { } property) return null;
-        var setter = setterHandle.IsNil ? null : KotlinDeclarationIdentityCarrier(setterHandle)?.Id;
-        property.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, getter, setter ?? ""));
-        property.Flags |= 1;
-        return property;
-    }
-
     private void ApplyAccessorFlags(
         Property property,
         MethodDefinitionHandle getter,
@@ -5722,8 +5683,6 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         var representative = getter.IsNil ? setter : getter;
         if (!representative.IsNil) property.Flags = CallableVisibility(representative, property.Flags);
-        if (!getter.IsNil && MemberHasFlag(_attrs, getter, MemberFlags.Lateinit))
-            property.Flags |= 1 << 12; // IS_LATEINIT belongs to the Kotlin property, not its physical storage type.
         if (!getter.IsNil && IsPublicOrProtected(_md.GetMethodDefinition(getter).Attributes))
             property.GetterFlags = CallableVisibility(getter, Flags.Accessor(_md.GetMethodDefinition(getter).Attributes));
         if (!setter.IsNil && IsPublicOrProtected(_md.GetMethodDefinition(setter).Attributes))
@@ -5772,9 +5731,6 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private int CallableVisibility(EntityHandle declaration, int flags)
         => CallableVisibility(_attrs, declaration, flags);
-
-    private static bool MemberHasFlag(MetadataAttributes attributes, EntityHandle declaration, MemberFlags flag) =>
-        ((attributes.Member(declaration)?.Flags ?? MemberFlags.None) & flag) != 0;
 
     private static int CallableVisibility(MetadataAttributes attributes, EntityHandle declaration, int flags)
     {
@@ -5950,13 +5906,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         {
             var representativeHandle = pair.Getter.IsNil ? pair.Setter : pair.Getter;
             if (representativeHandle.IsNil || pair.Name is null) continue;
-            // The accessor association supplies the pairing even without a Property row. Its
-            // plugin-added parameters need not match the source receiver/context signature.
-            if (!pair.Getter.IsNil && _sourceMetadata.HasProperty(KotlinDeclarationIdentityCarrier(pair.Getter)?.Id))
-            {
-                result.Add((pair.Name, default, pair.Getter, pair.Setter));
-                continue;
-            }
             var representative = _md.GetMethodDefinition(representativeHandle);
             // The trusted association also represents Unit getters and source
             // properties whose native override and Kotlin setter have different
@@ -6001,6 +5950,16 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private MemberPropertyAccessor? KotlinPropertyAccessorCarrier(MethodDefinitionHandle methodHandle) =>
         _attrs.Member(methodHandle)?.Accessor;
+
+    private void AddEventAssociation(Property property, MethodDefinitionHandle getter, NameTable names)
+    {
+        if (getter.IsNil || KotlinPropertyAccessorCarrier(getter) is not { Inherited: false, EventAdderId: { } adderId }) return;
+        var owner = _md.GetMethodDefinition(getter).GetDeclaringType();
+        var accessors = _md.GetTypeDefinition(owner).GetEvents()
+            .Select(handle => _md.GetEventDefinition(handle).GetAccessors())
+            .Single(row => PublishedEventAdderId(row.Adder) == adderId);
+        property.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: _attrs.IsDotKtAssembly));
+    }
 
     private string? PublishedEventAdderId(MethodDefinitionHandle adder) =>
         !adder.IsNil && _attrs.DeclarationIdentity(adder) is { PhysicalOnly: true } identity ? identity.Id : null;
@@ -6074,12 +6033,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         var representativeHandle = getterHandle.IsNil ? setterHandle : getterHandle;
         if (representativeHandle.IsNil)
             throw new InvalidDataException($"Kotlin accessor property '{propertyName}' has no accessor");
-        if (PluginSourceProperty(getterHandle, setterHandle, names) is { } sourceProperty)
-        {
-            if (companionReceiver != null) sourceProperty.ReceiverType = companionReceiver;
-            AddEventAssociation(sourceProperty);
-            return sourceProperty;
-        }
         var representative = _md.GetMethodDefinition(representativeHandle);
         var declarationIdentity = KotlinDeclarationIdentityCarrier(representativeHandle);
         var semanticPropertyName = PropertyAccessorAssociation(representativeHandle)?.Name ?? propertyName;
@@ -6115,16 +6068,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 : new ValueParameter { Name = names.String("value"), Type = type.Clone() },
         };
         ApplyAccessorFlags(property, getterHandle, setterHandle);
-        void AddEventAssociation(Property projected)
-        {
-            if (getterHandle.IsNil || KotlinPropertyAccessorCarrier(getterHandle) is not { Inherited: false, EventAdderId: { } adderId }) return;
-            var eventAccessors = _md.GetTypeDefinition(owner).GetEvents()
-                .Select(handle => _md.GetEventDefinition(handle).GetAccessors())
-                .Single(accessors => PublishedEventAdderId(accessors.Adder) == adderId);
-            projected.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md,
-                eventAccessors, allowRaise: _attrs.IsDotKtAssembly));
-        }
-        AddEventAssociation(property);
+        AddEventAssociation(property, getterHandle, names);
         var getterIdentity = KlibCallableIdentity(getterHandle);
         var setterIdentity = KlibCallableIdentity(setterHandle);
         if (getterIdentity is not null || setterIdentity is not null)
@@ -6782,7 +6726,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var function = new Function
                 {
                     Name = names.String(isOperator ? "get" : _md.GetString(getter.Name)),
-                    Flags = Flags.Callable(getter.Attributes, CallableModality(getter.Attributes), kotlinFlags: isOperator ? 2 : 0),
+                    Flags = (isOperator ? Flags.Operator : 0) | Flags.Callable(getter.Attributes, CallableModality(getter.Attributes)),
                     ReturnType = ProjectReturn(
                         accessors.Getter,
                         getter,
@@ -6794,8 +6738,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 };
                 reconcileOverride(function, accessors.Getter, context with { Method = accessors.Getter });
                 AttachMethodKey(function, names, context.Type, accessors.Getter);
-                ApplySourceFunctionPriority(function,
-                    _attrs.KotlinMemberFlags(accessors.Getter), names);
                 owner.Function.Add(function);
             }
         }
@@ -6807,14 +6749,12 @@ internal sealed partial class AssemblyScanner : IDisposable
             var function = new Function
             {
                 Name = names.String(isOperator ? "set" : _md.GetString(setter.Name)),
-                Flags = Flags.Callable(setter.Attributes, CallableModality(setter.Attributes), kotlinFlags: isOperator ? 2 : 0),
+                Flags = (isOperator ? Flags.Operator : 0) | Flags.Callable(setter.Attributes, CallableModality(setter.Attributes)),
                 ReturnType = signatures.NamedType("kotlin.Unit"),
                 ValueParameter = { Parameters(accessors.Setter, setter, sig.ParameterTypes, names, signatures, setterContext) },
             };
             reconcileOverride(function, accessors.Setter, setterContext);
             AttachMethodKey(function, names, context.Type, accessors.Setter);
-            ApplySourceFunctionPriority(function,
-                _attrs.KotlinMemberFlags(accessors.Setter), names);
             owner.Function.Add(function);
         }
     }
@@ -7224,7 +7164,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ? ProjectType(entry.Handle, types[i], methodHandle, names, signatures, context)
                 : ProjectSemanticType(_attrs, entry.Handle, semanticTypes[i], signatures);
             var flags = (row.Attributes & (ParameterAttributes.Optional | ParameterAttributes.HasDefault)) != 0 ||
-                _attrs.Has(entry.Handle, CompilerCarrierCatalog.Default) ? 1 << 1 : 0;
+                _attrs.Has(entry.Handle, CompilerCarrierCatalog.Body) ? 1 << 1 : 0;
             var value = new ValueParameter
             {
                 Name = names.String(string.IsNullOrEmpty(name) ? $"arg{i}" : name),
@@ -7371,7 +7311,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Type = new KType { TypeParameter = parameter.Id },
             });
 
-        void Add(string name, string role, int kotlinFlags, bool takesArgument, bool returnsBoolean)
+        void Add(string name, string role, int modifiers, bool takesArgument, bool returnsBoolean)
         {
             var nameId = names.String(name);
             var parameters = takesArgument
@@ -7398,7 +7338,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var function = new Function
             {
                 Name = nameId,
-                Flags = Flags.Callable(MethodAttributes.Public, modality: 0, kotlinFlags: kotlinFlags),
+                Flags = Flags.Callable(MethodAttributes.Public, modality: 0) | modifiers,
                 ReturnType = returnsBoolean
                     ? new KType { ClassName = names.Class("kotlin.Boolean") }
                     : self.Clone(),
@@ -7408,11 +7348,11 @@ internal sealed partial class AssemblyScanner : IDisposable
             result.Function.Add(function);
         }
 
-        Add("or", "or", kotlinFlags: 1, takesArgument: true, returnsBoolean: false);
-        Add("and", "and", kotlinFlags: 1, takesArgument: true, returnsBoolean: false);
-        Add("xor", "xor", kotlinFlags: 1, takesArgument: true, returnsBoolean: false);
-        Add("inv", "inv", kotlinFlags: 0, takesArgument: false, returnsBoolean: false);
-        Add("contains", "contains", kotlinFlags: 2, takesArgument: true, returnsBoolean: true);
+        Add("or", "or", modifiers: Flags.Infix, takesArgument: true, returnsBoolean: false);
+        Add("and", "and", modifiers: Flags.Infix, takesArgument: true, returnsBoolean: false);
+        Add("xor", "xor", modifiers: Flags.Infix, takesArgument: true, returnsBoolean: false);
+        Add("inv", "inv", modifiers: 0, takesArgument: false, returnsBoolean: false);
+        Add("contains", "contains", modifiers: Flags.Operator, takesArgument: true, returnsBoolean: true);
     }
 
     // System.ValueType and System.Enum are physical CLR roots, not classifiers in Kotlin's nominal subtype lattice.
@@ -7454,19 +7394,19 @@ internal sealed partial class AssemblyScanner : IDisposable
 
 internal static class Flags
 {
+    public const int Operator = 1 << 8;
+    public const int Infix = 1 << 9;
     public const int NotDefaultAccessor = 1 << 6;
 
     // metadata.proto: hasAnnotations(1), visibility(3), modality(2), then class kind/member kind.
     public static int Declaration(int modality, int kind, bool isValue = false, bool isFun = false,
-        bool hasEnumEntries = false, bool isInner = false, bool isData = false) =>
+        bool hasEnumEntries = false, bool isInner = false) =>
         6 | (modality << 4) | (kind << 6)
         | (isInner ? 1 << 9 : 0) | (isValue ? 1 << 13 : 0) | (isFun ? 1 << 14 : 0)
-        | (hasEnumEntries ? 1 << 15 : 0) | (isData ? 1 << 10 : 0);
+        | (hasEnumEntries ? 1 << 15 : 0);
     public static int Callable(MethodAttributes attrs, int modality, int kotlinFlags = 0, bool isInline = false) =>
         Visibility(attrs) | (((kotlinFlags & (int)MemberFlags.FacadeAbstract) != 0 ? 2 :
             (kotlinFlags & (int)MemberFlags.FacadeOpen) != 0 ? 1 : modality) << 4)
-        | ((kotlinFlags & (int)MemberFlags.Operator) != 0 ? 1 << 8 : 0)
-        | ((kotlinFlags & (int)MemberFlags.Infix) != 0 ? 1 << 9 : 0)
         | (isInline ? 1 << 10 : 0)
         | ((kotlinFlags & (int)MemberFlags.Suspend) != 0 ? 1 << 13 : 0)
         // Kotlin 2.4 metadata Flags.IS_STATIC_FUNCTION. This is a frontend fact
@@ -7502,6 +7442,26 @@ internal static class Flags
 
 internal sealed class NameTable
 {
+    public NameTable() { }
+
+    // FIR tables are append-only: plugin payloads can reference any of their original rows.
+    public NameTable(PackageFragment fragment)
+    {
+        Strings = fragment.Strings;
+        QualifiedNames = fragment.QualifiedNames;
+        for (var i = 0; i < Strings.String.Count; ++i) _strings.TryAdd(Strings.String[i], i);
+        // Reuse FIR's existing classifier rows without merging same-named
+        // classifiers from different assemblies or renumbering plugin data.
+        var scopes = new Dictionary<int, string>();
+        for (var i = 0; i < fragment.ClassifierAuthority.Count; i += 2)
+            scopes.Add(fragment.ClassifierAuthority[i], StringValue(fragment.ClassifierAuthority[i + 1]));
+        for (var i = 0; i < QualifiedNames.QualifiedName.Count; ++i)
+        {
+            var row = QualifiedNames.QualifiedName[i];
+            _qualified.TryAdd((row.ParentQualifiedName, row.ShortName, row.Kind, scopes.GetValueOrDefault(i)), i);
+        }
+    }
+
     private readonly Dictionary<string, int> _strings = new(StringComparer.Ordinal);
     private readonly Dictionary<(int Parent, int Short, QualifiedNameTable.Types.QualifiedName.Types.Kind Kind, string? Assembly), int> _qualified = new();
     private readonly Dictionary<int, string> _classNames = new();

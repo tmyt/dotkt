@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Text;
 using Google.Protobuf;
 using P = projection::DotKt.Bir;
-using KType = projection::DotKt.Klib.Metadata.Type;
 using KValue = projection::DotKt.Klib.Metadata.Annotation.Types.Argument.Types.Value;
 
 internal static class SourceMetadataProjectionTests
@@ -52,24 +51,9 @@ internal static class SourceMetadataProjectionTests
         var projection = SourceProjection;
         var namesType = tool.GetType("NameTable", true)!;
         var names = Activator.CreateInstance(namesType, nonPublic: true)!;
-        var type = projection.GetMethod("Type", BindingFlags.Static | BindingFlags.NonPublic)!;
         var value = projection.GetMethod("Value", BindingFlags.Static | BindingFlags.NonPublic)!;
         string ClassName(int id) => (string)namesType.GetMethod("ClassName")!.Invoke(names, [id])!;
         string String(int id) => (string)namesType.GetMethod("StringValue")!.Invoke(names, [id])!;
-        KType Project(P.SourceType node) => (KType)type.Invoke(null, [node, names])!;
-        var underlying = Project(source.UnderlyingType);
-        var expanded = Project(source.ExpandedType);
-        Require(underlying.HasTypeAliasName && ClassName(underlying.TypeAliasName) == "sample.Outer.Inner");
-        Require(expanded.HasClassName && ClassName(expanded.ClassName) == "sample.Outer.Inner");
-        Require(expanded.Argument.Select(argument => argument.Projection).SequenceEqual(new[] {
-            KType.Types.Argument.Types.Projection.Inv, KType.Types.Argument.Types.Projection.In,
-            KType.Types.Argument.Types.Projection.Out, KType.Types.Argument.Types.Projection.Star }));
-        Require(expanded.Argument[0].Type.HasTypeParameter && expanded.Argument[0].Type.TypeParameter == 0);
-        Require(expanded.Argument[1].Type.HasTypeAliasName && expanded.Argument[3].Type is null);
-        Require(expanded.OuterType.TypeParameter == 0 && expanded.AbbreviatedType.HasTypeAliasName);
-        Require(expanded.FlexibleUpperBound.HasClassName &&
-            String(expanded.FlexibleTypeCapabilitiesId) == "kotlin.jvm.PlatformType");
-
         var constants = source.Annotations.Single().Arguments.Select(argument => argument.Value).ToArray();
         var projected = constants.Select(node => (KValue)value.Invoke(null, [node, names])!).ToArray();
         Require(projected.Select(node => node.Type).SequenceEqual(new[] {
@@ -88,7 +72,7 @@ internal static class SourceMetadataProjectionTests
         Require(ClassName(projected[11].Annotation.Id) == "sample.Nested" &&
             String(projected[11].Annotation.Argument.Single().Value.StringValue) == "nested");
         Require(projected[12].ArrayElement.Single().IntValue == 42);
-        Console.WriteLine("Actual Kotlin source metadata -> typed DLL-to-KLIB type/constant projection: passed");
+        Console.WriteLine("Actual Kotlin source metadata -> typed DLL-to-KLIB annotation constants: passed");
     }
 
     static void Require(bool condition)

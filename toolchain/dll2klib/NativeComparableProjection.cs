@@ -76,12 +76,13 @@ internal sealed partial class AssemblyScanner
                     // low priority therefore preserves an existing named API.
                     var view = InheritedFunction(new InheritedDefaultImplementation(target, declaration,
                         "CompareTo", sourceType.Argument.Select(argument => argument.Type).ToImmutableArray(),
-                        targetDecoder, null, 0, null, "", false, 0, false), "compareTo", 2 | 8, names,
+                        targetDecoder, null, 0, null, "", false, 0, false), "compareTo", isOperator: true, names,
                         argumentSignatures: edgeDecoders);
                     var binding = ClrExternalAnnotation(names, owner);
                     AddTarget("memberOwner", TypeNode.ToJson(physicalType));
                     AddTarget("memberName", target.Reader.GetString(target.Reader.GetMethodDefinition(declaration).Name));
                     AddTarget("methodKey", RawSignatureTypeProvider.MethodKey(target.Reader, declaration));
+                    AddLowPriorityAnnotation(view.FunctionAnnotation, names);
                     view.FunctionAnnotation.Add(binding);
                     view.Flags |= 1; // Kotlin HAS_ANNOTATIONS makes the selected target visible to the frontend.
                     result.Function.Add(view);

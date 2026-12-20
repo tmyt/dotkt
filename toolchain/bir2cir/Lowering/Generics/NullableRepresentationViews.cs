@@ -7,6 +7,14 @@ using DotKt.Cir;
 // the representation rules remain in the shared frame/type policy.
 static class NullableRepresentationViews
 {
+    // A retained inherited slot has its own dispatch owner, but uses the
+    // selected Kotlin method's generic frame, not a new source declaration.
+    internal static string MethodFrameId(BirGraphValue node) =>
+        node is BirCallInstance call && call.Target.Kind.OrDefault() == "inherited"
+            && call.ApplicationTypeArguments.OrEmpty().Length != 0
+            && call.Overrides.OrEmpty() is [{ } edge] && edge.DeclarationId.HasValue
+            ? edge.DeclarationId.Value : node.DeclarationIdentityFact.OrDefault();
+
     internal readonly record struct ReturnSnapshot(TypeNode Return, TypeNode Stamp, bool DeclarationReturn);
     internal static ReturnSnapshot ReturnFacts(BirGraphValue node)
     {

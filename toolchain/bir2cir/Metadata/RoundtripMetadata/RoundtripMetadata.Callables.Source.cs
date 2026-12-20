@@ -127,10 +127,6 @@ static partial class RoundtripMetadata
                 var attributes = field.Attrs;
                 field.NullableGeneric = default;
                 field.KotlinType = default;
-                if (field.ReadOnly.OrDefault()
-                    && field.Vis.OrDefault() is (null or "public" or "protected" or "protectedInternal")
-                    && !field.InitOnly.OrDefault() && !field.Constant.IsPresent)
-                    field.RoundtripMemberFlags = (int)MemberFlags.ReadOnly;
                 attributes = Add(attributes, NullableAttribute(field.NullableFlags), prepend: true);
                 if (field.CompanionReceiver.HasValue)
                 {
@@ -169,21 +165,17 @@ static partial class RoundtripMetadata
         var attributes = method.Attrs;
         var mods = method.Mods.OrDefault();
         var flags = (MemberFlags)method.FacadeModalityFlags;
-        if (method.Lateinit.OrDefault()) flags |= MemberFlags.Lateinit;
         method.Lateinit = default;
-        if (mods?.Infix.OrDefault() == true) flags |= MemberFlags.Infix;
-        if (mods?.Operator.OrDefault() == true) flags |= MemberFlags.Operator;
         if (method.RoundtripSuspend.OrDefault() || method.SuspendBridge.OrDefault()) flags |= MemberFlags.Suspend;
         if (attributes.OrEmpty().Any(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name == SourceLowPriority))
         {
-            flags |= MemberFlags.LowPriority;
             // Removing only low-priority entries retains an explicitly empty vector.
             attributes = attributes.Value.Where(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name != SourceLowPriority).ToArray();
         }
         if (flags != MemberFlags.None) method.RoundtripMemberFlags = (int)flags;
         if (mods?.Inline.OrDefault() == true && method.InlineBir.HasValue)
         {
-            attributes = Add(attributes, PlacementCarrier(AKInline, method.InlineBir.Value, ExecutableBirCodec.Codec));
+            attributes = Add(attributes, ExecutableBirCodec.Carrier(method.InlineBir.Value));
         }
         if (method.CompanionReceiver.HasValue)
         {
@@ -255,7 +247,9 @@ static partial class RoundtripMetadata
                     field.Attrs = Add(field.Attrs, MemberAttribute(MemberMetadataTarget.Field,
                         new MemberMetadata((MemberFlags)field.RoundtripMemberFlags.OrDefault(),
                             Visibility: MemberVisibility(field.RoundtripCallableVisibility, field.Vis),
-                            CompanionExtension: MemberExtension(field.RoundtripCompanionExtension))));
+                            CompanionExtension: MemberExtension(field.RoundtripCompanionExtension),
+                            FieldSlot: SlotFacts(field.RoundtripSlot))));
+                field.RoundtripSlot = default;
                 field.RoundtripCallableVisibility = default;
                 field.RoundtripMemberFlags = default;
                 field.RoundtripCompanionExtension = default;

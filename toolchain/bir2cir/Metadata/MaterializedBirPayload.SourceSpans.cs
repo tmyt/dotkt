@@ -10,7 +10,7 @@ static partial class MaterializedBirPayload
         if (payload is BirQuotedOperation operation) operation.Span = default;
         if (payload is BirVariable variable) variable.SourceLocal = default;
         if (payload is BirValueBlock block) { block.SourceScope = default; block.SourceScopeContinuation = default; }
-        if (payload is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
+        if (payload is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
             DefaultBirCarrier.Rewrite(attribute, expression => {
                 HideSourceSpans((BirGraphValue)expression);
                 return expression;

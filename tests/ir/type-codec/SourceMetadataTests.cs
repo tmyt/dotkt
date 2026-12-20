@@ -25,12 +25,13 @@ internal static class SourceMetadataTests
             Equal(expected, Write(Read(Reverse(expected).ToJsonString())));
             Equal(expected, Write(MessagePackBoundaryTests.Read(MessagePackBoundaryTests.Encode(Reverse(expected)))));
 
-            // Inspect finished CIR. Physical lowering may still replace source facts with native CLR facts.
+            // The BIR -> CIR pass transports the module as opaque bytes; it never decodes FIR.
+            byte[] module = [0x92, 0xc4, 0x01, 0x00, 0xc4, 0x02, 0xde, 0xad];
             var input = new JsonObject {
                 ["fileClass"] = "SourceMetadataProbeKt",
                 ["fields"] = new JsonArray(), ["methods"] = new JsonArray(), ["properties"] = new JsonArray(),
                 ["types"] = new JsonArray(), ["refTypes"] = new JsonArray(),
-                ["typeAliases"] = new JsonArray(expected.DeepClone()),
+                ["kotlinMetadata"] = Convert.ToBase64String(module),
             };
             var probe = Directory.CreateTempSubdirectory("dotkt-source-metadata-");
             var inputPath = Path.Combine(probe.FullName, "SourceMetadataProbe.bir.json");
@@ -45,16 +46,15 @@ internal static class SourceMetadataTests
                     .Select(CirFileCodec.Read).Where(file => file.AssemblyAttrs.HasValue)
                     .SelectMany(file => file.AssemblyAttrs.Value)
                     .Single(attribute => attribute.Attr is TypeNode.Fqn {
-                        Name: "DotKt.Runtime.CompilerServices.KotlinTypeAliasAttribute",
+                        Name: "DotKt.Runtime.CompilerServices.KotlinMetadataAttribute",
                     });
             }
             finally { probe.Delete(recursive: true); }
             if (carrier.Args is not [AttributeArgument.TextValue codec, AttributeArgument.BytesValue bytes]
                 || codec.Value is not (BirCarrier.MessagePackV1 or BirCarrier.MessagePackDeflateV1))
-                throw new Exception("Source alias carrier is not actually binary");
-            var decoded = BirCarrier.DecodeBody(codec.Value, bytes.Bytes,
-                SourceMetadataJson.Read, SourceMetadataMessagePack.Read);
-            Equal(expected, Write(decoded));
+                throw new Exception("FIR module carrier is not binary");
+            if (!BirCarrier.LogicalMessagePack(codec.Value, bytes.Bytes).ToArray().SequenceEqual(module))
+                throw new Exception("FIR module changed during lowering");
             var binary = BirCarrier.EncodeBody(BirCarrier.MessagePackV1, source,
                 SourceMetadataJson.Write, SourceMetadataMessagePack.Write);
             Equal(expected, Write(BirCarrier.DecodeBody(BirCarrier.MessagePackV1, binary,

@@ -17,7 +17,7 @@ internal static class CharSequenceSupertypeInspector
         var facts = new MetadataAttributes(md);
         using var archive = ZipFile.OpenRead(klibPath);
         var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); }).ToArray();
+            .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); }).ToArray();
         var fragment = fragments.Single(fragment => Name(fragment, fragment.Package.PackageFqName) == Package);
         var character = Fqn("kotlin.CharSequence");
         character["kotlinAssembly"] = "DotKt.Stdlib";

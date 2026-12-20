@@ -10,6 +10,23 @@ static class ExecutableBirCodec
 {
     internal const string Codec = BirCarrier.MessagePackV1;
 
+    // MethodDefs own inline bodies or constructor adapters. Parameter rows
+    // additionally carry the source argument index, not the physical sequence.
+    internal const int DeclarationBody = -1;
+
+    internal static BirAttribute Carrier(byte[] payload, int parameter = DeclarationBody) => new()
+    {
+        Attr = new TypeNode.Fqn(CompilerCarrierCatalog.Body),
+        LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
+        ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Int32"), new TypeNode.Fqn("System.String"),
+            new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
+        Args = new IBirAttributeValue[] {
+            new BirConstant { Type = new TypeNode.Fqn("System.Int32"), Value = new BirLiteral.IntegerLiteral(parameter) },
+            new BirConstant { Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(Codec) },
+            new BirOpaqueBytes { Bytes = payload },
+        },
+    };
+
     internal static byte[] EncodeExpression(string codec, IBirExpression body) => BirCarrier.EncodeBody(
         codec, body, (writer, value) => ((BirGraphValue)value).WriteJson(writer),
         (ref MessagePackWriter writer, IBirExpression value) => EmbeddedBirMessagePack.WriteBirExpression(ref writer, value, 0));

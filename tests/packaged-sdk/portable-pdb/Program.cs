@@ -59,9 +59,9 @@ var inlineMethod = metadata.MethodDefinitions.Select(metadata.GetMethodDefinitio
 var inline = inlineMethod.GetCustomAttributes().Select(metadata.GetCustomAttribute).Single(attribute =>
     attribute.Constructor.Kind == HandleKind.MethodDefinition
     && metadata.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType() is var parent
-    && metadata.GetString(metadata.GetTypeDefinition(parent).Name) == "KotlinInlineAttribute");
+    && metadata.GetString(metadata.GetTypeDefinition(parent).Name) == "KotlinBodyAttribute");
 var carrier = metadata.GetBlobReader(inline.Value);
-Require(carrier.ReadUInt16() == 1 && carrier.ReadSerializedString() == DotKt.Bir.BirCarrier.MessagePackV1, "Unexpected inline carrier.");
+Require(carrier.ReadUInt16() == 1 && carrier.ReadInt32() == -1 && carrier.ReadSerializedString() == DotKt.Bir.BirCarrier.MessagePackV1, "Unexpected inline carrier.");
 var payload = MessagePack.MessagePackSerializer.ConvertToJson(carrier.ReadBytes(carrier.ReadInt32()));
 Require(payload.Contains("\"k\":\"sourcePoint\"") && !ContainsProducerDebugFacts(JsonNode.Parse(payload)!),
     "The executable DLL carrier must not contain the producer's source spans or locals.");
@@ -73,7 +73,7 @@ var parameter = metadata.GetParameter(parameterHandle);
 var defaultValue = parameter.GetCustomAttributes().Select(metadata.GetCustomAttribute).Single(attribute =>
     attribute.Constructor.Kind == HandleKind.MethodDefinition
     && metadata.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType() is var parent
-    && metadata.GetString(metadata.GetTypeDefinition(parent).Name) == "KotlinDefaultAttribute");
+    && metadata.GetString(metadata.GetTypeDefinition(parent).Name) == "KotlinBodyAttribute");
 var defaultCarrier = metadata.GetBlobReader(defaultValue.Value);
 var defaultConstructor = metadata.GetMethodDefinition((MethodDefinitionHandle)defaultValue.Constructor);
 var defaultSignature = metadata.GetBlobReader(defaultConstructor.Signature);
@@ -89,7 +89,7 @@ var defaultCodec = defaultCarrier.ReadSerializedString()!;
 Require(defaultCodec == DotKt.Bir.BirCarrier.MessagePackV1, "Unexpected default codec.");
 var defaultBytes = defaultCarrier.ReadBytes(defaultCarrier.ReadInt32());
 var defaultFacts = new MetadataAttributes(metadata).Find(parameterHandle,
-    "DotKt.Runtime.CompilerServices.KotlinDefaultAttribute");
+    "DotKt.Runtime.CompilerServices.KotlinBodyAttribute");
 Require(defaultFacts is { Int32Value: 0 } && defaultFacts.StringValue == defaultCodec
     && defaultFacts.BytesValue!.SequenceEqual(defaultBytes),
     "The projection metadata reader did not preserve the indexed default carrier.");

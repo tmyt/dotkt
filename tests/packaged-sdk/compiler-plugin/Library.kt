@@ -1,10 +1,19 @@
 package pluginprobe.api
 
+import kotlin.contracts.*
+
+@OptIn(ExperimentalContracts::class)
+inline fun once(block: () -> Unit) {
+    contract { callsInPlace(block, InvocationKind.EXACTLY_ONCE) }
+    block()
+}
+
 @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
 @Retention(AnnotationRetention.BINARY)
 annotation class Marker
 
 @Marker
+@kotlin.clr.ClrName("TransformedRender")
 fun <T> render(content: @Marker () -> T): Int = -1
 
 fun render(content: Int): Int = content
@@ -19,6 +28,10 @@ internal sealed class CodeGroup : Versioned {
 }
 internal object InternalCodes : CodeGroup() { const val version = 43 }
 class Sample { @get:Marker val number: Int get() = 19 }
+class ClearedConstructor(val value: Int)
+class CopiedConstructor(val value: Int) {
+    constructor() : this(-1)
+}
 class Writable { @get:Marker var number: Int = 19 }
 @get:Marker val transformedDefault: Int = 19
 var customRead: Int = 10

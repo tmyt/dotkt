@@ -52,7 +52,7 @@ static partial class OpaqueCarrierTypeBinding
                 BindExecutablePayload(node, physicalBySemantic, carried, publishField);
                 return;
             }
-            if (node is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
+            if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
             {
                 DefaultBirCarrier.Rewrite(attribute, expression => {
                     BindExecutablePayload((BirGraphValue)expression, physicalBySemantic, carried, publishField);
@@ -76,7 +76,7 @@ static partial class OpaqueCarrierTypeBinding
                 {
                     if (parameter.Default.HasValue) Walk((BirGraphValue)parameter.Default.Value);
                     foreach (var annotation in parameter.Attrs.OrEmpty())
-                        if (annotation.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName }) Walk(annotation);
+                        if (DefaultBirCarrier.IsDefault(annotation)) Walk(annotation);
                     return;
                 }
                 Walk(child);
@@ -90,7 +90,7 @@ static partial class OpaqueCarrierTypeBinding
         Walk(payload);
         void Walk(BirGraphValue node)
         {
-            if (node is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
+            if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
             {
                 DefaultBirCarrier.Rewrite(attribute, expression => { Walk((BirGraphValue)expression); return expression; });
                 return;

@@ -54,7 +54,7 @@ static partial class StringCharSequenceBridge
 
     // Only a new expression supplies a reference signature; delegation uses
     // its own declared base edge when there is no selected local constructor.
-    internal delegate TypeNode[] ConstructorParameters(TypeNode.Fqn owner, string declaration, TypeNode[] referenceSignature = null);
+    internal delegate TypeNode[] ConstructorParameters(TypeNode.Fqn owner, string declaration, TypeNode[] referenceSignature);
     internal static ConstructorParameters ConstructorSlots(IReadOnlyList<BirFileDeclaration> files, ReferenceMetadataIndex refs)
     {
         // Read actual parameter slots after local String collapse; a use-site
@@ -76,7 +76,7 @@ static partial class StringCharSequenceBridge
                     ? slots.Select(slot => SubstCallTvs(slot, args, Array.Empty<TypeNode>())).ToArray() : slots;
             // A stripped reference exports an exact constructor identity. Do not
             // use another overload's parameter types or reflect unrelated calls.
-            if (referenceSignature?.Any(t => IsScalarCharSequence(t) || IsSourceCharSeqT(t)) != true) return null;
+            if (referenceSignature?.Any(t => IsCharSeqT(t) || IsSourceCharSeqT(t)) != true) return null;
             var key = (owner.Name, owner.Args?.Length ?? 0, owner.Assembly, owner.KotlinAssembly, id);
             if (!referenced.TryGetValue(key, out var open))
                 referenced[key] = open = refs?.ReferencedKotlinConstructorSlots(owner, id);
@@ -222,7 +222,8 @@ static partial class StringCharSequenceBridge
             }
             CharSeqStringLowering.BindArrayElement(node, env.Vars);
         }
-        if (node is BirCallStatic or BirCallInstance) collapsedResult = results?.Bind(node, env.Vars) == true;
+        if (node is BirCallStatic or BirCallInstance)
+            collapsedResult = CharSeqStringLowering.MemberSlots.Bind(results, env.References, node, env.Vars);
         if (node is BirConstructor constructor) SourceWrapDelegationArgs(constructor, childEnv);
         var replacement = SourceBridgeTransform(node, env, materialized);
         if (!ReferenceEquals(replacement, node)) slot.Replace(replacement);
@@ -252,7 +253,7 @@ static partial class StringCharSequenceBridge
                 var arguments = c.ThisArgs.OrDefault() ?? c.BaseArgs.OrDefault();
                 if (arguments == null || !arguments.Any(MayAllocate)) break;
                 var owner = c.ThisArgs.HasValue ? env.Owner.Self : env.Owner.Base;
-                var targets = env.ConstructorSlots?.Invoke(owner, c.DelegationDeclarationId.OrDefault()) ?? c.DelegationSig.Value;
+                var targets = env.ConstructorSlots?.Invoke(owner, c.DelegationDeclarationId.OrDefault(), c.DelegationSig.Value) ?? c.DelegationSig.Value;
                 for (var i = 0; i < Math.Min(arguments.Length, targets.Length); i++) arguments[i] = Select(arguments[i], targets[i]);
                 break;
             case BirNew n when n.Args.OrDefault() is { } actual && actual.Any(MayAllocate):
@@ -264,10 +265,10 @@ static partial class StringCharSequenceBridge
             case BirCallStatic or BirCallInstance when SourceBridgeArguments(node) is { } args && args.Any(MayAllocate):
                 var (id, sig) = node is BirCallStatic sc ? (sc.DeclarationId.OrDefault(), sc.Sig.OrDefault() ?? sc.ShapeTypes.OrDefault())
                     : (((BirCallInstance)node).DeclarationId.OrDefault(), ((BirCallInstance)node).Sig.OrDefault() ?? ((BirCallInstance)node).ShapeTypes.OrDefault());
-                var local = results.Parameters(id);
+                var parameters = results.Parameters(id, sig, env.References);
                 if (sig != null && sig.Length == args.Length)
                     for (var i = 0; i < args.Length; i++)
-                        if (MayAllocate(args[i]) && (local?.Length == sig.Length ? local[i].Type.OrDefault() : sig[i]) is { } slot)
+                        if (MayAllocate(args[i]) && (parameters?.Length == sig.Length ? parameters[i] : sig[i]) is { } slot)
                             args[i] = Select(args[i], SourceSpecializeCallType(slot, node));
                 break;
         }
@@ -336,7 +337,7 @@ static partial class StringCharSequenceBridge
         var arguments = constructor.ThisArgs.OrDefault() ?? constructor.BaseArgs.OrDefault();
         if (arguments == null) return;
         var owner = constructor.ThisArgs.HasValue ? env.Owner.Self : env.Owner.Base;
-        var slots = env.ConstructorSlots?.Invoke(owner, constructor.DelegationDeclarationId.OrDefault());
+        var slots = env.ConstructorSlots?.Invoke(owner, constructor.DelegationDeclarationId.OrDefault(), constructor.DelegationSig.Value);
         // Local delegation uses the selected declaration after String collapse.
         // Otherwise keep the open signature, closing base arguments for super calls.
         var parameters = slots ?? constructor.DelegationSig.Value;

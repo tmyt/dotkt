@@ -96,7 +96,7 @@ static partial class NullableRepresentationMaterialization
                     (NullableRepresentationViews.TypeFacts(synthetic) ?? SourceTypeFacts.Empty).MergeNullableFrame(frame));
             }
         }
-        if (node is BirGraphNode && node.DeclarationIdentityFact.OrDefault() is string id
+        if (node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
             && methods.TryGetValue(id, out var calledFrame) && calledFrame.RequiresMetadata)
         {
             if (arguments == null) throw new InvalidOperationException("Nullable-frame call has no source type arguments");

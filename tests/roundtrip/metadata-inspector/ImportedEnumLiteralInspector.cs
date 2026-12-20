@@ -19,7 +19,7 @@ internal static class ImportedEnumLiteralInspector
         var entriesByOrdinal = new Dictionary<(string Owner, int Ordinal), string>();
         using var archive = ZipFile.OpenRead(klib);
         var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); }).ToArray();
+            .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); }).ToArray();
         foreach (var handle in md.TypeDefinitions)
         {
             var type = md.GetTypeDefinition(handle);

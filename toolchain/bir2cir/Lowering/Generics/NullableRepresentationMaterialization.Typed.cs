@@ -20,7 +20,7 @@ static partial class NullableRepresentationMaterialization
             if (node is BirAttribute or IBirExecutablePayload) return;
             var referencedDeclaration = node switch {
                 BirOverride edge => edge.DeclarationId.OrDefault(),
-                BirGraphNode => node.DeclarationIdentityFact.OrDefault(),
+                BirGraphNode => NullableRepresentationViews.MethodFrameId(node),
                 _ => null,
             };
             if (referencedDeclaration is string id && references?.NullableMethodFrame(id) is { } frame)
@@ -105,10 +105,11 @@ static partial class NullableRepresentationMaterialization
             if (localBindings.TryGetValue(use, out var local)) return locals[local];
             if (constructors.TryGetValue(use, out var constructor)) return constructor;
             var ownerType = SelectedOwner(use);
-            if (use.DeclarationIdentityFact.OrDefault() is string id && declarations.TryGetValue(id, out var selected))
+            var frameId = NullableRepresentationViews.MethodFrameId(use);
+            if (frameId is string id && declarations.TryGetValue(id, out var selected))
                 return !openMember && ownerType is TypeNode.Fqn descriptor && Lookup(descriptor) is { } frame
                     ? SelectedMapping(descriptor, frame, selected.MethodFrame) : selected;
-            if (use.DeclarationIdentityFact.OrDefault() is string referencedId
+            if (frameId is string referencedId
                 && references?.SelectedReferenceMemberOwner(referencedId) is { } target)
             {
                 var targetFrame = Lookup(target) ?? references.SelectedOrdinaryOwnerFrame(target);
@@ -165,8 +166,8 @@ static partial class NullableRepresentationMaterialization
                     if (methodFrame.RequiresMetadata && method.View.Function is { } function
                         && function.FakeOverride.OrDefault() && !function.DeclarationId.HasValue)
                     {
-                        function.DeclarationId = DeclarationIdentityBinding.InheritedProjectionId(view.Name,
-                            function.Overrides.OrEmpty().Select(edge => edge.DeclarationId.OrDefault()).Where(id => id != null));
+                        RoundtripMetadata.PublishPhysicalDeclaration(function,
+                            DeclarationIdentityBinding.InheritedProjectionId(view.Name, RoundtripMetadata.SelectedOverrideIds(function)));
                         function.DeclarationSourceName = function.Name;
                         function.Generated = true;
                     }

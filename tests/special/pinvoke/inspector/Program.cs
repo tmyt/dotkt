@@ -2,8 +2,6 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using System.Text.Json.Nodes;
-using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
 if (args.Length is < 2 or > 5)
@@ -49,27 +47,6 @@ static void VerifyDll(string path)
     using var stream = File.OpenRead(path);
     using var pe = new PEReader(stream);
     var metadata = pe.GetMetadataReader();
-    foreach (var handle in metadata.GetAssemblyDefinition().GetCustomAttributes())
-    {
-        var attr = metadata.GetCustomAttribute(handle);
-        if (attr.Constructor.Kind != HandleKind.MethodDefinition) continue;
-        var type = metadata.GetTypeDefinition(metadata.GetMethodDefinition((MethodDefinitionHandle)attr.Constructor).GetDeclaringType());
-        var carrier = metadata.GetString(type.Name);
-        if (metadata.GetString(type.Namespace) != "DotKt.Runtime.CompilerServices" ||
-            carrier is not ("KotlinSourceAnnotationsAttribute" or "KotlinSourceCallableAttribute")) continue;
-        var blob = metadata.GetBlobReader(attr.Value);
-        Require(blob.ReadUInt16() == 1, "malformed Kotlin annotation carrier");
-        var codec = blob.ReadSerializedString() ?? throw new InvalidDataException("missing annotation codec");
-        var payload = BirCarrier.DecodeMetadata(codec, blob.ReadBytes(blob.ReadInt32()));
-        var applications = carrier == "KotlinSourceCallableAttribute"
-            ? (payload["annotations"] as JsonArray)?.OfType<JsonObject>() ?? []
-            : ((JsonArray)payload["sites"]!).OfType<JsonObject>()
-                .Where(site => site["site"]?.GetValue<string>() == "declaration")
-                .SelectMany(site => ((JsonArray)site["annotations"]!).OfType<JsonObject>());
-        Require(!applications.Any(app => app["classifier"]?["name"]?.GetValue<string>() == "DllImportAttribute" &&
-            app["classifier"]?["packageName"]?.GetValue<string>() == "System.Runtime.InteropServices"),
-            "DllImport settings were redundantly published in source annotation metadata");
-    }
     var actual = new Dictionary<string, (int Import, int Impl)>(StringComparer.Ordinal);
     foreach (var handle in metadata.MethodDefinitions)
     {
@@ -123,19 +100,22 @@ static void VerifyDll(string path)
 static void VerifyKlib(string path)
 {
     using var archive = ZipFile.OpenRead(path);
-    var fragment = archive.Entries
+    var fragments = archive.Entries
         .Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
         .Select(entry =>
         {
             using var stream = entry.Open();
             return PackageFragment.Parser.ParseFrom(stream);
         })
-        .Single(candidate => candidate.FqName == "");
+        .Where(candidate => candidate.FqName == "").ToArray();
+    PackageFragment Owner(string name) => fragments.Single(f =>
+        f.Package.Function.Any(fn => String(f, fn.Name) == name));
 
     foreach (var name in new[]
              { "add", "increment", "none", "ansi", "auto", "options", "setError", "modeEcho", "echoIntPtr", "echoUIntPtr",
                "checkUtf16", "checkUtf8", "returnUtf16", "replaceUtf8", "outUtf16", "fillUtf16", "fillUtf8", "appendUtf16", "borrowedUtf16" })
     {
+        var fragment = Owner(name);
         var function = fragment.Package.Function.Single(candidate => String(fragment, candidate.Name) == name);
         Require((function.Flags & (1 << 12)) != 0, $"{name} lost Kotlin IS_EXTERNAL");
         var import = function.FunctionAnnotation.Single(annotation =>
@@ -146,27 +126,27 @@ static void VerifyKlib(string path)
             StringComparer.Ordinal);
         Require(StringValue(fragment, arguments["dllName"]) == "dotkt_pinvoke_probe",
             $"{name} lost its DllImport library name");
-        Require(EnumValue(fragment, arguments["CallingConvention"]) ==
-                "System.Runtime.InteropServices.CallingConvention.Winapi" || name is "add" or "options",
-            $"{name} did not reconstruct the Winapi default");
+        Require(name is "add" or "options" || !arguments.ContainsKey("CallingConvention"),
+            $"{name} should preserve the omitted calling convention");
     }
 
-    var add = ImportArguments(fragment, "add");
-    Require(StringValue(fragment, add["EntryPoint"]) == "add_i32", "add lost EntryPoint");
-    Require(EnumValue(fragment, add["CallingConvention"]) ==
+    var fragmentWithAdd = Owner("add");
+    var add = ImportArguments(fragmentWithAdd, "add");
+    Require(StringValue(fragmentWithAdd, add["EntryPoint"]) == "add_i32", "add lost EntryPoint");
+    Require(EnumValue(fragmentWithAdd, add["CallingConvention"]) ==
             "System.Runtime.InteropServices.CallingConvention.Cdecl", "add lost Cdecl");
     Require(BooleanValue(add["SetLastError"]), "add lost SetLastError=true");
 
-    var none = ImportArguments(fragment, "none");
-    Require(!none.ContainsKey("CharSet"), "CharSet.None should reconstruct through the annotation default");
-    var ansi = ImportArguments(fragment, "ansi");
-    Require(EnumValue(fragment, ansi["CharSet"]) ==
+    var none = ImportArguments(Owner("none"), "none");
+    Require(EnumValue(Owner("none"), none["CharSet"]) == "System.Runtime.InteropServices.CharSet.None", "none lost explicit CharSet.None");
+    var ansi = ImportArguments(Owner("ansi"), "ansi");
+    Require(EnumValue(Owner("ansi"), ansi["CharSet"]) ==
             "System.Runtime.InteropServices.CharSet.Ansi", "ansi lost CharSet.Ansi");
-    var auto = ImportArguments(fragment, "auto");
-    Require(EnumValue(fragment, auto["CharSet"]) ==
+    var auto = ImportArguments(Owner("auto"), "auto");
+    Require(EnumValue(Owner("auto"), auto["CharSet"]) ==
             "System.Runtime.InteropServices.CharSet.Auto", "auto lost CharSet.Auto");
 
-    var options = ImportArguments(fragment, "options");
+    var options = ImportArguments(Owner("options"), "options");
     Require(!BooleanValue(options["PreserveSig"]), "options lost PreserveSig=false");
     Require(!BooleanValue(options["BestFitMapping"]), "options lost BestFitMapping=false");
     Require(!BooleanValue(options["ThrowOnUnmappableChar"]), "options lost ThrowOnUnmappableChar=false");

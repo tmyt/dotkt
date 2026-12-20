@@ -130,9 +130,9 @@ internal static class CallableVisibilityMetadataInspector
 
         var fragment = Fragment(klibPath, package);
         var source = fragment.Class.Single(type => QualifiedName(fragment, type.FqName) == package + ".EventVisibilitySource");
-        Require(!source.Property.Any(property => Name(fragment, property.Name) is "Secret" or "Assembly"),
-            "private/internal native events leaked into the imported surface");
-        foreach (var (name, visibility) in new[] { ("Family", 4), ("Published", 0), ("Visible", 6) })
+        Require(!source.Property.Any(property => Name(fragment, property.Name) == "Secret"),
+            "private native event leaked into the imported surface");
+        foreach (var (name, visibility) in new[] { ("Family", 4), ("Assembly", 0), ("Published", 0), ("Visible", 6) })
         {
             var property = source.Property.Single(property => Name(fragment, property.Name) == name);
             Require((property.Flags & 14) == visibility, name + ": event source visibility changed in KLIB");
@@ -249,7 +249,7 @@ internal static class CallableVisibilityMetadataInspector
         Require(md.GetString(exception.Namespace) == "System" && md.GetString(exception.Name) == "NotImplementedException",
             "reference throw still contains the original implementation");
         var inline = type.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "metadataInline");
-        Require(HasCarrier(md, inline, "DotKt.Runtime.CompilerServices.KotlinInlineAttribute"),
+        Require(HasCarrier(md, inline, "DotKt.Runtime.CompilerServices.KotlinBodyAttribute"),
             "reference body stripping lost inline metadata");
         var fragment = Fragment(klibPath, "roundtrip.callablemetadata");
         var function = fragment.Package.Function.Single(function => Name(fragment, function.Name) == "metadataHelper");
@@ -278,7 +278,7 @@ internal static class CallableVisibilityMetadataInspector
                 Require((declaration.GetterFlags & 14) == expectedVisibility, name + ": getter visibility lost");
             if (name.EndsWith("Field", StringComparison.Ordinal))
                 Require((declaration.Flags & (1 << 8)) != 0 && declaration.SetterValueParameter is not null &&
-                    declaration.PropertyAnnotation.Any(annotation => QualifiedName(fragment, annotation.Id) == "kotlin.clr.ClrField"),
+                    declaration.PropertyAnnotation.Count(annotation => QualifiedName(fragment, annotation.Id) == "kotlin.clr.ClrField") == 1,
                     name + ": source field mutability or representation lost");
             var slot = properties.Single(property => !ReferenceEquals(property, declaration));
             Require((slot.Flags & 14) == 6, name + ": explicit interface slot visibility changed");
@@ -302,7 +302,7 @@ internal static class CallableVisibilityMetadataInspector
     {
         using var archive = ZipFile.OpenRead(path);
         return archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); })
+            .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); })
             .Single(fragment => QualifiedName(fragment, fragment.Package.PackageFqName) == package);
     }
 
