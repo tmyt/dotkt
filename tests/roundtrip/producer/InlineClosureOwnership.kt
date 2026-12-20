@@ -2,6 +2,11 @@ package roundtrip.inlineclosureownership
 
 fun interface ClosureSupplier<T> { fun read(): T }
 
+interface Handler { fun handle(): Int }
+
+inline fun Handler(crossinline block: () -> Int): Handler =
+    object : Handler { override fun handle(): Int = block() }
+
 open class ClosureOwner<T>(val value: T) {
     fun sameOwner(): T = invokeBlock { value }
 

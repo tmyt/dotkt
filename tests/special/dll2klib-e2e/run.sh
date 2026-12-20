@@ -569,7 +569,7 @@ explicit_ref="$OUT/explicit-slot-ref/ExplicitSlotProbe.dll"
 explicit_impl="$OUT/explicit-slot-il/ExplicitSlotProbe.dll"
 "$KOTC" "$ROOT/tests/special/dll2klib-e2e/consumer.kt" "$ROOT/tests/special/dll2klib-e2e/ClosedKotlinSlots.kt" \
 	-no-stdlib -classpath "$consumer_classpath$KLIB_CP_SEP$OUT/consumer-klib/ExplicitSlotProbe.klib" -d "$OUT/bir"
-jq -e 'any(.. | objects; .k? == "callInline" and .callee.name? == "explicitslotprobe.firstStructuralValue")' \
+jq -e 'any(.. | objects; .k? == "callInline" and .callee? == "explicitslotprobe.firstStructuralValue")' \
 	"$OUT/bir/consumer.bir.json" >/dev/null || die "structural iterator was not imported through the inline path"
 jq -e 'any(.. | objects; .k? == "callEval" and .expr.method? == "InheritedDefault"
     and .expr.target.declarationId? != null and ((.expr.args | map(.id)) as $args

@@ -115,5 +115,9 @@ static partial class OpaqueCarrierTypeBinding
             return;
         }
         node.RewriteTypeFieldsInPlace(rewrite);
+        // A carried class brings its pre-projection hierarchy into the consumer
+        // with it. Scope its classifiers on the same export/import path as the
+        // live interface, without changing the source argument layout.
+        if (node is BirClassDefinition) RewriteSourceRecords(node, rewrite);
     }
 }

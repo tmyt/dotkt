@@ -101,7 +101,7 @@ class TypeNodeTest {
         val defaultRead = read.withDefaultDispatchRoot() as BirFieldGet
         assertEquals(BirDefaultReceiver("dispatch"), (defaultRead.recv as BirFieldGet).recv)
         assertSame(carrier, carrier.withDefaultDispatchRoot())
-        val call = BirCallInline(TypeNode.Fqn("demo.invoke"), null, 2, 1, listOf(frame),
+        val call = BirCallInline("demo.invoke", null, 2, 1, listOf(frame),
             BirInlineReceivers(extension = value, dispatchTypeArgs = listOf(frame)),
             listOf(carrier, null), frame, declarationId = "demo-selected-inline")
         assertSame(value, carrier.result)

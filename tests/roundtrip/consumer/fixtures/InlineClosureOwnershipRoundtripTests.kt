@@ -1,5 +1,6 @@
 import NUnit.Framework.TestAttribute
 import roundtrip.inlineclosureownership.ClosureOwner
+import roundtrip.inlineclosureownership.Handler
 
 private fun <T> importedGenericClosure(value: T): T = ClosureOwner(value).invokeBlock { value }
 
@@ -43,11 +44,13 @@ class InlineClosureOwnershipRoundtripTests {
     @TestAttribute
     fun importedEscapingAndNestedClosuresKeepTheirFrames() {
         var value = 31
+        val handler = Handler { value }
         val owner = ClosureOwner(0)
         val deferred = owner.deferred { value }
         val nested = owner.nested { value }
         val supplier = owner.supplier { value }
         value = 37
+        check(handler.handle() == 37)
         check(deferred() == 37)
         check(nested()() == 37)
         check(supplier.read() == 37)

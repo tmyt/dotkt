@@ -78,9 +78,9 @@ esac
 # Reviewed on the v0.9.8 main baseline at the start of #227. Updating a suite requires updating this number in
 # the same change, making otherwise-silent test proliferation or accidental deletion an explicit review event.
 declare -A EXPECTED_DISCOVERED=(
-	["tests/basic"]=1089
-	["tests/coroutines"]=277
-	["tests/roundtrip/consumer"]=852
+	["tests/basic"]=1090
+	["tests/coroutines"]=278
+	["tests/roundtrip/consumer"]=853
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
 	["tests/roundtrip/bidirectional/consumer"]=70
 	["tests/interop/consumer"]=570
@@ -453,7 +453,7 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  IMPORTED MUTATION FAIL — expected the element in the selected list's declaration frame"; rc=1; }
 		if jq -e --slurpfile cir "$dir/obj/$CONFIGURATION/net10.0/cir/PortableMutableRenderingTests.cir.json" '
 			([.. | objects | select(.k? == "callInline" and
-				.callee.name? == "roundtrip.mutablepolicy.renderMutableInline")] | length >= 2) and
+				.callee? == "roundtrip.mutablepolicy.renderMutableInline")] | length >= 2) and
 			($cir[0] | [.. | objects | select(.method? == "renderMutableInline" and
 				(.k? == "callStatic" or .k? == "callInstance"))] | length == 0)
 		' "$dir/obj/$CONFIGURATION/net10.0/bir/PortableMutableRenderingTests.bir.json" \

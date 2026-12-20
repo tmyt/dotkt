@@ -1532,11 +1532,17 @@ internal sealed partial class AssemblyScanner : IDisposable
 
             foreach (var (handle, def) in package.OrderBy(x => _md.GetString(x.Definition.Name), StringComparer.Ordinal))
             {
-                if (_attrs.TypeFacts(handle)?.Role == KotlinTypeRole.FileFacade)
+                var role = _attrs.TypeFacts(handle)?.Role;
+                if (role == KotlinTypeRole.FileFacade)
                 {
                     ReadFileFacade(handle, def, fragment.Package, names, signatures);
                     continue;
                 }
+                // A generated container can publish source extensions without
+                // being a source classifier itself.
+                ReadCSharpExtensions(handle, def, fragment.Package, names, signatures);
+                ReadCSharp14StaticExtensions(handle, fragment.Package, names, signatures);
+                if (role == KotlinTypeRole.Implementation) continue;
                 var semanticName = _semanticOwnerNames.GetValueOrDefault(handle);
                 var klass = ReadClass(
                     handle,
@@ -1556,8 +1562,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ReadNestedClasses(handle, klass, fragment, names, signatures);
                 if (_genericStaticCarrierByOwner.TryGetValue(handle, out var staticCarrier))
                     ReadNestedClasses(staticCarrier, klass, fragment, names, signatures);
-                ReadCSharpExtensions(handle, def, fragment.Package, names, signatures);
-                ReadCSharp14StaticExtensions(handle, fragment.Package, names, signatures);
             }
             foreach (var (semanticName, klass) in projectedBySemanticName)
             {
@@ -2934,8 +2938,13 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (IsCurrentAssembly(reader) && entity.Kind == HandleKind.TypeDefinition &&
             _existentialCarriers.Contains((TypeDefinitionHandle)entity)) return true;
         if (!_publicTypeCatalog.TryResolveDefinition(reader, entity, out var resolved)) return false;
-        var attributes = IsCurrentAssembly(resolved.Reader)
-            ? _attrs : SignatureDecoderSeeds.Attributes(resolved.Reader);
+        return IsExistentialCarrier(resolved);
+    }
+
+    private bool IsExistentialCarrier(ResolvedTypeDefinition resolved)
+    {
+        if (IsCurrentAssembly(resolved.Reader)) return _existentialCarriers.Contains(resolved.Handle);
+        var attributes = SignatureDecoderSeeds.Attributes(resolved.Reader);
         var facts = attributes.TypeFacts(resolved.Handle);
         if (facts?.ManagedReference is not null || facts?.HasFlag(KotlinTypeFlags.ConstructedDispatch) == true) return true;
         // Referenced existential views carry the same explicit source-type
@@ -3166,6 +3175,9 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         var ownerSurface = _publicTypeCatalog.Surface(reader, owner, sourceArgumentSurface);
         if (!ownerSurface.IsPublic || !ownerSurface.IsInterface) return false;
+        // A MethodImpl on a hidden provider can target a public physical view.
+        // Only slots on source interfaces participate in inherited declarations.
+        if (IsExistentialCarrier(resolvedOwner)) return false;
 
         var ownerType = SubstituteTypeParameters(
             sourceSignatures.DecodeEntity(owner, sourceContext, platform: false),
@@ -5210,14 +5222,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 continue;
             if (_csharp14Extensions.IsInfrastructure(childHandle))
                 continue;
-            var childDef = _md.GetTypeDefinition(childHandle);
-            // Generated implementation types are not source classifiers. An internal source
-            // declaration may itself have a user-authored CompilerGenerated attribute.
-            var generated = _attrs.IsDotKtAssembly && _attrs.Has(childHandle,
-                "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false);
             if (!PublicTypeCatalog.HasProjectedVisibility(_md, childHandle) ||
-                (generated && _attrs.SourceTypeVisibility(childHandle) != "internal"))
-                continue;
+                _attrs.TypeFacts(childHandle)?.Role == KotlinTypeRole.Implementation) continue;
+            var childDef = _md.GetTypeDefinition(childHandle);
             var child = ReadClass(childHandle, childDef, names, signatures, operatorPackage: fragment.Package);
             MergeGenericStaticCarrier(childHandle, child, names, signatures);
             parent.NestedClassName.Add(names.String(KotlinDefinitionPath(childHandle).Chain[^1]));

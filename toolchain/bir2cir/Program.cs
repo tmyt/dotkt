@@ -678,8 +678,11 @@ sealed class Pipeline
         var sharedCells = new List<SharedSyntheticSynthesis.CellStorage>();
         foreach (var source in captured)
         {
-            inventory.EmittedTypeFqns.UnionWith(
-                ClosureSynthesis.Apply(source, refs, scalarSlots.ProjectMethod).Select(type => type.Name.Value));
+            foreach (var type in ClosureSynthesis.Apply(source, refs, scalarSlots.ProjectMethod))
+            {
+                inventory.EmittedTypeFqns.Add(type.Name.Value);
+                SupertypeGraph.AdmitSyntheticSlotOwner(type, authoredSlotHierarchy, declarationSlotEdges);
+            }
             SharedSyntheticSynthesis.Apply(source, refs, sharedCells,
                 genericRepresentations.RegisterNativeStorageMaterialization);
         }

@@ -16,6 +16,17 @@ fun isMap(value: Any): Boolean = value is Map<*, *>
 fun castMap(value: Any): Map<String, Any> = value as Map<String, Any>
 
 interface ProjectedMap<K, out V> : Map<K, V>
+
+// Importing this DLL must not surface the builder's physical dispatch slots as defaults.
+internal interface EditableMap<K, out V> : Map<K, V> {
+    interface Builder<K, V> : MutableMap<K, V> {
+        fun build(): EditableMap<K, V>
+    }
+    fun builder(): Builder<K, @UnsafeVariance V>
+}
+internal class MapEntryValue<T>
+internal interface EntryBuilder : EditableMap.Builder<String, MapEntryValue<Any?>>
+
 interface MixedProjectedMap<K, out V, in T> : Map<K, V> { fun observe(value: T) }
 
 interface CovariantSource<out T> { fun read(): T }
