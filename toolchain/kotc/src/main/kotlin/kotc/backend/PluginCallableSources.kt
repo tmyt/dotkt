@@ -24,7 +24,9 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
 
     private fun visit(container: IrDeclarationContainer, action: (IrFunction) -> Unit) {
         for (decl in container.declarations) {
-            if (decl is IrDeclarationWithVisibility && Visibilities.isPrivate(decl.visibility.delegate)) continue
+            // FIR may expose members inherited through a non-public supertype.
+            // Visit its declarations too; the FIR serializer owns API visibility.
+            if (decl !is IrClass && decl is IrDeclarationWithVisibility && Visibilities.isPrivate(decl.visibility.delegate)) continue
             when (decl) {
                 is IrSimpleFunction -> if (!decl.isFakeOverride) action(decl)
                 is IrConstructor -> action(decl)

@@ -69,11 +69,14 @@ internal sealed partial class AssemblyScanner
                 bool topLevel, bool property = false)
             {
                 var id = Take(data, "dotkt.binding");
-                if (id != null && property && events.TryGetValue(
-                    DeclarationIdentityCodec.EventAccessorId(id, "add"), out var accessors))
-                    annotations.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: true));
                 var setter = Take(data, "dotkt.setter") ?? "";
-                if (id == null || !methods.TryGetValue(id, out var method)) return default;
+                if (id == null) return default;
+                if (!methods.TryGetValue(id, out var method))
+                {
+                    if (property && events.TryGetValue(DeclarationIdentityCodec.EventAccessorId(id, "add"), out var accessors))
+                        annotations.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: true));
+                    return default;
+                }
                 annotations.Add(KotlinDeclarationIdentityAnnotation(names, id, setter));
                 if (topLevel)
                     annotations.Add(ClrExternalFacadeAnnotation(names, _md.GetMethodDefinition(method).GetDeclaringType()));

@@ -1543,6 +1543,7 @@ sealed class Pipeline
         // its declaration, retaining the shared foreign-parameter validation.
         foreach (var (root, file) in physicalRoots)
         {
+            RoundtripMetadata.PublishAssemblyOrigin(root);
             TypedAttributeBinding.Apply(emittedLocalTypes, root, refs, file);
             EntryPointApartment.Bind(root, refs);
         }

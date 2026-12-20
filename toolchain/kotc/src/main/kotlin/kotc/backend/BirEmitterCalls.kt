@@ -935,11 +935,17 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		projection != null -> null
 		else -> node.overrides
 	}
-	val inherited = id == null && key == null && declaration === selectedTarget && selectedTarget.isFakeOverride &&
+	// FIR can copy an ancestor's identity annotation onto an imported fake override.
+	// It identifies the edge, not a declaration owned by the dispatch interface.
+	val inherited = key == null && declaration === selectedTarget && selectedTarget.isFakeOverride &&
 		selectedTarget.modality == Modality.ABSTRACT && (selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE
 	val applied = if (inherited && receiver != null) selectInheritedPublicEdge(selectedTarget, lineage.orEmpty(), receiver) else null
-	val targetId = if (inherited && applied == null && selectedTarget.typeParameters.isNotEmpty())
-		selectedTarget.inheritedAbstractTarget()?.let(::declarationIdForPhysicalAllocation) else id
+	val targetId = when {
+		!inherited -> id
+		applied == null && selectedTarget.typeParameters.isNotEmpty() ->
+			selectedTarget.inheritedAbstractTarget()?.let(::declarationIdForPhysicalAllocation)
+		else -> null
+	}
 	val target = instanceTarget(owner, targetId, key, applied ?: lineage, projection, node.anySlot, node.suspension)
 	return BirCallInstance(target, node.recv, node.method, node.args, virtual = node.virtual, prop = node.prop,
 		sig = node.sig, typeArgs = node.typeArgs, shapeTypes = node.shapeTypes, argTypes = node.argTypes,
