@@ -104,16 +104,17 @@ static partial class NullableRepresentationMaterialization
                 return Mapping(types[cell.Name], empty);
             if (localBindings.TryGetValue(use, out var local)) return locals[local];
             if (constructors.TryGetValue(use, out var constructor)) return constructor;
-            var ownerType = SelectedOwner(use);
+            // The open descriptor belongs to the selected declaration. Its dispatch view
+            // can be an intermediate class with an unrelated generic frame.
             if (use.DeclarationIdentityFact.OrDefault() is string id && declarations.TryGetValue(id, out var selected))
-                return ownerType is TypeNode.Fqn descriptor && Lookup(descriptor) is { } frame
-                    ? SelectedMapping(descriptor, frame, selected.MethodFrame) : selected;
+                return selected;
             if (use.DeclarationIdentityFact.OrDefault() is string referencedId
                 && references?.SelectedReferenceMemberOwner(referencedId) is { } target)
             {
                 var targetFrame = Lookup(target) ?? references.SelectedOrdinaryOwnerFrame(target);
                 return SelectedMapping(target, targetFrame, references.NullableMethodFrame(referencedId));
             }
+            var ownerType = SelectedOwner(use);
             if (use is BirNew && ownerType is TypeNode.Fqn constructed && references != null
                 && references.OwnerRepresentationFrame(constructed, constructor: true) is { } constructionFrame)
                 return SelectedMapping(constructed, constructionFrame, empty, constructor: true);
