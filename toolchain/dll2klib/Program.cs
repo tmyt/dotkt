@@ -1442,12 +1442,18 @@ internal sealed partial class AssemblyScanner : IDisposable
             ValidateCompanionExtensionPhysicalMembers(handle, md.GetTypeDefinition(handle));
     }
 
+    // Public CLR storage and adapters need not be Kotlin classifiers. Use the
+    // producer's role, not CompilerGenerated, which source can also apply.
+    private bool ShouldProjectClass(TypeDefinitionHandle handle) =>
+        _hiddenAnnotationDependencies.ContainsKey(handle) ||
+        (PublicTypeCatalog.HasProjectedVisibility(_md, handle) &&
+         _attrs.TypeFacts(handle)?.Role != KotlinTypeRole.Implementation);
+
     public IReadOnlyList<Fragment> Scan(SemaphoreSlim workers)
     {
         var visible = _md.TypeDefinitions
             .Select(h => (Handle: h, Definition: _md.GetTypeDefinition(h)))
-            .Where(x => x.Definition.GetDeclaringType().IsNil &&
-                (_hiddenAnnotationDependencies.ContainsKey(x.Handle) || PublicTypeCatalog.HasProjectedVisibility(_md, x.Handle)))
+            .Where(x => x.Definition.GetDeclaringType().IsNil && ShouldProjectClass(x.Handle))
             .Where(x => !_physicalCompanionCarriers.Contains(x.Handle))
             .Where(x => !_existentialCarriers.Contains(x.Handle))
             .Where(x => !_genericStaticCarriers.ContainsKey(x.Handle))
@@ -5268,15 +5274,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 continue;
             if (_csharp14Extensions.IsInfrastructure(childHandle))
                 continue;
+            if (!ShouldProjectClass(childHandle)) continue;
             var childDef = _md.GetTypeDefinition(childHandle);
-            // Generated implementation types are not source classifiers. An internal source
-            // declaration may itself have a user-authored CompilerGenerated attribute.
-            var generated = _attrs.IsDotKtAssembly && _attrs.Has(childHandle,
-                "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false);
-            if (!_hiddenAnnotationDependencies.ContainsKey(childHandle) &&
-                (!PublicTypeCatalog.HasProjectedVisibility(_md, childHandle) ||
-                (generated && _attrs.SourceTypeVisibility(childHandle) != "internal")))
-                continue;
             var child = ReadClass(childHandle, childDef, names, signatures, operatorPackage: fragment.Package);
             MergeGenericStaticCarrier(childHandle, child, names, signatures);
             parent.NestedClassName.Add(names.String(KotlinDefinitionPath(childHandle).Chain[^1]));
