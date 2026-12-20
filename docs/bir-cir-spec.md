@@ -370,6 +370,11 @@ Notes:
   or `objectSlot`. The applied `ownerType` and all selection facts belong to
   that record. The receiver, argument and dispatch facts remain on the call;
   `method` is not an alternative selector. Physical CIR has no source target.
+  For an inherited Kotlin `super` call, `sig` describes the overload in the
+  accessed view, whereas `memberOwnerTypeParams`, `memberMethodTypeParams`,
+  `memberSignature` and `memberReturnType` describe the selected implementation
+  in its own open frame. For `Middle<A, B> : Base<B>`, the same parameter can
+  therefore be `type[1]` in the view and `type[0]` in the member descriptor.
   A `callStatic` likewise has one required `target` in both codecs. Its
   `kind` is `kotlin` (declaration ID, optional native witness), `native`
   (open native method key), or `await` (protocol and result; an associated

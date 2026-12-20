@@ -98,23 +98,22 @@ static partial class NullableRepresentationMaterialization
                         ? SelectedMapping(baseType, baseFrame, empty, constructor: true) : null;
                 constructors.Add(constructor, target);
             }
-        NullableRepresentationTypes DeclarationMapping(BirGraphValue use)
+        NullableRepresentationTypes DeclarationMapping(BirGraphValue use, bool openMember = false)
         {
             if (use is BirInlineCapture { SharedCellTypeParams.HasValue: true, SharedCellType.HasValue: true, SharedCellType.Value: TypeNode.Fqn cell })
                 return Mapping(types[cell.Name], empty);
             if (localBindings.TryGetValue(use, out var local)) return locals[local];
             if (constructors.TryGetValue(use, out var constructor)) return constructor;
-            // The open descriptor belongs to the selected declaration. Its dispatch view
-            // can be an intermediate class with an unrelated generic frame.
+            var ownerType = SelectedOwner(use);
             if (use.DeclarationIdentityFact.OrDefault() is string id && declarations.TryGetValue(id, out var selected))
-                return selected;
+                return !openMember && ownerType is TypeNode.Fqn descriptor && Lookup(descriptor) is { } frame
+                    ? SelectedMapping(descriptor, frame, selected.MethodFrame) : selected;
             if (use.DeclarationIdentityFact.OrDefault() is string referencedId
                 && references?.SelectedReferenceMemberOwner(referencedId) is { } target)
             {
                 var targetFrame = Lookup(target) ?? references.SelectedOrdinaryOwnerFrame(target);
                 return SelectedMapping(target, targetFrame, references.NullableMethodFrame(referencedId));
             }
-            var ownerType = SelectedOwner(use);
             if (use is BirNew && ownerType is TypeNode.Fqn constructed && references != null
                 && references.OwnerRepresentationFrame(constructed, constructor: true) is { } constructionFrame)
                 return SelectedMapping(constructed, constructionFrame, empty, constructor: true);
@@ -248,7 +247,7 @@ static partial class NullableRepresentationMaterialization
     };
 
     static void RewriteInheritedSignature(MethodView method, NullableRepresentationTypes mapping,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, Func<BirGraphValue, NullableRepresentationTypes> declarationMapping,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, DescriptorMapping declarationMapping,
         Action<BirTypeParameter, TypeNode.Tv> captureStorage)
     {
         var parameters = method.SignatureParameters.Select(mapping.Slot).ToArray();
