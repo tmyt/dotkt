@@ -207,6 +207,11 @@ class StdlibBuildTests(unittest.TestCase):
         self.assert_failed_at(self.run_bash("bash scripts/build-stdlib.sh", "shared:kotc"), "shared:kotc")
         result = self.run_bash("bash scripts/build-stdlib.sh --emit")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.trace.unlink()
+        result = self.run_bash("source scripts/lib.sh; need_fe_klib; need_stdlib_rt")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.calls(), ["klib:kotc"], "frontend preparation rebuilt the unified pair")
+        self.assertTrue((self.root / ("build/" + BUILDS["ref"][2] + ".links")).is_file())
 
     def test_failed_builders_do_not_stamp_in_tested_shell_contexts(self):
         for stage in STAGES:

@@ -43,7 +43,7 @@ static class DefaultBirCarrier
     internal static IBirExpression Import(string codec, byte[] content, string producerAssembly, string path,
         Guid? module = null) =>
         (IBirExpression)MaterializedBirPayload.AdmitImported(
-            (BirGraphValue)ExecutableBirCodec.ReadExpression(codec, content, module), producerAssembly, path);
+            (BirGraphValue)ExecutableBirCodec.ReadExpression(codec, content, module), producerAssembly, path, module);
 
     internal static IBirExpression OfParameter(BirParameter parameter) => parameter.Attrs.OrEmpty()
         .Where(IsDefault)

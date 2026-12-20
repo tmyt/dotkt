@@ -23,10 +23,6 @@ static partial class FBoundStarProjectionErasure
         var sourceIdentity = method.DeclarationId.OrDefault();
         if (sourceIdentity != null)
         {
-            // A local body entry becomes an addressable definition when a
-            // published slot projects it. Link the slot to its row, not its build key.
-            if (method.LocalBodyEntry is { } local && local.Id == sourceIdentity && !method.RoundtripDeclarationIdentity.HasValue)
-                RoundtripMetadata.PublishPhysicalMethodDefinition(method, sourceIdentity);
             var slotIdentity = ExistentialSlotIdentity(sourceIdentity, semanticOwner);
             if (method.LocalMethodDefinition?.ProjectedField is { PublishedExecutableId: { } field })
             {

@@ -80,6 +80,10 @@ if (( do_emit )); then
 	grep -vE '^\s+at ' "$RT_OUT/ilemit.err" | grep -iE 'exception|error|unresolved|no matching|not found|cannot' | head -3 || true
 	[[ -f "$RT_DLL/DotKt.Stdlib.dll" ]] || die "DotKt.Stdlib.dll was not emitted (see $RT_OUT/ilemit.err)"
 	dotnet "$BIR2CIR_DLL" --link-stdlib "$STDLIB_REF_DLL" "$STDLIB_RT_DLL"
+	# The frontend KLIB needs these very rows. Rebuilding only the reference
+	# image would invalidate both the KLIB bindings and the paired runtime map.
+	_toolstamp_ref > "$STDLIB_REF_DLL.toolstamp"
+	_toolstamp_rt > "$STDLIB_RT_DLL.toolstamp"
 	info "*** DotKt.Stdlib.dll emitted ***"
 	info "*** unified stdlib build complete (ONE kotc run -> ref + rt) ***"
 fi

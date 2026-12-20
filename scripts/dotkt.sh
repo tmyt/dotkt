@@ -55,12 +55,9 @@ need_kotc; need_tool ilemit; need_tool bir2cir; need_tool dll2klib
 # kotc -classpath: the CLR FRONTEND klib built FROM our CLR stdlib sources (scripts/build-stdlib-klib.sh).
 # kotlin.* resolves from THIS klib (full Kotlin semantics).
 need_fe_klib
-# The CLR stdlib ref/rt assemblies are the canonical CACHED builds (scripts/build-stdlib-{ref,rt}.sh
-# --emit). Do NOT auto-rebuild them here: the runtime emit is the slow, blocker-prone path; a cached
-# green pair is what we want.
+# A refreshed reference image requires the matching runtime link map.
 if (( use_stdlib )); then
-	[[ -f "$STDLIB_REF_DLL" ]] || die "missing $STDLIB_REF_DLL — build it with: scripts/build-stdlib-ref.sh --emit (or pass --no-stdlib)"
-	[[ -f "$STDLIB_RT_DLL" ]]  || die "missing $STDLIB_RT_DLL — build it with: scripts/build-stdlib-rt.sh --emit (or pass --no-stdlib)"
+	need_stdlib_rt
 fi
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT

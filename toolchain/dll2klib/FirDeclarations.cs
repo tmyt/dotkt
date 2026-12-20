@@ -84,7 +84,7 @@ internal sealed partial class AssemblyScanner
                 var method = (MethodDefinitionHandle)target;
                 if (property && events.TryGetValue(method, out var accessors))
                 {
-                    annotations.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: true));
+                    annotations.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: true, selectedRows: true));
                     return default;
                 }
                 authored.Add(method);
@@ -117,7 +117,7 @@ internal sealed partial class AssemblyScanner
                         if (!prop.PropertyAnnotation.Any(a => a.Id == marker.Id ||
                             a.Id == names.Class("kotlin.clr.ClrField", MetadataAttributes.StdlibClassifierAssembly)))
                             prop.PropertyAnnotation.Add(marker);
-                        AttachFieldKey(prop, names, owner, _md, field);
+                        AttachFieldKey(prop, names, owner, _md, field, selectedRow: true);
                         prop.Flags |= 1;
                     }
                     else

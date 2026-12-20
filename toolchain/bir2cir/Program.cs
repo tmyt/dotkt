@@ -563,10 +563,10 @@ sealed class Pipeline
         RoundtripMetadata.FreezeSuspendResults(captured);
         var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
         bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
-            edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
+            edge.Kind.OrDefault() is "method" or "getter" or "setter" && edge.DeclarationId.OrDefault() is { } id
             && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner)
-            && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name,
-                refs.NullableMethodFrame(id)?.PhysicalArity ?? arity, false) != null);
+            && (sourceIndex.DeclarationIds.Contains(id) || refs.HasSourceInstanceDeclaration(owner, id,
+                refs.NullableMethodFrame(id)?.PhysicalArity ?? arity));
         InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
         KotlinCollectionSlotSynthesis.EraseGenericQueryParameters(captured, refs, sourceIndex.CollisionAliases);

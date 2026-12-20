@@ -254,6 +254,8 @@ private class ClrKlibSymbolProvider(
                 val fragment = if (projected) ClrKlibScopeCodec.parse(bytes) else parsePackageFragment(bytes)
                 val names = clrKlibNameResolver(library, fragment)
                 val scopes = if (projected) ClrKlibScopeCodec.scopes(fragment, names) else null
+                if (scopes?.assembly == ClrKlibScopeCodec.STDLIB_AUTHORITY)
+                    classifierIds.registerStdlibSource(source)
                 Part(library, packageName, fragment, names, scopes, module, source)
             }
         }

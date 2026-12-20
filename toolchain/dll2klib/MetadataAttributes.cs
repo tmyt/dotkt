@@ -612,7 +612,7 @@ internal sealed class MetadataAttributes
     // KLIB and the reference reader must use the same selected MethodDef. The
     // declaration key is opaque to kotc; the token includes the ECMA table tag.
     internal string MethodReference(MethodDefinitionHandle method) =>
-        $"{_md.GetGuid(_md.GetModuleDefinition().Mvid):N}:{MetadataTokens.GetToken(method):X8}";
+        RawSignatureTypeProvider<object?>.DefinitionReference(_md, method);
 
     internal FieldDefinitionHandle SelectedValueField(TypeDefinitionHandle owner, ValueStorageMetadata storage)
     {

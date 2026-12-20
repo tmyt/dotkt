@@ -27,7 +27,7 @@ static class ConstructorAdapterCarrier
     }
 
     internal static BirConstructorAdapterPayload Import(string codec, byte[] content, string producerAssembly, string path, Guid? module = null) =>
-        MaterializedBirPayload.AdmitImported(Decode(codec, content, module), producerAssembly, path);
+        MaterializedBirPayload.AdmitImported(Decode(codec, content, module), producerAssembly, path, module);
 
     static byte[] Publish(string codec, BirConstructorAdapterPayload payload)
     {

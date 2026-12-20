@@ -2,6 +2,7 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Text;
 using System.Text.Json;
 
@@ -16,6 +17,21 @@ namespace DotKt.Toolchain;
 internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvider<string, TContext>
 {
     public static RawSignatureTypeProvider<TContext> Instance { get; } = new();
+
+    // A FIR projection already selected a row. Event lowering needs the
+    // physical name and receiver kind too, not a portable lookup signature.
+    public static string DefinitionReference(MetadataReader reader, EntityHandle handle) =>
+        $"{reader.GetGuid(reader.GetModuleDefinition().Mvid):N}:{MetadataTokens.GetToken(handle):X8}";
+
+    public static string EventAccessorReference(MetadataReader reader, MethodDefinitionHandle handle)
+    {
+        var method = reader.GetMethodDefinition(handle);
+        var name = Convert.ToBase64String(Encoding.UTF8.GetBytes(reader.GetString(method.Name)));
+        return $"@{name}:{(method.Attributes.HasFlag(MethodAttributes.Static) ? "static" : "instance")}:{DefinitionReference(reader, handle)}";
+    }
+
+    // '@' is outside the base64 alphabet of portable native keys.
+    internal static bool IsDefinitionReference(string key) => key.StartsWith('@');
 
     // Owned by an open CLR declaration. The signature shape never contains metadata row
     // numbers; its ordered nominal leaves retain their scopes across inline publication.
@@ -57,7 +73,7 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     }
 
     internal static string MethodKeyName(string key) =>
-        Encoding.UTF8.GetString(Convert.FromBase64String(key[..key.IndexOf(':')]));
+        Encoding.UTF8.GetString(Convert.FromBase64String(key[(IsDefinitionReference(key) ? 1 : 0)..key.IndexOf(':')]));
 
     internal static (string Scope, string Name) MethodKeyOwner(string key)
     {
@@ -69,6 +85,7 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     internal static bool MethodKeyIsInstance(string key)
     {
         var signature = key.AsSpan(key.IndexOf(':') + 1);
+        if (IsDefinitionReference(key)) return signature.StartsWith("instance:", StringComparison.Ordinal);
         signature = signature[(signature.IndexOf(':') + 1)..]; // generic arity
         var lengthDelimiter = signature.IndexOf(':');
         var returnLength = int.Parse(signature[..lengthDelimiter], System.Globalization.CultureInfo.InvariantCulture);

@@ -695,7 +695,12 @@ sealed partial class ProjectedCallableEntries
             copy.RoundtripMemberOrigin = default;
             RoundtripMetadata.StampProjectedMethod(copy, entry.Plan);
             RuntimeMethodDefinitions.IdentityOf(copy).GeneratedFrom = (MethodRole.ConstraintEntry, id);
-            if (bodyEntry is { } local) copy.LocalBodyEntry = (EntryId(id), local.Frame);
+            if (bodyEntry is { } local)
+            {
+                copy.LocalBodyEntry = (EntryId(id), local.Frame);
+                // A copy of a published local body owns a distinct MethodDef.
+                if (identity != null) RoundtripMetadata.PublishPhysicalMethodDefinition(copy, EntryId(id));
+            }
             else copy.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
                 DeclarationId = EntryId(id), DeclarationSourceName = name };
             if (owner != null && !m.Static.OrDefault())

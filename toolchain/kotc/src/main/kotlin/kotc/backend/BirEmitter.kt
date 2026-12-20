@@ -220,11 +220,13 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			.getOrPut(capture, ::allocateSourceStorageId)
 	}
 
-	// Only the compiler's frontend KLIB supplies external Kotlin declarations
-	// without a projected CLR owner or a producer's callable identity.
-	internal fun isStdlibCallable(fn: IrSimpleFunction): Boolean =
-		if (ownsSourceCallable(fn)) compilerStdlibSource
-		else clrExternalOwner(fn) == null && carriedDeclarationId(fn) == null
+	// The selected KLIB supplies provenance independently of its CLR row binding.
+	internal fun isStdlibCallable(fn: IrSimpleFunction): Boolean {
+		if (ownsSourceCallable(fn)) return compilerStdlibSource
+		val fir = (fn as? org.jetbrains.kotlin.fir.lazy.Fir2IrLazySimpleFunction)?.fir
+			?: (fn.metadata as? org.jetbrains.kotlin.fir.backend.FirMetadataSource.Function)?.fir
+		return fir?.containerSource?.let { classifierIds?.isStdlibSource(it) } == true
+	}
 
 	internal fun ownsSourceCallable(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 		fn.getPackageFragment() in sourceFragments && (fn !is IrSimpleFunction || !isInheritedSynthetic(fn))
@@ -244,7 +246,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	internal var importedBinding: (org.jetbrains.kotlin.ir.declarations.IrDeclaration, String) -> ByteArray? = { _, _ -> null }
 
 	internal fun carriedDeclarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
-		if (ownsSourceCallable(fn)) return null
+		// FIR copies plugin data onto fake overrides. Only the actual declaration
+		// owns that row; an inherited view must follow its selected edges.
+		if (ownsSourceCallable(fn) || fn is IrSimpleFunction && fn.isFakeOverride) return null
 		val property = (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
 		val role = if (property?.setter === fn) "dotkt.mutator" else "dotkt.method"
 		return importedBinding(property ?: fn, role)?.decodeToString()

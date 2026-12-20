@@ -58,6 +58,22 @@ sealed partial class ReferenceMetadataIndex
                         : literal.Type.Value != new TypeNode.Fqn("System.String"))
                     || literal.Value.Value is not BirLiteral.TextLiteral { Value: "literal" })
                     throw new InvalidOperationException("Physical field lookup accepted a foreign carrier or lost its CLR fallback");
+                if (trusted)
+                {
+                    // Rebuild the same assembly with identical signatures and row numbers.
+                    // Neither a field nor an event accessor may bind across those images.
+                    using var other = new PEReader(ImmutableArray.CreateRange(CarrierScanImage(
+                        Path.GetFileNameWithoutExtension(file), codec, bytes, marked, generated)));
+                    var read = literalField.DeclaringType.GetMethod("Read");
+                    (bool Field, bool Accessor) Matches(MetadataReader image) =>
+                        (index.MatchesNativeField(literalField, "@" + RawSignatureTypeProvider<object>.DefinitionReference(
+                            image, MetadataTokens.EntityHandle(literalField.MetadataToken))),
+                         index.MatchesNativeMethod(read, RawSignatureTypeProvider<object>.EventAccessorReference(
+                            image, (MethodDefinitionHandle)MetadataTokens.Handle(read.MetadataToken))));
+                    if (Matches(index._universe.ModuleMetadata(read.Module)) != (true, true)
+                        || Matches(other.GetMetadataReader()) != (false, false))
+                        throw new InvalidOperationException("Projected CLR rows did not respect the selected module");
+                }
             }
             finally { File.Delete(file); }
         }

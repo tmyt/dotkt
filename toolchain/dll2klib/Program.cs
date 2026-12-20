@@ -5951,7 +5951,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         var accessors = _md.GetTypeDefinition(owner).GetEvents()
             .Select(handle => _md.GetEventDefinition(handle).GetAccessors())
             .Single(row => PublishedEventAdderId(row.Adder) == adderId);
-        property.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: _attrs.IsDotKtAssembly));
+        property.PropertyAnnotation.Add(EventDeclarationAnnotation(names, _md, accessors,
+            allowRaise: _attrs.IsDotKtAssembly, selectedRows: _attrs.IsDotKtAssembly));
     }
 
     private string? PublishedEventAdderId(MethodDefinitionHandle adder) =>
@@ -6413,15 +6414,18 @@ internal sealed partial class AssemblyScanner : IDisposable
     }
 
     private static Annotation EventDeclarationAnnotation(NameTable names, MetadataReader reader,
-        EventAccessors accessors, TypeNode.Fqn? declaringOwner = null, bool allowRaise = false)
+        EventAccessors accessors, TypeNode.Fqn? declaringOwner = null, bool allowRaise = false, bool selectedRows = false)
     {
         if (accessors.Adder.IsNil || accessors.Remover.IsNil)
             throw new InvalidDataException("projected CLR event must have both subscription accessors");
         var annotation = new Annotation { Id = names.Class("kotlin.clr.ClrEventDeclaration") };
-        AddStringAnnotationArgument(annotation, names, "addKey", RawSignatureTypeProvider.MethodKey(reader, accessors.Adder));
-        AddStringAnnotationArgument(annotation, names, "removeKey", RawSignatureTypeProvider.MethodKey(reader, accessors.Remover));
+        string Key(MethodDefinitionHandle handle) => selectedRows
+            ? RawSignatureTypeProvider.EventAccessorReference(reader, handle)
+            : RawSignatureTypeProvider.MethodKey(reader, handle);
+        AddStringAnnotationArgument(annotation, names, "addKey", Key(accessors.Adder));
+        AddStringAnnotationArgument(annotation, names, "removeKey", Key(accessors.Remover));
         if (allowRaise && !accessors.Raiser.IsNil)
-            AddStringAnnotationArgument(annotation, names, "raiseKey", RawSignatureTypeProvider.MethodKey(reader, accessors.Raiser));
+            AddStringAnnotationArgument(annotation, names, "raiseKey", Key(accessors.Raiser));
         if (declaringOwner != null)
             AddStringAnnotationArgument(annotation, names, "declaringOwner", TypeNode.ToJson(declaringOwner));
         return annotation;
@@ -6642,7 +6646,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         new() { Id = names.Class("kotlin.clr.ClrField") };
 
     private void AttachFieldKey(Property property, NameTable names, TypeDefinitionHandle surfaceOwner,
-        MetadataReader reader, FieldDefinitionHandle field)
+        MetadataReader reader, FieldDefinitionHandle field, bool selectedRow = false)
     {
         // The Kotlin-facing property shape does not replace the selected
         // physical storage. Address-taking needs the same FieldDef across
@@ -6653,7 +6657,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             binding = ClrExternalAnnotation(names, surfaceOwner);
             property.PropertyAnnotation.Add(binding);
         }
-        AddStringAnnotationArgument(binding, names, "fieldKey", RawSignatureTypeProvider.FieldKey(reader, field));
+        AddStringAnnotationArgument(binding, names, "fieldKey", selectedRow
+            ? "@" + RawSignatureTypeProvider.DefinitionReference(reader, field) : RawSignatureTypeProvider.FieldKey(reader, field));
     }
 
     private string? DefaultIndexedMember(ResolvedTypeDefinition current)

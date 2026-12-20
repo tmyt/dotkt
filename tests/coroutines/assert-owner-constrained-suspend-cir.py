@@ -71,9 +71,7 @@ assert construction["args"] == [{"k": "this"}, *forwarded]
 slots = types["OwnerSuspendSink$star"]["methods"]
 for name in ("render", "echo"):
     source_identity = next(m for m in owner["methods"] if m["name"] == name)["definitionKey"]
-    task_slots = [m for m in slots if members.get(id(m), {}).get("origin") == {
-        "sourceDeclaration": source_identity, "name": name
-    }]
+    task_slots = [m for m in slots if members.get(id(m), {}).get("projection") == source_identity]
     assert len(task_slots) == 1, (name, task_slots)
     task = task_slots[0]
     cold = next(m for m in slots if m["name"] == task["name"] + "$dotkt_suspend")

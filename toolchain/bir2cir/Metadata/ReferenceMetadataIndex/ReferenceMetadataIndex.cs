@@ -444,6 +444,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             : throw new InvalidOperationException($"declaration '{id}' has no declaring reference");
     }
 
+    internal bool HasSourceInstanceDeclaration(TypeNode.Fqn owner, string id, int arity) =>
+        TryReadSourceMethod(id, out var method) && !method.IsStatic && method.MethodArity == arity
+            && MemberIsOn(method, owner);
+
     internal TypeNode DeclarationIdentityReturn(string id, string owner, int methodArity, bool isStatic) =>
         id != null && TryReadSourceMethod(id, out var binding)
             && BareOwnerFqn(binding.DeclarationPhysicalOwner ?? binding.Owner) == BareOwnerFqn(owner)
@@ -1208,6 +1212,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal bool MatchesNativeField(FieldInfo field, string key)
     {
+        if (RawSignatureTypeProvider<object>.IsDefinitionReference(key))
+            return key == $"@{field.Module.ModuleVersionId:N}:{field.MetadataToken:X8}";
         if (!_nativeFieldKeys.TryGetValue(field, out var actual))
         {
             actual = RawSignatureTypeProvider<object>.FieldKey(_universe.ModuleMetadata(field.Module),
@@ -1235,7 +1241,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             (System.Reflection.Metadata.MethodDefinitionHandle)System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(constructor.MetadataToken));
 
     internal bool MatchesNativeMethod(MethodInfo method, string key) =>
-        RawSignatureTypeProvider<object>.SameDeclaration(NativeMethodKeyOf(method), key, _universe.SameDefinition);
+        RawSignatureTypeProvider<object>.IsDefinitionReference(key)
+            ? key == RawSignatureTypeProvider<object>.EventAccessorReference(_universe.ModuleMetadata(method.Module),
+                (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken))
+            : RawSignatureTypeProvider<object>.SameDeclaration(NativeMethodKeyOf(method), key, _universe.SameDefinition);
 
     internal Dictionary<int, IBirExpression> DefaultValuesForSelectedConstructor(TypeNode.Fqn owner, string identity, string nativeKey)
     {

@@ -630,6 +630,7 @@ if (args.Length == 3 && args[0] == "--continuation-source-supertypes")
 
 if (args.Length == 3 && args[0] == "--suspend-inline-declarations")
 {
+    VerifyGeneratedSuspendLinks(args[1]);
     VerifySuspendInlineDeclarations(args[1], args[2]);
     Console.WriteLine("suspend inline source carrier and KLIB declaration flags: OK");
     return;
@@ -1101,6 +1102,28 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
         "fixture must exercise all three selected query members for all four unsigned arrays");
 }
 
+static void VerifyGeneratedSuspendLinks(string dllPath)
+{
+    using var dll = File.OpenRead(dllPath);
+    using var pe = new PEReader(dll);
+    var md = pe.GetMetadataReader();
+    var attributes = new MetadataAttributes(md);
+    MethodDefinitionHandle Method(string owner, string name)
+    {
+        var type = md.TypeDefinitions.Single(h => StripArities(DefinitionName(md, h)) == owner);
+        return md.GetTypeDefinition(type).GetMethods().Single(h => md.GetString(md.GetMethodDefinition(h).Name) == name);
+    }
+    const string projected = "roundtrip.inheritedsuspend.Produced";
+    var slot = attributes.Member(Method(projected + "$star", "$star$read$0"));
+    Require(slot?.Link is { Role: MethodRole.Projection } link &&
+            link.Row() == MetadataTokens.GetToken(Method(projected, "fetchSuspend")),
+        $"inherited suspend projection does not reference the selected hot MethodDef: {slot?.Link} vs {MetadataTokens.GetToken(Method(projected, "fetchSuspend")):X8}");
+    const string inherited = "roundtrip.suspendunitslot.InheritedUnitBody";
+    var bridge = attributes.Member(Method(inherited, "dotkt$ovslot$read$0"));
+    Require(bridge?.Origin?.SourceDeclaration == attributes.MethodReference(Method(inherited, "read")),
+        "inherited suspend override bridge lost its implementation MethodDef");
+}
+
 static void VerifySuspendInlineDeclarations(string dllPath, string path)
 {
     const string package = "roundtrip.suspendinlineactions";
@@ -1108,7 +1131,6 @@ static void VerifySuspendInlineDeclarations(string dllPath, string path)
     using var dll = File.OpenRead(dllPath);
     using var pe = new PEReader(dll);
     var md = pe.GetMetadataReader();
-    var attributes = new MetadataAttributes(md);
     foreach (var (owner, name, parameterCount) in new[] {
         ("SuspendInlineActionsKt", "withGuard", 3), ("MemberActions", "guardedAction", 1),
     })
@@ -3388,7 +3410,8 @@ static JsonDocument DecodeCarrierDocument(
 {
     var (version, payload) = CarrierPayload(md, handles, attributeName);
     if (attributeName == "DotKt.Runtime.CompilerServices.KotlinBodyAttribute")
-        Require(version == BirCarrier.MessagePackV1, "executable inline carrier is not MessagePack");
+        Require(version is BirCarrier.MessagePackV1 or BirCarrier.MessagePackDeflateV1,
+            "executable inline carrier is not MessagePack");
     return DecodeCarrierContent(version, payload);
 }
 

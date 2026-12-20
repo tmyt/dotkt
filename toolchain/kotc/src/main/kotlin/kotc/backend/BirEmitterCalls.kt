@@ -896,12 +896,21 @@ internal fun BirEmitter.selectedCallTarget(call: IrCall): kotc.frontend.Selected
 	// An imported slot (including Kotlin published by another module) already
 	// has its declaring interface. Keep that declaration and its FIR paths
 	// together; a local dispatch view never borrows the parent's paths.
+	fun bound(target: kotc.frontend.SelectedCallDeclarations.Selected): kotc.frontend.SelectedCallDeclarations.Selected {
+		val fn = target.declaration
+		if (!fn.isFakeOverride || fn.modality == Modality.ABSTRACT) return target
+		// Imported row bindings belong to original declarations. Select the
+		// same owner frame for identity, signature and access metadata.
+		val original = callableDeclaration(fn)
+		return if (carriedDeclarationId(original) != null)
+			kotc.frontend.SelectedCallDeclarations.Selected(original, target.paths) else target
+	}
 	if (use != null && use.intersection == null && !ownsInheritedAbstractDeclaration(view)) {
 		val target = use.target.declaration
 		if (view.inheritedAbstractTarget() !== target || (target.parent as? IrClass)?.let(::isExternalNetType) == true)
-			return use.target
+			return bound(use.target)
 	}
-	return kotc.frontend.SelectedCallDeclarations.Selected(view, emptyList())
+	return bound(kotc.frontend.SelectedCallDeclarations.Selected(view, emptyList()))
 }
 
 internal fun BirEmitter.call(call: IrCall): BirExpression {
@@ -1122,6 +1131,13 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
 	val declaringClass = callee.parent as? IrClass
+	// An accessor and an ordinary method must use the same FIR-selected
+	// declaring application, not the fake override's dispatch class.
+	fun memberOwner(receiver: IrExpression?): TypeNode {
+		val owner = selectedTarget.parent as? IrClass
+		if (owner == null || selectedTarget === callee || receiver == null) return ownerSpec(declaringClass, receiver?.type)
+		return ownerSpec(owner, selectedMemberOwnerType(owner, receiver.type, use.paths))
+	}
 	val flagsOperation = clrFlagsOperation(callee)
 	if (flagsOperation != null) {
 		val receiver = dispatchReceiver(call)
@@ -1887,7 +1903,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	if (property != null && declaringClass != null) {
 		val recvExpr = dispatchReceiver(call)
 		val recv = recvExpr?.let { expr(it) } ?: BirThis()
-		val ownerStr = ownerSpec(declaringClass, recvExpr?.type)
+		val ownerStr = memberOwner(recvExpr)
 		// A property with a custom accessor — OR one overriding an interface property (e.g. CharSequence.length) —
 		// routes through an accessor, not the backing field. Physical binding belongs to bir2cir and uses the explicit
 		// property identity plus the `overrides` marker.
@@ -1903,12 +1919,12 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			val ta = typeArguments(call)
 			return if (callee === property.setter)
 				CallRendering.Instance(ownerType = ownerStr, virtual = virtual, recv = recv, method = property.name.asString(), prop = "set",
-					sig = overloadSignature(callee), args = accArgs, typeArgs = ta, overrides = overrideDeclarations(callee),
+					sig = overloadSignature(selectedTarget), args = accArgs, typeArgs = ta, overrides = overrideDeclarations(selectedTarget),
 					superCall = true.takeIf { call.superQualifierSymbol != null })
 			else CallRendering.Instance(ownerType = ownerStr, virtual = virtual, recv = recv, method = property.name.asString(), prop = "get",
-				sig = overloadSignature(callee), args = accArgs, typeArgs = ta,
+				sig = overloadSignature(selectedTarget), args = accArgs, typeArgs = ta,
 				ret = if (ta != null || (ownerStr as? TypeNode.Fqn)?.args != null) birType(call.type) else null,
-				overrides = overrideDeclarations(callee), superCall = true.takeIf { call.superQualifierSymbol != null })
+				overrides = overrideDeclarations(selectedTarget), superCall = true.takeIf { call.superQualifierSymbol != null })
 		}
 		// A fake override selects inherited storage, not a field declared by the receiver class. Preserve the
 		// selected Kotlin declaration and its substituted supertype frame; synthetic capture names are unrelated.
@@ -2094,11 +2110,6 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// MEMBER `class C { fun T.f() }` has BOTH receivers -> instance method on the enclosing C (dispatch receiver),
 	// with the extension receiver as the first arg (mirrors the JVM `C.f(T $receiver)` shape).
 	val extRecv = extensionReceiver(call)
-	fun memberOwner(receiver: IrExpression): TypeNode {
-		val owner = selectedTarget.parent as? IrClass
-		if (owner == null || selectedTarget === callee) return ownerSpec(declaringClass, receiver.type)
-		return ownerSpec(owner, selectedMemberOwnerType(owner, receiver.type, use.paths))
-	}
 	if (extRecv != null) {
 		val all = listOf(expr(extRecv)) + regArgs
 		if (recv != null) {

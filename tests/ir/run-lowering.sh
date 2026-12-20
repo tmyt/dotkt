@@ -85,6 +85,7 @@ fi
 # same-parameter-count intrinsic overload set and a physical decoy slot, so a name+arity lookup produces valid but
 # wrong MethodImpl metadata instead of failing later by accident. Keep its build products out of the source tree.
 exact_intrinsic_ref="$work/exact-intrinsic-ref"
+"${PYTHON:-python3}" tests/stdlib_rows.py "$STDLIB_REF_DLL.definitions" tests/ir/lowering "$work"
 if ! dotnet build tests/ir/reference-fixtures/exact-intrinsic-overloads/ExactIntrinsicOverloads.csproj \
 	--nologo -v:q -o "$exact_intrinsic_ref" \
 	-p:BaseIntermediateOutputPath="$work/exact-intrinsic-obj/" \
@@ -120,6 +121,7 @@ run_fixture() {
 	else
 		stem="${fixture%.bir.json}"
 		inputs=("$fixture")
+		if [[ -f "$work/$name.bir.json" ]]; then inputs=("$work/$name.bir.json"); fi
 	fi
 
 	mkdir -p "$out"
