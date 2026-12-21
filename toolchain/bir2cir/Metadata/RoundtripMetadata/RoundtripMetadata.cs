@@ -91,7 +91,7 @@ static partial class RoundtripMetadata
         return definitions;
     }
 
-    internal static HashSet<string> PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions)
+    internal static HashSet<string> PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions, bool application)
     {
         var linked = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
@@ -99,7 +99,6 @@ static partial class RoundtripMetadata
             var reader = new MessagePack.MessagePackReader(Convert.FromBase64String(file.KotlinMetadata.Value));
             reader.ReadArrayHeader();
             var payload = reader.ReadBytes().Value.ToArray();
-            var carrier = PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, payload, BirCarrier.KlibV1);
             var references = new List<(int Offset, string Key)>();
             for (int i = reader.ReadMapHeader(); i > 0; --i)
             {
@@ -110,8 +109,23 @@ static partial class RoundtripMetadata
                 references.Add((offset, selected));
                 linked.Add(key);
             }
-            if (references.Count != 0)
+            // Neither the existence of a generated link nor a method's
+            // visibility distinguishes a Kotlin entry from a physical helper.
+            // Link only entries not described by FIR or a callable delta.
+            var entries = application ? SupplementalEntries(files, linked).ToArray() : [];
+            var envelope = BirCarrier.EncodeMetadata(payload, (ref MessagePack.MessagePackWriter writer, byte[] module) => {
+                writer.WriteArrayHeader(2);
+                writer.WriteRaw(module);
+                writer.Write(new byte[sizeof(int) * entries.Length]);
+            });
+            var carrier = PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, envelope, BirCarrier.KlibV1);
+            if (references.Count != 0 || entries.Length != 0)
             {
+                // The original module immediately follows the fixarray(2) header.
+                for (int i = 0; i < references.Count; i++)
+                    references[i] = (references[i].Offset + 1, references[i].Key);
+                for (int i = 0; i < entries.Length; i++)
+                    references.Add((envelope.Length - sizeof(int) * (entries.Length - i), entries[i]));
                 var bytes = (BirOpaqueBytes)carrier.Args.Value[1];
                 bytes.TokenOffsets = references.Select(r => r.Offset).ToArray();
                 bytes.TokenKeys = references.Select(r => r.Key).ToArray();
@@ -120,6 +134,28 @@ static partial class RoundtripMetadata
             file.KotlinMetadata = default;
         }
         return linked;
+    }
+
+    static IEnumerable<string> SupplementalEntries(IEnumerable<BirFileDeclaration> files, IReadOnlySet<string> linked)
+    {
+        foreach (var file in files)
+        {
+            var types = file.Types.OrEmpty();
+            foreach (var method in file.Methods.OrEmpty().Concat(types.SelectMany(type => type.Methods.OrEmpty())))
+            {
+                var source = method.RoundtripDeclarationIdentity.OrDefault();
+                if (source?.DeclarationId.OrDefault() is not { } id || !source.DeclarationSourceName.HasValue || linked.Contains(id)) continue;
+                if (CallableDelta(BuildIdentity(source, false, false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault()), linked) == null)
+                    yield return id;
+            }
+            foreach (var ctor in types.SelectMany(type => type.Ctors.OrEmpty()))
+            {
+                var source = ctor.RoundtripDeclarationIdentity.OrDefault();
+                if (source?.DeclarationId.OrDefault() is not { } id || linked.Contains(id)) continue;
+                if (CallableDelta(BuildIdentity(source, false, true, 0, ".ctor"), linked) == null)
+                    yield return id;
+            }
+        }
     }
 
     const string ANullable      = ClrNs + "NullableAttribute";

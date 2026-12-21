@@ -1696,7 +1696,7 @@ sealed class Pipeline
         // Compare against the attributes and declarations that will actually be emitted.
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         var definitions = RoundtripMetadata.LocalDefinitions(physicalDocuments);
-        var linked = RoundtripMetadata.PublishSourceDeclarations(physicalDocuments, definitions);
+        var linked = RoundtripMetadata.PublishSourceDeclarations(physicalDocuments, definitions, _options.StdlibMode == BuildStdlibMode.App);
         if (_options.StdlibMode != BuildStdlibMode.App) linked = null;
         foreach (var root in physicalDocuments)
         {

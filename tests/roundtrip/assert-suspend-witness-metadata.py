@@ -48,6 +48,9 @@ for method, projected in declarations(document):
         assert len(identity["signature"]["params"]) == expected[name], (name, identity)
         assert len(method["params"]) == expected[name] + len(witnesses), (name, method["params"])
         # CIR names platform vocabulary by its exact TypeDef in its defining assembly.
+        for witness in method["params"][expected[name]:]:
+            assert not any(a["attr"]["name"] == "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"
+                           for a in witness.get("attrs", [])), (name, "redundant physical witness metadata")
         if witnesses:
             assert method["params"][-1]["type"] == {
                 "t": "fqn", "name": "System.ValueTuple`4", "assembly": "System.Runtime", "args": [

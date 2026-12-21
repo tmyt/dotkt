@@ -22,24 +22,25 @@ internal sealed partial class MetadataAttributes
     internal IReadOnlyDictionary<int, DeclarationIdentityMetadata> ReadIdentityTable() =>
         LazyInitializer.EnsureInitialized(ref _identities, () => IndexDeclarations(
             !IsStandardLibrary && DefinesTrustedCarrier(CompilerCarrierCatalog.KotlinMetadata)
-                ? ParseDeclarations().Parts : []));
+                ? ParseDeclarations() : (null, [], [])));
 
     internal (Header Header, IReadOnlyList<Fragment> Parts) ReadDeclarations()
     {
         var module = ParseDeclarations();
         // dll2klib consumes the links while projecting the KLIB. Index the
         // original rows first; bir2cir needs only this index, not the graph.
-        LazyInitializer.EnsureInitialized(ref _identities, () => IndexDeclarations(module.Parts));
-        return module;
+        LazyInitializer.EnsureInitialized(ref _identities, () => IndexDeclarations(module));
+        return (module.Header!, module.Parts);
     }
 
     // Parse the upstream graph in place. Protobuf retains unrecognized fields, and no
     // existing row in the declaration's string, type or qualified-name tables moves.
-    private (Header Header, IReadOnlyList<Fragment> Parts) ParseDeclarations()
+    private (Header? Header, IReadOnlyList<Fragment> Parts, byte[] Entries) ParseDeclarations()
     {
         var payload = CarrierPayloads(MetadataTokens.EntityHandle(0x20000001),
             CompilerCarrierCatalog.KotlinMetadata).Single();
         var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(payload.Codec, payload.Content, BirCarrier.KlibV1));
+        reader.ReadArrayHeader();
         var count = reader.ReadArrayHeader() - 1;
         var header = Header.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());
         var parts = new List<Fragment>(count);
@@ -49,14 +50,23 @@ internal sealed partial class MetadataAttributes
             KlibStringTables.RestoreIndexedTable(fragment.Strings);
             parts.Add(new Fragment(fragment.FqName, fragment));
         }
-        return (header, parts);
+        return (header, parts, reader.ReadBytes()!.Value.ToArray());
     }
 
-    private Dictionary<int, DeclarationIdentityMetadata> IndexDeclarations(IReadOnlyList<Fragment> parts)
+    private Dictionary<int, DeclarationIdentityMetadata> IndexDeclarations(
+        (Header? Header, IReadOnlyList<Fragment> Parts, byte[] Entries) module)
     {
         var rows = ReadMemberTable().Where(pair => pair.Value.Callable != null)
             .ToDictionary(pair => pair.Key, pair => pair.Value.Callable!);
-        foreach (var (_, fragment) in parts)
+        // FIR does not describe every callable entry (e.g. a retained
+        // override or a lowered dispatch entry). Only the producer knows
+        // which of the remaining MethodDefs have Kotlin call semantics.
+        for (int i = 0; i < module.Entries.Length; i += sizeof(int))
+        {
+            var token = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(module.Entries.AsSpan(i));
+            rows.Add(token, new(MethodReference((MethodDefinitionHandle)MetadataTokens.EntityHandle(token))));
+        }
+        foreach (var (_, fragment) in module.Parts)
         {
             var strings = fragment.Strings.String;
             void Add(IEnumerable<CompilerPluginData> data, string? name, IEnumerable<TypeParameter>? parameters,

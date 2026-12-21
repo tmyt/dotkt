@@ -6162,13 +6162,13 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private int SemanticParameterCount(MethodDefinitionHandle methodHandle, int physicalCount)
     {
-        var identity = KotlinDeclarationIdentityCarrier(methodHandle);
-        if (identity?.Parameters is not { } semanticParameters) return physicalCount;
-        if (semanticParameters.Count + identity.NullableWitnessTypeParameterIndices.Count != physicalCount)
+        var delta = _attrs.Member(methodHandle)?.Callable;
+        if (delta?.Signature?.Parameters is not { } semanticParameters) return physicalCount;
+        if (semanticParameters.Length + (delta.NullableWitness?.Length ?? 0) != physicalCount)
             throw new InvalidDataException(
                 $"[KotlinClrBinding] signature parameter count does not match " +
                 $"'{_md.GetString(_md.GetMethodDefinition(methodHandle).Name)}'");
-        return semanticParameters.Count;
+        return semanticParameters.Length;
     }
 
     // The owner is named in this image either way: as a Kotlin declaration or as a CLR TypeDef.

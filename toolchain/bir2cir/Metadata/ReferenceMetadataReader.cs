@@ -551,7 +551,10 @@ static class ReferenceMetadataReader
                         // contributes its raw Kotlin-expression BIR; an ordinary ECMA-335 constant contributes a plain
                         // const expression. The reference KLIB carries only DECLARES_DEFAULT_VALUE for frontend
                         // resolution, never either payload.
-                        var defaults = declarationIdentity?.Id != null
+                        // Executable payloads belong to their MethodDef even if the
+                        // helper is private and is not exported in the FIR header.
+                        var executableOwner = dotKtAuthored ? ReadMethodDefinitionId(method) : null;
+                        var defaults = executableOwner != null
                             ? CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false), Declare)
                             : null;
                         var suspend = ((member?.Flags ?? MemberFlags.None) & MemberFlags.Suspend) != 0;
@@ -650,10 +653,10 @@ static class ReferenceMetadataReader
                                 ? method.GetParameters().Select((parameter, i) => ReferenceParameterNullableFlags(parameter,
                                     nativeSignature?.Parameters[i] ?? Declare(parameter.ParameterType))).ToArray() : null,
                         };
-                        if (defaults != null) metadata.KotlinDefaultsByDeclarationId.Add(declarationIdentity.Id, defaults);
+                        if (defaults != null) metadata.KotlinDefaultsByDeclarationId.Add(executableOwner, defaults);
                         metadata.MemberBindings.Add(binding);
                         // Index the imported inline body by the declaration that owns it.
-                        if (declarationIdentity?.Id is string declarationId
+                        if (executableOwner is string declarationId
                             && ExecutableCarrier(method.Module, method.MetadataToken, CompilerCarrierCatalog.Body) is { } inline)
                         {
                             var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!, method.Module.ModuleVersionId);

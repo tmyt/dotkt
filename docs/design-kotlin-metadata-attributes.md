@@ -256,6 +256,13 @@ repeat a getter name or describe an unchanged scalar overload. A lookup never
 reselects by spelling. TypeDefs have no equivalent FIR row link: the authored,
 implementation and file-facade roles remain physical facts.
 
+Some Kotlin callable entries (e.g. retained abstract overrides and generated
+dispatch entries) have neither a FIR declaration nor a nonempty callable delta.
+Only these entries need a supplemental MethodDef operand in the module envelope.
+A physical helper and a callable can both link to the same underlying method;
+the link alone cannot distinguish them. No lookup depends on a binding attribute
+being present. An executable payload belongs to its own MethodDef.
+
 Member key 20 is a callable delta (`clr-binding/1`), not a serialized ID. Keys 1
 (name), 3 (constructor kind) and 5 (reification) are unnecessary on FIR-linked
 methods. Unlinked declarations may need those facts. The separately built stdlib
