@@ -44,7 +44,7 @@ internal static class SourceMetadataTests
                 if (typeof(SourceTypeAlias).Assembly.EntryPoint!.Invoke(null, [args]) is not 0)
                     throw new Exception("Source metadata probe failed to lower");
                 carrier = Directory.EnumerateFiles(probe.FullName, "*.cir.msgpack")
-                    .Select(CirFileCodec.Read).Where(file => file.AssemblyAttrs.HasValue)
+                    .Select(path => CirFileCodec.Decode(File.ReadAllBytes(path))).Where(file => file.AssemblyAttrs.HasValue)
                     .SelectMany(file => file.AssemblyAttrs.Value)
                     .Single(attribute => attribute.Attr is TypeNode.Fqn {
                         Name: "DotKt.Runtime.CompilerServices.KotlinMetadataAttribute",

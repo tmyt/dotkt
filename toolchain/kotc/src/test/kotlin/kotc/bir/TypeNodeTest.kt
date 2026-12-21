@@ -23,10 +23,10 @@ import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.types.Variance
 
 class TypeNodeTest {
-    private fun reportBinaryFile(file: BirFileDeclaration) {
+    private fun reportBinaryFile(file: BirFileDeclaration, bytes: ByteArray = BirFileCodec.encode(file)) {
         val encoder = java.util.Base64.getEncoder()
         val json = buildString { file.writeJson(this) }.toByteArray(Charsets.UTF_8)
-        println("IR_BIR_BINARY_SAMPLE ${encoder.encodeToString(json)} ${encoder.encodeToString(BirFileCodec.encode(file))}")
+        println("IR_BIR_BINARY_SAMPLE ${encoder.encodeToString(json)} ${encoder.encodeToString(bytes)}")
     }
 
     private fun reportBinaryNode(node: BirNode) {
@@ -42,8 +42,16 @@ class TypeNodeTest {
         val method = BirFunctionDeclaration(listOf(BirParameter("value", frame)), frame,
             listOf(BirReturn(BirLocal("value", sty = frame))), name = "identity", declarationId = "selected-id",
             typeParams = listOf(TypeParameterDeclaration("T", constraints = listOf(TypeNode.Fqn("kotlin.Any")))))
-        reportBinaryFile(BirFileDeclaration("BinaryMetadataKt", emptyList(), listOf(method),
-            emptyList(), emptyList(), emptyList(), kotlinMetadata = "kQ=="))
+        val file = BirFileDeclaration("BinaryMetadataKt", emptyList(), listOf(method),
+            emptyList(), emptyList(), emptyList(), kotlinMetadata = "kQ==")
+        // Exercise the host decoder with actual kotc file bytes as well as in-memory samples.
+        val path = kotlin.io.path.createTempFile(suffix = ".bir.msgpack").toFile()
+        try {
+            BirFileCodec.write(path, file, BirFileFormat.MESSAGE_PACK)
+            reportBinaryFile(file, path.readBytes())
+        } finally {
+            path.delete()
+        }
     }
 
     @Test

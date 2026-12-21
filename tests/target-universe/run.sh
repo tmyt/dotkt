@@ -58,6 +58,21 @@ dotnet publish "$ROOT/tests/ilverify/trimmed-control-flow/TrimmedFlow.csproj" -c
 
 # Reuse this real Kotlin compilation: only lower once more for the alternate codec.
 # Both emitters receive the same physical graph, assembly identity and target universe.
+python3 - "$OUT/obj/Release/net10.0" <<'PY'
+from pathlib import Path
+import sys, zlib
+for kind in ("bir", "cir"):
+    path = Path(sys.argv[1]) / kind / f"TargetUniverseProbe.{kind}.msgpack"
+    data = path.read_bytes()
+    header = f"DOTKT\0{kind.upper()}\0MSGPACK+DEFLATE\0".encode("ascii")
+    if not data.startswith(header):
+        raise SystemExit(f"{path}: missing DEFLATE frame")
+    size = int.from_bytes(data[len(header):len(header)+4], "big")
+    stream = zlib.decompressobj(-zlib.MAX_WBITS)
+    payload = stream.decompress(data[len(header)+4:])
+    if not stream.eof or stream.unused_data or len(payload) != size:
+        raise SystemExit(f"{path}: incomplete or inconsistent raw DEFLATE payload")
+PY
 dotnet "$BIR2CIR_DLL" "$OUT/json-cir" --cir-format=json --configuration Release \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")" \
     "$OUT"/obj/Release/net10.0/bir/*.bir.msgpack

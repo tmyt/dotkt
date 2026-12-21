@@ -69,8 +69,13 @@ independently of its CLR name. For a suspend entry point, bir2cir places the
 CIR marker on the synchronous startup method. The PE entry wrapper calls the
 marked method; it does not look up a method named `main`.
 
-Binary files start with the exact ASCII bytes `DOTKT\0BIR\0MSGPACK\0`, followed
-by one MessagePack map. The suffix selects the reader; a binary framing or decode
+Binary files start with the exact ASCII bytes `DOTKT\0BIR\0MSGPACK+DEFLATE\0`,
+then the uncompressed payload length (four bytes, big-endian) and one raw
+RFC 1951 DEFLATE stream containing one MessagePack map. Both Debug and Release
+use fast compression (JVM `BEST_SPEED`, .NET `Fastest`). The in-memory BIR
+encoder instead writes `DOTKT\0BIR\0MSGPACK\0` followed directly by the map.
+`Bir2Cir.Lower` accepts both buffer kinds without requiring a disk round trip.
+The suffix selects the file reader; a binary framing or decode
 failure does not retry JSON. Trailing values are invalid. Both writers use the
 maintained logical schema and construct the same owning typed BIR, without a
 JSON-text bridge. Existing explicitly frozen metadata text remains a text leaf;
@@ -87,9 +92,11 @@ the enclosing file format.
 
 `bir2cir --cir-format=json` emits `.cir.json` for inspection.
 The default (`--cir-format=msgpack`) emits `.cir.msgpack`, read directly by `ilemit` into the
-same typed declarations and executable records. Its framing is the exact ASCII
-bytes `DOTKT\0CIR\0MSGPACK\0`, followed by one MessagePack value with the schema's
-logical string keys and discriminators. The frame identifies artifact kind and
+same typed declarations and executable records. Files start with the ASCII bytes
+`DOTKT\0CIR\0MSGPACK+DEFLATE\0` and use the same length and raw DEFLATE framing
+as BIR. The in-memory encoder writes `DOTKT\0CIR\0MSGPACK\0` followed directly by
+one MessagePack value with the schema's logical string keys and discriminators.
+The frame identifies artifact kind and
 codec, not an internal ABI compatibility version. Trailing payloads are invalid.
 The file suffix selects the reader; binary failure never retries JSON.
 SDK projects select the same format with `DotKtCirFormat` (`msgpack` by default).
