@@ -33,6 +33,16 @@ if (args is ["--fixture-method", var fixtureImage, var typeName, var methodName]
     return;
 }
 
+// Inspect the joined contract: raw CIR can select a FIR signature without copying it.
+if (args is ["--fixture-signatures", var signaturesImage])
+{
+    using var image = new PEReader(File.OpenRead(signaturesImage));
+    var attributes = new MetadataAttributes(image.GetMetadataReader());
+    Console.WriteLine(JsonSerializer.Serialize(attributes.ReadIdentityTable().Values
+        .Where(x => x.Signature != null).ToDictionary(x => x.Id, x => x.Signature!.Parameters.Length)));
+    return;
+}
+
 // The fixture labels stand for the MethodDefs selected by the frontend.
 // Resolve them in the test harness, never in the compiler under test.
 if (args is ["--bind-intrinsic-fixture", var library, var template, var destination])
@@ -330,7 +340,11 @@ if (args is ["--decode-member-carriers"])
             record["projection"] = $"{Guid.Empty:N}:{projection.Row():X8}";
         if (member.Origin is { } origin)
         {
-            var link = new JsonObject { ["name"] = origin.ResolveName(name, identity) };
+            // This inspects unlinked CIR, not a DLL with its FIR declaration index.
+            // Report the operand; do not resolve a FIR name from a callable delta.
+            var link = new JsonObject();
+            if (origin.UseOwnName) link["useOwnName"] = true;
+            else link["name"] = origin.Name ?? name;
             if (origin.SourceDeclaration is { } source) link["sourceDeclaration"] = source;
             record["origin"] = link;
         }
@@ -342,7 +356,9 @@ if (args is ["--decode-member-carriers"])
                     new JsonArray(types.Select(type => JsonNode.Parse(TypeNode.ToJson(type))).ToArray());
             record["bounds"] = boundRows;
         }
-        if (member.SuspendResult?.Resolve(identity) is { } result)
+        if (member.SuspendResult is MemberSuspendResult.SourceReturn && identity is { Projection: not FirProjection.None })
+            record["sourceReturn"] = true;
+        else if (member.SuspendResult?.Resolve(identity) is { } result)
             record["suspendResult"] = JsonNode.Parse(TypeNode.ToJson(result));
         if (member.Accessor is { } accessor)
         {

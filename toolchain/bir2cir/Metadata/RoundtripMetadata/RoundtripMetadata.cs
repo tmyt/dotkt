@@ -91,10 +91,17 @@ static partial class RoundtripMetadata
         return definitions;
     }
 
-    internal static HashSet<string> PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions,
+    internal sealed class FirLinks : HashSet<string>
+    {
+        internal readonly HashSet<BirFunctionDeclaration> NativeSlots = new(ReferenceEqualityComparer.Instance);
+        internal readonly Dictionary<string, FirMethodTypes> Types = new(StringComparer.Ordinal);
+    }
+
+    internal static FirLinks PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions,
         IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames)
     {
-        var linked = new HashSet<string>(StringComparer.Ordinal);
+        var linked = new FirLinks();
+        var roles = new Dictionary<string, (bool Receiver, int Contexts)>(StringComparer.Ordinal);
         var topLevel = new HashSet<string>(StringComparer.Ordinal);
         var members = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
@@ -106,14 +113,35 @@ static partial class RoundtripMetadata
             for (int i = reader.ReadMapHeader(); i > 0; --i)
             {
                 var offset = reader.ReadInt32();
-                reader.ReadArrayHeader();
                 var key = reader.ReadString();
-                var packageDeclaration = reader.ReadBoolean();
                 // A source-only declaration has no physical operand.
                 if (!definitions.TryGetValue(key, out var selected)) continue;
                 references.Add((offset, selected));
                 linked.Add(key);
-                (packageDeclaration ? topLevel : members).Add(selected);
+            }
+            if (nativeNames != null)
+            {
+                // Patch the selected operands with temporary row indexes for this
+                // comparison only. ilemit later fills the same offsets with tokens.
+                for (int i = 0; i < references.Count; i++)
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(references[i].Offset), i + 1);
+                var module = new MessagePack.MessagePackReader(payload);
+                var count = module.ReadArrayHeader();
+                module.Skip(); // header
+                for (int i = 1; i < count; i++)
+                {
+                    var part = DotKt.Klib.Metadata.PackageFragment.Parser.ParseFrom(
+                        System.Buffers.BuffersExtensions.ToArray(module.ReadBytes().Value));
+                    KlibStringTables.RestoreIndexedTable(part.Strings);
+                    foreach (var link in new FirCallableTypes(part).Links())
+                    {
+                        var selected = references[link.Operand - 1].Key;
+                        roles[selected] = (link.Receiver, link.Contexts);
+                        (link.TopLevel ? topLevel : members).Add(selected);
+                        if (link.Types != null) linked.Types.Add(selected, link.Types);
+                    }
+                }
+                foreach (var (offset, _) in references) payload.AsSpan(offset, sizeof(int)).Clear();
             }
             // Neither the existence of a generated link nor a method's
             // visibility distinguishes a Kotlin entry from a physical helper.
@@ -139,7 +167,15 @@ static partial class RoundtripMetadata
             file.AssemblyAttrs = Add(file.AssemblyAttrs, carrier);
             file.KotlinMetadata = default;
         }
-        if (nativeNames != null) OmitLinkedOwnerRoles(files, topLevel, members);
+        if (nativeNames != null)
+        {
+            OmitLinkedOwnerRoles(files, topLevel, members);
+            foreach (var file in files)
+                foreach (var method in file.Methods.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
+                    if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key &&
+                        roles.TryGetValue(key, out var layout))
+                        PreferFirRoles(method, layout.Receiver, layout.Contexts);
+        }
         return linked;
     }
 
@@ -156,13 +192,21 @@ static partial class RoundtripMetadata
             if (file.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel)))
                 facades.Add(file.FileClass.Value);
             foreach (var type in file.Types.OrEmpty())
+            {
+                bool ownsMember = type.Ctors.OrEmpty().Any(c => Linked(c.RoundtripDeclarationIdentity.OrDefault(), members)) ||
+                    type.Methods.OrEmpty().Any(m => !m.Static.OrDefault() && Linked(m.RoundtripDeclarationIdentity.OrDefault(), members));
+                bool ownsTopLevel = type.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel));
                 if (type.RoundtripTypeFacts is { Role: KotlinTypeRole.Authored } header &&
                     // A moved top-level declaration would identify a facade on
                     // import. Keep an explicit role for its actual class instead.
-                    !type.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel)) &&
-                    (type.Ctors.OrEmpty().Any(c => Linked(c.RoundtripDeclarationIdentity.OrDefault(), members)) ||
-                     type.Methods.OrEmpty().Any(m => !m.Static.OrDefault() && Linked(m.RoundtripDeclarationIdentity.OrDefault(), members))))
+                    !ownsTopLevel && ownsMember)
                     type.RoundtripTypeFacts = header with { Role = KotlinTypeRole.None };
+                // CLR already carries CompilerGenerated. An explicit exception is
+                // needed only if this owner also hosts a source declaration.
+                if (type.RoundtripTypeFacts is { Role: KotlinTypeRole.Implementation } implementation &&
+                    type.Generated.OrDefault() && type is not BirEnumDefinition && !ownsMember && !ownsTopLevel)
+                    type.RoundtripTypeFacts = implementation with { Role = KotlinTypeRole.None };
+            }
         }
         foreach (var file in files)
             if (file.RoundtripMetadataPending.OrDefault() && facades.Contains(file.FileClass.Value))

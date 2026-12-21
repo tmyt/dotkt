@@ -43,6 +43,18 @@ static partial class RoundtripMetadata
                     parameters.Select((p, i) => SameScalar(signature.Parameters[i], p.Type.OrDefault(),
                         p.Attrs.OrEmpty(), methodContext)).All(same => same))
                     record.DeclarationSemanticSignature = default;
+                // A scalar whose exact fact was removed above can still participate
+                // in direct sharing. Require a positive CLI + NRT proof for every
+                // absent slot; an erased or suspended slot alone is not proof.
+                else if (firLinks is FirLinks links &&
+                    Proven(method.RoundtripReturnSlot, signature.Return, method.Ret.OrDefault(), method.RetAttrs) &&
+                    parameters.Take(signature.Parameters.Count).Select((p, i) =>
+                        Proven(p.RoundtripSlot, signature.Parameters[i], p.Type.OrDefault(), p.Attrs)).All(x => x))
+                    links.NativeSlots.Add(method);
+
+                bool Proven(OptionalField<BirPendingSlotMetadata> slot, TypeNode source, TypeNode physical,
+                    OptionalField<BirAttribute[]> attrs) => slot.OrDefault()?.Exact.HasValue == true ||
+                        SlotFacts(slot) is not { IsEmpty: false } && SameScalar(source, physical, attrs.OrEmpty(), methodContext);
             }
             foreach (var field in fields) Minimize(field.Type.OrDefault(), field.RoundtripSlot, field.Attrs, context);
         }

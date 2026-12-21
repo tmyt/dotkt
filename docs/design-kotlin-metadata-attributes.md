@@ -67,14 +67,16 @@ signature. Reference assemblies keep both views when bodies are stripped.
 
 For ordinary classes and file facades, a FIR-linked instance method (including
 a constructor) or top-level method already identifies the declaring TypeDef.
-Those owners need no role marker. An owner without such a link still needs its
-role, as do separate implementation types. A Property does not own a parallel
+Those owners need no role marker. An unlinked authored owner needs a role;
+an implementation type normally already has CLR `CompilerGenerated`. A Property does not own a parallel
 slot: readers use the getter result or setter value selected by MethodSemantics.
 A generated private MethodImpl body without its own callable declaration does
 not publish another copy of the contract's Kotlin slots. Private backing storage
 and its token are distinct from an imported Kotlin field. A saved body or
 value class can select the FieldDef without a second source type on it.
-Literal reads and separate projected field getters can still need slot facts.
+Likewise a closure's storage and the constructor that initializes it are not
+source declarations. Literal reads and projected field getters still need
+their own slot facts when their source and CLI types differ.
 
 Member binding key 5 records only the Kotlin accessor facts missing from a unique Property/MethodSemantics
 relationship on the actual declaring type. Without that relationship it carries name, role and an
@@ -112,10 +114,12 @@ assembly attributes, type-token operands and dependencies of retained attribute 
 a materialized CLR facade does not get facade attributes.
 
 Provenance says which carriers may be trusted, not which signatures use the
-Kotlin ABI. A normal Kotlin TypeDef carries the authored role in `[KotlinClrBinding]`
-in both the reference and implementation DLL. Generated implementation
-TypeDefs carry a distinct role so their internal ABI is not inferred from an
-ordinary user-visible CLR attribute. The flags are independent of the role:
+Kotlin ABI. An explicit role wins over a linked FIR owner; a linked owner wins
+over the implementation default. Only within an ordinary DotKt module,
+a remaining compiler-generated TypeDef without a matching FIR declaration
+is an implementation detail. User-applied `CompilerGenerated` alone cannot
+turn a Kotlin declaration or an authored `@ClrClass` into a helper.
+The flags are independent of the role:
 `ConstructedDispatch` explicitly denotes a physical Kotlin ABI view even if
 the role is absent. Other flags alone do not confer ownership. Representations
 and file facades retain their specific identity facts.
@@ -268,9 +272,8 @@ link to an event adder selects the Event row, not a Kotlin getter. No binding is
 needed to mark an ordinary source method, rename it, mark a primary constructor,
 repeat a getter name or describe an overload whose entire signature is proven
 to map to native scalars. Unit, Nothing and transformed signatures are not
-native scalar proofs. A lookup never reselects by spelling. The temporary BIR
-operand records the FIR container (package or class), not the post-plugin
-placement. A moved declaration that would imply a different owner role needs
+native scalar proofs. A lookup never reselects by spelling. Both tools read the container and receiver roles from the same selected
+FIR records, independently of post-plugin placement. A moved declaration that would imply a different owner role needs
 an explicit physical role; this takes precedence over the linked default.
 
 Some Kotlin callable entries (e.g. retained abstract overrides and generated
@@ -287,7 +290,24 @@ uses its own declaration source and reference/runtime map. Keys 2 (allocation), 
 lowered calls and source slot references), 6/7 (nullable/reflected witnesses)
 and 8 (frame) describe how to invoke the selected CLR definition. A witness is
 not a source parameter; its physical type is already in the CLI signature.
-Physical bridges, visibility differences, placement, and parameter/return
+When the selected FIR function supplies the exact type graph, key 4 is a
+projection: bit 0 selects its signature and bit 1 applies it directly to slots.
+An independent member flag selects FIR bounds, including explicit empty bounds
+when clearing physical constraints. A slot-only flag can map exact physical slots
+to FIR without creating an overload signature. Both tools project the same
+fragment, including its classifier scopes. Only the writer compares type
+graphs, after representation selection; no comparison chooses a declaration.
+Where lowering retains the complete ordered source parameter and return
+mapping and the original generic binders, an existing key 4 signature supplies
+the exact slot types directly (`slots`). Neither a copy nor an attribute pointing
+back to the same occurrence is emitted. Both readers use the owning MethodDef
+even if its result has no Param row. A non-positional signature (`params`)
+does not imply that correspondence: e.g. a reordered parameter can reference
+its proven source occurrence, never a position inferred from matching arity.
+For a FIR-linked callable, its extension receiver and context parameters
+define the default leading parameter roles. A companion extension's classifier
+does not consume a parameter. Diverging physical layouts and unlinked methods
+retain explicit roles. Physical bridges, visibility differences, placement, and parameter/return
 transformations not represented by native rows retain their own deltas.
 Executable defaults and inline bodies use `bir-msgpack/1`. Each format gains
 `+deflate` before `/1` only when the shared Release policy actually compresses it.

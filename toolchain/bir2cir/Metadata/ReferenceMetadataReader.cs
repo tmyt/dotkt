@@ -1024,7 +1024,9 @@ static class ReferenceMetadataReader
     internal static SlotMetadata SlotFacts(ParameterInfo parameter)
     {
         var slots = ModuleFacts.GetValue(parameter.Member.Module, ReadModuleFacts).Slots;
-        return slots.Count != 0 ? slots.GetValueOrDefault(parameter.MetadataToken) : null;
+        if (slots.Count == 0) return null;
+        return slots.GetValueOrDefault(parameter.MetadataToken) ??
+            (parameter.Position < 0 ? slots.GetValueOrDefault(parameter.Member.MetadataToken) : null);
     }
 
     internal static SlotMetadata SlotFacts(FieldInfo field)

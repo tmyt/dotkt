@@ -3584,7 +3584,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             physical,
             methodHandle,
             signatures,
-            flowContract: true, valueOwnerParameters: valueOwnerParameters, ownerArguments: ownerArguments);
+            flowContract: true, valueOwnerParameters: valueOwnerParameters, ownerArguments: ownerArguments, returnMethod: methodHandle);
     }
 
     private IEnumerable<ValueParameter> InheritedParameters(
@@ -3720,12 +3720,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         bool outerNullabilityOnly = false,
         SignatureDecoder? argumentSignatures = null,
         bool preserveDecodedNullable = false, IReadOnlySet<int>? valueOwnerParameters = null,
-        ImmutableArray<KType> ownerArguments = default)
+        ImmutableArray<KType> ownerArguments = default, MethodDefinitionHandle returnMethod = default)
     {
         var attrs = signatures.Attributes;
         return ProjectSlot(attrs, slot, physical, NullableContext(reader, attrs, contextOwner), signatures,
             flowContract, outerNullabilityOnly, argumentSignatures, preserveDecodedNullable, valueOwnerParameters,
-            ownerArguments);
+            ownerArguments, returnMethod);
     }
 
     private void AddInheritedMethodTypeParameters(
@@ -6770,7 +6770,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             return ProjectSemanticType(attrs, returnHandle, logical, signatures);
         }
         if (!IsCurrentAssembly(reader))
-            return ProjectInheritedType(reader, returnHandle, physical, methodHandle, signatures, flowContract: true);
+            return ProjectInheritedType(reader, returnHandle, physical, methodHandle, signatures, flowContract: true, returnMethod: methodHandle);
         return ProjectType(
             returnHandle,
             physical,
@@ -6778,7 +6778,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             names,
             signatures,
             context,
-            flowContract: true);
+            flowContract: true, returnMethod: methodHandle);
     }
 
     // RESTORE THE PRE-ERASURE SUPERTYPE EDGES (#86). A supertype argument is a reified argument and erases with the
@@ -6893,16 +6893,18 @@ internal sealed partial class AssemblyScanner : IDisposable
         NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
-        bool flowContract = false)
+        bool flowContract = false, MethodDefinitionHandle returnMethod = default)
         => ProjectSlot(_attrs, slot, physical, NullableContext(contextOwner), signatures, flowContract,
-            valueOwnerParameters: ValueOwnerParameters(context));
+            valueOwnerParameters: ValueOwnerParameters(context), returnMethod: returnMethod);
 
     private static KType ProjectSlot(MetadataAttributes attrs, EntityHandle slot, KType physical, byte contextByte,
         SignatureDecoder signatures, bool flowContract, bool outerNullabilityOnly = false,
         SignatureDecoder? argumentSignatures = null, bool preserveDecodedNullable = false,
-        IReadOnlySet<int>? valueOwnerParameters = null, ImmutableArray<KType> ownerArguments = default)
+        IReadOnlySet<int>? valueOwnerParameters = null, ImmutableArray<KType> ownerArguments = default,
+        MethodDefinitionHandle returnMethod = default)
     {
         var facts = attrs.Slot(slot);
+        if (slot.IsNil && !returnMethod.IsNil) facts = attrs.WithDirectSlot(null, returnMethod, 0);
         var result = facts switch
         {
             { Exact: { } exact } => signatures.FromTypeNode(exact),

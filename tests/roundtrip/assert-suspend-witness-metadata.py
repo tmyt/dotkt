@@ -1,10 +1,17 @@
 """Public suspend bridges retain the semantic/physical witness boundary."""
-from carrier_inspection import callable_records, type_payloads
+from carrier_inspection import callable_records, type_payloads, fixture_method
+import os
+from pathlib import Path
+import subprocess
 import json
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as source:
     document = json.load(source)
+
+dll = Path(sys.argv[1]).parent.parent / "RoundtripProducer.dll"
+arities = json.loads(subprocess.check_output(
+    ["dotnet", os.environ["METADATA_INSPECTOR_DLL"], "--fixture-signatures", dll]))
 
 expected = {
     "importedTypeCheck": 2,
@@ -26,12 +33,12 @@ representations = type_payloads(document.get("types", []))
 
 def declarations(owner):
     for method in owner.get("methods", []):
-        yield method, id(owner) in representations
+        yield method, owner, id(owner) in representations
     for nested in owner.get("types", []):
         yield from declarations(nested)
 
 
-for method, projected in declarations(document):
+for method, owner, projected in declarations(document):
     for identity in callable_records(method):
         if projected or method.get("generated"):
             assert set(identity) <= {"id", "name"}, "A generated entry must not publish a second source signature"
@@ -45,7 +52,7 @@ for method, projected in declarations(document):
         witnesses = witness_indices.get(name, [1])
         assert identity.get("nullableWitness", []) == witnesses, (name, identity)
         assert identity.get("reflectedWitness", []) == ([1] if name == "orderedWitnessCheck" else []), (name, identity)
-        assert len(identity["signature"]["params"]) == expected[name], (name, identity)
+        assert arities[fixture_method(sys.argv[1], owner if "name" in owner else {"name": owner["fileClass"]}, method)] == expected[name], (name, identity)
         assert len(method["params"]) == expected[name] + len(witnesses), (name, method["params"])
         # CIR names platform vocabulary by its exact TypeDef in its defining assembly.
         for witness in method["params"][expected[name]:]:

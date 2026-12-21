@@ -21,7 +21,7 @@ internal sealed record MethodLink(MethodRole Role, byte[] Rows, string[]? Source
 [Flags]
 internal enum MemberFlags
 {
-    None = 0, Suspend = 4,
+    None = 0, PhysicalParameterRoles = 1, FirSlots = 2, Suspend = 4, FirBounds = 8,
     FacadeOpen = 16, FacadeAbstract = 32, InheritedPublicDeclaration = 64,
 }
 
@@ -100,7 +100,7 @@ internal static class MemberMetadataCodec
     private const int Flags = 0, Visibility = 1, Origin = 2, Bounds = 3, SuspendResult = 4;
     private const int Accessor = 5, Storage = 6, LateinitState = 7, CompanionExtension = 8, ExtensionCore = 9;
     private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.InheritedProjection;
-    private const MemberFlags SupportedFlags = MemberFlags.Suspend |
+    private const MemberFlags SupportedFlags = MemberFlags.PhysicalParameterRoles | MemberFlags.FirSlots | MemberFlags.FirBounds | MemberFlags.Suspend |
         MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
         MemberFlags.InheritedPublicDeclaration;
 

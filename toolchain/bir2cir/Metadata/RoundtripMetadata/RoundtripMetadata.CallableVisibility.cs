@@ -54,6 +54,8 @@ static partial class RoundtripMetadata
         if (!runtimeMode)
         {
             var callable = CallableDelta(identity, firLinks);
+            var sourceTypes = firLinks is FirLinks links && identity is { PhysicalOnly: false } ? links.Types.GetValueOrDefault(identity.Id) : null;
+
             MemberOrigin origin = null;
             if (method.RoundtripMemberOrigin.OrDefault() is { } captured)
             {
@@ -79,6 +81,17 @@ static partial class RoundtripMetadata
             }
 
             var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
+            if (callable?.Signature is { } original && sourceTypes?.Matches(original) == true)
+            {
+                var projection = FirProjection.Signature;
+                if (original.DirectSlots) projection |= FirProjection.DirectSlots;
+                callable = callable with { Projection = projection };
+            }
+            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true)
+            {
+                method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.FirBounds;
+                bounds = null;
+            }
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
             var placement = method.RoundtripPropertyPlacement.OrDefault();
             var facts = new MemberMetadata((MemberFlags)method.RoundtripMemberFlags.OrDefault(),

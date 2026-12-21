@@ -206,8 +206,9 @@ static partial class RoundtripMetadata
         {
             Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type),
                 type.RoundtripTypeFacts?.Representation != null);
+            var implementation = firLinks != null && type.Generated.OrDefault();
             if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode);
-            Fields(type.Fields.OrEmpty());
+            Fields(type.Fields.OrEmpty(), implementation);
             foreach (var constructor in type.Ctors.OrEmpty())
             {
                 var record = BuildIdentity(constructor.RoundtripDeclarationIdentity.OrDefault(),
@@ -218,11 +219,15 @@ static partial class RoundtripMetadata
                     constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
                         new MemberMetadata(Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis),
                             Callable: CallableDelta(record, firLinks))));
+                foreach (var parameter in constructor.Params.OrEmpty())
+                {
+                    if (implementation && record == null) parameter.RoundtripSlot = default;
+                    FinalizeParameterSlot(parameter, null);
+                }
                 constructor.RoundtripCallableVisibility = default;
                 constructor.RoundtripDeclarationIdentity = default;
             }
         }
-        FinalizeNonMethodSlotMetadata(file);
 
         void Methods(BirFunctionDeclaration[] methods, BirTypeParameter[] ownerFrame, int physicalOwnerArity, bool projectedOwner = false)
         {
@@ -261,13 +266,15 @@ static partial class RoundtripMetadata
 
                 var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
                     ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
+                record = UseDirectSignature(method, ownerFrame, record, firLinks is FirLinks links && links.NativeSlots.Contains(method));
+                if (firLinks is FirLinks fir) ShareFirSlots(method, ownerFrame, record, fir);
                 FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, firLinks);
                 FinalizeMethodSlotMetadata(method, ownerFrame, record);
                 method.RoundtripDeclarationIdentity = default;
             }
         }
 
-        void Fields(BirFieldDeclaration[] fields)
+        void Fields(BirFieldDeclaration[] fields, bool implementation = false)
         {
             foreach (var field in fields)
             {
@@ -278,9 +285,9 @@ static partial class RoundtripMetadata
                 }
                 // Selecting a FieldDef for a saved body or value storage does not
                 // publish a Kotlin field. Only literal/projected reads consult a
-                // private slot. The stdlib has no FIR module for its value classes.
+                // private or implementation-only slot. The stdlib has no FIR module for its value classes.
                 var storage = field.LocalFieldDefinition;
-                if (field.Vis.OrDefault() == "private" && !field.Constant.HasValue &&
+                if ((implementation || field.Vis.OrDefault() == "private") && !field.Constant.HasValue &&
                     (identity == null || storage?.ProjectedGetter == null) &&
                     (firLinks != null || storage?.ValueStorage == null))
                 {
@@ -300,6 +307,24 @@ static partial class RoundtripMetadata
                 field.RoundtripCompanionExtension = default;
             }
         }
+    }
+
+    // Compare the actual finalized layout with the FIR default. A companion
+    // extension carries its associated classifier separately, not as an argument.
+    static void PreferFirRoles(BirFunctionDeclaration method, bool receiver, int contexts)
+    {
+        var parameters = method.Params.OrEmpty();
+        receiver &= !method.RoundtripCompanionExtension.HasValue;
+        int count = (receiver ? 1 : 0) + contexts;
+        DeclarationSlotRole Expected(int i) => receiver && i == 0 ? DeclarationSlotRole.ExtensionReceiver :
+            i < count ? DeclarationSlotRole.ContextParameter : DeclarationSlotRole.Ordinary;
+        if (parameters.Length < count || parameters.Where((p, i) => PendingParameterRole(p) != Expected(i)).Any())
+        {
+            method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.PhysicalParameterRoles;
+            return;
+        }
+        foreach (var p in parameters)
+            if (p.RoundtripSlot.OrDefault() is { } slot) slot.Role = default;
     }
 
     static string FieldDefinitionKey(BirFieldDeclaration field, bool publishPhysical) =>

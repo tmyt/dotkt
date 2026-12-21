@@ -188,29 +188,21 @@ compare_klib_manifest_versions() { # <frontend-klib> <projected-klib>
 # tool, NOT part of the isolated SDK-resolution test). Lives OUTSIDE $WS so the isolated local-only
 # nuget.config there does not govern its restore, and is cached across runs.
 REFCHECK="$ROOT/build/verify-packaged-sdk-tool"
-REFCHECK_CODEC_SOURCES=(TypeNode.cs TypeNode.Model.Generated.cs TypeNode.Json.Generated.cs
-	TypeNode.MessagePack.Generated.cs TypeNodeCarrier.cs SlotMetadata.cs TypeMetadata.cs CompilerCarrierCatalog.cs MemberMetadata.cs MemberInvocationMetadata.cs BirCarrier.MessagePack.cs
-	DeclarationIdentityMetadata.cs NullableRepresentationFrame.cs NativeSignatureReader.cs IrMessagePack.cs LiteralText.cs BirJson.cs
-	../ref-common/RawSignatureTypeProvider.cs
-	../dll2klib/MetadataAttributes.cs ../dll2klib/NullableFrameMetadata.cs)
 # gen_refcheck_src <dir> — write the tool's sources. Kept separate from the build so the cache key can be a
 # hash of the ACTUAL generated files rather than of a text range of this script: a range is not the source
 # (its end delimiter drifts the moment another `}` appears inside), and hashing the files themselves cannot
 # drift by construction.
 gen_refcheck_src() {
 	mkdir -p "$1"
-	local source
 	cat > "$1/refcheck.csproj" <<'EOF'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>refcheck</AssemblyName></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Reflection.MetadataLoadContext" Version="9.0.0" />
-    <PackageReference Include="MessagePack" Version="[3.1.12]" />
+    <Reference Include="dll2klib" HintPath="../reader/dll2klib.dll" />
+  </ItemGroup>
+</Project>
 EOF
-	for source in "${REFCHECK_CODEC_SOURCES[@]}"; do
-		printf '    <Compile Include="../../../toolchain/bir-common/%s" />\n' "$source" >> "$1/refcheck.csproj"
-	done
-	printf '  </ItemGroup>\n</Project>\n' >> "$1/refcheck.csproj"
 	cat > "$1/Program.cs" <<'EOF'
 using System; using System.Linq; using System.Reflection; using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335; using System.Reflection.PortableExecutable;
@@ -336,9 +328,10 @@ EOF
 REFCHECK_STAGE="$REFCHECK.stage"
 rm -rf "$REFCHECK_STAGE"; mkdir -p "$REFCHECK_STAGE/src"
 gen_refcheck_src "$REFCHECK_STAGE/src"
+# Inspect with the same complete metadata reader as the package being tested.
+unzip -jq "$FEED/DotKt.Toolchain.$VER.nupkg" 'tools/dll2klib/*.dll' -d "$REFCHECK_STAGE/reader" || die "cannot extract packaged reader"
 REFCHECK_HASH="$(
-	cd "$ROOT/toolchain/bir-common" &&
-	cat "$REFCHECK_STAGE/src/refcheck.csproj" "$REFCHECK_STAGE/src/Program.cs" "${REFCHECK_CODEC_SOURCES[@]}" | sha256sum | cut -d' ' -f1
+	cat "$REFCHECK_STAGE/src/refcheck.csproj" "$REFCHECK_STAGE/src/Program.cs" "$REFCHECK_STAGE"/reader/*.dll | sha256sum | cut -d' ' -f1
 )"
 have_refcheck() { [[ -f "$REFCHECK/bin/refcheck.dll" && "$(cat "$REFCHECK/.srchash" 2>/dev/null)" == "$REFCHECK_HASH" ]]; }
 

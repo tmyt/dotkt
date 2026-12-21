@@ -68,7 +68,7 @@ internal fun serializeDeclarations(
     val settings = configuration.languageVersionSettings
     val actualized = result.irActualizedResult?.actualizedExpectDeclarations?.extractFirDeclarations()
     val serializer = Fir2KlibMetadataSerializer(configuration, frontend.frontendOutput.outputs, result, produceHeaderKlib = true)
-    class Fragment(val bytes: ByteArray, val offsets: List<Pair<Int, Boolean>>)
+    class Fragment(val bytes: ByteArray, val offsets: List<Int>)
     val parts = mutableListOf<Fragment>()
     val packages = sortedSetOf<String>()
     serializer.forEachFile { _, _, file, _, packageName ->
@@ -120,14 +120,14 @@ internal fun serializeDeclarations(
         strings.addString(escaped.joinToString(","))
         val part = scoped.toBuilder().setStrings(strings).build()
         val bytes = part.toByteArray()
-        parts += Fragment(bytes, buildList { declarationOffsets(part, bytes) { offset, topLevel -> add(offset to topLevel) } })
+        parts += Fragment(bytes, buildList { declarationOffsets(part, bytes) { add(it) } })
         packages += packageName.asString()
     }
     val header = KlibMetadataProtoBuf.Header.newBuilder()
     header.moduleName = components.session.moduleData.name.asString()
     if (settings.isPreRelease()) header.flags = KlibMetadataHeaderFlags.PRE_RELEASE
     header.addAllPackageFragmentName(packages)
-    val locations = mutableMapOf<Int, Pair<String, Boolean>>()
+    val locations = mutableMapOf<Int, String>()
     val payload = MessagePack.newDefaultBufferPacker().use { packer ->
         packer.packArrayHeader(1 + parts.size)
         fun binary(bytes: ByteArray) { packer.packBinaryHeader(bytes.size).writePayload(bytes) }
@@ -136,9 +136,9 @@ internal fun serializeDeclarations(
             val bytes = part.bytes
             packer.packBinaryHeader(bytes.size)
             val base = packer.totalWrittenBytes.toInt()
-            for ((offset, topLevel) in part.offsets) {
+            for (offset in part.offsets) {
                 val placeholder = java.nio.ByteBuffer.wrap(bytes, offset, Int.SIZE_BYTES)
-                locations[base + offset] = targetsByIndex[placeholder.int] to topLevel
+                locations[base + offset] = targetsByIndex[placeholder.int]
                 placeholder.putInt(offset, 0)
             }
             packer.writePayload(bytes)
@@ -150,16 +150,14 @@ internal fun serializeDeclarations(
     return MessagePack.newDefaultBufferPacker().use { packer ->
         packer.packArrayHeader(2).packBinaryHeader(payload.size).writePayload(payload)
         packer.packMapHeader(locations.size)
-        // The source container belongs to FIR, even if a plugin moved the IR target.
-        for ((offset, source) in locations)
-            packer.packInt(offset).packArrayHeader(2).packString(source.first).packBoolean(source.second)
+        for ((offset, key) in locations) packer.packInt(offset).packString(key)
         Base64.getEncoder().encodeToString(packer.toByteArray())
     }
 }
 
 // The upstream serializer owns field order and extensions. Visit only the
 // compiler-plugin records of callable declarations, never arbitrary byte strings.
-private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray, record: (Int, Boolean) -> Unit) {
+private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray, record: (Int) -> Unit) {
     val input = CodedInputStream.newInstance(bytes)
     fun fields(visit: (Int) -> Boolean) {
         while (true) {
@@ -174,7 +172,7 @@ private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray,
         input.popLimit(limit)
         return true
     }
-    fun callable(pluginField: Int, topLevel: Boolean = false) = nested { field ->
+    fun callable(pluginField: Int) = nested { field ->
         if (field != pluginField) return@nested false
         var plugin = -1
         var offset = -1
@@ -191,7 +189,7 @@ private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray,
             true
         }
         when (part.strings.getString(plugin)) {
-            "dotkt.binding", "dotkt.setter", "dotkt.field" -> record(offset, topLevel)
+            "dotkt.binding", "dotkt.setter", "dotkt.field" -> record(offset)
         }
         true
     }
@@ -199,8 +197,8 @@ private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray,
         when (outer) {
             ProtoBuf.PackageFragment.PACKAGE_FIELD_NUMBER -> nested {
                 when (it) {
-                    ProtoBuf.Package.FUNCTION_FIELD_NUMBER -> callable(ProtoBuf.Function.COMPILER_PLUGIN_DATA_FIELD_NUMBER, topLevel = true)
-                    ProtoBuf.Package.PROPERTY_FIELD_NUMBER -> callable(ProtoBuf.Property.COMPILER_PLUGIN_DATA_FIELD_NUMBER, topLevel = true)
+                    ProtoBuf.Package.FUNCTION_FIELD_NUMBER -> callable(ProtoBuf.Function.COMPILER_PLUGIN_DATA_FIELD_NUMBER)
+                    ProtoBuf.Package.PROPERTY_FIELD_NUMBER -> callable(ProtoBuf.Property.COMPILER_PLUGIN_DATA_FIELD_NUMBER)
                     else -> false
                 }
             }
