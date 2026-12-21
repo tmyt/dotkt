@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- The SDK embeds managed `EmbeddedResource` items in the implementation DLL before
+  post-compilation targets run. Resource-only changes skip Kotlin compilation (#2587).
+
 - Breaking host API change: [`Bir2Cir.Lower`](docs/bir-cir-spec.md#hosting-bir2cir) takes
   explicit `BirBuffer` inputs instead of tuples. Mix JSON and MessagePack, plain
   or DEFLATE-compressed, in one module without temporary files (#2605).

@@ -211,7 +211,8 @@ generic constraints and Kotlin metadata so C# and Kotlin consumers can compile a
 implementation DLL is still used at runtime; the reference DLL is not a runnable artifact and
 does not have its own PDB. The default remains implementation-only.
 
-See [Windows application manifests](../application-manifest.md) for `ApplicationManifest`, native
+Use [managed resources](../application-manifest.md#managed-resources) to embed files in the DLL with
+`EmbeddedResource`. See [Windows application manifests](../application-manifest.md) for `ApplicationManifest`, native
 resources and assembly-version settings.
 
 ## 5. Working in the DotKt repository itself (contributors)

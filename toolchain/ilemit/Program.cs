@@ -127,7 +127,7 @@ static class IlEmit
             var nativeResources = assemblyOptions == null ? null : SdkNativeResources.Create(assemblyOptions);
             new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                 nativeResources, versions, jitDebugging, portablePdbPath: portablePdbPath,
-                deterministic: assemblyOptions?.Deterministic ?? false)
+                deterministic: assemblyOptions?.Deterministic ?? false, managedResources: assemblyOptions?.ManagedResources)
                 .EmitAssembly(files, library);
             // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
             if (referenceAssemblyPath != null)
@@ -199,6 +199,7 @@ sealed partial class Emitter
     readonly string _targetPlatform;
     readonly string _supportedOsPlatform;
     readonly ResourceSectionBuilder _nativeResources;
+    readonly IReadOnlyList<SdkAssemblyOptions.ManagedResource> _managedResources;
     readonly AssemblyVersions _versions;
     readonly bool? _jitDebugging;
     readonly string _referenceAssemblyPath;
@@ -275,7 +276,8 @@ sealed partial class Emitter
         BuildStdlibMode mode = BuildStdlibMode.App, string targetFrameworkMoniker = null,
         string targetPlatform = null, string supportedOsPlatform = null, ResourceSectionBuilder nativeResources = null,
         AssemblyVersions versions = null, bool? jitDebugging = null, string referenceAssemblyPath = null,
-        string portablePdbPath = null, bool deterministic = false)
+        string portablePdbPath = null, bool deterministic = false,
+        IReadOnlyList<SdkAssemblyOptions.ManagedResource> managedResources = null)
     {
         _outDir = outDir; _asmName = asmName; _target = target;
         NativeSignatures = new(nominal: NativeSignatureLeaf);
@@ -283,6 +285,7 @@ sealed partial class Emitter
         _targetPlatform = string.IsNullOrWhiteSpace(targetPlatform) ? null : targetPlatform;
         _supportedOsPlatform = string.IsNullOrWhiteSpace(supportedOsPlatform) ? null : supportedOsPlatform;
         _nativeResources = nativeResources;
+        _managedResources = managedResources;
         _versions = versions;
         _jitDebugging = jitDebugging;
         _referenceAssemblyPath = referenceAssemblyPath;
