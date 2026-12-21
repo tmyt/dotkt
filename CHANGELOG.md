@@ -14,6 +14,11 @@ Rebuild Kotlin libraries and their consumers together with this SDK.
 now accepts `BirBuffer` inputs instead of tuples. Projects using the MSBuild SDK
 do not need to change how they invoke the compiler.
 
+**Diagnostic format change for editor and CLI integrations:** `kotc` now prints
+one line per diagnostic. Parse `file(line,column): error ID: message` instead of
+`file:line:column:`. Accept absolute paths and optional diagnostic IDs. Source
+excerpts and carets are no longer printed.
+
 ## 0.9.41-rc2 (2026-12-21)
 
 Rebuild Kotlin libraries and their consumers together with this SDK.

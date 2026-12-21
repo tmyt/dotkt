@@ -86,7 +86,7 @@ Kotlin `expect` and `actual` declarations in one CLR build.
 | --- | --- |
 | [dotktx.coroutines](https://github.com/tmyt/dotktx.coroutines) | Structured concurrency, flows, and channels |
 | [dotktx.atomicfu](https://github.com/tmyt/dotktx.atomicfu) | Atomic operations |
-| [dotktx.serialization](https://github.com/tmyt/dotktx.serialization) | Kotlin serialization on .NET |
+| [dotktx.serialization](https://github.com/tmyt/dotktx.serialization) | CLR port of `kotlinx.serialization` (Core and JSON) |
 | [dotktx.compose](https://github.com/tmyt/dotktx.compose) | Compose runtime for .NET |
 | [dotktx.compose.ui](https://github.com/tmyt/dotktx.compose.ui) | Compose UI using native WinUI 3 and AppKit controls |
 | [dotktx.experimental.lspsupport](https://github.com/tmyt/dotktx.experimental.lspsupport) | Experimental Kotlin language server support for DotKt projects |
@@ -108,9 +108,11 @@ and [BIR/CIR specification](docs/bir-cir-spec.md) for details.
 
 ## Building DotKt from source
 
-Use the .NET 10 SDK, Java 21, Bash, and Make. The full verification suite also
-uses the .NET 11 SDK. These commands are for compiler contributors; applications
-only need the published SDK and its [prerequisites](docs/user/getting-started.md#1-prerequisites).
+To build the compiler, use the .NET 10 SDK, JDK 21, Bash, and Make.
+For `make verify`, also install the .NET 11 SDK, Python 3, `jq`, a C compiler
+(`cc`), and [the version of ILVerify used by CI](.github/workflows/verify.yml).
+Application developers only need the published SDK and its
+[prerequisites](docs/user/getting-started.md#1-prerequisites).
 
 ```bash
 make help                          # List build and test targets
