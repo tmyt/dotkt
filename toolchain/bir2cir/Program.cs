@@ -1,8 +1,4 @@
-// bir2cir — lower Backend IR (BIR) JSON into CLR IR (CIR) JSON.
-//
-// bir2cir owns the Kotlin -> CLR type substitution. Its SINGLE, sole transform rewrites the Kotlin type
-// vocabulary in the BIR into the CLR-codegen vocabulary ilemit consumes, emitting a BIR-SHAPED CIR (same node
-// shape; only type strings change). There is no verbatim-copy / envelope alternative — that dual track is retired.
+// bir2cir — lower a module of named Backend IR (BIR) inputs into typed CLR IR (CIR).
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -17,7 +13,7 @@ public static class Bir2Cir
     static readonly object LoweringLock = new();
 
     /// <summary>
-    /// Lower one application module from named, framed MessagePack BIR buffers produced
+    /// Lower one application module from named, independently formatted BIR buffers produced
     /// by this toolchain. Names are logical paths used for diagnostics and output names.
     /// Compile references are assembly paths. Results include synthetic files and
     /// use logical .cir.json names regardless of the CLI transport, without serializing or writing the models.
@@ -29,26 +25,32 @@ public static class Bir2Cir
     /// basenames if the host uses these names as keys.
     /// </remarks>
     public static IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(
-        IReadOnlyList<(string Name, ReadOnlyMemory<byte> Content)> inputs,
+        IReadOnlyList<BirBuffer> inputs,
         IReadOnlyList<string> compileReferences, bool release = false)
     {
         ArgumentNullException.ThrowIfNull(inputs);
         ArgumentNullException.ThrowIfNull(compileReferences);
         if (inputs.Count == 0) throw new ArgumentException("Expected at least one BIR input", nameof(inputs));
 
-        var options = new DriverOptions("", compileReferences, [], BuildStdlibMode.App, false, Release: release);
+        var options = new LoweringOptions(compileReferences, BuildStdlibMode.App, false, release);
+        var result = LowerModule(inputs, options);
+        return result.CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
+    }
+
+    static (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) LowerModule(
+        IEnumerable<BirBuffer> inputs, LoweringOptions options)
+    {
         if (Monitor.IsEntered(LoweringLock))
             throw new InvalidOperationException("Recursive BIR lowering is not supported");
         lock (LoweringLock)
         {
             try
             {
-                var result = new Pipeline(options).Lower(inputs.Select(input =>
+                return new Pipeline(options).Lower(inputs.Select(input =>
                 {
                     ArgumentException.ThrowIfNullOrWhiteSpace(input.Name, nameof(inputs));
-                    return (input.Name, BirFileCodec.Decode(input.Content));
+                    return (input.Name, BirFileCodec.Decode(input));
                 }));
-                return result.CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
             }
             finally
             {
@@ -68,6 +70,36 @@ public static class Bir2Cir
                 DelegateTargetSlotAlignment.ResetModule();
             }
         }
+    }
+
+    static BirBuffer ReadInput(string input)
+    {
+        var path = Path.GetFullPath(input);
+        var content = File.ReadAllBytes(path);
+        var format = path switch
+        {
+            _ when path.EndsWith(".bir.msgpack", StringComparison.Ordinal) => BirFileCodec.MessagePackFormat(content),
+            _ when path.EndsWith(".bir.json.deflate", StringComparison.Ordinal) => BirFormat.JsonDeflate,
+            _ when path.EndsWith(".json", StringComparison.Ordinal) => BirFormat.Json,
+            _ => throw new UsageException($"bir2cir: unknown BIR input format: {path}"),
+        };
+        return new BirBuffer(path, content, format);
+    }
+
+    static void Run(DriverOptions options)
+    {
+        Directory.CreateDirectory(options.OutDir);
+        var (birFiles, cirFiles, refCount) = LowerModule(options.Inputs.Select(ReadInput), options.Lowering);
+        foreach (var file in cirFiles)
+        {
+            var name = options.CirFormat == DotKt.Cir.CirFileFormat.MessagePack
+                ? file.OutputName[..^".json".Length] + ".msgpack" : file.OutputName;
+            DotKt.Cir.CirFileCodec.Write(Path.Combine(options.OutDir, name), file.Model, options.CirFormat);
+        }
+
+        var suspend = SuspendShapeAnalysis.Combine(birFiles.Select(f => f.Suspend));
+        Console.Error.WriteLine(
+            $"bir2cir: lowered {birFiles.Count} BIR file(s) -> {options.OutDir} ({refCount} ref(s), build: {(options.Lowering.RefBuild ? "reference" : "substitute/app")}, suspend: {suspend.FunctionCount} fn)");
     }
 
     static int Main(string[] args)
@@ -365,13 +397,13 @@ public static class Bir2Cir
                 return 0;
             }
             var options = DriverOptions.Parse(args);
-            new Pipeline(options).Run();
+            Run(options);
             return 0;
         }
         catch (UsageException ex)
         {
             Console.Error.WriteLine(ex.Message);
-            Console.Error.WriteLine("usage: bir2cir <out-dir> [--compile-refs <dll;dll;...>] [--build-stdlib=metadata|runtime] [--reflection-restricted] [--configuration <target-configuration>] [--cir-format=json|msgpack] <file.bir.json|file.bir.msgpack>...");
+            Console.Error.WriteLine("usage: bir2cir <out-dir> [--compile-refs <dll;dll;...>] [--build-stdlib=metadata|runtime] [--reflection-restricted] [--configuration <target-configuration>] [--cir-format=json|msgpack] <file.bir.json|file.bir.json.deflate|file.bir.msgpack>...");
             return 1;
         }
         catch (PInvokeLowering.DiagnosticException ex)
@@ -389,27 +421,11 @@ public static class Bir2Cir
 
 sealed class Pipeline
 {
-    readonly DriverOptions _options;
+    readonly LoweringOptions _options;
     readonly LocalClassifierNames localClassifiers = new();
     bool _enumRuntimeLookup;
 
-    public Pipeline(DriverOptions options) => _options = options;
-
-
-    public void Run()
-    {
-        Directory.CreateDirectory(_options.OutDir);
-        var (birFiles, cirFiles, refCount) = Lower(_options.Inputs.Select(input =>
-        {
-            var path = Path.GetFullPath(input);
-            return (path, BirFileCodec.Read(path));
-        }));
-        WriteCirFiles(cirFiles);
-
-        var suspend = SuspendShapeAnalysis.Combine(birFiles.Select(f => f.Suspend));
-        Console.Error.WriteLine(
-            $"bir2cir: lowered {birFiles.Count} BIR file(s) -> {_options.OutDir} ({refCount} ref(s), build: {(_options.RefBuild ? "reference" : "substitute/app")}, suspend: {suspend.FunctionCount} fn)");
-    }
+    public Pipeline(LoweringOptions options) => _options = options;
 
     internal (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) Lower(
         IEnumerable<(string Path, BirFileDeclaration Source)> inputs)
@@ -1845,19 +1861,12 @@ sealed class Pipeline
         catch (IrSanityException ex) { throw new InvalidOperationException($"{ex.Decl}: sanity: {ex.Message}"); }
     }
 
-    void WriteCirFiles(IReadOnlyList<CirFile> files)
-    {
-        foreach (var file in files)
-        {
-            var name = _options.CirFormat == DotKt.Cir.CirFileFormat.MessagePack
-                ? file.OutputName[..^".json".Length] + ".msgpack" : file.OutputName;
-            DotKt.Cir.CirFileCodec.Write(Path.Combine(_options.OutDir, name), file.Model, _options.CirFormat);
-        }
-    }
-
+    // This convention affects output labels only, not how a buffer is decoded.
     static string OutputNameFor(string inputPath)
     {
         var name = Path.GetFileName(inputPath);
+        if (name.EndsWith(".bir.json.deflate", StringComparison.Ordinal))
+            return name[..^".bir.json.deflate".Length] + ".cir.json";
         if (name.EndsWith(".bir.msgpack", StringComparison.Ordinal))
             return name[..^".bir.msgpack".Length] + ".cir.json";
         if (name.EndsWith(".bir.json", StringComparison.Ordinal))
@@ -1874,9 +1883,8 @@ sealed class Pipeline
 // SUBSTITUTE-set — was never a real mode; the flag makes it unrepresentable.)
 enum BuildStdlibMode { App, Metadata, Runtime }
 
-sealed record DriverOptions(string OutDir, IReadOnlyList<string> CompileReferences, IReadOnlyList<string> Inputs,
-    BuildStdlibMode StdlibMode, bool ReflectionRestricted, DotKt.Cir.CirFileFormat CirFormat = DotKt.Cir.CirFileFormat.MessagePack,
-    bool Release = false)
+sealed record LoweringOptions(IReadOnlyList<string> CompileReferences, BuildStdlibMode StdlibMode,
+    bool ReflectionRestricted, bool Release)
 {
     // The pure-Kotlin REFERENCE stdlib surface (`--build-stdlib=metadata` -> DotKt.Private.Stdlib.dll) keeps kotlin.*
     // type tokens verbatim and squashes bodies to a throw; EVERY other invocation — the runtime stdlib build and all
@@ -1889,7 +1897,10 @@ sealed record DriverOptions(string OutDir, IReadOnlyList<string> CompileReferenc
     // System.IComparable — so this is the stdlib-runtime build ONLY. Runtime attribute stripping and every other
     // Kotlin-to-CLR representation decision are likewise completed in bir2cir before ilemit sees the CIR.
     public bool SubstituteStdlibBuild => StdlibMode == BuildStdlibMode.Runtime;
+}
 
+sealed record DriverOptions(string OutDir, IReadOnlyList<string> Inputs, CirFileFormat CirFormat, LoweringOptions Lowering)
+{
     public static DriverOptions Parse(string[] args)
     {
         if (args.Length < 2)
@@ -1946,7 +1957,7 @@ sealed record DriverOptions(string OutDir, IReadOnlyList<string> CompileReferenc
 
         if (inputs.Count == 0)
             throw new UsageException("bir2cir: no BIR input files");
-        return new DriverOptions(outDir, refs, inputs, mode, reflectionRestricted, cirFormat, release);
+        return new DriverOptions(outDir, inputs, cirFormat, new LoweringOptions(refs, mode, reflectionRestricted, release));
     }
 }
 

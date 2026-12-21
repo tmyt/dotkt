@@ -11,14 +11,15 @@ static partial class BirFileCodec
     {
         // A nested CharSequence needs a module-local adapter even on the second invocation.
         var type = new TypeNode.Fqn("System.Tuple`1", [new TypeNode.Fqn("kotlin.CharSequence")]);
-        var bytes = Encode(new BirFileDeclaration { FileClass = "MemoryKt",
+        var source = new BirFileDeclaration { FileClass = "MemoryKt",
             Fields = new[] { new BirFieldDeclaration { Name = "text", Type = type, Static = true } },
-            Methods = Array.Empty<BirFunctionDeclaration>(), Types = Array.Empty<IBirTypeDeclaration>() });
+            Methods = Array.Empty<BirFunctionDeclaration>(), Types = Array.Empty<IBirTypeDeclaration>() };
+        var bytes = Encode(source);
         var core = typeof(object).Assembly.Location;
         string[] references = [core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")];
-        CirFileDeclaration Lower()
+        CirFileDeclaration Lower(BirBuffer input)
         {
-            var files = Bir2Cir.Lower([("memory.bir.msgpack", bytes)], references);
+            var files = Bir2Cir.Lower([input], references);
             var file = files.Single(f => f.OutputName == "memory.cir.json");
             if (file.Model.FileClass != "MemoryKt" || file.Model.Fields.Single().Name != "text"
                 || files.Count(f => f.OutputName == "000-dotkt-roundtrip-attrs.cir.json") != 1
@@ -27,16 +28,18 @@ static partial class BirFileCodec
             return file.Model;
         }
 
-        var first = Lower();
+        var first = Lower(new BirBuffer("memory", bytes, BirFormat.MessagePack));
         var snapshot = CirFileCodec.Encode(first);
         // A reserved output name fails after adapter synthesis. Retry the same BIR under a new name.
         try
         {
-            Bir2Cir.Lower([("000-dotkt-roundtrip-attrs.bir.msgpack", bytes)], references);
+            Bir2Cir.Lower([new BirBuffer("000-dotkt-roundtrip-attrs", bytes, BirFormat.MessagePack)], references);
             throw new InvalidOperationException("Expected a synthetic output name collision");
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("reserved synthetic CIR name")) { }
-        var retry = Lower();
+        // A misleading suffix must never select the host codec.
+        var json = BirCarrier.EncodeBody(BirCarrier.JsonV1, source, (writer, value) => value.WriteJson(writer));
+        var retry = Lower(new BirBuffer("memory.bir.msgpack", json, BirFormat.Json));
         if (ReferenceEquals(first.Fields, retry.Fields) || !snapshot.SequenceEqual(CirFileCodec.Encode(first)))
             throw new InvalidOperationException("In-memory lowering reused or mutated an earlier result");
     }

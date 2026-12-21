@@ -125,9 +125,9 @@ static class CarrierTransportTests
             [new TypeNode.Fqn("System.Int32")], [new A.Int32Value(42)], AttrExternal: true, AttrAssembly: "User.Attributes");
         Need(ReferenceEquals(external, RoundtripMetadata.SelectCarrierTransport(external, release: true)),
             "Reinterpreted an external user annotation as compiler-owned metadata");
-        Need(!DriverOptions.Parse(["out", "in.bir.json"]).Release, "Default target became Release");
+        Need(!DriverOptions.Parse(["out", "in.bir.json"]).Lowering.Release, "Default target became Release");
         foreach (var configuration in new[] { "Release", "release", "Debug", "Profile" })
-            Need(DriverOptions.Parse(["out", "--configuration", configuration, "in.bir.json"]).Release
+            Need(DriverOptions.Parse(["out", "--configuration", configuration, "in.bir.json"]).Lowering.Release
                 == configuration.Equals("Release", StringComparison.OrdinalIgnoreCase), "Wrong target configuration");
         Console.WriteLine("[carrier transport] self-test OK (raw DEFLATE, declared codecs, fallback, opaque bytes, malformed streams, target policy)");
     }

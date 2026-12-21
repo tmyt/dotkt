@@ -74,9 +74,9 @@ then the uncompressed payload length (four bytes, big-endian) and one raw
 RFC 1951 DEFLATE stream containing one MessagePack map. Both Debug and Release
 use fast compression (JVM `BEST_SPEED`, .NET `Fastest`). The in-memory BIR
 encoder instead writes `DOTKT\0BIR\0MSGPACK\0` followed directly by the map.
-`Bir2Cir.Lower` accepts both buffer kinds without requiring a disk round trip.
-The suffix selects the file reader; a binary framing or decode
-failure does not retry JSON. Trailing values are invalid. Both writers use the
+The CLI selects JSON by suffix and distinguishes the two MessagePack frames
+by header. A framing or decode failure does not retry another format.
+Trailing values are invalid. Both writers use the
 maintained logical schema and construct the same owning typed BIR, without a
 JSON-text bridge. Existing explicitly frozen metadata text remains a text leaf;
 opaque embedded payload bytes are transported without decoding or rewriting them.
@@ -87,6 +87,37 @@ absent, explicit null, and value distinct. File transport does not select a CLR
 representation or alter declaration identities and generic frames. Executable
 attribute carriers retain their own explicitly declared codec independently of
 the enclosing file format.
+
+#### Hosting bir2cir
+
+Reference the matching toolchain's `bir2cir.dll`. Replace each former
+`(Name, Content)` tuple with a `BirBuffer` specifying the actual bytes.
+Inputs can mix formats in one application module; neither the name nor the
+`release` argument selects a decoder.
+
+| `BirFormat` | Buffer contents | CLI input |
+| --- | --- | --- |
+| `Json` | UTF-8 BIR JSON | `.bir.json` or `.json` |
+| `JsonDeflate` | Raw DEFLATE of UTF-8 BIR JSON, no header or length | `.bir.json.deflate` |
+| `MessagePack` | Uncompressed framed map as above | `.bir.msgpack` |
+| `MessagePackDeflate` | Default kotc file bytes as-is, including header and length | `.bir.msgpack` |
+
+```csharp
+// kotcFile and inspectionJson are ReadOnlyMemory<byte> from two different inputs.
+// compileReferences contains the same assembly paths as CLI --compile-refs.
+var files = Bir2Cir.Lower([
+    new BirBuffer("orders", kotcFile, BirFormat.MessagePackDeflate),
+    new BirBuffer("tax", inspectionJson, BirFormat.Json)
+], compileReferences, release: true);
+foreach (var (name, model) in files)
+    Consume(name, model); // typed DotKt.Cir.CirFileDeclaration, including synthetic files
+```
+
+Keep buffers stable until the call returns. Each call owns its decoded graph;
+results are independent of subsequent calls. Calls are serialized, not reentrant.
+Use distinct basenames for output keys: recognized input suffixes are stripped
+and `.cir.json` is appended as a logical label, not a request to serialize CIR.
+Only the CLI writes intermediate files. SDK inspection JSON remains uncompressed.
 
 ### CIR files
 

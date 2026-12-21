@@ -1,25 +1,59 @@
 using System.Buffers;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using MessagePack;
+
+/// <summary>The transport of a single BIR input. Deflate uses raw RFC 1951 streams.</summary>
+public enum BirFormat { Json, JsonDeflate, MessagePack, MessagePackDeflate }
+
+/// <summary>A logical module input. Name is for diagnostics and output naming, never codec selection.</summary>
+public readonly record struct BirBuffer(string Name, ReadOnlyMemory<byte> Content, BirFormat Format);
 
 // Explicit artifact and codec framing. Input construction always owns typed BIR;
 // neither transport reconstructs semantics or reparses a serialized IR graph.
 static partial class BirFileCodec
 {
     static ReadOnlySpan<byte> Header => "DOTKT\0BIR\0MSGPACK\0"u8;
-    static ReadOnlySpan<byte> FileHeader => "DOTKT\0BIR\0MSGPACK+DEFLATE\0"u8;
+    static ReadOnlySpan<byte> DeflateHeader => "DOTKT\0BIR\0MSGPACK+DEFLATE\0"u8;
 
-    internal static BirFileDeclaration Read(string path)
+    internal static BirFormat MessagePackFormat(ReadOnlySpan<byte> content)
     {
-        if (path.EndsWith(".bir.msgpack", StringComparison.Ordinal))
-        {
-            using var input = File.OpenRead(path);
-            return DecodePayload(IrMessagePack.ReadFile(input, FileHeader));
-        }
-        if (path.EndsWith(".json", StringComparison.Ordinal)) return BirGraphJson.ReadFile(File.ReadAllBytes(path));
+        if (content.StartsWith(Header)) return BirFormat.MessagePack;
+        if (content.StartsWith(DeflateHeader)) return BirFormat.MessagePackDeflate;
         throw new FormatException();
     }
+
+    internal static BirFileDeclaration Decode(BirBuffer input)
+    {
+        var content = input.Content;
+        switch (input.Format)
+        {
+            case BirFormat.Json:
+                return BirGraphJson.ReadFile(content.Span);
+            case BirFormat.JsonDeflate:
+                using (var source = OpenBuffer(content))
+                using (var stream = new DeflateStream(source, CompressionMode.Decompress))
+                using (var json = new MemoryStream())
+                {
+                    stream.CopyTo(json);
+                    return BirGraphJson.ReadFile(json.GetBuffer().AsSpan(0, (int)json.Length));
+                }
+            case BirFormat.MessagePack:
+                return Decode(content);
+            case BirFormat.MessagePackDeflate:
+                using (var source = OpenBuffer(content))
+                    return DecodePayload(IrMessagePack.ReadFile(source, DeflateHeader));
+            default:
+                throw new ArgumentOutOfRangeException(nameof(input.Format));
+        }
+    }
+
+    static MemoryStream OpenBuffer(ReadOnlyMemory<byte> content) =>
+        MemoryMarshal.TryGetArray(content, out var segment)
+            ? new MemoryStream(segment.Array!, segment.Offset, segment.Count, writable: false)
+            : new MemoryStream(content.ToArray(), writable: false);
 
     internal static byte[] Encode(BirFileDeclaration file)
     {
@@ -32,12 +66,11 @@ static partial class BirFileCodec
         return buffer.WrittenSpan.ToArray();
     }
 
+    // Counterpart of Encode for an uncompressed in-memory frame.
     internal static BirFileDeclaration Decode(ReadOnlyMemory<byte> content)
     {
-        if (content.Span.StartsWith(Header)) return DecodePayload(content[Header.Length..]);
-        // Hosts can also pass the bytes of a kotc file to Bir2Cir.Lower.
-        using var input = new MemoryStream(content.ToArray());
-        return DecodePayload(IrMessagePack.ReadFile(input, FileHeader));
+        if (!content.Span.StartsWith(Header)) throw new FormatException();
+        return DecodePayload(content[Header.Length..]);
     }
 
     static BirFileDeclaration DecodePayload(ReadOnlyMemory<byte> payload)

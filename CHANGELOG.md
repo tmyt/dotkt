@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Breaking host API change: [`Bir2Cir.Lower`](docs/bir-cir-spec.md#hosting-bir2cir) takes
+  explicit `BirBuffer` inputs instead of tuples. Mix JSON and MessagePack, plain
+  or DEFLATE-compressed, in one module without temporary files (#2605).
 - SDK and CLI builds now write MessagePack BIR and CIR files with fast DEFLATE by default.
   For JSON inspection, use `-p:DotKtBirFormat=json -p:DotKtCirFormat=json` with the SDK
   or `-P plugin:dotkt:bir-format=json` with kotc and `--cir-format=json` with bir2cir.

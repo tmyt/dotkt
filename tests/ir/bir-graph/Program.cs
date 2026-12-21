@@ -6,6 +6,12 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
+if (args is ["--lower", var directory, var references])
+{
+    BirBufferTests.Run(directory, references);
+    return;
+}
+
 static byte[] Write(BirGraphValue graph)
 {
     using var output = new MemoryStream();
@@ -84,7 +90,8 @@ foreach (var line in samples)
     var pair = line[prefix.Length..].TrimEnd('\r').Split(' ');
     if (pair.Length != 2) throw new Exception("Malformed Kotlin binary sample report");
     var json = Encoding.UTF8.GetString(Convert.FromBase64String(pair[0]));
-    var graph = BirFileCodec.Decode(Convert.FromBase64String(pair[1]));
+    var bytes = Convert.FromBase64String(pair[1]);
+    var graph = BirFileCodec.Decode(new BirBuffer("sample", bytes, BirFileCodec.MessagePackFormat(bytes)));
     Same(json, graph, "actual Kotlin MessagePack file");
     Same(json, BirFileCodec.Decode(BirFileCodec.Encode(graph)), "C# MessagePack rewrite");
     binarySamples++;

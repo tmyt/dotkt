@@ -511,6 +511,11 @@ public static partial class BirCarrier
     public static T DecodeBody<T>(string version, byte[] content, JsonBodyReader<T> read)
     {
         if (version != JsonV1) throw new NotSupportedException($"unsupported carrier codec `{version}`");
+        return ReadJsonBody(content, read);
+    }
+
+    internal static T ReadJsonBody<T>(ReadOnlySpan<byte> content, JsonBodyReader<T> read)
+    {
         var reader = new Utf8JsonReader(content, new JsonReaderOptions {
             MaxDepth = BirJson.DocOptions.MaxDepth, CommentHandling = BirJson.DocOptions.CommentHandling,
             AllowTrailingCommas = BirJson.DocOptions.AllowTrailingCommas,
