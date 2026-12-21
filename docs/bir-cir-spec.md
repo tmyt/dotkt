@@ -58,10 +58,10 @@ The remaining intermediate DOM projection is still an unfinished migration bound
 
 ### BIR files
 
-`kotc` emits `.bir.json` by default. `-P plugin:dotkt:bir-format=msgpack` selects
-`.bir.msgpack`; `bir-format=json` selects JSON explicitly. The standard Kotlin
+`kotc` emits `.bir.msgpack` by default. `-P plugin:dotkt:bir-format=json` selects
+`.bir.json` for inspection. The standard Kotlin
 argument parser handles this option in both direct invocations and `@argfiles`.
-SDK projects use `DotKtBirFormat` (`json` by default). Changing this frontend
+SDK projects use `DotKtBirFormat` (`msgpack` by default). Changing this frontend
 output choice recompiles Kotlin and replaces the preceding BIR file cohort.
 
 The selected top-level Kotlin `main` declaration carries `entryPoint: true`,
@@ -85,14 +85,14 @@ the enclosing file format.
 
 ### CIR files
 
-`bir2cir --cir-format=json` (the default) emits `.cir.json` for inspection.
-`--cir-format=msgpack` emits `.cir.msgpack`, read directly by `ilemit` into the
+`bir2cir --cir-format=json` emits `.cir.json` for inspection.
+The default (`--cir-format=msgpack`) emits `.cir.msgpack`, read directly by `ilemit` into the
 same typed declarations and executable records. Its framing is the exact ASCII
 bytes `DOTKT\0CIR\0MSGPACK\0`, followed by one MessagePack value with the schema's
 logical string keys and discriminators. The frame identifies artifact kind and
 codec, not an internal ABI compatibility version. Trailing payloads are invalid.
 The file suffix selects the reader; binary failure never retries JSON.
-SDK projects select the same format with `DotKtCirFormat` (`json` by default).
+SDK projects select the same format with `DotKtCirFormat` (`msgpack` by default).
 Changing it reruns lowering and emission without recompiling unchanged Kotlin.
 
 Optional fields preserve absent, explicit null (only where allowed), and value.

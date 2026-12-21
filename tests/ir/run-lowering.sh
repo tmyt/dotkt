@@ -174,7 +174,7 @@ run_fixture() {
 			[[ "$option" != --build-stdlib=metadata ]] || fixture_refs="$reference_refs"
 		done
 	fi
-	if ! log="$(dotnet "$BIR2CIR_DLL" "$out" --compile-refs "$fixture_refs" "${mode[@]}" "${inputs[@]}" 2>&1)"; then
+	if ! log="$(dotnet "$BIR2CIR_DLL" "$out" --cir-format=json --compile-refs "$fixture_refs" "${mode[@]}" "${inputs[@]}" 2>&1)"; then
 		echo "  LOWERING FAIL  $name: bir2cir refused the document"
 		printf '%s\n' "$log" | sed 's/^/                 /'
 		return 1

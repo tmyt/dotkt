@@ -488,7 +488,7 @@ EOF
 	if (( rc != 0 )); then fail exe "run exit $rc" "$(printf -- '--- expected ---\n%s\n--- stdout ---\n%s\n--- stderr ---\n%s' "$expected" "$actual" "$(tail -30 "$d/run.err" 2>/dev/null)")"
 	elif grep -q 'ExperimentalUnsignedTypes' "$d/run.build.log"; then
 		fail exe "ordinary CLR unsigned arrays still require a source-level opt-in"
-	elif [[ ! -s "$d/obj/Debug/net10.0/bir/App;Response.bir.json" ]]; then
+	elif [[ ! -s "$d/obj/Debug/net10.0/bir/App;Response.bir.msgpack" ]]; then
 		fail exe "expected BIR output missing from the debug-dump regression path"
 	elif [[ ! -s "$WS/pkgs/dotkt.toolchain/$VER/tools/stdlib/DotKt.Private.Stdlib.dll.links" \
 			|| -e "$d/bin/Debug/net10.0/DotKt.Private.Stdlib.dll.links" ]]; then
@@ -673,10 +673,10 @@ EOF
 	local net10_obj="$d/obj/Debug/net10.0" windows_obj="$d/obj/Debug/net10.0-windows"
 	local net10_dll="$d/bin/Debug/net10.0/App.dll" windows_dll="$d/bin/Debug/net10.0-windows/App.dll"
 	if [[ ! -f "$net10_dll" || ! -f "$windows_dll" \
-		|| ! -f "$net10_obj/bir/Net10Only.bir.json" \
-		|| -e "$windows_obj/bir/Net10Only.bir.json" \
-		|| ! -f "$net10_obj/cir/Net10Only.cir.json" \
-		|| -e "$windows_obj/cir/Net10Only.cir.json" ]]; then
+		|| ! -f "$net10_obj/bir/Net10Only.bir.msgpack" \
+		|| -e "$windows_obj/bir/Net10Only.bir.msgpack" \
+		|| ! -f "$net10_obj/cir/Net10Only.cir.msgpack" \
+		|| -e "$windows_obj/cir/Net10Only.cir.msgpack" ]]; then
 		fail multi-target-klib-references "TFM inner builds did not isolate conditional source/BIR/CIR/output state"; return
 	fi
 	if ! have_refcheck; then
@@ -849,7 +849,7 @@ EOF
 		fail multi-target-klib-references "target-specific source deletion rebuild failed" \
 			"$(tail -50 "$d/delete.log")"; return
 	fi
-	if [[ -e "$net10_obj/bir/Net10Only.bir.json" || -e "$net10_obj/cir/Net10Only.cir.json" \
+	if [[ -e "$net10_obj/bir/Net10Only.bir.msgpack" || -e "$net10_obj/cir/Net10Only.cir.msgpack" \
 		|| "$(stat -c %y "$net10_bir_stamp")" == "$before_net10_bir" \
 		|| "$(stat -c %y "$net10_cir_stamp")" == "$before_net10_cir" \
 		|| "$(stat -c %y "$windows_bir_stamp")" != "$before_windows_bir" \
@@ -885,8 +885,8 @@ EOF
 		fail multi-target-klib-references "final-source deletion rebuild failed" \
 			"$(tail -50 "$d/delete-final-source.log")"; return
 	fi
-	if [[ -e "$net10_obj/bir/App.bir.json" || -e "$windows_obj/bir/App.bir.json" \
-		|| -e "$net10_obj/cir/App.cir.json" || -e "$windows_obj/cir/App.cir.json" \
+	if [[ -e "$net10_obj/bir/App.bir.msgpack" || -e "$windows_obj/bir/App.bir.msgpack" \
+		|| -e "$net10_obj/cir/App.cir.msgpack" || -e "$windows_obj/cir/App.cir.msgpack" \
 		|| "$(stat -c %y "$net10_bir_stamp")" == "$before_empty_net10_bir" \
 		|| "$(stat -c %y "$windows_bir_stamp")" == "$before_empty_windows_bir" \
 		|| ! -f "$net10_dll" || ! -f "$windows_dll" ]]; then
@@ -1248,6 +1248,7 @@ EOF
 	cat > "$con/AsyncConsumer.ktproj" <<EOF
 <Project Sdk="DotKt.Sdk/$VER">
   <PropertyGroup>
+    <DotKtCirFormat>json</DotKtCirFormat>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>disable</Nullable>

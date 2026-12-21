@@ -96,7 +96,7 @@ dotnet "$OUT/tools/transitive-reference/TransitiveReferenceGenerator.dll" "$TRAN
 dotnet "$OUT/tools/malformed-generator/StaticExtensionMalformedGenerator.dll" "$MALFORMED_REF" missing-marker
 fixture_references "$TRANSITIVE_REF" > "$OUT/transitive-references.rsp"
 dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/transitive-klib" --jobs 0 @"$OUT/transitive-references.rsp"
-"$KOTC" "$ROOT/tests/special/dll2klib-e2e/transitive-interface-consumer.kt" \
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/transitive-interface-consumer.kt" \
 	-no-stdlib \
 	-classpath "$FE_KLIB$KLIB_CP_SEP$OUT/transitive-klib/TransitiveSlotProbe.klib" \
 	-d "$OUT/transitive-bir"
@@ -357,7 +357,7 @@ verify_scoped_indexer_overrides
 source "$ROOT/tests/special/dll2klib-e2e/scoped-return-carrier/run.sh"
 verify_scoped_return_carrier "$OUT/scoped-return-carrier" "$consumer_classpath" "$OUT/tools/dll2klib.dll" "$metadata_inspector"
 
-"$KOTC" "$ROOT/tests/special/dll2klib-e2e/invalid-structural-iterator.kt" \
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/invalid-structural-iterator.kt" \
 	"$ROOT/tests/special/dll2klib-e2e/invalid-open-structural-iterator.kt" \
 	"$ROOT/tests/special/dll2klib-e2e/invalid-abstract-super-iterator.kt" -no-stdlib \
 	-classpath "$consumer_classpath" -d "$OUT/bir"
@@ -369,7 +369,7 @@ expect_constraint_failure() {
 	local name="$1" owner="$2" requirement="$3"
 	local bir="$OUT/constraint-$name-bir" cir="$OUT/constraint-$name-cir" log="$OUT/constraint-$name.log"
 	mkdir -p "$bir" "$cir"
-	"$KOTC" "$ROOT/tests/special/dll2klib-e2e/invalid-$name-constraint.kt" \
+	"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/invalid-$name-constraint.kt" \
 		-no-stdlib \
 		-classpath "$consumer_classpath" -d "$bir"
 	if dotnet "$BIR2CIR_DLL" "$cir" --compile-refs "$compile_refs" "$bir"/*.bir.json >"$log" 2>&1; then
@@ -400,7 +400,7 @@ expect_structural_failure invalid-abstract-super-iterator 'has no concrete selec
 
 pointer_fixture_bir="$OUT/invalid-pointer-bir"
 mkdir -p "$pointer_fixture_bir"
-"$KOTC" "$ROOT"/tests/special/dll2klib-e2e/invalid-pointer-*.kt -no-stdlib \
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT"/tests/special/dll2klib-e2e/invalid-pointer-*.kt -no-stdlib \
 	-classpath "$consumer_classpath" -d "$pointer_fixture_bir"
 expect_pointer_shape_failure() {
 	local name="$1" expected="$2"
@@ -511,10 +511,10 @@ done
 
 mkdir -p "$OUT/default-bir" "$OUT/default-cir" "$OUT/default-il" \
 	"$OUT/explicit-slot-bir" "$OUT/explicit-slot-cir" "$OUT/explicit-slot-il"
-"$KOTC" "$ROOT/tests/special/dll2klib-e2e/default-interface-consumer.kt" \
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/default-interface-consumer.kt" \
 	-no-stdlib \
 	-classpath "$consumer_classpath" -d "$OUT/default-bir"
-dotnet "$BIR2CIR_DLL" "$OUT/default-cir" --compile-refs "$compile_refs" \
+dotnet "$BIR2CIR_DLL" "$OUT/default-cir" --cir-format=json --compile-refs "$compile_refs" \
 	"$OUT/default-bir/default-interface-consumer.bir.json"
 dotnet "$ILEMIT_DLL" "$OUT/default-il" DefaultInterfaceConsumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF")" \
@@ -526,10 +526,10 @@ cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$OUT/default-il/"
 default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
 [[ "$default_actual" == "236" ]] \
 	|| die "hidden/default/reabstracted interface program returned '$default_actual', expected '236'"
-"$KOTC" "$ROOT/tests/special/dll2klib-e2e/explicit-slot-probe.kt" \
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/explicit-slot-probe.kt" \
 	-no-stdlib \
 	-classpath "$consumer_classpath" -d "$OUT/explicit-slot-bir"
-dotnet "$BIR2CIR_DLL" "$OUT/explicit-slot-cir" --compile-refs "$(refset_join "$compile_refs" "$PROPERTY_SLOTS")" \
+dotnet "$BIR2CIR_DLL" "$OUT/explicit-slot-cir" --cir-format=json --compile-refs "$(refset_join "$compile_refs" "$PROPERTY_SLOTS")" \
 	"$OUT/explicit-slot-bir/explicit-slot-probe.bir.json"
 # Rename only the CLR Event rows. The overlapping label selects the wrong add slot
 # under name lookup; the CLR-only label must not project a third Kotlin property.
@@ -569,7 +569,7 @@ bash "$ROOT/tests/run-ilverify.sh" "$OUT/explicit-slot-il/ExplicitSlotProbe.dll"
 # Only the packed KLIB exposes the inline declaration to the consumer.
 explicit_ref="$OUT/explicit-slot-ref/ExplicitSlotProbe.dll"
 explicit_impl="$OUT/explicit-slot-il/ExplicitSlotProbe.dll"
-"$KOTC" "$ROOT/tests/special/dll2klib-e2e/consumer.kt" "$ROOT/tests/special/dll2klib-e2e/ClosedKotlinSlots.kt" \
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/consumer.kt" "$ROOT/tests/special/dll2klib-e2e/ClosedKotlinSlots.kt" \
 	-no-stdlib -classpath "$consumer_classpath$KLIB_CP_SEP$OUT/consumer-klib/ExplicitSlotProbe.klib" -d "$OUT/bir"
 jq -e 'any(.. | objects; .k? == "callInline" and .callee? == "explicitslotprobe.firstStructuralValue")' \
 	"$OUT/bir/consumer.bir.json" >/dev/null || die "structural iterator was not imported through the inline path"
@@ -584,9 +584,9 @@ grep -q '"name":"kotlin.clr.ClrPointer"' "$OUT/bir/consumer.bir.json" \
 
 # Return modifiers can distinguish two conversions with identical Kotlin
 # source/target types. Both explicit names must bind the actual selected return.
-"$KOTC" "$ROOT/tests/special/dll2klib-e2e/conversion-shapes.kt" -no-stdlib \
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/conversion-shapes.kt" -no-stdlib \
 	-classpath "$FE_KLIB$KLIB_CP_SEP$OUT/conversion-shapes/ConversionShapes.klib" -d "$OUT/conversion-bir"
-dotnet "$BIR2CIR_DLL" "$OUT/conversion-cir" \
+dotnet "$BIR2CIR_DLL" "$OUT/conversion-cir" --cir-format=json \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
 	"$OUT/conversion-bir/conversion-shapes.bir.json"
 dotnet "$ILEMIT_DLL" "$OUT/conversion-il" ConversionShapesConsumer \
@@ -599,7 +599,7 @@ cp "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll" "$OUT/conversi
 	|| die "return-only conversion selection changed"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/conversion-il/ConversionShapesConsumer.dll" "$OUT/conversion-il/ConversionShapes.dll"
 
-dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$(refset_join "$compile_refs" "$explicit_ref" "$PROPERTY_SLOTS")" \
+dotnet "$BIR2CIR_DLL" "$OUT/cir" --cir-format=json --compile-refs "$(refset_join "$compile_refs" "$explicit_ref" "$PROPERTY_SLOTS")" \
 	"$OUT/bir/consumer.bir.json" "$OUT/bir/ClosedKotlinSlots.bir.json"
 jq -e '
     any(.types[]; (.name | endswith(".ProjectedEventOverride")) and (

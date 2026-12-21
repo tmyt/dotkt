@@ -66,7 +66,7 @@ object ClrMetadataConfigurationUpdater : ConfigurationUpdater<K2MetadataCompiler
 		val arguments = input.arguments
 		val formatPrefix = "plugin:dotkt:bir-format="
 		val formatOptions = arguments.pluginOptions.orEmpty().filter { it.startsWith(formatPrefix) }
-		val formatName = formatOptions.singleOrNull()?.removePrefix(formatPrefix) ?: "json"
+		val formatName = formatOptions.singleOrNull()?.removePrefix(formatPrefix) ?: kotc.bir.BirFileFormat.MESSAGE_PACK.extension
 		val format = kotc.bir.BirFileFormat.entries.singleOrNull { it.extension == formatName }
 		if (formatOptions.size > 1 || format == null) {
 			configuration.getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY).report(

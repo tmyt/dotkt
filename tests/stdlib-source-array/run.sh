@@ -17,7 +17,7 @@ stdlib_fragment_args
 stdlib_reference_args
 rm -rf -- "$OUT/bir"
 
-env -u DOTKT_BUILD_KLIB "$KOTC" \
+env -u DOTKT_BUILD_KLIB "$KOTC" -P plugin:dotkt:bir-format=json \
     "${STDLIB_COMMON[@]}" "${STDLIB_SRC[@]}" "${STDLIB_UNSIGNED[@]}" "${STDLIB_CLR[@]}" \
     -Xallow-kotlin-package -Xexpect-actual-classes -Xstdlib-compilation -Xcontext-parameters \
     -Xreturn-value-checker=check -XXLanguage:+UnnamedLocalVariables \
@@ -29,7 +29,7 @@ env -u DOTKT_BUILD_KLIB "$KOTC" \
     }
 # Emit the metadata probes as distinct assemblies. Their imported stdlib
 # declarations must carry the producer's identity from the frontend.
-env -u DOTKT_BUILD_KLIB "$KOTC" -no-stdlib -classpath "$FE_KLIB:${STDLIB_REFERENCE_ARGS[1]}" \
+env -u DOTKT_BUILD_KLIB "$KOTC" -P plugin:dotkt:bir-format=json -no-stdlib -classpath "$FE_KLIB:${STDLIB_REFERENCE_ARGS[1]}" \
     "$ROOT/tests/stdlib-source-array/NativeMetadataSlots.kt" "$ROOT/tests/stdlib-source-array/MetadataPropertyReference.kt" \
     -d "$OUT/metadata-bir" > "$OUT/metadata-kotc.log" 2>&1 || {
         tail -60 "$OUT/metadata-kotc.log"
@@ -43,7 +43,7 @@ java --class-path "$ROOT/toolchain/kotc/build/install/kotc/lib/*" \
 # the probe's references to the stdlib. Keep the module intact when emitting.
 metadata_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
 rm -rf -- "$OUT/cir" "$OUT/dll"
-dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$metadata_refs" --build-stdlib=runtime "$OUT/bir/"*.bir.json \
+dotnet "$BIR2CIR_DLL" "$OUT/cir" --cir-format=json --compile-refs "$metadata_refs" --build-stdlib=runtime "$OUT/bir/"*.bir.json \
     > "$OUT/bir2cir.log" 2>&1
 dotnet "$ILEMIT_DLL" "$OUT/dll" DotKt.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" \
     --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=runtime \
@@ -54,7 +54,7 @@ dotnet build "$ROOT/tests/stdlib-source-array/RuntimeProbe.csproj" -c Release -o
 actual="$(dotnet "$OUT/runner/RuntimeProbe.dll" "$OUT/dll/DotKt.Stdlib.dll")"
 [[ "$actual" == source-array-runtime-ok ]] || die "runtime probe did not complete: $actual"
 
-dotnet "$BIR2CIR_DLL" "$OUT/metadata-cir" --compile-refs "$metadata_refs" --build-stdlib=metadata \
+dotnet "$BIR2CIR_DLL" "$OUT/metadata-cir" --cir-format=json --compile-refs "$metadata_refs" --build-stdlib=metadata \
     "$OUT/metadata-bir/NativeMetadataSlots.bir.json" > "$OUT/metadata-bir2cir.log" 2>&1
 jq -e 'any(.types[].methods[]?; .name == "Clone" and .ret.name == "kotlin.Any") and
     any(.types[].methods[]?; .name == "Compare" and .ret.name == "kotlin.Int" and
@@ -71,7 +71,7 @@ cp "$STDLIB_REF_DLL" "$OUT/metadata-dll/"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/metadata-dll/NativeMetadataSlots.dll"
 
 # Unlike the native-only slot probe, the property reference derives from a class in the private stdlib.
-dotnet "$BIR2CIR_DLL" "$OUT/property-cir" --compile-refs "$metadata_refs" --build-stdlib=metadata \
+dotnet "$BIR2CIR_DLL" "$OUT/property-cir" --cir-format=json --compile-refs "$metadata_refs" --build-stdlib=metadata \
     "$OUT/metadata-bir/MetadataPropertyReference.bir.json" > "$OUT/property-bir2cir.log" 2>&1
 property_cir="$OUT/property-cir/MetadataPropertyReference.cir.json"
 jq -e '[.types[] | select(.base.name? == "kotlin.reflect.ClrPropertyStub`1") | .ctors[].baseCtorRef] |
@@ -86,7 +86,7 @@ bash "$ROOT/tests/run-ilverify.sh" "$OUT/metadata-dll/MetadataPropertyReference.
 # This tiny source-owned builtin exercises the same checker split without another
 # whole-stdlib compile. Each invalid Kotlin form must still produce its diagnostic.
 negative_status=0
-env -u DOTKT_BUILD_KLIB "$KOTC" -Xallow-kotlin-package \
+env -u DOTKT_BUILD_KLIB "$KOTC" -P plugin:dotkt:bir-format=json -Xallow-kotlin-package \
     -classpath "$FE_KLIB:${STDLIB_REFERENCE_ARGS[1]}" \
     "$ROOT/tests/stdlib-source-array/NegativeProbe.kt" -d "$OUT/negative" \
     > "$OUT/negative.log" 2>&1 || negative_status=$?

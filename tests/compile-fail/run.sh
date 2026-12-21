@@ -158,13 +158,13 @@ run_case() {
 	fi
 
 	if "$KOTC" "$kt" -no-stdlib -classpath "$classpath" -d "$case_dir/bir" >"$case_dir/compiler.out" 2>&1; then
-		if dotnet "$BIR2CIR_DLL" "$case_dir/cir" --compile-refs "$bir_refs" "$case_dir/bir"/*.bir.json \
+		if dotnet "$BIR2CIR_DLL" "$case_dir/cir" --compile-refs "$bir_refs" "$case_dir/bir"/*.bir.msgpack \
 			>>"$case_dir/compiler.out" 2>&1; then
 			# No current case reaches ilemit, but retaining the final stage preserves the gate's meaning for a future
 			# diagnostic owned by emission and makes an accidental full acceptance an exit-zero failure as before.
 			if dotnet "$ILEMIT_DLL" "$case_dir/il" "$name" --compile-refs "$emit_refs" \
 				--runtime-refs "$runtime_refs" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
-				--target-rid "" "$case_dir/cir"/*.cir.json >>"$case_dir/compiler.out" 2>&1; then
+				--target-rid "" "$case_dir/cir"/*.cir.msgpack >>"$case_dir/compiler.out" 2>&1; then
 				rc=0
 			else
 				rc=$?

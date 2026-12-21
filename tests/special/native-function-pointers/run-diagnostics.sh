@@ -26,7 +26,7 @@ separator=:
     -d "$OUT/bir"
 if dotnet "$BIR2CIR_DLL" "$OUT/cir" \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$OUT/input/NativeModifiers.dll")" \
-    "$OUT/bir/unsupported.bir.json" > "$OUT/modifiers.log" 2>&1; then
+    "$OUT/bir/unsupported.bir.msgpack" > "$OUT/modifiers.log" 2>&1; then
     die "Unrepresentable custom-modifier order reached CIR without a diagnostic"
 fi
 grep -q 'required/optional native modifier order is not supported' "$OUT/modifiers.log" \
@@ -41,7 +41,7 @@ grep -q 'required/optional native modifier order is not supported' "$OUT/modifie
 for name in box concat object safe-cast pointer-cast; do
     if dotnet "$BIR2CIR_DLL" "$OUT/$name-cir" \
         --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$ROOT/tests/special/native-function-pointers/reference/obj/Release/net10.0/ref/NativePointers.dll")" \
-        "$OUT/value-bir/unsupported-$name.bir.json" > "$OUT/$name.log" 2>&1; then
+        "$OUT/value-bir/unsupported-$name.bir.msgpack" > "$OUT/$name.log" 2>&1; then
         die "A native function pointer was admitted to an incompatible representation ($name)"
     fi
     grep -q 'native function-pointer value requires its exact signature' "$OUT/$name.log" \

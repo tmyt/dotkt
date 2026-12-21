@@ -22,8 +22,8 @@
          $(DotKtIntermediateBirPath)/.stamp bumps ONLY on a real recompile, so the whole chain (bir2cir -> ilemit)
          cascades exactly when the frontend produced new BIR and no-ops otherwise. -->
     <DotKtDll2KlibJobs Condition="'$(DotKtDll2KlibJobs)' == ''">$([System.Environment]::ProcessorCount)</DotKtDll2KlibJobs>
-    <DotKtCirFormat Condition="'$(DotKtCirFormat)' == ''">json</DotKtCirFormat>
-    <DotKtBirFormat Condition="'$(DotKtBirFormat)' == ''">json</DotKtBirFormat>
+    <DotKtCirFormat Condition="'$(DotKtCirFormat)' == ''">msgpack</DotKtCirFormat>
+    <DotKtBirFormat Condition="'$(DotKtBirFormat)' == ''">msgpack</DotKtBirFormat>
     <!-- CLR targeting packs exceed the upstream CLI's 64-entry ZIP cache. Keep project builds bounded but avoid
          reopening the usual reference universe on every metadata query; zero disables caching. -->
     <DotKtKlibZipFileAccessorCacheLimit Condition="'$(DotKtKlibZipFileAccessorCacheLimit)' == ''">256</DotKtKlibZipFileAccessorCacheLimit>
@@ -251,7 +251,7 @@
           Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);@(_DotKtStdlibInput);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);@(_DotKtRuntimeReference)"
           Outputs="$(DotKtIntermediateBirPath)/.stamp">
     <!-- Deletion-safety (#50): the BIR is globbed from $(DotKtIntermediateBirPath), which was never cleaned, so a deleted/renamed .kt
-         left a stale *.bir.json behind → the deleted class/function survived into the emitted DLL. Wiping the dir on
+         left a stale BIR file behind → the deleted class/function survived into the emitted DLL. Wiping the dir on
          every (already-deemed-necessary) recompile guarantees a fresh BIR set with no orphan artifact. This body only
          runs when the Inputs/Outputs check above deems a rebuild needed; the .stamp is recreated only after success. -->
     <RemoveDir Directories="$(DotKtIntermediateBirPath)" />

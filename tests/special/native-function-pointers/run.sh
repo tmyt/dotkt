@@ -26,11 +26,11 @@ separator=:
 "$KOTC" "$ROOT/tests/special/native-function-pointers/consumer.kt" -no-stdlib \
     -classpath "$FE_KLIB$separator$OUT/klib/NativePointers.klib$separator$OUT/klib/System.Runtime.klib$separator$OUT/klib/System.Collections.klib" -d "$OUT/bir"
 dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$reference")" \
-    "$OUT/bir/consumer.bir.json"
+    "$OUT/bir/consumer.bir.msgpack"
 dotnet "$ILEMIT_DLL" "$OUT/il" NativePointerConsumer \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$reference")" \
     --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$implementation")" \
-    "$OUT/cir"/*.cir.json
+    "$OUT/cir"/*.cir.msgpack
 write_runtimeconfig "$OUT/il" NativePointerConsumer
 cp "$STDLIB_RT_DLL" "$implementation" "$OUT/il/"
 actual="$(dotnet "$OUT/il/NativePointerConsumer.dll")"
@@ -49,11 +49,11 @@ dotnet "$DLL2KLIB_DLL" --out "$OUT/roundtrip-klib" @"$OUT/roundtrip.rsp"
     -d "$OUT/roundtrip-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/roundtrip-cir" \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$reference" "$OUT/il/NativePointerConsumer.dll")" \
-    "$OUT/roundtrip-bir/roundtrip.bir.json"
+    "$OUT/roundtrip-bir/roundtrip.bir.msgpack"
 dotnet "$ILEMIT_DLL" "$OUT/roundtrip-il" NativePointerRoundtrip \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$reference" "$OUT/il/NativePointerConsumer.dll")" \
     --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$implementation" "$OUT/il/NativePointerConsumer.dll")" \
-    "$OUT/roundtrip-cir"/*.cir.json
+    "$OUT/roundtrip-cir"/*.cir.msgpack
 write_runtimeconfig "$OUT/roundtrip-il" NativePointerRoundtrip
 cp "$STDLIB_RT_DLL" "$implementation" "$OUT/il/NativePointerConsumer.dll" "$OUT/roundtrip-il/"
 roundtrip_actual="$(dotnet "$OUT/roundtrip-il/NativePointerRoundtrip.dll")"

@@ -52,7 +52,7 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 			?: configuration?.get(CLIConfigurationKeys.METADATA_DESTINATION_DIRECTORY)
 			?: File("build/clr-out").also { it.mkdirs() }
 		outputDir.mkdirs()
-		val format = configuration.get(kotc.bir.BirFileCodec.outputFormat) ?: kotc.bir.BirFileFormat.JSON
+		val format = configuration.get(kotc.bir.BirFileCodec.outputFormat) ?: kotc.bir.BirFileFormat.MESSAGE_PACK
 
 		val messageCollector = configuration?.get(
 			org.jetbrains.kotlin.config.CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY)

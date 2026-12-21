@@ -20,7 +20,7 @@ public static class Bir2Cir
     /// Lower one application module from named, framed MessagePack BIR buffers produced
     /// by this toolchain. Names are logical paths used for diagnostics and output names.
     /// Compile references are assembly paths. Results include synthetic files and
-    /// use the CLI's default .cir.json names, without serializing or writing the models.
+    /// use logical .cir.json names regardless of the CLI transport, without serializing or writing the models.
     /// </summary>
     /// <remarks>
     /// Calls are serialized. Each call builds a fresh reference index and decodes a new
@@ -1875,7 +1875,7 @@ sealed class Pipeline
 enum BuildStdlibMode { App, Metadata, Runtime }
 
 sealed record DriverOptions(string OutDir, IReadOnlyList<string> CompileReferences, IReadOnlyList<string> Inputs,
-    BuildStdlibMode StdlibMode, bool ReflectionRestricted, DotKt.Cir.CirFileFormat CirFormat = DotKt.Cir.CirFileFormat.Json,
+    BuildStdlibMode StdlibMode, bool ReflectionRestricted, DotKt.Cir.CirFileFormat CirFormat = DotKt.Cir.CirFileFormat.MessagePack,
     bool Release = false)
 {
     // The pure-Kotlin REFERENCE stdlib surface (`--build-stdlib=metadata` -> DotKt.Private.Stdlib.dll) keeps kotlin.*
@@ -1901,7 +1901,7 @@ sealed record DriverOptions(string OutDir, IReadOnlyList<string> CompileReferenc
         var mode = BuildStdlibMode.App;
         var reflectionRestricted = false;
         var release = false;
-        var cirFormat = DotKt.Cir.CirFileFormat.Json;
+        var cirFormat = DotKt.Cir.CirFileFormat.MessagePack;
 
         for (var i = 1; i < args.Length; i++)
         {
