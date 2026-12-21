@@ -181,6 +181,11 @@ static partial class TypedPhysicalValueCoercion
         internal bool IsStackOnly(TypeNode type) => type is TypeNode.Fqn named
             && !(types.TryGetLocalOwner(named, out var local) && local.Arity == (named.Args?.Length ?? 0))
             && References?.IsByRefLikeFqn(named) == true;
+        internal bool CanCarryArray(TypeNode type) => Underlying(type) switch {
+            null => true,
+            TypeNode.Fqn named when types.TryGetLocalOwner(named, out var owner) => owner.Kind == "interface",
+            var actual => MayHoldArray(actual, this),
+        };
         internal bool HasDeclaredCarrier(TypeNode.Fqn target, TypeNode.Fqn source) =>
             (target.DeclarationAssembly == null && source.DeclarationAssembly == null && declaredCarriers.Contains((target.Name, source.Name)))
             || ReferencedCarrier?.Invoke(target, source) == true
@@ -1017,10 +1022,31 @@ static partial class TypedPhysicalValueCoercion
         if (args.Length == 0) signature ??= [];
         BirArrayGet Indexed(int i) => (args[i] is BirByRefOf a ? a.Inner.OrDefault() : args[i]) as BirArrayGet;
         bool ReferenceElement(TypeNode type) => type is not TypeNode.Fqn f || !index.IsValue(f);
-        if (signature == null || args.Length != signature.Length || !publishesReceiver &&
-            !signature.Where((t, i) => Publishes(t) || SignatureValueTypes.Of(t) is TypeNode.ByRef pointer &&
-                (Publishes(pointer.Of) || Indexed(i) != null && ReferenceElement(pointer.Of))).Any())
-            return null;
+        if (signature == null || args.Length != signature.Length) return null;
+        // The signature selects the boundary, not the value crossing it. A broad
+        // slot (notably object) does not turn a concrete class into an array.
+        var publishArgument = new bool[args.Length];
+        var stage = publishesReceiver;
+        var lastEffect = -1;
+        for (var i = 0; i < args.Length; i++)
+        {
+            var type = SignatureValueTypes.Of(signature[i]);
+            if (type is TypeNode.ByRef pointer)
+            {
+                publishArgument[i] = Publishes(pointer.Of);
+                stage |= Indexed(i) != null && ReferenceElement(pointer.Of);
+            }
+            else publishArgument[i] = Publishes(type) && index.CanCarryArray(ExprType(Graph(args[i]), scope, index));
+            stage |= publishArgument[i];
+            if (!ValueStability.IsDroppable((args[i] as BirGraphNode)?.Tag)) lastEffect = i;
+        }
+        if (!stage) return null;
+
+        // A later argument can overwrite a local. Snapshot it in source order
+        // only when moving its load past that evaluation could change the value.
+        bool DirectLoad(IBirExpression value, int position) =>
+            ValueStability.IsReReadable((value as BirGraphNode)?.Tag) ||
+            value is BirLocal && lastEffect <= position;
         var statements = new List<IBirStatement>();
         var exports = new List<IBirExpression>();
         var vectors = new List<IBirExpression>();
@@ -1063,7 +1089,8 @@ static partial class TypedPhysicalValueCoercion
                     new BirByRefOf { Inner = Field(receiver) }, Expression(Graph(receiver).DeepClone()), snapshot);
                 saved = new BirByRefLoad { Local = Retain(address, new TypeNode.ByRef(receiverType)).Name, Elem = receiverType };
             }
-            else saved = receiver is BirThis ? receiver : location && receiverType is TypeNode.Fqn named && index.IsValue(named)
+            else saved = receiver is BirThis || !publishesReceiver && DirectLoad(receiver, -1) ? receiver
+                : location && receiverType is TypeNode.Fqn named && index.IsValue(named)
                 ? new BirByRefLoad { Local = Address(receiver, new TypeNode.ByRef(receiverType)).Name, Elem = receiverType }
                 : Retain(receiver, receiverType);
             if (call is BirDelegateInvoke callback) callback.Recv = Field(saved);
@@ -1090,7 +1117,7 @@ static partial class TypedPhysicalValueCoercion
                 }
                 var address = Address(args[i], pointer);
                 args[i] = address;
-                if (Publishes(pointer.Of) && index.References?.IsOutputOnlyArgument(member, i) != true)
+                if (publishArgument[i] && index.References?.IsOutputOnlyArgument(member, i) != true)
                 {
                     dynamicValue |= pointer.Of is not TypeNode.Array;
                     var load = new BirByRefLoad { Local = address.Name, Elem = pointer.Of };
@@ -1099,9 +1126,10 @@ static partial class TypedPhysicalValueCoercion
             }
             else
             {
+                if (!publishArgument[i] && DirectLoad(args[i], i)) continue;
                 var saved = Retain(args[i], valueType);
                 args[i] = saved;
-                if (Publishes(valueType))
+                if (publishArgument[i])
                 {
                     dynamicValue |= valueType is not TypeNode.Array;
                     exports.Add(ExposureCandidate(saved.DeepClone(), valueType));

@@ -201,6 +201,7 @@ for proj in "${PROJECTS[@]}"; do
 	fi
 	if [[ "$proj" == "tests/basic" ]]; then
 		python3 "$ROOT/tests/basic/assert-numeric-operands-cir.py" "$dir/obj/$CONFIGURATION/net10.0/cir/MathTests.cir.json" || rc=1
+		python3 "$ROOT/tests/basic/assert-native-operands-cir.py" "$dir/obj/$CONFIGURATION/net10.0/cir/NativeOperands.cir.json" || rc=1
 		python3 "$ROOT/tests/basic/assert-data-class-array-content-cir.py" "$dir/obj/$CONFIGURATION/net10.0/cir/DataClassArrayContentTests.cir.json" || rc=1
 		python3 "$ROOT/tests/assert-protected-family-cir.py" basic "$dir/obj/$CONFIGURATION/net10.0/cir" || rc=1
 		if python3 "$ROOT/tests/basic/assert-inherited-mutable-iterator-cir.py" \
