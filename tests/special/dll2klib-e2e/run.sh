@@ -626,7 +626,7 @@ jq -e 'any(.. | objects | select(.name? == "checkRangeMembershipIdentity" and ha
     ([.. | objects | select(.method? == "contains")] | length) == 1 and
     any(.. | objects; .k? == "binOp" and .op? == "<"))' \
     "$OUT/cir/consumer.cir.json" >/dev/null || die "range membership replaced the foreign factory or lost the stdlib expansion"
-grep -q '"t": "ptr"' "$OUT/cir/consumer.cir.json" \
+jq -e 'any(.. | objects; .t? == "ptr")' "$OUT/cir/consumer.cir.json" >/dev/null \
 	|| die "bir2cir did not lower ClrPointer<T> to an exact unmanaged-pointer CIR type"
 dotnet "$ILEMIT_DLL" "$OUT/il" Consumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF" "$explicit_ref" "$PROPERTY_SLOTS")" \
@@ -646,7 +646,7 @@ bash "$ROOT/tests/run-ilverify.sh" \
 	'--allow-unmanaged-pointer=consumer.ConsumerKt::consumePointers()' \
 	'--allow-unmanaged-pointer=consumer.PointerOverride::Echo(void*)' \
 	"$OUT/il/Consumer.dll"
-grep -q '"k": "clrInstance"' "$OUT/cir/consumer.cir.json" \
+jq -e 'any(.. | objects; .k? == "clrInstance")' "$OUT/cir/consumer.cir.json" >/dev/null \
 	|| die "bir2cir did not bind the KLIB declaration to a CLR instance member"
 jq -e '[.. | objects | select(.k? == "clrStatic")]
         | length > 0 and all(.[]; .memberRef.callingConvention == "static" and (has("type") or has("method") | not))' \
