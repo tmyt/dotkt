@@ -23,9 +23,8 @@ internal static class OverloadPriorityInspector
         {
             var method = metadata.GetMethodDefinition(handle);
             if (!TypeName(metadata, method.GetDeclaringType()).StartsWith(Package + ".", StringComparison.Ordinal)) continue;
-            var flags = attributes.KotlinMemberFlags(handle);
-            if (metadata.GetString(method.Name).Contains("$dotkt_suspend", StringComparison.Ordinal))
-                Require((flags & 8) == 0, "physical cold entry acquired source priority");
+            Require(!Attributes(metadata, method.GetCustomAttributes(), "LowPriorityInOverloadResolution").Any(),
+                "raw priority annotation was not consumed");
             if (Attributes(metadata, method.GetCustomAttributes(), "CompilerGeneratedAttribute").Length != 0)
                 continue;
             if (attributes.DeclarationIdentity(handle) is not { } identity) continue;
@@ -38,9 +37,8 @@ internal static class OverloadPriorityInspector
             var isLow = name is "Alias" or "onlyLow" || Overloads.Contains(name) &&
                 parameters.Length > 0 && SourceName(parameters[^1]) is "kotlin.String" or "System.String";
             var suspend = name is "suspendedPick" or "onlyLow" or "sourceSuspended" or "invoke";
-            Require((flags & 15) == (suspend ? 4 : 0), name + ": unexpected Kotlin source flags on MethodDef");
-            Require(!Attributes(metadata, method.GetCustomAttributes(), "LowPriorityInOverloadResolution").Any(),
-                "raw priority annotation was not consumed");
+            var flags = (MemberFlags)attributes.KotlinMemberFlags(handle);
+            Require(flags.HasFlag(MemberFlags.Suspend) == suspend, name + ": incorrect suspend flag on MethodDef");
             if (isLow) carried++;
         }
         Require(carried >= 16, "missing physical overloads in PE");

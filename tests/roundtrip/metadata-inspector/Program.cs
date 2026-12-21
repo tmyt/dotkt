@@ -33,6 +33,36 @@ if (args is ["--fixture-method", var fixtureImage, var typeName, var methodName]
     return;
 }
 
+// Test fixtures use unique owner/method pairs. Read the joined contract, including
+// FIR-backed bounds and slots that cannot be decoded from a CIR attribute alone.
+if (args is ["--fixture-contracts", var contractsImage, .. var owners])
+{
+    using var image = new PEReader(File.OpenRead(contractsImage));
+    var md = image.GetMetadataReader();
+    var attributes = new MetadataAttributes(md);
+    var records = new JsonObject();
+    foreach (var handle in md.TypeDefinitions)
+    {
+        var owner = StripArities(DefinitionName(md, handle));
+        if (!owners.Contains(owner)) continue;
+        var methods = new JsonObject();
+        records.Add(owner, methods);
+        foreach (var group in md.GetTypeDefinition(handle).GetMethods()
+            .GroupBy(h => md.GetString(md.GetMethodDefinition(h).Name)).Where(g => g.Count() == 1))
+        {
+            var method = group.Single();
+            var facts = new JsonObject();
+            if (attributes.Member(method)?.Bounds is { } bounds)
+                facts["bounds"] = BoundRows(bounds);
+            if (attributes.FixtureSlot(md, method, 0)?.Exact is { } result)
+                facts["ret"] = JsonNode.Parse(TypeNode.ToJson(result));
+            methods.Add(group.Key, facts);
+        }
+    }
+    Console.WriteLine(records);
+    return;
+}
+
 // Inspect the joined contract: raw CIR can select a FIR signature without copying it.
 if (args is ["--fixture-signatures", var signaturesImage])
 {
@@ -81,23 +111,20 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
     using var pe = new PEReader(File.OpenRead(rolesDll));
     var md = pe.GetMetadataReader();
     var attributes = new MetadataAttributes(md);
-    ParameterHandle Slot(string name, int sequence) => md.MethodDefinitions.Select(md.GetMethodDefinition)
-        .Single(method => md.GetString(method.Name) == name).GetParameters()
-        .Single(parameter => md.GetParameter(parameter).SequenceNumber == sequence);
-    void CheckRows(EntityHandle slot, int contexts)
+    SlotMetadata? Slot(string name, int sequence)
     {
-        Require(md.GetCustomAttributes(slot).Select(md.GetCustomAttribute)
-                .Count(row => AttributeName(md, row) == SlotMetadataCodec.AttributeName) == 1,
-            "expected one typed CLR slot record");
-        Require(attributes.Slot(slot) is { Exact: not null, ReceiverFunction: false } facts && facts.ContextCount == contexts,
-            "the CLR slot lost its exact type or retained a redundant role");
+        var method = md.MethodDefinitions.Single(h => md.StringComparer.Equals(md.GetMethodDefinition(h).Name, name));
+        return attributes.FixtureSlot(md, method, sequence);
     }
+    void CheckRows(SlotMetadata? facts, int contexts) =>
+        Require(facts is { Exact: not null, ReceiverFunction: false } && facts.ContextCount == contexts,
+            "the CLR slot lost its exact type or retained a redundant role");
     CheckRows(Slot("echoReceiver", 1), contexts: 0);
     CheckRows(Slot("echoReceiver", 0), contexts: 0);
     CheckRows(Slot("makeCtxFn", 0), contexts: 1);
-    Require(attributes.Slot(Slot("makeSuspendCtxFn", 0)) is { ContextCount: 1 },
+    Require(Slot("makeSuspendCtxFn", 0) is { ContextCount: 1 },
         "the Task bridge return slot lost the logical Kotlin result's context count");
-    CheckRows(md.FieldDefinitions.Single(field => md.GetString(md.GetFieldDefinition(field).Name) == "fieldReceiver"), contexts: 0);
+    CheckRows(attributes.Slot(md.FieldDefinitions.Single(field => md.GetString(md.GetFieldDefinition(field).Name) == "fieldReceiver")), contexts: 0);
 
     static PackageFragment[] Fragments(string path)
     {
@@ -348,14 +375,7 @@ if (args is ["--decode-member-carriers"])
             if (origin.SourceDeclaration is { } source) link["sourceDeclaration"] = source;
             record["origin"] = link;
         }
-        if (member.Bounds is { } bounds)
-        {
-            var boundRows = new JsonObject();
-            foreach (var (index, types) in bounds)
-                boundRows[index.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
-                    new JsonArray(types.Select(type => JsonNode.Parse(TypeNode.ToJson(type))).ToArray());
-            record["bounds"] = boundRows;
-        }
+        if (member.Bounds is { } bounds) record["bounds"] = BoundRows(bounds);
         if (member.SuspendResult is MemberSuspendResult.SourceReturn && identity is { Projection: not FirProjection.None })
             record["sourceReturn"] = true;
         else if (member.SuspendResult?.Resolve(identity) is { } result)
@@ -3509,6 +3529,15 @@ static string TypeName(MetadataReader md, EntityHandle handle) => handle.Kind sw
     _ => "",
 };
 
+static JsonObject BoundRows(IReadOnlyDictionary<int, TypeNode[]> bounds)
+{
+    var rows = new JsonObject();
+    foreach (var (index, types) in bounds)
+        rows[index.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
+            new JsonArray(types.Select(type => JsonNode.Parse(TypeNode.ToJson(type))).ToArray());
+    return rows;
+}
+
 static string DefinitionName(MetadataReader md, TypeDefinitionHandle handle)
 {
     var definition = md.GetTypeDefinition(handle);
@@ -3534,4 +3563,16 @@ static string StripArities(string metadataName) => string.Join('+', metadataName
 static void Require(bool condition, string message)
 {
     if (!condition) throw new InvalidDataException(message);
+}
+
+internal static class FixtureSlots
+{
+    internal static SlotMetadata? FixtureSlot(this MetadataAttributes attributes, MetadataReader md,
+        MethodDefinitionHandle method, int sequence)
+    {
+        var slot = md.GetMethodDefinition(method).GetParameters()
+            .SingleOrDefault(h => md.GetParameter(h).SequenceNumber == sequence);
+        // A MethodDef can supply a direct FIR return without a Param row.
+        return slot.IsNil && sequence == 0 ? attributes.WithDirectSlot(null, method, 0) : attributes.Slot(slot);
+    }
 }

@@ -3,10 +3,11 @@
 
 import json
 import sys
+from functools import cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import slot_payloads
+from carrier_inspection import fixture_contracts
 
 
 def objects(node):
@@ -27,16 +28,13 @@ if len(sys.argv) != 3:
 with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
-decoded_types = slot_payloads(((node, "retAttrs", "Return") for node in objects(root)
-                               if "retAttrs" in node), sys.argv[2])
+@cache
+def contracts(owner):
+    return fixture_contracts(sys.argv[1], "DotKt.Tests.Basic.dll", owner, inspector=sys.argv[2])[owner]
 
 
-def logical_return(method):
-    payloads = [attribute for attribute in method.get("retAttrs", [])
-                if id(attribute) in decoded_types]
-    if len(payloads) != 1:
-        raise SystemExit(f"{method.get('name')} lost its exact Kotlin return metadata: {payloads!r}")
-    return decoded_types[id(payloads[0])]
+def logical_return(method, owner=root["fileClass"]):
+    return contracts(owner)[method["name"]]["ret"]
 
 if any(node.get("generatedEqualsFieldRead") is not None for node in objects(root)):
     raise SystemExit("CIR: unconsumed generated-equality field-read fact")
@@ -91,7 +89,7 @@ if len(this_upcasts) != 1 or not any(
     raise SystemExit(
         f"a this-based ordinary generic upcast did not retain its carrier: {this_upcasts!r}"
     )
-if this_upcasts[0].get("ret") != physical or logical_return(this_upcasts[0]) != this_target:
+if this_upcasts[0].get("ret") != physical or logical_return(this_upcasts[0], "RuntimeTypesExactThis") != this_target:
     raise SystemExit("a this-based generic upcast lost its complete logical return")
 
 composed = [
@@ -231,7 +229,7 @@ projection = returns[0]["value"]
 call = projection.get("e", {})
 if (
     invoke.get("ret") != physical
-    or logical_return(invoke) != closure_semantic
+    or logical_return(invoke, closure["nestedIn"] + "+" + closure_name) != closure_semantic
     or projection.get("type") != physical
     or call.get("k") != "callInstance"
     or call.get("ownerType") != carrier
@@ -278,7 +276,7 @@ sam_call = sam_projection.get("e", {})
 if (
     sam_projection.get("k") != "cast"
     or sam_projection.get("type") != physical
-    or logical_return(sam_methods[0]) != closure_semantic
+    or logical_return(sam_methods[0], sam["nestedIn"] + "+" + sam_name) != closure_semantic
     or sam_call.get("ownerType") != carrier
     or sam_call.get("method") != "$star$fuse$0"
     or sam_call.get("recv", {}).get("name") != "fusible"
