@@ -230,13 +230,6 @@ static partial class RoundtripMetadata
                 if (CallableDelta(MethodIdentity(method, false, nativeNames), linked) == null)
                     yield return id;
             }
-            foreach (var ctor in types.SelectMany(type => type.Ctors.OrEmpty()))
-            {
-                var source = ctor.RoundtripDeclarationIdentity.OrDefault();
-                if (source?.DeclarationId.OrDefault() is not { } id || linked.Contains(id)) continue;
-                if (CallableDelta(BuildIdentity(source, false, true, 0, ".ctor"), linked) == null)
-                    yield return id;
-            }
         }
     }
 

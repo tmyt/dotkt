@@ -281,11 +281,13 @@ dispatch entries) have neither a FIR declaration nor a nonempty callable delta.
 Only these entries need a supplemental MethodDef operand in the module envelope.
 A physical helper and a callable can both link to the same underlying method;
 the link alone cannot distinguish them. No lookup depends on a binding attribute
-being present. An executable payload belongs to its own MethodDef.
+being present. An executable payload belongs to its own MethodDef. A saved
+constructor call selects its module and MethodDef directly; no supplemental
+constructor entry or primary/secondary marker is needed in ordinary DLLs.
 
 Member key 20 is a callable delta (`clr-binding/1`), not a serialized ID. Keys 1
 (name), 3 (constructor kind) and 5 (reification) are unnecessary on FIR-linked
-methods. Unlinked declarations may need those facts. The separately built stdlib
+methods. Unlinked methods may still need names and reification. The separately built stdlib
 uses its own declaration source and reference/runtime map. Keys 2 (allocation), 4 (signature for
 lowered calls and source slot references), 6/7 (nullable/reflected witnesses)
 and 8 (frame) describe how to invoke the selected CLR definition. A witness is

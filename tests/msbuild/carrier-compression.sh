@@ -58,6 +58,9 @@ class Outer<T>(val first: T) {
         fun update(value: U): T { second = value; return first }
     }
 }
+class Hidden private constructor(val n: Int) {
+    companion object { fun make() = Hidden(7) }
+}
 fun <U, T : U> widen(value: T): U = value
 class BoundValue : LocalBound { override fun value() = 3 }
 fun <T : LocalBound> T.checkedIdentity(i: Int): T { check(value() == i); return this }
@@ -95,6 +98,7 @@ fun main() {
     check(arrayIdentity(array) === array)
     val inner = Outer("outer").Inner(1)
     check(inner.update(2) == "outer" && inner.second == 2)
+    check(Hidden.make().n == 7)
     val item = BoundValue()
     check(item.checkedIdentity(3) === item)
     var called = false
@@ -151,6 +155,7 @@ bindings=[r for r in debug if r['name']=='KotlinClrBindingAttribute']
 types=[r for r in bindings if r['target'] >> 24 == 0x02]
 assert not any(r['raw'] in (bytes.fromhex('810001'),bytes.fromhex('810003')) for r in types), 'FIR-linked owner repeated its role'
 assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'
+assert not any(r['method']=='.ctor' for r in bindings), 'redundant constructor binding'
 assert not any(r['method'] in ('unchanged','get_number','get_label','set_label','get_saved','set_saved') for r in bindings), 'redundant binding on plain declaration'
 assert not any(r['slotOwner'] in ('relay', 'captured', 'boundedIdentity', 'checkedIdentity', 'labelLength', 'unchanged', 'get_label', 'set_label') for r in bindings), 'duplicate exact slot'
 assert not any(r['raw']==bytes.fromhex('810002') for r in types), 'duplicate implementation role'

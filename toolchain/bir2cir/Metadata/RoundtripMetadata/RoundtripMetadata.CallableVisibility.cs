@@ -40,7 +40,9 @@ static partial class RoundtripMetadata
     {
         if (identity is not { PhysicalOnly: false }) return null;
         if (firLinks == null) return identity; // The stdlib has a separate declaration source.
-        var delta = firLinks.Contains(identity.Id)
+        // Unlinked constructors have no source API. Saved bodies select the
+        // exact MethodDef and do not need the primary/secondary distinction.
+        var delta = firLinks.Contains(identity.Id) || identity.ConstructorPrimary.HasValue
             ? identity with { DistinctName = null, ConstructorPrimary = null, Reified = null }
             : identity;
         return delta == new DeclarationIdentityMetadata(identity.Id) ? null : delta;
