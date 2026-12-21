@@ -56,7 +56,7 @@ dotnet publish "$ROOT/tests/ilverify/trimmed-control-flow/TrimmedFlow.csproj" -c
     --use-current-runtime --self-contained true -p:ProbeDirectory="$probe_dir" -o "$OUT/trimmed"
 "$OUT/trimmed/TrimmedFlow"
 
-# Reuse this real Kotlin compilation: only lower once more for the alternate codec.
+# Reuse this real Kotlin compilation for the alternate codec and mixed-input probe.
 # Both emitters receive the same physical graph, assembly identity and target universe.
 python3 - "$OUT/obj/Release/net10.0" <<'PY'
 from pathlib import Path
@@ -116,6 +116,9 @@ for format in json MsgPack; do
     [[ -z "$(find "$OUT/obj/Release/net10.0/bir" -maxdepth 1 -name "*.bir.$old_format" -print -quit)" ]] || die "Stale BIR format survived recompilation"
     [[ "$(dotnet "$probe_dir/TargetUniverseProbe.dll")" == target-universe ]] || die "SDK BIR $format runtime differs"
     cmp "$raw" "$probe_dir/TargetUniverseProbe.dll" || die "BIR codecs changed deterministic CIL/metadata"
+    if [[ "${format,,}" == json ]]; then
+        cp "$OUT/obj/Release/net10.0/bir/PrimitiveNames.bir.json" "$OUT/"
+    fi
     if [[ "${format,,}" == msgpack ]]; then
         stable_bir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")"
         stable_cir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/cir/.stamp.msgpack.Release")"
@@ -126,6 +129,29 @@ for format in json MsgPack; do
         [[ "$(stat -c '%y' "$OUT/obj/Release/net10.0/cir/.stamp.msgpack.Release")" == "$stable_cir_stamp" ]] || die "Unchanged binary CIR reran lowering"
     fi
 done
+
+# Use fresh processes for byte comparisons: generated local names can differ across calls.
+mixed="$OUT/mixed"
+mkdir -p "$mixed"
+python3 - "$OUT" <<'PY'
+from pathlib import Path
+import sys, zlib
+out = Path(sys.argv[1])
+bir = out / "obj/Release/net10.0/bir"
+frame = (bir / "LocalFaces.bir.msgpack").read_bytes()
+prefix = b"DOTKT\0BIR\0MSGPACK+DEFLATE\0"
+payload = zlib.decompress(frame[len(prefix)+4:], -zlib.MAX_WBITS)
+(out / "mixed/LocalFaces.bir.msgpack").write_bytes(b"DOTKT\0BIR\0MSGPACK\0" + payload)
+encoder = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+json = (out / "PrimitiveNames.bir.json").read_bytes()
+(out / "mixed/PrimitiveNames.bir.json.deflate").write_bytes(encoder.compress(json) + encoder.flush())
+PY
+cp "$OUT/obj/Release/net10.0/bir/TargetUniverseProbe.bir.msgpack" "$mixed/"
+refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
+dotnet "$BIR2CIR_DLL" "$OUT/mixed-cir" --cir-format=json --configuration Release --compile-refs "$refs" "$mixed"/*.bir.*
+diff -qr "$OUT/json-cir" "$OUT/mixed-cir"
+dotnet run --project "$ROOT/tests/ir/bir-graph/Probe.csproj" --no-launch-profile \
+    -p:DotKtBir2CirPath="$BIR2CIR_DLL" -- --lower "$OUT" "$refs"
 
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release -- \
     "$raw" "$ILEMIT_DLL"

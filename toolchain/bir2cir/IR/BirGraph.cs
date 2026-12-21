@@ -351,8 +351,8 @@ internal static partial class BirGraphJson
 {
     delegate T Reader<T>(ref Utf8JsonReader reader);
 
-    internal static BirFileDeclaration ReadFile(byte[] content)
-        => BirCarrier.DecodeBody(BirCarrier.JsonV1, content, ReadBirFileDeclaration);
+    internal static BirFileDeclaration ReadFile(ReadOnlySpan<byte> content)
+        => BirCarrier.ReadJsonBody(content, ReadBirFileDeclaration);
 
     internal static void WriteOptional<T>(Utf8JsonWriter writer, string name, OptionalField<T> field,
         Action<Utf8JsonWriter, T> write)
