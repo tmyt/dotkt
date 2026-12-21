@@ -5,9 +5,19 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.41-rc1 (2026-12-21)
+
+Rebuild Kotlin libraries and their consumers together with this SDK. The compiler metadata format has changed.
+
+- Preserve Kotlin declarations across DLLs using FIR metadata and emitted CLR definition rows.
+  The SDK now links the reference and runtime stdlib assemblies at package build time
+  instead of persisting compiler declaration IDs in libraries (#2328, #2407, #2406).
+- Fix `super` calls through a generic base class when an intermediate class repeats an
+  implemented interface (#2597).
+- Report Kotlin diagnostic IDs in MSBuild format (#2331) and avoid redundant array
+  checks when passing values to CLR APIs (#2588).
 - The SDK embeds managed `EmbeddedResource` items in the implementation DLL before
   post-compilation targets run. Resource-only changes skip Kotlin compilation (#2587).
-
 - Breaking host API change: [`Bir2Cir.Lower`](docs/bir-cir-spec.md#hosting-bir2cir) takes
   explicit `BirBuffer` inputs instead of tuples. Mix JSON and MessagePack, plain
   or DEFLATE-compressed, in one module without temporary files (#2605).
