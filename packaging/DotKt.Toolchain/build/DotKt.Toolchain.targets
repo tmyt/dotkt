@@ -395,14 +395,17 @@
         ReferenceAssembly="@(_DotKtIntermediateRefAssembly->'%(FullPath)')"
         PortablePdb="@(_DotKtPortablePdb->'%(FullPath)')"
         NoWin32Manifest="$(_DotKtNoWin32Manifest)" Win32Manifest="$(_DotKtSelectedManifest)"
-        Win32Resource="$(Win32Resource)" ApplicationIcon="$(ApplicationIcon)" Attributes="@(_DotKtAssemblyAttribute)" />
+        Win32Resource="$(Win32Resource)" ApplicationIcon="$(ApplicationIcon)" Attributes="@(_DotKtAssemblyAttribute)"
+        EmbeddedResources="@(EmbeddedResource)">
+      <Output TaskParameter="ResourceInputs" ItemName="_DotKtManagedResourceInput" />
+    </DotKt.Build.WriteAssemblyOptions>
   </Target>
 
   <!-- Both images and the optional PDB are inputs to the completion check: a missing or newer artifact invalidates the stamp.
        Comparing them only with the stamp, written after emission and its hook, avoids treating the earlier
        implementation write as stale relative to the later reference write. -->
   <Target Name="DotKtIlEmit" AfterTargets="CoreCompile" DependsOnTargets="DotKtBir2Cir;DotKtResolveReferenceSets;DotKtComputeEmitOptions"
-          Inputs="$(DotKtIntermediateCirPath)/.stamp;$(DotKtIlEmit);$(DotKtBuildTasks);@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput)"
+          Inputs="$(DotKtIntermediateCirPath)/.stamp;$(DotKtIlEmit);$(DotKtBuildTasks);@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput)"
           Outputs="$(_DotKtIlEmitStamp)">
     <Error Condition="'$(ProduceReferenceAssembly)' == 'true' and '@(_DotKtIntermediateRefAssembly->Count())' != '1'"
            Text="DotKt: reference assembly emission requires one SDK IntermediateRefAssembly path." />

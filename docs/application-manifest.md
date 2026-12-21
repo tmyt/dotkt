@@ -18,8 +18,8 @@ to Roslyn's public resource-generation API, including the resolved `Win32Manifes
 No placeholder C# assembly is compiled. The final declarations and method bodies
 are emitted from CIR. The standard SDK apphost
 then carries it into the final Windows executable for build and publish. Executable outputs use resource ID 1;
-Library outputs use DLL isolation-aware resource ID 2, matching C#. No managed `EmbeddedResource`,
-sidecar copy or post-build patch is needed. Changing the file, switching it or clearing the property is an
+Library outputs use DLL isolation-aware resource ID 2, matching C#. The Windows manifest needs no managed
+`EmbeddedResource`, sidecar copy or post-build patch. Changing the file, switching it or clearing the property is an
 incremental emission input; unchanged builds do not re-emit, and manifest-only changes do not recompile Kotlin.
 
 The final-executable behavior applies to normal `Exe`/`WinExe` managed applications with a Windows PE apphost. `UseAppHost=false`
@@ -74,3 +74,14 @@ generation is not implemented, and build/publish/pack do not advertise a nonexis
 
 See [Microsoft's manifest compiler option](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-options/resources#win32manifest)
 and [application manifests](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests).
+
+## Managed resources
+
+Use `<EmbeddedResource Include="Data/config.bin" LogicalName="settings" />` in an `ItemGroup` to
+read the bytes with `Assembly.GetManifestResourceStream("settings")`. Omit `LogicalName` to use
+the SDK's manifest name. For `.resx` the SDK compiles the payload and the default name ends in
+`.resources`. Entries are public by default; use `Access="private"` for a private resource.
+Duplicate names and culture-specific items (`WithCulture=true`) fail the build.
+
+These resources are in the implementation DLL before post-compilation targets run, not in the
+reference assembly or the native Windows resource section. Changing a payload only requires re-emission.

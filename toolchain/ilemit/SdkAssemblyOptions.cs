@@ -16,6 +16,8 @@ sealed class SdkAssemblyOptions
     public string ApplicationIcon { get; set; }
     public string NativeResource { get; set; }
     public string NativeResourceSdkAssembly { get; set; }
+    public List<ManagedResource> ManagedResources { get; set; } = [];
+    public sealed record ManagedResource(string Name, string Path, bool IsPublic);
     public List<AttributeValue> Attributes { get; set; } = [];
     public sealed record AttributeValue(string Type, string Value, string IsLiteral, string TypeName);
 

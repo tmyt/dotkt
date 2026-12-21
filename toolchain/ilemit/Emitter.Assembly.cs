@@ -832,6 +832,24 @@ sealed partial class Emitter
         return (f.Name, ConstructedType(UnscopedType(f.Name, args.Length), args));
     }
 
+    BlobBuilder WriteManagedResources(MetadataBuilder metadata)
+    {
+        if (_managedResources is not { Count: > 0 }) return null;
+        var data = new BlobBuilder();
+        foreach (var resource in _managedResources)
+        {
+            // An embedded ManifestResource points to the length prefix in the CLR resources directory.
+            metadata.AddManifestResource(resource.IsPublic ? ManifestResourceAttributes.Public : ManifestResourceAttributes.Private,
+                metadata.GetOrAddString(resource.Name), default, (uint)data.Count);
+            using var input = File.OpenRead(resource.Path);
+            var size = checked((int)input.Length);
+            data.WriteInt32(size);
+            if (data.TryWriteBytes(input, size) != size) throw new EndOfStreamException(resource.Path);
+            data.Align(8);
+        }
+        return data;
+    }
+
     void Save(PersistedAssemblyBuilder ab, MethodBuilder entry, IReadOnlyList<EncodedAttribute> localAssemblyAttrs)
     {
         // How much of what these documents carry this build put through the parity check. A measurement, not
@@ -842,6 +860,7 @@ sealed partial class Emitter
         foreach (var attribute in localAssemblyAttrs)
             metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),
                 MetadataTokens.EntityHandle(attribute.Constructor.MetadataToken), metadata.GetOrAddBlob(attribute.Blob));
+        var managedResources = WriteManagedResources(metadata);
         var applyOrderedSignatures = PrepareOrderedSignatures(metadata);
         var peHeader = new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll);
         var entryPoint = entry != null && _referenceAssemblyPath == null
@@ -855,6 +874,7 @@ sealed partial class Emitter
         var peBuilder = new ManagedPEBuilder(
             peHeader, new MetadataRootBuilder(metadata), ilStream,
             mappedFieldData: fieldData,
+            managedResources: managedResources,
             nativeResources: _nativeResources,
             debugDirectoryBuilder: debugDirectory,
             entryPoint: entryPoint,

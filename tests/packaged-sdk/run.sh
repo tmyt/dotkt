@@ -14,6 +14,7 @@
 #   incremental-emission — C#-only recompilation retains Kotlin execution/metadata and separate consumers;
 #              true no-op rebuilds preserve DLL timestamps and skip downstream C# compilation.
 #   application-manifest — Windows apphost native manifest parity with C#, build/publish and incremental inputs.
+#   embedded-resource — CLR manifest resource parity with C# before post-processing, incremental emission.
 #   reference-assembly — opt-in SDK reference image used by both Kotlin and C# ProjectReferences.
 #   portable-pdb — Kotlin source maps and matching PE/PDB identity through build, publish, and clean.
 #   multi-target-klib-references — one parallel two-TFM producer plus matching C# and DotKt consumers: preserve
@@ -1547,6 +1548,11 @@ fi
 case_incremental_emission
 case_carrier_compression
 case_application_manifest
+if bash "$ROOT/tests/packaged-sdk/embedded-resource/run.sh" "$FEED" "$VER" "$WS/embedded-resource" >"$WS/embedded-resource.log" 2>&1; then
+	pass embedded-resource
+else
+	fail embedded-resource "managed resource regression" "$(tail -40 "$WS/embedded-resource.log")"
+fi
 case_managed_versions
 case_jit_debugging
 case_reference_assembly
