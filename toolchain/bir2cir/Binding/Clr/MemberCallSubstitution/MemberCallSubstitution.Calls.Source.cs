@@ -259,21 +259,11 @@ static partial class MemberCallSubstitution
                 // owning a Kotlin declaration. Bind the projection published
                 // on this exact TypeDef for the selected source lineage.
                 var role = localKind == "get" ? "getter" : "setter";
-                var selectedSlots = ReferenceMetadataIndex.DeclaredPropertyChain(null, node.Overrides, role);
+                var selectedSlots = node.Overrides.Where(edge => edge.Kind.OrDefault() == role)
+                    .Select(edge => edge.DeclarationId.OrDefault()).OfType<string>().ToArray();
                 if (refs.PublishedInheritedProjection(owner, selectedSlots) is { } entry)
                 {
                     node.DeclarationId = entry;
-                    return null;
-                }
-                // The override owners are in the receiver declaration's frame, not the caller's.
-                // Keep an inherited Kotlin accessor as a Kotlin call so the applied declaring
-                // type and its accessor are projected together (including existential receivers).
-                if (selectedSlots.Length != 0 && refs.FindReachedDeclaration(owner, selectedSlots, out var reached) == SlotLookup.Declared
-                    && reached.Declaration.AccessorKind == localKind && reached.Declaration.DeclarationId is { } id
-                    && !refs.TryDeclarationClrBinding(id, out _))
-                {
-                    var applied = reached.Declarer with { Args = reached.AppliedArguments(owner.Args) };
-                    node.Instance.Target = BirInstanceTarget.Kotlin(applied, id, overrides: node.Instance.Overrides);
                     return null;
                 }
             }
@@ -317,8 +307,7 @@ static partial class MemberCallSubstitution
                         if (candidate.Owner.OrDefault() is TypeNode.Fqn propertyOwner && candidate.Kind.OrDefault() == role
                             && ReferenceMetadataIndex.DeclaredPropertyChain(candidate) is { Length: > 0 } edgeChain
                             && !edgeChain.Any(_localPropertyAccessors.ContainsKey)
-                            && refs.TryDeclaredPropertyAccessor(candidate.SelectedPublicDeclaration.OrDefault() ? propertyOwner
-                                : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(propertyOwner, owner.Args ?? []), [], edgeChain, kind,
+                            && refs.TryDeclaredPropertyAccessor(propertyOwner, Array.Empty<TypeNode>(), edgeChain, kind,
                                 out var bclPropertyOwner, out var physicalProperty, out var accessor))
                         {
                             return SelectedProperty(node, bclPropertyOwner, physicalProperty, access,

@@ -11,6 +11,8 @@ import inheritedcarrier.NameContract
 import inheritedcarrier.LabelReader
 import inheritedcarrier.LabelBase
 import inheritedcarrier.IntLabel
+import inheritedcarrier.SharedLabel
+import inheritedcarrier.SharedIntLabel
 import inheritedcarrier.GenericBase
 import inheritedcarrier.GenericMiddle
 import inheritedcarrier.UnitMiddle
@@ -46,8 +48,13 @@ class InheritedCarrierRoundtripTests {
     fun inheritedAccessorsUseTheProjectedDeclaringInterface() {
         val value: LabelReader<Int> = IntLabel()
         assertEquals("initial", readLabel(value))
-        if (value is LabelBase<*>) value.label = "changed"
+        if (value is LabelBase<*>) {
+            value.label = "changed"
+            assertEquals("changed", value.readLocally())
+        }
         assertEquals("changed", value.label)
+        val shared: LabelReader<Int> = SharedIntLabel()
+        assertEquals("shared", if (shared is SharedLabel<*>) shared.label else "other")
     }
 
     @TestAttribute

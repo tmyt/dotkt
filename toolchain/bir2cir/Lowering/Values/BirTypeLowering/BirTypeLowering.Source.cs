@@ -33,10 +33,13 @@ static partial class BirTypeLowering
             // Publish their MethodDef identities before projection consumes the selected edges.
             if (declaration?.Name.OrDefault() is string owner)
                 foreach (var slot in declaration.Methods.OrEmpty())
-                    if (slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault() && !slot.DeclarationId.HasValue
+                    if (slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault()
                         && !slot.RoundtripDeclarationIdentity.HasValue
                         && RoundtripMetadata.SelectedOverrideIds(slot) is { Length: > 0 } selected)
+                    {
                         RoundtripMetadata.PublishInheritedMethod(slot, owner, selected);
+                        slot.DeclarationSourceName = default;
+                    }
             if (node is BirNew construction)
             {
                 if (!construction.Args.HasValue || !construction.ArgTypes.HasValue)

@@ -2048,6 +2048,9 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 		?: error("accessor '$propName' has no corresponding property")
 	val accAttrs = sourceAttributes(acc.annotations + propertyBindingAnnotations(property))
 	val inheritedEvent = true.takeIf { isClrEventProperty(property) && isInheritedSynthetic(acc) }
+	// An abstract class can materialize an inherited property just like an interface.
+	// The accessor represents its selected override lineage, not a new declaration.
+	val inheritedSlot = isAbstract && inheritedEvent != true && isInheritedSynthetic(acc)
 	// The synthetic getter's body and its declaration view use one selection.
 	val inheritedGetter = if (inheritedEvent != true || !isGetter) null else when {
 		eventRead?.nativeEvent != null -> kotc.bir.BirInheritedEventGetter("native", eventRead.nativeEvent.addKey)
@@ -2061,7 +2064,7 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 		objectOverride = false, vis = vis,
 		typeParams = typeParameterDeclarations(acc.typeParameters, includeAnnotations = true).takeIf { it.isNotEmpty() },
 		params = ps, ret = ret, retCtxFnType = returnContextFunctionCount(acc), mods = functionModifiers(acc), body = body,
-		inheritedEventGetter = inheritedGetter, fakeOverride = inheritedEvent,
+		inheritedEventGetter = inheritedGetter, fakeOverride = true.takeIf { inheritedSlot || inheritedEvent == true },
 		attrs = accAttrs, overrides = overrideDeclarations(acc, ordinaryPropertySlots = true))
 }
 

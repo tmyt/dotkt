@@ -88,7 +88,9 @@ static partial class RoundtripMetadata
     internal static void PublishInheritedMethod(BirFunctionDeclaration method, string owner, string[] selected,
         bool allocate = false)
     {
-        var id = DeclarationIdentityBinding.InheritedProjectionId(owner, selected);
+        // Local calls can already target the materialized slot. Keep that key for
+        // allocation; consumers of the DLL identify the view by its selected sources.
+        var id = method.DeclarationId.OrDefault() ?? DeclarationIdentityBinding.InheritedProjectionId(owner, selected);
         if (allocate) method.DeclarationId = id;
         method.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
             DeclarationId = id, InheritedSources = selected.Distinct(StringComparer.Ordinal).ToArray(),
