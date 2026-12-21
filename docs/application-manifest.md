@@ -79,8 +79,11 @@ and [application manifests](https://learn.microsoft.com/en-us/windows/win32/sbsc
 
 Use `<EmbeddedResource Include="Data/config.bin" LogicalName="settings" />` in an `ItemGroup` to
 read the bytes with `Assembly.GetManifestResourceStream("settings")`. Omit `LogicalName` to use
-the SDK's manifest name. For `.resx` the SDK compiles the payload and the default name ends in
-`.resources`. Entries are public by default; use `Access="private"` for a private resource.
+the SDK's `ManifestResourceName`. DotKt honors an explicit `ManifestResourceName` even for raw
+files where C# might otherwise use the file name. For `.resx` the SDK compiles the payload and
+the default name ends in `.resources`. With `GenerateResource="false"`, a Resx item needs
+a precompiled `OutputResource` to be embedded; the source XML is not used instead.
+Entries are public by default; use `Access="private"` for a private resource.
 Duplicate names and culture-specific items (`WithCulture=true`) fail the build.
 
 These resources are in the implementation DLL before post-compilation targets run, not in the

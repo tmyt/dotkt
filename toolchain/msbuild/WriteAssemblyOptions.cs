@@ -25,12 +25,22 @@ public sealed class WriteAssemblyOptions : Microsoft.Build.Utilities.Task
     public ITaskItem[] EmbeddedResources { get; set; } = [];
     [Output] public string[] ResourceInputs { get; private set; } = [];
 
-    static SdkAssemblyOptions.ManagedResource ResolveResource(ITaskItem item)
+    static SdkAssemblyOptions.ManagedResource? ResolveResource(ITaskItem item)
     {
         if (item.GetMetadata("WithCulture").Equals("true", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"DotKt: culture-specific EmbeddedResource '{item.ItemSpec}' is not supported (WithCulture=true).");
 
-        var output = item.GetMetadata("OutputResource");
+        // Match the SDK's compile inputs: only Resx items use generated payloads. A disabled
+        // generator can supply a precompiled resource, but never embed the source XML instead.
+        var resx = item.GetMetadata("Type").Equals("Resx", StringComparison.OrdinalIgnoreCase);
+        var path = resx ? item.GetMetadata("OutputResource") : item.GetMetadata("FullPath");
+        var precompiled = resx && item.GetMetadata("GenerateResource").Equals("false", StringComparison.OrdinalIgnoreCase);
+        if (resx && path.Length == 0)
+        {
+            if (precompiled) return null;
+            throw new InvalidDataException($"DotKt: EmbeddedResource '{item.ItemSpec}' has no compiled OutputResource.");
+        }
+
         var name = item.GetMetadata("LogicalName");
         if (name.Length == 0)
         {
@@ -38,17 +48,21 @@ public sealed class WriteAssemblyOptions : Microsoft.Build.Utilities.Task
             if (name.Length == 0)
                 throw new InvalidDataException($"DotKt: no resolved manifest resource name for '{item.ItemSpec}'.");
             // CoreResGen uses the SDK's resolved name as the stem of the compiled resource.
-            if (output.Length != 0) name += ".resources";
+            if (resx && !precompiled) name += ".resources";
         }
-        return new(name, output.Length == 0 ? item.GetMetadata("FullPath") : Path.GetFullPath(output),
-            !item.GetMetadata("Access").Equals("private", StringComparison.OrdinalIgnoreCase));
+        var access = item.GetMetadata("Access");
+        var isPublic = access.Length == 0 || access.Equals("public", StringComparison.OrdinalIgnoreCase);
+        if (!isPublic && !access.Equals("private", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"DotKt: EmbeddedResource '{item.ItemSpec}' Access must be public or private.");
+        return new(name, Path.GetFullPath(path), isPublic);
     }
 
     public override bool Execute()
     {
         try
         {
-            var resources = EmbeddedResources.Select(ResolveResource).OrderBy(r => r.Name, StringComparer.Ordinal).ToArray();
+            var resources = EmbeddedResources.Select(ResolveResource).OfType<SdkAssemblyOptions.ManagedResource>()
+                .OrderBy(r => r.Name, StringComparer.Ordinal).ToArray();
             for (int i = 1; i < resources.Length; i++)
                 if (resources[i].Name == resources[i - 1].Name)
                     throw new InvalidDataException($"DotKt: duplicate manifest resource name '{resources[i].Name}'.");

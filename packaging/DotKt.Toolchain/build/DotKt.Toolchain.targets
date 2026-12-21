@@ -367,8 +367,10 @@
   <Target Name="DotKtGetAssemblyAttributes" DependsOnTargets="GetAssemblyAttributes"
           Condition="'$(GenerateAssemblyInfo)' == 'true'" />
 
-  <Target Name="DotKtComputeEmitOptions" BeforeTargets="CoreCompile"
-          DependsOnTargets="DotKtInitializeIntermediatePaths;SetWin32ManifestProperties;DotKtGetAssemblyAttributes">
+  <!-- Snapshot resources as an emit dependency, after all BeforeTargets="CoreCompile" producers.
+       A direct Compile invocation does not schedule PrepareResources like Build does. -->
+  <Target Name="DotKtComputeEmitOptions"
+          DependsOnTargets="DotKtInitializeIntermediatePaths;PrepareResources;SetWin32ManifestProperties;DotKtGetAssemblyAttributes">
     <PropertyGroup>
       <_DotKtResolvedOptimize>$(Optimize)</_DotKtResolvedOptimize>
       <_DotKtResolvedOptimize Condition="'$(_DotKtResolvedOptimize)' == ''">false</_DotKtResolvedOptimize>
