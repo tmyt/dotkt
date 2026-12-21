@@ -75,15 +75,16 @@ public static class Bir2Cir
     static BirBuffer ReadInput(string input)
     {
         var path = Path.GetFullPath(input);
-        var content = File.ReadAllBytes(path);
-        var format = path switch
+        if (path.EndsWith(".bir.msgpack", StringComparison.Ordinal))
         {
-            _ when path.EndsWith(".bir.msgpack", StringComparison.Ordinal) => BirFileCodec.MessagePackFormat(content),
-            _ when path.EndsWith(".bir.json.deflate", StringComparison.Ordinal) => BirFormat.JsonDeflate,
-            _ when path.EndsWith(".json", StringComparison.Ordinal) => BirFormat.Json,
-            _ => throw new UsageException($"bir2cir: unknown BIR input format: {path}"),
-        };
-        return new BirBuffer(path, content, format);
+            var content = File.ReadAllBytes(path);
+            return new BirBuffer(path, content, BirFileCodec.MessagePackFormat(content));
+        }
+        if (path.EndsWith(".bir.json.deflate", StringComparison.Ordinal))
+            return new BirBuffer(path, File.ReadAllBytes(path), BirFormat.JsonDeflate);
+        if (path.EndsWith(".json", StringComparison.Ordinal))
+            return new BirBuffer(path, File.ReadAllBytes(path), BirFormat.Json);
+        throw new UsageException($"bir2cir: unknown BIR input format: {path}");
     }
 
     static void Run(DriverOptions options)
