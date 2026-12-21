@@ -270,8 +270,8 @@ declarations. Its `dotkt.binding` and `dotkt.setter` operands select MethodDefs.
 readers index those rows by module and token before rewriting the graph. A property
 link to an event adder selects the Event row, not a Kotlin getter. No binding is
 needed to mark an ordinary source method, rename it, mark a primary constructor,
-repeat a getter name or describe an overload whose entire signature is proven
-to map to native scalars. Unit, Nothing and transformed signatures are not
+repeat a getter name or describe an overload whose selected FIR signature
+already supplies its positional slots. Unit, Nothing and transformed signatures are not
 native scalar proofs. A lookup never reselects by spelling. Both tools read the container and receiver roles from the same selected
 FIR records, independently of post-plugin placement. A moved declaration that would imply a different owner role needs
 an explicit physical role; this takes precedence over the linked default.
@@ -292,10 +292,13 @@ and 8 (frame) describe how to invoke the selected CLR definition. A witness is
 not a source parameter; its physical type is already in the CLI signature.
 When the selected FIR function supplies the exact type graph, key 4 is a
 projection: bit 0 selects its signature and bit 1 applies it directly to slots.
-An independent member flag selects FIR bounds, including explicit empty bounds
-when clearing physical constraints. A slot-only flag can map exact physical slots
-to FIR without creating an overload signature. If only some slots match, each
-shared occurrence references its selected FIR parameter or result directly. Both tools project the same
+Frames and witnesses already require a signature, so the positional FIR
+projection is implicit for them and key 4 is omitted in that case.
+The selected FIR method supplies its bounds (including explicit empty bounds)
+and positional slot types by default, even without any binding attribute or
+return Param row. This does not create an overload signature. Lowering records
+a changed slot type, a distinct physical role, or a non-positional layout;
+only a proven remapped occurrence can refer to another source position. Both tools project the same
 fragment, including its classifier scopes. Only the writer compares type
 graphs, after representation selection; no comparison chooses a declaration.
 Where lowering retains the complete ordered source parameter and return

@@ -83,15 +83,17 @@ static partial class RoundtripMetadata
             var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
             if (callable?.Signature is { } original && sourceTypes?.Matches(original) == true)
             {
-                var projection = FirProjection.Signature;
-                if (original.DirectSlots) projection |= FirProjection.DirectSlots;
-                callable = callable with { Projection = projection };
+                // Sharing a Kotlin name with another declaration does not by
+                // itself change the ABI. The exact token and its positional
+                // slots already identify and describe this overload.
+                if (original.DirectSlots && !identity.SignatureAllocated && identity.NullableFrame == null &&
+                    identity.NullableWitness == null && identity.Reified == null && suspend == null)
+                    callable = CallableDelta(identity with { Signature = null }, firLinks);
+                else
+                    callable = callable with { Projection = original.DirectSlots
+                        ? FirProjection.Signature | FirProjection.DirectSlots : FirProjection.Signature };
             }
-            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true)
-            {
-                method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.FirBounds;
-                bounds = null;
-            }
+            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true) bounds = null;
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
             var placement = method.RoundtripPropertyPlacement.OrDefault();
             var facts = new MemberMetadata((MemberFlags)method.RoundtripMemberFlags.OrDefault(),

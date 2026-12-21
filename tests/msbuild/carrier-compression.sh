@@ -39,12 +39,14 @@ typealias LargeAlias = (String, String, String, String, String, String, String, 
 fun relay(value: LargeAlias): LargeAlias = value
 class Plain(val number: Int) {
     var label: String = "label"
+    var transform: (Int) -> Int = { it }
     private var saved = 0
     fun unchanged(i: Int): Int { saved = i; return saved }
 }
 @kotlin.clr.ClrName("PhysicalName")
 fun renamed(i: Int) = i + 1
 fun renamed(s: String) = s + "!"
+fun renamed(p: Plain): Int = p.number
 fun String.labelLength() = length
 fun <T : Annotation> boundedIdentity(value: T): T = value
 interface LocalBound { fun value(): Int }
@@ -87,6 +89,9 @@ fun main() {
     schedule(captured { called = true })
     check(called)
     val plain = Plain(5)
+    plain.transform = { it + 1 }
+    check(plain.transform(plain.number) == 6)
+    check(renamed(plain) == 5)
     plain.label = renamed("ok")
     check(plain.label == "ok!" && plain.unchanged(renamed(plain.number)) == 6)
     check(Choice.values()[1] === Choice.valueOf("Second"))
@@ -138,7 +143,8 @@ assert not any(r['method'] in ('unchanged','get_number','get_label','set_label',
 assert not any(r['slotOwner'] in ('relay', 'captured', 'boundedIdentity', 'checkedIdentity', 'labelLength', 'unchanged', 'get_label', 'set_label') for r in bindings), 'duplicate exact slot'
 assert not any(r['raw']==bytes.fromhex('810002') for r in types), 'duplicate implementation role'
 assert all(b'LocalBound' not in r['raw'] for r in bindings if r['method'] in ('onlyBound', 'checkedIdentity')), 'bound copied from FIR'
-assert [r['raw'] for r in bindings if r['slotOwner']=='schedule'] == [bytes.fromhex('810292a5706172616d00')], 'expected only a reference to source parameter zero'
+for name in ('onlyBound', 'schedule', 'relay', 'captured', 'get_transform', 'set_transform', 'renamed', 'PhysicalName'):
+    assert not any(name in (r['method'], r['slotOwner']) for r in bindings), name+' repeated its FIR signature or bounds'
 assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
 for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
     assert any(r['name']==kind and r['codec']==formats[kind]+'+deflate/1' for r in release), kind+' missing compression'

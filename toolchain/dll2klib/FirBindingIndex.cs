@@ -124,9 +124,13 @@ internal sealed partial class MetadataAttributes
     }
 
     private Dictionary<int, FirMethodTypes>? _firTypes;
-    private FirMethodTypes FirTypes(MethodDefinitionHandle method) =>
-        LazyInitializer.EnsureInitialized(ref _firTypes, () => Module.Links.Where(link => link.Types != null)
-            .ToDictionary(link => link.Operand, link => link.Types!))[MetadataTokens.GetToken(method)];
+    private Dictionary<int, FirMethodTypes> LinkedMethods =>
+        LazyInitializer.EnsureInitialized(ref _firTypes, () => Module.Links.Where(link => link.Types != null &&
+                !EventAdders.ContainsKey((MethodDefinitionHandle)MetadataTokens.EntityHandle(link.Operand)))
+            .ToDictionary(link => link.Operand, link => link.Types!));
+
+    private FirMethodTypes? FirTypes(MethodDefinitionHandle method) =>
+        LinkedMethods.GetValueOrDefault(MetadataTokens.GetToken(method));
 
     private DeclarationIndex IndexDeclarations(FirModule module)
     {
@@ -226,7 +230,7 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         {
             foreach (var link in Members(owner.Function, owner.Property, owner)) yield return link;
             foreach (var ctor in owner.Constructor)
-                foreach (var operand in Operands(ctor.CompilerPluginData))
+                foreach (var (operand, _) in Operands(ctor.CompilerPluginData))
                     yield return new(operand, false, null, null, (ctor.Flags & (1 << 4)) == 0, false, 0, null);
         }
     }
@@ -234,30 +238,37 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
     private IEnumerable<Link> Members(IEnumerable<Function> functions, IEnumerable<Property> properties, Class? owner)
     {
         var strings = fragment.Strings.String;
+        var table = owner == null ? fragment.Package.TypeTable : owner.TypeTable;
         foreach (var fn in functions)
-            foreach (var operand in Operands(fn.CompilerPluginData))
+            foreach (var (operand, _) in Operands(fn.CompilerPluginData))
                 yield return new(operand, owner == null, strings[fn.Name], fn.TypeParameter, null,
                     fn.HasReceiverTypeId || fn.ReceiverType != null, fn.ContextParameter.Count,
-                    Method(fn, owner == null ? fragment.Package.TypeTable : owner.TypeTable, owner?.TypeParameter ?? []));
+                    Method(fn.TypeTable ?? table, owner?.TypeParameter ?? [], fn.TypeParameter,
+                        fn.ReceiverType, fn.HasReceiverTypeId ? fn.ReceiverTypeId : -1,
+                        fn.ContextParameter.Concat(fn.ValueParameter), fn.ReturnType, fn.ReturnTypeId));
         foreach (var property in properties)
-            foreach (var operand in Operands(property.CompilerPluginData))
+            foreach (var (operand, setter) in Operands(property.CompilerPluginData))
                 yield return new(operand, owner == null, strings[property.Name], property.TypeParameter, null,
-                    property.HasReceiverTypeId || property.ReceiverType != null, property.ContextParameter.Count, null);
+                    property.HasReceiverTypeId || property.ReceiverType != null, property.ContextParameter.Count,
+                    Method(table, owner?.TypeParameter ?? [], property.TypeParameter,
+                        property.ReceiverType, property.HasReceiverTypeId ? property.ReceiverTypeId : -1,
+                        property.ContextParameter, property.ReturnType, property.ReturnTypeId, setter));
     }
 
-    private IEnumerable<int> Operands(IEnumerable<CompilerPluginData> data)
+    private IEnumerable<(int Token, bool Setter)> Operands(IEnumerable<CompilerPluginData> data)
     {
         foreach (var link in data)
             if (fragment.Strings.String[link.PluginId] is "dotkt.binding" or "dotkt.setter")
             {
                 var token = BinaryPrimitives.ReadInt32LittleEndian(link.Data.Span);
-                if (token != 0) yield return token;
+                if (token != 0) yield return (token, fragment.Strings.String[link.PluginId] == "dotkt.setter");
             }
     }
 
-    private FirMethodTypes Method(Function fn, TypeTable? ownerTable, IList<TypeParameter> owner)
+    private FirMethodTypes Method(TypeTable? table, IList<TypeParameter> owner, IList<TypeParameter> method,
+        KType? receiver, int receiverId, IEnumerable<ValueParameter> values, KType? resultType, int resultId,
+        bool setter = false)
     {
-        var table = fn.TypeTable ?? ownerTable;
         string Qualified(int index)
         {
             var parts = new Stack<string>();
@@ -275,7 +286,7 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             TypeNode? node = null;
             if (type.HasTypeParameterName || type.HasTypeParameter)
             {
-                node = Variable(fn.TypeParameter, "method") ?? Variable(owner, "type");
+                node = Variable(method, "method") ?? Variable(owner, "type");
                 TypeNode? Variable(IList<TypeParameter> parameters, string scope)
                 {
                     for (int i = 0; i < parameters.Count; i++)
@@ -325,16 +336,21 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         }
 
         var parameters = new List<TypeNode?>();
-        if (fn.HasReceiverTypeId || fn.ReceiverType != null) parameters.Add(Type(fn.ReceiverType, fn.ReceiverTypeId));
-        foreach (var parameter in fn.ContextParameter.Concat(fn.ValueParameter))
+        if (receiverId >= 0 || receiver != null) parameters.Add(Type(receiver, receiverId));
+        foreach (var parameter in values)
             parameters.Add(Type(parameter.Type, parameter.TypeId));
-        var result = Type(fn.ReturnType, fn.ReturnTypeId);
+        var result = Type(resultType, resultId);
+        if (setter)
+        {
+            parameters.Add(result);
+            result = new TypeNode.Fqn("kotlin.Unit");
+        }
         var signature = result != null && parameters.All(p => p != null)
             ? new DeclarationIdentitySignature(parameters.ToArray()!, result) : null;
         var bounds = new Dictionary<int, TypeNode[]>();
-        for (int i = 0; i < fn.TypeParameter.Count; ++i)
+        for (int i = 0; i < method.Count; ++i)
         {
-            var p = fn.TypeParameter[i];
+            var p = method[i];
             var types = p.UpperBound.Select(b => Type(b, 0)).Concat(p.UpperBoundId.Select(id => Type(null, id))).ToArray();
             if (types.Any(t => t == null)) return new(signature, null);
             bounds.Add(i, types!);

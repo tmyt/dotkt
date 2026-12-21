@@ -204,9 +204,9 @@ static partial class RoundtripMetadata
         Fields(file.Fields.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
-            Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type),
-                type.RoundtripTypeFacts?.Representation != null);
             var implementation = firLinks != null && type.Generated.OrDefault();
+            Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type),
+                type.RoundtripTypeFacts?.Representation != null, implementation);
             if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode);
             Fields(type.Fields.OrEmpty(), implementation);
             foreach (var constructor in type.Ctors.OrEmpty())
@@ -229,7 +229,8 @@ static partial class RoundtripMetadata
             }
         }
 
-        void Methods(BirFunctionDeclaration[] methods, BirTypeParameter[] ownerFrame, int physicalOwnerArity, bool projectedOwner = false)
+        void Methods(BirFunctionDeclaration[] methods, BirTypeParameter[] ownerFrame, int physicalOwnerArity,
+            bool projectedOwner = false, bool implementation = false)
         {
             foreach (var method in methods)
             {
@@ -266,7 +267,21 @@ static partial class RoundtripMetadata
 
                 var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
                     ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
-                record = UseDirectSignature(method, ownerFrame, record, firLinks is FirLinks links && links.NativeSlots.Contains(method));
+                // Like implementation fields and constructors, a body with no
+                // published Kotlin declaration is consumed through the CLI slot.
+                // Projected carriers and linked bridges have an ABI of their own.
+                if (implementation && !projectedOwner && record == null && inherited == null && accessor == null &&
+                    method.RoundtripInvocationPlan is not { Publish: true })
+                {
+                    method.RoundtripMethodBounds = default;
+                    if (method.RoundtripMemberOrigin.OrDefault()?.SourceDeclaration.HasValue != true)
+                        method.RoundtripMemberOrigin = default;
+                    method.RoundtripReturnSlot = default;
+                    foreach (var parameter in method.Params.OrEmpty()) parameter.RoundtripSlot = default;
+                }
+                record = UseDirectSignature(method, ownerFrame, record, firLinks is FirLinks links &&
+                    (links.NativeSlots.Contains(method) || record?.Signature is { } signature &&
+                        links.Types.GetValueOrDefault(record.Id)?.Matches(signature) == true));
                 var slots = SlotIdentity(method, ownerFrame, record, firLinks as FirLinks);
                 FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, firLinks);
                 FinalizeMethodSlotMetadata(method, ownerFrame, slots);
