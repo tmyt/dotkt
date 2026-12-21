@@ -5,6 +5,15 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.41-rc2 (2026-12-21)
+
+Rebuild Kotlin libraries and their consumers together with this SDK.
+
+- Preserve the selected declarations of inherited abstract properties across DLLs,
+  including smart casts through star projections and multiple levels of inheritance (#2612).
+- Emit top-level functions and properties implemented by compiler plugins so that
+  other assemblies can call them, including Compose stability getters (#2613).
+
 ## 0.9.41-rc1 (2026-12-21)
 
 Rebuild Kotlin libraries and their consumers together with this SDK. The compiler metadata format has changed.
