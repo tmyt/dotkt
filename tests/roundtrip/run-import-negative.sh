@@ -24,26 +24,26 @@ expected="cannot use 'U' as reified type parameter. Use a class instead."
 grep -Fq "$expected" "$work/compiler.log" \
 	|| die "imported reified declaration produced the wrong diagnostic: $(cat "$work/compiler.log")"
 
-grep -F "ExcludedClass.kt:" "$work/compiler.log" | grep -Fq "this annotation is not applicable to target 'class'" \
+grep -F "ExcludedClass.kt(" "$work/compiler.log" | grep -Fq "this annotation is not applicable to target 'class'" \
 	|| die "expected imported @Target to exclude class declarations: $(cat "$work/compiler.log")"
 
-grep -F "MissingMarkerOptIn.kt:" "$work/compiler.log" | grep -Fiq "preview API" \
+grep -F "MissingMarkerOptIn.kt(" "$work/compiler.log" | grep -Fiq "preview API" \
 	|| die "expected the imported marker's error message: $(cat "$work/compiler.log")"
-grep -F "LostDeclarationAnnotations.kt:" "$work/compiler.log" | grep -Fq "Old library API" \
+grep -F "LostDeclarationAnnotations.kt(" "$work/compiler.log" | grep -Fq "Old library API" \
 	|| die "expected imported @Deprecated on the function: $(cat "$work/compiler.log")"
-grep -F "LostDeclarationAnnotations.kt:" "$work/compiler.log" | grep -Fiq "preview API" \
+grep -F "LostDeclarationAnnotations.kt(" "$work/compiler.log" | grep -Fiq "preview API" \
 	|| die "expected imported opt-in enforcement on the function: $(cat "$work/compiler.log")"
-grep -F "LostDeclarationAnnotations.kt:" "$work/compiler.log" | grep -Fiq "Private opt-in required" \
+grep -F "LostDeclarationAnnotations.kt(" "$work/compiler.log" | grep -Fiq "Private opt-in required" \
 	|| die "expected imported opt-in enforced by the private marker: $(cat "$work/compiler.log")"
-grep -F "LostDeclarationAnnotations.kt:" "$work/compiler.log" | grep -Fq "Old field-backed companion property" \
+grep -F "LostDeclarationAnnotations.kt(" "$work/compiler.log" | grep -Fq "Old field-backed companion property" \
 	|| die "expected imported @Deprecated on the companion extension property: $(cat "$work/compiler.log")"
 
-grep -F "LeakedLayoutScope.kt:" "$work/compiler.log" | grep -Fq "cannot be called in this context with an implicit receiver" \
+grep -F "LeakedLayoutScope.kt(" "$work/compiler.log" | grep -Fq "cannot be called in this context with an implicit receiver" \
 	|| die "expected imported DSL scopes to hide the outer implicit receiver: $(cat "$work/compiler.log")"
-grep -F "LeakedLayoutScope.kt:" "$work/compiler.log" | grep -iF 'ScopeTags' | grep -iq 'private' \
+grep -F "LeakedLayoutScope.kt(" "$work/compiler.log" | grep -iF 'ScopeTags' | grep -iq 'private' \
 	|| die "expected the marker's private containing declaration to stay inaccessible: $(cat "$work/compiler.log")"
-grep -F 'ReadOnlyTopLevelClrFields.kt:6:' "$work/compiler.log" | grep -Eiq 'val.? cannot be reassigned' \
+grep -F 'ReadOnlyTopLevelClrFields.kt(6,' "$work/compiler.log" | grep -Eiq 'val.? cannot be reassigned' \
 	|| die "expected an imported val: $(cat "$work/compiler.log")"
-grep -F 'ReadOnlyTopLevelClrFields.kt:7:' "$work/compiler.log" | grep -iF 'topLevelRestricted' | grep -iq 'private' \
+grep -F 'ReadOnlyTopLevelClrFields.kt(7,' "$work/compiler.log" | grep -iF 'topLevelRestricted' | grep -iq 'private' \
 	|| die "expected an inaccessible private setter: $(cat "$work/compiler.log")"
 echo "imported Kotlin reified, annotation target, opt-in, read-only field and DSL scope restrictions enforced"

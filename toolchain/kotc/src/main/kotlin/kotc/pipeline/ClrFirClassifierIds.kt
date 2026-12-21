@@ -4,7 +4,8 @@ package kotc.pipeline
 
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSourceLocation
-import org.jetbrains.kotlin.cli.common.messages.MessageCollector
+import org.jetbrains.kotlin.cli.common.messages.MessageCollectorWithDiagnosticId
+import org.jetbrains.kotlin.cli.common.messages.report
 import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
@@ -114,9 +115,12 @@ internal class ClrFirClassifierIds {
     @OptIn(org.jetbrains.kotlin.config.MessageCollectorAccess::class)
     fun installDiagnosticNames(configuration: CompilerConfiguration) {
         val original = configuration.get(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY) ?: return
-        configuration.put(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, object : MessageCollector by original {
-            override fun report(severity: CompilerMessageSeverity, message: String, location: CompilerMessageSourceLocation?) {
-                original.report(severity, logicalDiagnostic(message), location)
+        configuration.put(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, object : MessageCollectorWithDiagnosticId {
+            override fun clear() = original.clear()
+            override fun hasErrors() = original.hasErrors()
+            override fun report(severity: CompilerMessageSeverity, message: String,
+                location: CompilerMessageSourceLocation?, diagnosticId: String?) {
+                original.report(severity, logicalDiagnostic(message), location, diagnosticId)
             }
         })
     }

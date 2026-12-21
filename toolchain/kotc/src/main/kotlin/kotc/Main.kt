@@ -5,8 +5,10 @@ import org.jetbrains.kotlin.cli.common.arguments.K2MetadataCompilerArguments
 import org.jetbrains.kotlin.cli.common.arguments.ArgumentParseErrors
 import org.jetbrains.kotlin.cli.common.arguments.parseCommandLineArguments
 import org.jetbrains.kotlin.cli.common.arguments.preprocessCommandLineArguments
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSourceLocation
+import org.jetbrains.kotlin.cli.common.messages.MessageCollectorWithDiagnosticId
 import org.jetbrains.kotlin.cli.common.messages.MessageRenderer
-import org.jetbrains.kotlin.cli.common.messages.PrintingMessageCollector
 import org.jetbrains.kotlin.config.Services
 import org.jetbrains.kotlin.platform.CommonPlatforms
 import org.jetbrains.kotlin.util.PerformanceManagerImpl
@@ -46,11 +48,38 @@ fun main(args: Array<String>) {
 		it.languageFeature == org.jetbrains.kotlin.config.LanguageFeature.CompanionBlocksAndExtensions
 	}
 	arguments.multiPlatform = true
-	val collector = PrintingMessageCollector(System.err, MessageRenderer.PLAIN_RELATIVE_PATHS, arguments.verbose)
+	val collector = MsBuildMessageCollector(arguments.verbose)
 	val perfManager = PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "Kotlin/CLR compiler")
 	val exitCode = ClrCliPipeline(perfManager).execute(arguments, Services.EMPTY, collector)
 	System.err.println("kotc finished: $exitCode")
 	// Propagate the compiler's exit code to the process, so a COMPILATION_ERROR (e.g. an unsupported construct
 	// reported with source location) stops the MSBuild/CLI pipeline before ilemit runs on partial output.
 	if (exitCode.code != 0) kotlin.system.exitProcess(exitCode.code)
+}
+
+private class MsBuildMessageCollector(private val verbose: Boolean) : MessageCollectorWithDiagnosticId {
+	private var errors = false
+	override fun clear() { errors = false }
+	override fun hasErrors() = errors
+
+	override fun report(severity: CompilerMessageSeverity, message: String,
+		location: CompilerMessageSourceLocation?, diagnosticId: String?) {
+		if (!verbose && severity in CompilerMessageSeverity.VERBOSE) return
+		if (severity.isError) errors = true
+		// Exec parses each physical line as a new diagnostic. Keep Kotlin's message casing
+		// but omit the source excerpt (even "val error: String" would fail the build).
+		val text = MessageRenderer.PLAIN_RELATIVE_PATHS.render(severity, message, null)
+		System.err.println(buildString {
+			append(location?.path ?: "kotc")
+			if (location != null && location.line > 0) {
+				append('(').append(location.line)
+				if (location.column > 0) append(',').append(location.column)
+				append(')')
+			}
+			append(": ").append(severity.presentableName)
+			if (!diagnosticId.isNullOrEmpty()) append(' ').append(diagnosticId)
+			append(": ")
+			text.removePrefix("${severity.presentableName}: ").lineSequence().joinTo(this, " ")
+		})
+	}
 }

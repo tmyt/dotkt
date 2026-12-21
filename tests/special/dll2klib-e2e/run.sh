@@ -477,10 +477,12 @@ for log in "$metadata_direct_log" "$explicit_direct_log"; do
 		grep -qi "unresolved reference.*$member" "$log" \
 			|| die "explicit $member class API was not rejected as expected in $log"
 	done
-	grep -q "explicit-slot-direct-call.kt:12:27: error: candidate .*\\.get(.*is inapplicable because of a receiver type mismatch" \
-		"$log" \
-		|| die "explicit indexer class API was not rejected as expected in $log"
 done
+indexer_message='candidate .*\.get(.*is inapplicable because of a receiver type mismatch'
+grep -q "explicit-slot-direct-call\.kt:12:27: error: $indexer_message" "$metadata_direct_log" \
+	|| die "stock Kotlin exposed an explicit indexer as a class API"
+grep -q "explicit-slot-direct-call\.kt(12,27): error UNRESOLVED_REFERENCE_WRONG_RECEIVER: $indexer_message" "$explicit_direct_log" \
+	|| die "kotc did not reject the explicit indexer at the expected location"
 
 # CLR statics are direct KLIB declarations. A plain CLR owner must not acquire a companion classifier/value merely
 # because it has static members; otherwise source can silently depend on projection scaffolding that does not exist in
