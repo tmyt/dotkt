@@ -105,24 +105,24 @@ static partial class RoundtripMetadata
         return identity with { Signature = signature with { DirectSlots = true } };
     }
 
-    // A method without an overload/frame signature can still have transformed
-    // CLR slots (for example a Kotlin function lowered to a delegate). Share
-    // the selected FIR types only for exact, ordered source occurrences.
-    static void ShareFirSlots(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
+    // A FIR occurrence can supply one exact slot even without an overload
+    // signature. Only an entirely direct mapping lets the reader fill every
+    // absent slot; otherwise StampSlot records each proven occurrence.
+    static DeclarationIdentityMetadata SlotIdentity(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
         DeclarationIdentityMetadata identity, FirLinks links)
     {
         if (identity is not { Signature: null, PhysicalOnly: false } ||
-            links.Types.GetValueOrDefault(identity.Id)?.Signature is not { } source ||
-            UseDirectSignature(method, ownerFrame, identity with { Signature = source }, false)
-                .Signature is not { DirectSlots: true }) return;
+            links?.Types.GetValueOrDefault(identity.Id)?.Signature is not { } source) return identity;
+        var candidate = identity with { Signature = source };
+        var direct = UseDirectSignature(method, ownerFrame, candidate, false);
+        if (!direct.Signature.DirectSlots) return candidate;
         var parameters = method.Params.OrEmpty();
-        if (!Same(method.RoundtripReturnSlot, source.ReturnType)) return;
+        if (!Same(method.RoundtripReturnSlot, source.ReturnType)) return candidate;
         for (int i = 0; i < source.Parameters.Length; i++)
-            if (!Same(parameters[i].RoundtripSlot, source.Parameters[i])) return;
+            if (!Same(parameters[i].RoundtripSlot, source.Parameters[i])) return candidate;
 
         method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.FirSlots;
-        method.RoundtripReturnSlot.Value.Exact = default;
-        for (int i = 0; i < source.Parameters.Length; i++) parameters[i].RoundtripSlot.Value.Exact = default;
+        return direct;
 
         static bool Same(OptionalField<BirPendingSlotMetadata> slot, TypeNode type) =>
             slot.OrDefault()?.Exact.OrDefault() is { } exact && TypeNodeDataEquality.Equal(exact, type);

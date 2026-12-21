@@ -294,7 +294,8 @@ When the selected FIR function supplies the exact type graph, key 4 is a
 projection: bit 0 selects its signature and bit 1 applies it directly to slots.
 An independent member flag selects FIR bounds, including explicit empty bounds
 when clearing physical constraints. A slot-only flag can map exact physical slots
-to FIR without creating an overload signature. Both tools project the same
+to FIR without creating an overload signature. If only some slots match, each
+shared occurrence references its selected FIR parameter or result directly. Both tools project the same
 fragment, including its classifier scopes. Only the writer compares type
 graphs, after representation selection; no comparison chooses a declaration.
 Where lowering retains the complete ordered source parameter and return

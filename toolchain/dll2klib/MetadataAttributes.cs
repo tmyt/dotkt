@@ -833,6 +833,13 @@ internal sealed partial class MetadataAttributes
         var physical = _md.GetBlobReader(method.Signature);
         if (physical.ReadSignatureHeader().IsGeneric) _ = physical.ReadCompressedInteger();
         var identity = Member(handle)?.Callable;
+        // A slot may point directly to its selected FIR occurrence even
+        // when this MethodDef needs no separate invocation signature.
+        if (identity?.Signature == null)
+        {
+            var source = FirTypes(handle).Signature!;
+            return occurrence.Select(source.Parameters, source.ReturnType);
+        }
         var type = occurrence.Resolve(identity, physical.ReadCompressedInteger(), sequence);
         DeclarationIdentityCodec.CheckSignatureVariables(type,
             identity!.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count,

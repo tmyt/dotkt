@@ -267,9 +267,9 @@ static partial class RoundtripMetadata
                 var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
                     ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
                 record = UseDirectSignature(method, ownerFrame, record, firLinks is FirLinks links && links.NativeSlots.Contains(method));
-                if (firLinks is FirLinks fir) ShareFirSlots(method, ownerFrame, record, fir);
+                var slots = SlotIdentity(method, ownerFrame, record, firLinks as FirLinks);
                 FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, firLinks);
-                FinalizeMethodSlotMetadata(method, ownerFrame, record);
+                FinalizeMethodSlotMetadata(method, ownerFrame, slots);
                 method.RoundtripDeclarationIdentity = default;
             }
         }

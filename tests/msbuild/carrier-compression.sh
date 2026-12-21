@@ -52,6 +52,7 @@ fun <T : LocalBound> onlyBound(i: Int): Int = i
 fun <U, T : U> widen(value: T): U = value
 class BoundValue : LocalBound { override fun value() = 3 }
 fun <T : LocalBound> T.checkedIdentity(i: Int): T { check(value() == i); return this }
+fun schedule(x: () -> Unit) { x() }
 fun captured(x: () -> Unit): () -> Unit = { x() }
 annotation class Label(val text: String)
 enum class Choice(val code: Int) { First(10), Second(20), RepeatedEntryThree(30), RepeatedEntryFour(40), RepeatedEntryFive(50), RepeatedEntrySix(60), RepeatedEntrySeven(70) }
@@ -83,7 +84,7 @@ fun main() {
     val item = BoundValue()
     check(item.checkedIdentity(3) === item)
     var called = false
-    captured { called = true }()
+    schedule(captured { called = true })
     check(called)
     val plain = Plain(5)
     plain.label = renamed("ok")
@@ -137,6 +138,7 @@ assert not any(r['method'] in ('unchanged','get_number','get_label','set_label',
 assert not any(r['slotOwner'] in ('relay', 'captured', 'boundedIdentity', 'checkedIdentity', 'labelLength', 'unchanged', 'get_label', 'set_label') for r in bindings), 'duplicate exact slot'
 assert not any(r['raw']==bytes.fromhex('810002') for r in types), 'duplicate implementation role'
 assert all(b'LocalBound' not in r['raw'] for r in bindings if r['method'] in ('onlyBound', 'checkedIdentity')), 'bound copied from FIR'
+assert [r['raw'] for r in bindings if r['slotOwner']=='schedule'] == [bytes.fromhex('810292a5706172616d00')], 'expected only a reference to source parameter zero'
 assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
 for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
     assert any(r['name']==kind and r['codec']==formats[kind]+'+deflate/1' for r in release), kind+' missing compression'
