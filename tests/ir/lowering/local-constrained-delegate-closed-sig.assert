@@ -3,7 +3,8 @@
 # it. Once its constructed bound is erased, dispatch names the allocated local view, not an invented foreign type.
 +"ownerType":{"t":"fqn","name":"LocalClosedCallback$star"}
 # Dispatch must match the allocated carrier declaration, including its boxed value slot.
-?any(.[] | .. | objects; ir_matches({"method":"$star$Apply$0","sig":[{"t":"fqn","name":"object"},{"t":"fqn","name":"System.Func`2","assembly":"System.Runtime","args":[{"t":"fqn","name":"object"},{"t":"fqn","name":"object"}]}]}))
+# The Any payload can carry an array, so the publication guard needs a bound delegate to the same slot.
+?any(.[] | .. | objects; ir_matches({"method":"$star$Apply$0","sig":[{"t":"fqn","name":"object"},{"t":"fqn","name":"System.Func`2","assembly":"System.Runtime","args":[{"t":"fqn","name":"object"},{"t":"fqn","name":"object"}]},{"t":"fqn","name":"System.Object"}]}))
 ?any(.[] | .. | objects | ir_call_operands; ir_matches({"args":{"$prefix":[{"k":"cast","type":{"t":"fqn","name":"object"},"e":{"k":"const","type":{"t":"fqn","name":"System.Int32"},"value":{"a":"i32","value":1}}}]}}))
 ?any(.[] | .. | objects | ir_call_operands; ir_matches({"method":"$star$Apply$0","recv":{"k":"cast","type":{"t":"fqn","name":"LocalClosedCallback$star"},"e":{"k":"local","name":"engine"}}}))
 ?([.[] | .types[] | select(.name == "LocalClosedCallback$star") | .methods[] | select(.name == "$star$Apply$0") | .localMethodDefinitionSlot] | first) as $slot | ($slot != null) and ([.[] | .. | objects | select(.method? == "$star$Apply$0" and (.k? == "callInstance" or .k? == "newBoundDelegate")) | select(.localMethodDefinitionSlot == $slot) | .k] | unique) == ["callInstance", "newBoundDelegate"]
