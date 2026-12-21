@@ -8,6 +8,9 @@ import inheritedcarrier.localAction
 import inheritedcarrier.TaggedLeaf
 import inheritedcarrier.RunnableContract
 import inheritedcarrier.NameContract
+import inheritedcarrier.LabelReader
+import inheritedcarrier.LabelBase
+import inheritedcarrier.IntLabel
 import inheritedcarrier.GenericBase
 import inheritedcarrier.GenericMiddle
 import inheritedcarrier.UnitMiddle
@@ -35,7 +38,18 @@ private fun writeCarrierTags(projected: TaggedLeaf<*>, values: System.Collection
     for (value in values) projected.tag = value
 }
 
+private fun <T> readLabel(value: LabelReader<T>): String =
+    if (value is LabelBase<*>) value.label else "other"
+
 class InheritedCarrierRoundtripTests {
+    @TestAttribute
+    fun inheritedAccessorsUseTheProjectedDeclaringInterface() {
+        val value: LabelReader<Int> = IntLabel()
+        assertEquals("initial", readLabel(value))
+        if (value is LabelBase<*>) value.label = "changed"
+        assertEquals("changed", value.label)
+    }
+
     @TestAttribute
     fun inheritedOverloadsKeepTheirDeclaringInterfaceVisibility() {
         val child: ChildAction<Int> = IntAction()
