@@ -1,5 +1,7 @@
 # DotKt — Kotlin for .NET
 
+DotKt is an independent project built for fun. It is not affiliated with JetBrains, Google, or Microsoft.
+
 DotKt compiles Kotlin source into .NET assemblies. You can import types from .NET
 libraries, call them from Kotlin, and reference the resulting DLL from another
 Kotlin or C# project. Java runs the Kotlin compiler at build time. Your application
