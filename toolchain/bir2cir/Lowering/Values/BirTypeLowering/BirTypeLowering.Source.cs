@@ -38,10 +38,7 @@ static partial class BirTypeLowering
                         && slot.KotlinPropertyAccessorCarrier.OrDefault()?.Inherited.OrDefault() != true
                         && !slot.RoundtripDeclarationIdentity.HasValue
                         && RoundtripMetadata.SelectedOverrideIds(slot) is { Length: > 0 } selected)
-                    {
                         RoundtripMetadata.PublishInheritedMethod(slot, owner, selected);
-                        slot.DeclarationSourceName = default;
-                    }
             if (node is BirNew construction)
             {
                 if (!construction.Args.HasValue || !construction.ArgTypes.HasValue)

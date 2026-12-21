@@ -131,7 +131,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner),
             selectedSourceIds);
         if (!TryPublishedMethodDefinition(DefinitionOf(owner), id, out var binding)) return null;
-        return cold ? ReferenceMetadataReader.ReadMethodDefinitionId(ReferenceColdEntry(SelectedReferenceMethod(binding))) : id;
+        // The lineage identifies the inherited view. If its MethodDef is also a
+        // selectable declaration, use that row for the call and its projection.
+        return cold ? ReferenceMetadataReader.ReadMethodDefinitionId(ReferenceColdEntry(SelectedReferenceMethod(binding)))
+            : binding.DeclarationId ?? id;
     }
 
     internal MethodInfo SelectedEventAccessor(TypeNode.Fqn owner, string eventId, string role)
