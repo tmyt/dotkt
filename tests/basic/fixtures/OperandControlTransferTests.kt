@@ -223,6 +223,7 @@ class OperandControlTransferTests {
         assertEquals(8, value)
         val view = NativeOperandView()
         assertEquals(true, view.snapshot(NativeOperandView(), view))
+        assertEquals(1, view.snapshotReceiver(view))
     }
     @TestAttribute fun deferredLambdaBodyIsNotAnOperandTransfer() {
         operandTrace = ""

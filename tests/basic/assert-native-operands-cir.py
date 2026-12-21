@@ -35,6 +35,9 @@ def operands(nodes):
 
 
 assert operands(check("load", 0)) == ["this"]
+check("boxed", 0)
+check("invoke", 0)
+check("enqueue", 1, "exposeProjectedValue")
 assert operands(check("typed", 0)) == ["local", "local"]
 assert operands(check("mixed", 1, "exposeProjectedValue")) == ["this", "local"]
 assert operands(check("swap", 1, "exposeProjectedValue")) == ["local", "this"]

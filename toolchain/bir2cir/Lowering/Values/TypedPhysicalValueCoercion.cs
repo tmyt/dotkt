@@ -183,7 +183,8 @@ static partial class TypedPhysicalValueCoercion
             && References?.IsByRefLikeFqn(named) == true;
         internal bool CanCarryArray(TypeNode type) => Underlying(type) switch {
             null => true,
-            TypeNode.Fqn named when types.TryGetLocalOwner(named, out var owner) => owner.Kind == "interface",
+            TypeNode.Fqn named when types.TryGetLocalOwner(named, out var owner)
+                && owner.Arity == (named.Args?.Length ?? 0) => owner.Kind == "interface",
             var actual => MayHoldArray(actual, this),
         };
         internal bool HasDeclaredCarrier(TypeNode.Fqn target, TypeNode.Fqn source) =>
@@ -1025,6 +1026,15 @@ static partial class TypedPhysicalValueCoercion
         if (signature == null || args.Length != signature.Length) return null;
         // The signature selects the boundary, not the value crossing it. A broad
         // slot (notably object) does not turn a concrete class into an array.
+        // Coercion may already have widened a reference or boxed a value for
+        // the slot. Keep that conversion on the call, not in the type test.
+        bool CanPublish(IBirExpression value)
+        {
+            while (value is BirCast cast && Underlying(cast.Type.OrDefault()) is TypeNode.Fqn {
+                Name: "object" or "System.Object", Args: null, DeclarationAssembly: null })
+                value = cast.E.Value;
+            return index.CanCarryArray(ExprType(Graph(value), scope, index));
+        }
         var publishArgument = new bool[args.Length];
         var stage = publishesReceiver;
         var lastEffect = -1;
@@ -1036,7 +1046,7 @@ static partial class TypedPhysicalValueCoercion
                 publishArgument[i] = Publishes(pointer.Of);
                 stage |= Indexed(i) != null && ReferenceElement(pointer.Of);
             }
-            else publishArgument[i] = Publishes(type) && index.CanCarryArray(ExprType(Graph(args[i]), scope, index));
+            else publishArgument[i] = Publishes(type) && CanPublish(args[i]);
             stage |= publishArgument[i];
             if (!ValueStability.IsDroppable((args[i] as BirGraphNode)?.Tag)) lastEffect = i;
         }
@@ -1045,8 +1055,7 @@ static partial class TypedPhysicalValueCoercion
         // A later argument can overwrite a local. Snapshot it in source order
         // only when moving its load past that evaluation could change the value.
         bool DirectLoad(IBirExpression value, int position) =>
-            ValueStability.IsReReadable((value as BirGraphNode)?.Tag) ||
-            value is BirLocal && lastEffect <= position;
+            TypedPhysicalOperandNormalization.CanStayInSlot(value, laterMayWrite: lastEffect > position);
         var statements = new List<IBirStatement>();
         var exports = new List<IBirExpression>();
         var vectors = new List<IBirExpression>();
@@ -1907,6 +1916,11 @@ static partial class TypedPhysicalValueCoercion
             throw new InvalidOperationException("Pointer type ignored its location's actual physical storage frame");
         if (oracle(call, new Dictionary<string, TypeNode>()) != text)
             throw new InvalidOperationException("Owning physical result oracle did not close and copy the exact ref return");
+        var namesake = new BirClassDefinition { Name = "System.Object", Kind = "class",
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
+        var arrayIndex = new Index([new BirFileDeclaration { Types = new IBirTypeDeclaration[] { namesake } }], () => null);
+        if (!arrayIndex.CanCarryArray(Object) || arrayIndex.CanCarryArray(new TypeNode.Fqn("System.Object", [integer])))
+            throw new InvalidOperationException("A generic namesake obscured the object array publication boundary");
         var storageOwner = new TypeNode.Fqn("SelectedStorage");
         var selectedStorage = new BirFieldDeclaration { Name = "value", Static = true, Type = text };
         var otherStorage = new BirFieldDeclaration { Name = "value", Static = true, Type = integer };

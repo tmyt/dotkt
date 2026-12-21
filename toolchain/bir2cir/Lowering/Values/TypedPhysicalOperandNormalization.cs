@@ -36,6 +36,10 @@ static class PhysicalTypeKindTest
 // selected by their declared node roles, never by JSON keys or apparent shape.
 static partial class TypedPhysicalOperandNormalization
 {
+    // Q4: a moved operand may overwrite a local before its original slot is read.
+    internal static bool CanStayInSlot(IBirExpression value, bool laterMayWrite) =>
+        value is BirConstant or BirThis || !laterMayWrite && value is BirLocal;
+
     static int nextTemporary;
 
     internal static void Apply(BirGraphValue root, ValueTypeOracle isValue,
@@ -411,10 +415,7 @@ static partial class TypedPhysicalOperandNormalization
         IBirExpression Spill(IBirExpression expression, List<IBirStatement> prefix,
             IReadOnlyDictionary<string, TypeNode> scope)
         {
-            // Q4: only literals and `this` may stay behind while a later operand
-            // hoists. Even a plain local must be snapshotted: the hoisted operand
-            // may write it before the original operand slot is consumed.
-            if (expression is BirConstant or BirThis) return expression;
+            if (CanStayInSlot(expression, laterMayWrite: true)) return expression;
             var node = (BirGraphValue)expression;
             var type = typeOf(node, scope) ?? throw new NotSupportedException(
                 $"bir2cir: physical operand normalization: the `{(node as BirGraphNode)?.Tag ?? "?"}` operand moved across a stack boundary "
