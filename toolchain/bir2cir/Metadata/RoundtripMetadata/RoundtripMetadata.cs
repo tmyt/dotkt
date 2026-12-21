@@ -91,7 +91,8 @@ static partial class RoundtripMetadata
         return definitions;
     }
 
-    internal static HashSet<string> PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions, bool application)
+    internal static HashSet<string> PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions,
+        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames)
     {
         var linked = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
@@ -112,7 +113,7 @@ static partial class RoundtripMetadata
             // Neither the existence of a generated link nor a method's
             // visibility distinguishes a Kotlin entry from a physical helper.
             // Link only entries not described by FIR or a callable delta.
-            var entries = application ? SupplementalEntries(files, linked).ToArray() : [];
+            var entries = nativeNames != null ? SupplementalEntries(files, linked, nativeNames).ToArray() : [];
             var envelope = BirCarrier.EncodeMetadata(payload, (ref MessagePack.MessagePackWriter writer, byte[] module) => {
                 writer.WriteArrayHeader(2);
                 writer.WriteRaw(module);
@@ -136,7 +137,8 @@ static partial class RoundtripMetadata
         return linked;
     }
 
-    static IEnumerable<string> SupplementalEntries(IEnumerable<BirFileDeclaration> files, IReadOnlySet<string> linked)
+    static IEnumerable<string> SupplementalEntries(IEnumerable<BirFileDeclaration> files, IReadOnlySet<string> linked,
+        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames)
     {
         foreach (var file in files)
         {
@@ -145,7 +147,7 @@ static partial class RoundtripMetadata
             {
                 var source = method.RoundtripDeclarationIdentity.OrDefault();
                 if (source?.DeclarationId.OrDefault() is not { } id || !source.DeclarationSourceName.HasValue || linked.Contains(id)) continue;
-                if (CallableDelta(BuildIdentity(source, false, false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault()), linked) == null)
+                if (CallableDelta(MethodIdentity(method, false, nativeNames), linked) == null)
                     yield return id;
             }
             foreach (var ctor in types.SelectMany(type => type.Ctors.OrEmpty()))

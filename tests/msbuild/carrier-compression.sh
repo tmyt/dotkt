@@ -39,7 +39,8 @@ typealias LargeAlias = (String, String, String, String, String, String, String, 
 fun relay(value: LargeAlias): LargeAlias = value
 class Plain(val number: Int) {
     var label: String = "label"
-    fun unchanged(i: Int): Int = i
+    private var saved = 0
+    fun unchanged(i: Int): Int { saved = i; return saved }
 }
 @kotlin.clr.ClrName("PhysicalName")
 fun renamed(i: Int) = i + 1
@@ -108,7 +109,7 @@ debug,release=read('Debug'),read('Release')
 assert all(r['codec']==formats[r['name']]+'/1' for r in debug), 'Debug performed carrier compression'
 bindings=[r for r in debug if r['name']=='KotlinClrBindingAttribute']
 assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'
-assert not any(r['method'] in ('unchanged','get_number','get_label','set_label') for r in bindings), 'redundant binding on plain declaration'
+assert not any(r['method'] in ('unchanged','get_number','get_label','set_label','get_saved','set_saved') for r in bindings), 'redundant binding on plain declaration'
 assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
 for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
     assert any(r['name']==kind and r['codec']==formats[kind]+'+deflate/1' for r in release), kind+' missing compression'

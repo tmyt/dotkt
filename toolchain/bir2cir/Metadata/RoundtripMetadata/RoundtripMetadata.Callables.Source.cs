@@ -196,7 +196,8 @@ static partial class RoundtripMetadata
         IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null,
         PendingTypeVariance typeVariance = null, bool publishPhysicalFieldIdentities = false,
         bool reportDefinitionRows = false, Dictionary<string, string> definitions = null,
-        IReadOnlySet<string> firLinks = null)
+        IReadOnlySet<string> firLinks = null,
+        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames = null)
     {
         Methods(file.Methods.OrEmpty(), [], 0);
         Fields(file.Fields.OrEmpty());
@@ -226,8 +227,7 @@ static partial class RoundtripMetadata
         {
             foreach (var method in methods)
             {
-                var record = BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(),
-                    runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault());
+                var record = MethodIdentity(method, runtimeMode, nativeNames);
                 if (reportDefinitionRows && record != null) method.DefinitionKey = record.Id;
                 var inherited = method.RoundtripDeclarationIdentity.OrDefault()?.InheritedSources.OrDefault();
                 if (definitions == null) inherited = null;
@@ -297,6 +297,13 @@ static partial class RoundtripMetadata
 
     static string SingletonStorageId(BirFieldDeclaration field) =>
         field.DeclarationId.OrDefault() ?? throw new InvalidOperationException("Selected singleton storage has no declaration identity");
+
+    // The same unique Property/MethodSemantics edge supplies the accessor
+    // name in both the supplemental-entry pass and final delta emission.
+    static DeclarationIdentityMetadata MethodIdentity(BirFunctionDeclaration method, bool runtimeMode,
+        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames) =>
+        BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(), runtimeMode, false,
+            method.TypeParams.OrEmpty().Length, nativeNames?.GetValueOrDefault(method) ?? method.Name.OrDefault());
 
     static DeclarationIdentityMetadata BuildIdentity(
         BirRoundtripDeclarationIdentity identity, bool runtimeMode, bool constructor, int physicalArity, string physicalName)

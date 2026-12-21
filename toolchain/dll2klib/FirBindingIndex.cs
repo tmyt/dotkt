@@ -56,15 +56,23 @@ internal sealed partial class MetadataAttributes
     private Dictionary<int, DeclarationIdentityMetadata> IndexDeclarations(
         (Header? Header, IReadOnlyList<Fragment> Parts, byte[] Entries) module)
     {
+        DeclarationIdentityMetadata FromRow(int token, DeclarationIdentityMetadata? delta = null)
+        {
+            var handle = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);
+            delta ??= new(MethodReference(handle));
+            return module.Header != null && delta.DistinctName == null && NativePropertyAccessor(handle) is { } property
+                ? delta with { DistinctName = property.Name } : delta;
+        }
+
         var rows = ReadMemberTable().Where(pair => pair.Value.Callable != null)
-            .ToDictionary(pair => pair.Key, pair => pair.Value.Callable!);
+            .ToDictionary(pair => pair.Key, pair => FromRow(pair.Key, pair.Value.Callable));
         // FIR does not describe every callable entry (e.g. a retained
         // override or a lowered dispatch entry). Only the producer knows
         // which of the remaining MethodDefs have Kotlin call semantics.
         for (int i = 0; i < module.Entries.Length; i += sizeof(int))
         {
             var token = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(module.Entries.AsSpan(i));
-            rows.Add(token, new(MethodReference((MethodDefinitionHandle)MetadataTokens.EntityHandle(token))));
+            rows.Add(token, FromRow(token));
         }
         foreach (var (_, fragment) in module.Parts)
         {
@@ -85,7 +93,7 @@ internal sealed partial class MetadataAttributes
                     var delta = rows.GetValueOrDefault(token) ?? new DeclarationIdentityMetadata(MethodReference(method));
                     var reified = parameters?.Select((p, i) => p.Reified ? i : -1).Where(i => i >= 0).ToArray();
                     rows[token] = delta with {
-                        DistinctName = delta.DistinctName ?? (name != null && !_md.StringComparer.Equals(physical.Name, name) ? name : null),
+                        DistinctName = name != null && !_md.StringComparer.Equals(physical.Name, name) ? name : null,
                         ConstructorPrimary = primary ?? delta.ConstructorPrimary,
                         Reified = reified is { Length: > 0 } ? reified : delta.Reified,
                     };

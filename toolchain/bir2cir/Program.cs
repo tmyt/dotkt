@@ -1696,14 +1696,16 @@ sealed class Pipeline
         // Compare against the attributes and declarations that will actually be emitted.
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         var definitions = RoundtripMetadata.LocalDefinitions(physicalDocuments);
-        var linked = RoundtripMetadata.PublishSourceDeclarations(physicalDocuments, definitions, _options.StdlibMode == BuildStdlibMode.App);
+        var nativeNames = _options.StdlibMode == BuildStdlibMode.App
+            ? new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance) : null;
+        var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments, nativeNames);
+        var linked = RoundtripMetadata.PublishSourceDeclarations(physicalDocuments, definitions, nativeNames);
         if (_options.StdlibMode != BuildStdlibMode.App) linked = null;
         foreach (var root in physicalDocuments)
         {
             RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs, linked);
             RoundtripMetadata.FreezeSourceDeclarations(root);
         }
-        var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments);
         var publishedCompanions = physicalDocuments.SelectMany(file => file.Types.OrEmpty())
             .Where(type => type.RoundtripTypeFacts?.Companion != null)
             .ToDictionary(type => type.Name.Value, type => type.RoundtripTypeFacts.Companion, StringComparer.Ordinal);
@@ -1714,7 +1716,7 @@ sealed class Pipeline
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
                 publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
-                firLinks: linked);
+                firLinks: linked, nativeNames: nativeNames);
         }
         if (!_options.SubstituteStdlibBuild)
             foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions);

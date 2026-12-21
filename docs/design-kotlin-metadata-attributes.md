@@ -71,6 +71,9 @@ opaque association; with it a different source spelling needs only the name. Kee
 referenced by a bridge or required to select the Kotlin declaration behind an interface
 MethodImpl body, even when the CLR property and role agree. Source links, events and
 inherited-declaration facts remain separate from the CLR accessor relationship.
+For an accessor without a FIR link, the callable name also defaults to the
+unique Property name. Its MethodDef is still selected explicitly; neither
+reader strips a prefix from the physical method name.
 
 A CLR interface can inherit two constructions of the same Kotlin interface. For a method
 whose type parameter is bounded by an owner parameter, the Kotlin declaration ID selects
