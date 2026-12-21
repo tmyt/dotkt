@@ -99,8 +99,11 @@ static partial class RoundtripMetadata
 
     internal static string[] SelectedOverrideIds(BirFunctionDeclaration method) => SelectedOverrideIds(method.Overrides.OrEmpty());
 
+    // The override closure already contains the declarations behind each inherited view.
+    // Its intermediate MethodDef key exists only in the module materializing that view.
     internal static string[] SelectedOverrideIds(IEnumerable<BirOverride> edges) => edges
-        .Where(edge => edge.DeclarationId.HasValue).Select(edge => edge.DeclarationId.Value).ToArray();
+        .Where(edge => edge.DeclarationId.HasValue && !edge.InheritedTargets.HasValue)
+        .Select(edge => edge.DeclarationId.Value).ToArray();
 
     // The Kotlin declarations an inherited view reaches. Its imported MethodDef targets are the same lineage's native
     // part; they have no Kotlin identity and never contribute to a published projection.

@@ -9,7 +9,8 @@ abstract class LabelBase<T> : LabelSource<T> {
 }
 class IntLabel : LabelBase<Int>() { override var label = "initial" }
 interface OtherLabel<T> { val label: String }
-abstract class SharedLabel<T> : LabelReader<T>, OtherLabel<T>
+abstract class IntermediateLabel<T> : LabelReader<T>
+abstract class SharedLabel<T> : IntermediateLabel<T>(), OtherLabel<T>
 class SharedIntLabel : SharedLabel<Int>() { override val label = "shared" }
 
 abstract class Root : RunnableContract {
