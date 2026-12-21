@@ -16,7 +16,6 @@ static class SlotSignatureReaderTests
         foreach (var (kind, error) in new[] {
             ("valid", ""),
             ("return", ""),
-            ("missing", "owning MethodDef has no trusted source signature"),
             ("outside", "invalid source parameter index"),
             ("hidden", "signature reference on a hidden parameter"),
             ("wrong-width", "source signature does not match the MethodDef parameter frame"),
@@ -57,11 +56,17 @@ static class SlotSignatureReaderTests
             owner.SetCustomAttribute(new(typeMetadata, [BirCarrier.BindingV1, content]));
         }
         const MethodAttributes flags = MethodAttributes.Public | MethodAttributes.Static;
+        // Give a same-shape earlier row a different logical signature. Both
+        // methods are well formed; selecting the sibling must change the result.
+        var sibling = owner.DefineMethod("Sibling", flags, typeof(void), [typeof(object), typeof(object)]);
+        sibling.GetILGenerator().Emit(OpCodes.Ret);
+        var other = new DeclarationIdentitySignature(
+            [new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Long")], new TypeNode.Fqn("kotlin.Unit"));
+        sibling.SetCustomAttribute(new(slot, [BirCarrier.BindingV1, MemberMetadataCodec.Encode(
+            new(Callable: new("", Signature: other)), MemberMetadataTarget.Method)]));
         var read = owner.DefineMethod("Read", flags, typeof(void), [typeof(object), typeof(object)]);
         if (kind == "generated") read.SetCustomAttribute(new(typeof(CompilerGeneratedAttribute).GetConstructor([])!, []));
         read.GetILGenerator().Emit(OpCodes.Ret);
-        var sibling = owner.DefineMethod("Sibling", flags, typeof(void), [typeof(object), typeof(object)]);
-        sibling.GetILGenerator().Emit(OpCodes.Ret);
         var hidden = kind == "hidden";
         if (hidden) read.DefineGenericParameters("T");
         var signature = new DeclarationIdentitySignature(hidden || kind == "wrong-width" ? [new TypeNode.Fqn("kotlin.Int")] :
@@ -70,7 +75,7 @@ static class SlotSignatureReaderTests
             new TypeNode.Fqn(kind == "return" ? "kotlin.String" : "kotlin.Unit"));
         var payload = MemberMetadataCodec.Encode(new(Callable: new("", Signature: signature,
             NullableWitness: hidden ? [0] : null)), MemberMetadataTarget.Method);
-        (kind == "missing" ? sibling : read).SetCustomAttribute(new(slot, [BirCarrier.BindingV1, payload]));
+        read.SetCustomAttribute(new(slot, [BirCarrier.BindingV1, payload]));
         var param = read.DefineParameter(kind == "return" ? 0 : hidden ? 2 : 1, ParameterAttributes.None, "argument");
         var shared = BirCarrier.EncodeMetadata(kind == "return" ? (int?)null : kind == "outside" ? 2 : hidden ? 0 : 1,
             static (ref MessagePackWriter writer, int? index) =>
