@@ -34,6 +34,8 @@ static partial class BirTypeLowering
             if (declaration?.Name.OrDefault() is string owner)
                 foreach (var slot in declaration.Methods.OrEmpty())
                     if (slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault()
+                        // Event handles publish their own getter and selected event association.
+                        && slot.KotlinPropertyAccessorCarrier.OrDefault()?.Inherited.OrDefault() != true
                         && !slot.RoundtripDeclarationIdentity.HasValue
                         && RoundtripMetadata.SelectedOverrideIds(slot) is { Length: > 0 } selected)
                     {
