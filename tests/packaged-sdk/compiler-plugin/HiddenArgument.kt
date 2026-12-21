@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
 import org.jetbrains.kotlin.ir.builders.*
 import org.jetbrains.kotlin.ir.builders.declarations.addValueParameter
 import org.jetbrains.kotlin.ir.builders.declarations.buildFun
+import org.jetbrains.kotlin.ir.builders.declarations.buildProperty
 import org.jetbrains.kotlin.ir.declarations.*
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
@@ -135,5 +136,31 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
             body = DeclarationIrBuilder(context, symbol).irBlockBody { +irReturn(irInt(0)) }
         }
         file.declarations += helper
+        // Unlike the sibling above, this IR-only callable publishes its own FIR declaration.
+        val published = context.irFactory.buildFun {
+            name = Name.identifier("publishedAnswer")
+            origin = IrDeclarationOrigin.GeneratedByPlugin(Key)
+            returnType = context.irBuiltIns.intType
+        }.apply {
+            parent = file
+            body = DeclarationIrBuilder(context, symbol).irBlockBody { +irReturn(irInt(42)) }
+        }
+        file.declarations += published
+        registrar.registerFunctionAsMetadataVisible(published)
+        val computed = context.irFactory.buildProperty {
+            name = Name.identifier("publishedValue")
+            origin = IrDeclarationOrigin.GeneratedByPlugin(Key)
+        }.apply { parent = file }
+        computed.getter = context.irFactory.buildFun {
+            name = Name.special("<get-publishedValue>")
+            origin = computed.origin
+            returnType = context.irBuiltIns.intType
+        }.apply {
+            parent = file
+            correspondingPropertySymbol = computed.symbol
+            body = DeclarationIrBuilder(context, symbol).irBlockBody { +irReturn(irInt(41)) }
+        }
+        file.declarations += computed
+        registrar.registerPropertyAsMetadataVisible(computed)
     }
 }

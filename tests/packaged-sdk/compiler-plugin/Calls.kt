@@ -22,6 +22,8 @@ private fun withCompositeLocal() {
     check(slot.value == "updated")
 }
 fun main() {
+    check(pluginprobe.api.publishedAnswer() == 42)
+    check(pluginprobe.api.publishedValue == 41)
     check(nullableDispatch(pluginprobe.api.TextRelay()) == "nullable receiver 7")
     check(FixtureNative.CompositeRef.InternalTypesKeepClrVisibility())
     val match: MatchResult = Regex("source").find("source")!!
