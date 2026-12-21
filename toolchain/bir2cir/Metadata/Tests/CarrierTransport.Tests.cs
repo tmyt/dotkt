@@ -110,11 +110,16 @@ static class CarrierTransportTests
             if (slot < 0) return;
             var args = new List<A>();
             if (slot == 1) args.Add(new A.Int32Value(3));
-            args.Add(new A.TextValue(BirCarrier.MessagePackV1)); args.Add(new A.BytesValue(raw));
+            var codec = definition.Name switch {
+                CompilerCarrierCatalog.Binding => BirCarrier.BindingV1,
+                CompilerCarrierCatalog.KotlinMetadata => BirCarrier.KlibV1,
+                _ => BirCarrier.MessagePackV1,
+            };
+            args.Add(new A.TextValue(codec)); args.Add(new A.BytesValue(raw));
             var attr = new AttributeApplication(new TypeNode.Fqn(definition.Name), [], args.ToArray());
             var selected = RoundtripMetadata.SelectCarrierTransport(attr, release: true);
-            Need(selected.Args[slot] is A.TextValue { Value: BirCarrier.MessagePackDeflateV1 }
-                && selected.Args[slot + 1] is A.BytesValue bytes && Decode(release.Codec, bytes.Bytes).SequenceEqual(opaque),
+            Need(selected.Args[slot] is A.TextValue selectedCodec && selectedCodec.Value == BirCarrier.DeflateCodec(codec)
+                && selected.Args[slot + 1] is A.BytesValue bytes && BirCarrier.LogicalMessagePack(selectedCodec.Value, bytes.Bytes, codec).SequenceEqual(raw),
                 "Emitted carrier codec/content disagree");
         }
         var user = new AttributeApplication(new TypeNode.Fqn("User.Annotation"), [],

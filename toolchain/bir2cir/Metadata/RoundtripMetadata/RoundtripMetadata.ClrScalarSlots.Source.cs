@@ -4,7 +4,8 @@ using DotKt.Cir;
 
 static partial class RoundtripMetadata
 {
-    internal static void PreferNativeScalarTypes(BirFileDeclaration file, IReadOnlySet<string> localTypes, ReferenceMetadataIndex references)
+    internal static void PreferNativeScalarTypes(BirFileDeclaration file, IReadOnlySet<string> localTypes,
+        ReferenceMetadataIndex references, IReadOnlySet<string> firLinks)
     {
         Members(file.Methods.OrEmpty(), file.Fields.OrEmpty(), file.Properties.OrEmpty(), file.Attrs.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
@@ -24,7 +25,24 @@ static partial class RoundtripMetadata
             {
                 var methodContext = Nullability(method.Attrs.OrEmpty(), ANullableCtx, context);
                 Minimize(method.Ret.OrDefault(), method.RoundtripReturnSlot, method.RetAttrs, methodContext);
-                Parameters(method.Params.OrEmpty(), methodContext);
+                var parameters = method.Params.OrEmpty();
+                Parameters(parameters, methodContext);
+                var record = method.RoundtripDeclarationIdentity.OrDefault();
+                if (record?.DeclarationSemanticSignature.OrDefault() is not { } signature ||
+                    firLinks?.Contains(record.DeclarationId.Value) != true) continue;
+                var witnesses = record.NullableWitnessIndices.OrEmpty().Length;
+                if (parameters.Length != signature.Parameters.Count + witnesses) continue;
+                // Witnesses are appended by lowering, not Kotlin parameters.
+                // Their positions are in the callable plan and types in the CLI signature.
+                for (int i = signature.Parameters.Count; i < parameters.Length; i++)
+                    parameters[i].RoundtripSlot = default;
+                // Overload family membership alone is not a physical difference.
+                // Keep descriptors needed by frame/witness and slot-reference consumers.
+                if (witnesses == 0 && !record.NullableRepresentationFrame.HasValue &&
+                    SameScalar(signature.Return, method.Ret.OrDefault(), method.RetAttrs.OrEmpty(), methodContext) &&
+                    parameters.Select((p, i) => SameScalar(signature.Parameters[i], p.Type.OrDefault(),
+                        p.Attrs.OrEmpty(), methodContext)).All(same => same))
+                    record.DeclarationSemanticSignature = default;
             }
             foreach (var field in fields) Minimize(field.Type.OrDefault(), field.RoundtripSlot, field.Attrs, context);
             foreach (var property in properties) Minimize(property.Type.OrDefault(), property.RoundtripSlot, property.Attrs, context);

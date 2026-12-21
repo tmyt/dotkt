@@ -37,6 +37,13 @@ text = 'x' * 512 + r'\uD800\u0000\uDFFF'
 pathlib.Path(sys.argv[1]).write_text('''package compression
 typealias LargeAlias = (String, String, String, String, String, String, String, String) -> String
 fun relay(value: LargeAlias): LargeAlias = value
+class Plain(val number: Int) {
+    var label: String = "label"
+    fun unchanged(i: Int): Int = i
+}
+@kotlin.clr.ClrName("PhysicalName")
+fun renamed(i: Int) = i + 1
+fun renamed(s: String) = s + "!"
 enum class Choice(val code: Int) { First(10), Second(20), RepeatedEntryThree(30), RepeatedEntryFour(40), RepeatedEntryFive(50), RepeatedEntrySix(60), RepeatedEntrySeven(70) }
 inline fun <reified E : Enum<E>> lookup(name: String): E = enumValueOf<E>(name)
 var counter = 0
@@ -53,6 +60,10 @@ PY
 cat > "$work/consumer/Main.kt" <<'EOF'
 import compression.*
 fun main() {
+    val plain = Plain(5)
+    plain.label = renamed("ok")
+    check(plain.label == "ok!" && plain.unchanged(renamed(plain.number)) == 6)
+    check(Choice.values()[1] === Choice.valueOf("Second"))
     counter = 0
     check(ordered("ok", { it + "!" }) == "ok!" && counter == 2)
     val text = defaultText()
@@ -76,26 +87,32 @@ done
 python3 - "$work" <<'PY'
 import base64,collections,json,pathlib,sys,zlib
 p=pathlib.Path(sys.argv[1])
+formats={'KotlinMetadataAttribute':'klib-metadata','KotlinClrBindingAttribute':'clr-binding','KotlinBodyAttribute':'bir-msgpack'}
 def read(configuration):
     records=json.loads((p/('carriers-'+configuration+'.json')).read_text())
     assert records, 'no real DLL carriers inspected'
     for record in records:
         raw=base64.b64decode(record['content'])
-        if record['codec']=='bir-msgpack+deflate/1':
+        kind=formats[record['name']]
+        if record['codec']==kind+'+deflate/1':
             decoder=zlib.decompressobj(wbits=-15)
             raw=decoder.decompress(raw)+decoder.flush()
             assert decoder.eof and not decoder.unused_data, 'not one complete raw DEFLATE stream'
-        else: assert record['codec']=='bir-msgpack/1', record
+        else: assert record['codec']==kind+'/1', record['codec']
         record['raw']=raw
     return records
 debug,release=read('Debug'),read('Release')
-assert all(r['codec']=='bir-msgpack/1' for r in debug), 'Debug performed carrier compression'
+assert all(r['codec']==formats[r['name']]+'/1' for r in debug), 'Debug performed carrier compression'
+bindings=[r for r in debug if r['name']=='KotlinClrBindingAttribute']
+assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'
+assert not any(r['method'] in ('unchanged','get_number','get_label','set_label') for r in bindings), 'redundant binding on plain declaration'
+assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
 for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
-    assert any(r['name']==kind and r['codec']=='bir-msgpack+deflate/1' for r in release), kind+' missing compression'
+    assert any(r['name']==kind and r['codec']==formats[kind]+'+deflate/1' for r in release), kind+' missing compression'
 for index in (-1, 0):
     assert any(r['name']=='KotlinBodyAttribute' and r['index']==index and r['codec']=='bir-msgpack+deflate/1' for r in release), index
 assert any(r['name']=='KotlinBodyAttribute' and r['index']>=0 and len(r['raw'])<128 and r['codec']=='bir-msgpack/1' for r in release), 'small default lost fallback'
-identity=lambda rows: collections.Counter((r['name'],r['index'],r['raw']) for r in rows)
+identity=lambda rows: collections.Counter((r['name'],r['method'],r['index'],r['raw']) for r in rows)
 assert identity(debug)==identity(release), 'Release transport changed logical payload bytes'
 for configuration,implementation in (('Debug',debug),('Release',release)):
     reference=read(configuration+'-ref')
@@ -118,7 +135,7 @@ records=json.load(open(sys.argv[1]))
 if sys.argv[2]=='Release':
     assert any(r['codec']=='bir-msgpack+deflate/1' for r in records), 'shared CIR reused Debug transport'
 else:
-    assert records and all(r['codec']=='bir-msgpack/1' for r in records), 'shared CIR reused Release transport'
+    assert records and all('+deflate' not in r['codec'] for r in records), 'shared CIR reused Release transport'
 PY
 done
 dotnet run --project "$work/consumer/consumer.ktproj" -c Debug -v q --nologo > "$work/consumer.log" 2>&1

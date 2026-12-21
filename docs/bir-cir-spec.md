@@ -150,15 +150,9 @@ retain the producing assembly when they refer to its facade across DLLs.
 
 ### Kotlin alias declarations
 
-BIR roots carry `typeAliases`, a list of this module's actualized Kotlin alias declarations. An alias-only
-file still produces BIR, but owns no executable file facade. Before any physical representation traversal,
-bir2cir consumes the list and encodes each declaration as an ordinary CIR `assemblyAttrs` application of
-`DotKt.Runtime.CompilerServices.KotlinTypeAliasAttribute(string version, byte[] content)`. Its embedded
-definition is internal, sealed, compiler-generated, and has assembly-only `AttributeUsage` with
-`AllowMultiple=true` and `Inherited=false`. The logical encoding is MessagePack (`bir-msgpack/1`, or
-`bir-msgpack+deflate/1` when the Release emission policy selects compression); decoded content is a MessagePack
-map of the structured declaration, not protobuf or a serialized KLIB. ilemit applies assembly attributes literally after their constructors
-are defined. Declaration metadata survives reference-body stripping.
+The assembly's FIR-derived `KotlinMetadata` envelope includes source aliases, including those in
+files without executable declarations. The MessagePack array contains the serialized KLIB header
+and package fragments. A typealias has no separate TypeDef. Declaration metadata survives reference-body stripping.
 
 BIR roots may carry `declarationAnnotations`: IR-independent Kotlin annotation applications
 with the arguments and semantic targets retained by the frontend. A Kotlin classifier, callable
@@ -220,7 +214,7 @@ There is no runtime alias TypeDef, dummy class, or type-forwarding/legacy recove
 continues to exclude its DLLs from projection because its dedicated frontend KLIB owns `kotlin.*`.
 
 ### Carrier envelopes
-- `KotlinTypeMetadataAttribute(string codec, byte[] content)` records the TypeDef's Kotlin-only facts
+- `KotlinClrBindingAttribute(string codec, byte[] content)` records the TypeDef's Kotlin-only facts
   as an integer-key MessagePack map. Key `0` is the optional role (1 authored, 2 generated implementation,
   3 materialized file facade); key `1` is the optional flags mask (Data 1, Object 2, Sealed 4, Value 8,
   FunInterface 16, ConstructedDispatch 32); key `2` is the source visibility delta in Kotlin vocabulary;
@@ -231,10 +225,9 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   An authored nested classifier with CLR `NestedAssembly` access needs no carrier for `internal`.
   Top-level `NotPublic` cannot distinguish Kotlin `internal` from `private`.
   Ordinary CLR declarations retain their ECMA-335 accessibility projection.
-- `KotlinMemberMetadataAttribute(string codec, byte[] content)` collects the Kotlin-only facts of a
-  MethodDef or FieldDef. Its integer keys are `0` function flags, `1` source visibility, `2` source
-  origin, `3` method bounds, and `4` the logical suspend result. Constructors and fields carry
-  only the visibility delta. bir2cir captures non-public
+- The same attribute on a MethodDef or FieldDef uses a member schema. Keys `0`–`4` describe flags,
+  source visibility, origin, bounds and suspend result. Key `20` holds optional callable deltas.
+  FIR links identify ordinary declarations by token, not by attribute presence. bir2cir captures non-public
   source visibility before representation changes, separately makes `@PublishedApi internal` declarations
   CLR-public, and preserves the carrier on replacement source entry points such as suspend Task bridges and
   field-backed companion-extension accessors. A widened or ambiguous access needs the explicit
@@ -248,14 +241,14 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   the same MethodDef's original return fact only when its occurrence and binder are preserved; it is distinct
   from both the Task return and a slot whose value is itself a suspend function.
 - **STATUS (#37 m6): LANDED.** The carrier attributes stamp `(string version, byte[] content)`. `version` is a
-  codec identifier. All structured BIR metadata, including declaration identity, supertypes, bounds and
-  visibility, is written as a MessagePack record. In an embedded graph, type snapshots, bounds and
+  codec identifier: `klib-metadata/1` for the FIR envelope, `clr-binding/1` for CLR binding deltas,
+  and `bir-msgpack/1` for executable BIR. Each uses MessagePack. In an embedded graph, type snapshots, bounds and
   frames are MessagePack maps or arrays, not strings containing JSON. Kotlin string literals keep
   their original contents even when they look like JSON. This does not change the inter-stage BIR
   file codec. Scalar CLR markers and external attributes are not BIR.
   Runtime generic enum reflection uses the exact member names from a scalar `KotlinEnumRuntimeApi`
   attribute and ordinal-marked enum literals; it does not load a compiler codec.
-- `bir-msgpack+deflate/1` is one complete raw RFC 1951 DEFLATE stream of the same MessagePack bytes,
+- `klib-metadata+deflate/1`, `clr-binding+deflate/1` and `bir-msgpack+deflate/1` each carry one complete raw RFC 1951 DEFLATE stream of the same MessagePack bytes,
   without a zlib/gzip wrapper, dictionary or shared assembly table. It is an explicitly registered codec;
   readers require stream completion, no trailing compressed data and no trailing decoded MessagePack value.
   Compression quality is an encoder policy, not a logical schema or codec version. Compressed JSON codecs
@@ -1270,7 +1263,7 @@ Every identifier in the serialization vocabulary is **lowerCamelCase**, uniforml
   - **.NET attribute TYPE names** are UpperCamel — `KotlinInlineAttribute`, `KotlinSlotMetadataAttribute`,
     `KotlinDefaultAttribute` — because they are CLR types and MUST follow the CLR/BCL convention. Their
     *constructor-arg / field* names still follow the lowerCamel rule.
-  - **carrier codec tags** use the `type/version` shape — `"bir-json/1"` and `"bir-msgpack/1"` — and are not vocabulary
+  - **carrier codec tags** use the `type/version` shape — `"bir-json/1"`, `"bir-msgpack/1"`, `"klib-metadata/1"` and `"clr-binding/1"` — and are not vocabulary
     identifiers; the `/` separates codec from schema-major.
 - **SCOPE — vocabulary, NOT payload data.** This policy governs the format's OWN identifiers (the
   meta-language: `k`/`t` tags, field names, `mods` keys, decl kinds). It does **NOT** govern the DATA those

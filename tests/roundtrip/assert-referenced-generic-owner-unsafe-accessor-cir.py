@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-from carrier_inspection import callable_records
 import json
 import sys
 from cir_operands import result_value
@@ -54,7 +53,7 @@ assert source["typeParams"] == [
 original = next(method for method in source["methods"] if method["name"] == "snapshot")
 assert original["ret"] == storage and [param["type"] for param in original["params"]] == [storage]
 assert original["vis"] == "protected" and not member_payloads(source, sys.argv[3], methods=[original]).get(id(original), {}).get("visibility")
-identity = callable_records(original)[0]["id"]
+identity = original["definitionKey"]
 carrier = next(item for item in producer["types"]
                if any(fact.get("name") == source_owner for fact in facts(item, "representation")))
 members = member_payloads(carrier, sys.argv[3])

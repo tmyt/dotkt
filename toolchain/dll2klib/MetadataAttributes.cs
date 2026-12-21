@@ -9,7 +9,7 @@ using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Toolchain;
 
-internal sealed class MetadataAttributes
+internal sealed partial class MetadataAttributes
 {
     internal const string DotKtNs = CompilerCarrierCatalog.Namespace;
     internal const string Nullable = "System.Runtime.CompilerServices.NullableAttribute";
@@ -606,9 +606,6 @@ internal sealed class MetadataAttributes
         return result;
     }
 
-    internal DeclarationIdentityMetadata? DeclarationIdentity(EntityHandle owner) =>
-        !owner.IsNil && owner.Kind == HandleKind.MethodDefinition ? Member(owner)?.Callable : null;
-
     // KLIB and the reference reader must use the same selected MethodDef. The
     // declaration key is opaque to kotc; the token includes the ECMA table tag.
     internal string MethodReference(MethodDefinitionHandle method) =>
@@ -831,7 +828,7 @@ internal sealed class MetadataAttributes
 
         var physical = _md.GetBlobReader(method.Signature);
         if (physical.ReadSignatureHeader().IsGeneric) _ = physical.ReadCompressedInteger();
-        var identity = DeclarationIdentity(handle);
+        var identity = Member(handle)?.Callable;
         var type = occurrence.Resolve(identity, physical.ReadCompressedInteger(), sequence);
         DeclarationIdentityCodec.CheckSignatureVariables(type,
             identity!.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count,
@@ -851,10 +848,6 @@ internal sealed class MetadataAttributes
                 owners[MetadataTokens.GetRowNumber(parameter)] = method;
         return owners;
     }
-
-    internal IReadOnlyDictionary<int, DeclarationIdentityMetadata> ReadIdentityTable() =>
-        ReadMemberTable().Where(pair => pair.Value.Callable != null)
-            .ToDictionary(pair => pair.Key, pair => pair.Value.Callable!);
 
     internal string? KotlinSourceMethodName(MethodDefinitionHandle method) => Member(method)?.Origin?.Name;
 

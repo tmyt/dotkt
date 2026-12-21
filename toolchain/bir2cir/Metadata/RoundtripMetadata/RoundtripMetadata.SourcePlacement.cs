@@ -4,7 +4,7 @@ using DotKt.Cir;
 
 static partial class RoundtripMetadata
 {
-    static BirAttribute PlacementCarrier(string name, byte[] content, string codec = BirCarrier.MessagePackV1) => new() {
+    static BirAttribute PlacementCarrier(string name, byte[] content, string codec = BirCarrier.BindingV1) => new() {
         Attr = new TypeNode.Fqn(name),
         LocalCtorIndex = CompilerCarrierConstructorIndex,
         ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },

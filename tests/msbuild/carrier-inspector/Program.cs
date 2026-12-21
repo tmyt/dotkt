@@ -31,6 +31,8 @@ foreach (var handle in metadata.CustomAttributes)
     var length = blob.ReadInt32();
     var content = blob.ReadBytes(length);
     if (blob.ReadUInt16() != 0 || blob.RemainingBytes != 0) throw new Exception("Invalid carrier attribute envelope");
-    carriers.Add(new { name, index, codec, content });
+    var method = attribute.Parent.Kind == HandleKind.MethodDefinition
+        ? metadata.GetString(metadata.GetMethodDefinition((MethodDefinitionHandle)attribute.Parent).Name) : null;
+    carriers.Add(new { name, method, index, codec, content });
 }
 Console.WriteLine(JsonSerializer.Serialize(carriers));

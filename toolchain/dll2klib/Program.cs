@@ -1173,7 +1173,6 @@ internal sealed class CompanionReferenceCatalog
     }
 }
 
-internal sealed record Fragment(string PackageName, PackageFragment Message);
 
 internal sealed class ArityNames
 {

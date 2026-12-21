@@ -13,6 +13,10 @@ public static partial class BirCarrier
 {
     public const string MessagePackV1 = "bir-msgpack/1";
     public const string MessagePackDeflateV1 = "bir-msgpack+deflate/1";
+    public const string BindingV1 = "clr-binding/1";
+    public const string BindingDeflateV1 = "clr-binding+deflate/1";
+    public const string KlibV1 = "klib-metadata/1";
+    public const string KlibDeflateV1 = "klib-metadata+deflate/1";
     public delegate T MessagePackBodyReader<T>(ref MessagePackReader reader);
     public delegate void MessagePackBodyWriter<T>(ref MessagePackWriter writer, T value);
 
@@ -92,16 +96,27 @@ public static partial class BirCarrier
     // net savings after accounting for the longer declared codec ID.
     public static (string Codec, byte[] Content) SelectTransport(string codec, byte[] content, bool release)
     {
-        return release && codec == MessagePackV1 &&
-            IrMessagePack.TryDeflate(content, MessagePackDeflateV1.Length - codec.Length) is { } compressed
-            ? (MessagePackDeflateV1, compressed) : (codec, content);
+        return release && DeflateCodec(codec) is { } deflated &&
+            IrMessagePack.TryDeflate(content, deflated.Length - codec.Length) is { } compressed
+            ? (deflated, compressed) : (codec, content);
     }
 
-    public static byte[] LogicalMessagePack(string codec, byte[] content) => codec switch {
-        MessagePackV1 => content,
-        MessagePackDeflateV1 => Inflate(content),
-        _ => throw new NotSupportedException($"unknown carrier codec `{codec}`"),
+    public static string? DeflateCodec(string codec) => codec switch {
+        MessagePackV1 => MessagePackDeflateV1,
+        BindingV1 => BindingDeflateV1,
+        KlibV1 => KlibDeflateV1,
+        _ => null,
     };
+
+    public static byte[] LogicalMessagePack(string codec, byte[] content) =>
+        LogicalMessagePack(codec, content, MessagePackV1);
+
+    public static byte[] LogicalMessagePack(string codec, byte[] content, string expected)
+    {
+        if (codec == expected) return content;
+        if (codec == DeflateCodec(expected)) return Inflate(content);
+        throw new NotSupportedException($"unexpected carrier codec `{codec}` for `{expected}`");
+    }
 
     static byte[] Inflate(byte[] content)
     {

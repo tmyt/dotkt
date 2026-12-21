@@ -91,7 +91,7 @@ static partial class RoundtripMetadata
 
         static void MustReject(byte[] bytes, int arity, bool constructor = false)
         {
-            try { DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, bytes, arity, constructor); }
+            try { DeclarationIdentityCodec.Decode(BirCarrier.BindingV1, bytes, arity, constructor); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current declaration record was accepted");
         }

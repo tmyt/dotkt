@@ -91,21 +91,24 @@ static partial class RoundtripMetadata
         return definitions;
     }
 
-    internal static void PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions)
+    internal static HashSet<string> PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions)
     {
+        var linked = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
         {
             var reader = new MessagePack.MessagePackReader(Convert.FromBase64String(file.KotlinMetadata.Value));
             reader.ReadArrayHeader();
             var payload = reader.ReadBytes().Value.ToArray();
-            var carrier = PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, payload);
+            var carrier = PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, payload, BirCarrier.KlibV1);
             var references = new List<(int Offset, string Key)>();
             for (int i = reader.ReadMapHeader(); i > 0; --i)
             {
                 var offset = reader.ReadInt32();
                 var key = reader.ReadString();
                 // A source-only declaration has no physical operand.
-                if (definitions.TryGetValue(key, out var selected)) references.Add((offset, selected));
+                if (!definitions.TryGetValue(key, out var selected)) continue;
+                references.Add((offset, selected));
+                linked.Add(key);
             }
             if (references.Count != 0)
             {
@@ -116,6 +119,7 @@ static partial class RoundtripMetadata
             file.AssemblyAttrs = Add(file.AssemblyAttrs, carrier);
             file.KotlinMetadata = default;
         }
+        return linked;
     }
 
     const string ANullable      = ClrNs + "NullableAttribute";

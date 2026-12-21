@@ -121,7 +121,7 @@ internal static class MemberMetadataCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
             var count = reader.ReadMapHeader();
             if (count < 1 || count > Last + 1) throw new FormatException("invalid field count");
             var seen = 0;
@@ -160,11 +160,11 @@ internal static class MemberMetadataCodec
                     case ExtensionCore: extensionCore = IrMessagePack.ReadString(ref reader); break;
                     case InnerFactory: innerFactory = MemberInvocationCodec.ReadInner(ref reader, module); break;
                     case FieldSlot:
-                        fieldSlot = SlotMetadataCodec.Decode(BirCarrier.MessagePackV1, reader.ReadRaw().ToArray(), SlotMetadataTarget.Field);
+                        fieldSlot = SlotMetadataCodec.Decode(BirCarrier.BindingV1, reader.ReadRaw().ToArray(), SlotMetadataTarget.Field);
                         break;
                     case InvocationPlan: invocationPlan = MemberInvocationCodec.ReadPlan(ref reader, module); break;
                     case Callable:
-                        callable = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, reader.ReadRaw().ToArray(),
+                        callable = DeclarationIdentityCodec.Decode(BirCarrier.BindingV1, reader.ReadRaw().ToArray(),
                             physicalFrame?.MethodArity ?? sourceArity, target == MemberMetadataTarget.Constructor, $"{module:N}:{token:X8}");
                         sourceArity = callable.NullableFrame?.SourceArity ?? sourceArity;
                         break;

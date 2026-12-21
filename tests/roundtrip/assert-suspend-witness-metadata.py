@@ -41,7 +41,7 @@ for method, projected in declarations(document):
             continue
         assert name not in seen, (name, "Duplicate public declaration")
         seen.add(name)
-        assert identity["reified"] == ([0, 1] if name == "orderedWitnessCheck" else [1]), (name, identity)
+        assert "reified" not in identity, (name, "FIR already records reification")
         witnesses = witness_indices.get(name, [1])
         assert identity.get("nullableWitness", []) == witnesses, (name, identity)
         assert identity.get("reflectedWitness", []) == ([1] if name == "orderedWitnessCheck" else []), (name, identity)

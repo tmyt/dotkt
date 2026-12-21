@@ -34,9 +34,9 @@ internal static class OverloadPriorityInspector
             Require(identity.DistinctName == null || name != clrName,
                 "declaration identity duplicates the MethodDef name");
             if (name is ".ctor" or ".cctor" || name.Contains('$')) continue;
-            var parameters = identity.Signature?.Parameters ?? [];
+            var parameters = identity.Signature?.Parameters ?? NativeSignatureReader.Declaration(metadata, handle).ParameterTypes.ToArray();
             var isLow = name is "Alias" or "onlyLow" || Overloads.Contains(name) &&
-                parameters.Length > 0 && SourceName(parameters[^1]) == "kotlin.String";
+                parameters.Length > 0 && SourceName(parameters[^1]) is "kotlin.String" or "System.String";
             var suspend = name is "suspendedPick" or "onlyLow" or "sourceSuspended" or "invoke";
             Require((flags & 15) == (suspend ? 4 : 0), name + ": unexpected Kotlin source flags on MethodDef");
             Require(!Attributes(metadata, method.GetCustomAttributes(), "LowPriorityInOverloadResolution").Any(),

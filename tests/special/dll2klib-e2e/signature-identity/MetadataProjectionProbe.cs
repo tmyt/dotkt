@@ -354,7 +354,7 @@ internal static class MetadataProjectionProbe
         md.AddCustomAttribute(semantic, nullableCtor, B(1, 0, 2, 0, 0));
         md.AddCustomAttribute(physical, foreignCtor, B(0));
         var carrier = tool.GetType("DotKt.Bir.BirCarrier", true)!;
-        var version = (string)carrier.GetField("MessagePackV1")!.GetRawConstantValue()!;
+        var version = (string)carrier.GetField("BindingV1")!.GetRawConstantValue()!;
         var content = new ArrayBufferWriter<byte>();
         var writer = new MessagePack.MessagePackWriter(content);
         writer.WriteMapHeader(1);

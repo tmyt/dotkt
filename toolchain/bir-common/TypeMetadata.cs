@@ -165,7 +165,7 @@ internal static class TypeMetadataCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
             var count = reader.ReadMapHeader();
             if (count is < 1 or > ValueStorage + 1) throw new FormatException("invalid field count");
             var role = KotlinTypeRole.None;

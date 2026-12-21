@@ -195,7 +195,8 @@ static partial class RoundtripMetadata
     internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode,
         IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null,
         PendingTypeVariance typeVariance = null, bool publishPhysicalFieldIdentities = false,
-        bool reportDefinitionRows = false, Dictionary<string, string> definitions = null)
+        bool reportDefinitionRows = false, Dictionary<string, string> definitions = null,
+        IReadOnlySet<string> firLinks = null)
     {
         Methods(file.Methods.OrEmpty(), [], 0);
         Fields(file.Fields.OrEmpty());
@@ -214,7 +215,7 @@ static partial class RoundtripMetadata
                 if (!runtimeMode)
                     constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
                         new MemberMetadata(Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis),
-                            Callable: record is { PhysicalOnly: false } ? record : null)));
+                            Callable: CallableDelta(record, firLinks))));
                 constructor.RoundtripCallableVisibility = default;
                 constructor.RoundtripDeclarationIdentity = default;
             }
@@ -259,7 +260,7 @@ static partial class RoundtripMetadata
 
                 var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
                     ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
-                FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions);
+                FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, firLinks);
                 FinalizeMethodSlotMetadata(method, ownerFrame, record);
                 method.RoundtripDeclarationIdentity = default;
             }

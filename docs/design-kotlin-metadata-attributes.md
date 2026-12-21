@@ -247,19 +247,26 @@ the current unallocated form. Full reference metadata and minimal runtime linkag
 the DLL reader consumes it without exposing a Kotlin source annotation argument. An optional modifier alone is
 not this fact: function-signature modifiers have their own bridge owner and must not trigger another allocation bridge.
 
-Actual source constructors also carry `constructorPrimary: true|false` in this same callable record, retaining
-`IrConstructor.isPrimary` through both reference and runtime DLLs. The false value is explicit, not absence.
-The flag determines Kotlin metadata's secondary-constructor bit; ordinary native CLR constructors without Kotlin
-primary semantics are secondary.
+For ordinary DLLs the FIR-derived KLIB envelope (`klib-metadata/1`) owns the source
+declarations. Its `dotkt.binding` and `dotkt.setter` operands select MethodDefs. Both
+readers index those rows by module and token before rewriting the graph. A property
+link to an event adder selects the Event row, not a Kotlin getter. No binding is
+needed to mark an ordinary source method, rename it, mark a primary constructor,
+repeat a getter name or describe an unchanged scalar overload. A lookup never
+reselects by spelling. TypeDefs have no equivalent FIR row link: the authored,
+implementation and file-facade roles remain physical facts.
 
-The identity payload is a typed MessagePack map with integer keys: 0 ID, 1 distinct source name,
-2 signature allocation, 3 primary-constructor flag, 4 semantic signature, 5 reified indices,
-6 nullable witness indices, 7 reflected witness indices, and 8 nullable frame. Only the ID is
-mandatory. An ID with the prefix `dotkt-declaration-v1:` and exactly 64 lowercase ASCII hex
-digits is encoded as 32 binary bytes and restored verbatim at lookup. Other IDs retain their
-IR string representation. Source-callable records, inline bodies and KLIB annotations still
-refer to the same decoded ID. Native annotation site matching uses the original declaration
-facts before this payload is packed; it does not decode a provisional attribute.
+Member key 20 is a callable delta (`clr-binding/1`), not a serialized ID. Keys 1
+(name), 3 (constructor kind) and 5 (reification) are unnecessary on FIR-linked
+methods. Unlinked declarations may need those facts. The separately built stdlib
+uses its own declaration source and reference/runtime map. Keys 2 (allocation), 4 (signature for
+lowered calls and source slot references), 6/7 (nullable/reflected witnesses)
+and 8 (frame) describe how to invoke the selected CLR definition. A witness is
+not a source parameter; its physical type is already in the CLI signature.
+Physical bridges, visibility differences, placement, and parameter/return
+transformations not represented by native rows retain their own deltas.
+Executable defaults and inline bodies use `bir-msgpack/1`. Each format gains
+`+deflate` before `/1` only when the shared Release policy actually compresses it.
 
 For a native CLR attribute, annotation applications
 use the first public instance constructor in metadata order (the `UnmanagedType` overload for `MarshalAsAttribute`).
@@ -425,8 +432,8 @@ From the **consumer surface**, an imported inline body and a reified type parame
   (for example by `typeOf<T>()`). Without that demand it can still carry an erased collection's class
   token for `T::class`; otherwise a newly constructed witness leaves the slot null. Forwarding preserves
   the caller's shape rather than reconstructing it from the CLR storage type.
-  This preserves Kotlin identity when CLR storage is erased or native values cannot inherit a Kotlin class. `[KotlinClrBinding]` records semantic `reified` indices
-  and physical nullable-witness indices separately; `dll2klib` restores the former and hides the latter, while
+  This preserves Kotlin identity when CLR storage is erased or native values cannot inherit a Kotlin class. FIR records semantic `reified` indices;
+  `[KotlinClrBinding]` records physical nullable-witness indices; `dll2klib` restores the former and hides the latter, while
   consumer `bir2cir` uses the trusted physical indices to pass or forward each witness. Consequently the ordinary
   Kotlin `TYPE_PARAMETER_AS_REIFIED` rule remains in force across DLL→KLIB boundaries. A body
   lifted into a closure, SAM shim, suspend state machine, or generated object captures the witness using the lift's

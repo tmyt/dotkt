@@ -165,7 +165,7 @@ internal static class SlotMetadataCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
             var count = reader.ReadMapHeader();
             if (count is < 1 or > 8) throw new FormatException("invalid field count");
             TypeNode[]? nodes = null;

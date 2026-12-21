@@ -52,9 +52,9 @@ internal static class SourceMetadataTests
             }
             finally { probe.Delete(recursive: true); }
             if (carrier.Args is not [AttributeArgument.TextValue codec, AttributeArgument.BytesValue bytes]
-                || codec.Value is not (BirCarrier.MessagePackV1 or BirCarrier.MessagePackDeflateV1))
+                || codec.Value is not (BirCarrier.KlibV1 or BirCarrier.KlibDeflateV1))
                 throw new Exception("FIR module carrier is not binary");
-            if (!BirCarrier.LogicalMessagePack(codec.Value, bytes.Bytes).ToArray().SequenceEqual(module))
+            if (!BirCarrier.LogicalMessagePack(codec.Value, bytes.Bytes, BirCarrier.KlibV1).ToArray().SequenceEqual(module))
                 throw new Exception("FIR module changed during lowering");
             var binary = BirCarrier.EncodeBody(BirCarrier.MessagePackV1, source,
                 SourceMetadataJson.Write, SourceMetadataMessagePack.Write);

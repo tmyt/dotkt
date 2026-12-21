@@ -92,7 +92,7 @@ internal static class DeclarationIdentityCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
             var count = reader.ReadMapHeader();
             if (count > 8) throw new FormatException("invalid field count");
             string? name = null;

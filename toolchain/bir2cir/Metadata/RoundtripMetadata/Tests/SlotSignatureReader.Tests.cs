@@ -54,7 +54,7 @@ static class SlotSignatureReaderTests
             owner.DefineGenericParameters("T", "TNullable");
             var typeMetadata = slot;
             var content = TypeMetadataCodec.Encode(new TypeMetadata(Hierarchy: new(NullableFrame: new(1, [0]))));
-            owner.SetCustomAttribute(new(typeMetadata, [BirCarrier.MessagePackV1, content]));
+            owner.SetCustomAttribute(new(typeMetadata, [BirCarrier.BindingV1, content]));
         }
         const MethodAttributes flags = MethodAttributes.Public | MethodAttributes.Static;
         var read = owner.DefineMethod("Read", flags, typeof(void), [typeof(object), typeof(object)]);
@@ -70,7 +70,7 @@ static class SlotSignatureReaderTests
             new TypeNode.Fqn(kind == "return" ? "kotlin.String" : "kotlin.Unit"));
         var payload = MemberMetadataCodec.Encode(new(Callable: new("", Signature: signature,
             NullableWitness: hidden ? [0] : null)), MemberMetadataTarget.Method);
-        (kind == "missing" ? sibling : read).SetCustomAttribute(new(slot, [TypeNodeCarrier.Codec, payload]));
+        (kind == "missing" ? sibling : read).SetCustomAttribute(new(slot, [BirCarrier.BindingV1, payload]));
         var param = read.DefineParameter(kind == "return" ? 0 : hidden ? 2 : 1, ParameterAttributes.None, "argument");
         var shared = BirCarrier.EncodeMetadata(kind == "return" ? (int?)null : kind == "outside" ? 2 : hidden ? 0 : 1,
             static (ref MessagePackWriter writer, int? index) =>
@@ -83,7 +83,7 @@ static class SlotSignatureReaderTests
                 }
                 else { writer.WriteArrayHeader(1); writer.Write("return"); }
             });
-        param.SetCustomAttribute(new(slot, [TypeNodeCarrier.Codec, shared]));
+        param.SetCustomAttribute(new(slot, [BirCarrier.BindingV1, shared]));
         owner.CreateType();
         using var output = new MemoryStream();
         assembly.Save(output);

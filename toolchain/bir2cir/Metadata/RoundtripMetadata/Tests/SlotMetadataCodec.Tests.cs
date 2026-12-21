@@ -8,7 +8,7 @@ static class SlotMetadataCodecTests
 {
     internal static void Run()
     {
-        const string codec = TypeNodeCarrier.Codec;
+        const string codec = BirCarrier.BindingV1;
         const SlotMetadataTarget parameter = SlotMetadataTarget.Parameter;
         const SlotMetadataTarget result = SlotMetadataTarget.Return;
         var owner = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
@@ -139,7 +139,7 @@ static class SlotMetadataCodecTests
                 throw new InvalidOperationException($"Incorrect signature reference eligibility: {variant}");
             var member = method.Attrs.Value.Single(attribute =>
                 attribute.Attr.OrDefault() is TypeNode.Fqn { Name: MemberMetadataCodec.AttributeName });
-            var logicalResult = MemberMetadataCodec.Decode(TypeNodeCarrier.Codec,
+            var logicalResult = MemberMetadataCodec.Decode(BirCarrier.BindingV1,
                 ((BirOpaqueBytes)member.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, 1).SuspendResult;
             if ((logicalResult is MemberSuspendResult.SourceReturn) != expected.Contains(SlotSourceOccurrence.Return)
                 || logicalResult is MemberSuspendResult.Literal literal && !TypeNodeDataEquality.Equal(literal.Type, methodType)
@@ -148,12 +148,12 @@ static class SlotMetadataCodecTests
         }
 
         static SlotMetadata Read(BirAttribute attribute, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode> resolve) =>
-            SlotMetadataCodec.Decode(TypeNodeCarrier.Codec, ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, resolve);
+            SlotMetadataCodec.Decode(BirCarrier.BindingV1, ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, resolve);
     }
 
     private static void SignatureReferences(TypeNode owner, TypeNode method, TypeNode suspend)
     {
-        const string codec = TypeNodeCarrier.Codec;
+        const string codec = BirCarrier.BindingV1;
         const SlotMetadataTarget parameter = SlotMetadataTarget.Parameter;
         const SlotMetadataTarget result = SlotMetadataTarget.Return;
         var sourceParameter = new SlotSourceOccurrence(2);
@@ -195,7 +195,7 @@ static class SlotMetadataCodecTests
 
         static void Reject(byte[] bytes, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode>? resolve = null)
         {
-            try { _ = SlotMetadataCodec.Decode(TypeNodeCarrier.Codec, bytes, target, resolve); }
+            try { _ = SlotMetadataCodec.Decode(BirCarrier.BindingV1, bytes, target, resolve); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current source occurrence was accepted");
         }

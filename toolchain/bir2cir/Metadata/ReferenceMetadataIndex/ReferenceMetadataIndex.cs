@@ -4767,9 +4767,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || FramedSlot(new TypeNode.Nullable(returnSource), objectReturn, true, false).Node
                 != new TypeNode.Nullable(returnSource))
             throw new InvalidOperationException("Materialized frame stole closed return ownership or lost scalar/open slots");
-        var allocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1,
+        var allocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.BindingV1,
             DeclarationIdentityCodec.Encode(new("allocated-slot", "accept", SignatureAllocated: true)), 0, constructor: false);
-        var unallocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1,
+        var unallocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.BindingV1,
             DeclarationIdentityCodec.Encode(new("function-slot", "accept")), 0, constructor: false);
         if (!allocatedIdentity.SignatureAllocated || unallocatedIdentity.SignatureAllocated)
             throw new InvalidOperationException("Declaration signature allocation lost its explicit owning role");
@@ -5083,7 +5083,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var framePayload = new DeclarationIdentityMetadata("frame-test", "sourceMethod",
             Signature: new([], sourceReturn), Reified: [0], NullableWitness: [0], NullableFrame: nullableFrame);
         static DeclarationIdentityMetadata ReadIdentity(DeclarationIdentityMetadata record, int arity) =>
-            DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(record), arity, constructor: false);
+            DeclarationIdentityCodec.Decode(BirCarrier.BindingV1, DeclarationIdentityCodec.Encode(record), arity, constructor: false);
         var parsedFrame = ReadIdentity(framePayload, 2);
         if (!SameFrame(parsedFrame.NullableFrame, nullableFrame) || parsedFrame.Signature?.ReturnType != sourceReturn)
             throw new InvalidOperationException("Reference metadata reader lost nullable frame or original signature");
@@ -5097,7 +5097,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         MustRejectFrame(() => ReadIdentity(framePayload with { Reified = [1] }, 2));
         MustRejectFrame(() => ReadIdentity(framePayload with { Signature = null }, 2));
         static NullableRepresentationFrame ReadTypeFrame(NullableRepresentationFrame frame, int arity) =>
-            TypeMetadataCodec.Decode(BirCarrier.MessagePackV1,
+            TypeMetadataCodec.Decode(BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(new TypeMetadata(Hierarchy: new(NullableFrame: frame))), arity).Hierarchy.NullableFrame;
         if (!SameFrame(ReadTypeFrame(nullableFrame, 2), nullableFrame))
             throw new InvalidOperationException("Type frame metadata reader lost explicit correspondence");

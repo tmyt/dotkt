@@ -140,7 +140,7 @@ if (mode is "core-visibility" or "forged-core")
     md.AddCustomAttribute(implementationMethod, fileAttributeCtor,
         StructuredAttr(blob =>
         {
-            SerString(blob, "bir-msgpack/1");
+            SerString(blob, "clr-binding/1");
             byte[] payload = [0x81, 0x09, 0xa4, .."Core"u8]; // M9
             blob.WriteInt32(payload.Length);
             blob.WriteBytes(payload);

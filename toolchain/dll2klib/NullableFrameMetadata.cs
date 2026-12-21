@@ -10,7 +10,7 @@ internal static class NullableFrameMetadata
     public static NullableRepresentationFrame? MethodFrame(MetadataAttributes attributes,
         MethodDefinitionHandle handle)
     {
-        return attributes.DeclarationIdentity(handle)?.NullableFrame;
+        return attributes.Member(handle)?.Callable?.NullableFrame;
     }
 
 }

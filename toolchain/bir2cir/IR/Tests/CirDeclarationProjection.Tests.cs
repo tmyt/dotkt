@@ -50,7 +50,7 @@ static partial class CirDeclarationProjection
         foreach (var (site, target) in sites)
         {
             var attribute = site.Single(a => a.Attr is TypeNode.Fqn { Name: SlotMetadataCodec.AttributeName });
-            if (attribute.Args[0] is not AttributeArgument.TextValue { Value: TypeNodeCarrier.Codec } codec
+            if (attribute.Args[0] is not AttributeArgument.TextValue { Value: BirCarrier.BindingV1 } codec
                 || attribute.Args[1] is not AttributeArgument.BytesValue bytes
                 || !TypeNodeDataEquality.Equal((target == SlotMetadataTarget.Field
                     ? MemberMetadataCodec.Decode(codec.Value, bytes.Bytes, MemberMetadataTarget.Field).FieldSlot
