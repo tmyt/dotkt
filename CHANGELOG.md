@@ -5,6 +5,20 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.41 (2026-12-21)
+
+This release includes RC1 and RC2 below, with no further compiler changes.
+Rebuild Kotlin libraries and their consumers together with this SDK.
+
+**Breaking change for compiler hosts:** [`Bir2Cir.Lower`](docs/bir-cir-spec.md#hosting-bir2cir)
+now accepts `BirBuffer` inputs instead of tuples. Projects using the MSBuild SDK
+do not need to change how they invoke the compiler.
+
+**Diagnostic format change for editor and CLI integrations:** `kotc` now prints
+one line per diagnostic. Parse `file(line,column): error ID: message` instead of
+`file:line:column:`. Accept absolute paths and optional diagnostic IDs. Source
+excerpts and carets are no longer printed.
+
 ## 0.9.41-rc2 (2026-12-21)
 
 Rebuild Kotlin libraries and their consumers together with this SDK.
