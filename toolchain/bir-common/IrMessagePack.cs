@@ -16,6 +16,31 @@ public static class IrMessagePack
 {
     public const sbyte Utf16Extension = 1;
 
+    // Intermediate files, unlike embedded attributes, always use fast raw DEFLATE.
+    // The length lets the next stage inflate directly into its MessagePack input.
+    internal static void WriteFile(string path, ReadOnlySpan<byte> header, ReadOnlySpan<byte> payload)
+    {
+        using var output = File.Create(path);
+        output.Write(header);
+        Span<byte> size = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32BigEndian(size, payload.Length);
+        output.Write(size);
+        using var stream = new DeflateStream(output, CompressionLevel.Fastest);
+        stream.Write(payload);
+    }
+
+    internal static byte[] ReadFile(Stream input, ReadOnlySpan<byte> header)
+    {
+        Span<byte> prefix = stackalloc byte[header.Length + sizeof(int)];
+        input.ReadExactly(prefix);
+        if (!prefix.StartsWith(header)) throw new FormatException();
+        var payload = new byte[BinaryPrimitives.ReadInt32BigEndian(prefix[header.Length..])];
+        using var stream = new DeflateStream(input, CompressionMode.Decompress);
+        stream.ReadExactly(payload);
+        if (stream.ReadByte() != -1) throw new FormatException();
+        return payload;
+    }
+
     // Called once, after any embedded metadata tokens have been assigned.
     // Include the cost of changing the codec label in the net savings.
     internal static byte[]? TryDeflate(byte[] content, int labelOverhead)

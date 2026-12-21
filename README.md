@@ -42,7 +42,7 @@ Direct IL, one unflagged path:
 Kotlin IR → BirEmitter → BIR → bir2cir → CIR → ilemit → CIL
 ```
 
-BIR and CIR use uncompressed MessagePack by default. The SDK also supports
+BIR and CIR files use MessagePack with fast DEFLATE by default. The SDK also supports
 [JSON for inspection](docs/user/getting-started.md#4-build-and-run).
 
 Each stage owns one concern: **kotc** preserves Kotlin semantics in BIR without choosing CLR representations;

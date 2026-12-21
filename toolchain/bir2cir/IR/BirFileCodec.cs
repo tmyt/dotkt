@@ -1,4 +1,5 @@
 using System.Buffers;
+using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using MessagePack;
 
@@ -7,12 +8,16 @@ using MessagePack;
 static partial class BirFileCodec
 {
     static ReadOnlySpan<byte> Header => "DOTKT\0BIR\0MSGPACK\0"u8;
+    static ReadOnlySpan<byte> FileHeader => "DOTKT\0BIR\0MSGPACK+DEFLATE\0"u8;
 
     internal static BirFileDeclaration Read(string path)
     {
-        var content = File.ReadAllBytes(path);
-        if (path.EndsWith(".bir.msgpack", StringComparison.Ordinal)) return Decode(content);
-        if (path.EndsWith(".json", StringComparison.Ordinal)) return BirGraphJson.ReadFile(content);
+        if (path.EndsWith(".bir.msgpack", StringComparison.Ordinal))
+        {
+            using var input = File.OpenRead(path);
+            return DecodePayload(IrMessagePack.ReadFile(input, FileHeader));
+        }
+        if (path.EndsWith(".json", StringComparison.Ordinal)) return BirGraphJson.ReadFile(File.ReadAllBytes(path));
         throw new FormatException();
     }
 
@@ -29,8 +34,15 @@ static partial class BirFileCodec
 
     internal static BirFileDeclaration Decode(ReadOnlyMemory<byte> content)
     {
-        if (!content.Span.StartsWith(Header)) throw new FormatException();
-        var reader = new MessagePackReader(content[Header.Length..]);
+        if (content.Span.StartsWith(Header)) return DecodePayload(content[Header.Length..]);
+        // Hosts can also pass the bytes of a kotc file to Bir2Cir.Lower.
+        using var input = new MemoryStream(content.ToArray());
+        return DecodePayload(IrMessagePack.ReadFile(input, FileHeader));
+    }
+
+    static BirFileDeclaration DecodePayload(ReadOnlyMemory<byte> payload)
+    {
+        var reader = new MessagePackReader(payload);
         var file = FileBirMessagePack.Plain.Read(ref reader);
         if (!reader.End) throw new FormatException();
         return file;
