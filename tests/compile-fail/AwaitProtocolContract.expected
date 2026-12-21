@@ -1,8 +1,7 @@
-unresolved reference 'await' on receiver of type 'ProtectedAwaitable'
-DifferentCompletion().await(captureContext = false)
-WrongReceiver().await(captureContext = false)
-IncompatibleClassConstraint().await(captureContext = false)
-IncompatibleInterfaceConstraint().await(captureContext = false)
-IncompatibleConstructorConstraint().await(captureContext = false)
-DependentReferenceConstraint<Int, Any>().await(captureContext = false)
-no parameter with name 'captureContext' found
+AwaitProtocolContract.kt(9,54): error UNRESOLVED_REFERENCE: unresolved reference 'await' on receiver of type 'ProtectedAwaitable'
+AwaitProtocolContract.kt(10,61): error NAMED_PARAMETER_NOT_FOUND: no parameter with name 'captureContext' found
+AwaitProtocolContract.kt(11,53): error NAMED_PARAMETER_NOT_FOUND: no parameter with name 'captureContext' found
+AwaitProtocolContract.kt(12,74): error NAMED_PARAMETER_NOT_FOUND: no parameter with name 'captureContext' found
+AwaitProtocolContract.kt(13,82): error NAMED_PARAMETER_NOT_FOUND: no parameter with name 'captureContext' found
+AwaitProtocolContract.kt(14,86): error NAMED_PARAMETER_NOT_FOUND: no parameter with name 'captureContext' found
+AwaitProtocolContract.kt(15,102): error NAMED_PARAMETER_NOT_FOUND: no parameter with name 'captureContext' found
