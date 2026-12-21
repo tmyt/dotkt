@@ -36,7 +36,7 @@ private val functionName = Name.identifier("generatedAnswer")
 private val owner = ClassId.topLevel(FqName("fixture.Receiver"))
 private val generatedBox = ClassId.topLevel(FqName("pluginprobe.api.CompositeBox"))
 private val generateBox = LookupPredicate.create { annotated(FqName("pluginprobe.api.GenerateBox")) }
-private object Key : GeneratedDeclarationKey()
+internal object Key : GeneratedDeclarationKey()
 
 class Options : CommandLineProcessor {
     override val pluginId = PLUGIN

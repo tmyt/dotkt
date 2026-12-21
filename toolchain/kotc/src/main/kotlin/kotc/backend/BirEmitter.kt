@@ -1213,12 +1213,12 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		propertyAssociations.clear(); propertyAssociationCounter = 0
 		indexLocalFunctionOwnership(file)
 		// Compile-time kotlin.clr intrinsics are consumed at their call sites and have no physical CLR method.
-		// Only USER functions (origin DEFINED) — a consuming module's FIR also holds external top-level functions
-		// loaded from reference KLIBs;
-		// those are the library's to provide, not ours to re-emit (a re-emitted stub has no real body -> invalid IL).
+		// A plugin can publish a new function in FIR metadata and supply its implementation in this file.
+		// Keep its IR declaration alongside source functions, never re-emit an imported stub.
 		val functions = file.declarations.filterIsInstance<IrSimpleFunction>()
 			.filter {
-				it.origin.toString() == "DEFINED" &&
+				(it.origin == IrDeclarationOrigin.DEFINED ||
+					(it.origin is IrDeclarationOrigin.GeneratedByPlugin && it.body != null)) &&
 					!isExternalNetType(it) &&
 					it.fqNameWhenAvailable?.asString() !in CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS &&
 					!(it.fqNameWhenAvailable?.asString() == "kotlin.clr.clrEvent" &&
