@@ -42,8 +42,8 @@ Direct IL, one unflagged path:
 Kotlin IR → BirEmitter → BIR → bir2cir → CIR → ilemit → CIL
 ```
 
-BIR and CIR use JSON by default. The SDK also supports
-[MessagePack for both](docs/user/getting-started.md#4-build-and-run).
+BIR and CIR use uncompressed MessagePack by default. The SDK also supports
+[JSON for inspection](docs/user/getting-started.md#4-build-and-run).
 
 Each stage owns one concern: **kotc** preserves Kotlin semantics in BIR without choosing CLR representations;
 **bir2cir** owns the Kotlin↔CLR relation (it reads the stdlib reference dll's

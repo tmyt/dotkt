@@ -58,12 +58,12 @@ dotnet publish "$ROOT/tests/ilverify/trimmed-control-flow/TrimmedFlow.csproj" -c
 
 # Reuse this real Kotlin compilation: only lower once more for the alternate codec.
 # Both emitters receive the same physical graph, assembly identity and target universe.
-dotnet "$BIR2CIR_DLL" "$OUT/msgpack-cir" --cir-format=msgpack --configuration Release \
+dotnet "$BIR2CIR_DLL" "$OUT/json-cir" --cir-format=json --configuration Release \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")" \
-    "$OUT"/obj/Release/net10.0/bir/*.bir.json
+    "$OUT"/obj/Release/net10.0/bir/*.bir.msgpack
 for format in json msgpack; do
-    if [[ "$format" == json ]]; then inputs=("$OUT"/obj/Release/net10.0/cir/*.cir.json)
-    else inputs=("$OUT"/msgpack-cir/*.cir.msgpack); fi
+    if [[ "$format" == json ]]; then inputs=("$OUT"/json-cir/*.cir.json)
+    else inputs=("$OUT"/obj/Release/net10.0/cir/*.cir.msgpack); fi
     dotnet "$ILEMIT_DLL" "$OUT/codec-$format" CodecProbe \
         --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL")" \
         --runtime-refs "$STDLIB_RT_DLL" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
@@ -79,7 +79,7 @@ echo "CIR JSON/MessagePack: identical deterministic assembly and runtime result"
 
 # Changing transport invalidates only lowering/emission, including when switching back.
 bir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")"
-for format in MsgPack json; do
+for format in json MsgPack; do
     dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
         -c Release --no-restore -v:q --nologo -p:Deterministic=true -p:DotKtCirFormat="$format" \
         -p:BaseIntermediateOutputPath="$OUT/obj/" -p:BaseOutputPath="$OUT/bin/" >/dev/null
@@ -90,7 +90,7 @@ done
 
 # BIR transport is a frontend output choice. Switching it recompiles Kotlin,
 # replaces the old format cohort and retains identical deterministic output.
-for format in MsgPack json; do
+for format in json MsgPack; do
     prior_bir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")"
     dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
         -c Release --no-restore -v:q --nologo -p:Deterministic=true -p:DotKtBirFormat="$format" -p:DotKtCirFormat="$format" \
@@ -105,7 +105,7 @@ for format in MsgPack json; do
         stable_bir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")"
         stable_cir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/cir/.stamp.msgpack.Release")"
         dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
-            -c Release --no-restore -v:q --nologo -p:Deterministic=true -p:DotKtBirFormat=msgpack -p:DotKtCirFormat=msgpack \
+            -c Release --no-restore -v:q --nologo -p:Deterministic=true \
             -p:BaseIntermediateOutputPath="$OUT/obj/" -p:BaseOutputPath="$OUT/bin/" >/dev/null
         [[ "$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")" == "$stable_bir_stamp" ]] || die "Unchanged binary BIR recompiled Kotlin"
         [[ "$(stat -c '%y' "$OUT/obj/Release/net10.0/cir/.stamp.msgpack.Release")" == "$stable_cir_stamp" ]] || die "Unchanged binary CIR reran lowering"
@@ -116,7 +116,7 @@ dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Relea
     "$raw" "$ILEMIT_DLL"
 
 # Verify exact method and field links, including runtime MethodDef operands.
-cir_sources=("$OUT"/obj/Release/net10.0/cir/*.cir.json)
+cir_sources=("$OUT"/json-cir/*.cir.json)
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release --no-build -- \
     --runtime-method-definitions "$OUT/method-definitions" "$ILEMIT_DLL" "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "${cir_sources[0]}"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/method-definitions/SelectedDefinitions.dll"
@@ -183,11 +183,11 @@ case "${OS:-}" in Windows_NT) signature_cp_sep=';' ;; *) signature_cp_sep=':' ;;
     -classpath "$FE_KLIB$signature_cp_sep$OUT/signatures/klib/SignatureEmission.klib" -d "$OUT/signatures/import-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/signatures/import-cir" \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$OUT/signatures/ref/SignatureEmission.dll")" \
-    "$OUT/signatures/import-bir/"*.bir.json
+    "$OUT/signatures/import-bir/"*.bir.msgpack
 dotnet "$ILEMIT_DLL" "$OUT/signatures" OrderedImportsConsumer \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$OUT/signatures/ref/SignatureEmission.dll")" \
     --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$OUT/signatures/SignatureEmission.dll")" \
-    --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$OUT/signatures/import-cir/"*.cir.json
+    --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$OUT/signatures/import-cir/"*.cir.msgpack
 cp "$STDLIB_RT_DLL" "$OUT/signatures/"
 write_runtimeconfig "$OUT/signatures" OrderedImportsConsumer
 dotnet "$OUT/signatures/OrderedImportsConsumer.dll"

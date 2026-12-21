@@ -38,14 +38,14 @@ project() {
     shift 3
     mkdir -p "$dir/bir" "$dir/cir"
     "$KOTC" "$@" -no-stdlib -classpath "$cp" -d "$dir/bir"
-    dotnet "$BIR2CIR_DLL" "$dir/cir" --compile-refs "$(refset_join "$lowering_refs" "$compile_dll")" "$dir/bir/"*.bir.json
+    dotnet "$BIR2CIR_DLL" "$dir/cir" --compile-refs "$(refset_join "$lowering_refs" "$compile_dll")" "$dir/bir/"*.bir.msgpack
 }
 
 emit_and_run() {
     local dir="$1" compile_dll="$2" implementation_dll="$3" expected="$4"
     dotnet "$ILEMIT_DLL" "$dir" Consumer --compile-refs "$(refset_join "$emission_refs" "$compile_dll")" \
         --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$implementation_dll")" \
-        --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$dir/cir/"*.cir.json
+        --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$dir/cir/"*.cir.msgpack
     write_runtimeconfig "$dir" Consumer
     cp "$STDLIB_RT_DLL" "$dir"
     if [[ -n "$implementation_dll" ]]; then cp "$implementation_dll" "$dir"; fi
@@ -61,7 +61,7 @@ mkdir -p "$OUT/ref"
 # a whole. Build the standalone library independently of the local consumer.
 project "$OUT/producer" "$base_cp" '' "$HERE/Producer.kt"
 dotnet "$ILEMIT_DLL" "$OUT/impl" Mixed --compile-refs "$emission_refs" --runtime-refs "$STDLIB_RT_DLL" \
-    --reference-assembly "$ref" "$OUT/producer/cir/"*.cir.json
+    --reference-assembly "$ref" "$OUT/producer/cir/"*.cir.msgpack
 emit_and_run "$OUT/local" '' '' ORDINARY_CLR_CLASS_OK
 dotnet "$OUT/inspect/Inspect.dll" "$stock"
 dotnet "$OUT/inspect/Inspect.dll" "$impl"

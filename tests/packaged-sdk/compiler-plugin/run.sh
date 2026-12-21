@@ -26,7 +26,7 @@ java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-refl
     -classpath "$cp_arg" "$src/Plugin.kt" "$src/HiddenArgument.kt" -d classes
 jar cf fixture/probe.jar -C classes . -C "$src" META-INF
 bash tools/kotc/bin/kotc -classpath tools/kotlin-stdlib-clr-frontend.klib \
-    -Xplugin=fixture/probe.jar -P 'plugin:dotkt.fixture:answer=from direct kotc' app/App.kt -d direct
+    -Xplugin=fixture/probe.jar -P 'plugin:dotkt.fixture:answer=from direct kotc' app/App.kt -d direct -P plugin:dotkt:bir-format=json
 grep -Fq 'from direct kotc' direct/App.bir.json
 jq -e '[.. | objects | select(.k? == "new" and .type.name? == "fixture.Box" and .type.args[0].name? == "kotlin.String")] |
     length == 1 and .[0].argTypes == [{"t":"fqn","name":"kotlin.String"}]' direct/App.bir.json >/dev/null
@@ -35,7 +35,7 @@ for pkg in Plugin Consumer; do dotnet pack "fixture/Fixture.$pkg.nuspec" -o feed
 # incremental checks below, not a ProjectReference rebuild with different globals.
 dotnet build native/Native.csproj
 dotnet restore app/App.ktproj --configfile NuGet.Config
-compile() { dotnet build app/App.ktproj --no-restore -v:minimal "$@"; }
+compile() { dotnet build app/App.ktproj -p:DotKtBirFormat=json --no-restore -v:minimal "$@"; }
 run() { dotnet app/bin/Debug/net10.0/App.dll; }
 compile > initial.log || { tail -60 initial.log; exit 1; }
 # CompositeBox has one Kotlin parameter but two CLR slots. Retain the selected

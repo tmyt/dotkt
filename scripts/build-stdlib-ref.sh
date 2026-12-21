@@ -39,7 +39,7 @@ stdlib_reference_args
 FLAGS=(-no-stdlib -Xallow-kotlin-package -Xexpect-actual-classes -Xstdlib-compilation -Xcontext-parameters -Xreturn-value-checker=check -XXLanguage:+UnnamedLocalVariables -Xcommon-sources="$STDLIB_COMMON_CSV" $STDLIB_OPTIN)
 
 info "kotc: ${#STDLIB_COMMON[@]} common + ${#STDLIB_SRC[@]} src + ${#STDLIB_UNSIGNED[@]} unsigned + ${#STDLIB_CLR[@]} clr -> BIR (ref mode)"
-run_stdlib_stage "$OUT/kotc.err" "$KOTC" \
+run_stdlib_stage "$OUT/kotc.err" "$KOTC" -P plugin:dotkt:bir-format=json \
 	"${STDLIB_COMMON[@]}" "${STDLIB_SRC[@]}" "${STDLIB_UNSIGNED[@]}" "${STDLIB_CLR[@]}" \
 	"${FLAGS[@]}" "${STDLIB_FRAGMENT_ARGS[@]}" "${STDLIB_REFERENCE_ARGS[@]}" -d "$BIR"
 bir_count="$(ls "$BIR"/*.bir.json 2>/dev/null | wc -l)"
@@ -51,7 +51,7 @@ if (( do_emit )); then
 	need_dotnet_reference_sets
 	rm -rf "$CIR" "$DLL"; mkdir -p "$CIR" "$DLL"
 	info "bir2cir -> CIR (ref mode)"
-	run_stdlib_stage "$OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$CIR" --compile-refs "$FRAMEWORK_COMPILE_REFS" --build-stdlib=metadata --configuration "$(stdlib_build_configuration)" \
+	run_stdlib_stage "$OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$CIR" --cir-format=json --compile-refs "$FRAMEWORK_COMPILE_REFS" --build-stdlib=metadata --configuration "$(stdlib_build_configuration)" \
 		"$BIR"/*.bir.json
 	echo "CIR files: $(ls "$CIR"/*.cir.json 2>/dev/null | wc -l)"
 	info "ilemit(CIR) -> DotKt.Private.Stdlib.dll"

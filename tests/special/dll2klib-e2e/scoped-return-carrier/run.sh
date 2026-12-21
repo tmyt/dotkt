@@ -8,9 +8,9 @@ verify_scoped_return_carrier() (
     # An unused reference with framework homonyms must not bind a compiler-authored suspend bridge.
     dotnet build "$fixture/framework-namesakes/FrameworkNamesakes.csproj" -c Release -o "$out/namesakes" -v:q
     frameworks="$(refset_join "$out/namesakes/FrameworkNamesakes.dll" "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
-    DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" "$fixture/Producer.kt" "$fixture/DefaultProducer.kt" -no-stdlib \
+    DOTKT_DECLARATION_MODULE=ScopedReturnProducer "$KOTC" -P plugin:dotkt:bir-format=json "$fixture/Producer.kt" "$fixture/DefaultProducer.kt" -no-stdlib \
         -classpath "$classpath" -d "$out/producer-bir"
-    dotnet "$BIR2CIR_DLL" "$out/producer-cir" --compile-refs "$frameworks" "$out/producer-bir/"*.bir.json
+    dotnet "$BIR2CIR_DLL" "$out/producer-cir" --cir-format=json --compile-refs "$frameworks" "$out/producer-bir/"*.bir.json
     local cancellation='["System.OperationCanceledException", "System.Threading.CancellationToken", "System.Threading.Tasks.TaskCompletionSource`1", "System.Threading.Tasks.Task`1"]'
     assert_framework_types() {
         local names="$1"; shift
@@ -57,7 +57,7 @@ verify_scoped_return_carrier() (
     dotnet "$inspector" --klib-class-supertypes "$out/klib/ScopedReturnProducer.klib" \
         scoped.returncarrier.NullableList kotlin.collections.List
     # Kotlin sees both classifier declarations before it selects either label.
-    DOTKT_DECLARATION_MODULE=ScopedReturnConsumer "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
+    DOTKT_DECLARATION_MODULE=ScopedReturnConsumer "$KOTC" -P plugin:dotkt:bir-format=json "$fixture/Consumer.kt" -no-stdlib \
         -classpath "$classpath$KLIB_CP_SEP$out/klib/ScopedReturnProducer.klib" -d "$out/consumer-bir"
     jq -e 'def retainsOwners($method; $imported):
         [.. | objects | select(.k? == "callInstance" and .method? == $method) | .target]
@@ -68,7 +68,7 @@ verify_scoped_return_carrier() (
         "$out/consumer-bir/Consumer.bir.json" >/dev/null \
         || die "Kotlin selected the local namesake for the producer classifier"
     refs="$(refset_join "$frameworks" "$producer")"
-    dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$refs" "$out/consumer-bir/"*.bir.json
+    dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --cir-format=json --compile-refs "$refs" "$out/consumer-bir/"*.bir.json
     assert_framework_types "$(jq -cn --argjson names "$cancellation" '$names + ["System.Runtime.CompilerServices.TaskAwaiter`1"]')" "$out/consumer-cir/"*.cir.json
     jq -e '
         [.. | objects | select(.k? == "clrInstance" and .method? == "GetAwaiter")]

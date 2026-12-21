@@ -110,14 +110,14 @@ DOTKT_DECLARATION_MODULE="$out_name" "$KOTC" "${kts[@]}" -no-stdlib -classpath "
 # 3. bir2cir: BIR -> CIR (the single type-lowering path; mode is env-gated, not a flag). Reads the
 #    @Clr-metadata REFERENCE stdlib for the @ClrTypeAlias/@ClrIntrinsic substitution.
 info "lowering BIR -> CIR" >&2
-dotnet "$BIR2CIR_DLL" "$cir" --compile-refs "$bir_compile_refs" "$bir"/*.bir.json >/dev/null
+dotnet "$BIR2CIR_DLL" "$cir" --compile-refs "$bir_compile_refs" "$bir"/*.bir.msgpack >/dev/null
 
 # 4. ilemit: CIR -> CIL. Gets the RUNTIME stdlib (real Kotlin bodies); [Kotlin*] attrs synthesized per-assembly.
 #    --target-rid (#51): when cross-targeting, pick the target runtime's runtimes/<rid>/lib copy-local asset instead of
 #    the build host's; empty (the default) makes ilemit fall back to the host RID. The SDK RID graph is auto-discovered.
 info "emitting $out_name.dll" >&2
 dotnet "$ILEMIT_DLL" "$out_dir" "$out_name" --compile-refs "$emit_compile_refs" --runtime-refs "$runtime_refs" \
-	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --target-rid "$target_rid" "$cir"/*.cir.json
+	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --target-rid "$target_rid" "$cir"/*.cir.msgpack
 
 # 5. exe scaffolding: copy copy-local refs + write a runtimeconfig from this driver's explicit target settings.
 if (( make_exe )); then

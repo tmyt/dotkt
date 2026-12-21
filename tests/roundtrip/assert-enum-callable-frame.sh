@@ -5,7 +5,7 @@ need_kotc
 need_fe_klib
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-"$KOTC" "$ROOT/tests/roundtrip/frontend/EnumCallableFrame.kt" -classpath "$FE_KLIB" -d "$work"
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/roundtrip/frontend/EnumCallableFrame.kt" -classpath "$FE_KLIB" -d "$work"
 jq -e '
     [.. | objects | select(.k? == "callInstance" and .method? == "compareTo"
       and .target.ownerType.name? == "kotlin.Enum") | .target.overrides[]

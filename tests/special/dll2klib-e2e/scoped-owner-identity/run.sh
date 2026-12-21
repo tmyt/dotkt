@@ -10,8 +10,8 @@ verify_scoped_owner_identity() (
     emit_module() {
         local assembly="$1" klibs="$2" refs="$3" runtime="$4"
         shift 4
-        DOTKT_DECLARATION_MODULE="$assembly" "$KOTC" "$@" -no-stdlib -classpath "$klibs" -d "$out/$assembly-bir"
-        dotnet "$BIR2CIR_DLL" "$out/$assembly-cir" --compile-refs "$refs" "$out/$assembly-bir/"*.bir.json
+        DOTKT_DECLARATION_MODULE="$assembly" "$KOTC" -P plugin:dotkt:bir-format=json "$@" -no-stdlib -classpath "$klibs" -d "$out/$assembly-bir"
+        dotnet "$BIR2CIR_DLL" "$out/$assembly-cir" --cir-format=json --compile-refs "$refs" "$out/$assembly-bir/"*.bir.json
         dotnet "$ILEMIT_DLL" "$out" "$assembly" --compile-refs "$refs" --runtime-refs "$runtime" \
             --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/$assembly-cir/"*.cir.json
     }

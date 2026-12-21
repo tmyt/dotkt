@@ -23,7 +23,7 @@ refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$probe/ScopeLef
 runtime="$(refset_join "$STDLIB_RT_DLL" "$probe/ScopeLeft.dll" "$probe/ScopeRight.dll")"
 dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$refs" "$HERE/methods.bir.json"
 emit=(dotnet "$ILEMIT_DLL" "$probe" ScopeProbe --compile-refs "$refs" --runtime-refs "$runtime")
-"${emit[@]}" "$OUT/cir/"*.cir.json
+"${emit[@]}" "$OUT/cir/"*.cir.msgpack
 dotnet build "$HERE/runner/Runner.csproj" -c Release -v:q -o "$OUT/runner" \
     -p:ScopeProbeDirectory="$probe" -p:BaseIntermediateOutputPath="$OUT/obj/runner/"
 dotnet "$OUT/runner/Runner.dll"

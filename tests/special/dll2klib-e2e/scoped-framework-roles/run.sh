@@ -10,7 +10,7 @@ verify_scoped_framework_roles() (
     printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$provider" "$nominals" > "$out/references.rsp"
     dotnet "$dll2klib" --out "$out/klib" --jobs 4 @"$out/references.rsp"
     compile_classpath="$out/klib/ScopedRoleNominals.klib$KLIB_CP_SEP$classpath$KLIB_CP_SEP$out/klib/ScopedRoleProvider.klib"
-    DOTKT_DECLARATION_MODULE=ScopedRoleConsumer "$KOTC" "$fixture/Consumer.kt" -no-stdlib \
+    DOTKT_DECLARATION_MODULE=ScopedRoleConsumer "$KOTC" -P plugin:dotkt:bir-format=json "$fixture/Consumer.kt" -no-stdlib \
         -classpath "$compile_classpath" -d "$out/bir"
     if DOTKT_DECLARATION_MODULE=ScopedRoleNamesake "$KOTC" "$fixture/ArrayNameCollision.kt" -no-stdlib \
         -classpath "$compile_classpath" -d "$out/namesake" > "$out/namesake.log" 2>&1; then
@@ -28,7 +28,7 @@ verify_scoped_framework_roles() (
         sed -n '1,80p' "$out/nominal-array.log" >&2
         die "expected an argument type mismatch for the scoped array namesake"
     fi
-    dotnet "$BIR2CIR_DLL" "$out/cir" --compile-refs "$refs" "$out/bir/"*.bir.json
+    dotnet "$BIR2CIR_DLL" "$out/cir" --cir-format=json --compile-refs "$refs" "$out/bir/"*.bir.json
     dotnet "$ILEMIT_DLL" "$out/app" ScopedRoleConsumer --compile-refs "$refs" --runtime-refs "$runtime" \
         --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$out/cir/"*.cir.json
     cp "$STDLIB_RT_DLL" "$provider" "$nominals" "$out/app/"

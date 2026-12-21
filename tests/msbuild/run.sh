@@ -200,6 +200,8 @@ dotnet build "$config/ref-src/ConfigReference.csproj" -c Release -o "$config/ref
 cat > "$config/app/app.ktproj" <<KTPROJ
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <DotKtBirFormat>json</DotKtBirFormat>
+    <DotKtCirFormat>json</DotKtCirFormat>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>disable</Nullable>
   </PropertyGroup>

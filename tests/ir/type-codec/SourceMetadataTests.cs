@@ -40,7 +40,7 @@ internal static class SourceMetadataTests
             try
             {
                 File.WriteAllBytes(inputPath, Encoding.UTF8.GetBytes(input.ToJsonString()));
-                var args = new[] { probe.FullName, "--cir-format=msgpack", "--compile-refs", compileReferences, inputPath };
+                var args = new[] { probe.FullName, "--compile-refs", compileReferences, inputPath };
                 if (typeof(SourceTypeAlias).Assembly.EntryPoint!.Invoke(null, [args]) is not 0)
                     throw new Exception("Source metadata probe failed to lower");
                 carrier = Directory.EnumerateFiles(probe.FullName, "*.cir.msgpack")

@@ -12,8 +12,8 @@ need_dotnet_reference_sets
     -classpath "$FE_KLIB" -d "$work/bir"
 refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
 dotnet "$BIR2CIR_DLL" "$work/cir" --compile-refs "$refs" --build-stdlib=metadata \
-    "$work/bir/PublishedCallableMetadata.bir.json"
-dotnet "$ILEMIT_DLL" "$work/dll" CallableVisibilityReference --compile-refs "$refs" "$work/cir/"*.cir.json
+    "$work/bir/PublishedCallableMetadata.bir.msgpack"
+dotnet "$ILEMIT_DLL" "$work/dll" CallableVisibilityReference --compile-refs "$refs" "$work/cir/"*.cir.msgpack
 printf '%s\n' "$work/dll/CallableVisibilityReference.dll" "$STDLIB_REF_DLL" \
     "${FRAMEWORK_COMPILE_REF_PATHS[@]}" > "$work/references.rsp"
 dotnet "$DLL2KLIB_DLL" --out "$work/klib" --jobs 2 @"$work/references.rsp"

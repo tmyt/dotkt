@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- SDK and CLI builds now write uncompressed MessagePack BIR and CIR files by default.
+  For JSON inspection, use `-p:DotKtBirFormat=json -p:DotKtCirFormat=json` with the SDK
+  or `-P plugin:dotkt:bir-format=json` with kotc and `--cir-format=json` with bir2cir.
+
 ## 0.9.40 (2026-12-20)
 
 This stable release includes the changes in RC1 through RC4 below, with no further compiler changes. Rebuild affected libraries and their consumers with the new SDK.

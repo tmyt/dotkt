@@ -3,7 +3,9 @@
 kotlin/clr — a compiler that runs **Kotlin on .NET (CLR)**. It reuses the stock Kotlin 2.4.21 frontend
 (Configuration → FIR → Fir2Ir) and replaces only the backend:
 
-    Kotlin IR → BirEmitter → BIR(json) → bir2cir → CIR(json) → ilemit → CIL
+    Kotlin IR → BirEmitter → BIR(MessagePack) → bir2cir → CIR(MessagePack) → ilemit → CIL
+
+For JSON inspection, use `-p:DotKtBirFormat=json -p:DotKtCirFormat=json` with the SDK.
 
 `README.md` has the layout table and quick start. `docs/architecture.md` is the binding architecture
 reference — its invariants are not advisory; an implementation that violates one is a bug. The GitHub issue

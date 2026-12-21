@@ -47,7 +47,7 @@ nunit_build_project() {
 	name="${project//\//-}"
 	dotnet build "$root/$project" -c "$configuration" --no-restore -m:1 -v:normal --nologo \
 		-p:CustomAfterMicrosoftCommonTargets="$root/tests/support/nunit/record-ir.targets" \
-		-p:DotKtTestIrManifest="$root/build/nunit-ir-corpus.pending" \
+		-p:DotKtBirFormat=json -p:DotKtCirFormat=json -p:DotKtTestIrManifest="$root/build/nunit-ir-corpus.pending" \
 		> "$root/build/nunit-$name.build.log" 2>&1
 }
 

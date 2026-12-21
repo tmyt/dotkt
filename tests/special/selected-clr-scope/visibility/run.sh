@@ -44,7 +44,7 @@ cmp "$output/"{friend-first,public-first}/Ordinary.bir.json
 need_tool bir2cir
 compile_refs=$(refset_join "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$FRAMEWORK_COMPILE_REFS" \
     "$scope_outputs/public/ScopePublic.dll" "$scope_outputs/library/ScopeLibrary.dll")
-dotnet "$BIR2CIR_DLL" "$output/companion-cir" --compile-refs "$compile_refs" \
+dotnet "$BIR2CIR_DLL" "$output/companion-cir" --cir-format=json --compile-refs "$compile_refs" \
     "$output/public-first/CompanionProbe.bir.json"
 jq -e '[.types[].methods[] | select(.name == "<Extension>$") | .params[].type] as $types
     | ($types | length) == 1 and ($types[0] | .name == "ScopeFriend.ITag`1" and .assembly == "ScopeLibrary")' \

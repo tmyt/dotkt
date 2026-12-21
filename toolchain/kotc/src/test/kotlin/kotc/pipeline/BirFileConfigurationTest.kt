@@ -20,9 +20,9 @@ import kotlin.test.assertTrue
 
 class BirFileConfigurationTest {
     @Test
-    fun outputDefaultsToJsonAndHonorsTheExplicitCodec() {
+    fun outputDefaultsToMessagePackAndHonorsTheExplicitCodec() {
         for ((options, expected) in listOf(
-            emptyList<String>() to BirFileFormat.JSON,
+            emptyList<String>() to BirFileFormat.MESSAGE_PACK,
             listOf("plugin:dotkt:bir-format=json") to BirFileFormat.JSON,
             listOf("plugin:dotkt:bir-format=msgpack") to BirFileFormat.MESSAGE_PACK,
         )) {

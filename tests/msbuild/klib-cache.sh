@@ -23,7 +23,7 @@ for mode in default disabled bounded sdk; do
     fi
 done
 for mode in disabled bounded sdk; do
-    if ! cmp -s "$work/default/Probe.bir.json" "$work/$mode/Probe.bir.json"; then
+    if ! cmp -s "$work/default/Probe.bir.msgpack" "$work/$mode/Probe.bir.msgpack"; then
         cat "$work/default.log" "$work/$mode.log"
         echo "FAIL klib-zip-cache: $mode changed frontend output"
         exit 1
@@ -43,7 +43,7 @@ for limit in -1 invalid; do
         echo "FAIL klib-zip-cache: expected upstream option diagnostic"
         exit 1
     fi
-    if [[ -e "$work/bad-$limit/Probe.bir.json" ]]; then
+    if [[ -e "$work/bad-$limit/Probe.bir.msgpack" ]]; then
         echo "FAIL klib-zip-cache: emitted BIR after configuration error"
         exit 1
     fi

@@ -42,7 +42,7 @@ FLAGS=(-no-stdlib -Xallow-kotlin-package -Xexpect-actual-classes -Xstdlib-compil
 # ONE frontend run — substitute-independent (kotc ignores SUBSTITUTE/STRIP since #66). This single BIR feeds BOTH the
 # ref and rt emits below.
 info "kotc (ONE run): ${#STDLIB_COMMON[@]} common + ${#STDLIB_SRC[@]} src + ${#STDLIB_UNSIGNED[@]} unsigned + ${#STDLIB_CLR[@]} clr -> SHARED BIR"
-run_stdlib_stage "$SHARED/kotc.err" "$KOTC" \
+run_stdlib_stage "$SHARED/kotc.err" "$KOTC" -P plugin:dotkt:bir-format=json \
 	"${STDLIB_COMMON[@]}" "${STDLIB_SRC[@]}" "${STDLIB_UNSIGNED[@]}" "${STDLIB_CLR[@]}" \
 	"${FLAGS[@]}" "${STDLIB_FRAGMENT_ARGS[@]}" "${STDLIB_REFERENCE_ARGS[@]}" -d "$BIR"
 bir_count="$(ls "$BIR"/*.bir.json 2>/dev/null | wc -l)"
@@ -57,7 +57,7 @@ if (( do_emit )); then
 	#     squashed to `throw`) -> ilemit. Self-contained (no runtime ref).
 	rm -rf "$REF_CIR" "$REF_DLL"; mkdir -p "$REF_CIR" "$REF_DLL"
 	info "REF: bir2cir -> CIR"
-	run_stdlib_stage "$REF_OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$REF_CIR" --compile-refs "$FRAMEWORK_COMPILE_REFS" --build-stdlib=metadata --configuration "$(stdlib_build_configuration)" \
+	run_stdlib_stage "$REF_OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$REF_CIR" --cir-format=json --compile-refs "$FRAMEWORK_COMPILE_REFS" --build-stdlib=metadata --configuration "$(stdlib_build_configuration)" \
 		"$BIR"/*.bir.json
 	echo "REF CIR files: $(ls "$REF_CIR"/*.cir.json 2>/dev/null | wc -l)"
 	info "REF: ilemit -> DotKt.Private.Stdlib.dll"
@@ -72,7 +72,7 @@ if (( do_emit )); then
 	rm -rf "$RT_CIR" "$RT_DLL"; mkdir -p "$RT_CIR" "$RT_DLL"
 	rt_compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
 	info "RT: bir2cir (substitute) -> CIR"
-	run_stdlib_stage "$RT_OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$RT_CIR" --compile-refs "$rt_compile_refs" --build-stdlib=runtime --configuration "$(stdlib_build_configuration)" \
+	run_stdlib_stage "$RT_OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$RT_CIR" --cir-format=json --compile-refs "$rt_compile_refs" --build-stdlib=runtime --configuration "$(stdlib_build_configuration)" \
 		"$BIR"/*.bir.json | tail -1
 	echo "RT CIR files: $(ls "$RT_CIR"/*.cir.json 2>/dev/null | wc -l)"
 	info "RT: ilemit (substitute) -> DotKt.Stdlib.dll"
