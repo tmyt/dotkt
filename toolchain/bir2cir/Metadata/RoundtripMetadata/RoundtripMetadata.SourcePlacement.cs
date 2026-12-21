@@ -88,7 +88,9 @@ static partial class RoundtripMetadata
     internal static void PublishInheritedMethod(BirFunctionDeclaration method, string owner, string[] selected,
         bool allocate = false)
     {
-        var id = DeclarationIdentityBinding.InheritedProjectionId(owner, selected);
+        // Local calls can already target the materialized slot. Keep that key for
+        // allocation; consumers of the DLL identify the view by its selected sources.
+        var id = method.DeclarationId.OrDefault() ?? DeclarationIdentityBinding.InheritedProjectionId(owner, selected);
         if (allocate) method.DeclarationId = id;
         method.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
             DeclarationId = id, InheritedSources = selected.Distinct(StringComparer.Ordinal).ToArray(),
@@ -97,8 +99,11 @@ static partial class RoundtripMetadata
 
     internal static string[] SelectedOverrideIds(BirFunctionDeclaration method) => SelectedOverrideIds(method.Overrides.OrEmpty());
 
+    // The override closure already contains the declarations behind each inherited view.
+    // Its intermediate MethodDef key exists only in the module materializing that view.
     internal static string[] SelectedOverrideIds(IEnumerable<BirOverride> edges) => edges
-        .Where(edge => edge.DeclarationId.HasValue).Select(edge => edge.DeclarationId.Value).ToArray();
+        .Where(edge => edge.DeclarationId.HasValue && !edge.InheritedTargets.HasValue)
+        .Select(edge => edge.DeclarationId.Value).ToArray();
 
     // The Kotlin declarations an inherited view reaches. Its imported MethodDef targets are the same lineage's native
     // part; they have no Kotlin identity and never contribute to a published projection.

@@ -33,7 +33,9 @@ static partial class BirTypeLowering
             // Publish their MethodDef identities before projection consumes the selected edges.
             if (declaration?.Name.OrDefault() is string owner)
                 foreach (var slot in declaration.Methods.OrEmpty())
-                    if (slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault() && !slot.DeclarationId.HasValue
+                    if (slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault()
+                        // Event handles publish their own getter and selected event association.
+                        && slot.KotlinPropertyAccessorCarrier.OrDefault()?.Inherited.OrDefault() != true
                         && !slot.RoundtripDeclarationIdentity.HasValue
                         && RoundtripMetadata.SelectedOverrideIds(slot) is { Length: > 0 } selected)
                         RoundtripMetadata.PublishInheritedMethod(slot, owner, selected);

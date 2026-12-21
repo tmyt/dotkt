@@ -2,6 +2,17 @@ package inheritedcarrier
 
 interface RunnableContract { fun run(): Int }
 interface NameContract<T> { fun name(): T }
+interface LabelReader<T> { val label: String }
+interface LabelSource<T> : LabelReader<T> { override var label: String }
+abstract class LabelBase<T> : LabelSource<T> {
+    fun readLocally(): String = label
+}
+class IntLabel : LabelBase<Int>() { override var label = "initial" }
+interface OtherLabel<T> { val label: String }
+abstract class IntermediateLabel<T> : LabelReader<T>
+abstract class SharedLabel<T> : IntermediateLabel<T>(), OtherLabel<T>
+class SharedIntLabel : SharedLabel<Int>() { override val label = "shared" }
+
 abstract class Root : RunnableContract {
     @get:kotlin.clr.ClrName("\$star\$read")
     var tag: Int = 42
