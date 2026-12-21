@@ -8,7 +8,7 @@ using MessagePack;
 namespace DotKt.Bir;
 
 internal enum DeclarationSlotRole { Ordinary = 0, ExtensionReceiver = 1, ContextParameter = 2 }
-internal enum SlotMetadataTarget { Parameter, Return, Field, Property }
+internal enum SlotMetadataTarget { Parameter, Return, Field }
 
 // Source index, never a CLI sequence number. Null denotes the source return.
 internal readonly record struct SlotSourceOccurrence(int? ParameterIndex)
@@ -62,7 +62,6 @@ internal static class SlotMetadataCodec
     {
         HandleKind.Parameter => sequence == 0 ? SlotMetadataTarget.Return : SlotMetadataTarget.Parameter,
         HandleKind.FieldDefinition => SlotMetadataTarget.Field,
-        HandleKind.PropertyDefinition => SlotMetadataTarget.Property,
         _ => throw new InvalidDataException("[KotlinSlotMetadata] is not applied to a declaration slot"),
     };
 
@@ -267,7 +266,7 @@ internal static class SlotMetadataCodec
 
     private static void Validate(SlotMetadata value, SlotMetadataTarget target)
     {
-        if (target is < SlotMetadataTarget.Parameter or > SlotMetadataTarget.Property)
+        if (target is < SlotMetadataTarget.Parameter or > SlotMetadataTarget.Field)
             throw new FormatException("invalid declaration slot");
         if (value.IsEmpty) throw new FormatException("empty slot metadata");
         if (value.Role is < DeclarationSlotRole.Ordinary or > DeclarationSlotRole.ContextParameter

@@ -1006,7 +1006,6 @@
       "type": "object", "x-dotkt-model": { "name": "BirPropertyDeclaration", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "indexParameters": { "type": "array", "items": { "$ref": "#/$defs/type" } },
         "roundtripMetadataPending": { "type": "boolean" },
-        "roundtripSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true }
       } },

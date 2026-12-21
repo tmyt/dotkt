@@ -84,11 +84,6 @@ internal sealed partial class MetadataAttributes
     internal string? ClassifierAssembly => !_md.IsAssembly ? null
         : IsStandardLibrary ? StdlibClassifierAssembly : _md.GetString(_md.GetAssemblyDefinition().Name);
 
-    public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
-        && TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation
-            or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) ||
-            facts.Representation is not null || facts.Companion is not null || facts.Statics is not null);
-
     public bool DefinesTrustedCarrier(string name) => _trusted.Value.ByName.ContainsKey(name);
 
     internal void ValidateCompilerCarriers() => _ = _carrierAdmissions.Value;
@@ -128,18 +123,8 @@ internal sealed partial class MetadataAttributes
         _ => 0,
     };
 
-    internal TypeMetadata? TypeFacts(TypeDefinitionHandle owner)
-    {
-        if (owner.IsNil || !DefinesTrustedCarrier(TypeMetadataCodec.AttributeName)) return null;
-        return _types.GetOrAdd(owner, ReadTypeFacts);
-    }
-
-    internal IReadOnlyDictionary<int, TypeMetadata> ReadTypeTable()
-    {
-        ValidateTypeMetadata();
-        return _types.Where(pair => pair.Value is not null)
-            .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
-    }
+    internal TypeMetadata? PhysicalTypeFacts(TypeDefinitionHandle owner) =>
+        !owner.IsNil && IsDotKtAssembly && DefinesTrustedCarrier(TypeMetadataCodec.AttributeName) ? _types.GetOrAdd(owner, ReadTypeFacts) : null;
 
     internal sealed record CompanionAssociation(
         TypeDefinitionHandle Owner, FieldDefinitionHandle Singleton, CompanionTypeMetadata Facts);
@@ -357,7 +342,7 @@ internal sealed partial class MetadataAttributes
         }
         if (definition.GetGenericParameters().Count != 0)
             throw MalformedCompanion("companion must declare no generic parameters");
-        if (TypeFacts(carrier)?.HasFlag(KotlinTypeFlags.Object) != true)
+        if (PhysicalTypeFacts(carrier)?.HasFlag(KotlinTypeFlags.Object) != true)
             throw MalformedCompanion("companion requires the Kotlin object flag");
         return definition.GetFields().Where(IsInstance).Take(2).ToArray() is [var singleton] ? singleton
             : throw MalformedCompanion("companion requires one public static self-typed $INSTANCE field");
@@ -387,7 +372,7 @@ internal sealed partial class MetadataAttributes
         {
             var row = _md.GetCustomAttribute(handle);
             if (row.Parent.Kind != HandleKind.TypeDefinition || !IsExactTrustedCarrier(row, name)) continue;
-            _ = TypeFacts((TypeDefinitionHandle)row.Parent);
+            _ = PhysicalTypeFacts((TypeDefinitionHandle)row.Parent);
         }
     }
 
@@ -435,15 +420,6 @@ internal sealed partial class MetadataAttributes
             invoke.ParameterTypes.Length == slot.ParameterTypes.Length + 1 &&
             invoke.ParameterTypes[0] == shape.GetPrimitiveType(PrimitiveTypeCode.Object) &&
             invoke.ParameterTypes.Skip(1).SequenceEqual(slot.ParameterTypes, StringComparer.Ordinal);
-    }
-
-    public string? SourceTypeVisibility(TypeDefinitionHandle handle)
-    {
-        var facts = TypeFacts(handle);
-        if (facts?.Visibility is { } visibility) return visibility;
-        var definition = _md.GetTypeDefinition(handle);
-        return facts?.Role == KotlinTypeRole.Authored &&
-            (definition.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedAssembly ? "internal" : null;
     }
 
     public bool Has(EntityHandle owner, string name, bool requireTrust = true) =>
@@ -632,7 +608,7 @@ internal sealed partial class MetadataAttributes
     // A base or interface edge may supply a nullability context, but its
     // TypeDef or InterfaceImpl is not a value slot in the shared binding.
     private static bool IsSlot(EntityHandle owner) =>
-        owner.Kind is HandleKind.Parameter or HandleKind.PropertyDefinition or HandleKind.FieldDefinition;
+        owner.Kind is HandleKind.Parameter or HandleKind.FieldDefinition;
 
     internal SlotMetadata? Slot(EntityHandle owner)
     {
@@ -723,9 +699,6 @@ internal sealed partial class MetadataAttributes
 
             // Keep source association and logical result as the resolved facts of
             // this MethodDef; neither selects another CLR member or its binder.
-            var origin = facts.Origin;
-            if (origin is not null)
-                origin = origin with { Name = origin.ResolveName(physicalName, identity), UseOwnName = false };
             var result = facts.SuspendResult?.Resolve(identity);
             // Only a reference claims the binder of the owning source identity.
             // Literal lowering facts may use a generated method's realized frame.
@@ -744,7 +717,7 @@ internal sealed partial class MetadataAttributes
                 var native = NativePropertyAccessor(handle);
                 accessor = accessor.Resolve(native?.Name, native?.Kind);
             }
-            return facts with { Origin = origin, SuspendResult = result is null ? null : new MemberSuspendResult.Literal(result),
+            return facts with { SuspendResult = result is null ? null : new MemberSuspendResult.Literal(result),
                 Accessor = accessor };
         }
         catch (Exception ex) when (ex is BadImageFormatException or FormatException)
@@ -837,7 +810,8 @@ internal sealed partial class MetadataAttributes
     }
 
     private int SourceOwnerArity(TypeDefinitionHandle handle) => _sourceOwnerArities.GetOrAdd(handle, owner =>
-        NullableFrameMetadata.TypeFrame(this, owner)?.SourceArity
+        // Member decoding precedes the FIR owner join; frames are always physical deltas.
+        PhysicalTypeFacts(owner)?.Hierarchy?.NullableFrame?.SourceArity
         ?? _md.GetTypeDefinition(owner).GetGenericParameters().Count);
 
     private MethodDefinitionHandle[] IndexSlotParameterOwners()
@@ -849,7 +823,6 @@ internal sealed partial class MetadataAttributes
         return owners;
     }
 
-    internal string? KotlinSourceMethodName(MethodDefinitionHandle method) => Member(method)?.Origin?.Name;
 
     internal int KotlinMemberFlags(MethodDefinitionHandle method) => (int)(Member(method)?.Flags ?? MemberFlags.None);
 

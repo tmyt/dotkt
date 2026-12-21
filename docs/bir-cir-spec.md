@@ -278,11 +278,10 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   use extension type `1`, whose payload is the complete sequence of little-endian 16-bit code units. Map keys
   retain their logical names; integer signedness/width and raw floating-point bits remain schema-owned facts.
   Dispatch uses the declared codec, never content sniffing or a fallback from one codec to another.
-- Carriers include `KotlinInlineAttribute(string version, byte[] content)` (inline-fn body),
-  `KotlinSlotMetadataAttribute(string codec, byte[] content)` (non-native Kotlin declaration-slot facts),
-  and `KotlinConstructorAdapterAttribute(string version, byte[] content)`
-  (an `@ClrTypeAlias` constructor's declaration-authored terminal delegation vector). Slot metadata is attached
-  once to its exact Param (including sequence zero), Property or FieldDef. Its integer-keyed MessagePack record
+- `KotlinBodyAttribute` carries executable bodies, including inline functions and constructor adapters.
+  `KotlinClrBindingAttribute` carries non-native slot facts on the corresponding Param
+  (including sequence zero), or inside its FieldDef binding. A Property uses its selected
+  getter result or setter value via MethodSemantics, not a duplicate slot. The integer-keyed slot record
   stores the declaration parameter role (0), a local TypeNode pool (1), references for the exact source type (2),
   pre-erasure suspend function type (3), and nullable-generic erasure (4), plus residual context arity (5),
   bottom return (6) and function receiver (7) when they are not structural. Distinct roles can point to the same

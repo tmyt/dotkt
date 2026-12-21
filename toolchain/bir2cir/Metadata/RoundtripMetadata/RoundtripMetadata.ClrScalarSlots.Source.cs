@@ -7,18 +7,18 @@ static partial class RoundtripMetadata
     internal static void PreferNativeScalarTypes(BirFileDeclaration file, IReadOnlySet<string> localTypes,
         ReferenceMetadataIndex references, IReadOnlySet<string> firLinks)
     {
-        Members(file.Methods.OrEmpty(), file.Fields.OrEmpty(), file.Properties.OrEmpty(), file.Attrs.OrEmpty());
+        Members(file.Methods.OrEmpty(), file.Fields.OrEmpty(), file.Attrs.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
             var attributes = type.Attrs.OrEmpty();
-            Members(type.Methods.OrEmpty(), type.Fields.OrEmpty(), type.Properties.OrEmpty(), attributes);
+            Members(type.Methods.OrEmpty(), type.Fields.OrEmpty(), attributes);
             var context = Nullability(attributes, ANullableCtx, missing: null);
             foreach (var constructor in type.Ctors.OrEmpty())
                 Parameters(constructor.Params.OrEmpty(), Nullability(constructor.Attrs.OrEmpty(), ANullableCtx, context));
         }
 
         void Members(BirFunctionDeclaration[] methods, BirFieldDeclaration[] fields,
-            BirPropertyDeclaration[] properties, BirAttribute[] attributes)
+            BirAttribute[] attributes)
         {
             var context = Nullability(attributes, ANullableCtx, missing: null);
             foreach (var method in methods)
@@ -45,7 +45,6 @@ static partial class RoundtripMetadata
                     record.DeclarationSemanticSignature = default;
             }
             foreach (var field in fields) Minimize(field.Type.OrDefault(), field.RoundtripSlot, field.Attrs, context);
-            foreach (var property in properties) Minimize(property.Type.OrDefault(), property.RoundtripSlot, property.Attrs, context);
         }
 
         void Parameters(BirParameter[] parameters, int? context)

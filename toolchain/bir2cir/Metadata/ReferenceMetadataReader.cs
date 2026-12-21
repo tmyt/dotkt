@@ -1071,6 +1071,10 @@ static class ReferenceMetadataReader
             Representation = BindProducer(pair.Value.Representation),
         });
         var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Origin = pair.Value.Origin is { } origin ? origin with {
+                Name = attributes.KotlinSourceMethodName((MethodDefinitionHandle)MetadataTokens.EntityHandle(pair.Key)),
+                UseOwnName = false,
+            } : null,
             Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
             SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
                 ? new MemberSuspendResult.Literal(BindProducer(literal.Type)) : pair.Value.SuspendResult,

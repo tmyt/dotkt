@@ -59,7 +59,8 @@ static partial class RoundtripMetadata
             {
                 var name = captured.Name.OrDefault();
                 var nativeName = name is null || name == method.Name.OrDefault();
-                var useOwnName = !nativeName && name == callable?.DistinctName;
+                var useOwnName = !nativeName && (name == callable?.DistinctName ||
+                    identity is { PhysicalOnly: false } && name == identity.DistinctName && firLinks?.Contains(identity.Id) == true);
                 origin = new MemberOrigin(captured.SourceDeclaration.OrDefault(), nativeName || useOwnName ? null : name, useOwnName);
             }
 

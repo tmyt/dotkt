@@ -41,8 +41,7 @@ internal static class CompilerCarrierCatalog
         new(KotlinMetadata, Payload, CarrierSite.Assembly, CarrierMode.Ordinary, CodecSlot: 0),
         // The CLR row determines the schema. A field owns one member record including its slot.
         new(Binding, Payload, CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor |
-            CarrierSite.Field | CarrierSite.LiteralField | CarrierSite.Parameter | CarrierSite.Return |
-            CarrierSite.Property, CarrierMode.Both, CodecSlot: 0),
+            CarrierSite.Field | CarrierSite.LiteralField | CarrierSite.Parameter | CarrierSite.Return, CarrierMode.Both, CodecSlot: 0),
         new(ClassifierIdentity, [CarrierArgument.Type, CarrierArgument.Type, CarrierArgument.String, CarrierArgument.Boolean],
             CarrierSite.Type, CarrierMode.Both, TrimInterfacesSlot: 1),
         new(CompanionInstance, [CarrierArgument.Type], CarrierSite.Type, CarrierMode.Both),

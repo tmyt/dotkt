@@ -191,7 +191,6 @@ static class SlotMetadataCodecTests
         Reject(shared, parameter); // No exact declaring signature available.
         Reject(shared, result, Resolve);
         Reject(shared, SlotMetadataTarget.Field, Resolve);
-        Reject(returned, SlotMetadataTarget.Property);
 
         static void Reject(byte[] bytes, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode>? resolve = null)
         {

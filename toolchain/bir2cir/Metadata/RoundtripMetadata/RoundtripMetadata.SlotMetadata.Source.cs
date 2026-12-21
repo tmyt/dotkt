@@ -92,6 +92,21 @@ static partial class RoundtripMetadata
         DeclarationIdentityMetadata identity)
     {
         var physical = method.Params.OrEmpty();
+        // A private MethodImpl body without a declaration of its own is
+        // reached through its slot. Its CLI signature and MethodImpl are the
+        // whole contract; Kotlin slots belong to the selected declaration.
+        if (identity == null && method.Generated.OrDefault() && method.Vis.OrDefault() == "private" &&
+            method.ClrInterfaceImpls.OrEmpty().Length != 0)
+        {
+            method.RoundtripReturnSlot = default;
+            method.SlotSourceOrigin = null;
+            foreach (var p in physical)
+            {
+                p.RoundtripSlot = default;
+                p.SlotSourceOrigin = null;
+            }
+            return;
+        }
         var signature = identity?.Signature;
         var proof = method.SlotSourceOrigin is { LogicalResultOnly: false } occurrence ? occurrence.Declaration : null;
         var canShare = proof is not null && signature is not null && proof.DeclarationId == identity.Id
@@ -127,23 +142,9 @@ static partial class RoundtripMetadata
 
     static void FinalizeNonMethodSlotMetadata(BirFileDeclaration file)
     {
-        Storage(file.Properties.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
-        {
-            Storage(type.Properties.OrEmpty());
             foreach (var constructor in type.Ctors.OrEmpty())
                 foreach (var parameter in constructor.Params.OrEmpty()) FinalizeParameterSlot(parameter, null);
-        }
-
-        static void Storage(BirPropertyDeclaration[] properties)
-        {
-            foreach (var property in properties)
-            {
-                property.Attrs = StampSlot(property.Attrs, property.RoundtripSlot, SlotMetadataTarget.Property);
-                property.RoundtripSlot = default;
-            }
-        }
-
     }
 
     static void FinalizeParameterSlot(BirParameter parameter, SlotSignatureNode source)

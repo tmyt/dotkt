@@ -95,6 +95,8 @@ static partial class RoundtripMetadata
         IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames)
     {
         var linked = new HashSet<string>(StringComparer.Ordinal);
+        var topLevel = new HashSet<string>(StringComparer.Ordinal);
+        var members = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
         {
             var reader = new MessagePack.MessagePackReader(Convert.FromBase64String(file.KotlinMetadata.Value));
@@ -104,11 +106,14 @@ static partial class RoundtripMetadata
             for (int i = reader.ReadMapHeader(); i > 0; --i)
             {
                 var offset = reader.ReadInt32();
+                reader.ReadArrayHeader();
                 var key = reader.ReadString();
+                var packageDeclaration = reader.ReadBoolean();
                 // A source-only declaration has no physical operand.
                 if (!definitions.TryGetValue(key, out var selected)) continue;
                 references.Add((offset, selected));
                 linked.Add(key);
+                (packageDeclaration ? topLevel : members).Add(selected);
             }
             // Neither the existence of a generated link nor a method's
             // visibility distinguishes a Kotlin entry from a physical helper.
@@ -134,7 +139,34 @@ static partial class RoundtripMetadata
             file.AssemblyAttrs = Add(file.AssemblyAttrs, carrier);
             file.KotlinMetadata = default;
         }
+        if (nativeNames != null) OmitLinkedOwnerRoles(files, topLevel, members);
         return linked;
+    }
+
+    // Use selected MethodDefs (including the adder selected for a field-like
+    // event), not source callable IDs. A facade can span multiple files.
+    static void OmitLinkedOwnerRoles(IEnumerable<BirFileDeclaration> files, HashSet<string> topLevel,
+        HashSet<string> members)
+    {
+        static bool Linked(BirRoundtripDeclarationIdentity source, HashSet<string> selected) =>
+            source?.DeclarationId.OrDefault() is { } key && selected.Contains(key);
+        var facades = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            if (file.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel)))
+                facades.Add(file.FileClass.Value);
+            foreach (var type in file.Types.OrEmpty())
+                if (type.RoundtripTypeFacts is { Role: KotlinTypeRole.Authored } header &&
+                    // A moved top-level declaration would identify a facade on
+                    // import. Keep an explicit role for its actual class instead.
+                    !type.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel)) &&
+                    (type.Ctors.OrEmpty().Any(c => Linked(c.RoundtripDeclarationIdentity.OrDefault(), members)) ||
+                     type.Methods.OrEmpty().Any(m => !m.Static.OrDefault() && Linked(m.RoundtripDeclarationIdentity.OrDefault(), members))))
+                    type.RoundtripTypeFacts = header with { Role = KotlinTypeRole.None };
+        }
+        foreach (var file in files)
+            if (file.RoundtripMetadataPending.OrDefault() && facades.Contains(file.FileClass.Value))
+                file.RoundtripMetadataPending = default;
     }
 
     static IEnumerable<string> SupplementalEntries(IEnumerable<BirFileDeclaration> files, IReadOnlySet<string> linked,

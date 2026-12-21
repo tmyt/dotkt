@@ -163,6 +163,14 @@ if (args is ["--value-storage-identity", var storageDll])
         ?? throw new InvalidOperationException("Value-class TypeDef did not publish its underlying storage");
     Require(storage.Property == "raw" && storage.GetterToken != null, "unexpected source property or storage role");
     _ = attributes.SelectedValueField(owner, storage);
+    var constrained = md.TypeDefinitions.Single(h =>
+        md.StringComparer.Equals(md.GetTypeDefinition(h).Namespace, "roundtrip.valueclass") &&
+        md.GetString(md.GetTypeDefinition(h).Name).StartsWith("ConstrainedToken`", StringComparison.Ordinal));
+    var selected = attributes.SelectedValueField(constrained, attributes.TypeFacts(constrained)!.ValueStorage!);
+    Require((md.GetFieldDefinition(selected).Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Private &&
+        attributes.Has(selected, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false) &&
+        !attributes.Has(selected, CompilerCarrierCatalog.Binding),
+        "Private value storage must preserve its FieldDef, not repeat the FIR property type");
     var decoy = md.GetTypeDefinition(owner).GetProperties().Single(handle =>
         md.StringComparer.Equals(md.GetPropertyDefinition(handle).Name, "computed"));
     var decoyGetter = md.GetPropertyDefinition(decoy).GetAccessors().Getter;

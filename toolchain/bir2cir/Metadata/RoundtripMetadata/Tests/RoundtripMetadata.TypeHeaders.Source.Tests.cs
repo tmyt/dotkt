@@ -137,6 +137,22 @@ static partial class RoundtripMetadata
 
         RuntimeTypeHeaderSelfTest(user, richFact with { Entries = Array.Empty<BirRichEnumEntry>() });
         DeferredVarianceSelfTest();
+        // A plugin can replace a declaration in another container. Neither
+        // a moved member nor a moved package function proves the host role.
+        BirFunctionDeclaration Linked(string key, bool isStatic) => new() {
+            RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = key }, Static = isStatic,
+        };
+        var movedHost = new BirClassDefinition {
+            RoundtripTypeFacts = new TypeMetadata(KotlinTypeRole.Authored),
+            Methods = new[] { Linked("package", true), Linked("member", false) },
+        };
+        var movedFile = new BirFileDeclaration {
+            FileClass = "Facade", RoundtripMetadataPending = true,
+            Methods = new[] { Linked("movedMember", true) }, Types = new IBirTypeDeclaration[] { movedHost },
+        };
+        OmitLinkedOwnerRoles([movedFile], ["package"], ["member", "movedMember"]);
+        if (movedHost.RoundtripTypeFacts.Role != KotlinTypeRole.Authored || !movedFile.RoundtripMetadataPending.OrDefault())
+            throw new InvalidOperationException("Moved FIR declarations displaced the physical owner role");
         DataIdentitySelfTest();
         TypeMetadataCodecSelfTest();
         Console.WriteLine("[typed type headers] self-test OK (phase eligibility, exact carrier bytes/order, frames/variance, enum entries, runtime and continuing owners)");

@@ -424,7 +424,7 @@ sealed partial class TypedCirProjection
 
     internal CirProperty ProjectCirProperty(BirPropertyDeclaration value)
     {
-        if (value.IndexParameters.IsPresent || value.KotlinAccessors.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.NullableGeneric.IsPresent || value.Overrides.IsPresent || value.PropertyAssociation.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
+        if (value.IndexParameters.IsPresent || value.KotlinAccessors.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.NullableGeneric.IsPresent || value.Overrides.IsPresent || value.PropertyAssociation.IsPresent || value.RoundtripMetadataPending.IsPresent || value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirPropertyDeclaration");
         return new CirProperty
         {

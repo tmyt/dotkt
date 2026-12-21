@@ -27,7 +27,7 @@ Names below omit the CLR `Attribute` suffix.
 | Carrier | Owner and reason |
 |---|---|
 | KotlinMetadata | One assembly record. The upstream FIR serializer owns Kotlin declarations, annotations, contracts, type aliases, modifiers and plugin data. These describe the source API, not the transformed IR. |
-| KotlinClrBinding | The selected TypeDef, member, property, parameter or return row determines the record schema. A field's slot belongs inside its member record. These describe how to use the physical representation, not a second Kotlin API. |
+| KotlinClrBinding | The selected TypeDef, member, parameter or return row determines the record schema. Properties use their selected accessor slots. A field's slot belongs inside its member record. These describe how to use the physical representation, not a second Kotlin API. |
 | KotlinBody | The executable BIR needed across modules, not present in FIR metadata. On methods and constructors, index -1 denotes the whole body; on a parameter the index selects the source default. |
 | KotlinClassifierIdentity | Runtime KClass token, declaration, name and interface retention for erased or substituted classifiers. The declaration token has a trimming contract. |
 | KotlinCompanionInstance | The declaring type points to its companion carrier. The runtime can inspect the type directly. |
@@ -64,6 +64,17 @@ accessors, constants and external interop attributes. Do not infer Kotlin
 modifiers from CLR flags or duplicate those modifiers in a binding record.
 The selected declaration joins these views even when a plugin rewrites a
 signature. Reference assemblies keep both views when bodies are stripped.
+
+For ordinary classes and file facades, a FIR-linked instance method (including
+a constructor) or top-level method already identifies the declaring TypeDef.
+Those owners need no role marker. An owner without such a link still needs its
+role, as do separate implementation types. A Property does not own a parallel
+slot: readers use the getter result or setter value selected by MethodSemantics.
+A generated private MethodImpl body without its own callable declaration does
+not publish another copy of the contract's Kotlin slots. Private backing storage
+and its token are distinct from an imported Kotlin field. A saved body or
+value class can select the FieldDef without a second source type on it.
+Literal reads and separate projected field getters can still need slot facts.
 
 Member binding key 5 records only the Kotlin accessor facts missing from a unique Property/MethodSemantics
 relationship on the actual declaring type. Without that relationship it carries name, role and an
@@ -255,9 +266,12 @@ declarations. Its `dotkt.binding` and `dotkt.setter` operands select MethodDefs.
 readers index those rows by module and token before rewriting the graph. A property
 link to an event adder selects the Event row, not a Kotlin getter. No binding is
 needed to mark an ordinary source method, rename it, mark a primary constructor,
-repeat a getter name or describe an unchanged scalar overload. A lookup never
-reselects by spelling. TypeDefs have no equivalent FIR row link: the authored,
-implementation and file-facade roles remain physical facts.
+repeat a getter name or describe an overload whose entire signature is proven
+to map to native scalars. Unit, Nothing and transformed signatures are not
+native scalar proofs. A lookup never reselects by spelling. The temporary BIR
+operand records the FIR container (package or class), not the post-plugin
+placement. A moved declaration that would imply a different owner role needs
+an explicit physical role; this takes precedence over the linked default.
 
 Some Kotlin callable entries (e.g. retained abstract overrides and generated
 dispatch entries) have neither a FIR declaration nor a nonempty callable delta.

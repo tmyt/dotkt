@@ -9,13 +9,11 @@ static partial class RoundtripMetadata
     {
         if (file.RoundtripMetadataPending.OrDefault())
         {
-            file.RoundtripMetadataPending = default;
             if (runtimeMode) file.Attrs = RuntimeAttributes(file.Attrs);
             else
             {
                 var context = NrtMarker(ANullableCtx, HeaderMarker(ANullableCtx, "System.Byte", 1));
-                file.Attrs = Add(Add(file.Attrs, context, prepend: true),
-                    TypeMetadataAttribute(new TypeMetadata(KotlinTypeRole.FileFacade)));
+                file.Attrs = Add(file.Attrs, context, prepend: true);
             }
         }
         Methods(file.Methods.OrEmpty());
@@ -151,8 +149,8 @@ static partial class RoundtripMetadata
                     property.Attrs = RuntimeAttributes(property.Attrs);
                     continue;
                 }
-                property.RoundtripSlot = PrepareSlot(property.Type.OrDefault(), property.KotlinType,
-                    property.SuspendFnType, property.NullableGeneric);
+                // MethodSemantics already selects the getter result or setter value.
+                // The Property row owns CLR annotations, not a second Kotlin slot.
                 property.NullableGeneric = default;
                 property.KotlinType = default;
                 property.Attrs = Add(property.Attrs, NullableAttribute(property.NullableFlags), prepend: true);
@@ -199,6 +197,9 @@ static partial class RoundtripMetadata
         IReadOnlySet<string> firLinks = null,
         IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames = null)
     {
+        if (file.RoundtripMetadataPending.OrDefault() && !runtimeMode)
+            file.Attrs = Add(file.Attrs, TypeMetadataAttribute(new TypeMetadata(KotlinTypeRole.FileFacade)));
+        file.RoundtripMetadataPending = default;
         Methods(file.Methods.OrEmpty(), [], 0);
         Fields(file.Fields.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
@@ -274,7 +275,17 @@ static partial class RoundtripMetadata
                 if (identity != null)
                 {
                     if (reportDefinitionRows) field.DefinitionKey = identity;
-
+                }
+                // Selecting a FieldDef for a saved body or value storage does not
+                // publish a Kotlin field. Only literal/projected reads consult a
+                // private slot. The stdlib has no FIR module for its value classes.
+                var storage = field.LocalFieldDefinition;
+                if (field.Vis.OrDefault() == "private" && !field.Constant.HasValue &&
+                    (identity == null || storage?.ProjectedGetter == null) &&
+                    (firLinks != null || storage?.ValueStorage == null))
+                {
+                    field.RoundtripSlot = default;
+                    field.RoundtripCallableVisibility = default;
                 }
                 field.DeclarationId = default;
                 if (!runtimeMode)

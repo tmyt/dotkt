@@ -59,10 +59,15 @@ private inline fun evaluate(block: () -> Int) = block()
 fun answer(value: Int = evaluate { 42 }) = value
 fun tiny(seed: Int = 7, value: Int = seed): Int = value
 ''')
+# The facade header belongs to Shared.kt, its linked MethodDef to SharedClr.kt.
+directory = pathlib.Path(sys.argv[1]).parent
+(directory / 'Shared.kt').write_text('package compression\nclass Shared\n')
+(directory / 'SharedClr.kt').write_text('package compression\nfun shared() = 42\n')
 PY
 cat > "$work/consumer/Main.kt" <<'EOF'
 import compression.*
 fun main() {
+    check(shared() == 42)
     val plain = Plain(5)
     plain.label = renamed("ok")
     check(plain.label == "ok!" && plain.unchanged(renamed(plain.number)) == 6)
@@ -108,6 +113,7 @@ def read(configuration):
 debug,release=read('Debug'),read('Release')
 assert all(r['codec']==formats[r['name']]+'/1' for r in debug), 'Debug performed carrier compression'
 bindings=[r for r in debug if r['name']=='KotlinClrBindingAttribute']
+assert not any(r['raw'] in (bytes.fromhex('810001'),bytes.fromhex('810003')) for r in bindings), 'FIR-linked owner repeated its role'
 assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'
 assert not any(r['method'] in ('unchanged','get_number','get_label','set_label','get_saved','set_saved') for r in bindings), 'redundant binding on plain declaration'
 assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
