@@ -44,7 +44,7 @@ public static class CirFileCodec
     {
         switch (format)
         {
-            case CirFileFormat.Json: File.WriteAllText(path, DeclarationJson.Write(file, indented: true)); break;
+            case CirFileFormat.Json: File.WriteAllText(path, DeclarationJson.Write(file)); break;
             case CirFileFormat.MessagePack: File.WriteAllBytes(path, Encode(file)); break;
             default: throw new ArgumentOutOfRangeException(nameof(format));
         }
