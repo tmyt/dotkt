@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Rebuild Kotlin libraries and consumers together. The internal metadata format now
+separates FIR declarations, CLR binding deltas and executable BIR.
+
 ## 0.9.41 (2026-12-21)
 
 This release includes RC1 and RC2 below, with no further compiler changes.

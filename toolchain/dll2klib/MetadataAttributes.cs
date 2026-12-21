@@ -9,7 +9,7 @@ using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Toolchain;
 
-internal sealed class MetadataAttributes
+internal sealed partial class MetadataAttributes
 {
     internal const string DotKtNs = CompilerCarrierCatalog.Namespace;
     internal const string Nullable = "System.Runtime.CompilerServices.NullableAttribute";
@@ -84,11 +84,6 @@ internal sealed class MetadataAttributes
     internal string? ClassifierAssembly => !_md.IsAssembly ? null
         : IsStandardLibrary ? StdlibClassifierAssembly : _md.GetString(_md.GetAssemblyDefinition().Name);
 
-    public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
-        && TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation
-            or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) ||
-            facts.Representation is not null || facts.Companion is not null || facts.Statics is not null);
-
     public bool DefinesTrustedCarrier(string name) => _trusted.Value.ByName.ContainsKey(name);
 
     internal void ValidateCompilerCarriers() => _ = _carrierAdmissions.Value;
@@ -128,18 +123,8 @@ internal sealed class MetadataAttributes
         _ => 0,
     };
 
-    internal TypeMetadata? TypeFacts(TypeDefinitionHandle owner)
-    {
-        if (owner.IsNil || !DefinesTrustedCarrier(TypeMetadataCodec.AttributeName)) return null;
-        return _types.GetOrAdd(owner, ReadTypeFacts);
-    }
-
-    internal IReadOnlyDictionary<int, TypeMetadata> ReadTypeTable()
-    {
-        ValidateTypeMetadata();
-        return _types.Where(pair => pair.Value is not null)
-            .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
-    }
+    internal TypeMetadata? PhysicalTypeFacts(TypeDefinitionHandle owner) =>
+        !owner.IsNil && IsDotKtAssembly && DefinesTrustedCarrier(TypeMetadataCodec.AttributeName) ? _types.GetOrAdd(owner, ReadTypeFacts) : null;
 
     internal sealed record CompanionAssociation(
         TypeDefinitionHandle Owner, FieldDefinitionHandle Singleton, CompanionTypeMetadata Facts);
@@ -357,7 +342,7 @@ internal sealed class MetadataAttributes
         }
         if (definition.GetGenericParameters().Count != 0)
             throw MalformedCompanion("companion must declare no generic parameters");
-        if (TypeFacts(carrier)?.HasFlag(KotlinTypeFlags.Object) != true)
+        if (PhysicalTypeFacts(carrier)?.HasFlag(KotlinTypeFlags.Object) != true)
             throw MalformedCompanion("companion requires the Kotlin object flag");
         return definition.GetFields().Where(IsInstance).Take(2).ToArray() is [var singleton] ? singleton
             : throw MalformedCompanion("companion requires one public static self-typed $INSTANCE field");
@@ -387,7 +372,7 @@ internal sealed class MetadataAttributes
         {
             var row = _md.GetCustomAttribute(handle);
             if (row.Parent.Kind != HandleKind.TypeDefinition || !IsExactTrustedCarrier(row, name)) continue;
-            _ = TypeFacts((TypeDefinitionHandle)row.Parent);
+            _ = PhysicalTypeFacts((TypeDefinitionHandle)row.Parent);
         }
     }
 
@@ -435,15 +420,6 @@ internal sealed class MetadataAttributes
             invoke.ParameterTypes.Length == slot.ParameterTypes.Length + 1 &&
             invoke.ParameterTypes[0] == shape.GetPrimitiveType(PrimitiveTypeCode.Object) &&
             invoke.ParameterTypes.Skip(1).SequenceEqual(slot.ParameterTypes, StringComparer.Ordinal);
-    }
-
-    public string? SourceTypeVisibility(TypeDefinitionHandle handle)
-    {
-        var facts = TypeFacts(handle);
-        if (facts?.Visibility is { } visibility) return visibility;
-        var definition = _md.GetTypeDefinition(handle);
-        return facts?.Role == KotlinTypeRole.Authored &&
-            (definition.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedAssembly ? "internal" : null;
     }
 
     public bool Has(EntityHandle owner, string name, bool requireTrust = true) =>
@@ -606,9 +582,6 @@ internal sealed class MetadataAttributes
         return result;
     }
 
-    internal DeclarationIdentityMetadata? DeclarationIdentity(EntityHandle owner) =>
-        !owner.IsNil && owner.Kind == HandleKind.MethodDefinition ? Member(owner)?.Callable : null;
-
     // KLIB and the reference reader must use the same selected MethodDef. The
     // declaration key is opaque to kotc; the token includes the ECMA table tag.
     internal string MethodReference(MethodDefinitionHandle method) =>
@@ -635,7 +608,7 @@ internal sealed class MetadataAttributes
     // A base or interface edge may supply a nullability context, but its
     // TypeDef or InterfaceImpl is not a value slot in the shared binding.
     private static bool IsSlot(EntityHandle owner) =>
-        owner.Kind is HandleKind.Parameter or HandleKind.PropertyDefinition or HandleKind.FieldDefinition;
+        owner.Kind is HandleKind.Parameter or HandleKind.FieldDefinition;
 
     internal SlotMetadata? Slot(EntityHandle owner)
     {
@@ -719,6 +692,14 @@ internal sealed class MetadataAttributes
             var target = physicalName == ".ctor" ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
             var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity, PhysicalMemberFrame(handle),
                 _md.GetGuid(_md.GetModuleDefinition().Mvid), MetadataTokens.GetToken(handle));
+            if (facts.Callable is { Projection: not FirProjection.None } selected)
+            {
+                var source = FirTypes(handle);
+                var signature = source.Signature! with { DirectSlots = selected.Projection.HasFlag(FirProjection.DirectSlots) };
+                facts = facts with { Callable = selected with { Signature = signature } };
+            }
+            if (facts.Flags.HasFlag(MemberFlags.FirBounds))
+                facts = facts with { Bounds = FirTypes(handle).Bounds };
             var identity = facts.Callable;
             arity = identity?.NullableFrame?.SourceArity ?? arity;
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
@@ -726,9 +707,6 @@ internal sealed class MetadataAttributes
 
             // Keep source association and logical result as the resolved facts of
             // this MethodDef; neither selects another CLR member or its binder.
-            var origin = facts.Origin;
-            if (origin is not null)
-                origin = origin with { Name = origin.ResolveName(physicalName, identity), UseOwnName = false };
             var result = facts.SuspendResult?.Resolve(identity);
             // Only a reference claims the binder of the owning source identity.
             // Literal lowering facts may use a generated method's realized frame.
@@ -747,7 +725,7 @@ internal sealed class MetadataAttributes
                 var native = NativePropertyAccessor(handle);
                 accessor = accessor.Resolve(native?.Name, native?.Kind);
             }
-            return facts with { Origin = origin, SuspendResult = result is null ? null : new MemberSuspendResult.Literal(result),
+            return facts with { SuspendResult = result is null ? null : new MemberSuspendResult.Literal(result),
                 Accessor = accessor };
         }
         catch (Exception ex) when (ex is BadImageFormatException or FormatException)
@@ -766,9 +744,6 @@ internal sealed class MetadataAttributes
             method.Attributes.HasFlag(MethodAttributes.Static));
     }
 
-    internal DeclarationSlotRole SlotRole(EntityHandle owner) =>
-        Slot(owner)?.Role ?? DeclarationSlotRole.Ordinary;
-
     internal void ValidateSlots()
     {
         ValidateCompilerCarriers();
@@ -785,6 +760,17 @@ internal sealed class MetadataAttributes
     internal IReadOnlyDictionary<int, SlotMetadata> ReadSlotTable()
     {
         ValidateSlots();
+        ValidateMembers();
+        foreach (var (owner, member) in _members)
+        {
+            if (owner.Kind != HandleKind.MethodDefinition) continue;
+            var method = (MethodDefinitionHandle)owner;
+            if (DirectSignature(method, member) is not { } direct) continue;
+            foreach (var parameter in _md.GetMethodDefinition(method).GetParameters())
+                _ = Slot(parameter);
+            // A return without attributes need not have a Param row.
+            _slots[owner] = new SlotMetadata(Exact: direct.ReturnType);
+        }
         return _slots.Where(pair => pair.Value is not null)
             .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
     }
@@ -795,16 +781,31 @@ internal sealed class MetadataAttributes
         const string name = SlotMetadataCodec.AttributeName;
         try
         {
-            if (ReadStructuralPayload(owner, name) is not { } payload) return null;
-            var sequence = owner.Kind == HandleKind.Parameter ? _md.GetParameter((ParameterHandle)owner).SequenceNumber : 0;
-            return SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataCodec.Target(owner.Kind, sequence),
-                owner.Kind == HandleKind.Parameter
-                    ? occurrence => ResolveSlotSignature((ParameterHandle)owner, sequence, occurrence) : null);
+            var parameter = (ParameterHandle)owner;
+            var sequence = _md.GetParameter(parameter).SequenceNumber;
+            var facts = ReadStructuralPayload(owner, name) is { } payload
+                ? SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataCodec.Target(owner.Kind, sequence),
+                    occurrence => ResolveSlotSignature(parameter, sequence, occurrence)) : null;
+            var method = _slotParameterOwners.Value[MetadataTokens.GetRowNumber(parameter)];
+            return WithDirectSlot(facts, method, sequence);
         }
         catch (BadImageFormatException ex)
         {
             throw new InvalidDataException("malformed [KotlinSlotMetadata] carrier: " + ex.Message, ex);
         }
+    }
+
+    // Slot-only sharing does not create a semantic signature for overload
+    // allocation. Consumers of Callable still see the original contract.
+    private DeclarationIdentitySignature? DirectSignature(MethodDefinitionHandle method, MemberMetadata? member) =>
+        member?.Callable?.Signature is { DirectSlots: true } direct ? direct :
+        member?.Flags.HasFlag(MemberFlags.FirSlots) == true ? FirTypes(method).Signature! with { DirectSlots = true } : null;
+
+    internal SlotMetadata? WithDirectSlot(SlotMetadata? facts, MethodDefinitionHandle method, int sequence)
+    {
+        if (facts?.Exact != null || method.IsNil || DirectSignature(method, Member(method))?.DirectSlot(sequence) is not { } type)
+            return facts;
+        return (facts ?? new SlotMetadata()) with { Exact = type };
     }
 
     private (string Codec, byte[] Content)? ReadStructuralPayload(EntityHandle owner, string name)
@@ -831,7 +832,14 @@ internal sealed class MetadataAttributes
 
         var physical = _md.GetBlobReader(method.Signature);
         if (physical.ReadSignatureHeader().IsGeneric) _ = physical.ReadCompressedInteger();
-        var identity = DeclarationIdentity(handle);
+        var identity = Member(handle)?.Callable;
+        // A slot may point directly to its selected FIR occurrence even
+        // when this MethodDef needs no separate invocation signature.
+        if (identity?.Signature == null)
+        {
+            var source = FirTypes(handle).Signature!;
+            return occurrence.Select(source.Parameters, source.ReturnType);
+        }
         var type = occurrence.Resolve(identity, physical.ReadCompressedInteger(), sequence);
         DeclarationIdentityCodec.CheckSignatureVariables(type,
             identity!.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count,
@@ -840,7 +848,8 @@ internal sealed class MetadataAttributes
     }
 
     private int SourceOwnerArity(TypeDefinitionHandle handle) => _sourceOwnerArities.GetOrAdd(handle, owner =>
-        NullableFrameMetadata.TypeFrame(this, owner)?.SourceArity
+        // Member decoding precedes the FIR owner join; frames are always physical deltas.
+        PhysicalTypeFacts(owner)?.Hierarchy?.NullableFrame?.SourceArity
         ?? _md.GetTypeDefinition(owner).GetGenericParameters().Count);
 
     private MethodDefinitionHandle[] IndexSlotParameterOwners()
@@ -852,11 +861,6 @@ internal sealed class MetadataAttributes
         return owners;
     }
 
-    internal IReadOnlyDictionary<int, DeclarationIdentityMetadata> ReadIdentityTable() =>
-        ReadMemberTable().Where(pair => pair.Value.Callable != null)
-            .ToDictionary(pair => pair.Key, pair => pair.Value.Callable!);
-
-    internal string? KotlinSourceMethodName(MethodDefinitionHandle method) => Member(method)?.Origin?.Name;
 
     internal int KotlinMemberFlags(MethodDefinitionHandle method) => (int)(Member(method)?.Flags ?? MemberFlags.None);
 

@@ -1,11 +1,14 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Reflection.Metadata.Ecma335;
 using System.Text.Json;
 
 using var input = File.OpenRead(args[0]);
 using var pe = new PEReader(input);
 var metadata = pe.GetMetadataReader();
 var carriers = new List<object>();
+var methods = metadata.MethodDefinitions.SelectMany(m => metadata.GetMethodDefinition(m).GetParameters()
+    .Select(p => (Parameter: (EntityHandle)p, Method: m))).ToDictionary(pair => pair.Parameter, pair => pair.Method);
 foreach (var handle in metadata.CustomAttributes)
 {
     var attribute = metadata.GetCustomAttribute(handle);
@@ -31,6 +34,11 @@ foreach (var handle in metadata.CustomAttributes)
     var length = blob.ReadInt32();
     var content = blob.ReadBytes(length);
     if (blob.ReadUInt16() != 0 || blob.RemainingBytes != 0) throw new Exception("Invalid carrier attribute envelope");
-    carriers.Add(new { name, index, codec, content });
+    var method = attribute.Parent.Kind == HandleKind.MethodDefinition
+        ? metadata.GetString(metadata.GetMethodDefinition((MethodDefinitionHandle)attribute.Parent).Name) : null;
+    var slotOwner = methods.TryGetValue(attribute.Parent, out var declaring)
+        ? metadata.GetString(metadata.GetMethodDefinition(declaring).Name) : null;
+    var target = MetadataTokens.GetToken(attribute.Parent);
+    carriers.Add(new { name, method, slotOwner, target, index, codec, content });
 }
 Console.WriteLine(JsonSerializer.Serialize(carriers));

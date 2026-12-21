@@ -4,30 +4,59 @@ using DotKt.Cir;
 
 static partial class RoundtripMetadata
 {
-    internal static void PreferNativeScalarTypes(BirFileDeclaration file, IReadOnlySet<string> localTypes, ReferenceMetadataIndex references)
+    internal static void PreferNativeScalarTypes(BirFileDeclaration file, IReadOnlySet<string> localTypes,
+        ReferenceMetadataIndex references, IReadOnlySet<string> firLinks)
     {
-        Members(file.Methods.OrEmpty(), file.Fields.OrEmpty(), file.Properties.OrEmpty(), file.Attrs.OrEmpty());
+        Members(file.Methods.OrEmpty(), file.Fields.OrEmpty(), file.Attrs.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
             var attributes = type.Attrs.OrEmpty();
-            Members(type.Methods.OrEmpty(), type.Fields.OrEmpty(), type.Properties.OrEmpty(), attributes);
+            Members(type.Methods.OrEmpty(), type.Fields.OrEmpty(), attributes);
             var context = Nullability(attributes, ANullableCtx, missing: null);
             foreach (var constructor in type.Ctors.OrEmpty())
                 Parameters(constructor.Params.OrEmpty(), Nullability(constructor.Attrs.OrEmpty(), ANullableCtx, context));
         }
 
         void Members(BirFunctionDeclaration[] methods, BirFieldDeclaration[] fields,
-            BirPropertyDeclaration[] properties, BirAttribute[] attributes)
+            BirAttribute[] attributes)
         {
             var context = Nullability(attributes, ANullableCtx, missing: null);
             foreach (var method in methods)
             {
                 var methodContext = Nullability(method.Attrs.OrEmpty(), ANullableCtx, context);
                 Minimize(method.Ret.OrDefault(), method.RoundtripReturnSlot, method.RetAttrs, methodContext);
-                Parameters(method.Params.OrEmpty(), methodContext);
+                var parameters = method.Params.OrEmpty();
+                Parameters(parameters, methodContext);
+                var record = method.RoundtripDeclarationIdentity.OrDefault();
+                if (record?.DeclarationSemanticSignature.OrDefault() is not { } signature ||
+                    firLinks?.Contains(record.DeclarationId.Value) != true) continue;
+                var witnesses = record.NullableWitnessIndices.OrEmpty().Length;
+                if (parameters.Length != signature.Parameters.Count + witnesses) continue;
+                // Witnesses are appended by lowering, not Kotlin parameters.
+                // Their positions are in the callable plan and types in the CLI signature.
+                for (int i = signature.Parameters.Count; i < parameters.Length; i++)
+                    parameters[i].RoundtripSlot = default;
+                // Overload family membership alone is not a physical difference.
+                // Keep descriptors needed by frame/witness and slot-reference consumers.
+                if (witnesses == 0 && !record.NullableRepresentationFrame.HasValue &&
+                    SameScalar(signature.Return, method.Ret.OrDefault(), method.RetAttrs.OrEmpty(), methodContext) &&
+                    parameters.Select((p, i) => SameScalar(signature.Parameters[i], p.Type.OrDefault(),
+                        p.Attrs.OrEmpty(), methodContext)).All(same => same))
+                    record.DeclarationSemanticSignature = default;
+                // A scalar whose exact fact was removed above can still participate
+                // in direct sharing. Require a positive CLI + NRT proof for every
+                // absent slot; an erased or suspended slot alone is not proof.
+                else if (firLinks is FirLinks links &&
+                    Proven(method.RoundtripReturnSlot, signature.Return, method.Ret.OrDefault(), method.RetAttrs) &&
+                    parameters.Take(signature.Parameters.Count).Select((p, i) =>
+                        Proven(p.RoundtripSlot, signature.Parameters[i], p.Type.OrDefault(), p.Attrs)).All(x => x))
+                    links.NativeSlots.Add(method);
+
+                bool Proven(OptionalField<BirPendingSlotMetadata> slot, TypeNode source, TypeNode physical,
+                    OptionalField<BirAttribute[]> attrs) => slot.OrDefault()?.Exact.HasValue == true ||
+                        SlotFacts(slot) is not { IsEmpty: false } && SameScalar(source, physical, attrs.OrEmpty(), methodContext);
             }
             foreach (var field in fields) Minimize(field.Type.OrDefault(), field.RoundtripSlot, field.Attrs, context);
-            foreach (var property in properties) Minimize(property.Type.OrDefault(), property.RoundtripSlot, property.Attrs, context);
         }
 
         void Parameters(BirParameter[] parameters, int? context)

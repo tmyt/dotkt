@@ -526,6 +526,7 @@ for proj in "${PROJECTS[@]}"; do
 			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/bir/DefaultPropertySlot.bir.json" \
 			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/DefaultPropertySlot.cir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/InheritedGenericDefaultCollisionTests.cir.json" \
+			"$dir/obj/$CONFIGURATION/net10.0/bir/InheritedGenericDefaultCollisionTests.bir.json" \
 			>"$ROOT/build/nunit-$name.inherited-default-method-cir.log" 2>&1; then
 			echo "  inherited defaults retain exact source IDs and native ancestor MethodImpls"
 		else

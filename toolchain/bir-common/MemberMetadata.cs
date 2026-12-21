@@ -21,7 +21,7 @@ internal sealed record MethodLink(MethodRole Role, byte[] Rows, string[]? Source
 [Flags]
 internal enum MemberFlags
 {
-    None = 0, Suspend = 4,
+    None = 0, PhysicalParameterRoles = 1, FirSlots = 2, Suspend = 4, FirBounds = 8,
     FacadeOpen = 16, FacadeAbstract = 32, InheritedPublicDeclaration = 64,
 }
 
@@ -100,7 +100,7 @@ internal static class MemberMetadataCodec
     private const int Flags = 0, Visibility = 1, Origin = 2, Bounds = 3, SuspendResult = 4;
     private const int Accessor = 5, Storage = 6, LateinitState = 7, CompanionExtension = 8, ExtensionCore = 9;
     private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.InheritedProjection;
-    private const MemberFlags SupportedFlags = MemberFlags.Suspend |
+    private const MemberFlags SupportedFlags = MemberFlags.PhysicalParameterRoles | MemberFlags.FirSlots | MemberFlags.FirBounds | MemberFlags.Suspend |
         MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
         MemberFlags.InheritedPublicDeclaration;
 
@@ -121,7 +121,7 @@ internal static class MemberMetadataCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
             var count = reader.ReadMapHeader();
             if (count < 1 || count > Last + 1) throw new FormatException("invalid field count");
             var seen = 0;
@@ -160,11 +160,11 @@ internal static class MemberMetadataCodec
                     case ExtensionCore: extensionCore = IrMessagePack.ReadString(ref reader); break;
                     case InnerFactory: innerFactory = MemberInvocationCodec.ReadInner(ref reader, module); break;
                     case FieldSlot:
-                        fieldSlot = SlotMetadataCodec.Decode(BirCarrier.MessagePackV1, reader.ReadRaw().ToArray(), SlotMetadataTarget.Field);
+                        fieldSlot = SlotMetadataCodec.Decode(BirCarrier.BindingV1, reader.ReadRaw().ToArray(), SlotMetadataTarget.Field);
                         break;
                     case InvocationPlan: invocationPlan = MemberInvocationCodec.ReadPlan(ref reader, module); break;
                     case Callable:
-                        callable = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, reader.ReadRaw().ToArray(),
+                        callable = DeclarationIdentityCodec.Decode(BirCarrier.BindingV1, reader.ReadRaw().ToArray(),
                             physicalFrame?.MethodArity ?? sourceArity, target == MemberMetadataTarget.Constructor, $"{module:N}:{token:X8}");
                         sourceArity = callable.NullableFrame?.SourceArity ?? sourceArity;
                         break;

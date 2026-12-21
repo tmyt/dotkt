@@ -91,7 +91,7 @@ static partial class RoundtripMetadata
 
         static void MustReject(byte[] bytes, int arity, bool constructor = false)
         {
-            try { DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, bytes, arity, constructor); }
+            try { DeclarationIdentityCodec.Decode(BirCarrier.BindingV1, bytes, arity, constructor); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current declaration record was accepted");
         }
@@ -129,6 +129,8 @@ static partial class RoundtripMetadata
             KotlinType = sourceType, NullableGeneric = sourceType, SuspendFnType = sourceType, NullableFlags = new[] { 1 }, Attrs = new[] { user } };
         var field = new BirFieldDeclaration { RoundtripMetadataPending = true, Name = "f", Type = sourceType, ReadOnly = true,
             KotlinType = sourceType, NullableGeneric = sourceType, SuspendFnType = sourceType, NullableFlags = new[] { 1 }, Attrs = new[] { user } };
+        var backing = new BirFieldDeclaration { RoundtripMetadataPending = true, Name = "privateStorage",
+            Vis = "private", RoundtripCallableVisibility = "internal", Type = new TypeNode.Fqn("object"), KotlinType = sourceType };
         var initOnlyField = new BirFieldDeclaration { RoundtripMetadataPending = true, Name = "nativeReadonly",
             Type = sourceType, ReadOnly = true, InitOnly = true };
         var literalField = new BirFieldDeclaration { RoundtripMetadataPending = true, Name = "nativeLiteral",
@@ -136,7 +138,7 @@ static partial class RoundtripMetadata
         var methods = new[] { method, late };
         var file = new BirFileDeclaration { RoundtripMetadataPending = true, FileClass = "Probe", Methods = methods,
             Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = "Probe.Owner", Kind = "class", Methods = Array.Empty<BirFunctionDeclaration>(),
-                Fields = new[] { field, initOnlyField, literalField } } },
+                Fields = new[] { field, backing, initOnlyField, literalField } } },
             Properties = new[] { property } };
         StampPropertyStorage(method, "Probe", "storage");
         StampLateinitState(method, "Probe", "state-declaration-id");
@@ -154,17 +156,19 @@ static partial class RoundtripMetadata
         FinalizeDeclarationRecords(file, runtimeMode: false);
         ExpectNames(method.Attrs.Value, "Probe.User", MemberMetadataCodec.AttributeName);
         ExpectNames(parameter.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
-        ExpectNames(property.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
+        ExpectNames(property.Attrs.Value, ANullable, "Probe.User");
         ExpectNames(field.Attrs.Value, ANullable, "Probe.User", MemberMetadataCodec.AttributeName);
         if (MemberPayload(field.Attrs.Value[2], target: MemberMetadataTarget.Field).Flags != MemberFlags.None)
             throw new InvalidOperationException("Projected field repeated FIR mutability");
+        if (backing.Attrs.OrEmpty().Length != 0)
+            throw new InvalidOperationException("Private storage repeated the property's source type or visibility");
         if (initOnlyField.Attrs.OrEmpty().Length != 0 || literalField.Attrs.OrEmpty().Length != 0)
             throw new InvalidOperationException("CLR readonly fields must not duplicate their flags with a Kotlin carrier");
         ExpectNames(method.RetAttrs.Value, "Probe.User", ANullable, SlotMetadataCodec.AttributeName);
         if (!ReferenceEquals(method.RetAttrs.Value[0], user))
             throw new InvalidOperationException("Callable metadata replaced an existing return attribute");
         foreach (var (attributes, target) in new[] {
-            (parameter.Attrs.Value, SlotMetadataTarget.Parameter), (property.Attrs.Value, SlotMetadataTarget.Property),
+            (parameter.Attrs.Value, SlotMetadataTarget.Parameter),
             (field.Attrs.Value, SlotMetadataTarget.Field), (method.RetAttrs.Value, SlotMetadataTarget.Return),
         })
         {
@@ -176,6 +180,17 @@ static partial class RoundtripMetadata
                 || slot.Role != (target == SlotMetadataTarget.Parameter ? DeclarationSlotRole.ContextParameter : DeclarationSlotRole.Ordinary))
                 throw new InvalidOperationException("Slot record lost a source type role or its context and receiver metadata");
         }
+        // The interface declaration owns its semantic signature, not the
+        // private, compiler-generated implementation selected by MethodImpl.
+        var bridge = new BirFunctionDeclaration {
+            Generated = true, Vis = "private", ClrInterfaceImpls = new[] { new BirMethodImpl() },
+            RoundtripReturnSlot = new BirPendingSlotMetadata { Exact = sourceType },
+            Params = new[] { new BirParameter { RoundtripSlot = new BirPendingSlotMetadata { Exact = sourceType } } },
+        };
+        FinalizeMethodSlotMetadata(bridge, [], null);
+        if (bridge.RetAttrs.IsPresent || bridge.Params.Value[0].Attrs.IsPresent ||
+            bridge.RoundtripReturnSlot.IsPresent || bridge.Params.Value[0].RoundtripSlot.IsPresent)
+            throw new InvalidOperationException("A private MethodImpl body repeated the declared slots");
         var suspend = new BirFunctionDeclaration { Name = "suspend", RoundtripMetadataPending = true, SuspendResult = sourceType };
         var suspendFile = new BirFileDeclaration { Methods = new[] { suspend } };
         CompleteMetadata(suspendFile, runtimeMode: false);

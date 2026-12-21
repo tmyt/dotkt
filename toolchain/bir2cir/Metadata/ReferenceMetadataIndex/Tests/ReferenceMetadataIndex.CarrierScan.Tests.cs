@@ -77,9 +77,9 @@ sealed partial class ReferenceMetadataIndex
             }
             finally { File.Delete(file); }
         }
-        Scan(BirCarrier.MessagePackV1, content, true, true, false);
+        Scan(BirCarrier.BindingV1, content, true, true, false);
         Scan("unsupported-type-carrier", content, true, true, true);
-        Scan(BirCarrier.MessagePackV1, new byte[] { 0xc1 }, true, true, true);
+        Scan(BirCarrier.BindingV1, new byte[] { 0xc1 }, true, true, true);
         // These exact-name lookalikes do not authenticate: an undecodable body
         // is irrelevant and must not acquire authority through error handling.
         Scan("unsupported-type-carrier", new byte[] { 0xc1 }, false, true, false);
@@ -89,7 +89,7 @@ sealed partial class ReferenceMetadataIndex
             var file = Path.Combine(Path.GetTempPath(), "dotkt-enum-scan-" + Guid.NewGuid().ToString("N") + ".dll");
             try
             {
-                File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), TypeNodeCarrier.Codec,
+                File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), BirCarrier.BindingV1,
                     content, true, true, truncateOrdinal));
                 var index = Build(new[] { typeof(object).Assembly.Location, file });
                 var selected = new TypeNode.Fqn("CarrierScanEnum") { KotlinAssembly = Path.GetFileNameWithoutExtension(file) };
@@ -221,12 +221,12 @@ sealed partial class ReferenceMetadataIndex
             const string producer = "VarianceKotlin";
             var kotlinFile = Path.Combine(directory.FullName, producer + ".dll");
             var hierarchy = new TypeHierarchyMetadata(Variances: ImmutableSortedDictionary<int, string>.Empty.Add(0, "out"));
-            File.WriteAllBytes(kotlinFile, CarrierScanImage(producer, BirCarrier.MessagePackV1,
+            File.WriteAllBytes(kotlinFile, CarrierScanImage(producer, BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored, Hierarchy: hierarchy)), marked: true, generated: true,
                 typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source"));
             const string constrainedProducer = "VarianceConstrainedKotlin";
             var constrainedFile = Path.Combine(directory.FullName, constrainedProducer + ".dll");
-            File.WriteAllBytes(constrainedFile, CarrierScanImage(constrainedProducer, BirCarrier.MessagePackV1,
+            File.WriteAllBytes(constrainedFile, CarrierScanImage(constrainedProducer, BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
                 typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source",
                 subjectClassConstraint: "Exception"));
@@ -344,7 +344,7 @@ sealed partial class ReferenceMetadataIndex
                     kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
             }
             var privateBoundSurface = Path.Combine(directory.FullName, "private-bound-surface.dll");
-            File.WriteAllBytes(privateBoundSurface, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.MessagePackV1,
+            File.WriteAllBytes(privateBoundSurface, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
                 typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source",
                 subjectClassConstraint: "Exception"));
@@ -654,7 +654,7 @@ sealed partial class ReferenceMetadataIndex
                     {
                         var method = owner.DefineMethod(methodName, MethodAttributes.Static | MethodAttributes.Public, typeof(void), parameters);
                         method.SetCustomAttribute(new CustomAttributeBuilder(ctor,
-                            [BirCarrier.MessagePackV1, MemberMetadataCodec.Encode(new(Callable: new("")), MemberMetadataTarget.Method)]));
+                            [BirCarrier.BindingV1, MemberMetadataCodec.Encode(new(Callable: new("")), MemberMetadataTarget.Method)]));
                         method.GetILGenerator().Emit(OpCodes.Ret);
                     }
                 }
@@ -754,7 +754,7 @@ sealed partial class ReferenceMetadataIndex
             const string name = "CarrierScope.Box`1";
             var files = new[] { "CarrierLeft", "CarrierRight", "DotKt.Stdlib" }.Select(assembly => {
                 var path = Path.Combine(directory.FullName, assembly + ".dll");
-                File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1,
+                File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.BindingV1,
                     TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
                     typeMetadata: new(Existential: true), genericSubject: true, subjectNamespace: "CarrierScope", subjectName: "Box"));
                 return path;
@@ -808,9 +808,9 @@ sealed partial class ReferenceMetadataIndex
                 SuspendResult: new MemberSuspendResult.Literal(new TypeNode.Fqn("kotlin.Int"))), MemberMetadataTarget.Method);
             var producer = Path.Combine(directory.FullName, kotlin + ".dll");
             var namesake = Path.Combine(directory.FullName, native + ".dll");
-            File.WriteAllBytes(producer, CarrierScanImage(kotlin, BirCarrier.MessagePackV1, payload,
+            File.WriteAllBytes(producer, CarrierScanImage(kotlin, BirCarrier.BindingV1, payload,
                 marked: true, generated: true, member: new(SuspendProbe: true)));
-            File.WriteAllBytes(namesake, CarrierScanImage(native, BirCarrier.MessagePackV1, payload,
+            File.WriteAllBytes(namesake, CarrierScanImage(native, BirCarrier.BindingV1, payload,
                 marked: false, generated: true, member: new(SuspendProbe: true)));
             foreach (var files in new[] { new[] { producer, namesake }, new[] { namesake, producer } })
             {
@@ -887,7 +887,7 @@ sealed partial class ReferenceMetadataIndex
         finally { File.Delete(file); File.Delete(namesake); }
 
         void Write(TypeMetadata value, TypeScanOptions options, string path = null) =>
-            File.WriteAllBytes(path ?? file, CarrierScanImage(Path.GetFileNameWithoutExtension(path ?? file), BirCarrier.MessagePackV1,
+            File.WriteAllBytes(path ?? file, CarrierScanImage(Path.GetFileNameWithoutExtension(path ?? file), BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(value), marked: true, generated: true, typeMetadata: options));
 
         void Reject(TypeMetadata value, TypeScanOptions options)
@@ -917,13 +917,13 @@ sealed partial class ReferenceMetadataIndex
             var native = Path.Combine(fixture.FullName, "MarkedNative.dll");
             var authored = Path.Combine(fixture.FullName, "SelectedKotlin.dll");
             var referenceTwin = Path.Combine(fixture.FullName, "DotKt.Private.Stdlib.dll");
-            File.WriteAllBytes(native, CarrierScanImage("MarkedNative", BirCarrier.MessagePackV1,
+            File.WriteAllBytes(native, CarrierScanImage("MarkedNative", BirCarrier.BindingV1,
                 SlotMetadataCodec.Encode(new(Exact: new TypeNode.Fqn("kotlin.String")), SlotMetadataTarget.Return),
                 marked: true, generated: true, genericSubject: true));
-            File.WriteAllBytes(authored, CarrierScanImage("SelectedKotlin", BirCarrier.MessagePackV1,
+            File.WriteAllBytes(authored, CarrierScanImage("SelectedKotlin", BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
                 typeMetadata: new(), genericSubject: true));
-            File.WriteAllBytes(referenceTwin, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.MessagePackV1,
+            File.WriteAllBytes(referenceTwin, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
                 typeMetadata: new(), subjectNamespace: "kotlin", subjectName: "Boolean"));
             using var index = Build([typeof(object).Assembly.Location, native, authored, referenceTwin]);
@@ -954,7 +954,7 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException($"A native head concealed a selected semantic reference-twin argument: direct={direct}, argument={loweredDelegate.Args.Single()}");
 
             var genericTwin = Path.Combine(fixture.CreateSubdirectory("generic").FullName, "DotKt.Private.Stdlib.dll");
-            File.WriteAllBytes(genericTwin, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.MessagePackV1,
+            File.WriteAllBytes(genericTwin, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
                 typeMetadata: new(), genericSubject: true, constructedSelfReturn: true));
             using (var output = File.Create(genericTwin + ".definitions"))
@@ -986,7 +986,7 @@ sealed partial class ReferenceMetadataIndex
             }
 
             var runtimeTwin = Path.Combine(fixture.FullName, "DotKt.Stdlib.dll");
-            File.WriteAllBytes(runtimeTwin, CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1,
+            File.WriteAllBytes(runtimeTwin, CarrierScanImage("DotKt.Stdlib", BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
                 typeMetadata: new(), subjectNamespace: "kotlin", subjectName: "Boolean"));
             // Neither PE has identity attributes. Only the classifier was paired by the producer.
@@ -1023,7 +1023,7 @@ sealed partial class ReferenceMetadataIndex
                 (string Name, string Identity)[] additionalTypes, params (string Name, byte Element, string Identity)[] fields)
             {
                 var path = Path.Combine(directory.FullName, assembly + ".dll");
-                CarrierScanImage(assembly, BirCarrier.MessagePackV1, [],
+                CarrierScanImage(assembly, BirCarrier.BindingV1, [],
                     marked: true, generated: true, subjectName: ownerName, fields: fields,
                     physicalMethod: (methodName, "selected-callable"), physicalType: "selected-type", additionalTypes: additionalTypes,
                     modifiedArrayReturn: assembly == "DotKt.Stdlib", physicalColdEntry: true, linkedPath: path);
@@ -1116,7 +1116,7 @@ sealed partial class ReferenceMetadataIndex
             string EmitSlot(string assembly, string name, bool shipped, string identity = "selected-override")
             {
                 var path = Path.Combine(slotDirectory.FullName, assembly + ".dll");
-                CarrierScanImage(assembly, BirCarrier.MessagePackV1, [], marked: true,
+                CarrierScanImage(assembly, BirCarrier.BindingV1, [], marked: true,
                     generated: true, fields: [], physicalMethod: (name, identity),
                     modifiedArrayReturn: shipped, authoredVirtualMethod: true, sourceMethodName: "originalRead", linkedPath: path);
                 return path;
@@ -1144,7 +1144,7 @@ sealed partial class ReferenceMetadataIndex
             }
             // A hoisted alias has a physical row but no instance override.
             var helperPath = Path.Combine(slotDirectory.CreateSubdirectory("alias").FullName, "DotKt.Stdlib.dll");
-            CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1, [],
+            CarrierScanImage("DotKt.Stdlib", BirCarrier.BindingV1, [],
                 marked: true, generated: true, fields: [],
                 physicalMethod: ("ReadHelper", AliasHelperHoist.DeclarationIdentity("selected-override")),
                 additionalTypes: [("Receiver", "receiver")], physicalParameterType: "Receiver", linkedPath: helperPath);
@@ -1159,7 +1159,7 @@ sealed partial class ReferenceMetadataIndex
             string EmitConstrainedSlot(string assembly, GenericParameterAttributes constraint)
             {
                 var path = Path.Combine(slotDirectory.CreateSubdirectory("constraints").FullName, assembly + ".dll");
-                CarrierScanImage(assembly, BirCarrier.MessagePackV1, [],
+                CarrierScanImage(assembly, BirCarrier.BindingV1, [],
                     marked: true, generated: true, fields: [], physicalMethod: ("Read", "selected-generic-slot"),
                     physicalType: "selected-constrained-interface", virtualInterfaceConstraint: constraint, linkedPath: path);
                 return path;
@@ -1270,7 +1270,7 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("Generated static selection used the compile twin as a missing physical provider");
 
             var namesakePath = Path.Combine(directory.CreateSubdirectory("namesake").FullName, "DotKt.Stdlib.dll");
-            CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1, [],
+            CarrierScanImage("DotKt.Stdlib", BirCarrier.BindingV1, [],
                 marked: true, generated: true, subjectName: "ReferenceOnly", fields: [],
                 physicalMethod: ("ReadNamesake", "namesake-callable"), physicalType: "runtime-namesake", linkedPath: namesakePath);
             GenerateTestMap(reference, namesakePath);
@@ -1292,7 +1292,7 @@ sealed partial class ReferenceMetadataIndex
             string Write(string assembly, string parameter, params (string Name, string Identity)[] types)
             {
                 var path = Path.Combine(folder.FullName, assembly + ".dll");
-                CarrierScanImage(assembly, BirCarrier.MessagePackV1, [],
+                CarrierScanImage(assembly, BirCarrier.BindingV1, [],
                     marked: true, generated: true, fields: [], physicalType: "provider",
                     physicalMethod: ("Read", "read"), additionalTypes: types, physicalParameterType: parameter, linkedPath: path);
                 return path;
@@ -1369,7 +1369,7 @@ sealed partial class ReferenceMetadataIndex
         finally { File.Delete(file); }
 
         void Write(byte[] payload, MemberScanOptions options) =>
-            File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), BirCarrier.MessagePackV1,
+            File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), BirCarrier.BindingV1,
                 payload, marked: true, generated: true, member: options));
 
         void Reject(byte[] payload, MemberScanOptions options)
@@ -1416,7 +1416,7 @@ sealed partial class ReferenceMetadataIndex
             {
                 var stem = foreignMarker ? "ForeignMarker" : "ForeignFacade";
                 var path = Path.Combine(fixture.FullName, stem + ".dll");
-                File.WriteAllBytes(path, CarrierScanImage(stem, TypeNodeCarrier.Codec,
+                File.WriteAllBytes(path, CarrierScanImage(stem, BirCarrier.BindingV1,
                     SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return), true, true,
                     foreignMarker: foreignMarker, foreignFacade: true));
                 using var pe = new PEReader(File.OpenRead(path));
@@ -1434,7 +1434,7 @@ sealed partial class ReferenceMetadataIndex
             // namesake constructor from a different assembly.
             var mixed = Path.Combine(fixture.FullName, "ForeignAndLocalTypeMetadata.dll");
             var authored = new TypeMetadata(KotlinTypeRole.Authored);
-            File.WriteAllBytes(mixed, CarrierScanImage(Path.GetFileNameWithoutExtension(mixed), BirCarrier.MessagePackV1,
+            File.WriteAllBytes(mixed, CarrierScanImage(Path.GetFileNameWithoutExtension(mixed), BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(authored), marked: true, generated: true, foreignFacade: true, typeMetadata: new()));
             using (var pe = new PEReader(File.OpenRead(mixed)))
             {
@@ -1549,7 +1549,7 @@ sealed partial class ReferenceMetadataIndex
             var facadeCtor = metadata.AddMemberReference(facade, Text(".ctor"), Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05));
             var facadePayload = TypeMetadataCodec.Encode(new(KotlinTypeRole.FileFacade));
             metadata.AddCustomAttribute(subject, facadeCtor, AttributeBody(blob => {
-                blob.WriteSerializedString(BirCarrier.MessagePackV1);
+                blob.WriteSerializedString(BirCarrier.BindingV1);
                 blob.WriteInt32(facadePayload.Length); blob.WriteBytes(facadePayload);
             }));
         }
@@ -1602,7 +1602,7 @@ sealed partial class ReferenceMetadataIndex
                 var bytes = MemberMetadataCodec.Encode(new(Callable: new("", DistinctName: sourceMethodName)),
                     MemberMetadataTarget.Method);
                 metadata.AddCustomAttribute(read, carrierCtor, AttributeBody(blob => {
-                    blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(bytes.Length); blob.WriteBytes(bytes);
+                    blob.WriteSerializedString(BirCarrier.BindingV1); blob.WriteInt32(bytes.Length); blob.WriteBytes(bytes);
                 }));
             }
         }
@@ -1637,7 +1637,7 @@ sealed partial class ReferenceMetadataIndex
                 Signature(0x15, 0x12, checked((byte)(MetadataTokens.GetRowNumber(subject) << 2)), 1, 0x13, 3)));
             var origin = MemberMetadataCodec.Encode(new(Origin: new(Name: "Access")), MemberMetadataTarget.Method);
             metadata.AddCustomAttribute(slot, carrierCtor, AttributeBody(blob => {
-                blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(origin.Length); blob.WriteBytes(origin);
+                blob.WriteSerializedString(BirCarrier.BindingV1); blob.WriteInt32(origin.Length); blob.WriteBytes(origin);
             }));
         }
         if (member?.NativePropertyRows is > 0)
@@ -1670,7 +1670,7 @@ sealed partial class ReferenceMetadataIndex
             var fieldPayload = MemberMetadataCodec.Encode(new(FieldSlot: new(Exact:
                 new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String")))), MemberMetadataTarget.Field);
             metadata.AddCustomAttribute(field, carrierCtor, AttributeBody(blob => {
-                blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(fieldPayload.Length); blob.WriteBytes(fieldPayload);
+                blob.WriteSerializedString(BirCarrier.BindingV1); blob.WriteInt32(fieldPayload.Length); blob.WriteBytes(fieldPayload);
             }));
         }
         if (typeMetadata?.Existential == true)
@@ -1683,7 +1683,7 @@ sealed partial class ReferenceMetadataIndex
                 MetadataTokens.MethodDefinitionHandle(metadata.GetRowCount(TableIndex.MethodDef) + 1));
             metadata.AddCustomAttribute(existential, generatedCtor, generatedBody);
             metadata.AddCustomAttribute(existential, carrierCtor, AttributeBody(blob => {
-                blob.WriteSerializedString(BirCarrier.MessagePackV1);
+                blob.WriteSerializedString(BirCarrier.BindingV1);
                 blob.WriteInt32(bytes.Length);
                 blob.WriteBytes(bytes);
             }));
@@ -1731,7 +1731,7 @@ sealed partial class ReferenceMetadataIndex
             var continuationLink = MemberMetadataCodec.Encode(new(Link: new(MethodRole.Continuation,
                 BitConverter.GetBytes(MetadataTokens.GetToken(read)))), MemberMetadataTarget.Method);
             metadata.AddCustomAttribute(continuation, carrierCtor, AttributeBody(blob => {
-                blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(continuationLink.Length); blob.WriteBytes(continuationLink);
+                blob.WriteSerializedString(BirCarrier.BindingV1); blob.WriteInt32(continuationLink.Length); blob.WriteBytes(continuationLink);
             }));
         }
         var image = new BlobBuilder();

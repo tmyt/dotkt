@@ -551,7 +551,10 @@ static class ReferenceMetadataReader
                         // contributes its raw Kotlin-expression BIR; an ordinary ECMA-335 constant contributes a plain
                         // const expression. The reference KLIB carries only DECLARES_DEFAULT_VALUE for frontend
                         // resolution, never either payload.
-                        var defaults = declarationIdentity?.Id != null
+                        // Executable payloads belong to their MethodDef even if the
+                        // helper is private and is not exported in the FIR header.
+                        var executableOwner = dotKtAuthored ? ReadMethodDefinitionId(method) : null;
+                        var defaults = executableOwner != null
                             ? CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false), Declare)
                             : null;
                         var suspend = ((member?.Flags ?? MemberFlags.None) & MemberFlags.Suspend) != 0;
@@ -650,10 +653,10 @@ static class ReferenceMetadataReader
                                 ? method.GetParameters().Select((parameter, i) => ReferenceParameterNullableFlags(parameter,
                                     nativeSignature?.Parameters[i] ?? Declare(parameter.ParameterType))).ToArray() : null,
                         };
-                        if (defaults != null) metadata.KotlinDefaultsByDeclarationId.Add(declarationIdentity.Id, defaults);
+                        if (defaults != null) metadata.KotlinDefaultsByDeclarationId.Add(executableOwner, defaults);
                         metadata.MemberBindings.Add(binding);
                         // Index the imported inline body by the declaration that owns it.
-                        if (declarationIdentity?.Id is string declarationId
+                        if (executableOwner is string declarationId
                             && ExecutableCarrier(method.Module, method.MetadataToken, CompilerCarrierCatalog.Body) is { } inline)
                         {
                             var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!, method.Module.ModuleVersionId);
@@ -1021,7 +1024,9 @@ static class ReferenceMetadataReader
     internal static SlotMetadata SlotFacts(ParameterInfo parameter)
     {
         var slots = ModuleFacts.GetValue(parameter.Member.Module, ReadModuleFacts).Slots;
-        return slots.Count != 0 ? slots.GetValueOrDefault(parameter.MetadataToken) : null;
+        if (slots.Count == 0) return null;
+        return slots.GetValueOrDefault(parameter.MetadataToken) ??
+            (parameter.Position < 0 ? slots.GetValueOrDefault(parameter.Member.MetadataToken) : null);
     }
 
     internal static SlotMetadata SlotFacts(FieldInfo field)
@@ -1068,6 +1073,10 @@ static class ReferenceMetadataReader
             Representation = BindProducer(pair.Value.Representation),
         });
         var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
+            Origin = pair.Value.Origin is { } origin ? origin with {
+                Name = attributes.KotlinSourceMethodName((MethodDefinitionHandle)MetadataTokens.EntityHandle(pair.Key)),
+                UseOwnName = false,
+            } : null,
             Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
             SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
                 ? new MemberSuspendResult.Literal(BindProducer(literal.Type)) : pair.Value.SuspendResult,

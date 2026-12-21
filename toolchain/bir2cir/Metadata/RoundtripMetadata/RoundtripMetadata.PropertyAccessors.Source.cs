@@ -12,7 +12,7 @@ static partial class RoundtripMetadata
     // This index is over the final declarations to be emitted, after naming
     // and binding. It does not allocate another property or declaration ID.
     internal static IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> ShortenedPropertyAccessors(
-        IReadOnlyList<BirFileDeclaration> documents)
+        IReadOnlyList<BirFileDeclaration> documents, Dictionary<BirFunctionDeclaration, string> nativeNames = null)
     {
         var result = new Dictionary<BirFunctionDeclaration, MemberPropertyAccessor>(ReferenceEqualityComparer.Instance);
         foreach (var owner in documents.Where(root => root.FileClass.HasValue).GroupBy(root => root.FileClass.Value, StringComparer.Ordinal))
@@ -24,7 +24,7 @@ static partial class RoundtripMetadata
         void Reduce(IEnumerable<BirFunctionDeclaration> methods, IEnumerable<BirPropertyDeclaration> properties)
         {
             var accessors = methods.Where(method => method.KotlinPropertyAccessorCarrier.HasValue).ToArray();
-            if (accessors.Length == 0) return;
+            if (accessors.Length == 0 && nativeNames == null) return;
             var definitions = AccessorDefinitions(methods);
             var byAssociation = accessors.ToLookup(method => method.KotlinPropertyAccessorCarrier.Value.Association.OrDefault(),
                 StringComparer.Ordinal);
@@ -38,6 +38,10 @@ static partial class RoundtripMetadata
                 Add(getter, setter, property, "get");
                 Add(setter, getter, property, "set");
             }
+
+            if (nativeNames != null)
+                foreach (var (method, edge) in edges)
+                    if (edge.HasValue) nativeNames.Add(method, edge.Value.Row.Name.Value);
 
             foreach (var method in accessors)
             {

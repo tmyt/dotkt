@@ -34,18 +34,35 @@ static partial class RoundtripMetadata
         bytes.TokenOffsets = fixups.Select(f => f.Offset).ToArray();
     }
 
+    // A linked MethodDef gets its source name, constructor kind and reified
+    // positions from FIR. A lowered signature or extra witnesses are ABI facts.
+    static DeclarationIdentityMetadata CallableDelta(DeclarationIdentityMetadata identity, IReadOnlySet<string> firLinks)
+    {
+        if (identity is not { PhysicalOnly: false }) return null;
+        if (firLinks == null) return identity; // The stdlib has a separate declaration source.
+        var delta = firLinks.Contains(identity.Id)
+            ? identity with { DistinctName = null, ConstructorPrimary = null, Reified = null }
+            : identity;
+        return delta == new DeclarationIdentityMetadata(identity.Id) ? null : delta;
+    }
+
     static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, int physicalOwnerArity,
         DeclarationIdentityMetadata identity, bool runtimeMode, MemberPropertyAccessor accessor, string[] inherited = null,
-        MethodRole role = MethodRole.Inherited, IReadOnlyDictionary<string, string> definitions = null)
+        MethodRole role = MethodRole.Inherited, IReadOnlyDictionary<string, string> definitions = null,
+        IReadOnlySet<string> firLinks = null)
     {
         if (!runtimeMode)
         {
+            var callable = CallableDelta(identity, firLinks);
+            var sourceTypes = firLinks is FirLinks links && identity is { PhysicalOnly: false } ? links.Types.GetValueOrDefault(identity.Id) : null;
+
             MemberOrigin origin = null;
             if (method.RoundtripMemberOrigin.OrDefault() is { } captured)
             {
                 var name = captured.Name.OrDefault();
                 var nativeName = name is null || name == method.Name.OrDefault();
-                var useOwnName = !nativeName && name == identity?.DistinctName;
+                var useOwnName = !nativeName && (name == callable?.DistinctName ||
+                    identity is { PhysicalOnly: false } && name == identity.DistinctName && firLinks?.Contains(identity.Id) == true);
                 origin = new MemberOrigin(captured.SourceDeclaration.OrDefault(), nativeName || useOwnName ? null : name, useOwnName);
             }
 
@@ -64,6 +81,17 @@ static partial class RoundtripMetadata
             }
 
             var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
+            if (callable?.Signature is { } original && sourceTypes?.Matches(original) == true)
+            {
+                var projection = FirProjection.Signature;
+                if (original.DirectSlots) projection |= FirProjection.DirectSlots;
+                callable = callable with { Projection = projection };
+            }
+            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true)
+            {
+                method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.FirBounds;
+                bounds = null;
+            }
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
             var placement = method.RoundtripPropertyPlacement.OrDefault();
             var facts = new MemberMetadata((MemberFlags)method.RoundtripMemberFlags.OrDefault(),
@@ -77,7 +105,7 @@ static partial class RoundtripMetadata
                 InnerFactory: method.ExistentialInnerConstructorFactory.OrDefault() is { } link
                     ? new(link.Inner.Value, link.Declaration.Value, link.TypeArgs.Value) : null,
                 InvocationPlan: method.RoundtripInvocationPlan is { Publish: true } invocation ? invocation.Plan : null,
-                Callable: identity is { PhysicalOnly: false } ? identity : null);
+                Callable: callable);
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
                 MemberInvocationCodec.ValidateAddressOperands(plan, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray());
             if (inherited != null && role is MethodRole.Inherited or MethodRole.InheritedProjection)

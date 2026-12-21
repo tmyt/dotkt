@@ -9,7 +9,7 @@ static class MemberMetadataCodecTests
         var identity = new DeclarationIdentityMetadata(id, DistinctName: "source",
             Signature: new DeclarationIdentitySignature([], variable));
         const MemberMetadataTarget method = MemberMetadataTarget.Method;
-        const string codec = TypeNodeCarrier.Codec;
+        const string codec = BirCarrier.BindingV1;
         var value = new MemberMetadata(MemberFlags.Suspend, "protected",
             new MemberOrigin(id, UseOwnName: true),
             new Dictionary<int, TypeNode[]> { [1] = [variable], [0] = [] },
@@ -71,7 +71,7 @@ static class MemberMetadataCodecTests
     private static void InvocationPlans(string id)
     {
         const MemberMetadataTarget method = MemberMetadataTarget.Method;
-        const string codec = TypeNodeCarrier.Codec;
+        const string codec = BirCarrier.BindingV1;
         var binder = new MemberPhysicalFrame(8, 2, 1, false);
         var bound = new TypeNode.Fqn("I", [new TypeNode.Tv("type", 0), new TypeNode.Tv("method", 1)]);
         var plan = new MemberInvocationPlan.Method([new(1, bound, true)], [1], [1], [1], id);
@@ -115,11 +115,11 @@ static class MemberMetadataCodecTests
     }
 
     private static MemberMetadata Roundtrip(MemberMetadata value, MemberMetadataTarget target) =>
-        MemberMetadataCodec.Decode(TypeNodeCarrier.Codec, MemberMetadataCodec.Encode(value, target), target);
+        MemberMetadataCodec.Decode(BirCarrier.BindingV1, MemberMetadataCodec.Encode(value, target), target);
 
     private static void Reject(byte[] bytes, MemberMetadataTarget target, int arity = 2, MemberPhysicalFrame? physical = null)
     {
-        try { _ = MemberMetadataCodec.Decode(TypeNodeCarrier.Codec, bytes, target, arity, physical); }
+        try { _ = MemberMetadataCodec.Decode(BirCarrier.BindingV1, bytes, target, arity, physical); }
         catch (InvalidDataException) { return; }
         throw new InvalidOperationException("malformed current member metadata was accepted");
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pin selected source-default identities and their exact inherited native MethodImpl obligations."""
-from carrier_inspection import callable_records, member_payloads
+from carrier_inspection import member_payloads
 import json
 import sys
 
@@ -31,8 +31,7 @@ overload = next(method for method in source_type["methods"]
 assert selected["declarationId"] != overload["declarationId"]
 physical_type = next(item for item in producer["types"] if item["name"] == owner)
 body = next(method for method in physical_type["methods"]
-            if any(identity.get("id") == selected["declarationId"]
-                   for identity in callable_records(method)))
+            if method.get("definitionKey") == selected["declarationId"])
 members = member_payloads(physical_type)
 bridges = [method for method in physical_type["methods"]
            if members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == selected["declarationId"]]
@@ -89,9 +88,10 @@ source_interface = next(item for item in consumer["types"] if item["name"] == "N
 assert exact_view in source_interface["interfaces"]
 # The directly selected Kotlin declaration must retain its own operational
 # slot, not become a native comparison helper with an exact-view hint.
-source_methods = [method for method in source_interface["methods"]
-                  if any(identity.get("name", method["name"]) == "compareTo"
-                         for identity in callable_records(method))]
+with open(sys.argv[4], encoding="utf-8") as stream:
+    local = next(t for t in json.load(stream)["types"] if t["name"] == source_interface["name"])
+selected_id, = [m["declarationId"] for m in local["methods"] if m["name"] == "compareTo"]
+source_methods = [m for m in source_interface["methods"] if m.get("definitionKey") == selected_id]
 assert len(source_methods) == 1
 source_id = source_methods[0]["definitionKey"]
 source_contract = next(item for item in consumer["types"] if item["name"] == source_carrier["name"])

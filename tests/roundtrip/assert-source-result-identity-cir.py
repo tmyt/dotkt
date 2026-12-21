@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Caller-frame results and source collection classifiers survive the ordinary-value carrier projection."""
-from carrier_inspection import callable_records
 import base64
 import json
 import sys
@@ -50,7 +49,7 @@ cell_getter = next(method for method in cell["methods"] if getter_for(cell_acces
 selected = {}
 for name in ("readOwn", "readValue", "ownCell", "valueCell"):
     original = next(method for method in base["methods"] if method["name"] == name)
-    identity = callable_records(original)[0]["id"]
+    identity = original["definitionKey"]
     slot = next(method for method in carrier["methods"]
                 if members.get(id(method), {}).get("projection") == identity)
     selected[name] = slot["name"]
@@ -113,16 +112,14 @@ assert child["base"] == {"t": "fqn", "name": f"{readonly_base['name']}`{arity}",
 assert any(edge["name"] == "roundtrip.iterableidentity.ReadOnlyIterable$star" for edge in view["interfaces"])
 assert not any(edge["name"] == "DotKt.Runtime.CompilerServices.KotlinMutableIterableClassifier"
                for declaration in (child, view) for edge in declaration.get("interfaces", []))
-inline = next(method for method in iterable_producer["methods"] if any(
-    fact.get("name", method["name"]) == "inlineReadOnlyChild" for fact in callable_records(method)))
+inline = next(method for method in iterable_producer["methods"] if method["name"] == "inlineReadOnlyChild")
 payload, = facts(inline, "KotlinBody")
 assert payload["params"][0]["type"]["t"] == "fn"
 selected_new, = [item for item in nodes(payload["body"]) if item.get("k") == "new"]
 token = int.from_bytes(base64.b64decode(selected_new["constructorDeclarationId"]), "little")
 selected_identity = body_keys[f"{0:032x}:{token:08X}"]
 declaration = next(item for item in iterable_producer["types"] if any(
-    fact.get("id") == selected_identity for ctor in item.get("ctors", [])
-    for fact in callable_records(ctor)))
+    ctor.get("definitionKey") == selected_identity for ctor in item.get("ctors", [])))
 assert declaration["base"]["name"] == "roundtrip.iterableidentity.ReadOnlyIterable"
 assert {"t": "fqn", "name": "DotKt.Runtime.CompilerServices.KotlinIterableClassifier",
         "assembly": "DotKt.Stdlib"} in declaration["interfaces"]

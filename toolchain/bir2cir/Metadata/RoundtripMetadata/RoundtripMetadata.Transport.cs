@@ -20,8 +20,7 @@ static partial class RoundtripMetadata
         if (bytes.TokenKeys != null)
         {
             // The bytes become final only after the emitter has allocated the requested rows.
-            if (codec.Value == BirCarrier.MessagePackV1)
-                attribute.Args[slot + 1] = bytes with { DeflateCodec = BirCarrier.MessagePackDeflateV1 };
+            attribute.Args[slot + 1] = bytes with { DeflateCodec = BirCarrier.DeflateCodec(codec.Value) };
             return attribute;
         }
         var selected = BirCarrier.SelectTransport(codec.Value, bytes.Bytes, release);

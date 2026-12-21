@@ -181,6 +181,13 @@ def metadata_attribute(attribute, owner, inspector=None):
     return metadata_record(attribute["args"], inspector)
 
 
+def fixture_contracts(cir_path, assembly, *owners, inspector=None):
+    """Verify fixture source types against the actual linked DLL, not raw binding deltas."""
+    dll = Path(cir_path).parent.parent / assembly
+    return json.loads(subprocess.check_output([
+        "dotnet", inspector or os.environ["METADATA_INSPECTOR_DLL"], "--fixture-contracts", dll, *owners]))
+
+
 def fixture_method(cir_path, owner, method):
     dll = Path(cir_path).parent.parent / "RoundtripProducer.dll"
     arity = len(owner.get("typeParams", []))

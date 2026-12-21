@@ -2591,7 +2591,6 @@ internal static class BirGraphDom
                 case "suspendFnTypePre": break;
                 case "indexParameters": break;
                 case "roundtripMetadataPending": break;
-                case "roundtripSlot": break;
                 case "kotlinType": break;
                 case "nullableGeneric": break;
                 case "getSlot": break;
@@ -2616,7 +2615,6 @@ internal static class BirGraphDom
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             IndexParameters = Field<TypeNode[]>(fields, "indexParameters", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
-            RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!)),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
             GetSlot = Field<int>(fields, "getSlot", value => value!.GetValue<int>()),

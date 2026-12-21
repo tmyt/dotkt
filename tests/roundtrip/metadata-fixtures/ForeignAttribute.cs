@@ -44,7 +44,7 @@ md.AddCustomAttribute(MetadataTokens.EntityHandle(TableIndex.Assembly, 1), assem
     Attr(blob => { SerString(blob, "DotKt.Compiler"); SerString(blob, "metadata-v1"); }));
 md.AddCustomAttribute(fileAttr, noArgCtor, Attr(_ => { }));
 md.AddCustomAttribute(interfaceImpl, carrierCtor, Attr(blob => {
-    SerString(blob, "bir-msgpack/1");
+    SerString(blob, "clr-binding/1");
     byte[] payload = [0x81, 7, 0x81, 0xa5, .."owner"u8, 0xb6, .."Fixture.Implementation"u8];
     blob.WriteInt32(payload.Length);
     blob.WriteBytes(payload);

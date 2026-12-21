@@ -45,12 +45,13 @@ static partial class CirDeclarationProjection
         (AttributeApplication[] Site, SlotMetadataTarget Target)[] sites = [
             (declarations.Methods[0].RetAttrs.Value, SlotMetadataTarget.Return),
             (declarations.Methods[0].Params[0].Attrs.Value, SlotMetadataTarget.Parameter),
-            (declarations.Fields[0].Attrs.Value, SlotMetadataTarget.Field),
-            (declarations.Properties.Value[0].Attrs.Value, SlotMetadataTarget.Property)];
+            (declarations.Fields[0].Attrs.Value, SlotMetadataTarget.Field)];
+        if (declarations.Properties.Value[0].Attrs.OrEmpty().Any(a => a.Attr is TypeNode.Fqn { Name: SlotMetadataCodec.AttributeName }))
+            throw new Exception("Property repeated the accessor's source type");
         foreach (var (site, target) in sites)
         {
             var attribute = site.Single(a => a.Attr is TypeNode.Fqn { Name: SlotMetadataCodec.AttributeName });
-            if (attribute.Args[0] is not AttributeArgument.TextValue { Value: TypeNodeCarrier.Codec } codec
+            if (attribute.Args[0] is not AttributeArgument.TextValue { Value: BirCarrier.BindingV1 } codec
                 || attribute.Args[1] is not AttributeArgument.BytesValue bytes
                 || !TypeNodeDataEquality.Equal((target == SlotMetadataTarget.Field
                     ? MemberMetadataCodec.Decode(codec.Value, bytes.Bytes, MemberMetadataTarget.Field).FieldSlot

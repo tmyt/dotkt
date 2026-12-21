@@ -1,8 +1,12 @@
+extern alias projection;
+
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using DotKt.Bir;
 using DotKt.Cir;
+using Google.Protobuf;
+using Klib = projection::DotKt.Klib.Metadata;
 
 internal static class SourceMetadataTests
 {
@@ -25,8 +29,13 @@ internal static class SourceMetadataTests
             Equal(expected, Write(Read(Reverse(expected).ToJsonString())));
             Equal(expected, Write(MessagePackBoundaryTests.Read(MessagePackBoundaryTests.Encode(Reverse(expected)))));
 
-            // Only the outer [opaque FIR module, definition fixups] belongs to BIR.
-            byte[] module = [0x92, 0xc4, 0x01, 0x00, 0xc4, 0x02, 0xde, 0xad];
+            // Lowering reads the FIR fragment when deriving binding deltas.
+            // The final string is the indexed codec's empty position list.
+            var header = new Klib.Header { ModuleName = "probe", PackageFragmentName = { "sample" } };
+            var fragment = new Klib.PackageFragment {
+                FqName = "sample", Package = new(), Strings = new() { String = { "" } },
+            };
+            var module = MessagePack.MessagePackSerializer.Serialize(new[] { header.ToByteArray(), fragment.ToByteArray() });
             byte[] envelope = [0x92, 0xc4, (byte)module.Length, .. module, 0x80];
             var input = new JsonObject {
                 ["fileClass"] = "SourceMetadataProbeKt",
@@ -52,9 +61,9 @@ internal static class SourceMetadataTests
             }
             finally { probe.Delete(recursive: true); }
             if (carrier.Args is not [AttributeArgument.TextValue codec, AttributeArgument.BytesValue bytes]
-                || codec.Value is not (BirCarrier.MessagePackV1 or BirCarrier.MessagePackDeflateV1))
+                || codec.Value is not (BirCarrier.KlibV1 or BirCarrier.KlibDeflateV1))
                 throw new Exception("FIR module carrier is not binary");
-            if (!BirCarrier.LogicalMessagePack(codec.Value, bytes.Bytes).ToArray().SequenceEqual(module))
+            if (!BirCarrier.LogicalMessagePack(codec.Value, bytes.Bytes, BirCarrier.KlibV1).ToArray().SequenceEqual((byte[])[0x92, .. module, 0xc4, 0x00]))
                 throw new Exception("FIR module changed during lowering");
             var binary = BirCarrier.EncodeBody(BirCarrier.MessagePackV1, source,
                 SourceMetadataJson.Write, SourceMetadataMessagePack.Write);

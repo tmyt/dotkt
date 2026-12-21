@@ -8,7 +8,7 @@ static class SlotMetadataCodecTests
 {
     internal static void Run()
     {
-        const string codec = TypeNodeCarrier.Codec;
+        const string codec = BirCarrier.BindingV1;
         const SlotMetadataTarget parameter = SlotMetadataTarget.Parameter;
         const SlotMetadataTarget result = SlotMetadataTarget.Return;
         var owner = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
@@ -58,7 +58,8 @@ static class SlotMetadataCodecTests
 
     private static void WriterReferences(TypeNode ownerType, TypeNode methodType)
     {
-        foreach (var variant in new[] { "reorder", "birth", "generatedSource", "generatedLater", "changedFrame", "duplicate", "hidden" })
+        foreach (var variant in new[] { "direct", "reorder", "birth", "generatedSource", "generatedLater", "changedFrame", "duplicate", "hidden" })
+        foreach (var suspend in new[] { false, true })
         {
             const string identity = "source-method";
             var source = new BirFunctionDeclaration {
@@ -94,7 +95,7 @@ static class SlotMetadataCodecTests
             var second = method.Params.Value[1];
             method.RetAttrs = default;
             method.RoundtripReturnSlot = new BirPendingSlotMetadata { Exact = methodType };
-            method.SuspendResult = methodType;
+            if (suspend) method.SuspendResult = methodType;
             first.RoundtripSlot = new BirPendingSlotMetadata { Exact = ownerType };
             second.RoundtripSlot = new BirPendingSlotMetadata { Exact = methodType };
             if (variant == "changedFrame")
@@ -103,6 +104,7 @@ static class SlotMetadataCodecTests
                 method.TypeParams = new[] { new BirTypeParameter { Name = "M", SlotBinderOrigin = new() } };
             }
             method.Params = variant switch {
+                "direct" => new[] { first, second },
                 "duplicate" => new[] { first, first with { } },
                 "hidden" => new[] { first, second, first with { } },
                 _ => new[] { second, first },
@@ -112,6 +114,18 @@ static class SlotMetadataCodecTests
             RoundtripMetadata.FinalizeDeclarationRecords(file, runtimeMode: false);
             if (method.SlotSourceOrigin is not null || method.Params.Value.Any(p => p.SlotSourceOrigin is not null))
                 throw new InvalidOperationException("slot writer left an occurrence proof behind");
+            if (variant == "direct" && !suspend)
+            {
+                var binding = method.Attrs.Value.Single();
+                var signatureRow = MemberMetadataCodec.Decode(BirCarrier.BindingV1,
+                    ((BirOpaqueBytes)binding.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, 1).Callable.Signature;
+                if (method.RetAttrs.OrEmpty().Length != 0 || method.Params.Value.Any(p => p.Attrs.OrEmpty().Length != 0)
+                    || !TypeNodeDataEquality.Equal(signatureRow.DirectSlot(0), methodType)
+                    || !TypeNodeDataEquality.Equal(signatureRow.DirectSlot(1), ownerType)
+                    || !TypeNodeDataEquality.Equal(signatureRow.DirectSlot(2), methodType))
+                    throw new InvalidOperationException("Direct slots must use the declaration, without Param attributes");
+                continue;
+            }
             var occurrences = new List<SlotSourceOccurrence>();
             TypeNode Resolve(SlotSourceOccurrence occurrence)
             {
@@ -121,6 +135,7 @@ static class SlotMetadataCodecTests
             var values = method.Params.Value.Select(parameter =>
                 Read(parameter.Attrs.Value.Single(), SlotMetadataTarget.Parameter, Resolve).Exact).ToArray();
             var expectedTypes = variant switch {
+                "direct" => new[] { ownerType, methodType },
                 "duplicate" => new[] { ownerType, ownerType },
                 "hidden" => new[] { ownerType, methodType, ownerType },
                 _ => new[] { methodType, ownerType },
@@ -130,6 +145,7 @@ static class SlotMetadataCodecTests
                 throw new InvalidOperationException("source occurrence sharing changed a slot's type");
             _ = Read(method.RetAttrs.Value.Single(), SlotMetadataTarget.Return, Resolve);
             SlotSourceOccurrence[] expected = variant switch {
+                "direct" => [new(0), new(1), SlotSourceOccurrence.Return],
                 "reorder" => [new(1), new(0), SlotSourceOccurrence.Return],
                 "duplicate" => [SlotSourceOccurrence.Return],
                 "hidden" => [new(1), SlotSourceOccurrence.Return],
@@ -139,8 +155,13 @@ static class SlotMetadataCodecTests
                 throw new InvalidOperationException($"Incorrect signature reference eligibility: {variant}");
             var member = method.Attrs.Value.Single(attribute =>
                 attribute.Attr.OrDefault() is TypeNode.Fqn { Name: MemberMetadataCodec.AttributeName });
-            var logicalResult = MemberMetadataCodec.Decode(TypeNodeCarrier.Codec,
+            var logicalResult = MemberMetadataCodec.Decode(BirCarrier.BindingV1,
                 ((BirOpaqueBytes)member.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, 1).SuspendResult;
+            if (!suspend)
+            {
+                if (logicalResult != null) throw new InvalidOperationException("ordinary method acquired a suspend result");
+                continue;
+            }
             if ((logicalResult is MemberSuspendResult.SourceReturn) != expected.Contains(SlotSourceOccurrence.Return)
                 || logicalResult is MemberSuspendResult.Literal literal && !TypeNodeDataEquality.Equal(literal.Type, methodType)
                 || logicalResult is null)
@@ -148,12 +169,12 @@ static class SlotMetadataCodecTests
         }
 
         static SlotMetadata Read(BirAttribute attribute, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode> resolve) =>
-            SlotMetadataCodec.Decode(TypeNodeCarrier.Codec, ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, resolve);
+            SlotMetadataCodec.Decode(BirCarrier.BindingV1, ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, resolve);
     }
 
     private static void SignatureReferences(TypeNode owner, TypeNode method, TypeNode suspend)
     {
-        const string codec = TypeNodeCarrier.Codec;
+        const string codec = BirCarrier.BindingV1;
         const SlotMetadataTarget parameter = SlotMetadataTarget.Parameter;
         const SlotMetadataTarget result = SlotMetadataTarget.Return;
         var sourceParameter = new SlotSourceOccurrence(2);
@@ -191,11 +212,10 @@ static class SlotMetadataCodecTests
         Reject(shared, parameter); // No exact declaring signature available.
         Reject(shared, result, Resolve);
         Reject(shared, SlotMetadataTarget.Field, Resolve);
-        Reject(returned, SlotMetadataTarget.Property);
 
         static void Reject(byte[] bytes, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode>? resolve = null)
         {
-            try { _ = SlotMetadataCodec.Decode(TypeNodeCarrier.Codec, bytes, target, resolve); }
+            try { _ = SlotMetadataCodec.Decode(BirCarrier.BindingV1, bytes, target, resolve); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current source occurrence was accepted");
         }

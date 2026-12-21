@@ -37,6 +37,9 @@ internal sealed class DefinitionOperands(IReadOnlyDictionary<string, string> key
     }
 }
 
+[Flags]
+internal enum FirProjection { None = 0, Signature = 1, DirectSlots = 2 }
+
 internal sealed record DeclarationIdentityMetadata(
     string Id,
     string? DistinctName = null,
@@ -47,9 +50,27 @@ internal sealed record DeclarationIdentityMetadata(
     int[]? NullableWitness = null,
     int[]? ReflectedWitness = null,
     NullableRepresentationFrame? NullableFrame = null,
-    bool PhysicalOnly = false);
+    bool PhysicalOnly = false, FirProjection Projection = FirProjection.None);
 
-internal sealed record DeclarationIdentitySignature(TypeNode[] Parameters, TypeNode ReturnType);
+internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds)
+{
+    internal bool Matches(DeclarationIdentitySignature signature) =>
+        Signature != null && TypeNodeDataEquality.Equal(Signature.ReturnType, signature.ReturnType)
+        && Same(Signature.Parameters, signature.Parameters);
+
+    internal bool Matches(IReadOnlyDictionary<int, TypeNode[]> bounds) =>
+        Bounds != null && Bounds.Count == bounds.Count && bounds.All(pair =>
+            Bounds.TryGetValue(pair.Key, out var row) && Same(row, pair.Value));
+
+    private static bool Same(TypeNode[] a, TypeNode[] b) =>
+        a.Length == b.Length && a.Zip(b, TypeNodeDataEquality.Equal).All(equal => equal);
+}
+
+internal sealed record DeclarationIdentitySignature(TypeNode[] Parameters, TypeNode ReturnType, bool DirectSlots = false)
+{
+    internal TypeNode? DirectSlot(int sequence) => !DirectSlots ? null : sequence == 0 ? ReturnType
+        : sequence <= Parameters.Length ? Parameters[sequence - 1] : null;
+}
 
 internal static class DeclarationIdentityCodec
 {
@@ -72,11 +93,16 @@ internal static class DeclarationIdentityCodec
         if (value.DistinctName is { } name) { writer.Write(1); IrMessagePack.WriteString(ref writer, name); }
         if (value.SignatureAllocated) { writer.Write(2); writer.Write(true); }
         if (value.ConstructorPrimary is bool primary) { writer.Write(3); writer.Write(primary); }
-        if (value.Signature is { } signature)
+        if (value.Projection != FirProjection.None)
+        {
+            writer.Write(4);
+            writer.Write((int)value.Projection);
+        }
+        else if (value.Signature is { } signature)
         {
             writer.Write(4);
             writer.WriteMapHeader(2);
-            writer.Write("params");
+            writer.Write(signature.DirectSlots ? "slots" : "params");
             writer.WriteArrayHeader(signature.Parameters.Length);
             foreach (var parameter in signature.Parameters) TypeNodeMessagePack.Write(ref writer, parameter);
             writer.Write("ret");
@@ -92,10 +118,11 @@ internal static class DeclarationIdentityCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
             var count = reader.ReadMapHeader();
             if (count > 8) throw new FormatException("invalid field count");
             string? name = null;
+            var projection = FirProjection.None;
             bool allocated = false;
             bool? primary = null;
             DeclarationIdentitySignature? signature = null;
@@ -113,7 +140,11 @@ internal static class DeclarationIdentityCodec
                     case 1: name = NonemptyString(ref reader); break;
                     case 2: if (!(allocated = reader.ReadBoolean())) throw new FormatException("allocation must be true"); break;
                     case 3: primary = reader.ReadBoolean(); break;
-                    case 4: signature = ReadSignature(ref reader); break;
+                    case 4:
+                        if (reader.NextMessagePackType == MessagePackType.Integer)
+                            projection = (FirProjection)reader.ReadInt32();
+                        else signature = ReadSignature(ref reader);
+                        break;
                     case 5: reified = ReadIndices(ref reader); break;
                     case 6: witness = ReadIndices(ref reader); break;
                     case 7: reflected = ReadIndices(ref reader); break;
@@ -123,7 +154,7 @@ internal static class DeclarationIdentityCodec
             if (!reader.End) throw new FormatException("trailing data");
             if (primary.HasValue && !constructor || constructor && frame is not null)
                 throw new FormatException("constructor facts used on the wrong declaration");
-            if (signature is null && (frame is not null || witness is { Length: > 0 }))
+            if (signature is null && projection == FirProjection.None && (frame is not null || witness is { Length: > 0 }))
                 throw new FormatException("method frame and witnesses require the original Kotlin signature");
             var sourceArity = frame?.SourceArity ?? physicalArity;
             CheckIndices(reified, sourceArity);
@@ -136,7 +167,7 @@ internal static class DeclarationIdentityCodec
                 CheckSignatureVariables(semantic.ReturnType, sourceArity);
                 foreach (var parameter in semantic.Parameters) CheckSignatureVariables(parameter, sourceArity);
             }
-            return new(selected, name, allocated, primary, signature, reified, witness, reflected, frame);
+            return new(selected, name, allocated, primary, signature, reified, witness, reflected, frame, Projection: projection);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
             or OverflowException or NotSupportedException or EndOfStreamException or MessagePackSerializationException)
@@ -153,11 +184,14 @@ internal static class DeclarationIdentityCodec
         if (reader.ReadMapHeader() != 2) throw new FormatException("invalid semantic signature");
         TypeNode[]? parameters = null;
         TypeNode? result = null;
+        var direct = false;
         for (var i = 0; i < 2; i++)
         {
-            switch (IrMessagePack.ReadString(ref reader))
+            var key = IrMessagePack.ReadString(ref reader);
+            switch (key)
             {
-                case "params" when parameters is null:
+                case "slots" or "params" when parameters is null:
+                    direct = key == "slots";
                     parameters = new TypeNode[ReadArrayCount(ref reader)];
                     for (var j = 0; j < parameters.Length; j++) parameters[j] = TypeNodeMessagePack.Read(ref reader);
                     break;
@@ -167,7 +201,7 @@ internal static class DeclarationIdentityCodec
                 default: throw new FormatException("invalid semantic signature field");
             }
         }
-        return new(parameters!, result!);
+        return new(parameters!, result!, direct);
     }
 
     private static int ReadArrayCount(ref MessagePackReader reader)

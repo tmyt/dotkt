@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import member_payloads_in_owners
+from carrier_inspection import fixture_contracts, member_payloads_in_owners
 from cir_operands import operand
 
 
@@ -27,6 +27,8 @@ with open(sys.argv[1], encoding="utf-8") as stream:
     types = {t["name"]: t for t in root["types"]}
 
 members = member_payloads_in_owners(types.values(), sys.argv[2])
+contracts = fixture_contracts(sys.argv[1], "DotKt.Tests.Coroutines.dll",
+                              "OwnerSuspendSink", "OwnerSuspendAnimalSink", inspector=sys.argv[2])
 
 assert not any("_ownerConstraintDispatchBounds" in node or "erasedInnerConstraints" in node
                for node in objects(list(types.values())))
@@ -38,7 +40,7 @@ for owner_name, source_bound in (
     methods = {m["name"]: m for m in types[owner_name]["methods"]}
     for name in ("render", "render$dotkt_suspend"):
         assert methods[name]["typeParams"][0].get("constraints", []) == [], (owner_name, name)
-    assert members[id(methods["render"])]["bounds"] == {"0": [source_bound]}, owner_name
+    assert contracts[owner_name]["render"]["bounds"] == {"0": [source_bound]}, owner_name
 
 owner = types["OwnerSuspendSink"]
 cold = next(m for m in owner["methods"] if m["name"] == "render$dotkt_suspend")

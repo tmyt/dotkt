@@ -23,7 +23,7 @@ slots = {}
 for owner in ("genq.SlotBase", "genq.SlotConsumer"):
     declaration = next(method for method in types[owner]["methods"] if method["name"] == "accept")
     declarations[owner] = declaration
-    identities[owner] = callable_records(declaration)[0]["id"]
+    identities[owner] = declaration["definitionKey"]
     carrier = types[owner + "$star"]
     methods = carrier["methods"]
     members = member_payloads(carrier)

@@ -5,7 +5,7 @@
   "description": "The compiler's internal interchange contract. Source BIR (kotc→bir2cir) and physical CLR CIR (bir2cir→ilemit) have distinct phase-owned definitions maintained here. Typed records and codecs are generated from those definitions. The source-node profile is still partial during migration; it is not yet a closed reader for every BIR producer. Internal ABI compatibility across compiler versions is not promised.",
 
   "type": "object",
-  "$comment": "A BIR/CIR file is a compilation unit. All structured BIR metadata attributes use bir-msgpack/1 or Release-selected bir-msgpack+deflate/1. KotlinInline's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
+  "$comment": "A BIR/CIR file is a compilation unit. KotlinMetadata uses klib-metadata/1, KotlinClrBinding uses clr-binding/1 and KotlinBody uses bir-msgpack/1. Release compression adds +deflate before /1. KotlinBody's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
   "properties": {
     "kotlinMetadata": { "type": "string", "description": "Base64 of a MessagePack pair: the binary FIR module header/fragment envelope and a map of byte offsets within it to temporary declaration keys. The keys are consumed during lowering, never shipped in the FIR fragments." },
     "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" }, "description": "CIR assembly attribute applications, emitted literally after local constructors receive metadata tokens" },
@@ -1006,7 +1006,6 @@
       "type": "object", "x-dotkt-model": { "name": "BirPropertyDeclaration", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "indexParameters": { "type": "array", "items": { "$ref": "#/$defs/type" } },
         "roundtripMetadataPending": { "type": "boolean" },
-        "roundtripSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true }
       } },

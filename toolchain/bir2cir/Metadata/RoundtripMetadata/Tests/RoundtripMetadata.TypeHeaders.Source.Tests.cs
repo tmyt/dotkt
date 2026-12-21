@@ -137,6 +137,22 @@ static partial class RoundtripMetadata
 
         RuntimeTypeHeaderSelfTest(user, richFact with { Entries = Array.Empty<BirRichEnumEntry>() });
         DeferredVarianceSelfTest();
+        // A plugin can replace a declaration in another container. Neither
+        // a moved member nor a moved package function proves the host role.
+        BirFunctionDeclaration Linked(string key, bool isStatic) => new() {
+            RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = key }, Static = isStatic,
+        };
+        var movedHost = new BirClassDefinition {
+            RoundtripTypeFacts = new TypeMetadata(KotlinTypeRole.Authored),
+            Methods = new[] { Linked("package", true), Linked("member", false) },
+        };
+        var movedFile = new BirFileDeclaration {
+            FileClass = "Facade", RoundtripMetadataPending = true,
+            Methods = new[] { Linked("movedMember", true) }, Types = new IBirTypeDeclaration[] { movedHost },
+        };
+        OmitLinkedOwnerRoles([movedFile], ["package"], ["member", "movedMember"]);
+        if (movedHost.RoundtripTypeFacts.Role != KotlinTypeRole.Authored || !movedFile.RoundtripMetadataPending.OrDefault())
+            throw new InvalidOperationException("Moved FIR declarations displaced the physical owner role");
         DataIdentitySelfTest();
         TypeMetadataCodecSelfTest();
         Console.WriteLine("[typed type headers] self-test OK (phase eligibility, exact carrier bytes/order, frames/variance, enum entries, runtime and continuing owners)");
@@ -147,17 +163,17 @@ static partial class RoundtripMetadata
         var zero = new TypeMetadata(InnerCaptured: 0);
         var payload = TypeMetadataCodec.Encode(zero);
         if (!payload.SequenceEqual(new byte[] { 0x81, 3, 0 }) ||
-            TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, payload, physicalArity: 0) != zero)
+            TypeMetadataCodec.Decode(BirCarrier.BindingV1, payload, physicalArity: 0) != zero)
             throw new InvalidOperationException("An inner type with zero captured parameters lost its explicit width");
         var emptyRich = TypeMetadataCodec.Encode(new(RichEntries: []));
         if (!emptyRich.SequenceEqual(new byte[] { 0x81, 9, 0x90 }) ||
-            TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, emptyRich, physicalArity: 0).RichEntries.IsDefault)
+            TypeMetadataCodec.Decode(BirCarrier.BindingV1, emptyRich, physicalArity: 0).RichEntries.IsDefault)
             throw new InvalidOperationException("A rich enum with no entries is still a rich enum");
         var hierarchy = new TypeHierarchyMetadata(
             Bounds: ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>.Empty.Add(0, []),
             NullableFrame: new NullableRepresentationFrame(1, [0], [1, 0]));
         var type = new TypeMetadata(Representation: new TypeNode.Fqn("Probe.Facet"), Hierarchy: hierarchy);
-        var decoded = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, TypeMetadataCodec.Encode(type), physicalArity: 2);
+        var decoded = TypeMetadataCodec.Decode(BirCarrier.BindingV1, TypeMetadataCodec.Encode(type), physicalArity: 2);
         if (decoded.Hierarchy?.Bounds is not { Count: 1 } bounds || bounds[0].IsDefault || bounds[0].Length != 0 ||
             !decoded.Hierarchy.NullableFrame.PhysicalOrder.SequenceEqual(new[] { 1, 0 }) || decoded.Representation != type.Representation)
             throw new InvalidOperationException("A retained empty bound row lost its source-frame meaning");
@@ -169,7 +185,7 @@ static partial class RoundtripMetadata
             [0x81, 9, 0x91, 0x81, 0xa5, (byte)'f', (byte)'i', (byte)'e', (byte)'l', (byte)'d', 0xa1, (byte)'x'],
         })
         {
-            try { _ = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, malformed, physicalArity: 0); }
+            try { _ = TypeMetadataCodec.Decode(BirCarrier.BindingV1, malformed, physicalArity: 0); }
             catch (InvalidDataException) { continue; }
             throw new InvalidOperationException("Malformed current type metadata was accepted");
         }
@@ -180,7 +196,7 @@ static partial class RoundtripMetadata
         foreach (var invalid in invalidHierarchies)
         {
             var bad = TypeMetadataCodec.Encode(type with { Hierarchy = invalid });
-            try { _ = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, bad, physicalArity: 2); }
+            try { _ = TypeMetadataCodec.Decode(BirCarrier.BindingV1, bad, physicalArity: 2); }
             catch (InvalidDataException) { continue; }
             throw new InvalidOperationException("A bound row addressed a companion slot instead of a source parameter");
         }
@@ -209,7 +225,7 @@ static partial class RoundtripMetadata
         var expected = new TypeMetadata(KotlinTypeRole.Authored, Hierarchy: SourceTypeFacts.Empty.MergeNullableFrame(frame)
             .MergeVariances(new Dictionary<int, string> { [0] = "out" }).ToHierarchyMetadata());
         if (attribute.Attr != new TypeNode.Fqn(TypeMetadataCodec.AttributeName) || owner.RoundtripTypeFacts != null ||
-            !BirCarrier.LogicalMessagePack(codec.Value, content.Bytes).AsSpan().SequenceEqual(
+            !BirCarrier.LogicalMessagePack(codec.Value, content.Bytes, BirCarrier.BindingV1).AsSpan().SequenceEqual(
                 TypeMetadataCodec.Encode(expected)))
             throw new InvalidOperationException("Variance delta did not use the actual mapped source slot");
         owner.RoundtripTypeFacts = new(KotlinTypeRole.Authored, Hierarchy: SourceTypeFacts.Empty
@@ -218,7 +234,7 @@ static partial class RoundtripMetadata
         var reduced = pending.Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } },
             new CirFileDeclaration { FileClass = "Probe.File", Types = [physical], Fields = [], Methods = [] }, release: false);
         var bytes = (AttributeArgument.BytesValue)reduced.Types[0].Attrs.Value.Single().Args[1];
-        if (TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, bytes.Bytes, physicalArity: 2) != new TypeMetadata(KotlinTypeRole.Authored))
+        if (TypeMetadataCodec.Decode(BirCarrier.BindingV1, bytes.Bytes, physicalArity: 2) != new TypeMetadata(KotlinTypeRole.Authored))
             throw new InvalidOperationException("Removing redundant hierarchy must retain other type facts");
     }
 

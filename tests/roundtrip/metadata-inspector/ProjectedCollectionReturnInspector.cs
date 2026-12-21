@@ -13,11 +13,11 @@ internal static class ProjectedCollectionReturnInspector
         using var pe = new PEReader(File.OpenRead(dllPath));
         var metadata = pe.GetMetadataReader();
         if (withJoinedReturn) VerifyJoinedReturnAssociation(metadata);
-        MethodDefinition Method(string name) => metadata.MethodDefinitions.Select(metadata.GetMethodDefinition)
-            .Single(method => metadata.GetString(method.Name) == name);
+        MethodDefinitionHandle Method(string name) => metadata.MethodDefinitions
+            .Single(h => metadata.StringComparer.Equals(metadata.GetMethodDefinition(h).Name, name));
 
         var widened = Method("collectionReturnWiden");
-        var signature = metadata.GetBlobReader(widened.Signature);
+        var signature = metadata.GetBlobReader(metadata.GetMethodDefinition(widened).Signature);
         Require(!signature.ReadSignatureHeader().IsGeneric && signature.ReadCompressedInteger() == 1
             && signature.ReadSignatureTypeCode() == SignatureTypeCode.Object
             && signature.ReadSignatureTypeCode() == SignatureTypeCode.Object && signature.RemainingBytes == 0,
@@ -25,14 +25,12 @@ internal static class ProjectedCollectionReturnInspector
         var facts = new MetadataAttributes(metadata);
         foreach (var sequence in new[] { 0, 1 })
         {
-            var parameter = widened.GetParameters()
-                .Single(handle => metadata.GetParameter(handle).SequenceNumber == sequence);
-            Require(facts.Slot(parameter)?.Exact is TypeNode.Fqn {
+            Require(facts.FixtureSlot(metadata, widened, sequence)?.Exact is TypeNode.Fqn {
                 Name: "kotlin.collections.List", Args: [TypeNode.Fqn { Name: "kotlin.Any" }] },
                 "opaque collection parameter/return lost its complete source type carrier");
         }
 
-        signature = metadata.GetBlobReader(Method("collectionReturnNative").Signature);
+        signature = metadata.GetBlobReader(metadata.GetMethodDefinition(Method("collectionReturnNative")).Signature);
         Require(!signature.ReadSignatureHeader().IsGeneric && signature.ReadCompressedInteger() == 1,
             "native collection declaration acquired a compiler value frame");
         for (var position = 0; position < 2; position++)

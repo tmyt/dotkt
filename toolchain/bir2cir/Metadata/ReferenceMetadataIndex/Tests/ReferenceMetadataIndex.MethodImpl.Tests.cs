@@ -259,7 +259,7 @@ sealed partial class ReferenceMetadataIndex
             readIl.Emit(OpCodes.Ret);
             var bindingCtor = Carrier("KotlinClrBindingAttribute");
             source.SetCustomAttribute(new CustomAttributeBuilder(bindingCtor,
-                [BirCarrier.MessagePackV1, MemberMetadataCodec.Encode(new(Callable: new("")), MemberMetadataTarget.Method)]));
+                [BirCarrier.BindingV1, MemberMetadataCodec.Encode(new(Callable: new("")), MemberMetadataTarget.Method)]));
             MethodBuilder continuation = null;
             foreach (var name in new[] { "ContinueRead", "Read$dotkt_suspend" })
             {
@@ -341,7 +341,7 @@ sealed partial class ReferenceMetadataIndex
             {
                 var blob = new BlobBuilder();
                 blob.WriteUInt16(1);
-                blob.WriteSerializedString(BirCarrier.MessagePackV1);
+                blob.WriteSerializedString(BirCarrier.BindingV1);
                 blob.WriteInt32(payload.Length);
                 blob.WriteBytes(payload);
                 blob.WriteUInt16(0);

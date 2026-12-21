@@ -17,9 +17,8 @@ def nodes(value):
 
 root = json.load(open(sys.argv[1], encoding="utf-8"))
 owner = next(item for item in root["types"] if item["name"] == "roundtriptests.parameterslots.SharedReceiver")
-implementation = next(method for method in owner["methods"] if callable_records(method))
-identity = callable_records(implementation)[0]
-assert "name" not in identity, "A matching MethodDef name is not a source override"
+implementation = next(method for method in owner["methods"] if method["name"] == "Accept" and method["vis"] == "public")
+assert all("name" not in fact for fact in callable_records(implementation)), "A matching MethodDef name is not a source override"
 assert implementation["vis"] == "public" and implementation["virtual"]
 physical = [parameter["type"] for parameter in implementation["params"]]
 assert physical == [{"t": "fqn", "name": "roundtrip.genericvalueinterop.Box`2", "assembly": "RoundtripProducer", "args": [

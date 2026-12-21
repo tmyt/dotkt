@@ -37,6 +37,24 @@ text = 'x' * 512 + r'\uD800\u0000\uDFFF'
 pathlib.Path(sys.argv[1]).write_text('''package compression
 typealias LargeAlias = (String, String, String, String, String, String, String, String) -> String
 fun relay(value: LargeAlias): LargeAlias = value
+class Plain(val number: Int) {
+    var label: String = "label"
+    private var saved = 0
+    fun unchanged(i: Int): Int { saved = i; return saved }
+}
+@kotlin.clr.ClrName("PhysicalName")
+fun renamed(i: Int) = i + 1
+fun renamed(s: String) = s + "!"
+fun String.labelLength() = length
+fun <T : Annotation> boundedIdentity(value: T): T = value
+interface LocalBound { fun value(): Int }
+fun <T : LocalBound> onlyBound(i: Int): Int = i
+fun <U, T : U> widen(value: T): U = value
+class BoundValue : LocalBound { override fun value() = 3 }
+fun <T : LocalBound> T.checkedIdentity(i: Int): T { check(value() == i); return this }
+fun schedule(x: () -> Unit) { x() }
+fun captured(x: () -> Unit): () -> Unit = { x() }
+annotation class Label(val text: String)
 enum class Choice(val code: Int) { First(10), Second(20), RepeatedEntryThree(30), RepeatedEntryFour(40), RepeatedEntryFive(50), RepeatedEntrySix(60), RepeatedEntrySeven(70) }
 inline fun <reified E : Enum<E>> lookup(name: String): E = enumValueOf<E>(name)
 var counter = 0
@@ -47,16 +65,36 @@ inline fun <T> ordered(value: T, action: (T) -> T, first: Int = next(), second: 
 }
 fun defaultText(value: String = "''' + text + '''"): String = value
 // Unlike the scalar Constant for seed, this default needs a Kotlin expression.
+private inline fun evaluate(block: () -> Int) = block()
+fun answer(value: Int = evaluate { 42 }) = value
 fun tiny(seed: Int = 7, value: Int = seed): Int = value
 ''')
+# The facade header belongs to Shared.kt, its linked MethodDef to SharedClr.kt.
+directory = pathlib.Path(sys.argv[1]).parent
+(directory / 'Shared.kt').write_text('package compression\nclass Shared\n')
+(directory / 'SharedClr.kt').write_text('package compression\nfun shared() = 42\n')
 PY
 cat > "$work/consumer/Main.kt" <<'EOF'
 import compression.*
 fun main() {
+    check(shared() == 42)
+    check("abc".labelLength() == 3)
+    check(boundedIdentity(Label("ok")).text == "ok")
+    check(onlyBound<BoundValue>(5) == 5 && widen<LocalBound, BoundValue>(BoundValue()).value() == 3)
+    val item = BoundValue()
+    check(item.checkedIdentity(3) === item)
+    var called = false
+    schedule(captured { called = true })
+    check(called)
+    val plain = Plain(5)
+    plain.label = renamed("ok")
+    check(plain.label == "ok!" && plain.unchanged(renamed(plain.number)) == 6)
+    check(Choice.values()[1] === Choice.valueOf("Second"))
     counter = 0
     check(ordered("ok", { it + "!" }) == "ok!" && counter == 2)
     val text = defaultText()
     check(text.length == 515 && text[512] == '\uD800' && text[513] == '\u0000' && text[514] == '\uDFFF')
+    check(answer() == 42)
     check(tiny() == 7 && tiny(seed = 9) == 9)
     check(lookup<Choice>("Second") === Choice.Second && Choice.Second.name == "Second" && Choice.Second.ordinal == 1)
     val combine: LargeAlias = { a, b, c, d, e, f, g, h -> a + h }
@@ -76,26 +114,38 @@ done
 python3 - "$work" <<'PY'
 import base64,collections,json,pathlib,sys,zlib
 p=pathlib.Path(sys.argv[1])
+formats={'KotlinMetadataAttribute':'klib-metadata','KotlinClrBindingAttribute':'clr-binding','KotlinBodyAttribute':'bir-msgpack'}
 def read(configuration):
     records=json.loads((p/('carriers-'+configuration+'.json')).read_text())
     assert records, 'no real DLL carriers inspected'
     for record in records:
         raw=base64.b64decode(record['content'])
-        if record['codec']=='bir-msgpack+deflate/1':
+        kind=formats[record['name']]
+        if record['codec']==kind+'+deflate/1':
             decoder=zlib.decompressobj(wbits=-15)
             raw=decoder.decompress(raw)+decoder.flush()
             assert decoder.eof and not decoder.unused_data, 'not one complete raw DEFLATE stream'
-        else: assert record['codec']=='bir-msgpack/1', record
+        else: assert record['codec']==kind+'/1', record['codec']
         record['raw']=raw
     return records
 debug,release=read('Debug'),read('Release')
-assert all(r['codec']=='bir-msgpack/1' for r in debug), 'Debug performed carrier compression'
+assert all(r['codec']==formats[r['name']]+'/1' for r in debug), 'Debug performed carrier compression'
+bindings=[r for r in debug if r['name']=='KotlinClrBindingAttribute']
+types=[r for r in bindings if r['target'] >> 24 == 0x02]
+assert not any(r['raw'] in (bytes.fromhex('810001'),bytes.fromhex('810003')) for r in types), 'FIR-linked owner repeated its role'
+assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'
+assert not any(r['method'] in ('unchanged','get_number','get_label','set_label','get_saved','set_saved') for r in bindings), 'redundant binding on plain declaration'
+assert not any(r['slotOwner'] in ('relay', 'captured', 'boundedIdentity', 'checkedIdentity', 'labelLength', 'unchanged', 'get_label', 'set_label') for r in bindings), 'duplicate exact slot'
+assert not any(r['raw']==bytes.fromhex('810002') for r in types), 'duplicate implementation role'
+assert all(b'LocalBound' not in r['raw'] for r in bindings if r['method'] in ('onlyBound', 'checkedIdentity')), 'bound copied from FIR'
+assert [r['raw'] for r in bindings if r['slotOwner']=='schedule'] == [bytes.fromhex('810292a5706172616d00')], 'expected only a reference to source parameter zero'
+assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
 for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
-    assert any(r['name']==kind and r['codec']=='bir-msgpack+deflate/1' for r in release), kind+' missing compression'
+    assert any(r['name']==kind and r['codec']==formats[kind]+'+deflate/1' for r in release), kind+' missing compression'
 for index in (-1, 0):
     assert any(r['name']=='KotlinBodyAttribute' and r['index']==index and r['codec']=='bir-msgpack+deflate/1' for r in release), index
 assert any(r['name']=='KotlinBodyAttribute' and r['index']>=0 and len(r['raw'])<128 and r['codec']=='bir-msgpack/1' for r in release), 'small default lost fallback'
-identity=lambda rows: collections.Counter((r['name'],r['index'],r['raw']) for r in rows)
+identity=lambda rows: collections.Counter((r['name'],r['target'],r['method'],r['slotOwner'],r['index'],r['raw']) for r in rows)
 assert identity(debug)==identity(release), 'Release transport changed logical payload bytes'
 for configuration,implementation in (('Debug',debug),('Release',release)):
     reference=read(configuration+'-ref')
@@ -118,7 +168,7 @@ records=json.load(open(sys.argv[1]))
 if sys.argv[2]=='Release':
     assert any(r['codec']=='bir-msgpack+deflate/1' for r in records), 'shared CIR reused Debug transport'
 else:
-    assert records and all(r['codec']=='bir-msgpack/1' for r in records), 'shared CIR reused Release transport'
+    assert records and all('+deflate' not in r['codec'] for r in records), 'shared CIR reused Release transport'
 PY
 done
 dotnet run --project "$work/consumer/consumer.ktproj" -c Debug -v q --nologo > "$work/consumer.log" 2>&1

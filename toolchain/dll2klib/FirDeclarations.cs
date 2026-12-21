@@ -1,37 +1,16 @@
-using System.Buffers;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using DotKt.Bir;
 using DotKt.Klib.Metadata;
 using Google.Protobuf.Collections;
-using MessagePack;
 
 internal sealed partial class AssemblyScanner
 {
-    // Parse the upstream graph in place. Protobuf retains unrecognized fields, and no
-    // existing row in the declaration's string, type or qualified-name tables moves.
-    internal static (Header Header, IReadOnlyList<Fragment> Parts) ReadDeclarations(MetadataAttributes attributes)
-    {
-        var payload = attributes.CarrierPayloads(MetadataTokens.EntityHandle(0x20000001),
-            CompilerCarrierCatalog.KotlinMetadata).Single();
-        var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(payload.Codec, payload.Content));
-        var count = reader.ReadArrayHeader() - 1;
-        var header = Header.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());
-        var parts = new List<Fragment>(count);
-        for (var i = 0; i < count; i++)
-        {
-            var fragment = PackageFragment.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());
-            KlibStringTables.RestoreIndexedTable(fragment.Strings);
-            parts.Add(new Fragment(fragment.FqName, fragment));
-        }
-        return (header, parts);
-    }
-
     internal (Header Header, IReadOnlyList<Fragment> Parts)? KotlinModule()
     {
         if (!_md.IsAssembly || !_attrs.IsDotKtAssembly || _attrs.IsStandardLibrary) return null;
-        var (header, parts) = ReadDeclarations(_attrs);
+        var (header, parts) = _attrs.ReadDeclarations();
         // Within this assembly a FIR ClassId identifies its declaration, including the
         // package/nested-type boundary. Do not search the reference universe or use
         // the CLR spelling of a lifted companion as its Kotlin classifier.
@@ -51,8 +30,6 @@ internal sealed partial class AssemblyScanner
             owners.Add((package, string.Join('/', chain)), type);
         }
         var authored = new HashSet<MethodDefinitionHandle>();
-        var events = _md.EventDefinitions.Select(handle => _md.GetEventDefinition(handle).GetAccessors())
-            .Where(row => !row.Adder.IsNil).ToDictionary(row => row.Adder);
         foreach (var (_, fragment) in parts)
         {
             // The standalone compiler need not know the final PE name. Bind
@@ -82,7 +59,7 @@ internal sealed partial class AssemblyScanner
                 var setter = Take(data, "dotkt.setter");
                 if (target.IsNil) return default;
                 var method = (MethodDefinitionHandle)target;
-                if (property && events.TryGetValue(method, out var accessors))
+                if (property && _attrs.EventAdders.TryGetValue(method, out var accessors))
                 {
                     annotations.Add(EventDeclarationAnnotation(names, _md, accessors, allowRaise: true, selectedRows: true));
                     return default;

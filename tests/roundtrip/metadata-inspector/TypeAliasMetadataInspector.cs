@@ -14,7 +14,7 @@ internal static class TypeAliasMetadataInspector
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
         var md = pe.GetMetadataReader();
-        var declarations = AssemblyScanner.ReadDeclarations(new MetadataAttributes(md)).Parts;
+        var declarations = new MetadataAttributes(md).ReadDeclarations().Parts;
         VerifyCarrierDefinition(md, md.TypeDefinitions.Select(md.GetTypeDefinition).Single(type =>
             md.GetString(type.Namespace) + "." + md.GetString(type.Name) == CompilerCarrierCatalog.KotlinMetadata));
         {
@@ -97,7 +97,7 @@ internal static class TypeAliasMetadataInspector
                 {
                     using var consumerStream = File.OpenRead(consumerPath);
                     using var consumer = new PEReader(consumerStream);
-                    var imported = AssemblyScanner.ReadDeclarations(new MetadataAttributes(consumer.GetMetadataReader())).Parts
+                    var imported = new MetadataAttributes(consumer.GetMetadataReader()).ReadDeclarations().Parts
                         .Select(part => KlibFixture.Expand(part.Message)).Single(part => part.FqName == "roundtriptests.aliases"
                             && part.Package.TypeAlias.Any(alias => part.Strings.String[alias.Name] == "ImportedUtf16Text"));
                     var row = imported.Package.TypeAlias.Single(alias => imported.Strings.String[alias.Name] == "ImportedUtf16Text");

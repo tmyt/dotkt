@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Verify source-bound metadata and direct physical forwarding independently."""
-from carrier_inspection import member_payloads
+from carrier_inspection import fixture_contracts
 import json
-import os
 import sys
 
 
@@ -23,11 +22,11 @@ with open(sys.argv[2], encoding="utf-8") as stream:
 owner = next(t for t in cir["types"] if t["name"] == "OwnerBoundSink")
 carrier = next(t for t in cir["types"] if t["name"] == "OwnerBoundSink$star")
 source_owner = next(t for t in bir["types"] if t["name"] == "OwnerBoundSink")
-members = member_payloads(owner, os.environ["METADATA_INSPECTOR_DLL"])
+members = fixture_contracts(sys.argv[1], "DotKt.Tests.Basic.dll", owner["name"])[owner["name"]]
 for name in ("render", "echo", "withCallback", "transitive", "update", "fail", "record"):
     original = next(m for m in source_owner["methods"] if m["name"] == name)
     source = next(m for m in owner["methods"] if m["name"] == name)
-    payload = members[id(source)]
+    payload = members[name]
     expected = {str(i): p["constraints"] for i, p in enumerate(original["typeParams"])
                 if isinstance(p, dict) and "constraints" in p}
     assert payload["bounds"] == expected, (name, payload, expected)
