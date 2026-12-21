@@ -1212,13 +1212,18 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		functionCapturesWithThis.clear()
 		propertyAssociations.clear(); propertyAssociationCounter = 0
 		indexLocalFunctionOwnership(file)
+		// FIR metadata can publish a callable implemented by a plugin in this file.
+		// Its IR body or storage must travel with it; imported stubs belong to their producer.
+		fun IrDeclaration.ownsTopLevelImplementation(): Boolean = origin == IrDeclarationOrigin.DEFINED ||
+			(origin is IrDeclarationOrigin.GeneratedByPlugin && when (this) {
+				is IrSimpleFunction -> body != null
+				is IrProperty -> backingField != null || getter?.body != null || setter?.body != null
+				else -> false
+			})
 		// Compile-time kotlin.clr intrinsics are consumed at their call sites and have no physical CLR method.
-		// A plugin can publish a new function in FIR metadata and supply its implementation in this file.
-		// Keep its IR declaration alongside source functions, never re-emit an imported stub.
 		val functions = file.declarations.filterIsInstance<IrSimpleFunction>()
 			.filter {
-				(it.origin == IrDeclarationOrigin.DEFINED ||
-					(it.origin is IrDeclarationOrigin.GeneratedByPlugin && it.body != null)) &&
+				it.ownsTopLevelImplementation() &&
 					!isExternalNetType(it) &&
 					it.fqNameWhenAvailable?.asString() !in CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS &&
 					!(it.fqNameWhenAvailable?.asString() == "kotlin.clr.clrEvent" &&
@@ -1251,9 +1256,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val interfaces = file.declarations.filterIsInstance<IrClass>().filter { it.kind == ClassKind.INTERFACE && userDefined(it) }
 		val enums = file.declarations.filterIsInstance<IrClass>().filter { it.kind == ClassKind.ENUM_CLASS && userDefined(it) }
 		val annClasses = file.declarations.filterIsInstance<IrClass>().filter { it.kind == ClassKind.ANNOTATION_CLASS && userDefined(it) }
-		// Only USER properties (origin DEFINED) — a consuming module's FIR also holds external top-level properties
-		// loaded from reference KLIBs; those are the library's, not ours to emit.
-		val topProps = file.declarations.filterIsInstance<IrProperty>().filter { it.origin.toString() == "DEFINED" }
+		val topProps = file.declarations.filterIsInstance<IrProperty>().filter { it.ownsTopLevelImplementation() }
 		for (property in topProps) if (clrEventDelegateCall(property) != null) {
 			hadError = true
 			messageCollector?.report(CompilerMessageSeverity.ERROR,
