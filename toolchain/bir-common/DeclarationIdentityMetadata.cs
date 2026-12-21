@@ -59,7 +59,7 @@ internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, I
         && Same(Signature.Parameters, signature.Parameters);
 
     internal bool Matches(IReadOnlyDictionary<int, TypeNode[]> bounds) =>
-        Bounds != null && Bounds.Count == bounds.Count && bounds.All(pair =>
+        Bounds != null && Bounds.All(pair => pair.Value.Length == 0 || bounds.ContainsKey(pair.Key)) && bounds.All(pair =>
             Bounds.TryGetValue(pair.Key, out var row) && Same(row, pair.Value));
 
     private static bool Same(TypeNode[] a, TypeNode[] b) =>

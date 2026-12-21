@@ -29,6 +29,10 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
     fun target(fn: IrSimpleFunction) = fn.hasAnnotation(marker)
     fun addToken(fn: IrSimpleFunction) = fn.addValueParameter("extraToken", context.irBuiltIns.intType)
     fun lower(fn: IrSimpleFunction) {
+        when (fn.name.asString()) {
+            "erasedBinder" -> fn.typeParameters = emptyList()
+            "reordered" -> fn.parameters = fn.parameters.reversed()
+        }
         if (fn.name.asString() == "withCompositeLocal") {
             val body = (fn.body as IrBlockBody).statements
             val slot = body.removeAt(0) as IrVariable
@@ -57,6 +61,13 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
                 override fun visitCall(expression: IrCall): IrExpression {
                     expression.transformChildrenVoid(this)
                     val callee = expression.symbol.owner
+                    if (callee.name.asString() == "reordered") {
+                        callee.parameters = callee.parameters.reversed()
+                        val block = expression.arguments[0]
+                        expression.arguments[0] = expression.arguments[1]
+                        expression.arguments[1] = block
+                        return expression
+                    }
                     if (fn.name.asString() == "nullableDispatch" && callee.name.asString() in setOf("echo", "get")) {
                         // Model a plugin which knows the value is present without refining its IR type.
                         expression.arguments[0] = DeclarationIrBuilder(context, fn.symbol).irGet(fn.parameters.single())

@@ -37,12 +37,14 @@ internal fun serializeDeclarations(
     result: Fir2IrActualizedResult,
     targets: Map<FirCallableDeclaration, IrFunction>,
     emitter: BirEmitter,
+    changedLayout: (FirCallableDeclaration, IrFunction) -> Boolean,
 ): String {
     val configuration = frontend.configuration
     val authority = configuration.getNotNull(declarationModuleKey)
     val components = result.components
     val plugins = components.annotationsFromPluginRegistrar.createAdditionalMetadataProvider()
     val targetsByIndex = mutableListOf<String>()
+    val transformed = mutableSetOf<String>()
     fun reference(id: String): ByteArray {
         val index = targetsByIndex.size
         targetsByIndex += id
@@ -53,6 +55,7 @@ internal fun serializeDeclarations(
         override fun hasGeneratedAnnotationsFor(declaration: FirDeclaration) = plugins.hasGeneratedAnnotationsFor(declaration)
         override fun findMetadataExtensionsFor(declaration: FirDeclaration): Map<String, ByteArray> {
             val data = plugins.findMetadataExtensionsFor(declaration)
+            if (declaration !is FirCallableDeclaration) return data
             val target = targets[declaration] ?: return data
             val property = (target as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
             if (property != null && emitter.companionReceiverType(property) == null &&
@@ -60,7 +63,12 @@ internal fun serializeDeclarations(
                  else property.isConst || emitter.isClrField(property)))
                 return data + ("dotkt.field" to reference(emitter.storageDeclarationId(property, "property")))
             val id = emitter.declarationIdForPhysicalAllocation(target) ?: return data
-            val setter = property?.setter?.let { emitter.declarationIdForPhysicalAllocation(it) }
+            if (target is IrSimpleFunction && changedLayout(declaration, target)) transformed += id
+            val setter = property?.setter?.let { fn ->
+                emitter.declarationIdForPhysicalAllocation(fn)?.also {
+                    if (changedLayout(declaration, fn)) transformed += it
+                }
+            }
             val bound = data + ("dotkt.binding" to reference(id))
             return if (setter == null) bound else bound + ("dotkt.setter" to reference(setter))
         }
@@ -148,9 +156,11 @@ internal fun serializeDeclarations(
     // Only BIR carries the temporary selection keys. The declaration fragment
     // itself has a fixed-width operand, independent of the lowering target.
     return MessagePack.newDefaultBufferPacker().use { packer ->
-        packer.packArrayHeader(2).packBinaryHeader(payload.size).writePayload(payload)
+        packer.packArrayHeader(3).packBinaryHeader(payload.size).writePayload(payload)
         packer.packMapHeader(locations.size)
         for ((offset, key) in locations) packer.packInt(offset).packString(key)
+        packer.packArrayHeader(transformed.size)
+        for (key in transformed) packer.packString(key)
         Base64.getEncoder().encodeToString(packer.toByteArray())
     }
 }

@@ -94,6 +94,7 @@ static partial class RoundtripMetadata
     internal sealed class FirLinks : HashSet<string>
     {
         internal readonly HashSet<BirFunctionDeclaration> NativeSlots = new(ReferenceEqualityComparer.Instance);
+        internal readonly HashSet<string> Transformed = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FirMethodTypes> Types = new(StringComparer.Ordinal);
     }
 
@@ -119,6 +120,8 @@ static partial class RoundtripMetadata
                 references.Add((offset, selected));
                 linked.Add(key);
             }
+            for (int i = reader.ReadArrayHeader(); i > 0; i--)
+                linked.Transformed.Add(reader.ReadString());
             if (nativeNames != null)
             {
                 // Patch the selected operands with temporary row indexes for this
@@ -138,7 +141,8 @@ static partial class RoundtripMetadata
                         var selected = references[link.Operand - 1].Key;
                         roles[selected] = (link.Receiver, link.Contexts);
                         (link.TopLevel ? topLevel : members).Add(selected);
-                        if (link.Types != null) linked.Types.Add(selected, link.Types);
+                        if (link.Types != null && !linked.Transformed.Contains(selected))
+                            linked.Types.Add(selected, link.Types);
                     }
                 }
                 foreach (var (offset, _) in references) payload.AsSpan(offset, sizeof(int)).Clear();

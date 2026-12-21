@@ -298,8 +298,12 @@ The selected FIR method supplies its bounds (including explicit empty bounds)
 and positional slot types by default, even without any binding attribute or
 return Param row. This does not create an overload signature. Lowering records
 a changed slot type, a distinct physical role, or a non-positional layout;
-only a proven remapped occurrence can refer to another source position. Both tools project the same
-fragment, including its classifier scopes. Only the writer compares type
+only a proven remapped occurrence can refer to another source position. When IR plugins run,
+kotc compares the original binders, parameter occurrences and types with the selected
+IR target before projecting it. An altered layout is a BIR-only input to that decision,
+not a new persistent declaration key. Both readers project the same FIR fragment,
+including classifier scopes and the captured outer binders of inner classes.
+Only the writer compares type
 graphs, after representation selection; no comparison chooses a declaration.
 Where lowering retains the complete ordered source parameter and return
 mapping and the original generic binders, an existing key 4 signature supplies

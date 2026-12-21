@@ -13,7 +13,17 @@ import org.jetbrains.kotlin.ir.declarations.*
 
 /** Associate FIR declarations with IR targets, even when a plugin replaces a callable. */
 class PluginCallableSources internal constructor(private val frontend: MetadataFrontendPipelineArtifact) : IrGenerationExtension {
-    private data class Original(val function: IrFunction, val property: IrProperty?)
+    // Snapshot the binder and value occurrences, not just the mutable function.
+    // A plugin may reorder parameters in place without changing their count.
+    private fun IrFunction.layout() = Triple(
+        typeParameters.map { it.symbol to it.superTypes.toList() },
+        parameters.map { Triple(it.symbol, it.kind, it.type) },
+        returnType,
+    )
+    private inner class Original(val function: IrFunction, val property: IrProperty?) {
+        val layout = function.layout()
+        val setterLayout = property?.setter?.layout()
+    }
     private val originals = mutableMapOf<FirCallableDeclaration, Original>()
 
     private fun IrFunction.fir(): FirCallableDeclaration? {
@@ -66,6 +76,12 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
             }
             bindings[source] = fn
         }
-        return serializeDeclarations(frontend, result, bindings, emitter)
+        return serializeDeclarations(frontend, result, bindings, emitter) { declaration, target ->
+            // Without IR extensions the capture pass is not installed.
+            val original = originals[declaration] ?: return@serializeDeclarations false
+            val before = if (target === (target as? IrSimpleFunction)?.correspondingPropertySymbol?.owner?.setter)
+                original.setterLayout else original.layout
+            before != target.layout()
+        }
     }
 }

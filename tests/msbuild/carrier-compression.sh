@@ -51,6 +51,13 @@ fun String.labelLength() = length
 fun <T : Annotation> boundedIdentity(value: T): T = value
 interface LocalBound { fun value(): Int }
 fun <T : LocalBound> onlyBound(i: Int): Int = i
+fun <U, T : LocalBound> mixedBounds(i: Int): Int = i
+fun <T> arrayIdentity(input: Array<T>): Array<T> = input
+class Outer<T>(val first: T) {
+    inner class Inner<U>(var second: U) {
+        fun update(value: U): T { second = value; return first }
+    }
+}
 fun <U, T : U> widen(value: T): U = value
 class BoundValue : LocalBound { override fun value() = 3 }
 fun <T : LocalBound> T.checkedIdentity(i: Int): T { check(value() == i); return this }
@@ -83,6 +90,11 @@ fun main() {
     check("abc".labelLength() == 3)
     check(boundedIdentity(Label("ok")).text == "ok")
     check(onlyBound<BoundValue>(5) == 5 && widen<LocalBound, BoundValue>(BoundValue()).value() == 3)
+    check(mixedBounds<String, BoundValue>(6) == 6)
+    val array = arrayOf("kept")
+    check(arrayIdentity(array) === array)
+    val inner = Outer("outer").Inner(1)
+    check(inner.update(2) == "outer" && inner.second == 2)
     val item = BoundValue()
     check(item.checkedIdentity(3) === item)
     var called = false
@@ -143,8 +155,9 @@ assert not any(r['method'] in ('unchanged','get_number','get_label','set_label',
 assert not any(r['slotOwner'] in ('relay', 'captured', 'boundedIdentity', 'checkedIdentity', 'labelLength', 'unchanged', 'get_label', 'set_label') for r in bindings), 'duplicate exact slot'
 assert not any(r['raw']==bytes.fromhex('810002') for r in types), 'duplicate implementation role'
 assert all(b'LocalBound' not in r['raw'] for r in bindings if r['method'] in ('onlyBound', 'checkedIdentity')), 'bound copied from FIR'
-for name in ('onlyBound', 'schedule', 'relay', 'captured', 'get_transform', 'set_transform', 'renamed', 'PhysicalName'):
+for name in ('onlyBound', 'mixedBounds', 'schedule', 'relay', 'captured', 'get_transform', 'set_transform', 'renamed', 'PhysicalName'):
     assert not any(name in (r['method'], r['slotOwner']) for r in bindings), name+' repeated its FIR signature or bounds'
+assert all(b'array' not in r['raw'] for r in bindings if r['slotOwner']=='arrayIdentity'), 'array type graph copied from FIR'
 assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
 for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
     assert any(r['name']==kind and r['codec']==formats[kind]+'+deflate/1' for r in release), kind+' missing compression'

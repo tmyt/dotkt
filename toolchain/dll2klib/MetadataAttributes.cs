@@ -702,7 +702,8 @@ internal sealed partial class MetadataAttributes
                 var signature = source!.Signature! with { DirectSlots = selected.Projection.HasFlag(FirProjection.DirectSlots) };
                 facts = facts with { Callable = selected with { Signature = signature } };
             }
-            if (facts.Bounds == null && constraints != null) facts = facts with { Bounds = constraints };
+            if (facts.Bounds == null && constraints != null && !facts.Flags.HasFlag(MemberFlags.NonPositionalSlots))
+                facts = facts with { Bounds = constraints };
             var identity = facts.Callable;
             arity = identity?.NullableFrame?.SourceArity ?? arity;
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)

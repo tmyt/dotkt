@@ -279,6 +279,8 @@ static partial class RoundtripMetadata
                     method.RoundtripReturnSlot = default;
                     foreach (var parameter in method.Params.OrEmpty()) parameter.RoundtripSlot = default;
                 }
+                if (record != null && firLinks is FirLinks publication && publication.Transformed.Contains(record.Id))
+                    method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.NonPositionalSlots;
                 record = UseDirectSignature(method, ownerFrame, record, firLinks is FirLinks links &&
                     (links.NativeSlots.Contains(method) || record?.Signature is { } signature &&
                         links.Types.GetValueOrDefault(record.Id)?.Matches(signature) == true));

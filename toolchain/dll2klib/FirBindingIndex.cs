@@ -219,6 +219,18 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
 {
     private readonly Dictionary<int, string> scopes = fragment.ClassifierAuthority.Chunk(2)
         .ToDictionary(p => p[0], p => fragment.Strings.String[p[1]]);
+    private readonly Dictionary<int, Class> classes = fragment.Class.ToDictionary(c => c.FqName);
+
+    // BIR numbers captured type variables outermost first. A nested (non-inner)
+    // declaration starts a fresh frame, even if its enclosing class is generic.
+    private IList<TypeParameter> Frame(Class? owner)
+    {
+        const int inner = 1 << 9;
+        if (owner == null) return [];
+        if ((owner.Flags & inner) == 0) return owner.TypeParameter;
+        var parent = fragment.QualifiedNames.QualifiedName[owner.FqName].ParentQualifiedName;
+        return [.. Frame(classes[parent]), .. owner.TypeParameter];
+    }
 
     internal sealed record Link(int Operand, bool TopLevel, string? Name, IList<TypeParameter>? TypeParameters,
         bool? Primary, bool Receiver, int Contexts, FirMethodTypes? Types);
@@ -239,18 +251,19 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
     {
         var strings = fragment.Strings.String;
         var table = owner == null ? fragment.Package.TypeTable : owner.TypeTable;
+        var frame = Frame(owner);
         foreach (var fn in functions)
             foreach (var (operand, _) in Operands(fn.CompilerPluginData))
                 yield return new(operand, owner == null, strings[fn.Name], fn.TypeParameter, null,
                     fn.HasReceiverTypeId || fn.ReceiverType != null, fn.ContextParameter.Count,
-                    Method(fn.TypeTable ?? table, owner?.TypeParameter ?? [], fn.TypeParameter,
+                    Method(fn.TypeTable ?? table, frame, fn.TypeParameter,
                         fn.ReceiverType, fn.HasReceiverTypeId ? fn.ReceiverTypeId : -1,
                         fn.ContextParameter.Concat(fn.ValueParameter), fn.ReturnType, fn.ReturnTypeId));
         foreach (var property in properties)
             foreach (var (operand, setter) in Operands(property.CompilerPluginData))
                 yield return new(operand, owner == null, strings[property.Name], property.TypeParameter, null,
                     property.HasReceiverTypeId || property.ReceiverType != null, property.ContextParameter.Count,
-                    Method(table, owner?.TypeParameter ?? [], property.TypeParameter,
+                    Method(table, frame, property.TypeParameter,
                         property.ReceiverType, property.HasReceiverTypeId ? property.ReceiverTypeId : -1,
                         property.ContextParameter, property.ReturnType, property.ReturnTypeId, setter));
     }
@@ -289,7 +302,7 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                 node = Variable(method, "method") ?? Variable(owner, "type");
                 TypeNode? Variable(IList<TypeParameter> parameters, string scope)
                 {
-                    for (int i = 0; i < parameters.Count; i++)
+                    for (int i = parameters.Count - 1; i >= 0; i--)
                         if (type.HasTypeParameterName ? parameters[i].Name == type.TypeParameterName : parameters[i].Id == type.TypeParameter)
                             return new TypeNode.Tv(scope, i);
                     return null;
@@ -298,10 +311,18 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             else if (type.HasClassName)
             {
                 var name = Qualified(type.ClassName);
-                var args = new TypeNode[type.Argument.Count];
+                // Constructed applications, unlike binders, use Kotlin's own-then-enclosing order.
+                var arguments = type.Argument.AsEnumerable();
+                for (var part = type; part.OuterType != null || part.HasOuterTypeId;)
+                {
+                    part = part.OuterType ?? table!.Type[part.OuterTypeId];
+                    arguments = arguments.Concat(part.Argument);
+                }
+                var projected = arguments.ToArray();
+                var args = new TypeNode[projected.Length];
                 for (int j = 0; j < args.Length; j++)
                 {
-                    var a = type.Argument[j];
+                    var a = projected[j];
                     if (a.Projection == KType.Types.Argument.Types.Projection.Star) args[j] = new TypeNode.Star();
                     else if (Type(a.Type, a.TypeId) is { } argument) args[j] = a.Projection switch
                     {
@@ -312,7 +333,9 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                     else return null;
                 }
                 var scope = scopes.GetValueOrDefault(type.ClassName);
-                if (args.Length != 0 && name == "kotlin.Function" + (args.Length - 1))
+                if (name == "kotlin.Array" && args.Length == 1 && scope is null or MetadataAttributes.StdlibClassifierAssembly)
+                    node = new TypeNode.Array(args[0]);
+                else if (args.Length != 0 && name == "kotlin.Function" + (args.Length - 1))
                     node = args.Length > 1 && type.TypeAnnotation.Any(a => Qualified(a.Id) == "kotlin.ExtensionFunctionType")
                         ? new TypeNode.Fn(false, args[^1], args[1..^1], args[0])
                         : new TypeNode.Fn(false, args[^1], args[..^1]);

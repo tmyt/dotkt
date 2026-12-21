@@ -18,6 +18,9 @@ fun <T> render(content: @Marker () -> T): Int = -1
 
 fun render(content: Int): Int = content
 
+fun <T> erasedBinder(): Int = 42
+fun reordered(block: () -> Unit, code: Int): Int { block(); return code }
+
 class Tag {
     @System.Runtime.CompilerServices.CompilerGeneratedAttribute
     internal object NestedCodes { const val version = 44 }

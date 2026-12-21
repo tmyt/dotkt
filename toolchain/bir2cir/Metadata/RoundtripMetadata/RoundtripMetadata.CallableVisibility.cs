@@ -93,7 +93,8 @@ static partial class RoundtripMetadata
                     callable = callable with { Projection = original.DirectSlots
                         ? FirProjection.Signature | FirProjection.DirectSlots : FirProjection.Signature };
             }
-            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true) bounds = null;
+            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true &&
+                ((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.NonPositionalSlots) == 0) bounds = null;
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
             var placement = method.RoundtripPropertyPlacement.OrDefault();
             var facts = new MemberMetadata((MemberFlags)method.RoundtripMemberFlags.OrDefault(),
