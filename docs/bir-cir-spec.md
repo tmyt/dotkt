@@ -194,7 +194,11 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   Ordinary CLR declarations retain their ECMA-335 accessibility projection.
   In a hierarchy delta, `firParents` maps the base (0) and interface positions (1 onwards)
   to zero-based supertype positions on the linked FIR class. Only the other type expressions
-  are stored literally. Value storage records the selected field and optional getter, not
+  are stored literally. `interfaceRows` pairs the resulting interface corrections, including
+  those supplied by `firParents`, with zero-based direct InterfaceImpl ordinals of this TypeDef.
+  Several corrections may replace one row. A source-only edge uses -1. Apply the correspondence
+  before any interface filtering or ancestor expansion, never to a reflected transitive list.
+  Value storage records the selected field and optional getter, not
   another copy of the linked underlying property name.
 - The same attribute on a MethodDef or FieldDef uses a member schema. Keys `0`–`4` describe flags,
   source visibility, origin, bounds and suspend result. Key `20` holds optional callable deltas.

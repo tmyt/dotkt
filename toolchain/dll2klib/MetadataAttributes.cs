@@ -126,6 +126,30 @@ internal sealed partial class MetadataAttributes
     internal TypeMetadata? PhysicalTypeFacts(TypeDefinitionHandle owner) =>
         !owner.IsNil && IsDotKtAssembly && DefinesTrustedCarrier(TypeMetadataCodec.AttributeName) ? _types.GetOrAdd(owner, ReadTypeFacts) : null;
 
+    // Apply the producer's links before projection can flatten, filter or
+    // combine interfaces. The dispatch view passes no source corrections.
+    internal static IEnumerable<(InterfaceImplementationHandle Row, TypeNode? Source)> DeclaredInterfaces(
+        TypeDefinition definition, TypeHierarchyMetadata? hierarchy)
+    {
+        var count = hierarchy is { InterfaceRows.IsDefaultOrEmpty: false } ? hierarchy.InterfaceRows.Length : 0;
+        var index = 0;
+        foreach (var handle in definition.GetInterfaceImplementations())
+        {
+            var replaced = false;
+            for (var i = 0; i < count; i++)
+                if (hierarchy!.InterfaceRows[i] == index)
+                {
+                    yield return (handle, hierarchy.Interfaces[i]);
+                    replaced = true;
+                }
+            if (!replaced) yield return (handle, null);
+            index++;
+        }
+        for (var i = 0; i < count; i++)
+            if (hierarchy!.InterfaceRows[i] < 0)
+                yield return (default, hierarchy.Interfaces[i]);
+    }
+
     internal sealed record CompanionAssociation(
         TypeDefinitionHandle Owner, FieldDefinitionHandle Singleton, CompanionTypeMetadata Facts);
 

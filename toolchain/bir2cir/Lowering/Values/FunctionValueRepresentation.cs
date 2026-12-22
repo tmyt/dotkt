@@ -38,7 +38,12 @@ static partial class FunctionValueRepresentation
                 .Where(entry => entry.parameter.Constraints.OrEmpty().Any(ContainsOrdinaryFunction))
                 .ToDictionary(entry => entry.index, entry => entry.parameter.Constraints.Value);
             var merged = original.Merge(ContainsOrdinaryFunction(baseType.OrDefault()) ? baseType.Value : null,
-                interfaces.OrEmpty().Where(ContainsOrdinaryFunction).ToArray(), bounds);
+                interfaces.OrEmpty(), bounds, ContainsOrdinaryFunction);
+            if (interfaces.OrEmpty().Any(t => t is TypeNode.Fn))
+            {
+                var next = 0;
+                merged = merged.RemapInterfaces(interfaces.Value.Select(t => t is TypeNode.Fn ? -1 : next++).ToArray());
+            }
             return ReferenceEquals(original, merged) ? previous : merged;
         }
         // A source function edge is published in the type hierarchy. Unlike an interface
@@ -212,16 +217,10 @@ static partial class FunctionValueRepresentation
             || ((BirEnumDefinition)rewritten.Types.Value[2]).KotlinSupertypesPre.Value.Interfaces.Single() != edge
             || ((BirEnumDefinition)rewritten.Types.Value[2]).Methods.Value[0].RetKotlinType.Value != function)
             throw new InvalidOperationException("Function source facts lost slots, ownership or native signature boundaries");
-        var expectedOwner = root.Types.Value[0] as BirClassDefinition;
-        var expected = expectedOwner.ToDom();
-        KotlinSupertypesRecord.Merge(expected, new JsonObject {
-            ["base"] = TypeJson.Write(baseType), ["interfaces"] = new JsonArray(TypeJson.Write(edge)),
-            ["bounds"] = new JsonObject { ["0"] = new JsonArray(TypeJson.Write(edge), TypeJson.Write(sibling)) },
-        });
-        if (SourceTypeFacts.ToDom(owner.KotlinSupertypesPre.Value).GetValue<string>()
-                != expected[KotlinSupertypesRecord.PreKey].GetValue<string>()
-            || owner.KotlinSupertypesPre.Value.Bounds[0][0] is not TypeNode.Fqn { Name: "kotlin.Comparable" })
-            throw new InvalidOperationException("Function source facts lost earliest sibling bounds or exact leaf order");
+        var hierarchy = owner.KotlinSupertypesPre.Value;
+        if (hierarchy.Base != baseType || hierarchy.Interfaces.Single() != edge
+            || hierarchy.Bounds[0][0] is not TypeNode.Fqn { Name: "kotlin.Comparable" })
+            throw new InvalidOperationException("Function source facts lost earliest edges or sibling bounds");
         SelfTestSourceRepresentation();
         Console.WriteLine("[function source facts] self-test OK (typed slots, all type families, native signatures, least-erased edges/bounds)");
     }

@@ -102,7 +102,8 @@ static partial class BirTypeLowering
             BaseArgs = OptionalField<IBirExpression[]>.Null };
         var thisCtor = new BirConstructor { ThisArgs = Array.Empty<IBirExpression>() };
         var annotation = new BirClassDefinition { Name = "Attribute", Mods = new BirModifiers { Annotation = true },
-            Ctors = new[] { implicitCtor, thisCtor }, Interfaces = new TypeNode[] { Named("Marker"), Named("First") } };
+            Ctors = new[] { implicitCtor, thisCtor }, Interfaces = new TypeNode[] { Named("Marker"), Named("First"), Named("Third") } };
+        annotation.KotlinSupertypesPre = SourceTypeFacts.Empty.Merge(null, annotation.Interfaces.Value, null);
         var plainParameter = new BirParameter { Name = "number", Type = integer };
         var refRoot = new BirFileDeclaration { Attrs = new[] { forced }, AssemblyAttrs = new[] { assemblyOnly },
             Types = new IBirTypeDeclaration[] { annotation }, Methods = new[] {
@@ -125,7 +126,8 @@ static partial class BirTypeLowering
             && implicitCtor.BaseArgs.HasValue && implicitCtor.BaseArgs.Value.Length == 0
             && implicitCtor.DelegationNativeKey.HasValue && !thisCtor.DelegationNativeKey.IsPresent
             && !thisCtor.BaseArgs.IsPresent && thisCtor.ThisArgs.HasValue
-            && annotation.Interfaces.Value.SequenceEqual(new TypeNode[] { Named("First"), Named("Second") }),
+            && annotation.Interfaces.Value.SequenceEqual(new TypeNode[] { Named("First"), Named("Second"), Named("Third") })
+            && annotation.KotlinSupertypesPre.Value.ToHierarchyMetadata().InterfaceRows.SequenceEqual([0, 0, 2]),
             "annotation base/delegation presence or stable interface expansion changed");
 
         BirFileDeclaration ListRoot() => new() { Fields = new[] { new BirFieldDeclaration {

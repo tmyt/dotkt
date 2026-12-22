@@ -147,11 +147,13 @@ static partial class RoundtripMetadata
         var residual = firOwner.Delta(variant, 1);
         if (!residual.IsEmpty || firOwner.Restore(residual).Hierarchy?.Variances?[0] != "out")
             throw new InvalidOperationException("FIR variance did not round-trip without a binding");
-        var edges = new TypeHierarchyMetadata(Base: parent, Interfaces: [new TypeNode.Fqn("Probe.Generated"), facet]);
+        var edges = new TypeHierarchyMetadata(Base: parent, Interfaces: [new TypeNode.Fqn("Probe.Generated"), facet],
+            InterfaceRows: [-1, 2]);
         var mixed = firOwner.Delta(variant with { Hierarchy = edges }, 1);
         var stored = TypeMetadataCodec.Decode(BirCarrier.DotKtAbiV1, TypeMetadataCodec.Encode(mixed), 1);
         var restored = firOwner.Restore(stored).Hierarchy;
-        if (restored?.Base != parent || !restored.Interfaces.SequenceEqual(edges.Interfaces))
+        if (restored?.Base != parent || !restored.Interfaces.SequenceEqual(edges.Interfaces)
+            || !restored.InterfaceRows.SequenceEqual(edges.InterfaceRows))
             throw new InvalidOperationException("Mixing generated and FIR parents changed the selected base or interface order");
         DataIdentitySelfTest();
         TypeMetadataCodecSelfTest();

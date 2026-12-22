@@ -1768,10 +1768,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             }))
             .ToHashSet();
         var sourceSupertypes = _attrs.TypeFacts(handle)?.Hierarchy;
-        var aliasTargets = sourceSupertypes?.InterfaceAliasTargets;
         void AddProjectedInterfaces()
         {
-            foreach (var supertype in ProjectedPublicInterfaces(def, names, signatures, typeContext, aliasTargets: aliasTargets))
+            foreach (var supertype in ProjectedPublicInterfaces(def, names, signatures, typeContext, hierarchy: sourceSupertypes))
             {
                 if (signatures.IsKotlinComparable(supertype) && supertype.Argument.Count == 0)
                     continue;
@@ -1831,7 +1830,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 result.Supertype.Add(signatures.DecodeEntity(def.BaseType, typeContext, platform: false));
             int? projectedBaseIndex = result.Supertype.Count == 0 ? null : 0;
             AddProjectedInterfaces();
-            if (result.Supertype.Count == 0 && aliasTargets is null)
+            if (result.Supertype.Count == 0)
             {
                 result.Supertype.Add(new KType { ClassName = names.Class("kotlin.Any") });
                 projectedBaseIndex = 0;
@@ -2804,7 +2803,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
-        bool includePublicAncestors = false, IReadOnlyDictionary<string, string>? aliasTargets = null,
+        bool includePublicAncestors = false, TypeHierarchyMetadata? hierarchy = null,
         Action<KType, MetadataReader, EntityHandle, string>? publicEdge = null)
     {
         var projected = new Dictionary<string, KType>(StringComparer.Ordinal);
@@ -2813,10 +2812,16 @@ internal sealed partial class AssemblyScanner : IDisposable
         Dictionary<string, (string CoreLibrary, string Contract)>? legacyCollectionFaces = null;
         if (!includePublicAncestors && (definition.Attributes & TypeAttributes.Interface) != 0)
             RecordCoreCollectionFace(null, new(_md, context.Type, _definitionPath));
-        foreach (var implementationHandle in definition.GetInterfaceImplementations())
+        foreach (var (implementationHandle, edge) in MetadataAttributes.DeclaredInterfaces(definition, hierarchy))
         {
+            if (edge is not null)
+            {
+                var type = signatures.FromTypeNode(edge);
+                projected.TryAdd(TypeKey(type), type);
+                continue;
+            }
             var entity = _md.GetInterfaceImplementation(implementationHandle).Interface;
-            if (IsCurrentExistentialCarrier(_md, entity) || Replaced(_md, entity, aliasTargets)) continue;
+            if (IsCurrentExistentialCarrier(_md, entity)) continue;
             Visit(
                 _md,
                 entity,
@@ -2851,9 +2856,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             else if (projectedKey is not null)
                 (legacyCollectionFaces ??= new(StringComparer.Ordinal)).Add(projectedKey, (path, contract));
         }
-
-        static bool Replaced(MetadataReader reader, EntityHandle row, IReadOnlyDictionary<string, string>? bindings) =>
-            bindings is not null && NativeSignatureReader.Type(reader, row) is TypeNode.Fqn face && bindings.Values.Contains(face.Name, StringComparer.Ordinal);
 
         void Visit(
             MetadataReader reader,
@@ -2906,18 +2908,16 @@ internal sealed partial class AssemblyScanner : IDisposable
             var parentFacts = includePublicAncestors ? null
                 : (IsCurrentAssembly(resolved.Reader) ? _attrs : SignatureDecoderSeeds.Attributes(resolved.Reader))
                     .TypeFacts(resolved.Handle)?.Hierarchy;
-            var parentAliases = parentFacts?.InterfaceAliasTargets;
-            if (parentAliases is not null && !parentFacts!.Interfaces.IsDefaultOrEmpty)
-                foreach (var edge in parentFacts.Interfaces)
-                    if (edge is TypeNode.Fqn source && parentAliases.ContainsKey(source.Name))
-                    {
-                        var inherited = SubstituteTypeParameters(inheritedSignatures.FromTypeNode(source), arguments);
-                        projected.TryAdd(TypeKey(inherited), inherited);
-                    }
-            foreach (var parentHandle in inheritedDefinition.GetInterfaceImplementations())
+            foreach (var (parentHandle, edge) in MetadataAttributes.DeclaredInterfaces(inheritedDefinition, parentFacts))
             {
+                if (edge is not null)
+                {
+                    var inherited = SubstituteTypeParameters(inheritedSignatures.FromTypeNode(edge), arguments);
+                    projected.TryAdd(TypeKey(inherited), inherited);
+                    continue;
+                }
                 var parent = resolved.Reader.GetInterfaceImplementation(parentHandle).Interface;
-                if (IsCurrentExistentialCarrier(resolved.Reader, parent) || Replaced(resolved.Reader, parent, parentAliases)) continue;
+                if (IsCurrentExistentialCarrier(resolved.Reader, parent)) continue;
                 var parentType = SubstituteTypeParameters(
                     inheritedSignatures.DecodeEntity(parent, inheritedContext, platform: false),
                     arguments);
@@ -6633,9 +6633,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     // The base edge has one declaration-owned role, independent of its physical classifier or generic arity.
     // Restore it in that role: nullable representation frames can add CLR parameters, and an authoritative Kotlin
     // base must not be discarded because its argument count differs from the physical TypeSpec.
-    // Interface corrections match by Kotlin classifier identity, not position or physical arity: projection drops
-    // non-generic shadows and collapses the `IComparable` bridge, so a physical interface index would line up with
-    // nothing. Only recorded corrections replace these interfaces; untouched edges retain their normal projection.
+    // ProjectedPublicInterfaces already applied direct InterfaceImpl replacements before flattening.
     //
     // A TYPE-PARAMETER BOUND is the same fact one level down and rides the same carrier's `bounds`. `class Box<T :
     // Sink<Int?>>` constrains T to a physical `Sink<object>`, so a consumer that re-derived the bound from the CLR
@@ -6650,35 +6648,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         IReadOnlySet<int> capturedSourceIndices, int? projectedBaseIndex)
     {
         if (hierarchy is null) return;
-        var pre = new List<KType>();
         if (hierarchy.Base is { } parent)
         {
             var sourceBase = signatures.FromTypeNode(parent);
             if (projectedBaseIndex is int index) result.Supertype[index] = sourceBase;
             else result.Supertype.Insert(0, sourceBase);
         }
-        if (!hierarchy.Interfaces.IsDefaultOrEmpty)
-            foreach (var edge in hierarchy.Interfaces)
-            {
-                var source = signatures.FromTypeNode(edge);
-                if (!signatures.IsCompilerOwnedSlotCarrier(source)) pre.Add(source);
-            }
         RestoreErasedBounds(hierarchy, result, signatures, capturedSourceIndices);
         RestoreKotlinVariances(hierarchy, result, capturedSourceIndices);
-        if (pre.Count == 0) return;
-        for (var i = 0; i < result.Supertype.Count; i++)
-        {
-            var cur = result.Supertype[i];
-            if (!cur.HasClassName) continue;
-            var match = pre.FirstOrDefault(p => p.HasClassName && p.ClassName == cur.ClassName);
-            if (match is not null) result.Supertype[i] = match;
-        }
-        // A physical projection can collapse a generic interface into its non-generic CLR face. That face is
-        // deliberately absent from the Kotlin projection, so restore its declaration-owned source edge as well.
-        foreach (var source in pre)
-            if (source.HasClassName && !result.Supertype.Any(current => current.HasClassName
-                    && current.ClassName == source.ClassName))
-                result.Supertype.Add(source);
     }
 
     private static void RestoreErasedBounds(TypeHierarchyMetadata hierarchy, Class result,

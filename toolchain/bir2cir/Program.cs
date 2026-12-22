@@ -1694,6 +1694,9 @@ sealed class Pipeline
                 root.Types = root.Types.Value.Where(type => !externalCanonicalTypes.Contains(TypedCirProjection.TypeName(type))).ToArray();
 
         // Compare against the attributes and declarations that will actually be emitted.
+        // Direct edges now have their final physical shape. Assign InterfaceImpl
+        // rows before encoding hierarchy deltas; CIR preserves this vector.
+        PhysicalInterfaceIdentity.ApplyAll(physicalDocuments, refs);
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         var definitions = RoundtripMetadata.LocalDefinitions(physicalDocuments);
         // MethodSemantics belongs to the emitted module, independent of
@@ -1837,8 +1840,8 @@ sealed class Pipeline
             localTypes: emittedLocalTypes,
             interfaceMarkers: valueRepresentations.InterfaceMarkers,
             file: file.OutputName)).ToArray();
-        var declarations = PhysicalInterfaceIdentity.ApplyAll(ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
-            new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs), refs);
+        var declarations = ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
+            new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs);
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;

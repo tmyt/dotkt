@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
 
@@ -79,21 +81,36 @@ sealed partial class ReferenceMetadataIndex
         baseType = physical.SourceFacts?.Base is { } sourceBase
             ? Restore(sourceBase, source: true) as TypeNode.Fqn
             : Restore(physical.Base, source: false) as TypeNode.Fqn;
-        var replaced = physical.SourceFacts?.InterfaceAliasTargets?.Values
-            .ToHashSet(StringComparer.Ordinal);
-        var restored = physical.Interfaces.Where(edge => replaced == null || !replaced.Contains(edge.Name)
-                && !(edge.Args is { Length: > 0 } args && replaced.Contains(edge.Name + "`" + args.Length)))
-            .Select(edge => (TypeNode.Fqn)Restore(edge, source: false)).ToList();
-        if (physical.SourceFacts is { } facts && !facts.Interfaces.IsDefaultOrEmpty)
-            foreach (var sourceType in facts.Interfaces)
-            {
-                if (sourceType is TypeNode.Fn) continue; // function values are not nominal CLR interface edges
-                var edge = (TypeNode.Fqn)Restore(sourceType, source: true);
-                restored.RemoveAll(candidate => SameNominalTypeDefinition(edge, candidate));
-                restored.Add(edge);
-            }
-        interfaces = restored.Distinct().ToArray();
+        var edges = physical.SourceFacts is { InterfaceRows.IsDefaultOrEmpty: false } || lookup.KotlinAssembly != null
+            ? SourceInterfaceEdges(DefinitionOf(lookup), physical.SourceFacts)
+            : physical.Interfaces.Select(edge => (edge, false));
+        interfaces = edges.Select(pair => (TypeNode.Fqn)Restore(pair.Item1, pair.Item2)).Distinct().ToArray();
         return true;
+    }
+
+    // Reflection's GetInterfaces() includes ancestors. A source correction
+    // belongs only to the direct edges of this exact TypeDef. The caller's
+    // hierarchy walk visits the remaining ancestors in their own frames.
+    IEnumerable<(TypeNode.Fqn Edge, bool Source)> SourceInterfaceEdges(Type owner, TypeHierarchyMetadata facts)
+    {
+        var reader = _universe.ModuleMetadata(owner.Module);
+        var definition = reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(owner.MetadataToken));
+        TypeNode.Fqn Nominal(string scope, string name)
+        {
+            var selected = ScopedDefinition(owner, reader, scope, name);
+            return ReferenceMetadataReader.HasKotlinOwnerContract(selected)
+                ? new TypeNode.Fqn(ReferenceMetadataReader.ExactPhysicalMetadataName(selected)) {
+                    KotlinAssembly = selected.Assembly.GetName().Name }
+                : ClrDefinitionType(selected);
+        }
+        foreach (var (row, source) in MetadataAttributes.DeclaredInterfaces(definition, facts))
+        {
+            if (source is TypeNode.Fqn declared) yield return (declared, true);
+            // A function supertype is not a nominal CLR interface.
+            else if (source == null)
+                yield return ((TypeNode.Fqn)NativeSignatureReader.Type(reader,
+                    reader.GetInterfaceImplementation(row).Interface, nominal: Nominal), false);
+        }
     }
 
     string SourceHierarchyName(string name) => Vocabulary.SemanticTypeDefs.TryGetValue(name, out var exact) ? exact : name;

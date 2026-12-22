@@ -53,7 +53,9 @@ internal sealed record TypeMetadata(
 internal sealed record TypeHierarchyMetadata(
     TypeNode? Base = null,
     ImmutableArray<TypeNode> Interfaces = default,
-    ImmutableSortedDictionary<string, string>? InterfaceAliasTargets = null,
+    // One direct InterfaceImpl ordinal per restored interface (-1 for a
+    // source-only edge). Multiple source interfaces can share one CLI row.
+    ImmutableArray<int> InterfaceRows = default,
     ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>? Bounds = null,
     ImmutableSortedDictionary<int, string>? Variances = null,
     NullableRepresentationFrame? NullableFrame = null,
@@ -70,7 +72,7 @@ internal sealed record TypeHierarchyMetadata(
 
     // A bound row with no entries is significant even when the other facts are absent.
     internal int PartCount => (Base is null ? 0 : 1) + (Interfaces.IsDefaultOrEmpty ? 0 : 1) +
-        (InterfaceAliasTargets is { Count: > 0 } ? 1 : 0) + (Bounds is { Count: > 0 } ? 1 : 0) +
+        (InterfaceRows.IsDefaultOrEmpty ? 0 : 1) + (Bounds is { Count: > 0 } ? 1 : 0) +
         (Variances is { Count: > 0 } ? 1 : 0) + (NullableFrame is null ? 0 : 1) +
         (FirParents is null ? 0 : 1);
 }
@@ -261,10 +263,10 @@ internal static class TypeMetadataCodec
             writer.Write("firParents"); writer.WriteMapHeader(parents.Count);
             foreach (var (position, index) in parents) { writer.Write(position); writer.Write(index); }
         }
-        if (value.InterfaceAliasTargets is { Count: > 0 } aliases)
+        if (!value.InterfaceRows.IsDefaultOrEmpty)
         {
-            writer.Write("interfaceAliasTargets"); writer.WriteMapHeader(aliases.Count);
-            foreach (var (source, target) in aliases) { IrMessagePack.WriteString(ref writer, source); IrMessagePack.WriteString(ref writer, target); }
+            writer.Write("interfaceRows"); writer.WriteArrayHeader(value.InterfaceRows.Length);
+            foreach (var row in value.InterfaceRows) writer.Write(row);
         }
         if (value.Bounds is { Count: > 0 } bounds)
         {
@@ -290,7 +292,7 @@ internal static class TypeMetadataCodec
         TypeNode? parent = null;
         ImmutableArray<TypeNode> interfaces = default;
         ImmutableSortedDictionary<int, int>? firParents = null;
-        ImmutableSortedDictionary<string, string>? aliases = null;
+        ImmutableArray<int> rows = default;
         ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>? bounds = null;
         ImmutableSortedDictionary<int, string>? variances = null;
         NullableRepresentationFrame? frame = null;
@@ -304,15 +306,10 @@ internal static class TypeMetadataCodec
                     for (var n = reader.ReadMapHeader(); n > 0; --n) links.Add(reader.ReadInt32(), reader.ReadInt32());
                     firParents = links.ToImmutable();
                     break;
-                case "interfaceAliasTargets" when aliases is null:
-                    var items = reader.ReadMapHeader();
-                    if (items < 1 || items > (reader.Sequence.Length - reader.Consumed) / 2)
-                        throw new FormatException("invalid interface alias count");
-                    var builder = ImmutableSortedDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
-                    for (var j = 0; j < items; j++)
-                        if (!builder.TryAdd(ReadText(ref reader), ReadText(ref reader)))
-                            throw new FormatException("duplicate interface alias target");
-                    aliases = builder.ToImmutable();
+                case "interfaceRows" when rows.IsDefault:
+                    var indices = ImmutableArray.CreateBuilder<int>(reader.ReadArrayHeader());
+                    while (indices.Count < indices.Capacity) indices.Add(reader.ReadInt32());
+                    rows = indices.MoveToImmutable();
                     break;
                 case "bounds" when bounds is null:
                     bounds = ReadIndexed(ref reader, physicalArity,
@@ -336,7 +333,7 @@ internal static class TypeMetadataCodec
             foreach (var vector in bounds.Values)
                 foreach (var bound in vector)
                     DeclarationIdentityCodec.CheckSignatureVariables(bound, arity: null, ownerArity: sourceArity);
-        return new(parent, interfaces, aliases, bounds, variances, frame, firParents);
+        return new(parent, interfaces, rows, bounds, variances, frame, firParents);
     }
 
     private delegate T ReadValue<T>(ref MessagePackReader reader);
@@ -427,8 +424,7 @@ internal static class TypeMetadataCodec
         }
         if (value.Hierarchy is { } hierarchy && (hierarchy.PartCount == 0 || hierarchy.NullableFrame is { RequiresMetadata: false } ||
             hierarchy.Bounds?.Any(pair => pair.Key < 0 || pair.Value.IsDefault) == true ||
-            hierarchy.Variances?.Any(pair => pair.Key < 0 || pair.Value is not ("in" or "out")) == true ||
-            hierarchy.InterfaceAliasTargets?.Any(pair => pair.Key.Length == 0 || string.IsNullOrEmpty(pair.Value)) == true))
+            hierarchy.Variances?.Any(pair => pair.Key < 0 || pair.Value is not ("in" or "out")) == true))
             throw new FormatException("invalid type hierarchy");
         if (value.ManagedReference is { } reference &&
             (string.IsNullOrEmpty(reference.Owner) ||

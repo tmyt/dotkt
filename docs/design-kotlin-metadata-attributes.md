@@ -183,7 +183,7 @@ Node pools, offsets and compression are encoding, not new facts.
 | M0, C4, S1–4 • `SlotIdentity`, `FirMethodTypes.Project`, `StampSlot`, `Fields` | Non-positional layout, source-occurrence references and ABI type differences for a signature, parameter, result or field | K/B interpret the physical operand as an exact, erased or suspend-function view | Reordered, inserted and erased operands need their actual mapping and role. Equal type graphs at different positions are not a link. A direct reference replaces a type payload only within the original binder scope. |
 | M0, S0,5–7 • `PreferFirRoles`, `SlotFacts` | Receiver/context position differences; context count, receiver-function and bottom distinctions not already supplied by a source type | K reconstructs the calling form; B supplies receiver/contexts | Ordinary CLI arguments, delegates and a void/object result do not encode the receiver, contexts or Nothing distinction. Do not repeat a distinction present on the selected FIR type. |
 | M0,4 • `FinalizeMethodMetadata` | Suspend convention and logical result difference | K exposes suspend; B selects the cold call and logical result | A Task, continuation or synchronous entry need not implement the original calling convention. A changed result may refer to different binders. A dispatch edge is not its result type. |
-| T1,5, M3 • `FirOwner.Delta`, `PendingTypeVariance.Apply`, `SameDeclaredBounds` | Generic bound, variance and parent/interface differences, including a cleared row or alias target | B closes applications and follows the selected source contract; K projects the Kotlin hierarchy | CLR constraints may be split, erased or synthetic. Without the divergent row, a consumer would impose a physical constraint on the source or use a different supertype. |
+| T1,5, M3 • `SourceTypeFacts.Merge`, `PhysicalInterfaceIdentity`, `FirOwner.Delta`, `PendingTypeVariance.Apply`, `SameDeclaredBounds` | Generic bound, variance and parent/interface differences, including a cleared bound and the affected direct InterfaceImpl ordinal | B closes applications and follows the selected source contract; K projects the Kotlin hierarchy | CLR constraints may be split, erased or synthetic. Without the divergent row, a consumer would impose a physical constraint on the source or use a different supertype. |
 | T0–3, M0–1, C1,3,5 • `StampTypeHeaders`, `CallableDelta`, `MemberVisibility` | Unlinked surface only: distinct logical spelling, visibility, modality, constructor kind, reified positions, inner/object/value distinction or inherited exposure | K/B interpret an exported synthetic obligation, omitted source declaration or the separately built stdlib | There is no directly linked FIR fact here. If the CLI itself gives the answer use it. A widened entry, synthetic bridge or private storage cannot otherwise say which source surface it represents. This is not an alternative source declaration for a linked API. |
 | M0,8 • companion placement, `FinalizeMethodMetadata` | Receiver on the selected host, or omitted for an external companion extension; explicit extension for a distinct or unlinked entry | K/B use the entry's actual logical argument positions; K exposes an external extension with its receiver | A static MethodDef does not say which receiver was removed or whether to expose an extension. The linked FIR declaration already supplies its receiver, name and kind. |
 
@@ -259,8 +259,9 @@ metadata name. Keep that information on the entry.
 Keep the chosen base and ordered interface edges when they differ from
 the physical hierarchy. In the same binder frame, a type expression can
 refer to a supertype position of that FIR class instead of copying the
-expression. This shares a value, not a declaration: the reader does not
-choose a base, classify a parent or reorder interfaces.
+expression. This shares a value, not a declaration. Lowering fixes the
+association with the affected physical edge; neither reader chooses a
+parent by comparing classifiers, type arguments or signatures.
 
 Use the visibility of the linked FIR class, callable or field's property
 even when CLR access was widened. FIR also supplies callable modality
@@ -426,15 +427,25 @@ TYPE-LEVEL carrier:
 | carrier | rides | payload |
 |---|---|---|
 | `KotlinDotKtAbi` key 4 | TypeDef | the exact Kotlin TypeNode represented by a physical declaration |
-| `KotlinDotKtAbi` key 5 | TypeDef | `{base?, interfaces?, interfaceAliasTargets?, bounds?, variances?, nullableFrame?}`; source edges and generic deltas |
+| `KotlinDotKtAbi` key 5 | TypeDef | `{base?, interfaces?, firParents?, interfaceRows?, bounds?, variances?, nullableFrame?}`; source edges and generic deltas |
 
 The payload is the same opaque TypeNode encoding every other carrier uses, so no new format is introduced; `bounds`
 maps a TYPE parameter's index to the pre-erasure list of that parameter's upper bounds, which erase for the same
 reason and are lost the same way. Each member is recorded only where the erasure actually moved that position — an
 edge it did not touch is not in the hierarchy record, so the consumer's own projection decisions for it stand — and an
-ordinary type with no deltas has no hierarchy section. dll2klib reads these facts back (`RestoreErasedSupertypes`): `base` replaces
-the single base edge by its declaration role; `interfaces` corrects projected edges by Kotlin classifier identity;
-`bounds` is applied to the type parameter at that index. Physical representation arity does not select source facts.
+ordinary type with no deltas has no hierarchy section. `base` replaces the single base edge by its declaration
+role; `bounds` is applied to the type parameter at that index.
+
+For a changed interface, keep the source expression from the first pass that needs it. Subsequent passes
+still operate on that same edge, even when a nullable representation adds physical arguments. When a pass
+removes or combines edges it remaps the affected ordinals. The result, `interfaceRows`, associates each
+correction with a direct InterfaceImpl on this TypeDef, or -1 for a source-only edge. Distinct protocols
+can share one physical row. Neither a FIR supertype list nor the final InterfaceImpl rows identify this
+lossy mapping. `firParents` supplies any of the source expressions already present in the linked FIR class.
+
+Both dll2klib and bir2cir apply these links to the direct rows before following ancestors or projecting
+the remaining interfaces. A correction does not suppress other constructions of that interface. Physical
+dispatch and MethodImpl still use the original CLI declarations.
 
 Variance comes from the selected CLR `GenericParam` flags unless the source slot differs. `bir2cir` compares the
 source slot with the final physical flag using the declaration frame. `variances` keeps only differences, such as
