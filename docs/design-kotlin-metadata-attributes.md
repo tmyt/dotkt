@@ -29,7 +29,7 @@ Names below omit the CLR `Attribute` suffix.
 | KotlinMetadata | One assembly record. The upstream FIR serializer owns Kotlin declarations, annotations, contracts, type aliases, modifiers and plugin data. These describe the source API, not the transformed IR. |
 | KotlinDotKtAbi | The selected TypeDef, member, parameter or return row determines the record schema. Properties use their selected accessor slots. A field's slot belongs inside its member record. These describe how to use the physical representation, not a second Kotlin API. |
 | KotlinBody | The executable BIR needed across modules, not present in FIR metadata. On methods and constructors, index -1 denotes the whole body; on a parameter the index selects the source default. |
-| KotlinClassifierIdentity | Runtime KClass token, declaration, name and interface retention for erased or substituted classifiers. The declaration token has a trimming contract. |
+| KotlinClassifierIdentity | Runtime KClass token, declaration, name and interface retention for erased, local, substituted or physically relocated classifiers. The declaration token has a trimming contract. |
 | KotlinCompanionInstance | The declaring type points to its companion carrier. The runtime can inspect the type directly. |
 | KotlinAliasedCompanionInstance | Repeated runtime assembly registrations for types owned by another assembly. Those types cannot carry the preceding local link. |
 | KotlinBasicEnum | Runtime classification on an enum TypeDef, including enums with no literals. |
@@ -121,7 +121,7 @@ and what would be lost without it. Omit empty groups.
 | Implementation origin, accessor pair and source association; event adder or inherited event edge | K/B associate generated accessors and override bodies with the logical member | A MethodImpl body need not be the ordinary accessor. Only a unique Property/Event MethodSemantics edge supplies its own name, kind and pairing. An unrelated method with a matching prefix is not an accessor. |
 | Lateinit-state method, singleton field, value storage field and optional getter | B tests initialization, loads singletons and accesses unboxed storage | The CLI does not connect an accessor to an initialization test, a type to its unboxing endpoint or an object to its singleton. Use the selected rows; never inspect bodies or look for a generated spelling. |
 | Rich enum class → name/ordinal fields, values/valueOf methods and entry FieldDefs in FIR order | K/B bind generated enum operations to the exact definitions | A class-backed enum has no CLI enum table. The class's FIR extension carries the row operands. Only a source-less header (e.g. the stdlib) carries these edges and entry names in the ABI record. The runtime reflection API does not participate in compiler lookup. |
-| Placement edge: companion or static host → owning type; representation → source type | K projects nesting and enum entries; B resolves static and erased views | Lifted types are ordinary CLI classes. Follow the companion or classifier identity Type operand. A static host needs its owner's TypeDef token because no CLI association identifies it. Protected nesting uses the child's own visibility, never a name list. |
+| Placement edge: companion or static host → owning type; representation → source type | K projects nesting and enum entries; B resolves static and erased views | Lifted types are ordinary CLI classes. Follow the companion or classifier identity Type operand. A static host needs its owner's TypeDef token because no CLI association identifies it. Protected nesting uses the child's own visibility, never a name list. For descendants moved to a static host, runtime `KClass` cannot read FIR. The classifier identity retains the source name; a stdlib declaration without FIR shares this fact. |
 | Managed-reference interface → owner, optional original declaration, slot map, slot and invoker methods | B invokes a captured managed-reference contract | Physical generic indices and the calling endpoint of a synthesized contract are not source parameters or virtual overrides. |
 
 #### Invocation and type decisions
@@ -420,6 +420,11 @@ bits and just the differing types, keyed by source position (0 for the result,
 1 onwards for parameters). Neither an added CLR witness nor a parameter move
 changes these indices. Without a corresponding FIR signature or matching
 positions, the callable supplies its own types.
+For a property exposed as a field, the `dotkt.field` operand selects its
+FieldDef. A slot on that field may refer to the linked property's FIR
+result (position 0) instead of storing that type again. An unlinked field
+or a genuinely different lowered type cannot use that occurrence.
+
 The selected FIR method supplies its bounds (including explicit empty bounds)
 and positional slot types by default, even without any binding attribute or
 return Param row. This does not create an overload signature. Lowering records

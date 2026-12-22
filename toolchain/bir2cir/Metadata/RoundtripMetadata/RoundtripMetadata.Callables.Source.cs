@@ -218,7 +218,8 @@ static partial class RoundtripMetadata
             if (type.RoundtripTypeFacts != null &&
                 firLinks is FirLinks publication && type.DefinitionKey.OrDefault() is { } typeKey &&
                 publication.Owners.TryGetValue(typeKey, out var sourceOwner))
-                type.RoundtripTypeFacts = sourceOwner.Delta(type.RoundtripTypeFacts, physical.Length);
+                type.RoundtripTypeFacts = sourceOwner.Delta(type.RoundtripTypeFacts, physical.Length,
+                    publication.Transformed.Contains(typeKey));
             if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode, firLinks as FirLinks);
             Fields(type.Fields.OrEmpty(), implementation);
             foreach (var constructor in type.Ctors.OrEmpty())
@@ -350,7 +351,9 @@ static partial class RoundtripMetadata
                         new MemberMetadata((MemberFlags)field.RoundtripMemberFlags.OrDefault(),
                             Visibility: MemberVisibility(field.RoundtripCallableVisibility, field.Vis),
                             CompanionExtension: MemberExtension(field.RoundtripCompanionExtension),
-                            FieldSlot: SlotFacts(field.RoundtripSlot))));
+                            FieldSlot: SlotFacts(field.RoundtripSlot)),
+                        firProperty: identity != null && firLinks is FirLinks source
+                            ? source.Fields.GetValueOrDefault(identity) : null));
                 field.RoundtripSlot = default;
                 field.RoundtripCallableVisibility = default;
                 field.RoundtripMemberFlags = default;

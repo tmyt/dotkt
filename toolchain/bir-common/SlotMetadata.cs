@@ -66,10 +66,11 @@ internal static class SlotMetadataCodec
         return BirCarrier.EncodeMetadata((value, source), Write);
     }
 
-    internal static void WriteField(ref MessagePackWriter writer, SlotMetadata value)
+    internal static void WriteField(ref MessagePackWriter writer, SlotMetadata value, TypeNode? property)
     {
         Validate(value, SlotMetadataTarget.Field);
-        Write(ref writer, (value, null));
+        Write(ref writer, (value, property is null ? null :
+            new SlotSignatureNode(new(null, InFir: true), property)));
     }
 
     private static void Write(ref MessagePackWriter writer, (SlotMetadata Value, SlotSignatureNode? Source) input)
@@ -234,7 +235,7 @@ internal static class SlotMetadataCodec
     {
         if (occurrence.ParameterIndex is int index
             ? target != SlotMetadataTarget.Parameter || index < 0
-            : target != SlotMetadataTarget.Return)
+            : target != SlotMetadataTarget.Return && !(target == SlotMetadataTarget.Field && occurrence.InFir))
             throw new FormatException("signature reference does not describe this slot target");
     }
 

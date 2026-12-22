@@ -88,6 +88,7 @@ static partial class RoundtripMetadata
     {
         internal readonly HashSet<BirFunctionDeclaration> NativeSlots = new(ReferenceEqualityComparer.Instance);
         internal readonly HashSet<string> Transformed = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, TypeNode> Fields = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FirMethodTypes> Types = new(StringComparer.Ordinal);
         internal readonly List<string> Supplemental = [];
         internal readonly List<(BirFileDeclaration File, byte[] Payload, List<(int Offset, string Key)> References)> Modules = [];
@@ -133,6 +134,11 @@ static partial class RoundtripMetadata
                     var declarations = new FirCallableTypes(part);
                     foreach (var (operand, source) in declarations.TypeLinks())
                         linked.Owners.Add(references[operand - 1].Key, source);
+                    foreach (var (operand, fieldType) in declarations.FieldLinks())
+                    {
+                        var selected = references[operand - 1].Key;
+                        if (!linked.Transformed.Contains(selected)) linked.Fields.Add(selected, fieldType);
+                    }
                     foreach (var link in declarations.Links())
                     {
                         var selected = references[link.Operand - 1].Key;

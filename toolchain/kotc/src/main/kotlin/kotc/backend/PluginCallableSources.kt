@@ -12,7 +12,7 @@ import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
 import org.jetbrains.kotlin.ir.declarations.*
 
-/** Associate FIR declarations with IR targets, even when a plugin replaces a callable. */
+/** Associate FIR declarations with the surviving IR targets, including plugin replacements. */
 class PluginCallableSources internal constructor(private val frontend: MetadataFrontendPipelineArtifact) : IrGenerationExtension {
     // Snapshot the binder and value occurrences, not just the mutable function.
     // A plugin may reorder parameters in place without changing their count.
@@ -33,7 +33,15 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
             else (metadata as? FirMetadataSource.Function)?.fir
     }
 
-    private fun visit(container: IrDeclarationContainer, classes: MutableMap<FirRegularClass, IrClass>, action: (IrFunction) -> Unit) {
+    private fun IrClass.fir() = (metadata as? FirMetadataSource.Class)?.fir as? FirRegularClass
+    private fun IrClass.layout() = generateSequence(this) { if (it.isInner) it.parent as? IrClass else null }
+        .flatMap { it.typeParameters }.map { Triple(it.symbol, it.variance, it.superTypes.toList()) }.toList()
+    private inner class OriginalClass(val target: IrClass) {
+        val layout = target.layout()
+    }
+    private val originalClasses = mutableMapOf<FirRegularClass, OriginalClass>()
+
+    private fun visit(container: IrDeclarationContainer, onClass: (IrClass) -> Unit, action: (IrFunction) -> Unit) {
         for (decl in container.declarations) {
             // FIR may expose members inherited through a non-public supertype.
             // Visit its declarations too; the FIR serializer owns API visibility.
@@ -44,24 +52,17 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
                 is IrProperty -> decl.getter?.takeUnless { it.isFakeOverride || Visibilities.isPrivate(it.visibility.delegate) }
                     ?.let { action(it) }
                 is IrClass -> {
-                    val source = (decl.metadata as? FirMetadataSource.Class)?.fir as? FirRegularClass
-                    if (source != null) {
-                        val previous = classes[source]
-                        val original = originalClasses[source]
-                        if (previous == null || decl === original) classes[source] = decl
-                        else if (previous !== original && previous !== decl)
-                            error("Multiple IR classes claim the Kotlin declaration ${source.symbol}")
-                    }
-                    visit(decl, classes, action)
+                    onClass(decl)
+                    visit(decl, onClass, action)
                 }
             }
         }
     }
 
-    private val originalClasses = mutableMapOf<FirRegularClass, IrClass>()
-
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
-        for (file in moduleFragment.files) visit(file, originalClasses) { fn ->
+        for (file in moduleFragment.files) visit(file, { type ->
+            type.fir()?.let { originalClasses[it] = OriginalClass(type) }
+        }) { fn ->
             fn.fir()?.let { originals[it] = Original(fn, (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner) }
         }
     }
@@ -70,14 +71,27 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
         val live = mutableSetOf<IrFunction>()
         val bindings = mutableMapOf<FirCallableDeclaration, IrFunction>()
         val representatives = mutableMapOf<FirCallableDeclaration, MutableList<IrFunction>>()
-        val classes = mutableMapOf<FirRegularClass, IrClass>()
-        for (file in result.irModuleFragment.files) visit(file, classes) { fn ->
+        val liveClasses = mutableSetOf<IrClass>()
+        for (file in result.irModuleFragment.files) visit(file, liveClasses::add) { fn ->
             live += fn
             fn.fir()?.let {
                 if (it in originals) representatives.getOrPut(it) { mutableListOf() }.add(fn)
                 bindings[it] = fn
             }
         }
+        // A surviving original owns the link even if a plugin cleared its
+        // metadata or copied it onto helpers earlier in traversal order.
+        val classes = mutableMapOf<FirRegularClass, IrClass>()
+        for ((source, original) in originalClasses)
+            if (original.target in liveClasses) classes[source] = original.target
+        for (type in liveClasses) {
+            val source = type.fir() ?: continue
+            if (originalClasses[source]?.target in liveClasses) continue
+            check(classes.put(source, type) == null) { "Multiple IR replacements claim the Kotlin declaration ${source.symbol}" }
+        }
+        val changedClasses = classes.filter { (source, type) ->
+            originalClasses[source]?.layout?.let { it != type.layout() } == true
+        }.values.toSet()
         for ((source, original) in originals) {
             val candidates = representatives[source].orEmpty()
             val livePropertyGetter = original.property?.getter?.takeIf { it in live && it.correspondingPropertySymbol == original.property.symbol }
@@ -90,12 +104,12 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
             }
             bindings[source] = fn
         }
-        return serializeDeclarations(frontend, result, bindings, classes, emitter) { declaration, target ->
+        return serializeDeclarations(frontend, result, bindings, classes, changedClasses, emitter) { declaration, target ->
             // Without IR extensions the capture pass is not installed.
             val original = originals[declaration] ?: return@serializeDeclarations false
             val before = if (target === (target as? IrSimpleFunction)?.correspondingPropertySymbol?.owner?.setter)
                 original.setterLayout else original.layout
-            before != target.layout()
+            target.parent in changedClasses || before != target.layout()
         }
     }
 }

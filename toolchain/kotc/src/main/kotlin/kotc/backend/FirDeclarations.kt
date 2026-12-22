@@ -19,6 +19,7 @@ import org.jetbrains.kotlin.fir.serialization.isNotPrivateOrShouldBeSerialized
 import org.jetbrains.kotlin.fir.serialization.FirKLibSerializerExtension
 import org.jetbrains.kotlin.fir.serialization.serializeSingleFirFile
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrEnumEntry
 import org.jetbrains.kotlin.ir.expressions.IrSyntheticBodyKind
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
@@ -40,6 +41,7 @@ internal fun serializeDeclarations(
     result: Fir2IrActualizedResult,
     targets: Map<FirCallableDeclaration, IrFunction>,
     classes: Map<FirRegularClass, IrClass>,
+    changedClasses: Set<IrClass>,
     emitter: BirEmitter,
     changedLayout: (FirCallableDeclaration, IrFunction) -> Boolean,
 ): String {
@@ -62,6 +64,7 @@ internal fun serializeDeclarations(
             if (declaration is FirRegularClass) {
                 val target = classes[declaration] ?: return data
                 val key = emitter.classDefinitions.getOrPut(target) { "type:${emitter.classDefinitions.size}" }
+                if (target in changedClasses) transformed += key
                 val role = if (target.declaresClrClassAbi()) "dotkt.nativeType" else "dotkt.type"
                 val bound = data + (role to reference(key))
                 if (!emitter.isRichEnum(target)) return bound
@@ -73,9 +76,14 @@ internal fun serializeDeclarations(
                 fields.put(reference(emitter.storageDeclarationId(target, "enum-ordinal")))
                 fields.put(reference(emitter.declarationId(target.richEnumApi(IrSyntheticBodyKind.ENUM_VALUES))))
                 fields.put(reference(emitter.declarationId(target.richEnumApi(IrSyntheticBodyKind.ENUM_VALUEOF))))
+                // A plugin can replace the class. FIR storage still points at
+                // the original entries; IR copies retain their attribute owner.
+                val live = target.declarations.filterIsInstance<IrEnumEntry>().groupBy { it.attributeOwnerId }
                 for (entry in entries) {
-                    val ir = components.classifierStorage.getIrEnumEntrySymbol(entry).owner
-                    fields.put(reference(emitter.storageDeclarationId(ir, "enum-entry")))
+                    val original = components.classifierStorage.getIrEnumEntrySymbol(entry).owner
+                    val candidates = live.getValue(original.attributeOwnerId)
+                    val selected = if (original in candidates) original else candidates.single()
+                    fields.put(reference(emitter.storageDeclarationId(selected, "enum-entry")))
                 }
                 return bound + ("dotkt.richEnum" to fields.array())
             }
@@ -84,8 +92,11 @@ internal fun serializeDeclarations(
             val property = (target as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
             if (property != null && emitter.companionReceiverType(property) == null &&
                 (if (property.parent is IrFile) !emitter.accessorRoutedTopLevelProperty(property)
-                 else property.isConst || emitter.isClrField(property)))
-                return data + ("dotkt.field" to reference(emitter.storageDeclarationId(property, "property")))
+                 else property.isConst || emitter.isClrField(property))) {
+                val id = emitter.storageDeclarationId(property, "property")
+                if (changedLayout(declaration, target)) transformed += id
+                return data + ("dotkt.field" to reference(id))
+            }
             val id = emitter.declarationIdForPhysicalAllocation(target) ?: return data
             if (changedLayout(declaration, target)) transformed += id
             val setter = property?.setter?.let { fn ->

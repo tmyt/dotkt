@@ -18,8 +18,8 @@ static partial class RoundtripMetadata
     }
 
     static BirAttribute MemberAttribute(MemberMetadataTarget target, MemberMetadata value, int sourceArity = 0,
-        MemberPhysicalFrame? physicalFrame = null, DefinitionOperands operands = null) => value.IsEmpty ? null :
-        PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity, physicalFrame, operands));
+        MemberPhysicalFrame? physicalFrame = null, DefinitionOperands operands = null, TypeNode firProperty = null) => value.IsEmpty ? null :
+        PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity, physicalFrame, operands, firProperty));
 
     // Both binding codecs place their local definition rows in a final binary vector.
     static void LinkRows(BirAttribute binding, params string[] keys) => LinkRows(binding, keys, null);

@@ -1437,9 +1437,9 @@ sealed class Pipeline
         // Helpers added during invocation lowering are not part of this inventory.
         var capturedInvocations = CapturedGenericInvocation.PrepareLocalDeclarations(captured,
             flattenMissingOwners: substituteStdlibBuild);
+        KClassMemberBinding.BindDeclarations(captured, localExistentialOwners, refs);
         foreach (var source in captured)
         {
-            KClassMemberBinding.BindLocalDeclarations(source, localExistentialOwners, refs);
             RoundtripMetadata.PrepareMetadata(source, substituteStdlibBuild,
                 suspendTransitions.ReportMetadataIdentityTransfer);
             SuspendResidueLowering.DropModifier(source);

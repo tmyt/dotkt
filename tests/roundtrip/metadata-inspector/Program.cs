@@ -474,16 +474,23 @@ if (args is ["--decode-slot-carriers"])
     using var output = new Utf8JsonWriter(Console.OpenStandardOutput());
     var keys = input.RootElement.GetProperty("keys");
     var fir = new Dictionary<string, FirMethodTypes>();
+    var fields = new Dictionary<string, TypeNode>();
+    string Definition(int operand) => keys.GetProperty($"{Guid.Empty:N}:{operand:X8}").GetString()!;
     foreach (var module in input.RootElement.GetProperty("modules").EnumerateArray())
-    foreach (var link in MetadataAttributes.DecodeDeclarations(module[0].GetString()!, module[1].GetBytesFromBase64()).Links)
-        if (link.Types != null)
-            fir.Add(keys.GetProperty($"{Guid.Empty:N}:{link.Operand:X8}").GetString()!, link.Types);
+    {
+        var fragment = MetadataAttributes.DecodeDeclarations(module[0].GetString()!, module[1].GetBytesFromBase64());
+        foreach (var link in fragment.Links)
+            if (link.Types != null) fir.Add(Definition(link.Operand), link.Types);
+        foreach (var (token, type) in fragment.Fields)
+            fields.Add(Definition(token), type);
+    }
     output.WriteStartArray();
     foreach (var request in input.RootElement.GetProperty("slots").EnumerateArray())
     {
         var value = request[2].GetString() == "Field"
             ? MemberMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
-                MemberMetadataTarget.Field).FieldSlot ?? new SlotMetadata()
+                MemberMetadataTarget.Field, firProperty: request[3].GetString() is { } id
+                    ? fields.GetValueOrDefault(id) : null).FieldSlot ?? new SlotMetadata()
             : SlotMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
             Enum.Parse<SlotMetadataTarget>(request[2].GetString()!), occurrence =>
             {

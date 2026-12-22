@@ -102,6 +102,9 @@ internal sealed partial class MetadataAttributes
         internal readonly FirCallableTypes.Link[] Links = Parts.SelectMany(part =>
             new FirCallableTypes(part.Message).Links()).ToArray();
 
+        internal readonly Dictionary<int, TypeNode> Fields = Parts.SelectMany(part =>
+            new FirCallableTypes(part.Message).FieldLinks()).ToDictionary(link => link.Operand, link => link.Type);
+
         internal readonly HashSet<int> NativeTypes = Parts.SelectMany(part =>
             part.Message.Class.SelectMany(c => c.CompilerPluginData)
                 .Where(d => part.Message.Strings.String[d.PluginId] == "dotkt.nativeType")
@@ -271,11 +274,11 @@ internal sealed class FirOwner(Class declaration, int arity,
         };
     }
 
-    internal TypeMetadata Delta(TypeMetadata source, int physicalArity)
+    internal TypeMetadata Delta(TypeMetadata source, int physicalArity, bool changedBinders = false)
     {
         if (richEnum != null) source = source with { RichEnum = null };
         var hierarchy = source.Hierarchy;
-        var sharedFrame = (hierarchy?.NullableFrame?.SourceArity ?? physicalArity) == arity;
+        var sharedFrame = !changedBinders && (hierarchy?.NullableFrame?.SourceArity ?? physicalArity) == arity;
         if (sharedFrame && bounds != null && hierarchy?.Bounds is { } rows)
         {
             var remaining = rows.RemoveRange(bounds.Where(p => rows.TryGetValue(p.Key, out var row) &&
@@ -355,6 +358,26 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                     [.. owner.EnumEntry.Select(entry => fragment.Strings.String[entry.Name])], rich.Data.ToByteArray())) {
                 Classifier = new(path.PackageName, path.OwnerPath, path.Name)
             });
+        }
+    }
+
+    internal IEnumerable<(int Operand, TypeNode Type)> FieldLinks()
+    {
+        foreach (var source in Fields(fragment.Package.Property, null)) yield return source;
+        foreach (var owner in fragment.Class)
+            foreach (var source in Fields(owner.Property, owner)) yield return source;
+
+        IEnumerable<(int, TypeNode)> Fields(IEnumerable<Property> properties, Class? owner)
+        {
+            foreach (var property in properties)
+            foreach (var data in property.CompilerPluginData)
+            {
+                if (fragment.Strings.String[data.PluginId] != "dotkt.field") continue;
+                var token = BinaryPrimitives.ReadInt32LittleEndian(data.Data.Span);
+                if (token == 0) continue;
+                var read = Types(owner == null ? fragment.Package.TypeTable : owner.TypeTable, Frame(owner), property.TypeParameter);
+                if (read(property.ReturnType, property.ReturnTypeId) is { } type) yield return (token, type);
+            }
         }
     }
 

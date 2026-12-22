@@ -148,7 +148,18 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
             }
         }
     }
-    module.files.forEach(::visit)
+    for (file in module.files) {
+        val original = file.declarations.filterIsInstance<IrClass>().singleOrNull { it.name.asString() == "ClearedConstructor" }
+        if (original != null) {
+            // Helpers preceding the still-live original are not its TypeDef.
+            for (i in 1..2) file.declarations.add(0, original.deepCopyWithSymbols(file).also {
+                it.name = Name.identifier("PhysicalSibling$i")
+                it.metadata = original.metadata
+            })
+            original.metadata = null
+        }
+        visit(file)
+    }
     for (file in module.files) {
         val source = file.declarations.filterIsInstance<IrSimpleFunction>().firstOrNull(::target) ?: continue
         // Copying metadata onto a new IR helper must not give a second function the source signature.

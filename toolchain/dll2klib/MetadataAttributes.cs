@@ -506,7 +506,8 @@ internal sealed partial class MetadataAttributes
                 return logicalResult != null ? new MemberMetadata(MemberFlags.Suspend, Bounds: constraints, SuspendResult: logicalResult)
                     : constraints == null ? null : new MemberMetadata(Bounds: constraints);
             if (owner.Kind == HandleKind.FieldDefinition)
-                return MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Field);
+                return MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Field,
+                    firProperty: Module.Fields.GetValueOrDefault(MetadataTokens.GetToken(owner)));
             if (owner.Kind != HandleKind.MethodDefinition)
                 throw new BadImageFormatException("expected a MethodDef or FieldDef");
 

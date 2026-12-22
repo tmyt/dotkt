@@ -306,8 +306,8 @@ static class ReferenceMetadataReader
                     var publishesType = facts is
                         { Role: KotlinTypeRole.Authored or KotlinTypeRole.FileFacade, Companion: null };
                     metadata.AddTypeSpelling(ownerFqn, exactPhysicalOwner, semantic: publishesType && sourceName == null);
-                    // Relocation changes physical nesting. Only a direct FIR link
-                    // can supply a second source spelling for the selected row.
+                    // Relocation changes physical nesting. The source spelling
+                    // comes from the selected declaration, never its new parent.
                     if (publishesType && sourceName != null)
                         metadata.AddTypeSpelling(sourceName, exactPhysicalOwner, semantic: true);
                     var valueRepresentation = dotKtAuthored ? type.GetCustomAttributesData().SingleOrDefault(attribute =>
@@ -982,11 +982,17 @@ static class ReferenceMetadataReader
                 Signature = new(signature.Parameters.Select(BindProducer).ToArray(), BindProducer(signature.ReturnType)),
             } : pair.Value);
         var types = attributes.ReadTypeTable().ToDictionary(pair => pair.Key, pair => {
-            var classifier = attributes.FirClassifier((TypeDefinitionHandle)MetadataTokens.EntityHandle(pair.Key));
+            var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(pair.Key);
+            // A declaration without FIR (notably the stdlib) can still carry
+            // its own non-local Kotlin classifier identity. It is not a rule
+            // for spelling the type in terms of its physical enclosing class.
+            var sourceName = attributes.FirClassifier(handle) is { } classifier
+                ? NativeAnnotationValues.QualifiedClassifierName(classifier)
+                : pair.Value.Role == KotlinTypeRole.Authored ? attributes.ClassifierIdentity(handle)?.Name : null;
             return (pair.Value with {
                 Hierarchy = pair.Value.Hierarchy?.RewriteTypes(BindProducer),
                 Representation = BindProducer(pair.Value.Representation),
-            }, classifier == null ? null : NativeAnnotationValues.QualifiedClassifierName(classifier));
+            }, sourceName);
         });
         var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
             Origin = pair.Value.Origin is { } origin ? origin with {

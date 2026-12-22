@@ -101,19 +101,19 @@ internal static class MemberMetadataCodec
         MemberFlags.InheritedPublicDeclaration;
 
     internal static byte[] Encode(MemberMetadata value, MemberMetadataTarget target, int sourceArity = 0,
-        MemberPhysicalFrame? physicalFrame = null, DefinitionOperands? operands = null)
+        MemberPhysicalFrame? physicalFrame = null, DefinitionOperands? operands = null, TypeNode? firProperty = null)
     {
         Validate(value, target, sourceArity, physicalFrame);
         if (operands == null) return BirCarrier.EncodeMetadata(value,
-            (ref MessagePackWriter writer, MemberMetadata facts) => Write(ref writer, facts, null));
+            (ref MessagePackWriter writer, MemberMetadata facts) => Write(ref writer, facts, null, firProperty));
         var writer = new MessagePackWriter(operands.Output);
-        Write(ref writer, value, operands);
+        Write(ref writer, value, operands, firProperty);
         writer.Flush();
         return operands.Output.WrittenSpan.ToArray();
     }
 
     internal static MemberMetadata Decode(string codec, byte[] content, MemberMetadataTarget target, int sourceArity = 0,
-        MemberPhysicalFrame? physicalFrame = null, Guid module = default, int token = 0)
+        MemberPhysicalFrame? physicalFrame = null, Guid module = default, int token = 0, TypeNode? firProperty = null)
     {
         try
         {
@@ -152,7 +152,8 @@ internal static class MemberMetadataCodec
                     case CompanionExtension: companionExtension = ReadCompanionExtension(ref reader); break;
                     case InnerFactory: innerFactory = MemberInvocationCodec.ReadInner(ref reader, module); break;
                     case FieldSlot:
-                        fieldSlot = SlotMetadataCodec.Decode(BirCarrier.DotKtAbiV1, reader.ReadRaw().ToArray(), SlotMetadataTarget.Field);
+                        fieldSlot = SlotMetadataCodec.Decode(BirCarrier.DotKtAbiV1, reader.ReadRaw().ToArray(),
+                            SlotMetadataTarget.Field, firProperty == null ? null : _ => firProperty);
                         break;
                     case InvocationPlan: invocationPlan = MemberInvocationCodec.ReadPlan(ref reader, module); break;
                     case Callable:
@@ -225,7 +226,7 @@ internal static class MemberMetadataCodec
         MemberInvocationCodec.Validate(value.InnerFactory, value.InvocationPlan, physicalFrame);
     }
 
-    private static void Write(ref MessagePackWriter writer, MemberMetadata value, DefinitionOperands? operands)
+    private static void Write(ref MessagePackWriter writer, MemberMetadata value, DefinitionOperands? operands, TypeNode? firProperty)
     {
         writer.WriteMapHeader((value.Flags != MemberFlags.None ? 1 : 0) + (value.Visibility is null ? 0 : 1)
             + (value.Origin is null ? 0 : 1) + (value.Bounds is null ? 0 : 1) + (value.SuspendResult is null ? 0 : 1)
@@ -300,7 +301,7 @@ internal static class MemberMetadataCodec
         }
         if (value.InnerFactory is { } inner) { writer.Write(InnerFactory); MemberInvocationCodec.WriteInner(ref writer, inner, operands); }
         if (value.InvocationPlan is { } plan) { writer.Write(InvocationPlan); MemberInvocationCodec.WritePlan(ref writer, plan, operands); }
-        if (value.FieldSlot is { } slot) { writer.Write(FieldSlot); SlotMetadataCodec.WriteField(ref writer, slot); }
+        if (value.FieldSlot is { } slot) { writer.Write(FieldSlot); SlotMetadataCodec.WriteField(ref writer, slot, firProperty); }
         if (value.Link is { } link)
         {
             writer.Write((int)link.Role);

@@ -28,7 +28,9 @@ def slot_payloads(sites, inspector, role="exact", *, documents=()):
     for attribute, target, method, owner in attributes:
         assert len(attribute["args"]) == 2, "invalid slot carrier envelope"
         request = [attribute["args"][0]["value"], attribute["args"][1]["bytes"], target]
-        if method is not None:
+        if target == "Field":
+            request.append(owner.get("definitionKey"))
+        elif method is not None:
             records = [value for value in method.get("attrs", [])
                        if value.get("attr", {}).get("name") ==
                        "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"]
