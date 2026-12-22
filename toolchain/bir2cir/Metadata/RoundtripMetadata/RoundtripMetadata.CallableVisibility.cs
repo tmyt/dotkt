@@ -6,7 +6,7 @@ static partial class RoundtripMetadata
 {
     // Compare after all physical moves and visibility widening. CLR family-or-
     // assembly members are projected as protected on the Kotlin surface.
-    static string MemberVisibility(OptionalField<string> source, OptionalField<string> physical, FirMethodTypes declaration = null)
+    static string MemberVisibility(OptionalField<string> source, OptionalField<string> physical, string declared = null)
     {
         var projected = physical.OrDefault() switch {
             "private" => "private",
@@ -14,7 +14,7 @@ static partial class RoundtripMetadata
             "protected" or "protectedInternal" => "protected",
             _ => "public",
         };
-        return source.OrDefault() is { } visibility && visibility != (declaration?.Visibility ?? projected) ? visibility : null;
+        return source.OrDefault() is { } visibility && visibility != (declared ?? projected) ? visibility : null;
     }
 
     static BirAttribute MemberAttribute(MemberMetadataTarget target, MemberMetadata value, int sourceArity = 0,
@@ -70,6 +70,20 @@ static partial class RoundtripMetadata
 
             MemberSuspendResult suspend = null;
             var flags = (MemberFlags)method.RoundtripMemberFlags.OrDefault();
+            // A forwarding entry may be final in the CLI. Its source modality
+            // belongs to the linked callable, not the generated method body.
+            if (sourceTypes?.Modality == 1) flags &= ~MemberFlags.FacadeOpen;
+            if (sourceTypes?.Modality == 2) flags &= ~MemberFlags.FacadeAbstract;
+            // Only the lowering decision (the receiver is not a parameter
+            // of this entry) is absent from the linked declaration.
+            var extension = MemberExtension(method.RoundtripCompanionExtension);
+            if (extension != null && sourceTypes?.Receiver is { } receiver &&
+                extension.Kind == (sourceTypes.AccessorKind ?? "function") && extension.Name == sourceTypes.Name &&
+                TypeNodeDataEquality.Equal(extension.Receiver, receiver))
+            {
+                flags |= MemberFlags.OmittedCompanionReceiver;
+                extension = null;
+            }
             if (method.SuspendResult.HasValue)
             {
                 var result = method.SuspendResult.Value;
@@ -79,7 +93,7 @@ static partial class RoundtripMetadata
                 BirGraphNameFields.VisitTypeNodes(result, node => open |= node is TypeNode.Tv);
                 var sameFrame = !open || method.SlotSourceOrigin is { Slot.ParameterIndex: null, Declaration: { } occurrence } &&
                     occurrence.DeclarationId == identity?.Id &&
-                    occurrence.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty());
+                    occurrence.Preserves(result, ownerFrame, method.TypeParams.OrEmpty());
                 if (sameFrame && flags.HasFlag(MemberFlags.Suspend) && !flags.HasFlag(MemberFlags.NonPositionalSlots) &&
                     sourceTypes?.SuspendResult is { } firResult && TypeNodeDataEquality.Equal(result, firResult))
                     flags &= ~MemberFlags.Suspend;
@@ -122,10 +136,10 @@ static partial class RoundtripMetadata
                 firLinks is FirLinks publication && !publication.Contains(identity.Id))
                 publication.Supplemental.Add(identity.Id);
             var facts = new MemberMetadata(flags,
-                MemberVisibility(method.RoundtripCallableVisibility, method.Vis, sourceTypes), origin,
-                bounds is { Count: > 0 } ? bounds : null, suspend, Accessor: accessor,
+                MemberVisibility(method.RoundtripCallableVisibility, method.Vis, sourceTypes?.Visibility), origin,
+                bounds is { Count: > 0 } ? bounds : null, suspend, Accessor: accessor?.Delta(sourceTypes),
                 LateinitState: method.LateinitQuery.OrDefault(),
-                CompanionExtension: MemberExtension(method.RoundtripCompanionExtension),
+                CompanionExtension: extension,
                 InnerFactory: method.ExistentialInnerConstructorFactory.OrDefault() is { } link
                     ? new(link.Inner.Value, link.Declaration.Value, link.TypeArgs.Value) : null,
                 InvocationPlan: method.RoundtripInvocationPlan is { Publish: true } invocation ? invocation.Plan : null,

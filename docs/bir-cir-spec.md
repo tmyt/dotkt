@@ -228,13 +228,18 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   An authored nested classifier with CLR `NestedAssembly` access needs no carrier for `internal`.
   Top-level `NotPublic` cannot distinguish Kotlin `internal` from `private`.
   Ordinary CLR declarations retain their ECMA-335 accessibility projection.
+  In a hierarchy delta, `firParents` maps the base (0) and interface positions (1 onwards)
+  to zero-based supertype positions on the linked FIR class. Only the other type expressions
+  are stored literally. Value storage records the selected field and optional getter, not
+  another copy of the linked underlying property name.
 - The same attribute on a MethodDef or FieldDef uses a member schema. Keys `0`–`4` describe flags,
   source visibility, origin, bounds and suspend result. Key `20` holds optional callable deltas.
   FIR links identify ordinary declarations by token, not by attribute presence. bir2cir captures non-public
   source visibility before representation changes, separately makes `@PublishedApi internal` declarations
-  CLR-public, and preserves the carrier on replacement source entry points such as suspend Task bridges and
-  field-backed companion-extension accessors. A widened or ambiguous access needs the explicit
-  delta; ordinary native access does not. The
+  CLR-public, and preserves the corresponding source access on replacement entry points.
+  A linked FIR declaration already gives the visibility (including a property exposed as a field)
+  and modality. Only remaining differences need a delta. Flag 8 records that lowering omitted
+  the linked companion receiver; its type and callable name and kind stay in FIR. The
   carrier and the declaration's signature, generic constraints and inline metadata survive reference-body stripping.
   An override inherits a selected slot's public CLR accessibility through its exact frontend declaration identity,
   not by repeating the base declaration's annotation. The full override closure makes this independent of source
@@ -826,8 +831,9 @@ A physical-only ID does not introduce an additional Kotlin declaration.
 
 A CLR Property signature has no method-generic parameter owner, so a method-generic extension accessor cannot be
 attached to a valid Property row when its receiver or context mentions `!!T`. bir2cir omits that unrepresentable row.
-Such an accessor carries the exact source name, role, and opaque association in the trusted
-`KotlinDotKtAbi` accessor delta. `dll2klib` reconstructs it without inspecting the physical method
+Such an accessor carries its opaque association in the trusted `KotlinDotKtAbi` accessor delta.
+Its source name and role come from the linked FIR accessor when available, otherwise from
+the delta. `dll2klib` reconstructs it without inspecting the physical method
 name or re-resolving an erased signature; representable properties otherwise use ordinary Property/MethodSemantics
 metadata. A synthesized override bridge carries its own physical-property association plus an explicit
 `sourceAssociation` back to the source accessor, and that source accessor carries its association as well. This

@@ -145,6 +145,7 @@ static class SlotMetadataCodecTests
                 "reorder" or "generatedSource" or "generatedLater" => [new(1), new(0), SlotSourceOccurrence.Return],
                 "duplicate" => [new(0), new(0), SlotSourceOccurrence.Return],
                 "hidden" => [new(0), new(1), new(0), SlotSourceOccurrence.Return],
+                "changedFrame" => [new(0)], // Only the method binder changed; !0 is still the original owner.
                 _ => [],
             };
             if (!occurrences.SequenceEqual(expected))

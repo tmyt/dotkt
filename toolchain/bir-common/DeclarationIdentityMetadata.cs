@@ -54,7 +54,8 @@ internal sealed record DeclarationIdentityMetadata(
     IReadOnlyDictionary<int, TypeNode>? SignatureOverrides = null);
 
 internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds,
-    TypeNode[]? ConstructorParameters = null, TypeNode? SuspendResult = null, string? Visibility = null)
+    TypeNode[]? ConstructorParameters = null, TypeNode? SuspendResult = null, string? Visibility = null,
+    string? Name = null, string? AccessorKind = null, TypeNode.Fqn? Receiver = null, int Modality = 0)
 {
     internal bool HasSameSlots(DeclarationIdentitySignature signature) =>
         Signature != null && TypeNodeDataEquality.Equal(Signature.ReturnType, signature.ReturnType)

@@ -236,12 +236,12 @@ static partial class RoundtripMetadata
                 var direct = positional && parameters.Select((p, i) =>
                     p.SlotSourceOrigin is { } origin && origin.Slot.ParameterIndex == i &&
                     origin.Declaration.DeclarationId == record.Id &&
-                    origin.Declaration.HasUnchangedSourceFrame(frame, [])).All(same => same);
+                    origin.Declaration.Preserves(selected[i], frame, [])).All(same => same);
                 var flags = selected != null && !direct || record != null && links?.Transformed.Contains(record.Id) == true
                     ? MemberFlags.NonPositionalSlots : MemberFlags.None;
                 if (!runtimeMode)
                     constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
-                        new MemberMetadata(flags, Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis, declaration),
+                        new MemberMetadata(flags, Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis, declaration?.Visibility),
                             Callable: CallableDelta(record, firLinks))));
                 for (int i = 0; i < parameters.Length; i++)
                 {
@@ -249,7 +249,7 @@ static partial class RoundtripMetadata
                     if (implementation && record == null) parameter.RoundtripSlot = default;
                     var slot = selected != null && parameter.SlotSourceOrigin is { Slot.ParameterIndex: int index } proof &&
                         proof.Declaration.DeclarationId == record.Id && index < selected.Length &&
-                        proof.Declaration.HasUnchangedSourceFrame(frame, [])
+                        proof.Declaration.Preserves(selected[index], frame, [])
                         ? new SlotSignatureNode(proof.Slot with { InFir = true }, selected[index]) : null;
                     FinalizeParameterSlot(parameter, slot, direct);
                 }
@@ -294,8 +294,15 @@ static partial class RoundtripMetadata
                     }
                 }
 
-                var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
-                    ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
+                if (shortenedAccessors == null || !shortenedAccessors.TryGetValue(method, out var accessor))
+                {
+                    accessor = AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
+                    // No native Property. The same MethodDef's callable delta
+                    // already supplies this spelling on a source-less entry.
+                    if (accessor != null && record?.DistinctName is { } name && name == accessor.Name &&
+                        firLinks?.Contains(record.Id) != true)
+                        accessor = accessor with { Name = null };
+                }
                 // Like implementation fields and constructors, a body with no
                 // published Kotlin declaration is consumed through the CLI slot.
                 // Projected carriers and linked bridges have an ABI of their own.
@@ -346,14 +353,14 @@ static partial class RoundtripMetadata
                     field.RoundtripCallableVisibility = default;
                 }
                 field.DeclarationId = default;
+                var property = identity != null && firLinks is FirLinks source ? source.Fields.GetValueOrDefault(identity) : null;
                 if (!runtimeMode)
                     field.Attrs = Add(field.Attrs, MemberAttribute(MemberMetadataTarget.Field,
                         new MemberMetadata((MemberFlags)field.RoundtripMemberFlags.OrDefault(),
-                            Visibility: MemberVisibility(field.RoundtripCallableVisibility, field.Vis),
+                            Visibility: MemberVisibility(field.RoundtripCallableVisibility, field.Vis, property?.Visibility),
                             CompanionExtension: MemberExtension(field.RoundtripCompanionExtension),
                             FieldSlot: SlotFacts(field.RoundtripSlot)),
-                        firProperty: identity != null && firLinks is FirLinks source
-                            ? source.Fields.GetValueOrDefault(identity) : null));
+                        firProperty: property?.Type));
                 field.RoundtripSlot = default;
                 field.RoundtripCallableVisibility = default;
                 field.RoundtripMemberFlags = default;

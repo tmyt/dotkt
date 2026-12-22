@@ -83,7 +83,9 @@ internal sealed partial class MetadataAttributes
 
     internal string? SourceCallableVisibility(EntityHandle handle) =>
         Member(handle)?.Visibility ??
-        (handle.Kind == HandleKind.MethodDefinition ? FirTypes((MethodDefinitionHandle)handle)?.Visibility : null);
+        (handle.Kind == HandleKind.MethodDefinition ? FirTypes((MethodDefinitionHandle)handle)?.Visibility :
+            handle.Kind == HandleKind.FieldDefinition && IsDotKtAssembly
+                ? Module.Fields.GetValueOrDefault(MetadataTokens.GetToken(handle))?.Visibility : null);
 
     // Origin can refer to the joined FIR name, not just the physical delta.
     internal string? KotlinSourceMethodName(MethodDefinitionHandle method) =>
@@ -102,8 +104,8 @@ internal sealed partial class MetadataAttributes
         internal readonly FirCallableTypes.Link[] Links = Parts.SelectMany(part =>
             new FirCallableTypes(part.Message).Links()).ToArray();
 
-        internal readonly Dictionary<int, TypeNode> Fields = Parts.SelectMany(part =>
-            new FirCallableTypes(part.Message).FieldLinks()).ToDictionary(link => link.Operand, link => link.Type);
+        internal readonly Dictionary<int, FirCallableTypes.Field> Fields = Parts.SelectMany(part =>
+            new FirCallableTypes(part.Message).FieldLinks()).ToDictionary(link => link.Operand, link => link.Source);
 
         internal readonly HashSet<int> NativeTypes = Parts.SelectMany(part =>
             part.Message.Class.SelectMany(c => c.CompilerPluginData)
@@ -161,12 +163,12 @@ internal sealed partial class MetadataAttributes
     private Dictionary<int, FirMethodTypes>? _firTypes;
     private Dictionary<int, FirMethodTypes> LinkedMethods =>
         LazyInitializer.EnsureInitialized(ref _firTypes, () => Module.Links.Where(HasSlotFrame)
-            .ToDictionary(link => link.Operand, link => link.Types!));
+            .ToDictionary(link => link.Operand, link => link.Types));
 
     private bool HasSlotFrame(FirCallableTypes.Link link)
     {
         var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(link.Operand);
-        return link.Types != null && !EventAdders.ContainsKey(method);
+        return !EventAdders.ContainsKey(method);
     }
 
     private FirMethodTypes? FirTypes(MethodDefinitionHandle method) =>
@@ -201,8 +203,9 @@ internal sealed partial class MetadataAttributes
             var token = BinaryPrimitives.ReadInt32LittleEndian(module.Entries.AsSpan(i));
             rows.Add(token, FromRow(token));
         }
-        foreach (var (token, name, parameters, primary, receiver, contexts, _) in links)
+        foreach (var (token, parameters, primary, receiver, contexts, types) in links)
         {
+            var name = types.Name;
             var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);
             var physical = _md.GetMethodDefinition(method);
             // A field-like event uses its add method to select the Event row.
@@ -232,6 +235,8 @@ internal sealed class FirOwner(Class declaration, int arity,
     RichEnumMetadata? richEnum = null)
 {
     internal SourceClassifier Classifier { get; init; } = null!;
+    internal string? UnderlyingProperty { get; init; }
+    internal ImmutableArray<TypeNode?> Supertypes { get; init; } = [];
     internal string Name => NativeAnnotationValues.QualifiedClassifierName(Classifier);
     // The visibility bits belong to the linked FIR class, even when its
     // TypeDef is widened for a published API or CLR nesting.
@@ -245,12 +250,52 @@ internal sealed class FirOwner(Class declaration, int arity,
         .Where(p => p.Variance != TypeParameter.Types.Variance.Inv)
         .ToImmutableSortedDictionary(p => p.Index, p => p.Variance == TypeParameter.Types.Variance.Out ? "out" : "in");
 
+    // Intern type *values* inside one selected declaration and binder frame.
+    // The base and interface edges (including order and multiplicity) were
+    // already selected by lowering. An index never identifies a CLR row.
+    private static readonly IEqualityComparer<TypeNode> ExactData =
+        EqualityComparer<TypeNode>.Create(TypeNodeDataEquality.Equal, t => t.GetHashCode());
+
+    private TypeHierarchyMetadata ShareParents(TypeHierarchyMetadata hierarchy)
+    {
+        if (Supertypes.IsEmpty || hierarchy.Base == null && hierarchy.Interfaces.IsDefaultOrEmpty) return hierarchy;
+        var pool = new Dictionary<TypeNode, int>(ExactData);
+        for (int i = 0; i < Supertypes.Length; ++i)
+            if (Supertypes[i] is { } type) pool.TryAdd(type, i);
+        var links = ImmutableSortedDictionary.CreateBuilder<int, int>();
+        bool Shared(TypeNode type, int position)
+        {
+            if (!pool.TryGetValue(type, out var index)) return false;
+            links.Add(position, index);
+            return true;
+        }
+        var parent = hierarchy.Base;
+        if (parent != null && Shared(parent, 0)) parent = null;
+        var interfaces = hierarchy.Interfaces;
+        if (!interfaces.IsDefaultOrEmpty)
+            interfaces = [.. interfaces.Where((type, index) => !Shared(type, index + 1))];
+        return links.Count == 0 ? hierarchy : hierarchy with {
+            Base = parent, Interfaces = interfaces, FirParents = links.ToImmutable()
+        };
+    }
+
     internal TypeMetadata Restore(TypeMetadata physical)
     {
         if (richEnum != null) physical = physical with { RichEnum = richEnum };
+        if (physical.ValueStorage is { Property: null } storage)
+            physical = physical with { ValueStorage = storage with { Property = UnderlyingProperty } };
         // The definition edge is independent of how its binders were lowered.
         var sharedFrame = !physical.HasFlag(KotlinTypeFlags.IndependentFrame);
         var hierarchy = physical.Hierarchy;
+        if (hierarchy?.FirParents is { } links)
+        {
+            var parent = hierarchy.Base;
+            var interfaces = hierarchy.Interfaces.IsDefault ? ImmutableArray.CreateBuilder<TypeNode>() : hierarchy.Interfaces.ToBuilder();
+            foreach (var (position, index) in links)
+                if (position == 0) parent = Supertypes[index]!;
+                else interfaces.Insert(position - 1, Supertypes[index]!);
+            hierarchy = hierarchy with { Base = parent, Interfaces = interfaces.ToImmutable(), FirParents = null };
+        }
         if (sharedFrame && bounds != null)
         {
             // In an expanded frame even an empty row clears physical
@@ -279,6 +324,7 @@ internal sealed class FirOwner(Class declaration, int arity,
         if (richEnum != null) source = source with { RichEnum = null };
         var hierarchy = source.Hierarchy;
         var sharedFrame = !changedBinders && (hierarchy?.NullableFrame?.SourceArity ?? physicalArity) == arity;
+        if (sharedFrame && hierarchy != null) hierarchy = ShareParents(hierarchy);
         if (sharedFrame && bounds != null && hierarchy?.Bounds is { } rows)
         {
             var remaining = rows.RemoveRange(bounds.Where(p => rows.TryGetValue(p.Key, out var row) &&
@@ -326,8 +372,9 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         return [.. Frame(classes[parent]), .. owner.TypeParameter];
     }
 
-    internal sealed record Link(int Operand, string? Name, IList<TypeParameter>? TypeParameters,
-        bool? Primary, bool Receiver, int Contexts, FirMethodTypes? Types);
+    internal sealed record Link(int Operand, IList<TypeParameter>? TypeParameters,
+        bool? Primary, bool Receiver, int Contexts, FirMethodTypes Types);
+    internal sealed record Field(TypeNode? Type, string? Visibility);
 
     internal IEnumerable<(int Operand, FirOwner Owner)> TypeLinks()
     {
@@ -356,18 +403,21 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             yield return (token, new FirOwner(owner, frame.Count, bounds.Count == 0 ? null : bounds.ToImmutable(),
                 companion, rich == null ? null : new(
                     [.. owner.EnumEntry.Select(entry => fragment.Strings.String[entry.Name])], rich.Data.ToByteArray())) {
-                Classifier = new(path.PackageName, path.OwnerPath, path.Name)
+                Classifier = new(path.PackageName, path.OwnerPath, path.Name),
+                Supertypes = [.. owner.Supertype.Select(t => read(t, 0)), .. owner.SupertypeId.Select(id => read(null, id))],
+                UnderlyingProperty = owner.HasInlineClassUnderlyingPropertyName
+                    ? fragment.Strings.String[owner.InlineClassUnderlyingPropertyName] : null
             });
         }
     }
 
-    internal IEnumerable<(int Operand, TypeNode Type)> FieldLinks()
+    internal IEnumerable<(int Operand, Field Source)> FieldLinks()
     {
         foreach (var source in Fields(fragment.Package.Property, null)) yield return source;
         foreach (var owner in fragment.Class)
             foreach (var source in Fields(owner.Property, owner)) yield return source;
 
-        IEnumerable<(int, TypeNode)> Fields(IEnumerable<Property> properties, Class? owner)
+        IEnumerable<(int, Field)> Fields(IEnumerable<Property> properties, Class? owner)
         {
             foreach (var property in properties)
             foreach (var data in property.CompilerPluginData)
@@ -376,7 +426,7 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                 var token = BinaryPrimitives.ReadInt32LittleEndian(data.Data.Span);
                 if (token == 0) continue;
                 var read = Types(owner == null ? fragment.Package.TypeTable : owner.TypeTable, Frame(owner), property.TypeParameter);
-                if (read(property.ReturnType, property.ReturnTypeId) is { } type) yield return (token, type);
+                yield return (token, new(read(property.ReturnType, property.ReturnTypeId), Visibility(property.Flags)));
             }
         }
     }
@@ -390,7 +440,7 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             foreach (var link in Members(owner.Function, owner.Property, owner)) yield return link;
             foreach (var ctor in owner.Constructor)
                 foreach (var (operand, _) in Operands(ctor.CompilerPluginData))
-                    yield return new(operand, null, null, (ctor.Flags & (1 << 4)) == 0, false, 0,
+                    yield return new(operand, null, (ctor.Flags & (1 << 4)) == 0, false, 0,
                         Method(ctor.Flags, owner.TypeTable, frame, [], null, -1, ctor.ValueParameter, null, -1));
         }
     }
@@ -402,21 +452,22 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         var frame = Frame(owner);
         foreach (var fn in functions)
             foreach (var (operand, _) in Operands(fn.CompilerPluginData))
-                yield return new(operand, strings[fn.Name], fn.TypeParameter, null,
+                yield return new(operand, fn.TypeParameter, null,
                     fn.HasReceiverTypeId || fn.ReceiverType != null, fn.ContextParameter.Count,
                     Method(fn.Flags, fn.TypeTable ?? table, frame, fn.TypeParameter,
                         fn.ReceiverType, fn.HasReceiverTypeId ? fn.ReceiverTypeId : -1,
                         fn.ContextParameter.Concat(fn.ValueParameter), fn.ReturnType, fn.ReturnTypeId,
-                        suspend: (fn.Flags & (1 << 13)) != 0));
+                        name: strings[fn.Name], suspend: (fn.Flags & (1 << 13)) != 0));
         foreach (var property in properties)
             foreach (var (operand, setter) in Operands(property.CompilerPluginData))
-                yield return new(operand, strings[property.Name], property.TypeParameter, null,
+                yield return new(operand, property.TypeParameter, null,
                     property.HasReceiverTypeId || property.ReceiverType != null, property.ContextParameter.Count,
                     Method(setter && property.HasSetterFlags ? property.SetterFlags :
                             !setter && property.HasGetterFlags ? property.GetterFlags : property.Flags,
                         table, frame, property.TypeParameter,
                         property.ReceiverType, property.HasReceiverTypeId ? property.ReceiverTypeId : -1,
-                        property.ContextParameter, property.ReturnType, property.ReturnTypeId, setter));
+                        property.ContextParameter, property.ReturnType, property.ReturnTypeId, strings[property.Name],
+                        accessor: setter ? "set" : "get"));
     }
 
     private IEnumerable<(int Token, bool Setter)> Operands(IEnumerable<CompilerPluginData> data)
@@ -537,11 +588,12 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
 
     private FirMethodTypes Method(int flags, TypeTable? table, IList<TypeParameter> owner, IList<TypeParameter> method,
         KType? receiver, int receiverId, IEnumerable<ValueParameter> values, KType? resultType, int resultId,
-        bool setter = false, bool suspend = false)
+        string? name = null, string? accessor = null, bool suspend = false)
     {
         var Type = Types(table, owner, method);
         var parameters = new List<TypeNode?>();
-        if (receiverId >= 0 || receiver != null) parameters.Add(Type(receiver, receiverId));
+        var receiverType = receiverId >= 0 || receiver != null ? Type(receiver, receiverId) : null;
+        if (receiverId >= 0 || receiver != null) parameters.Add(receiverType);
         foreach (var parameter in values)
         {
             var type = Type(parameter.Type, parameter.TypeId);
@@ -558,7 +610,7 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             return new(null, null, parameters.All(p => p != null) ? parameters.Select(p => p!).ToArray() : null,
                 Visibility: Visibility(flags));
         var result = Type(resultType, resultId);
-        if (setter)
+        if (accessor == "set")
         {
             parameters.Add(result);
             result = new TypeNode.Fqn("kotlin.Unit");
@@ -568,6 +620,7 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         var bounds = new Dictionary<int, TypeNode[]>();
         for (int i = 0; i < method.Count; ++i)
             if (Bounds(method[i], Type) is { } types) bounds.Add(i, types);
-        return new(signature, bounds, SuspendResult: suspend ? result : null, Visibility: Visibility(flags));
+        return new(signature, bounds, SuspendResult: suspend ? result : null, Visibility: Visibility(flags),
+            Name: name, AccessorKind: accessor, Receiver: receiverType as TypeNode.Fqn, Modality: (flags >> 4) & 3);
     }
 }

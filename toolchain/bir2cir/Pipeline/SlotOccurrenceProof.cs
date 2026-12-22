@@ -12,19 +12,28 @@ internal sealed record SlotDeclarationOrigin(
     SlotBinderOrigin[] OwnerFrame,
     SlotBinderOrigin[] MethodFrame)
 {
-    internal bool HasUnchangedSourceFrame(BirTypeParameter[] owner, BirTypeParameter[] method) =>
-        KeepsPrefix(OwnerFrame, owner) && KeepsPrefix(MethodFrame, method);
+    // An occurrence needs only the binders it actually uses. Moving a static
+    // out of a generic class changes !i, not !!i or a closed slot.
+    internal bool Preserves(DeclarationIdentitySignature signature, BirTypeParameter[] owner, BirTypeParameter[] method) =>
+        Preserves(signature.ReturnType, owner, method) && signature.Parameters.All(type => Preserves(type, owner, method));
 
-    private static bool KeepsPrefix(SlotBinderOrigin[] source, BirTypeParameter[] physical)
+    internal bool Preserves(TypeNode type, BirTypeParameter[] owner, BirTypeParameter[] method)
     {
-        if (physical.Length < source.Length) return false;
-        for (var i = 0; i < source.Length; i++)
-            if (!ReferenceEquals(source[i], physical[i].SlotBinderOrigin)) return false;
-        // Extra implementation variables may be appended without replacing
-        // or shifting any source variable. Another source binder may not.
-        for (var i = source.Length; i < physical.Length; i++)
-            if (physical[i].SlotBinderOrigin is not null) return false;
-        return true;
+        var preserved = true;
+        BirGraphNameFields.VisitTypeNodes(type, node => {
+            if (node is not TypeNode.Tv variable) return;
+            var index = variable.I;
+            preserved &= variable.Scope switch {
+                "type" => Same(OwnerFrame, owner, index),
+                "method" => Same(MethodFrame, method, index),
+                _ => false,
+            };
+        });
+        return preserved;
+
+        static bool Same(SlotBinderOrigin[] source, BirTypeParameter[] physical, int index) =>
+            (uint)index < source.Length && (uint)index < physical.Length &&
+            ReferenceEquals(source[index], physical[index].SlotBinderOrigin);
     }
 }
 

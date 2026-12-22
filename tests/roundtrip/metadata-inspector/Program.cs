@@ -480,9 +480,9 @@ if (args is ["--decode-slot-carriers"])
     {
         var fragment = MetadataAttributes.DecodeDeclarations(module[0].GetString()!, module[1].GetBytesFromBase64());
         foreach (var link in fragment.Links)
-            if (link.Types != null) fir.Add(Definition(link.Operand), link.Types);
-        foreach (var (token, type) in fragment.Fields)
-            fields.Add(Definition(token), type);
+            fir.Add(Definition(link.Operand), link.Types);
+        foreach (var (token, field) in fragment.Fields)
+            if (field.Type != null) fields.Add(Definition(token), field.Type);
     }
     output.WriteStartArray();
     foreach (var request in input.RootElement.GetProperty("slots").EnumerateArray())

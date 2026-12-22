@@ -118,7 +118,7 @@ and what would be lost without it. Omit empty groups.
 | FIR callable, constructor, accessor or field → MethodDef or FieldDef | K projects the physical operand; B invokes it | Names, order and arity cannot disambiguate overloads, moves or renames. A field-like event uses the selected adder and the native event association, not a fictional getter. |
 | Supplemental callable MethodDef, unlinked role (authored, facade, or implementation in the stdlib reference image) and constructed-dispatch role | K/B distinguish an exported obligation, source owner, generated contract and private helper | A generated or retained entry can have no FIR row. Neither visibility, `CompilerGenerated` nor the existence of another binding decides Kotlin ABI membership. |
 | Generated edge kind and selected target row(s): inherited obligation, projection, continuation, factory, constraint entry/dispatch, constructed dispatch, inherited projection | B selects the implementation or view; K hides helper entries | MethodImpl describes virtual dispatch, not a cold entry, generic factory or source lineage. Losing the kind or target would require inspecting a body or reselecting a method. |
-| Implementation origin, accessor pair and source association; event adder or inherited event edge | K/B associate generated accessors and override bodies with the logical member | A MethodImpl body need not be the ordinary accessor. Only a unique Property/Event MethodSemantics edge supplies its own name, kind and pairing. An unrelated method with a matching prefix is not an accessor. |
+| Implementation origin, accessor pair and source association; event adder or inherited event edge | K/B associate generated accessors and override bodies with the logical member | A MethodImpl body need not be the ordinary accessor. FIR supplies the linked property's name and accessor role. MethodSemantics identifies a native pair, not an independent source association. |
 | Lateinit-state method, singleton field, value storage field and optional getter | B tests initialization, loads singletons and accesses unboxed storage | The CLI does not connect an accessor to an initialization test, a type to its unboxing endpoint or an object to its singleton. Use the selected rows; never inspect bodies or look for a generated spelling. |
 | Rich enum class → name/ordinal fields, values/valueOf methods and entry FieldDefs in FIR order | K/B bind generated enum operations to the exact definitions | A class-backed enum has no CLI enum table. The class's FIR extension carries the row operands. Only a source-less header (e.g. the stdlib) carries these edges and entry names in the ABI record. The runtime reflection API does not participate in compiler lookup. |
 | Placement edge: companion or static host → owning type; representation → source type | K projects nesting and enum entries; B resolves static and erased views | Lifted types are ordinary CLI classes. Follow the companion or classifier identity Type operand. A static host needs its owner's TypeDef token because no CLI association identifies it. Protected nesting uses the child's own visibility, never a name list. For descendants moved to a static host, runtime `KClass` cannot read FIR. The classifier identity retains the source name; a stdlib declaration without FIR shares this fact. |
@@ -137,7 +137,7 @@ and what would be lost without it. Omit empty groups.
 | Suspend convention and logical result difference | K exposes suspend; B selects the cold call and logical result | A Task, continuation or synchronous entry need not implement the original calling convention. A changed result may refer to different binders. A dispatch edge is not its result type. |
 | Generic bound, variance and parent/interface differences, including a cleared row or alias target | B closes applications and follows the selected source contract; K projects the Kotlin hierarchy | CLR constraints may be split, erased or synthetic. Without the divergent row, a consumer would impose a physical constraint on the source or use a different supertype. |
 | Unlinked surface only: distinct logical spelling, visibility, modality, constructor kind, reified positions, inner/object/value distinction or inherited exposure | K/B interpret an exported synthetic obligation, omitted source declaration or the separately built stdlib | There is no directly linked FIR fact here. If the CLI itself gives the answer use it. A widened entry, synthetic bridge or private storage cannot otherwise say which source surface it represents. This is not an alternative source declaration for a linked API. |
-| Companion extension → selected receiver and declaration kind, logical name only when different | K exposes the source receiver and callable kind; B selects the physical entry | A static member does not identify a companion, and the implementation may omit the source receiver. |
+| Omitted companion receiver; explicit extension for a distinct or unlinked entry | K exposes the source receiver and callable kind; B selects the physical entry | A static method does not say whether its receiver was removed. The linked FIR callable already supplies its receiver, name and kind. |
 
 Nothing else is admitted. In particular, a serializer is not given an
 effective Kotlin declaration to dump. The producer owns the choices and
@@ -188,13 +188,23 @@ itself supplies the same type. An additional classifier path, a changed
 binder or an erased representation cannot be recovered by inspecting a
 metadata name. Keep that information on the entry.
 
-Use the visibility flags of the linked FIR class or callable even for
-widened CLR declarations. A field-like event uses its adder to identify
+Keep the chosen base and ordered interface edges when they differ from
+the physical hierarchy. In the same binder frame, a type expression can
+refer to a supertype position of that FIR class instead of copying the
+expression. This shares a value, not a declaration: the reader does not
+choose a base, classify a parent or reorder interfaces.
+
+Use the visibility of the linked FIR class, callable or field's property
+even when CLR access was widened. FIR also supplies callable modality
+and a value class's underlying property name. The selected storage field
+and optional getter remain physical edges. A field-like event uses its adder to identify
 the Event row, not as a source method. Unlinked entries retain visibility
 differences not represented by their own physical declaration.
-Member binding key 5 records only the Kotlin accessor facts missing from a unique Property/MethodSemantics
-relationship on the actual declaring type. Without that relationship it carries name, role and an
-opaque association; with it a different source spelling needs only the name. Keep an association
+Member binding key 5 records only accessor facts missing from both the
+linked FIR property and the selected native Property/MethodSemantics edge.
+Without a native pair, keep the opaque association; without either link,
+also keep the role and any name not already given by this MethodDef's
+own callable delta. Keep an association
 referenced by a bridge or required to select the Kotlin declaration behind an interface
 MethodImpl body, even when the CLR property and role agree. Source links, events and
 inherited-declaration facts remain separate from the CLR accessor relationship.
@@ -445,8 +455,9 @@ does not imply that correspondence: e.g. a reordered parameter can reference
 its proven source occurrence, never a position inferred from matching arity.
 The compiler-generated flag is not a statement about origin. A generated
 declaration can have a source occurrence; a new copy does not acquire one
-by looking the same. Share an open type only when the original declaration
-and binder frame survive. A closed suspend result has no binder dependency.
+by looking the same. Share a type only when the original declaration and
+every binder used by that type survive. Replacing a method binder does
+not replace an owner binder at the same index. Closed types need neither.
 In an inner class, map the captured prefix and the class's own parameters
 back to source positions using the declared representation frame. An outer
 instance consumes a CLR operand but no FIR value parameter. The different

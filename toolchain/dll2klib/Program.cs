@@ -1572,9 +1572,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var method = _md.GetMethodDefinition(methodHandle);
         var clrMethodName = _md.GetString(method.Name);
         var name = isClrDelegate ? "invoke" : declarationIdentity?.Name ?? clrMethodName;
-        var modalityForMethod = isClrDelegate ? 2
-            : (method.Attributes & MethodAttributes.Abstract) != 0 ? 2
-            : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
+        var modalityForMethod = isClrDelegate ? 2 : _attrs.SourceModality(methodHandle) ?? CallableModality(method.Attributes);
         var kotlinFlags = isClrDelegate ? 0
             : _attrs.KotlinMemberFlags(methodHandle);
         if ((kotlinFlags & (int)MemberFlags.InheritedPublicDeclaration) != 0) return null;
@@ -3857,7 +3855,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         var fieldHandle = _attrs.SelectedValueField(ownerHandle, storage);
         var field = _md.GetFieldDefinition(fieldHandle);
-        declaration.InlineClassUnderlyingPropertyName = names.String(storage.Property);
+        declaration.InlineClassUnderlyingPropertyName = names.String(storage.Property!);
         declaration.InlineClassUnderlyingType = ProjectType(
             fieldHandle,
             field.DecodeProjectedSignature(signatures, context),
@@ -5231,8 +5229,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 continue;
             var context = new GenericContext(handle, methodHandle, typeParameterIds);
             var sig = method.DecodeProjectedSignature(signatures, context);
-            var modality = (method.Attributes & MethodAttributes.Abstract) != 0 ? 2
-                : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
+            var modality = _attrs.SourceModality(methodHandle) ?? CallableModality(method.Attributes);
             var companion = CompanionExtension(methodHandle, signatures, "function");
             var sourceMethodName = _attrs.KotlinSourceMethodName(methodHandle);
             var kotlinFlags = _attrs.KotlinMemberFlags(methodHandle);

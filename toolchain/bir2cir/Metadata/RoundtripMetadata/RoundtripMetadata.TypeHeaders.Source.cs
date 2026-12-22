@@ -112,7 +112,9 @@ static partial class RoundtripMetadata
         else if (!runtimeMode && type.Fields.OrEmpty().Select(field => field.LocalFieldDefinition?.ValueStorage)
                     .SingleOrDefault(selected => selected != null) is { } selection)
         {
-            value = value with { ValueStorage = new(selection.Property, 0, selection.GetterId != null ? 0 : null) };
+            var owner = type.DefinitionKey.OrDefault() is { } key ? links?.Owners.GetValueOrDefault(key) : null;
+            var property = selection.Property == owner?.UnderlyingProperty ? null : selection.Property;
+            value = value with { ValueStorage = new(property, 0, selection.GetterId != null ? 0 : null) };
             definitionKeys = selection.GetterId is { } getter ? [selection.FieldId, getter] : [selection.FieldId];
         }
         if (type.StaticCarrier.OrDefault() is { } statics)

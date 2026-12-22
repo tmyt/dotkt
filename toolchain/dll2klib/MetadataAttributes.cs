@@ -494,6 +494,21 @@ internal sealed partial class MetadataAttributes
         }
     }
 
+    private MemberPropertyAccessor? ResolveAccessor(MethodDefinitionHandle method, FirMethodTypes? source, MemberMetadata? member)
+    {
+        var delta = member?.Accessor;
+        if (source?.AccessorKind == null && delta == null) return null;
+        var native = NativePropertyAccessor(method);
+        if (delta == null)
+            return native != null && source!.Name != native.Value.Name
+                ? new(source.Name, source.AccessorKind) : null;
+        if (source?.AccessorKind != null)
+            delta = delta with { Name = delta.Name ?? source.Name, Kind = delta.Kind ?? source.AccessorKind };
+        else if (native == null && delta.Name == null)
+            delta = delta with { Name = member!.Callable?.DistinctName };
+        return delta.Resolve(native?.Name, native?.Kind);
+    }
+
     private MemberMetadata? ReadMember(EntityHandle owner)
     {
         const string name = MemberMetadataCodec.AttributeName;
@@ -503,11 +518,15 @@ internal sealed partial class MetadataAttributes
             var constraints = source?.Bounds is { Count: > 0 } rows ? rows : null;
             var logicalResult = source?.SuspendResult is { } resultType ? new MemberSuspendResult.Literal(resultType) : null;
             if (ReadStructuralPayload(owner, name) is not { } payload)
-                return logicalResult != null ? new MemberMetadata(MemberFlags.Suspend, Bounds: constraints, SuspendResult: logicalResult)
-                    : constraints == null ? null : new MemberMetadata(Bounds: constraints);
+            {
+                var property = source?.AccessorKind != null ? ResolveAccessor((MethodDefinitionHandle)owner, source, null) : null;
+                if (logicalResult == null && constraints == null && property == null) return null;
+                return new MemberMetadata(logicalResult != null ? MemberFlags.Suspend : MemberFlags.None,
+                    Bounds: constraints, SuspendResult: logicalResult, Accessor: property);
+            }
             if (owner.Kind == HandleKind.FieldDefinition)
                 return MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Field,
-                    firProperty: Module.Fields.GetValueOrDefault(MetadataTokens.GetToken(owner)));
+                    firProperty: Module.Fields.GetValueOrDefault(MetadataTokens.GetToken(owner))?.Type);
             if (owner.Kind != HandleKind.MethodDefinition)
                 throw new BadImageFormatException("expected a MethodDef or FieldDef");
 
@@ -519,6 +538,11 @@ internal sealed partial class MetadataAttributes
             var target = physicalName == ".ctor" ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
             var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity, PhysicalMemberFrame(handle),
                 _md.GetGuid(_md.GetModuleDefinition().Mvid), MetadataTokens.GetToken(handle));
+            if (facts.Flags.HasFlag(MemberFlags.OmittedCompanionReceiver))
+                facts = facts with {
+                    Flags = facts.Flags & ~MemberFlags.OmittedCompanionReceiver,
+                    CompanionExtension = new(source!.Receiver!, source.Name!, source.AccessorKind ?? "function")
+                };
             if (facts.Callable is { Projection: not FirProjection.None } selected)
             {
                 facts = facts with { Callable = selected with { Signature = source!.Resolve(selected) } };
@@ -547,14 +571,8 @@ internal sealed partial class MetadataAttributes
                     foreach (var bound in row)
                         DeclarationIdentityCodec.CheckSignatureVariables(bound, arity, ownerArity);
             }
-            var accessor = facts.Accessor;
-            if (accessor is not null)
-            {
-                var native = NativePropertyAccessor(handle);
-                accessor = accessor.Resolve(native?.Name, native?.Kind);
-            }
             return facts with { SuspendResult = result is null ? null : new MemberSuspendResult.Literal(result),
-                Accessor = accessor };
+                Accessor = ResolveAccessor(handle, source, facts) };
         }
         catch (Exception ex) when (ex is BadImageFormatException or FormatException)
         {
@@ -674,6 +692,8 @@ internal sealed partial class MetadataAttributes
 
 
     internal int KotlinMemberFlags(MethodDefinitionHandle method) => (int)(Member(method)?.Flags ?? MemberFlags.None);
+
+    internal int? SourceModality(MethodDefinitionHandle method) => IsDotKtAssembly ? FirTypes(method)?.Modality : null;
 
     internal TypeNode? KotlinSuspendResult(MethodDefinitionHandle method) =>
         (Member(method)?.SuspendResult as MemberSuspendResult.Literal)?.Type;

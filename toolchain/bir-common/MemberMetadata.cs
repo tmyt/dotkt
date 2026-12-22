@@ -22,7 +22,7 @@ internal sealed record MethodLink(MethodRole Role, byte[] Rows, string[]? Source
 internal enum MemberFlags
 {
     None = 0, PhysicalParameterRoles = 1, NonPositionalSlots = 2, Suspend = 4,
-    FacadeOpen = 16, FacadeAbstract = 32, InheritedPublicDeclaration = 64,
+    OmittedCompanionReceiver = 8, FacadeOpen = 16, FacadeAbstract = 32, InheritedPublicDeclaration = 64,
 }
 
 // Presence is an explicit association even without a distinct name or a target ID.
@@ -47,11 +47,22 @@ internal abstract record MemberSuspendResult
     };
 }
 
-// Missing name/role can only be filled by the owning PE's exact native property edge.
+// Accessor grouping is independent of its name and role. A linked FIR
+// accessor supplies both, even for a method with no CLI Property row.
 internal sealed record MemberPropertyAccessor(string? Name = null, string? Kind = null,
     string? Association = null, string? SourceAssociation = null, string? EventAdderId = null, bool Inherited = false,
     string? InheritedEventAdderKey = null)
 {
+    internal MemberPropertyAccessor? Delta(FirMethodTypes? source)
+    {
+        if (source?.AccessorKind == null) return this;
+        var delta = this with {
+            Name = Name == source.Name ? null : Name,
+            Kind = Kind == source.AccessorKind ? null : Kind,
+        };
+        return delta == new MemberPropertyAccessor() ? null : delta;
+    }
+
     // The caller supplies the exact, unique MethodSemantics association from
     // the same owner. An absent association is not replaced by a synthetic ID.
     internal MemberPropertyAccessor Resolve(string? nativeName, string? nativeKind)
@@ -97,7 +108,7 @@ internal static class MemberMetadataCodec
     private const int Accessor = 5, LateinitState = 7, CompanionExtension = 8;
     private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.InheritedProjection;
     private const MemberFlags SupportedFlags = MemberFlags.PhysicalParameterRoles | MemberFlags.NonPositionalSlots | MemberFlags.Suspend |
-        MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
+        MemberFlags.OmittedCompanionReceiver | MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
         MemberFlags.InheritedPublicDeclaration;
 
     internal static byte[] Encode(MemberMetadata value, MemberMetadataTarget target, int sourceArity = 0,

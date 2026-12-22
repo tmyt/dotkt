@@ -45,7 +45,10 @@ internal sealed record TypeHierarchyMetadata(
     ImmutableSortedDictionary<string, string>? InterfaceAliasTargets = null,
     ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>? Bounds = null,
     ImmutableSortedDictionary<int, string>? Variances = null,
-    NullableRepresentationFrame? NullableFrame = null)
+    NullableRepresentationFrame? NullableFrame = null,
+    // Position 0 is the base, 1..n are the recorded interfaces, in lowering
+    // order. Each value points into this class's own FIR supertype vector.
+    ImmutableSortedDictionary<int, int>? FirParents = null)
 {
     internal TypeHierarchyMetadata RewriteTypes(Func<TypeNode, TypeNode> rewrite) => this with {
         Base = Base is { } parent ? rewrite(parent) : null,
@@ -57,7 +60,8 @@ internal sealed record TypeHierarchyMetadata(
     // A bound row with no entries is significant even when the other facts are absent.
     internal int PartCount => (Base is null ? 0 : 1) + (Interfaces.IsDefaultOrEmpty ? 0 : 1) +
         (InterfaceAliasTargets is { Count: > 0 } ? 1 : 0) + (Bounds is { Count: > 0 } ? 1 : 0) +
-        (Variances is { Count: > 0 } ? 1 : 0) + (NullableFrame is null ? 0 : 1);
+        (Variances is { Count: > 0 } ? 1 : 0) + (NullableFrame is null ? 0 : 1) +
+        (FirParents is null ? 0 : 1);
 }
 
 // Parameter i of the physical interface uses slot Slots[i] of the semantic owner.
@@ -68,7 +72,7 @@ internal sealed record CompanionTypeMetadata(string Owner, string Name, string V
 // A non-generic implementation TypeDef is hosted separately from its generic
 // declaring TypeDef. Only an owner without a matching FIR name needs a spelling.
 internal sealed record StaticTypeMetadata(int OwnerToken, string? Owner = null);
-internal sealed record ValueStorageMetadata(string Property, int FieldToken, int? GetterToken);
+internal sealed record ValueStorageMetadata(string? Property, int FieldToken, int? GetterToken);
 // Source order is explicit. Both the FIR extension and a source-less
 // header carry the selected name/ordinal fields, values/valueOf methods,
 // then one FieldDef per entry. Only the latter needs standalone names.
@@ -142,8 +146,8 @@ internal static class TypeMetadataCodec
         if (value.ValueStorage is { } storage)
         {
             writer.Write(ValueStorage);
-            writer.WriteArrayHeader(2);
-            IrMessagePack.WriteString(ref writer, storage.Property);
+            writer.WriteArrayHeader(storage.Property == null ? 1 : 2);
+            if (storage.Property is { } property) IrMessagePack.WriteString(ref writer, property);
             var rows = new byte[storage.GetterToken == null ? sizeof(int) : 2 * sizeof(int)];
             BinaryPrimitives.WriteInt32LittleEndian(rows, storage.FieldToken);
             if (storage.GetterToken is { } getter) BinaryPrimitives.WriteInt32LittleEndian(rows.AsSpan(sizeof(int)), getter);
@@ -214,8 +218,7 @@ internal static class TypeMetadataCodec
                         break;
                     case SingletonField: singleton = BinaryPrimitives.ReadInt32LittleEndian(reader.ReadBytes()!.Value.ToArray()); break;
                     case ValueStorage:
-                        if (reader.ReadArrayHeader() != 2) throw new FormatException("invalid value-class storage");
-                        var property = IrMessagePack.ReadString(ref reader);
+                        var property = reader.ReadArrayHeader() == 2 ? ReadText(ref reader) : null;
                         var rows = reader.ReadBytes()!.Value.ToArray();
                         valueStorage = new(property, BinaryPrimitives.ReadInt32LittleEndian(rows),
                             rows.Length == sizeof(int) ? null : BinaryPrimitives.ReadInt32LittleEndian(rows.AsSpan(sizeof(int))));
@@ -242,6 +245,11 @@ internal static class TypeMetadataCodec
         writer.WriteMapHeader(value.PartCount);
         if (value.Base is { } parent) { writer.Write("base"); TypeNodeMessagePack.Write(ref writer, parent); }
         if (!value.Interfaces.IsDefaultOrEmpty) { writer.Write("interfaces"); WriteTypes(ref writer, value.Interfaces); }
+        if (value.FirParents is { } parents)
+        {
+            writer.Write("firParents"); writer.WriteMapHeader(parents.Count);
+            foreach (var (position, index) in parents) { writer.Write(position); writer.Write(index); }
+        }
         if (value.InterfaceAliasTargets is { Count: > 0 } aliases)
         {
             writer.Write("interfaceAliasTargets"); writer.WriteMapHeader(aliases.Count);
@@ -267,9 +275,10 @@ internal static class TypeMetadataCodec
     private static TypeHierarchyMetadata ReadHierarchy(ref MessagePackReader reader, int physicalArity)
     {
         var count = reader.ReadMapHeader();
-        if (count is < 1 or > 6) throw new FormatException("invalid hierarchy field count");
+        if (count is < 1 or > 7) throw new FormatException("invalid hierarchy field count");
         TypeNode? parent = null;
         ImmutableArray<TypeNode> interfaces = default;
+        ImmutableSortedDictionary<int, int>? firParents = null;
         ImmutableSortedDictionary<string, string>? aliases = null;
         ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>? bounds = null;
         ImmutableSortedDictionary<int, string>? variances = null;
@@ -279,6 +288,11 @@ internal static class TypeMetadataCodec
             {
                 case "base" when parent is null: parent = TypeNodeMessagePack.Read(ref reader); break;
                 case "interfaces" when interfaces.IsDefault: interfaces = ReadTypes(ref reader, allowEmpty: false); break;
+                case "firParents" when firParents is null:
+                    var links = ImmutableSortedDictionary.CreateBuilder<int, int>();
+                    for (var n = reader.ReadMapHeader(); n > 0; --n) links.Add(reader.ReadInt32(), reader.ReadInt32());
+                    firParents = links.ToImmutable();
+                    break;
                 case "interfaceAliasTargets" when aliases is null:
                     var items = reader.ReadMapHeader();
                     if (items < 1 || items > (reader.Sequence.Length - reader.Consumed) / 2)
@@ -311,7 +325,7 @@ internal static class TypeMetadataCodec
             foreach (var vector in bounds.Values)
                 foreach (var bound in vector)
                     DeclarationIdentityCodec.CheckSignatureVariables(bound, arity: null, ownerArity: sourceArity);
-        return new(parent, interfaces, aliases, bounds, variances, frame);
+        return new(parent, interfaces, aliases, bounds, variances, frame, firParents);
     }
 
     private delegate T ReadValue<T>(ref MessagePackReader reader);
@@ -391,8 +405,6 @@ internal static class TypeMetadataCodec
             throw new FormatException("invalid type facts");
         if (value.Visibility is not (null or "private" or "protected" or "internal" or "public" or "protectedInternal"))
             throw new FormatException("invalid type visibility");
-        if (value.ValueStorage is { } storage && string.IsNullOrEmpty(storage.Property))
-            throw new FormatException("invalid value-class storage");
         if (value.Companion is { } companion)
         {
             static bool Segment(string name) => !string.IsNullOrEmpty(name) &&

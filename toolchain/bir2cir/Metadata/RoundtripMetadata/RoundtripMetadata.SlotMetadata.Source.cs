@@ -107,7 +107,8 @@ static partial class RoundtripMetadata
         if (fir?.Signature is { } source && source.Parameters.Length == signature.Parameters.Length &&
             TypeNodeDataEquality.Equal(method.RoundtripReturnSlot.OrDefault()?.Exact.OrDefault() ?? signature.ReturnType, source.ReturnType) &&
             source.Parameters.Select((type, i) => TypeNodeDataEquality.Equal(
-                parameters[i].RoundtripSlot.OrDefault()?.Exact.OrDefault() ?? signature.Parameters[i], type)).All(same => same))
+                parameters[i].RoundtripSlot.OrDefault()?.Exact.OrDefault() ?? signature.Parameters[i], type)).All(same => same) &&
+            method.SlotSourceOrigin.Declaration.Preserves(source, ownerFrame, method.TypeParams.OrEmpty()))
             signature = source;
         return identity with { Signature = signature with { DirectSlots = true } };
     }
@@ -131,7 +132,7 @@ static partial class RoundtripMetadata
     static bool CanShareSignature(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, DeclarationIdentityMetadata identity) =>
         method.SlotSourceOrigin is { Declaration: { } proof } &&
         identity?.Signature is { } signature && proof.DeclarationId == identity.Id &&
-        proof.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty()) &&
+        proof.Preserves(signature, ownerFrame, method.TypeParams.OrEmpty()) &&
         method.Params.OrEmpty().Length == signature.Parameters.Length + (identity.NullableWitness?.Length ?? 0);
     // The only serialization boundary for a declaration slot. Other
     // producers and local queries operate on the typed pending record.
@@ -159,10 +160,19 @@ static partial class RoundtripMetadata
         // Explicit occurrences survive moves and copies. Only the implicit
         // positional view requires a one-to-one layout.
         var direct = signature?.DirectSlots == true;
-        var canShare = proof != null && proof.DeclarationId == identity?.Id && signature != null &&
-            proof.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty());
+        var canShare = proof != null && proof.DeclarationId == identity?.Id && signature != null;
+        var methodFrame = method.TypeParams.OrEmpty();
+        // The lowered type may be closed while the FIR occurrence still
+        // mentions a replaced binder. Prove each reference independently.
+        SlotSignatureNode Source(SlotSourceOccurrence slot, TypeNode lowered, TypeNode original)
+        {
+            if (!proof.Preserves(lowered, ownerFrame, methodFrame)) return null;
+            if (original != null && !ReferenceEquals(original, lowered) && !proof.Preserves(original, ownerFrame, methodFrame))
+                original = null;
+            return new(slot, lowered, original);
+        }
         var result = canShare && method.SlotSourceOrigin.Slot == SlotSourceOccurrence.Return
-            ? new SlotSignatureNode(SlotSourceOccurrence.Return, signature.ReturnType, fir?.ReturnType) : null;
+            ? Source(SlotSourceOccurrence.Return, signature.ReturnType, fir?.ReturnType) : null;
         method.RetAttrs = StampSlot(method.RetAttrs, method.RoundtripReturnSlot, SlotMetadataTarget.Return, result, direct);
         method.RoundtripReturnSlot = default;
         method.SlotSourceOrigin = null;
@@ -170,7 +180,7 @@ static partial class RoundtripMetadata
         {
             var source = canShare && parameter.SlotSourceOrigin is { Slot.ParameterIndex: int index } origin &&
                 ReferenceEquals(origin.Declaration, proof) && (uint)index < (uint)signature.Parameters.Length
-                ? new SlotSignatureNode(origin.Slot, signature.Parameters[index], fir?.Parameters.ElementAtOrDefault(index)) : null;
+                ? Source(origin.Slot, signature.Parameters[index], fir?.Parameters.ElementAtOrDefault(index)) : null;
             FinalizeParameterSlot(parameter, source, direct);
         }
     }
