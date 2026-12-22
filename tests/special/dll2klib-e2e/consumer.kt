@@ -20,6 +20,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.startCoroutine
 import kotlin.coroutines.suspendCoroutine
 import System.Collections.Generic.IEnumerable as TypedEnumerable
+import System.Net.Http.HttpRequestMessage
 import System.Text.StringBuilder
 import Probe.IAdder
 import Probe.BothIndependentFaces
@@ -395,6 +396,14 @@ private fun checkStructuralEnumeration() {
     val constructed = ConstructedStructuralSource<Int, String>("selected base slot")
     val exact = constructed.iterator()
     check(exact.next() == "selected base slot" && !exact.hasNext())
+
+    val headers = HttpRequestMessage().Headers
+    headers.Add("A", "1")
+    var keys = ""
+    for (entry in headers) keys += entry.Key
+    check(keys == "A")
+    val entries = headers.iterator()
+    check(entries.next().Key == "A" && !entries.hasNext())
 
     val rawFirst = RawFirstEnumerable()
     var rawFirstSum = 0

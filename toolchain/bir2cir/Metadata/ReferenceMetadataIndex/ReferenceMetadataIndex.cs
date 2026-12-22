@@ -262,6 +262,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal NativeSignatureReader.Signature EmittedMethodSignature(MethodInfo selected) =>
         LinkMethodSignature(EmittedMethodOf(selected), required: true);
 
+    // Imported CLR signature templates retain metadata scopes for declaration selection.
+    // Resolve their nominal leaves just as for signatures decoded from a MethodDef.
+    internal TypeNode LinkMetadataSignatureType(TypeNode type) =>
+        SourceDeclarationSignature.RewriteType(type, nominal => nominal.Assembly is { } scope
+            ? LinkSignatureNominal(scope, nominal.Name) with { Args = nominal.Args }
+            : nominal);
+
+    TypeNode.Fqn LinkSignatureNominal(string scope, string name)
+    {
+        var declaration = ResolveRefTypeIn(name, scope);
+        return new TypeNode.Fqn(declaration == null ? name : ExactPhysicalMetadataName(declaration)) {
+            Assembly = LinkAssemblyName(declaration?.Assembly.GetName().Name ?? new AssemblyName(scope).Name),
+        };
+    }
+
     readonly Dictionary<Type, (Type Definition, System.Reflection.Metadata.EntityHandle Edge)[]> _metadataInterfaces = new();
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(Type root, TypeNode[] args, bool openShape = false)
         => MetadataInterfaceOwners(MetadataInterfaceRoot(root, args, openShape));
@@ -1000,23 +1015,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _metadataBuild = metadataBuild;
         _runtimeStdlibBuild = runtimeStdlibBuild;
         _universe = universe ?? new ReferenceMetadataUniverse(compileRefs);
-        TypeNode.Fqn LinkedType(string scope, string name)
-        {
-            if (ResolveRefTypeIn(name, scope) is not { } declaration)
-                return new TypeNode.Fqn(name) { Assembly = LinkAssemblyName(new AssemblyName(scope).Name) };
-            return new TypeNode.Fqn(ExactPhysicalMetadataName(declaration)) {
-                Assembly = LinkAssemblyName(declaration.Assembly.GetName().Name),
-            };
-        }
         TypeNode.Fqn ProjectLinkedApplication(TypeNode.Fqn type)
         {
             if (type.Assembly is not { } scope) return type;
             if (ResolveRefTypeIn(type.Name, scope) is { } declaration
                 && ClrDeclarationMatching.ProjectReferenceTwinAlias(this, declaration, type.Args) is { } projected)
                 return projected;
-            return LinkedType(scope, type.Name) with { Args = type.Args };
+            return LinkSignatureNominal(scope, type.Name) with { Args = type.Args };
         }
-        _linkSignatures = new NativeSignatureReader(nominal: LinkedType);
+        _linkSignatures = new NativeSignatureReader(nominal: LinkSignatureNominal);
         // The runtime stdlib producer has a Kotlin reference image but not
         // its own shipped image. Project its exact TypeDefs inside the decoded
         // signature; the modifier positions and order still come from the blob.

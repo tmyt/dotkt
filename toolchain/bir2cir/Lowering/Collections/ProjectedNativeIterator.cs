@@ -97,9 +97,11 @@ static class ProjectedNativeIterator
         {
             Slot Resolve(NativeIteratorSlot slot)
             {
-                var owner = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(slot.Owner, arguments);
-                var definition = refs.ResolveSelectedType(slot.Owner);
-                var ownerArgs = owner.Args ?? [];
+                var owner = slot.Owner;
+                var definition = refs.ResolveSelectedType(owner);
+                // Link the types named by the metadata template before adding the caller's source types.
+                var ownerArgs = owner.Args?.Select(argument =>
+                    SupertypeGraph.SubstOwnerTvs(refs.LinkMetadataSignatureType(argument), arguments)).ToArray() ?? [];
                 if (definition.GetGenericArguments().Length != ownerArgs.Length)
                     throw new InvalidOperationException($"Invalid declaring frame for the selected CLR iterator slot '{owner.Name}.{slot.Member}'");
                 var method = definition.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
