@@ -35,6 +35,14 @@ internal sealed partial class AssemblyScanner
             // The standalone compiler need not know the final PE name. Bind
             // self references to this module; never retarget external scopes.
             var scopes = fragment.ClassifierAuthority;
+            // The consuming FIR session binds the projected class itself.
+            // Its KLIB needs the selected authority, not the producer's CLR spelling.
+            foreach (var entry in fragment.NativeAuthority.Chunk(3))
+            {
+                scopes.Add(entry[0]);
+                scopes.Add(entry[1]);
+            }
+            fragment.NativeAuthority.Clear();
             var self = _md.GetString(_md.GetAssemblyDefinition().Name);
             int? module = null;
             for (var i = 1; i < scopes.Count; i += 2)

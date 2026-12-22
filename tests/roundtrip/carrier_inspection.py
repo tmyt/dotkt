@@ -38,7 +38,7 @@ def slot_payloads(sites, inspector, role="exact", *, documents=()):
             sequence = 0 if target == "Return" else next(
                 index + 1 for index, param in enumerate(params) if param is owner
             )
-            request.append([codec.get("value"), content.get("bytes"), len(method.get("typeParams", [])),
+            request.append([codec.get("value"), _prelink(content, keys) if records else None, len(method.get("typeParams", [])),
                             len(params), sequence, method.get("definitionKey")])
         requests.append(request)
     result = json.loads(subprocess.check_output([

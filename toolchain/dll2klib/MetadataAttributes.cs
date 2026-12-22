@@ -844,6 +844,12 @@ internal sealed partial class MetadataAttributes
         // lists once, only if a slot actually references a source signature.
         var handle = _slotParameterOwners.Value[MetadataTokens.GetRowNumber(parameter)];
         if (handle.IsNil) throw new FormatException("signature reference has no owning MethodDef");
+        if (occurrence.Projected)
+        {
+            var link = Member(handle)!.Link!;
+            var selected = LinkedMethods[link.Row()].Signature!;
+            return occurrence.Select(selected.Parameters, selected.ReturnType);
+        }
         var method = _md.GetMethodDefinition(handle);
         if (FirTypes(handle)?.ConstructorParameters is { } constructor)
             return constructor[occurrence.ParameterIndex!.Value];

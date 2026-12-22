@@ -56,9 +56,6 @@ internal sealed record SlotDeclarationOrigin(
 
 internal sealed record SlotOccurrenceProof(SlotDeclarationOrigin Declaration, SlotSourceOccurrence Slot, bool LogicalResultOnly = false);
 
-// FIR owns the classifier and its logical arguments. An already selected
-// native declaration supplies the CLR identity, never a candidate lookup.
-// Both directions use the same join: a writer may omit only its exact output.
 internal static class NativeSlotProjection
 {
     // A private, unlinked slot has no FIR source. Its nominal type may
@@ -86,34 +83,4 @@ internal static class NativeSlotProjection
 
     static string MetadataName(string name, TypeNode[]? args) =>
         args is { Length: > 0 } ? name + "`" + args.Length : name;
-
-    internal static DeclarationIdentitySignature Signature(DeclarationIdentitySignature source,
-        Func<int, TypeNode?> selected, Func<string, string, string?>? forwardedTo = null) => source with {
-        ReturnType = CanJoin(source.ReturnType) ? Join(source.ReturnType, selected(0), forwardedTo) : source.ReturnType,
-        Parameters = source.Parameters.Select((type, i) => CanJoin(type) ? Join(type, selected(i + 1), forwardedTo) : type).ToArray()
-    };
-
-    internal static bool CanJoin(TypeNode? source) =>
-        (source is TypeNode.Nullable n ? n.Of : source) is TypeNode.Fqn { KotlinAssembly: not null, Classifier: null, Assembly: null };
-
-    internal static TypeNode[] Bounds(TypeNode[] source, TypeNode[] physical, Func<string, string, string?>? forwardedTo = null) =>
-        physical.Length == source.Length ? source.Zip(physical, (s, p) => Join(s, p, forwardedTo)).ToArray() : source;
-
-    internal static TypeNode Join(TypeNode source, TypeNode? physical, Func<string, string, string?>? forwardedTo = null)
-    {
-        if (source is TypeNode.Nullable nullable)
-            return new TypeNode.Nullable(Join(nullable.Of, physical is TypeNode.Nullable wrapper ? wrapper.Of : physical, forwardedTo));
-        if (source is not TypeNode.Fqn { KotlinAssembly: { } scope, Classifier: null, Assembly: null } fir ||
-            physical is not TypeNode.Fqn { Assembly: { } assembly } cli ||
-            fir.Args?.Length != cli.Args?.Length) return source;
-        if (cli.Name != MetadataName(fir.Name, fir.Args)) return source;
-        // Reflection follows forwarders. Keep the producer's selected scope
-        // only if that exact reference resolves to the reflected definition.
-        if (scope != assembly && forwardedTo?.Invoke(cli.Name, scope) != assembly) return source;
-        if (fir.Args is not { Length: > 0 } args) return new TypeNode.Fqn(cli.Name) { Assembly = scope };
-        var split = fir.Name.LastIndexOf('.');
-        var path = new TypeNode.SourceClassifier(split < 0 ? "" : fir.Name[..split], [], fir.Name[(split + 1)..]);
-        return new TypeNode.Fqn(cli.Name, args.Select((arg, i) => Join(arg, cli.Args![i], forwardedTo)).ToArray())
-            { Assembly = scope, Classifier = path };
-    }
 }

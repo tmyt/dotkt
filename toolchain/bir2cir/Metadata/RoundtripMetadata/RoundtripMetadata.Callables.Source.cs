@@ -326,7 +326,11 @@ static partial class RoundtripMetadata
                         links.Types.GetValueOrDefault(record.Id)?.Matches(signature) == true));
                 var slots = SlotIdentity(method, ownerFrame, record, firLinks as FirLinks);
                 FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, firLinks);
-                FinalizeMethodSlotMetadata(method, ownerFrame, slots, fromFir: record?.Signature == null && slots?.Signature != null);
+                var projected = !runtimeMode && role == MethodRole.Projection && inherited is [var target] &&
+                    method.SlotSourceOrigin?.Declaration.DeclarationId == target && firLinks is FirLinks selected
+                    ? selected.Types.GetValueOrDefault(target)?.Signature : null;
+                FinalizeMethodSlotMetadata(method, ownerFrame, slots, fromFir: record?.Signature == null && slots?.Signature != null,
+                    projected: projected);
                 method.RoundtripDeclarationIdentity = default;
             }
         }

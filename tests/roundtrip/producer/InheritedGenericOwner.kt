@@ -12,6 +12,9 @@ private class NativeStorage {
 
 fun nativeOwner(): GenericBridge<IntBridge> = NativeStorage().read()
 fun passNativeOwner(value: GenericBridge<IntBridge>): GenericBridge<IntBridge> = value
+fun visitNative(action: IntBridge.() -> Unit, vararg values: IntBridge) {
+    for (value in values) value.action()
+}
 fun <N : IntBridge> N.useNativeOwner(target: GenericBridge<IntBridge>): N {
     check(target.Echo(this) === this && NativeStorage().readNumber() == 42)
     return this

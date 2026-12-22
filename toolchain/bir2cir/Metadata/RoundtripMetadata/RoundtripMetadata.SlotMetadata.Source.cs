@@ -135,7 +135,7 @@ static partial class RoundtripMetadata
     // The only serialization boundary for a declaration slot. Other
     // producers and local queries operate on the typed pending record.
     static void FinalizeMethodSlotMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
-        DeclarationIdentityMetadata identity, bool fromFir = false)
+        DeclarationIdentityMetadata identity, bool fromFir = false, DeclarationIdentitySignature projected = null)
     {
         var physical = method.Params.OrEmpty();
         // A private MethodImpl body without a declaration of its own is
@@ -173,8 +173,8 @@ static partial class RoundtripMetadata
         var result = (fromFir || canShare && resultProof != null) &&
             SlotDeclarationOrigin.PreservesResult(resultProof, signature.ReturnType, ownerFrame, method.TypeParams.OrEmpty())
             ? new SlotSignatureNode(SlotSourceOccurrence.Return, signature.ReturnType) : null;
-        method.RetAttrs = StampSlot(method.RetAttrs, method.RoundtripReturnSlot, SlotMetadataTarget.Return, result, direct,
-            method.Ret.OrDefault());
+        result ??= ProjectedSlot(method.SlotSourceOrigin);
+        method.RetAttrs = StampSlot(method.RetAttrs, method.RoundtripReturnSlot, SlotMetadataTarget.Return, result, direct);
         method.RoundtripReturnSlot = default;
         method.SlotSourceOrigin = null;
         for (var i = 0; i < physical.Length; i++)
@@ -183,7 +183,17 @@ static partial class RoundtripMetadata
             var source = i < semanticCount && ParameterSourceIndex(parameter) is int index && duplicates?.Contains(index) != true &&
                 proof.Preserves(signature.Parameters[index], ownerFrame, method.TypeParams.OrEmpty())
                 ? new SlotSignatureNode(new(index), signature.Parameters[index]) : null;
-            FinalizeParameterSlot(parameter, source, direct);
+            FinalizeParameterSlot(parameter, source ?? ProjectedSlot(parameter.SlotSourceOrigin), direct);
+        }
+
+        // A projection reference addresses the original FIR binder, not a
+        // variable at the same index on this erased owner. StampSlot interns
+        // only an unchanged node; substitutions remain explicit deltas.
+        SlotSignatureNode ProjectedSlot(SlotOccurrenceProof origin)
+        {
+            if (projected == null || origin == null || !ReferenceEquals(proof, origin.Declaration) ||
+                origin.Slot.ParameterIndex is int index && (uint)index >= (uint)projected.Parameters.Length) return null;
+            return new(origin.Slot with { Projected = true }, origin.Slot.Select(projected.Parameters, projected.ReturnType));
         }
 
         int? ParameterSourceIndex(BirParameter parameter) =>
@@ -193,20 +203,17 @@ static partial class RoundtripMetadata
 
     static void FinalizeParameterSlot(BirParameter parameter, SlotSignatureNode source, bool direct = false)
     {
-        parameter.Attrs = StampSlot(parameter.Attrs, parameter.RoundtripSlot, SlotMetadataTarget.Parameter, source, direct,
-            parameter.Type.OrDefault());
+        parameter.Attrs = StampSlot(parameter.Attrs, parameter.RoundtripSlot, SlotMetadataTarget.Parameter, source, direct);
         parameter.RoundtripSlot = default;
         parameter.SlotSourceOrigin = null;
     }
 
     static OptionalField<BirAttribute[]> StampSlot(OptionalField<BirAttribute[]> attrs,
-        OptionalField<BirPendingSlotMetadata> pending, SlotMetadataTarget target, SlotSignatureNode source = null,
-        bool direct = false, TypeNode physical = null)
+        OptionalField<BirPendingSlotMetadata> pending, SlotMetadataTarget target, SlotSignatureNode source = null, bool direct = false)
     {
         var value = SlotFacts(pending);
         if (value?.Exact != null && direct && source != null && value.Erased == null && value.SuspendFunction == null &&
-            (TypeNodeDataEquality.Equal(value.Exact, source.Type) ||
-             TypeNodeDataEquality.Equal(value.Exact, NativeSlotProjection.Join(source.Type, physical))))
+            TypeNodeDataEquality.Equal(value.Exact, source.Type))
             value = value with { Exact = null };
         return value is not { IsEmpty: false } ? attrs : Add(attrs, PlacementCarrier(
             SlotMetadataCodec.AttributeName, SlotMetadataCodec.Encode(value, target, source)));

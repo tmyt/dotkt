@@ -11,7 +11,7 @@ internal enum DeclarationSlotRole { Ordinary = 0, ExtensionReceiver = 1, Context
 internal enum SlotMetadataTarget { Parameter, Return, Field }
 
 // Source index, never a CLI sequence number. Null denotes the source return.
-internal readonly record struct SlotSourceOccurrence(int? ParameterIndex)
+internal readonly record struct SlotSourceOccurrence(int? ParameterIndex, bool Projected = false)
 {
     internal static SlotSourceOccurrence Return => new(null);
 
@@ -56,7 +56,7 @@ internal static class SlotMetadataCodec
     private const int Role = 0, Nodes = 1, Exact = 2, SuspendFunction = 3, Erased = 4,
         ContextCount = 5, Bottom = 6, ReceiverFunction = 7;
     private enum ReferenceKind { Local, Parameter, Return }
-    private readonly record struct Reference(ReferenceKind Kind, int Index = 0);
+    private readonly record struct Reference(ReferenceKind Kind, int Index = 0, bool Projected = false);
 
     internal static SlotMetadataTarget Target(HandleKind kind, int sequence = 0) => kind switch
     {
@@ -127,7 +127,7 @@ internal static class SlotMetadataCodec
     }
 
     private static Reference SourceReference(SlotSourceOccurrence occurrence) => occurrence.ParameterIndex is int index
-        ? new(ReferenceKind.Parameter, index) : new(ReferenceKind.Return);
+        ? new(ReferenceKind.Parameter, index, occurrence.Projected) : new(ReferenceKind.Return, Projected: occurrence.Projected);
 
     private static void WriteReference(ref MessagePackWriter writer, Reference reference)
     {
@@ -135,13 +135,13 @@ internal static class SlotMetadataCodec
         if (reference.Kind == ReferenceKind.Parameter)
         {
             writer.WriteArrayHeader(2);
-            writer.Write("param");
+            writer.Write(reference.Projected ? "projectedParam" : "param");
             writer.Write(reference.Index);
         }
         else
         {
             writer.WriteArrayHeader(1);
-            writer.Write("return");
+            writer.Write(reference.Projected ? "projectedReturn" : "return");
         }
     }
 
@@ -155,6 +155,8 @@ internal static class SlotMetadataCodec
         {
             "param" when length == 2 => new(ReferenceKind.Parameter, reader.ReadInt32()),
             "return" when length == 1 => new(ReferenceKind.Return),
+            "projectedParam" when length == 2 => new(ReferenceKind.Parameter, reader.ReadInt32(), true),
+            "projectedReturn" when length == 1 => new(ReferenceKind.Return, Projected: true),
             _ => throw new FormatException("invalid signature reference"),
         };
     }
@@ -235,7 +237,7 @@ internal static class SlotMetadataCodec
                     used |= 1 << selected.Index;
                     return nodes[selected.Index];
                 }
-                var occurrence = new SlotSourceOccurrence(selected.Kind == ReferenceKind.Parameter ? selected.Index : null);
+                var occurrence = new SlotSourceOccurrence(selected.Kind == ReferenceKind.Parameter ? selected.Index : null, selected.Projected);
                 ValidateOccurrence(occurrence, target);
                 if (source is not null && source.Occurrence != occurrence)
                     throw new FormatException("one slot references different source occurrences");

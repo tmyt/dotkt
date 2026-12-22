@@ -322,43 +322,41 @@ internal static class DeclarationIdentityCodec
         }
     }
 
+    // A frame only records companions and a non-canonical permutation. The
+    // selected TypeDef/MethodDef already supplies the total number of slots.
     internal static NullableRepresentationFrame ReadFrame(ref MessagePackReader reader, int physicalArity)
     {
         var count = reader.ReadMapHeader();
-        if (count is < 5 or > 7) throw new FormatException("invalid representation frame");
-        int? source = null;
-        int[]? nullable = null, storage = null, nullableStorage = null, element = null, nullableElement = null, order = null;
+        var source = physicalArity;
+        int[]? order = null;
+        int[]?[] companions = new int[6][];
         for (var i = 0; i < count; i++)
         {
-            switch (IrMessagePack.ReadString(ref reader))
+            var role = reader.ReadInt32();
+            if (role == 0 && order is null) order = ReadIndices(ref reader);
+            else if (role is >= 1 and <= 5 && companions[role] is null)
             {
-                case "sourceArity" when !source.HasValue: source = reader.ReadInt32(); break;
-                case "nullable" when nullable is null: nullable = ReadIndices(ref reader); break;
-                case "storage" when storage is null: storage = ReadIndices(ref reader); break;
-                case "nullableStorage" when nullableStorage is null: nullableStorage = ReadIndices(ref reader); break;
-                case "element" when element is null: element = ReadIndices(ref reader); break;
-                case "nullableElement" when nullableElement is null: nullableElement = ReadIndices(ref reader); break;
-                case "order" when order is null: order = ReadIndices(ref reader); break;
-                default: throw new FormatException("unknown or duplicate representation frame field");
+                var indices = companions[role] = ReadIndices(ref reader);
+                source -= indices.Length;
             }
+            else throw new FormatException("unknown or duplicate representation frame field");
         }
-        if (source is null || nullable is null || storage is null || nullableStorage is null || order is null
-            || source < 0 || order.Length != physicalArity
-            || source + (long)nullable.Length + storage.Length + nullableStorage.Length
-                + (element?.Length ?? 0) + (nullableElement?.Length ?? 0) != physicalArity)
-            throw new FormatException("Nullable representation frame disagrees with declared CLR generic arity");
-        return new(source.Value, nullable, order, storage, nullableStorage, element, nullableElement);
+        return new(source, companions[1] ?? [], order, companions[2], companions[3], companions[4], companions[5]);
     }
 
     internal static void WriteFrame(ref MessagePackWriter writer, NullableRepresentationFrame frame)
     {
-        writer.WriteMapHeader(5 + (frame.ElementIndices.Count > 0 ? 1 : 0) + (frame.NullableElementIndices.Count > 0 ? 1 : 0));
-        writer.Write("sourceArity"); writer.Write(frame.SourceArity);
-        writer.Write("nullable"); WriteIndices(ref writer, frame.NullableIndices);
-        writer.Write("storage"); WriteIndices(ref writer, frame.StorageIndices);
-        writer.Write("nullableStorage"); WriteIndices(ref writer, frame.NullableStorageIndices);
-        if (frame.ElementIndices.Count > 0) { writer.Write("element"); WriteIndices(ref writer, frame.ElementIndices); }
-        if (frame.NullableElementIndices.Count > 0) { writer.Write("nullableElement"); WriteIndices(ref writer, frame.NullableElementIndices); }
-        writer.Write("order"); WriteIndices(ref writer, frame.PhysicalOrder);
+        IReadOnlyList<int>[] fields = [
+            frame.HasNonCanonicalOrder ? frame.PhysicalOrder : [],
+            frame.NullableIndices, frame.StorageIndices, frame.NullableStorageIndices,
+            frame.ElementIndices, frame.NullableElementIndices
+        ];
+        writer.WriteMapHeader(fields.Count(indices => indices.Count != 0));
+        for (var i = 0; i < fields.Length; i++)
+        {
+            if (fields[i].Count == 0) continue;
+            writer.Write(i);
+            WriteIndices(ref writer, fields[i]);
+        }
     }
 }

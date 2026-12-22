@@ -317,6 +317,8 @@ internal sealed class FirOwner(Class declaration, int arity,
 // projection with the post-lowering shape; the reader never searches by name.
 internal sealed class FirCallableTypes(PackageFragment fragment)
 {
+    private readonly Dictionary<int, (string Assembly, string? Name)> native = fragment.NativeAuthority.Chunk(3)
+        .ToDictionary(p => p[0], p => (fragment.Strings.String[p[1]], p[2] == 0 ? null : fragment.Strings.String[p[2] - 1]));
     private readonly Dictionary<int, string> scopes = fragment.ClassifierAuthority.Chunk(2)
         .ToDictionary(p => p[0], p => fragment.Strings.String[p[1]]);
     private readonly Dictionary<int, Class> classes = fragment.Class.ToDictionary(c => c.FqName);
@@ -449,7 +451,17 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                     else return null;
                 }
                 var scope = scopes.GetValueOrDefault(type.ClassName);
-                if (name == "kotlin.Array" && args.Length == 1 && scope is null or MetadataAttributes.StdlibClassifierAssembly)
+                if (native.TryGetValue(type.ClassName, out var selected))
+                {
+                    if (selected.Name != null && path == null)
+                    {
+                        var split = name.LastIndexOf('.');
+                        path = new(split < 0 ? "" : name[..split], [], name[(split + 1)..]);
+                    }
+                    node = new TypeNode.Fqn(selected.Name ?? name, args.Length == 0 ? null : args)
+                        { Assembly = selected.Assembly, Classifier = path };
+                }
+                else if (name == "kotlin.Array" && args.Length == 1 && scope is null or MetadataAttributes.StdlibClassifierAssembly)
                     node = new TypeNode.Array(args[0]);
                 else if (args.Length != 0 && name == "kotlin.Function" + (args.Length - 1))
                     node = args.Length > 1 && type.TypeAnnotation.Any(a => Qualified(a.Id).Name == "kotlin.ExtensionFunctionType")
@@ -491,7 +503,16 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         var parameters = new List<TypeNode?>();
         if (receiverId >= 0 || receiver != null) parameters.Add(Type(receiver, receiverId));
         foreach (var parameter in values)
-            parameters.Add(Type(parameter.Type, parameter.TypeId));
+        {
+            var type = Type(parameter.Type, parameter.TypeId);
+            // FIR exposes a vararg as Array<out E>. The invocation slot is
+            // the array of the declared element; ordinary projections remain.
+            if (type is TypeNode.Array { Elem: TypeNode.Projection { Variance: "out" } } &&
+                (parameter.VarargElementType != null || parameter.HasVarargElementTypeId))
+                type = Type(parameter.VarargElementType, parameter.VarargElementTypeId) is { } element
+                    ? new TypeNode.Array(element) : null;
+            parameters.Add(type);
+        }
         // A constructor has no logical result slot or method binders.
         if (resultType == null && resultId < 0)
             return new(null, null, parameters.All(p => p != null) ? parameters.Select(p => p!).ToArray() : null);

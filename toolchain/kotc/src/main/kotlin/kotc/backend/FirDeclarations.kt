@@ -111,7 +111,8 @@ internal fun serializeDeclarations(
             setExtension(KlibMetadataProtoBuf.isEmpty, false)
         }.build()
         val selection = TypeAliasDeclarations.classifierIdentity(frontend, file.moduleData.session)
-        val scoped = ClrKlibScopeCodec.encode(fragment, authority, selection)
+        val ids = configuration.get(kotc.pipeline.clrFirClassifierIdsKey)
+        val scoped = ClrKlibScopeCodec.encode(fragment, authority, selection) { ids?.nativeOwner(it) }
         // Preserve UTF-16 code units before protobuf's UTF-8 writer can replace
         // lone surrogates. Use the same indexed string-table transport as KLIB.
         val strings = scoped.strings.toBuilder()

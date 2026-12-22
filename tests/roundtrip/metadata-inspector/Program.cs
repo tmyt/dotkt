@@ -489,9 +489,16 @@ if (args is ["--decode-slot-carriers"])
             {
                 if (request.GetArrayLength() == 3) throw new FormatException("missing slot's declaring signature");
                 var method = request[3];
-                var identity = method[0].ValueKind == JsonValueKind.Null ? null :
+                var member = method[0].ValueKind == JsonValueKind.Null ? null :
                     MemberMetadataCodec.Decode(method[0].GetString()!, method[1].GetBytesFromBase64(),
-                        MemberMetadataTarget.Method, method[2].GetInt32()).Callable;
+                        MemberMetadataTarget.Method, method[2].GetInt32());
+                if (occurrence.Projected)
+                {
+                    var key = keys.GetProperty($"{Guid.Empty:N}:{member!.Link!.Row():X8}").GetString()!;
+                    var selected = fir[key].Signature!;
+                    return occurrence.Select(selected.Parameters, selected.ReturnType);
+                }
+                var identity = member?.Callable;
                 if (identity?.Signature != null)
                     return occurrence.Resolve(identity, method[3].GetInt32(), method[4].GetInt32());
                 var source = fir[method[5].GetString()!];
@@ -1180,11 +1187,17 @@ static void VerifySourceSlotBindings(string dllPath)
     const string nested = "roundtrip.constrainedbound.JointOuter+Inner";
     const string nativeOwner = "roundtrip.inheritedowner.InheritedGenericOwnerKt";
     var extension = Method(nativeOwner, "useNativeOwner");
+    var visit = Method(nativeOwner, "visitNative");
+    Require(attributes.WithDirectSlot(null, visit, 1)?.Exact is TypeNode.Fn {
+                Recv: TypeNode.Fqn { Assembly: "RoundtripPropertySlot" } } &&
+            attributes.WithDirectSlot(null, visit, 2)?.Exact is TypeNode.Array {
+                Elem: TypeNode.Fqn { Assembly: "RoundtripPropertySlot" } },
+        "receiver and vararg element must use the selected native classifier in FIR");
     var binding = attributes.CarrierPayloads(extension, MemberMetadataCodec.AttributeName).Single();
     var delta = MemberMetadataCodec.Decode(binding.Codec, binding.Content, MemberMetadataTarget.Method,
         md.GetMethodDefinition(extension).GetGenericParameters().Count, attributes.PhysicalMemberFrame(extension));
     Require(delta.Bounds == null && delta.Callable is { NullableFrame.SourceArity: 1, SignatureOverrides: null } &&
-            attributes.Member(extension)?.Bounds?[0] is [TypeNode.Fqn { KotlinAssembly: "RoundtripPropertySlot" }],
+            attributes.Member(extension)?.Bounds?[0] is [TypeNode.Fqn { Assembly: "RoundtripPropertySlot" }],
         "native extension must retain the storage frame without repeating its FIR argument or bound");
     Require(md.GetMethodDefinition(Method("roundtrip.inheritedowner.NativeStorage", "get_nested")).GetParameters()
         .All(p => attributes.CarrierPayloads(p, SlotMetadataCodec.AttributeName).Count == 0),
@@ -1198,8 +1211,8 @@ static void VerifySourceSlotBindings(string dllPath)
             $"{md.GetString(definition.Name)} duplicated the external generic signature");
         if (md.StringComparer.Equals(definition.Name, "get_saved")) continue;
         Require(attributes.WithDirectSlot(null, method, 0)?.Exact is TypeNode.Fqn {
-            Name: "InheritedGenericOwners.GenericBridge", KotlinAssembly: "RoundtripPropertySlot",
-            Args: [TypeNode.Fqn { Name: "InheritedGenericOwners.IntBridge", KotlinAssembly: "RoundtripPropertySlot" }] },
+            Name: "InheritedGenericOwners.GenericBridge`1", Assembly: "RoundtripPropertySlot",
+            Args: [TypeNode.Fqn { Name: "InheritedGenericOwners.IntBridge", Assembly: "RoundtripPropertySlot" }] },
             "the FIR return lost its external classifier or argument");
     }
     var ctor = Method("roundtrip.innerdefaults.GenericInnerDefaultOuter+Middle+Leaf", ".ctor");
@@ -1232,6 +1245,20 @@ static void VerifySourceSlotBindings(string dllPath)
             $"{nested}.{name} must use its FIR binder in the complete captured frame without a return delta");
     }
     const string projected = "roundtrip.inheritedsuspend.Produced";
+    var compare = Method("roundtrip.atomictwin.AtomicRef$star", "compareAndSet");
+    var compared = md.GetMethodDefinition(compare).GetParameters().ToDictionary(p => md.GetParameter(p).SequenceNumber);
+    foreach (var sequence in new[] { 1, 2 })
+    {
+        // Equal types are not interchangeable source occurrences.
+        var parameter = compared[sequence];
+        var payload = attributes.CarrierPayloads(parameter, SlotMetadataCodec.AttributeName).Single();
+        SlotSourceOccurrence? source = null;
+        var expected = new TypeNode.Tv("type", 0);
+        _ = SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataTarget.Parameter,
+            occurrence => { source = occurrence; return expected; });
+        Require(source == new SlotSourceOccurrence(sequence - 1, Projected: true) &&
+                attributes.Slot(parameter)?.Exact == expected, "projected slot lost its selected source parameter");
+    }
     var members = attributes.ReadMemberTable();
     const string covariant = "roundtrip.covarianttaskresults.";
     var sharedThroughDispatch = false;

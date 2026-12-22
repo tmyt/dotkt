@@ -106,10 +106,6 @@ static partial class RoundtripMetadata
             var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
             if (callable?.Signature != null && sourceTypes != null)
             {
-                if (callable.Signature.DirectSlots && sourceTypes.Signature is { } fir &&
-                    fir.Parameters.Length == callable.Signature.Parameters.Length)
-                    sourceTypes = sourceTypes with { Signature = NativeSlotProjection.Signature(fir,
-                        i => i == 0 ? method.Ret.OrDefault() : method.Params.Value[i - 1].Type.OrDefault()) };
                 callable = sourceTypes.Project(callable);
                 // Sharing a Kotlin name with another declaration does not by
                 // itself change the ABI. The exact token and its positional
@@ -119,16 +115,8 @@ static partial class RoundtripMetadata
                     identity.NullableWitness == null && identity.Reified == null && suspend == null)
                     callable = CallableDelta(identity with { Signature = null }, firLinks);
             }
-            if (bounds is { Count: > 0 } && sourceTypes?.Bounds is { } declared &&
-                !flags.HasFlag(MemberFlags.NonPositionalSlots))
-            {
-                var parameters = method.TypeParams.OrEmpty();
-                var projected = declared.ToDictionary(row => row.Key, row => {
-                    var index = identity.NullableFrame?.SourcePosition(row.Key) ?? row.Key;
-                    return NativeSlotProjection.Bounds(row.Value, parameters[index].Constraints.OrEmpty());
-                });
-                if ((sourceTypes with { Bounds = projected }).Matches(bounds)) bounds = null;
-            }
+            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true &&
+                ((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.NonPositionalSlots) == 0) bounds = null;
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
             // A link alone does not distinguish a callable from a physical helper.
             if (callable == null && identity is { PhysicalOnly: false } &&
