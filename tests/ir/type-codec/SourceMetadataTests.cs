@@ -36,7 +36,9 @@ internal static class SourceMetadataTests
                 FqName = "sample", Package = new(), Strings = new() { String = { "" } },
             };
             var module = MessagePack.MessagePackSerializer.Serialize(new[] { header.ToByteArray(), fragment.ToByteArray() });
-            byte[] envelope = [0x92, 0xc4, (byte)module.Length, .. module, 0x80];
+            // BIR additionally carries token fixups and transformed layouts; neither belongs in the DLL.
+            var envelope = MessagePack.MessagePackSerializer.Serialize(
+                (module, new Dictionary<int, string>(), Array.Empty<string>()));
             var input = new JsonObject {
                 ["fileClass"] = "SourceMetadataProbeKt",
                 ["fields"] = new JsonArray(), ["methods"] = new JsonArray(), ["properties"] = new JsonArray(),
