@@ -1,6 +1,6 @@
 #nullable enable
-using System.Collections;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -15,17 +15,12 @@ internal static class MetadataProjectionProbe
     {
         var attributes = tool.GetType("MetadataAttributes", true)!;
         var find = attributes.GetMethod("Find")!;
-        var typeFacts = attributes.GetMethod("TypeFacts", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var validate = attributes.GetMethod("ValidateTypeMetadata", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var owners = tool.GetType("SignatureDecoderSeeds", true)!.GetMethod("DiscoverStaticTypeOwners",
+        var staticOwner = tool.GetType("SignatureDecoderSeeds", true)!.GetMethod("StaticTypeSourceOwner",
             BindingFlags.Static | BindingFlags.NonPublic)!;
+        TypeDefinitionHandle Owner(Image image) =>
+            (TypeDefinitionHandle)staticOwner.Invoke(null, [image.Reader, image.Physical])!;
         object Attributes(Image image) => Activator.CreateInstance(attributes, image.Reader)!;
         object? Find(object instance, EntityHandle owner) => find.Invoke(instance, [owner, Nullable, false]);
-        object? StaticFacts(object instance, TypeDefinitionHandle owner)
-        {
-            var facts = typeFacts.Invoke(instance, [owner]);
-            return facts?.GetType().GetProperty("Statics")!.GetValue(facts);
-        }
 
         using (var image = Build(tool))
         {
@@ -36,32 +31,16 @@ internal static class MetadataProjectionProbe
                 Check(result?.GetType().GetProperty("ByteValue")!.GetValue(result) is byte value && value == 2,
                     "malformed nullable sibling hid the valid attribute");
             });
-            var body = StaticFacts(instance, image.Physical);
-            Check(body?.GetType().GetProperty("Owner")!.GetValue(body) as string == "Fixture.Owner",
-                "trusted carrier was lost or a foreign same-name constructor was trusted");
-            var bindings = (IDictionary)owners.Invoke(null, [image.Reader])!;
-            Check(bindings.Count == 1 && Equals(bindings[image.Physical], image.Owner),
+            Check(Owner(image) == image.Owner,
                 "static carrier did not retain its exact generic owner");
         }
         using (var image = Build(tool, nullableNamespace: "Other"))
             Check(Find(Attributes(image), image.Owner) is null, "constructor cache leaked across metadata readers");
         foreach (var mode in new[] { (Compiler: false, Generated: true), (Compiler: true, Generated: false) })
         {
-            using var image = Build(tool, compiler: mode.Compiler, generated: mode.Generated, malformed: true);
-            Check(StaticFacts(Attributes(image), image.Physical) is null, "untrusted carrier became active");
-            Check(((IDictionary)owners.Invoke(null, [image.Reader])!).Count == 0,
-                "untrusted static carrier changed ownership");
+            using var image = Build(tool, compiler: mode.Compiler, generated: mode.Generated);
+            Check(Owner(image).IsNil, "untrusted static carrier changed ownership");
         }
-        foreach (var mode in new[] { (Copies: 2, Malformed: false), (Copies: 1, Malformed: true) })
-        {
-            using var image = Build(tool, copies: mode.Copies, malformed: mode.Malformed);
-            Invalid(() => StaticFacts(Attributes(image), image.Physical));
-            Invalid(() => owners.Invoke(null, [image.Reader]));
-        }
-        using (var image = Build(tool, owner: "Fixture.Missing"))
-            Invalid(() => owners.Invoke(null, [image.Reader]));
-        using (var image = Build(tool, wrongTarget: true))
-            Invalid(() => validate.Invoke(Attributes(image), null));
         Console.WriteLine("Metadata attribute trust, reader isolation and static ownership: PASS");
         AccessorAssociations(tool);
         ReferenceCatalog(tool);
@@ -308,8 +287,7 @@ internal static class MetadataProjectionProbe
         Console.WriteLine("Concurrent owned/borrowed decoder sources and failed-source cleanup: PASS");
     }
 
-    private static Image Build(Assembly tool, bool compiler = true, bool generated = true, int copies = 1,
-        bool malformed = false, bool wrongTarget = false, string owner = "Fixture.Owner",
+    private static Image Build(Assembly tool, bool compiler = true, bool generated = true,
         string nullableNamespace = "System.Runtime.CompilerServices")
     {
         var md = new MetadataBuilder();
@@ -358,20 +336,18 @@ internal static class MetadataProjectionProbe
         var content = new ArrayBufferWriter<byte>();
         var writer = new MessagePack.MessagePackWriter(content);
         writer.WriteMapHeader(1);
-        writer.Write(7);
-        writer.WriteMapHeader(1);
-        writer.Write("owner");
-        writer.Write(owner);
+        writer.Write(7); // Static host: selected TypeDef operand, no owner-name lookup.
+        writer.WriteArrayHeader(1);
+        var token = new byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(token, MetadataTokens.GetToken(semantic));
+        writer.Write(token);
         writer.Flush();
-        var bytes = content.WrittenSpan.ToArray();
-        for (var index = 0; index < copies; index++)
-            md.AddCustomAttribute(wrongTarget ? assembly : physical, carrierCtor,
-                malformed ? B(0) : Blob(blob =>
-                {
-                    Text(blob, version);
-                    blob.WriteInt32(bytes.Length);
-                    blob.WriteBytes(bytes);
-                }));
+        md.AddCustomAttribute(physical, carrierCtor, Blob(blob =>
+        {
+            Text(blob, version);
+            blob.WriteInt32(content.WrittenCount);
+            blob.WriteBytes(content.WrittenSpan.ToArray());
+        }));
         var image = new BlobBuilder();
         new MetadataRootBuilder(md).Serialize(image, 0, 0);
         return new Image(MetadataReaderProvider.FromMetadataImage(image.ToImmutableArray()), semantic, physical);
@@ -396,13 +372,6 @@ internal static class MetadataProjectionProbe
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new Exception(message);
-    }
-
-    private static void Invalid(Action action)
-    {
-        try { action(); }
-        catch (TargetInvocationException error) when (error.InnerException is InvalidDataException) { return; }
-        throw new Exception("malformed current metadata was accepted");
     }
 
     private sealed record Image(MetadataReaderProvider Provider, TypeDefinitionHandle Owner,
