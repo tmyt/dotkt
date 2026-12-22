@@ -1197,9 +1197,12 @@ static void VerifySourceSlotBindings(string dllPath)
     const string projected = "roundtrip.inheritedsuspend.Produced";
     var members = attributes.ReadMemberTable();
     const string covariant = "roundtrip.covarianttaskresults.";
+    var sharedThroughDispatch = false;
     foreach (var (owner, role, share) in new[] {
         ("AnyTaskResult", MethodRole.Projection, true),
         ("NominalReader", MethodRole.ConstraintEntry, true),
+        ("NominalReader", MethodRole.ConstructedDispatch, true),
+        ("NominalReader$selection", MethodRole.ConstraintEntry, true),
         ("OptionalCompletion", MethodRole.Projection, false) })
     {
         var projections = members.Where(pair => pair.Value.Link is { } link && link.Role == role &&
@@ -1225,8 +1228,11 @@ static void VerifySourceSlotBindings(string dllPath)
                 selected.SuspendResult is MemberSuspendResult.Literal target &&
                 TypeNodeDataEquality.Equal(actual.Type, target.Type) == share,
                 $"{owner} projection must share a closed result and preserve a changed result");
+            sharedThroughDispatch |= role == MethodRole.ConstraintEntry &&
+                selected.Link?.Role == MethodRole.ConstructedDispatch;
         }
     }
+    Require(sharedThroughDispatch, "expected a constraint entry to share the result through a dispatch bridge");
     var add = Method("roundtrip.nullablefunctionevent.NullableFunctionEvent", "add_Changed");
     var projectedAdd = members.Single(pair => pair.Value.Link is { Role: MethodRole.Projection } edge &&
         edge.Row() == MetadataTokens.GetToken(add));
