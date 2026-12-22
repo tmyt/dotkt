@@ -4359,6 +4359,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (BindingOfMethodDef(selection.MethodDefinition) is not { DeclaringReference: not null } source
             || source.DeclarationId != id || DeclaredMembersOf(DeclaringTypeKey(source)) is not { } members)
             throw new InvalidOperationException($"Selected Kotlin declaration '{id}' has no matching referenced MethodDef");
+        if (UsesShippedImage(selection.MethodDefinition.DeclaringType))
+        {
+            if (EmittedMethodOf(selection.MethodDefinition, requireCounterpart: false) is not { } shipped) return [];
+            // The shipped provider owns the interface map. Its bridge can target a CLR slot
+            // on a different interface from the Kotlin slot recorded in the reference twin.
+            var provider = shipped.DeclaringType;
+            var module = provider.Module;
+            var rows = ReadMethodImplBindings(_universe.ModuleMetadata(module),
+                (TypeDefinitionHandle)MetadataTokens.EntityHandle(provider.MetadataToken),
+                provider.Assembly.GetName().Name, module.ModuleVersionId);
+            return ReferencedMethodImplRows(shipped, rows.Where(row => SourceMethodDeclaration(provider, row.Body.Token) == id));
+        }
         RequireAvailableMethodImpls(source, method => method.Facts?.Origin?.SourceDeclaration == id);
         return ReferencedMethodImplRows(source, members.Where(member =>
             member.DeclaringReference == source.DeclaringReference && member.SourceMethodDeclaration == id));
@@ -4372,39 +4384,33 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     IReadOnlyList<ReferencedMethodImpl> ReferencedMethodImplRows(MemberBinding source,
-        IEnumerable<MemberBinding> bridges)
+        IEnumerable<MemberBinding> bridges) =>
+        ReferencedMethodImplRows(SelectedReferenceMethod(source), bridges.SelectMany(MethodImplRows));
+
+    IReadOnlyList<ReferencedMethodImpl> ReferencedMethodImplRows(MethodInfo source,
+        IEnumerable<MethodImplBinding> implementations)
     {
         var result = new List<ReferencedMethodImpl>();
-        foreach (var bridge in bridges)
+        foreach (var implementation in implementations)
         {
-            foreach (var implementation in MethodImplRows(bridge))
-            {
-                var declaration = SelectedMethodImplDeclaration(bridge, implementation);
-                // Both signatures and constraints belong to the selected slot,
-                // not to the projected signature of the forwarding body. The
-                // row's TypeSpec expresses the slot's frame over the provider.
-                var arguments = implementation.DeclarationOwner.Args ?? [];
-                var signatureMethod = EmittedMethodOf(declaration);
-                var signature = LinkMethodSignature(signatureMethod, required: true);
-                TypeNode Close(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, arguments);
-                var declarationTypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
-                    signatureMethod.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(),
-                    arguments);
-                result.Add(new ReferencedMethodImpl(
-                    SelectedReferenceMethod(source),
-                    implementation.DeclarationOwner,
-                    declaration,
-                    signature.Parameters.Select(Close).ToArray(),
-                    Close(signature.Return),
-                    declarationTypeParams));
-            }
+            var declaration = SelectedMethodImplDeclaration(source.DeclaringType, implementation);
+            // Both signatures and constraints belong to the selected slot.
+            // The row's TypeSpec expresses the slot's frame over the provider.
+            var arguments = implementation.DeclarationOwner.Args ?? [];
+            var signatureMethod = EmittedMethodOf(declaration);
+            var signature = LinkMethodSignature(signatureMethod, required: true);
+            TypeNode Close(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, arguments);
+            var declarationTypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
+                signatureMethod.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(), arguments);
+            result.Add(new ReferencedMethodImpl(
+                source, implementation.DeclarationOwner, declaration,
+                signature.Parameters.Select(Close).ToArray(), Close(signature.Return), declarationTypeParams));
         }
         return result.Distinct().ToArray();
     }
 
-    MethodInfo SelectedMethodImplDeclaration(MemberBinding body, MethodImplBinding implementation)
+    MethodInfo SelectedMethodImplDeclaration(Type producer, MethodImplBinding implementation)
     {
-        var producer = ResolveDeclarationOwner(body);
         // A persisted MethodImpl is already a CLR reference. Its owner is
         // resolved in the physical image, not projected through a source alias.
         var declaring = ResolvePhysicalMemberOwner(implementation.DeclarationOwner, implementation.DeclarationOwner.Assembly)

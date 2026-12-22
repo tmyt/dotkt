@@ -631,10 +631,7 @@ static class ReferenceMetadataReader
                             PublishedPhysicalId = member?.Link is { Role: MethodRole.Inherited } inherited
                                 ? DeclarationIdentityBinding.InheritedProjectionId(ownerFqn, inherited.Sources)
                                 : dotKtAuthored && declarationIdentity == null ? ReadMethodDefinitionId(method) : null,
-                            SourceMethodDeclaration = member?.Link is { Role: MethodRole.InheritedProjection } view
-                                ? DeclarationIdentityBinding.InheritedProjectionId(
-                                    StripGenericArity(DottedFqn(((TypeNode.Fqn)TypeFacts(type).Representation).Name)), view.Sources)
-                                : sourceMethod?.SourceDeclaration,
+                            SourceMethodDeclaration = SourceMethodDeclaration(type, member),
                             DeclaringReference = DeclaringReference.Of(method.DeclaringType),
                             SemanticOwnerTypeDef = semanticTypeDefByStaticCarrier.GetValueOrDefault(type) ?? exactPhysicalOwner,
                             IsFinal = method.IsFinal,
@@ -784,23 +781,26 @@ static class ReferenceMetadataReader
         var assembly = reader.GetString(reader.GetAssemblyDefinition().Name);
         var moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         foreach (var typeHandle in reader.TypeDefinitions)
+            metadata.MethodImplBindings.AddRange(ReadMethodImplBindings(reader, typeHandle, assembly, moduleVersion));
+    }
+
+    internal static IEnumerable<MethodImplBinding> ReadMethodImplBindings(MetadataReader reader,
+        TypeDefinitionHandle type, string assembly, Guid moduleVersion)
+    {
+        foreach (var handle in reader.GetTypeDefinition(type).GetMethodImplementations())
         {
-            var type = reader.GetTypeDefinition(typeHandle);
-            foreach (var implementationHandle in type.GetMethodImplementations())
-            {
-                var implementation = reader.GetMethodImplementation(implementationHandle);
-                if (implementation.MethodBody.Kind != HandleKind.MethodDefinition) continue;
-                if (!TryMethodImplMember(reader, implementation.MethodDeclaration, out var parent, out var declarationMember))
-                    continue;
-                if (NativeSignatureReader.Type(reader, parent, nominal: (scope, name) =>
-                        new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name }) is not TypeNode.Fqn declarationOwner)
-                    throw new InvalidDataException("MethodImpl declaration owner is not a nominal type");
-                metadata.MethodImplBindings.Add(new MethodImplBinding(
-                    new MethodDefOrigin(assembly, moduleVersion, MetadataTokens.GetToken(implementation.MethodBody)),
-                    declarationOwner,
-                    declarationMember,
-                    MetadataTokens.GetToken(implementation.MethodDeclaration)));
-            }
+            var implementation = reader.GetMethodImplementation(handle);
+            if (implementation.MethodBody.Kind != HandleKind.MethodDefinition) continue;
+            if (!TryMethodImplMember(reader, implementation.MethodDeclaration, out var parent, out var declarationMember))
+                continue;
+            if (NativeSignatureReader.Type(reader, parent, nominal: (scope, name) =>
+                    new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name }) is not TypeNode.Fqn declarationOwner)
+                throw new InvalidDataException("MethodImpl declaration owner is not a nominal type");
+            yield return new MethodImplBinding(
+                new MethodDefOrigin(assembly, moduleVersion, MetadataTokens.GetToken(implementation.MethodBody)),
+                declarationOwner,
+                declarationMember,
+                MetadataTokens.GetToken(implementation.MethodDeclaration));
         }
     }
 
@@ -1037,6 +1037,15 @@ static class ReferenceMetadataReader
 
     static MemberMetadata MemberFacts(MemberInfo member) =>
         ModuleFacts.GetValue(member.Module, ReadModuleFacts).Members.GetValueOrDefault(member.MetadataToken);
+
+    internal static string SourceMethodDeclaration(Type type, int token) =>
+        SourceMethodDeclaration(type, ModuleFacts.GetValue(type.Module, ReadModuleFacts).Members.GetValueOrDefault(token));
+
+    static string SourceMethodDeclaration(Type type, MemberMetadata member) =>
+        member?.Link is { Role: MethodRole.InheritedProjection } view
+            ? DeclarationIdentityBinding.InheritedProjectionId(
+                StripGenericArity(DottedFqn(((TypeNode.Fqn)TypeFacts(type).Representation).Name)), view.Sources)
+            : member?.Origin?.SourceDeclaration;
 
     internal static TypeMetadata TypeFacts(Type type) =>
         ModuleFacts.GetValue(type.Module, ReadModuleFacts).Types.GetValueOrDefault(type.MetadataToken);

@@ -1,6 +1,8 @@
 import NUnit.Framework.TestAttribute
 import kotlin.enums.enumEntries
+import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 import kotlin.time.toDuration
@@ -20,6 +22,14 @@ private fun <E : Enum<E>> durationEnumOrdinal(value: E): Int = value.ordinal
 private inline fun <reified E : Enum<E>> collectEnumValues(before: () -> Unit): Array<E> {
     before()
     return enumValues<E>()
+}
+
+private class FixedTimeMark(private val offset: Duration) : ComparableTimeMark {
+    override fun elapsedNow(): Duration = 10.seconds - offset
+    override fun plus(duration: Duration): ComparableTimeMark = FixedTimeMark(offset + duration)
+    override fun minus(other: ComparableTimeMark): Duration = offset - (other as FixedTimeMark).offset
+    override fun equals(other: Any?): Boolean = other is FixedTimeMark && offset == other.offset
+    override fun hashCode(): Int = offset.hashCode()
 }
 
 class PortableDurationUnitTests {
@@ -94,5 +104,16 @@ class PortableDurationUnitTests {
         val later = mark + 1L.toDuration(DurationUnit.SECONDS)
         check(later - mark == 1L.toDuration(DurationUnit.SECONDS))
         check(later > mark)
+    }
+
+    @TestAttribute fun customMarksInheritComparisonThroughBothInterfaces() {
+        val later = FixedTimeMark(2.seconds)
+        val earlier = FixedTimeMark(1.seconds)
+        check(later > earlier)
+        val mark: ComparableTimeMark = earlier
+        check(mark < later)
+        val comparable: Comparable<ComparableTimeMark> = later
+        check(comparable.compareTo(earlier) > 0)
+        check(comparable.compareTo(FixedTimeMark(2.seconds)) == 0)
     }
 }
