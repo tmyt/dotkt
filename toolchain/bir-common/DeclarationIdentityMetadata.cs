@@ -50,13 +50,43 @@ internal sealed record DeclarationIdentityMetadata(
     int[]? NullableWitness = null,
     int[]? ReflectedWitness = null,
     NullableRepresentationFrame? NullableFrame = null,
-    bool PhysicalOnly = false, FirProjection Projection = FirProjection.None);
+    bool PhysicalOnly = false, FirProjection Projection = FirProjection.None,
+    IReadOnlyDictionary<int, TypeNode>? SignatureOverrides = null);
 
 internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds)
 {
     internal bool Matches(DeclarationIdentitySignature signature) =>
         Signature != null && TypeNodeDataEquality.Equal(Signature.ReturnType, signature.ReturnType)
         && Same(Signature.Parameters, signature.Parameters);
+
+    // Positions are in the selected declaration, not the expanded CLI frame.
+    // 0 denotes its result; parameters start at 1.
+    internal DeclarationIdentityMetadata Project(DeclarationIdentityMetadata callable)
+    {
+        if (Signature == null || callable.Signature is not { } actual ||
+            actual.Parameters.Length != Signature.Parameters.Length) return callable;
+        Dictionary<int, TypeNode>? changes = null;
+        if (!TypeNodeDataEquality.Equal(actual.ReturnType, Signature.ReturnType))
+            (changes ??= new()).Add(0, actual.ReturnType);
+        for (int i = 0; i < actual.Parameters.Length; ++i)
+            if (!TypeNodeDataEquality.Equal(actual.Parameters[i], Signature.Parameters[i]))
+                (changes ??= new()).Add(i + 1, actual.Parameters[i]);
+        if (changes?.Count == actual.Parameters.Length + 1) return callable;
+        return callable with {
+            Projection = actual.DirectSlots ? FirProjection.Signature | FirProjection.DirectSlots : FirProjection.Signature,
+            SignatureOverrides = changes
+        };
+    }
+
+    internal DeclarationIdentitySignature Resolve(DeclarationIdentityMetadata selected)
+    {
+        var source = Signature! with { DirectSlots = selected.Projection.HasFlag(FirProjection.DirectSlots) };
+        if (selected.SignatureOverrides is not { } changes) return source;
+        return source with {
+            ReturnType = changes.GetValueOrDefault(0, source.ReturnType),
+            Parameters = source.Parameters.Select((p, i) => changes.GetValueOrDefault(i + 1, p)).ToArray()
+        };
+    }
 
     internal bool Matches(IReadOnlyDictionary<int, TypeNode[]> bounds) =>
         Bounds != null && Bounds.All(pair => pair.Value.Length == 0 || bounds.ContainsKey(pair.Key)) && bounds.All(pair =>
@@ -88,7 +118,7 @@ internal static class DeclarationIdentityCodec
     {
         // A frame or witness already requires a signature. Only an exception
         // to the positional FIR mapping needs an additional field there.
-        bool implicitSignature = value.Projection == (FirProjection.Signature | FirProjection.DirectSlots) &&
+        bool implicitSignature = value.SignatureOverrides == null && value.Projection == (FirProjection.Signature | FirProjection.DirectSlots) &&
             (value.NullableFrame != null || value.NullableWitness is { Length: > 0 });
         writer.WriteMapHeader((value.DistinctName is null ? 0 : 1) + (value.SignatureAllocated ? 1 : 0)
             + (value.ConstructorPrimary.HasValue ? 1 : 0) + (value.Signature is null || implicitSignature ? 0 : 1)
@@ -100,7 +130,17 @@ internal static class DeclarationIdentityCodec
         if (!implicitSignature && value.Projection != FirProjection.None)
         {
             writer.Write(4);
+            if (value.SignatureOverrides != null) writer.WriteArrayHeader(2);
             writer.Write((int)value.Projection);
+            if (value.SignatureOverrides is { } changes)
+            {
+                writer.WriteMapHeader(changes.Count);
+                foreach (var (index, type) in changes)
+                {
+                    writer.Write(index);
+                    TypeNodeMessagePack.Write(ref writer, type);
+                }
+            }
         }
         else if (!implicitSignature && value.Signature is { } signature)
         {
@@ -127,6 +167,7 @@ internal static class DeclarationIdentityCodec
             if (count > 8) throw new FormatException("invalid field count");
             string? name = null;
             var projection = FirProjection.None;
+            Dictionary<int, TypeNode>? changes = null;
             bool allocated = false;
             bool? primary = null;
             DeclarationIdentitySignature? signature = null;
@@ -145,7 +186,15 @@ internal static class DeclarationIdentityCodec
                     case 2: if (!(allocated = reader.ReadBoolean())) throw new FormatException("allocation must be true"); break;
                     case 3: primary = reader.ReadBoolean(); break;
                     case 4:
-                        if (reader.NextMessagePackType == MessagePackType.Integer)
+                        if (reader.NextMessagePackType == MessagePackType.Array)
+                        {
+                            reader.ReadArrayHeader();
+                            projection = (FirProjection)reader.ReadInt32();
+                            changes = new();
+                            for (int n = reader.ReadMapHeader(); n > 0; --n)
+                                changes.Add(reader.ReadInt32(), TypeNodeMessagePack.Read(ref reader));
+                        }
+                        else if (reader.NextMessagePackType == MessagePackType.Integer)
                             projection = (FirProjection)reader.ReadInt32();
                         else signature = ReadSignature(ref reader);
                         break;
@@ -171,7 +220,8 @@ internal static class DeclarationIdentityCodec
                 CheckSignatureVariables(semantic.ReturnType, sourceArity);
                 foreach (var parameter in semantic.Parameters) CheckSignatureVariables(parameter, sourceArity);
             }
-            return new(selected, name, allocated, primary, signature, reified, witness, reflected, frame, Projection: projection);
+            return new(selected, name, allocated, primary, signature, reified, witness, reflected, frame,
+                Projection: projection, SignatureOverrides: changes);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
             or OverflowException or NotSupportedException or EndOfStreamException or MessagePackSerializationException)

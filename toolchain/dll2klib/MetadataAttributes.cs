@@ -699,8 +699,7 @@ internal sealed partial class MetadataAttributes
                 _md.GetGuid(_md.GetModuleDefinition().Mvid), MetadataTokens.GetToken(handle));
             if (facts.Callable is { Projection: not FirProjection.None } selected)
             {
-                var signature = source!.Signature! with { DirectSlots = selected.Projection.HasFlag(FirProjection.DirectSlots) };
-                facts = facts with { Callable = selected with { Signature = signature } };
+                facts = facts with { Callable = selected with { Signature = source!.Resolve(selected) } };
             }
             if (facts.Bounds == null && constraints != null && !facts.Flags.HasFlag(MemberFlags.NonPositionalSlots))
                 facts = facts with { Bounds = constraints };

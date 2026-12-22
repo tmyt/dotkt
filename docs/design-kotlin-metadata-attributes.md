@@ -296,6 +296,11 @@ When the selected FIR function supplies the exact type graph, key 4 is a
 projection: bit 0 selects its signature and bit 1 applies it directly to slots.
 Frames and witnesses already require a signature, so the positional FIR
 projection is implicit for them and key 4 is omitted in that case.
+For a mixed signature with the same source arity, key 4 carries the projection
+bits and just the differing types, keyed by source position (0 for the result,
+1 onwards for parameters). Neither an added CLR witness nor a parameter move
+changes these indices. Without a corresponding FIR signature or matching
+positions, the callable supplies its own types.
 The selected FIR method supplies its bounds (including explicit empty bounds)
 and positional slot types by default, even without any binding attribute or
 return Param row. This does not create an overload signature. Lowering records

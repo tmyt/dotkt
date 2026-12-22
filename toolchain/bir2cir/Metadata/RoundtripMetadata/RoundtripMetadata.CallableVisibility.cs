@@ -83,17 +83,16 @@ static partial class RoundtripMetadata
             }
 
             var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
-            if (callable?.Signature is { } original && sourceTypes?.Matches(original) == true)
+            if (callable?.Signature != null && sourceTypes != null)
             {
+                callable = sourceTypes.Project(callable);
                 // Sharing a Kotlin name with another declaration does not by
                 // itself change the ABI. The exact token and its positional
                 // slots already identify and describe this overload.
-                if (original.DirectSlots && !identity.SignatureAllocated && identity.NullableFrame == null &&
+                if (callable.Projection.HasFlag(FirProjection.DirectSlots) && callable.SignatureOverrides == null &&
+                    !identity.SignatureAllocated && identity.NullableFrame == null &&
                     identity.NullableWitness == null && identity.Reified == null && suspend == null)
                     callable = CallableDelta(identity with { Signature = null }, firLinks);
-                else
-                    callable = callable with { Projection = original.DirectSlots
-                        ? FirProjection.Signature | FirProjection.DirectSlots : FirProjection.Signature };
             }
             if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true &&
                 ((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.NonPositionalSlots) == 0) bounds = null;

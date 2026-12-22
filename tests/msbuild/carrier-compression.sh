@@ -47,6 +47,8 @@ class Plain(val number: Int) {
 fun renamed(i: Int) = i + 1
 fun renamed(s: String) = s + "!"
 fun renamed(p: Plain): Int = p.number
+fun versionOf(s: String) = System.Version(s)
+fun versionOf(v: System.Version): String = v.ToString()
 fun String.labelLength() = length
 fun <T : Annotation> boundedIdentity(value: T): T = value
 interface LocalBound { fun value(): Int }
@@ -108,6 +110,7 @@ fun main() {
     plain.transform = { it + 1 }
     check(plain.transform(plain.number) == 6)
     check(renamed(plain) == 5)
+    check(versionOf(versionOf("1.2")) == "1.2")
     plain.label = renamed("ok")
     check(plain.label == "ok!" && plain.unchanged(renamed(plain.number)) == 6)
     check(Choice.values()[1] === Choice.valueOf("Second"))
@@ -164,6 +167,8 @@ for name in ('onlyBound', 'mixedBounds', 'schedule', 'relay', 'captured', 'get_t
     assert not any(name in (r['method'], r['slotOwner']) for r in bindings), name+' repeated its FIR signature or bounds'
 assert all(b'array' not in r['raw'] for r in bindings if r['slotOwner']=='arrayIdentity'), 'array type graph copied from FIR'
 assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
+mixed=[r['raw'] for r in bindings if r['method']=='versionOf']
+assert len(mixed)==2 and all(b'System.Version' in b and b'kotlin.String' not in b for b in mixed), 'unchanged part of mixed signature copied from FIR'
 for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
     assert any(r['name']==kind and r['codec']==formats[kind]+'+deflate/1' for r in release), kind+' missing compression'
 for index in (-1, 0):
