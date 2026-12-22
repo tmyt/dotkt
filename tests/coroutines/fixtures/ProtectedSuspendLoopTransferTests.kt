@@ -81,7 +81,66 @@ suspend fun protectedSuspendOverrideTrace(): String {
     return trace
 }
 
+private suspend fun nextProtectedLoopValue(index: Int): Int {
+    if (index == 1) throw IllegalStateException("iteration")
+    return index
+}
+
+private suspend fun collectProtectedLoopValues(): List<Int> {
+    val values = mutableListOf<Int>()
+    for (index in 0..2) {
+        try {
+            values.add(nextProtectedLoopValue(index))
+        } catch (failure: IllegalStateException) {
+            values.add(-1)
+        }
+    }
+    return values
+}
+
 class ProtectedSuspendLoopTransferTests {
+    @TestAttribute
+    fun synchronousSuspendCallRunsOnEveryTryEntry() {
+        assertEquals(listOf(0, -1, 2), blockOn { collectProtectedLoopValues() })
+    }
+
+    @TestAttribute
+    fun nestedTryDispatchIsConsumedAfterResumingAnAwait() {
+        val gate = TaskCompletionSource1<Int>()
+        val completed = TaskCompletionSource1<Int>()
+        completed.SetResult(23)
+        val done = ManualResetEventSlim(false)
+        var outcome: Result<List<Int>>? = null
+        val work: suspend () -> List<Int> = {
+            val values = mutableListOf<Int>()
+            for (index in 0..1) {
+                try {
+                    try {
+                        val task = if (index == 0) gate.Task else completed.Task
+                        values.add(task.await())
+                    } catch (failure: IllegalStateException) {
+                        values.add(-1)
+                    }
+                } finally {
+                    values.add(index)
+                }
+            }
+            values
+        }
+        work.startCoroutine(object : Continuation<List<Int>> {
+            override val context get() = EmptyCoroutineContext
+            override fun resumeWith(result: Result<List<Int>>) {
+                outcome = result
+                done.Set()
+            }
+        })
+
+        assertTrue(!done.IsSet)
+        gate.SetResult(17)
+        assertTrue(done.Wait(10000))
+        assertEquals(listOf(17, 0, 23, 1), outcome!!.getOrThrow())
+    }
+
     @TestAttribute
     fun deferredSuspendReturnDoesNotEscapeIntoEnclosingFinally() {
         var deferred: suspend () -> Int = { 0 }
