@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import slot_payloads
+from carrier_inspection import fixture_contracts
 from projected_array_inspection import storage_accesses
 
 
@@ -319,7 +319,9 @@ if len(getters) != 1 or getters[0].get("ret") not in (fqn("object"), fqn("System
 if not any(node.get("k") == "cast" and node.get("type") == fqn("System.String")
            and node.get("e") is getters[0] for node in invariant_nodes):
     raise SystemExit("the invariant element's declared String result was not checked at use")
-logical_parameters = list(slot_payloads([(parameters[0], "attrs", "Parameter", invariant)], sys.argv[2]).values())
+owner = root["fileClass"]
+methods = fixture_contracts(sys.argv[1], "DotKt.Tests.Basic.dll", owner, inspector=sys.argv[2])[owner]
+logical_parameters = [methods[invariant["name"]]["parameters"]["1"]]
 if logical_parameters != [array({"t": "projection", "variance": "out",
                                  "of": {**fqn("InvariantValue", fqn("kotlin.String")),
                                         "producerRelative": True}})]:

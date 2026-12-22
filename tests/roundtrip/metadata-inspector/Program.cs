@@ -56,6 +56,14 @@ if (args is ["--fixture-contracts", var contractsImage, .. var owners])
                 facts["bounds"] = BoundRows(bounds);
             if (attributes.FixtureSlot(md, method, 0)?.Exact is { } result)
                 facts["ret"] = JsonNode.Parse(TypeNode.ToJson(result));
+            var parameters = new JsonObject();
+            foreach (var parameter in md.GetMethodDefinition(method).GetParameters())
+            {
+                var sequence = md.GetParameter(parameter).SequenceNumber;
+                if (sequence != 0 && attributes.Slot(parameter)?.Exact is { } exact)
+                    parameters[sequence.ToString()] = JsonNode.Parse(TypeNode.ToJson(exact));
+            }
+            if (parameters.Count != 0) facts["parameters"] = parameters;
             methods.Add(group.Key, facts);
         }
     }

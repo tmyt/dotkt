@@ -215,12 +215,8 @@ invokes = [method for method in closure.get("methods", [])
 if len(invokes) != 1:
     raise SystemExit(f"found {len(invokes)} invoke methods on {closure_name}, expected 1")
 
-closure_semantic = {
-    "t": "fqn",
-    "name": "RuntimeTypesExistentialFlow",
-    "args": [{"t": "tv", "scope": "type", "i": 0}],
-    "producerRelative": True,
-}
+# The factory owns the Kotlin result. Its implementation-only closure
+# and SAM project the CLR value without publishing a second signature.
 invoke = invokes[0]
 returns = [node for node in invoke.get("body", []) if node.get("k") == "return"]
 if len(returns) != 1 or returns[0].get("value", {}).get("k") != "cast":
@@ -229,7 +225,8 @@ projection = returns[0]["value"]
 call = projection.get("e", {})
 if (
     invoke.get("ret") != physical
-    or logical_return(invoke, closure["nestedIn"] + "+" + closure_name) != closure_semantic
+    or logical_return(reference_methods[0]) != {"t": "fn", "suspend": False, "params": [], "ret": semantic}
+    or "ret" in contracts(closure["nestedIn"] + "+" + closure_name)[invoke["name"]]
     or projection.get("type") != physical
     or call.get("k") != "callInstance"
     or call.get("ownerType") != carrier
@@ -276,7 +273,9 @@ sam_call = sam_projection.get("e", {})
 if (
     sam_projection.get("k") != "cast"
     or sam_projection.get("type") != physical
-    or logical_return(sam_methods[0], sam["nestedIn"] + "+" + sam_name) != closure_semantic
+    or sam_methods[0].get("ret") != physical
+    or logical_return(sam_factories[0]) != {**semantic, "name": "RuntimeTypesExistentialFuseSam"}
+    or "ret" in contracts(sam["nestedIn"] + "+" + sam_name)["fuse"]
     or sam_call.get("ownerType") != carrier
     or sam_call.get("method") != "$star$fuse$0"
     or sam_call.get("recv", {}).get("name") != "fusible"
