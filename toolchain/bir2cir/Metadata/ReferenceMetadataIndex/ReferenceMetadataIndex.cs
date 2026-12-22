@@ -370,14 +370,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
     }
 
-    Type ScopedDefinition(Type owner, System.Reflection.Metadata.MetadataReader metadata, string scope, string name)
+    Type ScopedDefinition(Type owner, System.Reflection.Metadata.MetadataReader metadata, string scope, string name,
+        bool referenceSurface = false)
     {
         var sameAssembly = scope == owner.Assembly.FullName || !metadata.IsAssembly
             && scope == "module:" + metadata.GetString(metadata.GetModuleDefinition().Name);
         if (sameAssembly) return owner.Assembly.GetType(name);
-        // A PE row names its physical defining image, not the Kotlin-facing
-        // compile catalogue's alias for that image.
-        if (_universe.PhysicalStdlib is { } shipped && scope == shipped.FullName)
+        // Physical slot queries follow the shipped image. Source hierarchies
+        // follow the selected compile catalogue, including its explicit links.
+        if (!referenceSurface && _universe.PhysicalStdlib is { } shipped && scope == shipped.FullName)
             return shipped.GetType(name);
         return ResolveRefTypeIn(name, new AssemblyName(scope).Name);
     }

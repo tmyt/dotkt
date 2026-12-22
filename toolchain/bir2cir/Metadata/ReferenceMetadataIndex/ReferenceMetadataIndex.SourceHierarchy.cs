@@ -97,7 +97,9 @@ sealed partial class ReferenceMetadataIndex
         var definition = reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(owner.MetadataToken));
         TypeNode.Fqn Nominal(string scope, string name)
         {
-            var selected = ScopedDefinition(owner, reader, scope, name);
+            // Read the same compile surface as the reflected base. Linking
+            // just the interface to the runtime twin splits a shared frame.
+            var selected = ScopedDefinition(owner, reader, scope, name, referenceSurface: true);
             return ReferenceMetadataReader.HasKotlinOwnerContract(selected)
                 ? new TypeNode.Fqn(ReferenceMetadataReader.ExactPhysicalMetadataName(selected)) {
                     KotlinAssembly = selected.Assembly.GetName().Name }

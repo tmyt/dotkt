@@ -61,6 +61,10 @@ interface NullableMiddle<T, B> : NullableEdge<T?>
 interface ReadonlyEdge<T>
 class MixedInterfaceEdges<T> : NullableMiddle<T, Int?>, ReadonlyEdge<List<T>>
 
+interface VisibleRoot
+interface AppliedParent<A, B> : VisibleRoot
+interface NullableChild<T> : AppliedParent<Int?, T>
+
 class CollectionOuter<A> {
     inner class BoundInner<B : CollectionEdge<List<String>>>(val value: B)
     open inner class ApplicationInner<B>(val value: B)

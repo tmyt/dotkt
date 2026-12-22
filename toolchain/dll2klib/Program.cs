@@ -2812,26 +2812,27 @@ internal sealed partial class AssemblyScanner : IDisposable
         Dictionary<string, (string CoreLibrary, string Contract)>? legacyCollectionFaces = null;
         if (!includePublicAncestors && (definition.Attributes & TypeAttributes.Interface) != 0)
             RecordCoreCollectionFace(null, new(_md, context.Type, _definitionPath));
-        foreach (var (implementationHandle, edge) in MetadataAttributes.DeclaredInterfaces(definition, hierarchy))
-        {
-            if (edge is not null)
-            {
-                var type = signatures.FromTypeNode(edge);
-                projected.TryAdd(TypeKey(type), type);
-                continue;
-            }
-            var entity = _md.GetInterfaceImplementation(implementationHandle).Interface;
-            if (IsCurrentExistentialCarrier(_md, entity)) continue;
-            Visit(
-                _md,
-                entity,
-                signatures.DecodeEntity(entity, context, platform: false),
-                _publicTypeCatalog.Surface(_md, entity),
-                definitionPath: null);
-        }
+        VisitDeclared(_md, definition, hierarchy, signatures, context, default, default, null);
         return legacyCollectionFaces is null || genericCollectionFaces is null ? projected.Values : projected
             .Where(pair => !legacyCollectionFaces.TryGetValue(pair.Key, out var face) || !genericCollectionFaces.Contains(face))
             .Select(pair => pair.Value);
+
+        void VisitDeclared(MetadataReader reader, TypeDefinition owner, TypeHierarchyMetadata? facts,
+            SignatureDecoder decoder, GenericContext frame, ImmutableArray<KType> arguments,
+            ImmutableArray<bool> visibility, string? path)
+        {
+            foreach (var (handle, edge) in MetadataAttributes.DeclaredInterfaces(owner, facts))
+            {
+                // The correction replaces the type, not the visibility of its
+                // selected application. Only a source-only edge has no CLI row.
+                var entity = handle.IsNil ? default : reader.GetInterfaceImplementation(handle).Interface;
+                if (edge is null && IsCurrentExistentialCarrier(reader, entity)) continue;
+                var type = edge is null ? decoder.DecodeEntity(entity, frame, platform: false) : decoder.FromTypeNode(edge);
+                if (!arguments.IsDefaultOrEmpty) type = SubstituteTypeParameters(type, arguments);
+                if (handle.IsNil) projected.TryAdd(TypeKey(type), type);
+                else Visit(reader, entity, type, _publicTypeCatalog.Surface(reader, entity, visibility), path);
+            }
+        }
 
         void RecordCoreCollectionFace(string? projectedKey, ResolvedTypeDefinition selected)
         {
@@ -2908,26 +2909,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             var parentFacts = includePublicAncestors ? null
                 : (IsCurrentAssembly(resolved.Reader) ? _attrs : SignatureDecoderSeeds.Attributes(resolved.Reader))
                     .TypeFacts(resolved.Handle)?.Hierarchy;
-            foreach (var (parentHandle, edge) in MetadataAttributes.DeclaredInterfaces(inheritedDefinition, parentFacts))
-            {
-                if (edge is not null)
-                {
-                    var inherited = SubstituteTypeParameters(inheritedSignatures.FromTypeNode(edge), arguments);
-                    projected.TryAdd(TypeKey(inherited), inherited);
-                    continue;
-                }
-                var parent = resolved.Reader.GetInterfaceImplementation(parentHandle).Interface;
-                if (IsCurrentExistentialCarrier(resolved.Reader, parent)) continue;
-                var parentType = SubstituteTypeParameters(
-                    inheritedSignatures.DecodeEntity(parent, inheritedContext, platform: false),
-                    arguments);
-                Visit(
-                    resolved.Reader,
-                    parent,
-                    parentType,
-                    _publicTypeCatalog.Surface(resolved.Reader, parent, surface.TypeArguments),
-                    resolved.DefinitionPath);
-            }
+            VisitDeclared(resolved.Reader, inheritedDefinition, parentFacts, inheritedSignatures,
+                inheritedContext, arguments, surface.TypeArguments, resolved.DefinitionPath);
         }
     }
 
