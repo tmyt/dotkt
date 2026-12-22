@@ -56,8 +56,17 @@ static partial class SuspendColdLowering
             output.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(ResumeResultParameter), Rhs = Suspended() }, false, resume));
             if (_needSuspendGuard) output.Add(SetField(SuspendingField, BoolConst(true)));
             output.Add(Ret(Suspended()));
-            output.Add(Label(resume));
+            EmitResumeLabel(output, resume);
         }
+
+        static void EmitResumeLabel(List<IBirStatement> output, int resume)
+        {
+            output.Add(Label(resume));
+            output.Add(SetLocal(ResumeStateLocal, IntConst(0)));
+        }
+
+        static IBirStatement ResumeBranch((int state, int label) route) =>
+            BrIf(BinEq(Local(ResumeStateLocal), IntConst(route.state)), true, route.label);
 
         void RegisterResume(int state, int resume)
         {

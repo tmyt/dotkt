@@ -33,6 +33,7 @@ static partial class SuspendColdLowering
     {
         const string ThisField = "$this";
         const string StateLabelField = "dotkt$sm$label";
+        const string ResumeStateLocal = "dotkt$sm$resumeState";
         const string CompletionParameter = "dotkt$sm$completion";
         const string ResumeResultParameter = "dotkt$sm$result";
         const string StateMachineLocal = "dotkt$sm$instance";

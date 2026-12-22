@@ -108,7 +108,7 @@ static partial class SuspendColdLowering
                 } }, VoidTn)) });
             if (_needSuspendGuard) output.Add(SetField(SuspendingField, BoolConst(true)));
             output.Add(Ret(Suspended()));
-            output.Add(Label(after));
+            EmitResumeLabel(output, after);
             var result = AwaiterCall(chain.GetResult, awaiterType, FieldOf(awaiterField, awaiterType),
                 Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), hasResult ? resultType : VoidTn);
             if (hasResult)
