@@ -1696,11 +1696,13 @@ sealed class Pipeline
         // Compare against the attributes and declarations that will actually be emitted.
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         var definitions = RoundtripMetadata.LocalDefinitions(physicalDocuments);
-        var nativeNames = _options.StdlibMode == BuildStdlibMode.App
-            ? new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance) : null;
+        // MethodSemantics belongs to the emitted module, independent of
+        // whether this image also carries its own FIR declarations.
+        var nativeNames = new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance);
         var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments, nativeNames);
-        var publication = RoundtripMetadata.IndexSourceDeclarations(physicalDocuments, definitions, nativeNames != null);
-        var linked = nativeNames != null ? publication : null;
+        var ordinary = _options.StdlibMode == BuildStdlibMode.App;
+        var publication = RoundtripMetadata.IndexSourceDeclarations(physicalDocuments, definitions, nativeNames, ordinary);
+        var linked = ordinary ? publication : null;
         foreach (var root in physicalDocuments)
         {
             RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs, linked);
@@ -1716,7 +1718,7 @@ sealed class Pipeline
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
                 publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
-                firLinks: linked, nativeNames: nativeNames);
+                firLinks: linked, nativeNames: nativeNames, stdlibReference: _options.RefBuild);
         }
         RoundtripMetadata.PublishSourceDeclarations(publication);
         if (!_options.SubstituteStdlibBuild)
@@ -1787,7 +1789,7 @@ sealed class Pipeline
             // and every Kotlin stamp would then silently vanish (its attr class absent -> BuildCab skips).
             if (pendingOutput.Any(f => f.OutputName == synthName) || physicalDefinitions.Any(file => file.OutputName == synthName))
                 throw new InvalidOperationException($"bir2cir: reserved synthetic CIR name '{synthName}' collides with an input file");
-            var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, runtimeOnly: _options.SubstituteStdlibBuild);
+            var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, _options.StdlibMode);
             if (fixedMemberTable != null) attributeDefinitions = attributeDefinitions with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };

@@ -337,12 +337,7 @@ static class ReferenceMetadataReader
                                 referenceContract.InvokerMethod)));
                     }
                     if (dotKtAuthored && type.IsInterface && !type.IsGenericType
-                        && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr)
-                        && TypeFacts(type)?.Representation is TypeNode.Fqn
-                        {
-                            Args: { Length: > 0 } existentialArgs
-                        } existentialSurface
-                        && existentialArgs.All(a => a is TypeNode.Star))
+                        && TypeFacts(type)?.StarProjection is { } existentialSurface)
                     {
                         var semantic = StripGenericArity(DottedFqn(existentialSurface.Name));
                         // The runtime identity already holds the selected TypeDef as System.Type.
@@ -462,8 +457,7 @@ static class ReferenceMetadataReader
                         var member = dotKtAuthored ? MemberFacts(method) : null;
                         var carriedProperty = member?.Accessor;
                         var sourceMethod = member?.Origin;
-                        var sourceMethodName = !HasAttribute(method.GetCustomAttributesData(), CompilerGeneratedAttr)
-                            ? sourceMethod?.Name : null;
+                        var sourceMethodName = sourceMethod?.Name;
                         var innerConstructorFactory = member?.InnerFactory;
                         // Match the indexed-property projection in dll2klib: only the default participates when
                         // one is declared. Named accessors keep their MethodDef name as their Kotlin name.
@@ -899,9 +893,7 @@ static class ReferenceMetadataReader
             attribute.AttributeType.Assembly == token.Assembly).ConstructorArguments[1].Value;
 
     internal static bool HasKotlinOwnerContract(Type type) =>
-        TypeFacts(type) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade
-            || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) || facts.Representation != null
-            || facts.Companion is not null || facts.Statics is not null);
+        TypeFacts(type)?.HasKotlinOwnerContract == true;
 
     static bool IsPubliclyVisible(Type type) => type.IsNested
         ? (type.IsNestedPublic || type.IsNestedFamily || type.IsNestedFamORAssem) &&
@@ -997,7 +989,7 @@ static class ReferenceMetadataReader
         var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
             Origin = pair.Value.Origin is { } origin ? origin with {
                 Name = attributes.KotlinSourceMethodName((MethodDefinitionHandle)MetadataTokens.EntityHandle(pair.Key)),
-                UseOwnName = false,
+                NameFrom = null,
             } : null,
             Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
             SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal

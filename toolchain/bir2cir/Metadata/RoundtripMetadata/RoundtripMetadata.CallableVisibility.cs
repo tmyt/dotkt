@@ -18,8 +18,10 @@ static partial class RoundtripMetadata
     }
 
     static BirAttribute MemberAttribute(MemberMetadataTarget target, MemberMetadata value, int sourceArity = 0,
-        MemberPhysicalFrame? physicalFrame = null, DefinitionOperands operands = null, TypeNode firProperty = null) => value.IsEmpty ? null :
-        PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity, physicalFrame, operands, firProperty));
+        MemberPhysicalFrame? physicalFrame = null, DefinitionOperands operands = null, TypeNode firProperty = null,
+        TypeNode physicalField = null) => value.IsEmpty ? null :
+        PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity, physicalFrame,
+            operands, firProperty, physicalField));
 
     // Both binding codecs place their local definition rows in a final binary vector.
     static void LinkRows(BirAttribute binding, params string[] keys) => LinkRows(binding, keys, null);
@@ -39,13 +41,25 @@ static partial class RoundtripMetadata
     static DeclarationIdentityMetadata CallableDelta(DeclarationIdentityMetadata identity, IReadOnlySet<string> firLinks)
     {
         if (identity is not { PhysicalOnly: false }) return null;
-        if (firLinks == null) return identity; // The stdlib has a separate declaration source.
         // Unlinked constructors have no source API. Saved bodies select the
         // exact MethodDef and do not need the primary/secondary distinction.
-        var delta = firLinks.Contains(identity.Id) || identity.ConstructorPrimary.HasValue
+        var delta = firLinks != null && (firLinks.Contains(identity.Id) || identity.ConstructorPrimary.HasValue)
             ? identity with { DistinctName = null, ConstructorPrimary = null, Reified = null }
             : identity;
         return delta == new DeclarationIdentityMetadata(identity.Id) ? null : delta;
+    }
+
+    // An explicit FIR row (even []) wins. Otherwise both readers start at
+    // the selected GenericParam. A variable is directly usable only in
+    // this binder and at its original position in the selected frame.
+    static bool SameDeclaredBounds(IReadOnlyList<TypeNode> source, IReadOnlyList<TypeNode> fir,
+        BirTypeParameter parameter, string scope, NullableRepresentationFrame frame)
+    {
+        var row = fir ?? parameter.Constraints.OrEmpty();
+        if (source.Count != row.Count || !source.Zip(row, TypeNodeDataEquality.Equal).All(same => same)) return false;
+        return fir != null || source.All(t => t is TypeNode.Fqn { Assembly: not null, Args: null } ||
+            t is TypeNode.Tv variable && variable.Scope == scope &&
+            (frame == null || frame.SourceIndex(variable.I) == variable.I));
     }
 
     static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, int physicalOwnerArity,
@@ -56,20 +70,28 @@ static partial class RoundtripMetadata
         if (!runtimeMode)
         {
             var callable = CallableDelta(identity, firLinks);
-            var sourceTypes = firLinks is FirLinks links && identity is { PhysicalOnly: false } ? links.Types.GetValueOrDefault(identity.Id) : null;
+            var sourceTypes = firLinks is FirLinks links && identity != null ? links.Types.GetValueOrDefault(identity.Id) : null;
 
             MemberOrigin origin = null;
             if (method.RoundtripMemberOrigin.OrDefault() is { } captured)
             {
-                var name = captured.Name.OrDefault();
-                var nativeName = name is null || name == method.Name.OrDefault();
-                var useOwnName = !nativeName && identity is { PhysicalOnly: false } &&
-                    name == method.RoundtripDeclarationIdentity.Value.DeclarationSourceName.OrDefault();
-                origin = new MemberOrigin(captured.SourceDeclaration.OrDefault(), nativeName || useOwnName ? null : name, useOwnName);
+                var targetId = captured.SourceDeclaration.OrDefault();
+                // A physical bridge forwards to an implementation. It does not
+                // introduce another source name, even when the slot has one.
+                if (method.Generated.OrDefault())
+                    origin = targetId == null ? null : new MemberOrigin(targetId);
+                else if (captured.Name.OrDefault() is not { } name || name == method.Name.OrDefault())
+                    origin = new MemberOrigin(targetId, NameFrom: OriginNameSource.MethodDef);
+                else if (identity is { PhysicalOnly: false } &&
+                    name == method.RoundtripDeclarationIdentity.Value.DeclarationSourceName.OrDefault())
+                    origin = new MemberOrigin(targetId, NameFrom: OriginNameSource.Callable);
+                else
+                    origin = new MemberOrigin(targetId, name);
             }
 
             MemberSuspendResult suspend = null;
             var flags = (MemberFlags)method.RoundtripMemberFlags.OrDefault();
+            if (sourceTypes == null) flags &= ~MemberFlags.ReceiverOnHost;
             // A forwarding entry may be final in the CLI. Its source modality
             // belongs to the linked callable, not the generated method body.
             if (sourceTypes?.Modality == 1) flags &= ~MemberFlags.FacadeOpen;
@@ -104,6 +126,17 @@ static partial class RoundtripMetadata
             }
 
             var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
+            // A generated method can retain the name of its selected target
+            // without sharing its parameters, result, flags or type binders.
+            if (callable?.DistinctName is { } spelling && inherited is [var target] &&
+                role is MethodRole.Projection or MethodRole.Continuation or MethodRole.ConstructedDispatch &&
+                firLinks is FirLinks graph && graph.EntryNames.TryGetValue(target, out var label) && spelling == label.Name)
+            {
+                flags |= MemberFlags.TargetName;
+                callable = CallableDelta(callable with { DistinctName = null }, firLinks);
+                if (accessor?.Name == spelling)
+                    accessor = accessor with { Name = null, Kind = accessor.Kind == label.Accessor ? null : accessor.Kind };
+            }
             if (callable?.Signature != null && sourceTypes != null)
             {
                 callable = sourceTypes.Project(callable);
@@ -115,26 +148,14 @@ static partial class RoundtripMetadata
                     identity.NullableWitness == null && identity.Reified == null && suspend == null)
                     callable = CallableDelta(identity with { Signature = null }, firLinks);
             }
-            if (bounds is { Count: > 0 } && firLinks != null && !flags.HasFlag(MemberFlags.NonPositionalSlots))
+            if (bounds is { Count: > 0 } && !flags.HasFlag(MemberFlags.NonPositionalSlots))
             {
-                if (sourceTypes?.Bounds != null) bounds = sourceTypes.BoundDeltas(bounds);
-                else
-                {
-                    // Without FIR, both readers already use this GenericParam row.
-                    // Keep projections and binder-dependent bounds explicit.
-                    bounds = bounds.Where(pair => {
-                        var index = identity?.NullableFrame?.SourcePosition(pair.Key) ?? pair.Key;
-                        var row = method.TypeParams.Value[index].Constraints.OrEmpty();
-                        return pair.Value.Any(t => t is not TypeNode.Fqn { Assembly: not null, Args: null }) ||
-                            pair.Value.Length != row.Length || !pair.Value.Zip(row, TypeNodeDataEquality.Equal).All(equal => equal);
-                    }).ToDictionary();
-                }
+                var frame = identity?.NullableFrame;
+                bounds = bounds.Where(pair => !SameDeclaredBounds(pair.Value, sourceTypes?.Bounds?.GetValueOrDefault(pair.Key),
+                    method.TypeParams.Value[frame?.SourcePosition(pair.Key) ?? pair.Key], "method", frame))
+                    .ToDictionary();
             }
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
-            // A link alone does not distinguish a callable from a physical helper.
-            if (callable == null && identity is { PhysicalOnly: false } &&
-                firLinks is FirLinks publication && !publication.Contains(identity.Id))
-                publication.Supplemental.Add(identity.Id);
             var facts = new MemberMetadata(flags,
                 MemberVisibility(method.RoundtripCallableVisibility, method.Vis, sourceTypes?.Visibility), origin,
                 bounds is { Count: > 0 } ? bounds : null, suspend, Accessor: accessor?.Delta(sourceTypes),

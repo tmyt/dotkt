@@ -10,10 +10,15 @@ static partial class RoundtripMetadata
 {
     internal static void StampStdlibImplementations(BirFileDeclaration file)
     {
-        // The stdlib reference image has no in-module FIR selection of the
-        // native surface. Its declaration roles remain explicit.
+        // The reference stdlib lacks the in-module FIR selection of native
+        // types. Only otherwise unclassified implementation types need a role:
+        // an explicit owner/representation edge already grants Kotlin ABI.
         foreach (var type in file.Types.OrEmpty().Where(type => type.Generated.OrDefault()))
-            type.RoundtripTypeFacts = TypeRecord(type) with { Role = KotlinTypeRole.Implementation };
+        {
+            var facts = TypeRecord(type);
+            if (!facts.HasKotlinOwnerContract && !type.StaticCarrier.HasValue)
+                type.RoundtripTypeFacts = facts with { Role = KotlinTypeRole.Implementation };
+        }
     }
 
     // PrepareMetadata grants this capability at the declaration metadata phase.

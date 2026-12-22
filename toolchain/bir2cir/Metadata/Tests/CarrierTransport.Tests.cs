@@ -87,13 +87,17 @@ static class CarrierTransportTests
             "ClassifierIdentity", "CompanionInstance", "BasicEnum", "BasicEnumOrdinal", "EnumRuntimeApi",
         };
         var ordinary = new[] { "Metadata", "Body" };
-        foreach (var runtimeOnly in new[] { false, true })
+        foreach (var mode in Enum.GetValues<BuildStdlibMode>())
         {
-            var definitions = RoundtripMetadata.SynthDefsFile(refs, runtimeOnly).Types;
-            var expected = common.Concat(runtimeOnly ? ["AliasedCompanionInstance"] : ordinary)
+            var definitions = RoundtripMetadata.SynthDefsFile(refs, mode).Types;
+            var expected = common.Concat(mode switch {
+                    BuildStdlibMode.Runtime => ["AliasedCompanionInstance"],
+                    BuildStdlibMode.Metadata => [.. ordinary, "StdlibCallable"],
+                    _ => ordinary,
+                })
                 .Select(name => "DotKt.Runtime.CompilerServices.Kotlin" + name + "Attribute").Order(StringComparer.Ordinal);
             Need(definitions.Select(type => type.Name).Order(StringComparer.Ordinal).SequenceEqual(expected),
-                $"Wrong synthesized vocabulary in runtime mode {runtimeOnly}");
+                $"Wrong synthesized vocabulary in {mode} mode");
             foreach (var definition in definitions)
                 CheckDefinition(definition);
         }

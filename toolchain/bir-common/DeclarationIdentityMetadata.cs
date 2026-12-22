@@ -54,9 +54,29 @@ internal sealed record DeclarationIdentityMetadata(
     IReadOnlyDictionary<int, TypeNode>? SignatureOverrides = null);
 
 internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds,
-    TypeNode[]? ConstructorParameters = null, TypeNode? SuspendResult = null, string? Visibility = null,
-    string? Name = null, string? AccessorKind = null, TypeNode.Fqn? Receiver = null, int Modality = 0)
+    TypeNode[]? ParameterSlots = null, TypeNode? SuspendResult = null, string? Visibility = null,
+    string? Name = null, string? AccessorKind = null, TypeNode.Fqn? Receiver = null, int Modality = 0,
+    IReadOnlyDictionary<int, int>? FunctionContexts = null)
 {
+    // The explicit Event association, not the accessor name, identifies the
+    // property. Add/remove take its handler. Raise is a separate signature.
+    internal FirMethodTypes EventAccessor(bool handler) =>
+        new(null, null, handler && Signature?.ReturnType is TypeNode.Fqn { Args: [var type] } ? [type] : null,
+            Visibility: Visibility);
+
+    // The KLIB type annotation describes the leading operands of a function
+    // value. It is independent of the enclosing callable's parameter roles.
+    internal int ContextCount(int sequence) => FunctionContexts?.GetValueOrDefault(sequence) ?? 0;
+
+    // A companion receiver is not an argument of its selected implementation.
+    // Keep it on the declaration, but index slot references in the entry's
+    // logical frame. This decision comes from placement, never from arity.
+    internal FirMethodTypes WithoutReceiverSlot() => this with {
+        Signature = Signature == null ? null : Signature with { Parameters = Signature.Parameters[1..] },
+        FunctionContexts = FunctionContexts?.Where(p => p.Key != 1)
+            .ToDictionary(p => p.Key == 0 ? 0 : p.Key - 1, p => p.Value)
+    };
+
     internal bool HasSameSlots(DeclarationIdentitySignature signature) =>
         Signature != null && TypeNodeDataEquality.Equal(Signature.ReturnType, signature.ReturnType)
         && Signature.Parameters.Length == signature.Parameters.Length
@@ -90,10 +110,6 @@ internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, I
             Parameters = source.Parameters.Select((p, i) => changes.GetValueOrDefault(i + 1, p)).ToArray()
         };
     }
-
-    internal IReadOnlyDictionary<int, TypeNode[]> BoundDeltas(IReadOnlyDictionary<int, TypeNode[]> actual) =>
-        actual.Where(p => !Bounds!.TryGetValue(p.Key, out var row) || row.Length != p.Value.Length ||
-            !row.Zip(p.Value, TypeNodeDataEquality.Equal).All(equal => equal)).ToDictionary();
 }
 
 internal sealed record DeclarationIdentitySignature(TypeNode[] Parameters, TypeNode ReturnType, bool DirectSlots = false)

@@ -1352,10 +1352,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     _existentialCarriers.Add(handle);
                     continue;
                 }
-                if (!_attrs.Has(handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false)
-                    || facts?.Representation is not TypeNode.Fqn { Args: { Length: > 0 } args }
-                    || !args.All(arg => arg is TypeNode.Star))
-                    continue;
+                if (facts?.StarProjection is null) continue;
                 var carrier = md.GetTypeDefinition(handle);
                 if ((carrier.Attributes & TypeAttributes.Interface) == 0
                     || carrier.GetGenericParameters().Count != 0)
@@ -1593,9 +1590,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 kotlinFlags,
                 isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Body)),
             ReturnType = suspendResult is TypeNode logicalSuspendReturn
-                ? ProjectSemanticReturn(_md, method, logicalSuspendReturn, signatures)
+                ? ProjectSemanticReturn(_md, methodHandle, logicalSuspendReturn, signatures)
                 : declarationIdentity?.ReturnType is TypeNode semanticReturn
-                ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
+                ? ProjectSemanticReturn(_md, methodHandle, semanticReturn, signatures)
                 : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
             ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
                 declarationIdentity?.Parameters,
@@ -2953,9 +2950,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var definition = resolved.Reader.GetTypeDefinition(resolved.Handle);
         return (definition.Attributes & TypeAttributes.Interface) != 0
             && definition.GetGenericParameters().Count == 0
-            && attributes.Has(resolved.Handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false)
-            && facts?.Representation is TypeNode.Fqn { Args: { Length: > 0 } args }
-            && args.All(argument => argument is TypeNode.Star);
+            && facts?.StarProjection != null;
     }
 
     // A CLR class can inherit the implementation of a public interface slot from a
@@ -3636,7 +3631,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 kotlinFlags),
             ReturnType = logicalSuspendReturn is TypeNode suspendReturn
                 ? SubstituteTypeParameters(
-                    ProjectSemanticReturn(reader, declaration, suspendReturn, inherited.Signatures), inherited.InterfaceArguments)
+                    ProjectSemanticReturn(reader, declarationHandle, suspendReturn, inherited.Signatures), inherited.InterfaceArguments)
                 : ProjectInheritedReturn(
                     reader, declarationHandle, declaration, returnType, inherited.Signatures, valueOwnerParameters,
                     inherited.InterfaceArguments),
@@ -5242,7 +5237,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
                     ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
                     : declarationIdentity?.ReturnType is TypeNode semanticReturn
-                        ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
+                        ? ProjectSemanticReturn(_md, methodHandle, semanticReturn, signatures)
                         : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
                 ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
                     declarationIdentity?.Parameters,
@@ -5887,7 +5882,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             ? propertySignature.ParameterTypes[physical.Count - 1]
             : propertySignature.ReturnType;
         var type = declarationIdentity is { ReturnType: { } semanticReturn } && !getterHandle.IsNil
-            ? ProjectSemanticReturn(_md, representative, semanticReturn, signatures)
+            ? ProjectSemanticReturn(_md, getterHandle, semanticReturn, signatures)
             : declarationIdentity?.Parameters is { Count: > 0 } setterSemanticParameters && getterHandle.IsNil
                 ? ProjectSemanticType(_attrs, physical[^1].Handle, setterSemanticParameters[^1], signatures)
                 : !getterHandle.IsNil
@@ -6614,7 +6609,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var logical = attrs.KotlinSuspendResult(methodHandle)
                 ?? throw new InvalidDataException(
                     $"suspend MethodDef '{reader.GetString(method.Name)}' has no trusted logical-result carrier");
-            return ProjectSemanticType(attrs, returnHandle, logical, signatures);
+            return ProjectSemanticType(attrs, returnHandle, logical, signatures, methodHandle);
         }
         if (!IsCurrentAssembly(reader))
             return ProjectInheritedType(reader, returnHandle, physical, methodHandle, signatures, flowContract: true, returnMethod: methodHandle);
@@ -6722,16 +6717,16 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
     }
 
-    private static KType ProjectSemanticReturn(MetadataReader reader, MethodDefinition method,
+    private static KType ProjectSemanticReturn(MetadataReader reader, MethodDefinitionHandle handle,
         TypeNode semantic, SignatureDecoder signatures)
     {
-        var slot = method.GetParameters().FirstOrDefault(h => reader.GetParameter(h).SequenceNumber == 0);
-        return ProjectSemanticType(signatures.Attributes, slot, semantic, signatures);
+        var slot = reader.GetMethodDefinition(handle).GetParameters().FirstOrDefault(h => reader.GetParameter(h).SequenceNumber == 0);
+        return ProjectSemanticType(signatures.Attributes, slot, semantic, signatures, handle);
     }
 
     private static KType ProjectSemanticType(MetadataAttributes attrs, EntityHandle slot,
-        TypeNode semantic, SignatureDecoder signatures) =>
-        signatures.ApplyFunctionTypeRoles(attrs.Slot(slot), signatures.FromTypeNode(semantic));
+        TypeNode semantic, SignatureDecoder signatures, MethodDefinitionHandle returnMethod = default) =>
+        signatures.ApplyFunctionTypeRoles(attrs.Slot(slot, returnMethod), signatures.FromTypeNode(semantic));
 
     private KType ProjectType(
         EntityHandle slot,
@@ -6750,8 +6745,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         IReadOnlySet<int>? valueOwnerParameters = null, ImmutableArray<KType> ownerArguments = default,
         MethodDefinitionHandle returnMethod = default)
     {
-        var facts = attrs.Slot(slot);
-        if (slot.IsNil && !returnMethod.IsNil) facts = attrs.WithDirectSlot(null, returnMethod, 0);
+        var facts = attrs.Slot(slot, returnMethod);
         var result = facts switch
         {
             { Exact: { } exact } => signatures.FromTypeNode(exact),

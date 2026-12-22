@@ -37,6 +37,17 @@ internal sealed record TypeMetadata(
         ManagedReference is null && Companion is null && Statics is null && RichEnum is null
         && SingletonField is null && ValueStorage is null;
     internal bool HasFlag(KotlinTypeFlags flag) => (Flags & flag) != 0;
+
+    // T4 is the explicit Kotlin type of this representation. Neither the
+    // generated name nor a CompilerGenerated annotation identifies a view.
+    internal TypeNode.Fqn? StarProjection =>
+        Representation is TypeNode.Fqn { Args: { Length: > 0 } args } source &&
+        args.All(arg => arg is TypeNode.Star) ? source : null;
+
+    // Each alternative actually declares an owner or attaches the TypeDef
+    // to one. Unrelated type facts and mere ABI attribute presence do not.
+    internal bool HasKotlinOwnerContract => Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade ||
+        HasFlag(KotlinTypeFlags.ConstructedDispatch) || Representation != null || Companion != null || Statics != null;
 }
 
 internal sealed record TypeHierarchyMetadata(

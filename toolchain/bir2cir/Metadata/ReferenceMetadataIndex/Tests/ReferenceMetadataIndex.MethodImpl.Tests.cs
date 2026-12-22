@@ -258,8 +258,7 @@ sealed partial class ReferenceMetadataIndex
             readIl.Emit(OpCodes.Ldc_I4_1);
             readIl.Emit(OpCodes.Ret);
             var bindingCtor = Carrier("KotlinDotKtAbiAttribute");
-            source.SetCustomAttribute(new CustomAttributeBuilder(bindingCtor,
-                [BirCarrier.DotKtAbiV1, MemberMetadataCodec.Encode(new(Callable: new("")), MemberMetadataTarget.Method)]));
+            var metadataCtor = Carrier("KotlinMetadataAttribute");
             MethodBuilder continuation = null;
             foreach (var name in new[] { "ContinueRead", "Read$dotkt_suspend" })
             {
@@ -330,6 +329,7 @@ sealed partial class ReferenceMetadataIndex
             both.CreateType();
             var path = Path.Combine(directory.FullName, scope + ".dll");
             var metadata = assembly.GenerateMetadata(out var codeStream, out var fields);
+            AddKotlinEntries(metadata, metadataCtor, source);
             var target = new byte[sizeof(int)];
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(target, source.MetadataToken);
             Attach(continuation, MemberMetadataCodec.Encode(new(Link: new(MethodRole.Continuation, target)), MemberMetadataTarget.Method));

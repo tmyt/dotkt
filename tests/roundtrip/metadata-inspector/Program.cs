@@ -90,11 +90,13 @@ if (args is ["--fixture-signatures", var signaturesImage])
 // Resolve them in the test harness, never in the compiler under test.
 if (args is ["--bind-intrinsic-fixture", var library, var template, var destination])
 {
-    using var image = new PEReader(File.OpenRead(library));
+    var bytes = File.ReadAllBytes(library);
+    using var image = new PEReader(new MemoryStream(bytes));
     var metadata = image.GetMetadataReader();
     var mvid = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
     var input = JsonNode.Parse(File.ReadAllText(template))!;
     var keys = new Dictionary<string, string>();
+    var entries = new BlobBuilder();
     foreach (var handle in metadata.MethodDefinitions)
     foreach (var attributeHandle in metadata.GetMethodDefinition(handle).GetCustomAttributes())
     {
@@ -106,7 +108,27 @@ if (args is ["--bind-intrinsic-fixture", var library, var template, var destinat
         var blob = metadata.GetBlobReader(attr.Value);
         blob.ReadUInt16();
         keys.Add(blob.ReadSerializedString()!, $"{mvid:N}:{MetadataTokens.GetToken(handle):X8}");
+        entries.WriteInt32(MetadataTokens.GetToken(handle));
     }
+    // The sole assembly attribute defined in the fixture is KotlinMetadata.
+    // Fill its reserved payload with the same actual rows used for the BIR.
+    var attribute = metadata.GetAssemblyDefinition().GetCustomAttributes().Select(metadata.GetCustomAttribute)
+        .Single(row => row.Constructor.Kind == HandleKind.MethodDefinition);
+    var heap = metadata.GetHeapMetadataOffset(HeapIndex.Blob) + MetadataTokens.GetHeapOffset(attribute.Value);
+    var reader = image.GetMetadata().GetReader(heap, image.GetMetadata().Length - heap);
+    reader.ReadCompressedInteger();
+    reader.ReadUInt16();
+    var codec = reader.ReadSerializedString();
+    var size = reader.ReadInt32();
+    var payload = BirCarrier.EncodeMetadata(entries, (ref MessagePack.MessagePackWriter writer, BlobBuilder rows) => {
+        writer.WriteArrayHeader(2);
+        writer.WriteArrayHeader(1);
+        writer.Write(Array.Empty<byte>());
+        writer.Write(rows.ToArray());
+    });
+    Require(codec == BirCarrier.KlibV1 && size == payload.Length, "unexpected intrinsic fixture envelope");
+    payload.CopyTo(bytes, image.PEHeaders.MetadataStartOffset + heap + reader.Offset);
+    File.WriteAllBytes(library, bytes);
     void Bind(JsonNode? node)
     {
         if (node is JsonArray array) foreach (var item in array) Bind(item);
@@ -383,8 +405,8 @@ if (args is ["--decode-member-carriers"])
             // This inspects unlinked CIR, not a DLL with its FIR declaration index.
             // Report the operand; do not resolve a FIR name from a callable delta.
             var link = new JsonObject();
-            if (origin.UseOwnName) link["useOwnName"] = true;
-            else link["name"] = origin.Name ?? name;
+            if (origin.NameFrom is { } from) link["nameFrom"] = from.ToString();
+            if (origin.Name is { } spelling) link["name"] = spelling;
             if (origin.SourceDeclaration is { } source) link["sourceDeclaration"] = source;
             record["origin"] = link;
         }
@@ -487,23 +509,25 @@ if (args is ["--decode-slot-carriers"])
     output.WriteStartArray();
     foreach (var request in input.RootElement.GetProperty("slots").EnumerateArray())
     {
+        TypeNode Physical() => SlotMetadata.CliType(TypeNode.Parse(request[4].GetRawText()))!;
         var value = request[2].GetString() == "Field"
             ? MemberMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
                 MemberMetadataTarget.Field, firProperty: request[3].GetString() is { } id
-                    ? fields.GetValueOrDefault(id) : null).FieldSlot ?? new SlotMetadata()
+                    ? fields.GetValueOrDefault(id) : null, physicalField: Physical).FieldSlot ?? new SlotMetadata()
             : SlotMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
             Enum.Parse<SlotMetadataTarget>(request[2].GetString()!), occurrence =>
             {
-                if (request.GetArrayLength() == 3) throw new FormatException("missing slot's declaring signature");
+                if (request[3].ValueKind == JsonValueKind.Null) throw new FormatException("missing slot's declaring signature");
                 var method = request[3];
                 var member = method[0].ValueKind == JsonValueKind.Null ? null :
                     MemberMetadataCodec.Decode(method[0].GetString()!, method[1].GetBytesFromBase64(),
                         MemberMetadataTarget.Method, method[2].GetInt32());
                 var identity = member?.Callable;
+                FirMethodTypes Source() => MetadataAttributes.EntryTypes(fir[method[5].GetString()!], member)!;
                 if (identity is { Projection: not FirProjection.None })
-                    identity = identity with { Signature = fir[method[5].GetString()!].Resolve(identity) };
-                return occurrence.InFir ? occurrence.In(fir[method[5].GetString()!]) : occurrence.In(identity!.Signature!);
-            });
+                    identity = identity with { Signature = Source().Resolve(identity) };
+                return occurrence.InFir ? occurrence.In(Source()) : occurrence.In(identity!.Signature!);
+            }, Physical);
         output.WriteStartObject();
         WriteType("exact", value.Exact);
         WriteType("suspendFunction", value.SuspendFunction);

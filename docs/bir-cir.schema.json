@@ -935,7 +935,6 @@
     },
     "birConstructor": {
       "type": "object", "x-dotkt-model": { "name": "BirConstructor", "domain": "birCoreValues", "executionFrame": [], "loweringProperties": {
-        "declarationSignatureAllocation": { "type": "boolean" },
         "roundtripMetadataPending": { "type": "boolean" },
         "roundtripCallableVisibility": { "type": "string" },
         "roundtripDeclarationIdentity": { "$ref": "#/$defs/birRoundtripDeclarationIdentity", "x-dotkt-frame-role": "FrozenSourceFact" }

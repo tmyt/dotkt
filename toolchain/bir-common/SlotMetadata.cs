@@ -2,7 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection.Metadata;
+using DotKt.Toolchain;
 using MessagePack;
 
 namespace DotKt.Bir;
@@ -20,7 +22,7 @@ internal readonly record struct SlotSourceOccurrence(int? ParameterIndex, bool I
 
     internal TypeNode In(DeclarationIdentitySignature signature) => Select(signature.Parameters, signature.ReturnType);
 
-    internal TypeNode In(FirMethodTypes source) => source.ConstructorParameters is { } parameters
+    internal TypeNode In(FirMethodTypes source) => source.ParameterSlots is { } parameters
         ? parameters[ParameterIndex!.Value] : In(source.Signature!);
 }
 
@@ -42,6 +44,41 @@ internal sealed record SlotMetadata(
     internal TypeNode? Surface => Exact ?? SuspendFunction ?? Erased;
     internal bool IsEmpty => Surface is null && Role == DeclarationSlotRole.Ordinary
         && ContextCount == 0 && !Bottom && !ReceiverFunction;
+
+    // A direct slot has a source type even when the CLI has no Param row.
+    // A suspend function value is distinct from the enclosing method being suspend.
+    internal static TypeNode? SuspendShape(TypeNode? type) =>
+        (type is TypeNode.Nullable nullable ? nullable.Of : type) is TypeNode.Fn { Suspend: true } fn ? fn : null;
+
+    // Only the selected physical slot can supply this operand. CIR primitive
+    // tokens denote ECMA primitives; identically spelled nominal types do not.
+    internal static TypeNode? CliType(TypeNode? physical)
+    {
+        if (physical is TypeNode.Fqn { Args: null, Assembly: null, KotlinAssembly: null, Classifier: null,
+                ProducerRelative: null, LocalDefinition: not true } f &&
+            ExactReferenceTypeName.PrimitiveShorthand(f.Name) is { } primitive)
+            return new TypeNode.Fqn(primitive);
+        return Verbatim(physical) ? physical : null;
+
+        static bool Verbatim(TypeNode? type) => type switch {
+            TypeNode.Tv => true,
+            TypeNode.ByRef r => Verbatim(r.Of),
+            TypeNode.Array a => Verbatim(a.Elem),
+            TypeNode.Fqn { Classifier: null, KotlinAssembly: null, ProducerRelative: null, LocalDefinition: not true } n =>
+                n.Assembly == null ? n.Args == null && ExactReferenceTypeName.IsPrimitiveName(n.Name) :
+                !ExactReferenceTypeName.IsPrimitiveName(n.Name) && (n.Args == null || n.Args.All(Verbatim)),
+            _ => false
+        };
+    }
+
+    internal static SlotMetadata? FromSource(SlotMetadata? delta, TypeNode? type, int contexts)
+    {
+        var value = delta ?? new SlotMetadata();
+        if (value.ContextCount == 0 && contexts != 0) value = value with { ContextCount = contexts };
+        if (value.Surface == null && !value.Bottom && type != null)
+            value = value with { Exact = type, SuspendFunction = SuspendShape(type) };
+        return value.IsEmpty ? null : value;
+    }
 }
 
 internal static class SlotMetadataCodec
@@ -51,6 +88,9 @@ internal static class SlotMetadataCodec
     private const int Role = 0, Nodes = 1, Exact = 2, SuspendFunction = 3, Erased = 4,
         ContextCount = 5, Bottom = 6, ReceiverFunction = 7;
     private readonly record struct Reference(int Index, SlotSourceOccurrence? Source = null);
+    // A role can select the CLI type of this very row. All non-negative
+    // indices are local type literals; source positions are separate operands.
+    private const int CliSlot = -1;
 
     internal static SlotMetadataTarget Target(HandleKind kind, int sequence = 0) => kind switch
     {
@@ -59,28 +99,30 @@ internal static class SlotMetadataCodec
         _ => throw new InvalidDataException("[KotlinDotKtAbi] is not applied to a declaration slot"),
     };
 
-    internal static byte[] Encode(SlotMetadata value, SlotMetadataTarget target, SlotSignatureNode? source = null)
+    internal static byte[] Encode(SlotMetadata value, SlotMetadataTarget target, SlotSignatureNode? source = null,
+        TypeNode? physical = null)
     {
         Validate(value, target);
         if (source is not null) ValidateOccurrence(source.Occurrence, target);
-        return BirCarrier.EncodeMetadata((value, source), Write);
+        return BirCarrier.EncodeMetadata((value, source, physical), Write);
     }
 
-    internal static void WriteField(ref MessagePackWriter writer, SlotMetadata value, TypeNode? property)
+    internal static void WriteField(ref MessagePackWriter writer, SlotMetadata value, TypeNode? property, TypeNode? physical)
     {
         Validate(value, SlotMetadataTarget.Field);
         Write(ref writer, (value, property is null ? null :
-            new SlotSignatureNode(new(null, InFir: true), property)));
+            new SlotSignatureNode(new(null, InFir: true), property), physical));
     }
 
-    private static void Write(ref MessagePackWriter writer, (SlotMetadata Value, SlotSignatureNode? Source) input)
+    private static void Write(ref MessagePackWriter writer, (SlotMetadata Value, SlotSignatureNode? Source, TypeNode? Physical) input)
     {
-        var (value, source) = input;
+        var (value, source, physical) = input;
         List<(TypeNode Type, byte[] Data)>? nodes = null;
         // First use is exact, suspend function, then erased. Compare the
         // full canonical encoding, not equality of CLR signature keys.
         var exact = Intern(value.Exact);
-        var suspend = Intern(value.SuspendFunction);
+        var suspend = value.SuspendFunction != null && TypeNodeDataEquality.Equal(
+            value.SuspendFunction, SlotMetadata.SuspendShape(value.Exact)) ? null : Intern(value.SuspendFunction);
         var erased = Intern(value.Erased);
         writer.WriteMapHeader((value.Role != DeclarationSlotRole.Ordinary ? 1 : 0)
             + (nodes is null ? 0 : 1) + (exact.HasValue ? 1 : 0) + (suspend.HasValue ? 1 : 0)
@@ -107,6 +149,8 @@ internal static class SlotMetadataCodec
                 return new(0, source.Occurrence with { InFir = true });
             if (source != null && TypeNodeDataEquality.Equal(source.Type, type))
                 return new(0, source.Occurrence);
+            if (physical != null && TypeNodeDataEquality.Equal(physical, type))
+                return new(CliSlot);
             if (nodes is not null)
                 for (var i = 0; i < nodes.Count; i++)
                     if (TypeNodeDataEquality.Equal(nodes[i].Type, type)) return new(i);
@@ -137,7 +181,7 @@ internal static class SlotMetadataCodec
     }
 
     internal static SlotMetadata Decode(string codec, byte[] content, SlotMetadataTarget target,
-        Func<SlotSourceOccurrence, TypeNode>? resolveSignature = null)
+        Func<SlotSourceOccurrence, TypeNode>? resolveSignature = null, Func<TypeNode>? resolvePhysical = null)
     {
         try
         {
@@ -183,8 +227,10 @@ internal static class SlotMetadataCodec
             }
             if (!reader.End) throw new FormatException("trailing data");
             var used = 0;
-            TypeNode? fir = null, lowered = null;
-            var result = new SlotMetadata(Resolve(exact), Resolve(suspend), Resolve(erased), role, contextCount, bottom, receiver);
+            TypeNode? fir = null, lowered = null, physical = null;
+            var logical = Resolve(exact);
+            var result = new SlotMetadata(logical, Resolve(suspend) ?? SlotMetadata.SuspendShape(logical),
+                Resolve(erased), role, contextCount, bottom, receiver);
             if (nodes is not null)
             {
                 if (used != (1 << nodes.Length) - 1) throw new FormatException("unused local node");
@@ -207,6 +253,7 @@ internal static class SlotMetadataCodec
                 if (reference is not { } selected) return null;
                 if (selected.Source is not { } occurrence)
                 {
+                    if (selected.Index == CliSlot) return physical ??= resolvePhysical!();
                     if (nodes is null || (uint)selected.Index >= (uint)nodes.Length)
                         throw new FormatException("invalid local node reference");
                     used |= 1 << selected.Index;

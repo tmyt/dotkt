@@ -162,7 +162,6 @@ static partial class SuspendColdLowering
                     ?? throw new InvalidOperationException("suspend declaration identity has no frontend source name");
             }
             if (_explicitClrName != null) method.ExplicitClrName = _explicitClrName;
-            if (IsNothingTn(_resultType)) method.RetNothing = true;
             _methodProjections.Add(new(_m, method));
         }
 

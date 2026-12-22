@@ -17,6 +17,28 @@ sealed partial class ReferenceMetadataIndex
         StdlibLinkMap.Generate(reference, runtime);
     }
 
+    // Synthetic PE fixtures have no source fragments. Publish their selected
+    // MethodDefs in the ordinary module's explicit supplemental entry list.
+    static void AddKotlinEntries(MetadataBuilder metadata, ConstructorInfo ctor, params MethodBuilder[] methods)
+    {
+        var content = BirCarrier.EncodeMetadata(methods, (ref MessagePackWriter writer, MethodBuilder[] entries) => {
+            writer.WriteArrayHeader(2);
+            writer.WriteArrayHeader(1);
+            writer.Write(Array.Empty<byte>()); // empty KLIB header
+            var tokens = new BlobBuilder();
+            foreach (var method in entries) tokens.WriteInt32(method.MetadataToken);
+            writer.Write(tokens.ToArray());
+        });
+        var blob = new BlobBuilder();
+        blob.WriteUInt16(1);
+        blob.WriteSerializedString(BirCarrier.KlibV1);
+        blob.WriteInt32(content.Length);
+        blob.WriteBytes(content);
+        blob.WriteUInt16(0);
+        metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),
+            MetadataTokens.EntityHandle(ctor.MetadataToken), metadata.GetOrAddBlob(blob));
+    }
+
     // Exercise the actual Build -> per-type scan -> carrier reader -> outer scan
     // boundaries. A direct decoder test cannot detect permissive scan catches.
     internal static void CarrierScanSelfTest()
@@ -637,9 +659,10 @@ sealed partial class ReferenceMetadataIndex
                     [DotKtAssemblyMarkerKey, DotKtAssemblyMarkerValue]));
                 var module = assembly.DefineDynamicModule(name);
                 var owner = module.DefineType("Unreadable.Derived", TypeAttributes.Public, missingInMethod ? typeof(object) : missing);
+                var path = Path.Combine(directory.FullName, name + ".dll");
                 if (missingInMethod)
                 {
-                    var carrier = module.DefineType(MemberMetadataCodec.AttributeName,
+                    var carrier = module.DefineType(CompilerCarrierCatalog.KotlinMetadata,
                         TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
                     carrier.SetCustomAttribute(new CustomAttributeBuilder(
                         typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute).GetConstructor([])!, []));
@@ -650,16 +673,23 @@ sealed partial class ReferenceMetadataIndex
                     il.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, null, [], null)!);
                     il.Emit(OpCodes.Ret);
                     carrier.CreateType();
+                    var methods = new List<MethodBuilder>();
                     foreach (var (methodName, parameters) in new[] { ("Missing", new[] { missing }), ("Available", Type.EmptyTypes) })
                     {
                         var method = owner.DefineMethod(methodName, MethodAttributes.Static | MethodAttributes.Public, typeof(void), parameters);
-                        method.SetCustomAttribute(new CustomAttributeBuilder(ctor,
-                            [BirCarrier.DotKtAbiV1, MemberMetadataCodec.Encode(new(Callable: new("")), MemberMetadataTarget.Method)]));
+                        methods.Add(method);
                         method.GetILGenerator().Emit(OpCodes.Ret);
                     }
+                    owner.CreateType();
+                    var metadata = assembly.GenerateMetadata(out var codeStream, out var fields);
+                    AddKotlinEntries(metadata, ctor, methods.ToArray());
+                    var image = new BlobBuilder();
+                    new ManagedPEBuilder(PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata),
+                        codeStream, mappedFieldData: fields).Serialize(image);
+                    File.WriteAllBytes(path, image.ToArray());
+                    return path;
                 }
                 owner.CreateType();
-                var path = Path.Combine(directory.FullName, name + ".dll");
                 assembly.Save(path);
                 return path;
             }
@@ -1321,7 +1351,8 @@ sealed partial class ReferenceMetadataIndex
         var file = Path.Combine(Path.GetTempPath(), "dotkt-source-method-" + Guid.NewGuid().ToString("N") + ".dll");
         try
         {
-            foreach (var origin in new[] { new MemberOrigin(declaration), new MemberOrigin(), null })
+            var rowName = new MemberOrigin(NameFrom: OriginNameSource.MethodDef);
+            foreach (var origin in new[] { new MemberOrigin(declaration), rowName, null })
             {
                 var payload = MemberMetadataCodec.Encode(new MemberMetadata(MemberFlags.FacadeOpen, Origin: origin), MemberMetadataTarget.Method);
                 Write(payload, new());
@@ -1331,13 +1362,13 @@ sealed partial class ReferenceMetadataIndex
                 using var pe = new PEReader(File.OpenRead(file));
                 var md = pe.GetMetadataReader();
                 var handle = MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0xffffff);
-                var expected = origin == null ? null : method.Name;
+                var expected = origin == rowName ? method.Name : null;
                 if (method.SourceMethodName != expected || method.SourceMethodDeclaration != origin?.SourceDeclaration ||
                     new MetadataAttributes(md).KotlinSourceMethodName(handle) != expected)
                     throw new InvalidOperationException("Member origin confused an absent association, physical name or source declaration ID");
             }
 
-            var good = MemberMetadataCodec.Encode(new MemberMetadata(Origin: new MemberOrigin()), MemberMetadataTarget.Method);
+            var good = MemberMetadataCodec.Encode(new MemberMetadata(Origin: rowName), MemberMetadataTarget.Method);
             Reject([0x81, 0x00, 0x04], new(Private: true)); // Suspend flag, no required M4.
             var escapedBound = MemberMetadataCodec.Encode(
                 new MemberMetadata(Bounds: new Dictionary<int, TypeNode[]> { [0] = [new TypeNode.Tv("method", 1)] }),
@@ -1702,19 +1733,21 @@ sealed partial class ReferenceMetadataIndex
                 blob.WriteBytes(bytes);
             }));
         }
+        MethodDefinitionHandle MarkerAttribute(string name, int method, params byte[] signature)
+        {
+            var type = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
+                Text("DotKt.Runtime.CompilerServices"), Text(name), attributeType,
+                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(method));
+            metadata.AddCustomAttribute(type, generatedCtor, generatedBody);
+            return metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
+                Signature(signature), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
+        }
+        if (authoredVirtualMethod && name == "DotKt.Private.Stdlib")
+            metadata.AddCustomAttribute(read, MarkerAttribute("KotlinStdlibCallableAttribute", 3, 0x20, 0, 1), generatedBody);
         if (truncateOrdinal is { } truncate)
         {
-            MethodDefinitionHandle EnumAttribute(string name, int method, params byte[] signature)
-            {
-                var type = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-                    Text("DotKt.Runtime.CompilerServices"), Text(name), attributeType,
-                    MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(method));
-                metadata.AddCustomAttribute(type, generatedCtor, generatedBody);
-                return metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
-                    Signature(signature), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
-            }
-            var enumMarker = EnumAttribute("KotlinBasicEnumAttribute", 3, 0x20, 0, 1);
-            var ordinal = EnumAttribute("KotlinBasicEnumOrdinalAttribute", 4, 0x20, 1, 1, 0x08);
+            var enumMarker = MarkerAttribute("KotlinBasicEnumAttribute", 3, 0x20, 0, 1);
+            var ordinal = MarkerAttribute("KotlinBasicEnumOrdinalAttribute", 4, 0x20, 1, 1, 0x08);
             var type = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed, default,
                 Text("CarrierScanEnum"), CoreType("System", "Enum"),
                 MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(5));

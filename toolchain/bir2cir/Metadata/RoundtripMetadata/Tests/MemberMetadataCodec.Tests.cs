@@ -11,7 +11,7 @@ static class MemberMetadataCodecTests
         const MemberMetadataTarget method = MemberMetadataTarget.Method;
         const string codec = BirCarrier.DotKtAbiV1;
         var value = new MemberMetadata(MemberFlags.Suspend, "protected",
-            new MemberOrigin(id, UseOwnName: true),
+            new MemberOrigin(id, NameFrom: OriginNameSource.Callable),
             new Dictionary<int, TypeNode[]> { [1] = [variable], [0] = [] },
             new MemberSuspendResult.SourceReturn());
         var body = MemberMetadataCodec.Encode(value, method, sourceArity: 2);
@@ -23,7 +23,7 @@ static class MemberMetadataCodecTests
             decoded.Bounds[0].Length == 0 && decoded.Bounds[1].Single() == variable,
             "ordered sparse bound rows, including an explicit empty row");
 
-        var nameOnly = new MemberMetadata(Origin: new MemberOrigin());
+        var nameOnly = new MemberMetadata(Origin: new MemberOrigin(NameFrom: OriginNameSource.MethodDef));
         var origin = MemberMetadataCodec.Decode(codec, MemberMetadataCodec.Encode(nameOnly, method), method);
         Require(origin.Origin?.ResolveName("physical", null) == "physical", "same-name origin without own identity");
         var literal = new MemberMetadata(SuspendResult: new MemberSuspendResult.Literal(variable));

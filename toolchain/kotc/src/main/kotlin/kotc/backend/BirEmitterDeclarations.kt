@@ -2917,7 +2917,8 @@ internal fun BirEmitter.isValueParameter(p: IrValueParameter): Boolean =
  *
  *  It is a SLOT fact rather than a field of the type node because a type node is rebuilt by a dozen bir2cir passes
  *  (ReferenceNullableStrip, NullableGenericErasure, …), any of which would silently drop it — the same reason
- *  `suspendFnType`/`retNullableFlags` are slot facts. bir2cir turns it into `[KotlinContextFunctionType(N)]`.
+ *  `suspendFnType`/`retNullableFlags` are slot facts. A direct FIR type already carries this count;
+ *  bir2cir only needs a separate ABI fact for a slot whose count is unavailable or different.
  *
  *  fir2ir ERASES the arity: `context(A) B.(D) -> E` and `B.(A, D) -> E` are the SAME IrType, so the number cannot be
  *  read off `IrType` at all. It comes from the FIR capture ([kotc.frontend.ClrContextFnTypes]), keyed by this slot's

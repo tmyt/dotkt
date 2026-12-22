@@ -137,8 +137,9 @@ static partial class RoundtripMetadata
     // The only serialization boundary for a declaration slot. Other
     // producers and local queries operate on the typed pending record.
     static void FinalizeMethodSlotMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
-        DeclarationIdentityMetadata identity, DeclarationIdentitySignature fir)
+        DeclarationIdentityMetadata identity, FirMethodTypes declaration, bool positional)
     {
+        var fir = declaration?.Signature;
         var physical = method.Params.OrEmpty();
         // A private MethodImpl body without a declaration of its own is
         // reached through its slot. Its CLI signature and MethodImpl are the
@@ -173,7 +174,8 @@ static partial class RoundtripMetadata
         }
         var result = canShare && method.SlotSourceOrigin.Slot == SlotSourceOccurrence.Return
             ? Source(SlotSourceOccurrence.Return, signature.ReturnType, fir?.ReturnType) : null;
-        method.RetAttrs = StampSlot(method.RetAttrs, method.RoundtripReturnSlot, SlotMetadataTarget.Return, result, direct);
+        method.RetAttrs = StampSlot(method.RetAttrs, method.RoundtripReturnSlot, method.Ret.OrDefault(), SlotMetadataTarget.Return, result, direct,
+            positional ? declaration?.ContextCount(0) ?? 0 : 0);
         method.RoundtripReturnSlot = default;
         method.SlotSourceOrigin = null;
         foreach (var parameter in physical)
@@ -181,29 +183,34 @@ static partial class RoundtripMetadata
             var source = canShare && parameter.SlotSourceOrigin is { Slot.ParameterIndex: int index } origin &&
                 ReferenceEquals(origin.Declaration, proof) && (uint)index < (uint)signature.Parameters.Length
                 ? Source(origin.Slot, signature.Parameters[index], fir?.Parameters.ElementAtOrDefault(index)) : null;
-            FinalizeParameterSlot(parameter, source, direct);
+            var contexts = direct && positional && source?.Occurrence.ParameterIndex is int position
+                ? declaration?.ContextCount(position + 1) ?? 0 : 0;
+            // Only the explicitly selected add/remove pair has a handler
+            // occurrence. It shares the property's owner and has no result.
+            if (declaration?.ParameterSlots is [var handler])
+                FinalizeParameterSlot(parameter, new(new(0, InFir: true), handler), true, 0);
+            else
+                FinalizeParameterSlot(parameter, source, direct, contexts);
         }
     }
 
-    static void FinalizeParameterSlot(BirParameter parameter, SlotSignatureNode source, bool direct = false)
+    static void FinalizeParameterSlot(BirParameter parameter, SlotSignatureNode source, bool direct, int contexts)
     {
-        parameter.Attrs = StampSlot(parameter.Attrs, parameter.RoundtripSlot, SlotMetadataTarget.Parameter, source, direct);
+        parameter.Attrs = StampSlot(parameter.Attrs, parameter.RoundtripSlot, parameter.Type.OrDefault(), SlotMetadataTarget.Parameter, source, direct, contexts);
         parameter.RoundtripSlot = default;
         parameter.SlotSourceOrigin = null;
     }
 
     static OptionalField<BirAttribute[]> StampSlot(OptionalField<BirAttribute[]> attrs,
-        OptionalField<BirPendingSlotMetadata> pending, SlotMetadataTarget target, SlotSignatureNode source = null, bool direct = false)
+        OptionalField<BirPendingSlotMetadata> pending, TypeNode physical, SlotMetadataTarget target,
+        SlotSignatureNode source, bool direct, int contexts)
     {
-        var value = SlotFacts(pending);
-        if (value?.Exact != null && direct && source != null && value.Erased == null && value.SuspendFunction == null &&
-            TypeNodeDataEquality.Equal(value.Exact, source.Type))
-            value = value with { Exact = null };
-        return value is not { IsEmpty: false } ? attrs : Add(attrs, PlacementCarrier(
-            SlotMetadataCodec.AttributeName, SlotMetadataCodec.Encode(value, target, source)));
+        var value = SlotFacts(pending, contexts, direct ? source?.Type : null);
+        return value == null ? attrs : Add(attrs, PlacementCarrier(
+            SlotMetadataCodec.AttributeName, SlotMetadataCodec.Encode(value, target, source, SlotMetadata.CliType(physical))));
     }
 
-    static SlotMetadata SlotFacts(OptionalField<BirPendingSlotMetadata> pending)
+    static SlotMetadata SlotFacts(OptionalField<BirPendingSlotMetadata> pending, int firContexts = 0, TypeNode direct = null)
     {
         if (!pending.HasValue) return null;
         var facts = pending.Value;
@@ -222,8 +229,11 @@ static partial class RoundtripMetadata
                 contextCount = 0;
             }
         }
+        if (direct != null && TypeNodeDataEquality.Equal(exact, direct) && erased == null &&
+            (suspend == null || TypeNodeDataEquality.Equal(suspend, SlotMetadata.SuspendShape(direct))))
+            exact = suspend = null;
         var value = new SlotMetadata(exact, suspend, erased, (DeclarationSlotRole)facts.Role.OrDefault(),
-            contextCount, selected is null && facts.Bottom.OrDefault(), receiver);
+            contextCount == firContexts ? 0 : contextCount, selected is null && facts.Bottom.OrDefault(), receiver);
         return value.IsEmpty ? null : value;
     }
 

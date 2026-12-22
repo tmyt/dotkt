@@ -42,6 +42,9 @@ def slot_payloads(sites, inspector, role="exact", *, documents=()):
             )
             request.append([codec.get("value"), _prelink(content, keys) if records else None, len(method.get("typeParams", [])),
                             len(params), sequence, method.get("definitionKey")])
+        else:
+            request.append(None)
+        request.append(owner["ret" if target == "Return" else "type"])
         requests.append(request)
     result = json.loads(subprocess.check_output([
         "dotnet", inspector, "--decode-slot-carriers",

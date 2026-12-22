@@ -117,8 +117,7 @@ static partial class CompanionExtensionBinding
         if (field.CompanionGetterExplicitClrName.HasValue) parts.Getter.ExplicitClrName = field.CompanionGetterExplicitClrName;
         if (field.CompanionGetterDeclarationId.HasValue)
         {
-            parts.Getter.DeclarationId = field.CompanionGetterDeclarationId;
-            parts.Getter.DeclarationSourceName = name;
+            SelectAccessor(parts.Getter, field.CompanionGetterDeclarationId.Value);
             field.AnnotationBackingGetter = field.CompanionGetterDeclarationId;
             field.AnnotationBackingRole = "field";
         }
@@ -134,11 +133,25 @@ static partial class CompanionExtensionBinding
                 parts.Setter.Params.Value[0].KotlinType = field.KotlinType;
             }
             if (field.CompanionSetterExplicitClrName.HasValue) parts.Setter.ExplicitClrName = field.CompanionSetterExplicitClrName;
-            if (field.CompanionSetterDeclarationId.HasValue) { parts.Setter.DeclarationId = field.CompanionSetterDeclarationId; parts.Setter.DeclarationSourceName = name; }
+            if (field.CompanionSetterDeclarationId.HasValue) SelectAccessor(parts.Setter, field.CompanionSetterDeclarationId.Value);
             CallableVisibilityLowering.Copy(field, parts.Setter, setterVisibility);
         }
         field.CompanionGetterExplicitClrName = default; field.CompanionSetterExplicitClrName = default;
         field.CompanionGetterDeclarationId = default; field.CompanionSetterDeclarationId = default;
+
+        // These accessors are born after source slot capture. The field
+        // explicitly selects their declarations. Static storage introduces
+        // no binders; a later wrapper must supply its own correspondence.
+        void SelectAccessor(BirFunctionDeclaration accessor, string id)
+        {
+            accessor.DeclarationId = id;
+            accessor.DeclarationSourceName = name;
+            var origin = new SlotDeclarationOrigin(id, [], []);
+            accessor.SlotSourceOrigin = new(origin, SlotSourceOccurrence.Return);
+            var parameters = accessor.Params.OrEmpty();
+            for (int i = 0; i < parameters.Length; ++i)
+                parameters[i].SlotSourceOrigin = new(origin, new(i));
+        }
     }
 
     static BirFunctionDeclaration Accessor(string name, string kind, string visibility, IBirStatement[] body,
@@ -152,7 +165,9 @@ static partial class CompanionExtensionBinding
     {
         accessor.Name = name; accessor.Static = true; accessor.Override = false; accessor.Virtual = false;
         accessor.Abstract = false; accessor.SpecialName = false;
-        RemoveCompanionFacts(accessor); implementations.Add(accessor);
+        RemoveCompanionFacts(accessor);
+        accessor.RoundtripMemberFlags = (int)MemberFlags.ReceiverOnHost;
+        implementations.Add(accessor);
     }
 
     static BirFunctionDeclaration Signature(ReferenceMetadataIndex refs, BirFunctionDeclaration source, string name, string markerName, bool specialName)

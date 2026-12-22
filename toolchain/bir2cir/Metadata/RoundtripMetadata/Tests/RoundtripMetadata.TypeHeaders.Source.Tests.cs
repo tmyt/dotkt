@@ -108,7 +108,7 @@ static partial class RoundtripMetadata
             Statics: new(0, "Probe.Source")));
         ExpectTypeMetadata(companion, new(KotlinTypeRole.Authored, KotlinTypeFlags.Object,
             Companion: new("Probe.Owner", "Named", "internal")));
-        ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.ConstructedDispatch,
+        ExpectTypeMetadata(contract, new(Flags: KotlinTypeFlags.ConstructedDispatch,
             Representation: new TypeNode.Fqn("Probe.Source", [new TypeNode.Star()]),
             ManagedReference: new("Probe.Source", null, [1], 0, 0)));
         ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value,

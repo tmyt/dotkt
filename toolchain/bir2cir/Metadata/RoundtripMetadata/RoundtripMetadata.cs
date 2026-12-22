@@ -90,15 +90,18 @@ static partial class RoundtripMetadata
         internal readonly HashSet<string> Transformed = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FirCallableTypes.Field> Fields = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FirMethodTypes> Types = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, (string Name, string Accessor)> EntryNames = new(StringComparer.Ordinal);
         internal readonly List<string> Supplemental = [];
         internal readonly List<(BirFileDeclaration File, byte[] Payload, List<(int Offset, string Key)> References)> Modules = [];
         internal readonly Dictionary<string, FirOwner> Owners = new(StringComparer.Ordinal);
     }
 
     internal static FirLinks IndexSourceDeclarations(IEnumerable<BirFileDeclaration> files,
-        IReadOnlyDictionary<string, string> definitions, bool ordinary)
+        IReadOnlyDictionary<string, string> definitions, IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames,
+        bool ordinary)
     {
         var linked = new FirLinks();
+        var eventProperties = new Dictionary<string, FirMethodTypes>(StringComparer.Ordinal);
         var roles = new Dictionary<string, (bool Receiver, int Contexts)>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
         {
@@ -137,13 +140,17 @@ static partial class RoundtripMetadata
                     foreach (var (operand, field) in declarations.FieldLinks())
                     {
                         var selected = references[operand - 1].Key;
-                        linked.Fields.Add(selected, linked.Transformed.Contains(selected) ? field with { Type = null } : field);
+                        linked.Fields.Add(selected, field);
                     }
                     foreach (var link in declarations.Links())
                     {
                         var selected = references[link.Operand - 1].Key;
                         // A field-like event selects its adder, not a source declaration of that method.
-                        if (!linked.Contains(selected)) continue;
+                        if (!linked.Contains(selected))
+                        {
+                            eventProperties.Add(selected, link.Types);
+                            continue;
+                        }
                         roles[selected] = (link.Receiver, link.Contexts);
                         if (!linked.Transformed.Contains(selected))
                             linked.Types.Add(selected, link.Types);
@@ -156,11 +163,33 @@ static partial class RoundtripMetadata
         }
         if (ordinary)
         {
+            var accessors = new Dictionary<MethodDefinitionIdentity, FirMethodTypes>();
+            foreach (var backing in files.SelectMany(f => f.Types.OrEmpty()).SelectMany(t => t.ClrEvents.OrEmpty()))
+            {
+                if (backing.SelectedEventAccessors is not { } row || row.Add.EventDeclaration is not { } property ||
+                    !definitions.TryGetValue(property, out var adder) || !eventProperties.TryGetValue(adder, out var source)) continue;
+                accessors[row.Add] = accessors[row.Remove] = source.EventAccessor(handler: true);
+                if (row.Raise != null) accessors[row.Raise] = source.EventAccessor(handler: false);
+            }
             foreach (var file in files)
                 foreach (var method in file.Methods.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
-                    if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key &&
-                        roles.TryGetValue(key, out var layout))
-                        PreferFirRoles(method, layout.Receiver, layout.Contexts);
+                {
+                    if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is not { } key) continue;
+                    if (roles.TryGetValue(key, out var layout))
+                    {
+                        var omitted = method.RoundtripCompanionExtension.HasValue ||
+                            ((MemberFlags)method.RoundtripMemberFlags.OrDefault()).HasFlag(MemberFlags.ReceiverOnHost);
+                        PreferFirRoles(method, layout.Receiver && !omitted, layout.Contexts);
+                        if (omitted && linked.Types.TryGetValue(key, out var sourceTypes))
+                            linked.Types[key] = sourceTypes.WithoutReceiverSlot();
+                    }
+                    else if (method.LocalMethodDefinition is { } entry && accessors.TryGetValue(entry, out var source))
+                        linked.Types.Add(key, source);
+                    var fir = linked.Types.GetValueOrDefault(key);
+                    var label = fir?.Name ?? method.RoundtripDeclarationIdentity.Value.DeclarationSourceName.OrDefault()
+                        ?? nativeNames.GetValueOrDefault(method) ?? method.Name.OrDefault();
+                    linked.EntryNames.Add(key, (label, fir?.AccessorKind ?? method.KotlinPropertyAccessorCarrier.OrDefault()?.Kind.OrDefault()));
+                }
         }
         return linked;
     }
@@ -271,7 +300,7 @@ static partial class RoundtripMetadata
     // The catalog emits each carrier with exactly its one authored constructor.
     internal const int CompilerCarrierConstructorIndex = 0;
 
-    public static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, bool runtimeOnly = false)
+    public static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, BuildStdlibMode build)
     {
         // Resolve the shared base delegation BEFORE any ctor is built, so every synthesized class states the
         // member it delegates to rather than describing it.
@@ -288,7 +317,11 @@ static partial class RoundtripMetadata
             [new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes")],
             [new AttributeArgument.Int32Value((int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)],
             AttrExternal: true, AttrAssembly: "System.Runtime"), refs);
-        var mode = runtimeOnly ? CarrierMode.Runtime : CarrierMode.Ordinary;
+        var mode = build switch {
+            BuildStdlibMode.Runtime => CarrierMode.Runtime,
+            BuildStdlibMode.Metadata => CarrierMode.Ordinary | CarrierMode.StdlibReference,
+            _ => CarrierMode.Ordinary,
+        };
         var types = CompilerCarrierCatalog.Definitions.Where(definition => (definition.Mode & mode) != 0).Select(definition =>
         {
             var parameters = definition.Arguments.Select(argument => argument switch {

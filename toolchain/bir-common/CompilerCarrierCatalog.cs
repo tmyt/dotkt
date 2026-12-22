@@ -14,7 +14,7 @@ internal enum CarrierSite
 }
 
 [Flags]
-internal enum CarrierMode { Ordinary = 1, Runtime = 2, Both = Ordinary | Runtime }
+internal enum CarrierMode { Ordinary = 1, Runtime = 2, StdlibReference = 4, Both = Ordinary | Runtime }
 
 internal enum CarrierArgument { String, Bytes, Int32, Type, Boolean }
 
@@ -31,6 +31,7 @@ internal static class CompilerCarrierCatalog
     // Document the consumer, missing fact and avoided inference in design-kotlin-metadata-attributes.md.
     internal const string DotKtAbi = Namespace + "KotlinDotKtAbiAttribute";
     internal const string KotlinMetadata = Namespace + "KotlinMetadataAttribute";
+    internal const string StdlibCallable = Namespace + "KotlinStdlibCallableAttribute";
     internal const string ClassifierIdentity = Namespace + "KotlinClassifierIdentityAttribute";
     internal const string CompanionInstance = Namespace + "KotlinCompanionInstanceAttribute";
     internal const string AliasedCompanionInstance = Namespace + "KotlinAliasedCompanionInstanceAttribute";
@@ -42,6 +43,7 @@ internal static class CompilerCarrierCatalog
     private static readonly ImmutableArray<CarrierArgument> Payload = [CarrierArgument.String, CarrierArgument.Bytes];
     internal static readonly ImmutableArray<CompilerCarrier> Definitions = [
         new(KotlinMetadata, Payload, CarrierSite.Assembly, CarrierMode.Ordinary, CodecSlot: 0),
+        new(StdlibCallable, [], CarrierSite.Method | CarrierSite.Constructor, CarrierMode.StdlibReference),
         // The CLR row determines the schema. A field owns one member record including its slot.
         new(DotKtAbi, Payload, CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor |
             CarrierSite.Field | CarrierSite.LiteralField | CarrierSite.Parameter | CarrierSite.Return, CarrierMode.Both, CodecSlot: 0),

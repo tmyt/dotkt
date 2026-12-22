@@ -3,7 +3,7 @@
 import base64
 import json
 import sys
-from carrier_inspection import executable_payload, type_payloads, member_payloads, property_accessors
+from carrier_inspection import executable_payload, type_payloads, member_payloads
 
 
 def nodes(value):
@@ -36,16 +36,17 @@ carrier = next(item for item in producer["types"]
 members = member_payloads(carrier, sys.argv[5])
 cell = next(item for item in producer["types"]
             if any(fact.get("name") == "roundtrip.innerresults.ResultCell" for fact in facts(item, "representation")))
-cell_accessors = property_accessors(cell, sys.argv[5])
-carrier_accessors = property_accessors(carrier, sys.argv[5])
 
 
-def getter_for(facts, method, name):
-    fact = facts[id(method)]
-    return fact.get("name") == name and fact.get("kind") == "get"
+def projected_getter(source, projection, entries, name):
+    prop, = (p for p in source["properties"] if p["name"] == name)
+    definition, = (m for m in source["methods"] if m.get("localMethodDefinitionSlot") == prop["getSlot"])
+    getter, = (m for m in projection["methods"] if entries.get(id(m), {}).get("projection") == definition["definitionKey"])
+    return getter
 
 
-cell_getter = next(method for method in cell["methods"] if getter_for(cell_accessors, method, "value"))
+source_cell = next(item for item in producer["types"] if item["name"] == "roundtrip.innerresults.ResultCell")
+cell_getter = projected_getter(source_cell, cell, member_payloads(cell, sys.argv[5]), "value")
 selected = {}
 for name in ("readOwn", "readValue", "ownCell", "valueCell"):
     original = next(method for method in base["methods"] if method["name"] == name)
@@ -54,7 +55,7 @@ for name in ("readOwn", "readValue", "ownCell", "valueCell"):
                 if members.get(id(method), {}).get("projection") == identity)
     selected[name] = slot["name"]
 for name in ("own", "value"):
-    slot = next(method for method in carrier["methods"] if getter_for(carrier_accessors, method, name))
+    slot = projected_getter(base, carrier, members, name)
     selected[name] = slot["name"]
 
 

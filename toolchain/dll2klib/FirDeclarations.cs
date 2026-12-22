@@ -156,8 +156,8 @@ internal sealed partial class AssemblyScanner
                                 !method.IsNil && !authored.Contains(method) &&
                                 (_md.GetMethodDefinition(method).Attributes & MethodAttributes.Abstract) != 0 &&
                                 IsPublicOrProtected(_md.GetMethodDefinition(method).Attributes) &&
-                                !_attrs.IsDotKtImplementationMethod(method) &&
-                                _attrs.DeclarationIdentity(method) is { PhysicalOnly: false };
+                                _attrs.DeclarationIdentity(method) is { PhysicalOnly: false } &&
+                                _attrs.Member(method)?.Link?.Role is null or MethodRole.Inherited;
                             foreach (var accessor in accessors)
                                 if ((Obligation(accessor.Getter) || Obligation(accessor.Setter)) &&
                                     (accessor.Getter.IsNil || KotlinPropertyAccessorCarrier(accessor.Getter)?.Inherited != true))

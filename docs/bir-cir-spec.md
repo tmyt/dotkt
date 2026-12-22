@@ -148,72 +148,36 @@ rewrites its exact owner references, including uses in saved defaults. CLR
 owner slots in CIR contain the physical name. Executable carriers and projected properties
 retain the producing assembly when they refer to its facade across DLLs.
 
-### Kotlin alias declarations
+### Kotlin declarations, annotations and aliases
 
-The assembly's FIR-derived `KotlinMetadata` envelope includes source aliases, including those in
-files without executable declarations. The MessagePack array contains the serialized KLIB header
-and package fragments. A typealias has no separate TypeDef. Declaration metadata survives reference-body stripping.
+The assembly's `KotlinMetadata` envelope carries the serialized FIR KLIB header and
+package fragments, including aliases in files with no executable declarations. The second
+element of the envelope is the list of supplemental callable MethodDef operands.
+Reference-body stripping retains this metadata. There is no separate callable, alias
+or source-annotation attribute.
 
-BIR roots may carry `declarationAnnotations`: IR-independent Kotlin annotation applications
-with the arguments and semantic targets retained by the frontend. A Kotlin classifier, callable
-declaration ID, or receiverless field-backed property identifies the source declaration.
-Annotation sites distinguish properties, accessors, parameters and enum entries. A non-public
-annotation type and its enclosing classifiers carry source visibility so import can resolve the
-type without exposing it to user code. bir2cir elides applications recoverable from the
-emitted CLR metadata and publishes any remaining source delta as a repeatable
-`KotlinSourceAnnotationsAttribute` on the assembly using the normal MessagePack and Release
-compression policy. The delta survives reference assembly emission.
+KLIB declaration sites distinguish properties, accessors, parameters and enum entries.
+The source signature and its annotations belong to FIR even when a plugin rewrites the
+physical method. The declaration operand links to that selected MethodDef, not to a
+name or an overload description. `dll2klib` supplies the source view and qualifies the
+operand with this image's module identity for the consuming build. Hidden plugin
+parameters are not source indexer arguments. If getter and setter cannot share a CLI
+Property signature, the producer keeps their MethodDefs and their explicit association.
+The consumer's IR plugin supplies its ABI arguments; readers do not recover them
+from names. Physical CLR annotations remain on their native declaration sites.
 
-BIR roots may also carry `sourceCallables`. In a compilation with IR plugins, importable,
-source-authored named functions retain their Kotlin parameters, result, type parameters and
-type-use annotations from FIR. Declaration annotations use the same annotation sites as
-ordinary functions. This does not depend on a physical parameter count changing: a plugin
-can also modify type-use annotations without changing the CLR parameter types.
-The declaration ID, by contrast, identifies the transformed function. bir2cir consumes each
-record into a repeatable assembly-level `KotlinSourceCallableAttribute` using the same codec as
-an alias. dll2klib projects the source signature to the consumer frontend and retains the ID for
-physical call binding. For a Kotlin property, the record is keyed by the transformed
-getter ID; `propertyAccessors` retains source accessor flags and the setter's parameter type,
-while declaration annotation sites distinguish the property and its accessors. A hidden getter argument is not a source indexer
-parameter. If a mutable property's getter and setter would have different index
-counts, bir2cir keeps the two MethodDefs and their Kotlin association without emitting
-an inconsistent CLR Property row. A native CLR property keeps its ordinary projection.
-The consumer's IR plugin is responsible for supplying its ABI arguments;
-neither dll2klib nor bir2cir infer them from parameter names.
-
-The declaration schema is [kotlin-typealias.schema.json](kotlin-typealias.schema.json).
-Each payload has `packageName`, `ownerPath` (empty for top-level aliases), `name`, `visibility`,
-`typeParameters`, `underlyingType`, `expandedType`, and `annotations`. Each parameter has an explicit
-declaration-local `id`, `name`, `variance` (`inv`, `in`, `out`), `bounds`, and retained `annotations`. IDs never address a CLR
-type/method frame. Classifier identities are structured `{packageName,ownerPath,name}`; the owner path
-retains Kotlin nesting rather than a physical carrier name.
-
-Alias declaration types are metadata vocabulary, not executable §1 type slots. They retain the frontend's
-distinction between `kind:class`, `kind:alias` (each carrying `classifier`) and `kind:parameter` (carrying
-`id`). Every node carries `nullable`, `suspend`, `definitelyNotNull`, `arguments`, and `annotations`.
-Arguments have `variance` (`inv`, `in`, `out`, `star`), plus `type` except for `star`. Optional `outerType`,
-`abbreviatedType`, and `flexibleUpperBound` retain their complete structure; the last also carries
-`flexibleCapabilities`. Kotlin function classifiers and their argument order are preserved with their
-suspend flag and extension/context type annotations; they are not converted to CLR delegates.
-
-Annotations contain a structured `classifier` and named `arguments`. Each value carries `kind` and
-`unsigned`: integral/boolean/char constants use an integer `value`, strings use a lossless text `value`, floating
-constants use signed integer IEEE `bits` (including NaN/infinity), class literals use `classifier` and
-`arrayDimensions`, enum constants use `classifier` and `name`, nested annotations use an annotation
-`value`, and arrays use a list of constant `value` nodes. dll2klib authors ordinary standard KLIB
-TypeAlias rows from these facts, including packages with no visible TypeDefs. Non-public visibility is
-not promoted; aliases below source-invisible owners are absent from that owner's public projection.
-Imported aliases are not re-exported, and no corresponding actualized expect class is resurrected.
-
-Source string constants reuse the executable literal text contract: JSON uses a string for scalar-valid
-text and the schema's `utf16Literal` code-unit payload when lone surrogates occur. Both source models
-still hold an ordinary String. Streaming JSON decoding restores every unit; MessagePack uses the same
-surrogate classification and its defined text extension. This is a codec choice, not a CLR ABI decision.
+KLIB TypeAlias rows retain the frontend's classifier identities, variance, nullability,
+type parameters, underlying and expanded types, and annotations. Kotlin function types
+in these rows are not CLR delegates. Non-public visibility is not promoted and imported
+aliases are not re-exported.
 
 There is no runtime alias TypeDef, dummy class, or type-forwarding/legacy recovery path. The stdlib marker
 continues to exclude its DLLs from projection because its dedicated frontend KLIB owns `kotlin.*`.
 
 ### Carrier envelopes
+- `KotlinStdlibCallableAttribute()` identifies Kotlin callable entries (including constructors)
+  only in the reference stdlib. The ordinary module's FIR links and supplemental entry operands,
+  the separate stdlib twin map and the ABI differences below do not serve as this marker.
 - `KotlinDotKtAbiAttribute(string codec, byte[] content)` records the TypeDef's residual ABI decisions
   as an integer-key MessagePack map. Key `0` is the optional role (1 unlinked authored, 2 stdlib reference implementation,
   3 materialized file facade); key `1` is the optional flags mask (Object 2, Value 8,
@@ -234,7 +198,15 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   another copy of the linked underlying property name.
 - The same attribute on a MethodDef or FieldDef uses a member schema. Keys `0`–`4` describe flags,
   source visibility, origin, bounds and suspend result. Key `20` holds optional callable deltas.
-  FIR links identify ordinary declarations by token, not by attribute presence. bir2cir captures non-public
+  FIR links and supplemental MethodDef operands identify ordinary declarations by token, not by attribute presence.
+  Flags 1 and 2 distinguish explicit physical parameter roles from a non-positional
+  signature: a changed receiver/context position need not change the generic frame.
+  Flag 4 selects a suspend entry when not already supplied by FIR. Flags 16 and 32
+  preserve open/abstract exposure on a forwarding entry, and 64 marks an inherited
+  public declaration that must not be projected as an additional Kotlin member.
+  Flag 128 uses the name of the exact generated-entry target, not its signature or frame.
+  Flag 256 places the companion receiver on the selected extension host, not in the logical argument list.
+  bir2cir captures non-public
   source visibility before representation changes, separately makes `@PublishedApi internal` declarations
   CLR-public, and preserves the corresponding source access on replacement entry points.
   A linked FIR declaration already gives the visibility (including a property exposed as a field)
@@ -244,8 +216,12 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   An override inherits a selected slot's public CLR accessibility through its exact frontend declaration identity,
   not by repeating the base declaration's annotation. The full override closure makes this independent of source
   order; a newly introduced setter over a `val` has no inherited setter declaration and is not widened with its getter.
-  A source origin exists even if it uses the MethodDef name and has no target declaration ID.
-  A bound row with an empty vector clears physical-only constraints. The logical suspend result may refer to
+  In key 2, the implementation target and the spelling operand are independent.
+  An implementation-only edge does not name the bridge as a source declaration.
+  A bound row replaces the entire bound list, including when it clears it. Compare with
+  the linked FIR row first; without one, the selected GenericParam supplies its direct
+  constraints. Matching variable indices alone cannot identify a binder.
+  The logical suspend result may refer to
   the same MethodDef's original return fact only when its occurrence and binder are preserved; it is distinct
   from both the Task return and a slot whose value is itself a suspend function.
 - **STATUS (#37 m6): LANDED.** The carrier attributes stamp `(string version, byte[] content)`. `version` is a
@@ -293,9 +269,11 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   stores the declaration parameter role (0), a local TypeNode pool (1), references for the exact source type (2),
   pre-erasure suspend function type (3), and nullable-generic erasure (4), plus residual context arity (5),
   bottom return (6) and function receiver (7) when they are not structural. Distinct roles can point to the same
-  node, but their presence means different things. A type reference is either a pool index or
+  node, but their presence means different things. A type reference is a non-negative pool index,
+  `-1` for the selected CLI slot itself (same field or same method and sequence), or
   `[inFir, position]`: position 0 is the result and 1..n are parameters in the selected FIR
-  declaration or, if `inFir` is false, its lowered callable signature. Never search both.
+  declaration's entry view or, if `inFir` is false, its lowered callable signature. A receiver
+  explicitly placed off the argument list has no position in the entry view. Never search both.
   Native signatures and NRT annotations are independent.
   A constructor adapter lets a consuming
   `bir2cir` lower an adapter such as `(cause)` to the exact physical `(message,cause)` constructor without recovering
@@ -805,16 +783,14 @@ Compiler-generated physical artifacts may use documented role-based unspeakable 
 but collision suffixes do not contain the compiler product name and no consumer may reconstruct a missing fact from
 an old `$dotkt$<hash>` spelling.
 
-Whenever the physical name differs from the Kotlin source name, bir2cir records the exact source identity in the
-origin in the trusted `KotlinDotKtAbi` on that MethodDef. An explicit MethodImpl bridge carries the same identity so
-`dll2klib` can re-surface the implemented function under its Kotlin name. `ReferenceMetadataIndex` ignores that
-compiler-generated bridge copy and uses the source declaration's carrier to map a frontend-selected declaration back
-to its physical MethodDef. A generated override bridge or source-associated ordinary existential slot additionally records
-`sourceDeclaration`, the selected source declaration ID. The binding layer uses that exact association to select the
+The FIR link selects the source declaration's MethodDef independently of its allocated CLR name.
+When a slot also requires a source spelling, its origin references this MethodDef's physical name or
+its linked callable name; only a distinct spelling is literal. A generated forwarding body has no
+spelling operand. Its implementation edge, like that of a source-associated ordinary existential slot,
+records `sourceDeclaration`, the selected declaration. The binding layer uses that exact association to select the
 existential MethodDef even when the source method has a separately allocated CLR name, and uses the bridge's
 MethodImpl rows when an inherited default must fill an ancestor slot despite an unrelated physical-name collision.
-If the linked source name equals the final CLR name, the carrier omits `name`; readers take it from the owning
-MethodDef. `sourceDeclaration` is never recovered from the CLR name.
+Neither consumer uses the presence of an implementation edge to supply a name.
 This association survives body stripping; neither consumer derives it from an erased signature, capitalization,
 a method-name table, or a body.
 

@@ -3,9 +3,24 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 
 [assembly: AssemblyMetadata("DotKt.Compiler", "metadata-v1")]
+// The fixture binder fills the envelope and the nine labelled MethodDef
+// operands after the C# compiler assigns their actual tokens.
+[assembly: DotKt.Runtime.CompilerServices.KotlinMetadata("klib-metadata/1", new byte[] {
+    0,0,0,0,0,0,
+    0,0,0,0, 0,0,0,0, 0,0,0,0,
+    0,0,0,0, 0,0,0,0, 0,0,0,0,
+    0,0,0,0, 0,0,0,0, 0,0,0,0,
+})]
 
 namespace DotKt.Runtime.CompilerServices
 {
+    [CompilerGenerated]
+    internal sealed class KotlinMetadataAttribute(string codec, byte[] content) : Attribute
+    {
+        public string Codec { get; } = codec;
+        public byte[] Content { get; } = content;
+    }
+
     [CompilerGenerated]
     internal sealed class KotlinDotKtAbiAttribute(string codec, byte[] content) : Attribute
     {
@@ -39,10 +54,8 @@ namespace DotKt.Tests
     public interface IntrinsicBaseSurface
     {
         [System.ComponentModel.Description("G")]
-        [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 20, 0x80 })]
         void select(int value);
         [System.ComponentModel.Description("H")]
-        [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 20, 0x80 })]
         void select(string value);
         void transform(int value);
         void transform<T>(int value);
@@ -53,22 +66,18 @@ namespace DotKt.Tests
     public interface IntrinsicDerivedSurface : IntrinsicBaseSurface
     {
         [System.ComponentModel.Description("A")]
-        [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 20, 0x80 })]
         [kotlin.clr.ClrIntrinsic("Numeric")]
         new void select(int value);
 
         [System.ComponentModel.Description("B")]
-        [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 20, 0x80 })]
         [kotlin.clr.ClrIntrinsic("Text")]
         new void select(string value);
 
         [System.ComponentModel.Description("C")]
-        [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 20, 0x80 })]
         [kotlin.clr.ClrIntrinsic("NonGeneric")]
         new void transform(int value);
 
         [System.ComponentModel.Description("D")]
-        [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 20, 0x80 })]
         [kotlin.clr.ClrIntrinsic("Generic")]
         new void transform<T>(int value);
     }
@@ -86,7 +95,6 @@ namespace DotKt.Tests
     public interface GenericBaseSurface<T>
     {
         [System.ComponentModel.Description("I")]
-        [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 20, 0x80 })]
         void select(T value);
         void select(string value);
     }
@@ -96,12 +104,10 @@ namespace DotKt.Tests
     public interface GenericDerivedSurface<T> : GenericBaseSurface<T>
     {
         [System.ComponentModel.Description("E")]
-        [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 20, 0x80 })]
         [kotlin.clr.ClrIntrinsic("Value")]
         new void select(T value);
 
         [System.ComponentModel.Description("F")]
-        [DotKt.Runtime.CompilerServices.KotlinDotKtAbi("dotkt-abi/1", new byte[] { 0x81, 20, 0x80 })]
         [kotlin.clr.ClrIntrinsic("Text")]
         new void select(string value);
     }
