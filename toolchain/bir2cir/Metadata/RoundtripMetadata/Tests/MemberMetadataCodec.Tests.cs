@@ -54,8 +54,9 @@ static class MemberMetadataCodecTests
         Require(Roundtrip(partial, method) == partial, "unresolved native property association");
         Require(partial.Accessor.Resolve("clr", "get") == new MemberPropertyAccessor("clr", "get", "p0"),
             "exact native role and name with retained source association");
-        Require(new MemberPropertyAccessor(Name: "source").Resolve("clr", "set") == new MemberPropertyAccessor("source", "set"),
-            "only the distinct source name is carried");
+        var renamed = new MemberMetadata(Accessor: new(Name: "source"), Callable: new(id, DistinctName: "source"));
+        Require(Roundtrip(renamed, method).Accessor.Resolve("clr", "set") == new MemberPropertyAccessor("source", "set"),
+            "accessor references its own callable spelling and the native setter role");
         RequireReject(() => partial.Accessor.Resolve(null, null), "missing exact edge for partial accessor");
         RequireReject(() => new MemberPropertyAccessor(EventAdderId: "adder-id").Resolve("clr", "set"), "event on native setter");
         var field = new MemberMetadata(CompanionExtension: new(receiver, "value", "field"));

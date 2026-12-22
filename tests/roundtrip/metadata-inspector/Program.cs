@@ -395,7 +395,6 @@ if (args is ["--decode-member-carriers"])
             record["suspendResult"] = JsonNode.Parse(TypeNode.ToJson(result));
         if (member.Accessor is { } accessor)
         {
-            if (identity?.DistinctName is { } spelling) record["distinctName"] = spelling;
             var delta = new JsonObject();
             if (accessor.Name is { } sourceName) delta["name"] = sourceName;
             if (accessor.Kind is { } role) delta["kind"] = role;

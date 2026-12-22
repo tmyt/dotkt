@@ -504,8 +504,6 @@ internal sealed partial class MetadataAttributes
                 ? new(source.Name, source.AccessorKind) : null;
         if (source?.AccessorKind != null)
             delta = delta with { Name = delta.Name ?? source.Name, Kind = delta.Kind ?? source.AccessorKind };
-        else if (native == null && delta.Name == null)
-            delta = delta with { Name = member!.Callable?.DistinctName };
         return delta.Resolve(native?.Name, native?.Kind);
     }
 

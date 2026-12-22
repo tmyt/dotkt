@@ -132,14 +132,8 @@ def property_accessors(owner, inspector=None):
     """Read projected carrier slots: no native Property or FIR declaration on these methods."""
     assert not owner.get("properties"), owner["name"]
     members = member_payloads(owner, inspector)
-    result = {}
-    for method in owner.get("methods", []):
-        member = members.get(id(method), {})
-        accessor = member.get("accessor", {})
-        if accessor and "name" not in accessor:
-            accessor = {**accessor, "name": member["distinctName"]}
-        result[id(method)] = accessor
-    return result
+    return {id(method): members.get(id(method), {}).get("accessor", {})
+            for method in owner.get("methods", [])}
 
 
 def executable_payload(attribute, inspector, keys=None):

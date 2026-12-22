@@ -203,8 +203,10 @@ differences not represented by their own physical declaration.
 Member binding key 5 records only accessor facts missing from both the
 linked FIR property and the selected native Property/MethodSemantics edge.
 Without a native pair, keep the opaque association; without either link,
-also keep the role and any name not already given by this MethodDef's
-own callable delta. Keep an association
+also keep the role. If an accessor needs the same distinct name as the
+callable on this MethodDef, `useOwnName` references that spelling directly.
+This is different from omitting the name, which leaves the FIR or native
+Property default in effect. Keep an association
 referenced by a bridge or required to select the Kotlin declaration behind an interface
 MethodImpl body, even when the CLR property and role agree. Source links, events and
 inherited-declaration facts remain separate from the CLR accessor relationship.

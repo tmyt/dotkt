@@ -138,6 +138,7 @@ internal static class MemberMetadataCodec
             Dictionary<int, TypeNode[]>? bounds = null;
             MemberSuspendResult? suspendResult = null;
             MemberPropertyAccessor? accessor = null;
+            var accessorUsesOwnName = false;
             string? lateinitState = null;
             MemberCompanionExtension? companionExtension = null;
             MemberInnerFactory? innerFactory = null;
@@ -158,7 +159,7 @@ internal static class MemberMetadataCodec
                     case Origin: origin = ReadOrigin(ref reader, module); break;
                     case Bounds: bounds = ReadBounds(ref reader, sourceArity); break;
                     case SuspendResult: suspendResult = ReadSuspendResult(ref reader); break;
-                    case Accessor: accessor = ReadAccessor(ref reader, module); break;
+                    case Accessor: accessor = ReadAccessor(ref reader, module, out accessorUsesOwnName); break;
                     case LateinitState: lateinitState = DefinitionOperands.Read(ref reader, module); break;
                     case CompanionExtension: companionExtension = ReadCompanionExtension(ref reader); break;
                     case InnerFactory: innerFactory = MemberInvocationCodec.ReadInner(ref reader, module); break;
@@ -183,6 +184,8 @@ internal static class MemberMetadataCodec
                 }
             }
             if (!reader.End) throw new FormatException("trailing member data");
+            if (accessorUsesOwnName)
+                accessor = accessor! with { Name = callable?.DistinctName ?? throw new FormatException("accessor has no own declaration name") };
             var value = new MemberMetadata(flags, visibility, origin, bounds, suspendResult,
                 accessor, lateinitState, companionExtension, innerFactory, invocationPlan, fieldSlot, link, callable);
             Validate(value, target, sourceArity, physicalFrame);
@@ -285,7 +288,14 @@ internal static class MemberMetadataCodec
             writer.WriteMapHeader((accessor.Name is null ? 0 : 1) + (accessor.Kind is null ? 0 : 1) + (accessor.Association is null ? 0 : 1)
                 + (accessor.SourceAssociation is null ? 0 : 1) + (accessor.EventAdderId is null ? 0 : 1)
                 + (accessor.Inherited ? 1 : 0) + (accessor.InheritedEventAdderKey is null ? 0 : 1));
-            WriteText(ref writer, "name", accessor.Name);
+            // The native Property and the callable have independent defaults.
+            // Refer to this row's explicit spelling, never select a member by name.
+            if (accessor.Name is { } name && name == value.Callable?.DistinctName)
+            {
+                writer.Write("useOwnName");
+                writer.Write(true);
+            }
+            else WriteText(ref writer, "name", accessor.Name);
             WriteText(ref writer, "kind", accessor.Kind);
             WriteText(ref writer, "association", accessor.Association);
             WriteText(ref writer, "sourceAssociation", accessor.SourceAssociation);
@@ -332,16 +342,18 @@ internal static class MemberMetadataCodec
         IrMessagePack.WriteString(ref writer, value);
     }
 
-    private static MemberPropertyAccessor ReadAccessor(ref MessagePackReader reader, Guid module)
+    private static MemberPropertyAccessor ReadAccessor(ref MessagePackReader reader, Guid module, out bool useOwnName)
     {
         var count = reader.ReadMapHeader();
         if (count is < 1 or > 7) throw new FormatException("invalid accessor field count");
         string? name = null, kind = null, association = null, source = null, eventAdderId = null, inheritedAdderKey = null;
         var inherited = false;
+        useOwnName = false;
         for (var i = 0; i < count; i++)
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "name" when name is null: name = IrMessagePack.ReadString(ref reader); break;
+                case "name" when name is null && !useOwnName: name = IrMessagePack.ReadString(ref reader); break;
+                case "useOwnName" when name is null && !useOwnName && reader.ReadBoolean(): useOwnName = true; break;
                 case "kind" when kind is null: kind = IrMessagePack.ReadString(ref reader); break;
                 case "association" when association is null: association = IrMessagePack.ReadString(ref reader); break;
                 case "sourceAssociation" when source is null: source = IrMessagePack.ReadString(ref reader); break;

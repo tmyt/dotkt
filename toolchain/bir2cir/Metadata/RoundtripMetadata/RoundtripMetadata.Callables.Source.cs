@@ -295,14 +295,7 @@ static partial class RoundtripMetadata
                 }
 
                 if (shortenedAccessors == null || !shortenedAccessors.TryGetValue(method, out var accessor))
-                {
                     accessor = AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
-                    // No native Property. The same MethodDef's callable delta
-                    // already supplies this spelling on a source-less entry.
-                    if (accessor != null && record?.DistinctName is { } name && name == accessor.Name &&
-                        firLinks?.Contains(record.Id) != true)
-                        accessor = accessor with { Name = null };
-                }
                 // Like implementation fields and constructors, a body with no
                 // published Kotlin declaration is consumed through the CLI slot.
                 // Projected carriers and linked bridges have an ABI of their own.
