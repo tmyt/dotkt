@@ -52,6 +52,9 @@ if (args is ["--fixture-contracts", var contractsImage, .. var owners])
         {
             var method = group.Single();
             var facts = new JsonObject();
+            if (attributes.DeclarationIdentity(method)?.Signature is { } signature)
+                facts["sourceParameters"] = new JsonArray(signature.Parameters
+                    .Select(type => JsonNode.Parse(TypeNode.ToJson(type))).ToArray());
             if (attributes.Member(method)?.Bounds is { } bounds)
                 facts["bounds"] = BoundRows(bounds);
             if (attributes.FixtureSlot(md, method, 0)?.Exact is { } result)
