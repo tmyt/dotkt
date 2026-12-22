@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 
 
-def slot_payloads(sites, inspector, role="exact"):
+def slot_payloads(sites, inspector, role="exact", *, documents=()):
     """Read one role (or all roles with None) from selected CIR slots, preserving occurrence identity."""
     attributes = []
     for owner, key, target, *declaring in sites:
@@ -20,6 +20,10 @@ def slot_payloads(sites, inspector, role="exact"):
         attributes.extend((attribute, target, method, owner) for attribute in matches)
     if not attributes:
         return {}
+    keys = {}
+    modules = [[a["args"][0]["value"], _prelink(a["args"][1], keys)]
+               for document in documents for a in document.get("assemblyAttrs", [])
+               if a["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinMetadataAttribute"]
     requests = []
     for attribute, target, method, owner in attributes:
         assert len(attribute["args"]) == 2, "invalid slot carrier envelope"
@@ -29,18 +33,17 @@ def slot_payloads(sites, inspector, role="exact"):
                        if value.get("attr", {}).get("name") ==
                        "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
             assert len(records) <= 1, "duplicate declaring identity"
-            if records:
-                codec, content = records[0]["args"]
-                params = method.get("params", [])
-                sequence = 0 if target == "Return" else next(
-                    index + 1 for index, param in enumerate(params) if param is owner
-                )
-                request.append([codec["value"], content["bytes"], len(method.get("typeParams", [])),
-                                len(params), sequence])
+            codec, content = records[0]["args"] if records else ({}, {})
+            params = method.get("params", [])
+            sequence = 0 if target == "Return" else next(
+                index + 1 for index, param in enumerate(params) if param is owner
+            )
+            request.append([codec.get("value"), content.get("bytes"), len(method.get("typeParams", [])),
+                            len(params), sequence, method.get("definitionKey")])
         requests.append(request)
     result = json.loads(subprocess.check_output([
         "dotnet", inspector, "--decode-slot-carriers",
-    ], input=json.dumps(requests), text=True))
+    ], input=json.dumps(dict(slots=requests, modules=modules, keys=keys)), text=True))
     assert len(result) == len(attributes), "typed slot inspection lost a requested occurrence"
     return {id(attribute): payload if role is None else payload[role]
             for (attribute, *_), payload in zip(attributes, result) if role is None or role in payload}

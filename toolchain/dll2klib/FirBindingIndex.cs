@@ -78,7 +78,7 @@ internal sealed partial class MetadataAttributes
 
     // Slot validation can precede the declaration join. Decode the envelope
     // and its original operands once, before dll2klib edits the fragments.
-    private sealed record FirModule(Header? Header, IReadOnlyList<Fragment> Parts, byte[] Entries)
+    internal sealed record FirModule(Header? Header, IReadOnlyList<Fragment> Parts, byte[] Entries)
     {
         internal readonly FirCallableTypes.Link[] Links = Parts.SelectMany(part =>
             new FirCallableTypes(part.Message).Links()).ToArray();
@@ -107,7 +107,12 @@ internal sealed partial class MetadataAttributes
     {
         var payload = CarrierPayloads(MetadataTokens.EntityHandle(0x20000001),
             CompilerCarrierCatalog.KotlinMetadata).Single();
-        var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(payload.Codec, payload.Content, BirCarrier.KlibV1));
+        return DecodeDeclarations(payload.Codec, payload.Content);
+    }
+
+    internal static FirModule DecodeDeclarations(string codec, byte[] content)
+    {
+        var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.KlibV1));
         reader.ReadArrayHeader();
         var count = reader.ReadArrayHeader() - 1;
         var header = Header.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());

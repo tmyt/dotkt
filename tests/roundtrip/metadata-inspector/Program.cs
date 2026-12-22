@@ -57,6 +57,8 @@ if (args is ["--fixture-contracts", var contractsImage, .. var owners])
                     .Select(type => JsonNode.Parse(TypeNode.ToJson(type))).ToArray());
             if (attributes.Member(method)?.Bounds is { } bounds)
                 facts["bounds"] = BoundRows(bounds);
+            if (attributes.Member(method)?.SuspendResult is { } logical)
+                facts["suspendResult"] = JsonNode.Parse(TypeNode.ToJson(logical.Resolve(attributes.DeclarationIdentity(method))));
             if (attributes.FixtureSlot(md, method, 0)?.Exact is { } result)
                 facts["ret"] = JsonNode.Parse(TypeNode.ToJson(result));
             var parameters = new JsonObject();
@@ -470,8 +472,14 @@ if (args is ["--decode-slot-carriers"])
 {
     using var input = JsonDocument.Parse(Console.In.ReadToEnd());
     using var output = new Utf8JsonWriter(Console.OpenStandardOutput());
+    var keys = input.RootElement.GetProperty("keys");
+    var fir = new Dictionary<string, FirMethodTypes>();
+    foreach (var module in input.RootElement.GetProperty("modules").EnumerateArray())
+    foreach (var link in MetadataAttributes.DecodeDeclarations(module[0].GetString()!, module[1].GetBytesFromBase64()).Links)
+        if (link.Types != null)
+            fir.Add(keys.GetProperty($"{Guid.Empty:N}:{link.Operand:X8}").GetString()!, link.Types);
     output.WriteStartArray();
-    foreach (var request in input.RootElement.EnumerateArray())
+    foreach (var request in input.RootElement.GetProperty("slots").EnumerateArray())
     {
         var value = request[2].GetString() == "Field"
             ? MemberMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
@@ -481,9 +489,14 @@ if (args is ["--decode-slot-carriers"])
             {
                 if (request.GetArrayLength() == 3) throw new FormatException("missing slot's declaring signature");
                 var method = request[3];
-                var identity = MemberMetadataCodec.Decode(method[0].GetString()!,
-                    Convert.FromBase64String(method[1].GetString()!), MemberMetadataTarget.Method, method[2].GetInt32()).Callable!;
-                return occurrence.Resolve(identity, method[3].GetInt32(), method[4].GetInt32());
+                var identity = method[0].ValueKind == JsonValueKind.Null ? null :
+                    MemberMetadataCodec.Decode(method[0].GetString()!, method[1].GetBytesFromBase64(),
+                        MemberMetadataTarget.Method, method[2].GetInt32()).Callable;
+                if (identity?.Signature != null)
+                    return occurrence.Resolve(identity, method[3].GetInt32(), method[4].GetInt32());
+                var source = fir[method[5].GetString()!];
+                return source.ConstructorParameters is { } ctor ? ctor[occurrence.ParameterIndex!.Value]
+                    : occurrence.Select(source.Signature!.Parameters, source.Signature.ReturnType);
             });
         output.WriteStartObject();
         WriteType("exact", value.Exact);
