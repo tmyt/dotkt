@@ -1,3 +1,5 @@
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
 using DotKt.Cir;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -5,6 +7,25 @@ using System.Reflection.PortableExecutable;
 
 internal sealed partial class StdlibLinkMap
 {
+    // The ordinal only distinguishes multiple runtime bodies of one selected
+    // source. It never pairs slots by order across the two images.
+    static string BridgeKey(string id, int ordinal) =>
+        DeclarationIdentityBinding.PhysicalOnlyId(id, $"interface-bridge:{ordinal}");
+
+    internal static void AssignBridgeKeys(IEnumerable<BirFileDeclaration> files)
+    {
+        var counts = new Dictionary<string, int>();
+        foreach (var type in files.SelectMany(file => file.Types.OrEmpty()).OfType<BirInterfaceDefinition>())
+        foreach (var method in type.Methods.OrEmpty())
+        {
+            if (method.ClrInterfaceImpls.OrEmpty().Length == 0 ||
+                method.RoundtripMemberOrigin.OrDefault()?.SourceDeclaration.OrDefault() is not { } source) continue;
+            var ordinal = counts.GetValueOrDefault(source);
+            method.DefinitionKey = BridgeKey(source, ordinal);
+            counts[source] = ordinal + 1;
+        }
+    }
+
     internal static void Generate(string reference, string runtime)
     {
         using var source = new PEReader(File.OpenRead(reference), PEStreamOptions.PrefetchMetadata);
@@ -13,20 +34,25 @@ internal sealed partial class StdlibLinkMap
         var to = target.GetMetadataReader();
         var shipped = DefinitionRows.Read(runtime, Mvid(to))
             .ToDictionary(pair => (MetadataTokens.EntityHandle(pair.Token).Kind, pair.Key), pair => pair.Token);
+        var bridges = new Dictionary<int, int>();
         var rows = Tables.Select(table => new int[from.GetTableRowCount(table) + 1]).ToArray();
         foreach (var (token, declaration) in DefinitionRows.Read(reference, Mvid(from)))
         {
             var handle = MetadataTokens.EntityHandle(token);
             // A hoisted instance method is represented by its static helper on the shipped alias.
             var physical = shipped.GetValueOrDefault((handle.Kind, declaration));
-            if (handle.Kind == HandleKind.MethodDefinition &&
-                shipped.TryGetValue((handle.Kind, AliasHelperHoist.DeclarationIdentity(declaration)), out var helper))
+            if (handle.Kind == HandleKind.MethodDefinition)
             {
-                if (physical != 0) throw new InvalidDataException("Conflicting shipped method and alias helper");
-                physical = helper;
+                for (var i = 0; shipped.TryGetValue((handle.Kind, BridgeKey(declaration, i)), out var body); i++)
+                    bridges.Add(body, token);
+                if (shipped.TryGetValue((handle.Kind, AliasHelperHoist.DeclarationIdentity(declaration)), out var helper))
+                {
+                    if (physical != 0) throw new InvalidDataException("Conflicting shipped method and alias helper");
+                    physical = helper;
+                }
             }
             rows[Slot(handle.Kind)][MetadataTokens.GetRowNumber(handle)] = physical;
         }
-        Write(PathFor(reference), from, to, rows);
+        Write(PathFor(reference), from, to, rows, bridges);
     }
 }

@@ -575,7 +575,10 @@ static class ReferenceMetadataReader
                             PublishedPhysicalId = member?.Link is { Role: MethodRole.Inherited } inherited
                                 ? DeclarationIdentityBinding.InheritedProjectionId(ownerFqn, inherited.Sources)
                                 : dotKtAuthored && declarationIdentity == null ? ReadMethodDefinitionId(method) : null,
-                            SourceMethodDeclaration = SourceMethodDeclaration(type, member),
+                            SourceMethodDeclaration = member?.Link is { Role: MethodRole.InheritedProjection } view
+                                ? DeclarationIdentityBinding.InheritedProjectionId(
+                                    StripGenericArity(DottedFqn(((TypeNode.Fqn)TypeFacts(type).Representation).Name)), view.Sources)
+                                : sourceMethod?.SourceDeclaration,
                             DeclaringReference = DeclaringReference.Of(method.DeclaringType),
                             SemanticOwnerTypeDef = semanticTypeDefByStaticCarrier.GetValueOrDefault(type) ?? exactPhysicalOwner,
                             IsFinal = method.IsFinal,
@@ -940,15 +943,6 @@ static class ReferenceMetadataReader
 
     static MemberMetadata MemberFacts(MemberInfo member) =>
         ModuleFacts.GetValue(member.Module, ReadModuleFacts).Members.GetValueOrDefault(member.MetadataToken);
-
-    internal static string SourceMethodDeclaration(Type type, int token) =>
-        SourceMethodDeclaration(type, ModuleFacts.GetValue(type.Module, ReadModuleFacts).Members.GetValueOrDefault(token));
-
-    static string SourceMethodDeclaration(Type type, MemberMetadata member) =>
-        member?.Link is { Role: MethodRole.InheritedProjection } view
-            ? DeclarationIdentityBinding.InheritedProjectionId(
-                StripGenericArity(DottedFqn(((TypeNode.Fqn)TypeFacts(type).Representation).Name)), view.Sources)
-            : member?.Origin?.SourceDeclaration;
 
     internal static TypeMetadata TypeFacts(Type type) => TypeEntry(type).Facts;
 

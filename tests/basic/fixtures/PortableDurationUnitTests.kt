@@ -24,7 +24,9 @@ private inline fun <reified E : Enum<E>> collectEnumValues(before: () -> Unit): 
     return enumValues<E>()
 }
 
-private class FixedTimeMark(private val offset: Duration) : ComparableTimeMark {
+private open class FixedTimeMark(private val offset: Duration) : ComparableTimeMark {
+    // This virtual method must not take over the inherited IComparable slot.
+    open fun CompareTo(other: ComparableTimeMark): Int = -99
     override fun elapsedNow(): Duration = 10.seconds - offset
     override fun plus(duration: Duration): ComparableTimeMark = FixedTimeMark(offset + duration)
     override fun minus(other: ComparableTimeMark): Duration = offset - (other as FixedTimeMark).offset
@@ -109,6 +111,7 @@ class PortableDurationUnitTests {
     @TestAttribute fun customMarksInheritComparisonThroughBothInterfaces() {
         val later = FixedTimeMark(2.seconds)
         val earlier = FixedTimeMark(1.seconds)
+        check(later.CompareTo(earlier) == -99)
         check(later > earlier)
         val mark: ComparableTimeMark = earlier
         check(mark < later)

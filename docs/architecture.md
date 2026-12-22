@@ -74,6 +74,9 @@ The SDK build links the two final images once. It places `DotKt.Private.Stdlib.d
 the reference DLL, not in the application. The two module MVIDs identify the pair. TypeDef,
 MethodDef and FieldDef tables map a selected reference row directly to its runtime token; zero
 means no shipped definition. The runtime row owns the physical name, owner and signature.
+For inherited defaults a separate, sparse relation links each runtime MethodImpl bridge
+body to the reference MethodDef it forwards to. One source may have multiple bridges;
+the slot itself comes from the runtime MethodImpl, not the reference interface map.
 
 The split prevents frontend declarations, binding metadata, and executable implementations from being treated as one interchangeable artifact.
 

@@ -1699,6 +1699,7 @@ sealed class Pipeline
         PhysicalInterfaceIdentity.ApplyAll(physicalDocuments, refs);
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         var definitions = RoundtripMetadata.LocalDefinitions(physicalDocuments);
+        if (_options.SubstituteStdlibBuild) StdlibLinkMap.AssignBridgeKeys(physicalDocuments);
         // MethodSemantics belongs to the emitted module, independent of
         // whether this image also carries its own FIR declarations.
         var nativeNames = new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance);

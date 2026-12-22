@@ -4379,7 +4379,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var rows = ReadMethodImplBindings(_universe.ModuleMetadata(module),
                 (TypeDefinitionHandle)MetadataTokens.EntityHandle(provider.MetadataToken),
                 provider.Assembly.GetName().Name, module.ModuleVersionId);
-            return ReferencedMethodImplRows(shipped, rows.Where(row => SourceMethodDeclaration(provider, row.Body.Token) == id));
+            var selected = selection.MethodDefinition;
+            var links = StdlibLinks(selected.Module, module);
+            return ReferencedMethodImplRows(shipped, rows.Where(row => links.BridgeSource(row.Body.Token) == selected.MetadataToken));
         }
         RequireAvailableMethodImpls(source, method => method.Facts?.Origin?.SourceDeclaration == id);
         return ReferencedMethodImplRows(source, members.Where(member =>

@@ -1088,7 +1088,8 @@ sealed partial class ReferenceMetadataIndex
             RejectMap(44 + 4, 0x02ffffff);
             // Last two entries are the reference fields. Two valid RIDs may
             // not claim the same physical field for a projected accessor.
-            RejectMap(good.Length - 4, BitConverter.ToInt32(good, good.Length - 8));
+            var fieldsEnd = good.Length - sizeof(int); // no bridges in this fixture
+            RejectMap(fieldsEnd - 4, BitConverter.ToInt32(good, fieldsEnd - 8));
             if (index.PhysicalOwnerOf(owner) is not { FullName: "ShippedSubject" } || index.PhysicalOwnerOf(referenceOnly) != null)
                 throw new InvalidOperationException("Selected TypeDef proof used a runtime namesake instead of its identity");
             var typeContext = new BirTypeLowering.PhysicalTypeContext(index);
