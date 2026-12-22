@@ -207,6 +207,10 @@ static partial class RoundtripMetadata
             var implementation = firLinks != null && type.Generated.OrDefault();
             Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type),
                 type.RoundtripTypeFacts?.Representation != null, implementation);
+            // Compare only after BindPublishedClassifiers has attached the
+            // defining module to the type's bounds, just as for method bounds.
+            if (firLinks is FirLinks publication && publication.Owners.TryGetValue(type, out var sourceOwner))
+                type.RoundtripTypeFacts = sourceOwner.Delta(type.RoundtripTypeFacts, TypeParameterFrame.Count(type));
             if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode);
             Fields(type.Fields.OrEmpty(), implementation);
             foreach (var constructor in type.Ctors.OrEmpty())
@@ -300,7 +304,7 @@ static partial class RoundtripMetadata
                     method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.NonPositionalSlots;
                 if (record?.Signature is { } original && firLinks is FirLinks module &&
                     module.Types.TryGetValue(record.Id, out var sourceTypes))
-                    record = record with { Signature = sourceTypes.LogicalSignature(original) };
+                    record = record with { Signature = LogicalSignature(sourceTypes, original) };
                 record = UseDirectSignature(method, ownerFrame, record, firLinks is FirLinks links &&
                     (links.NativeSlots.Contains(method) || record?.Signature is { } signature &&
                         links.Types.GetValueOrDefault(record.Id)?.Matches(signature) == true));
@@ -344,6 +348,25 @@ static partial class RoundtripMetadata
                 field.RoundtripCompanionExtension = default;
             }
         }
+    }
+
+    // CLR moves rewrite classifier spellings recursively. The logical path
+    // and authority survive. Use FIR only if the entire occurrence agrees.
+    static DeclarationIdentitySignature LogicalSignature(FirMethodTypes source, DeclarationIdentitySignature actual)
+    {
+        if (source.Signature is not { } fir || actual.Parameters.Length != fir.Parameters.Length) return actual;
+        static TypeNode Logical(TypeNode type, TypeNode expected)
+        {
+            if (TypeNodeDataEquality.Equal(type, expected)) return type;
+            var logical = SourceDeclarationSignature.RewriteType(type, f => f.Classifier is { } path
+                ? f with { Name = string.Join(".", path.OwnerPath.Prepend(path.PackageName).Append(path.Name).Where(s => s.Length != 0)) }
+                : f);
+            return TypeNodeDataEquality.Equal(logical, expected) ? expected : type;
+        }
+        return actual with {
+            ReturnType = Logical(actual.ReturnType, fir.ReturnType),
+            Parameters = actual.Parameters.Zip(fir.Parameters, Logical).ToArray()
+        };
     }
 
     // Compare the actual finalized layout with the FIR default. A companion

@@ -901,19 +901,19 @@ static void VerifySourceVariance(string implementation, string reference, string
 {
     const string package = "roundtrip.mapvariance";
     var declarations = new[] {
-        ("CovariantSource", "T", 0, GenericParameterAttributes.Covariant, TypeParameter.Types.Variance.Out, false),
-        ("ContravariantSink", "T", 0, GenericParameterAttributes.Contravariant, TypeParameter.Types.Variance.In, false),
-        ("MixedProjectedMap", "V", 1, GenericParameterAttributes.None, TypeParameter.Types.Variance.Out, true),
-        ("MixedProjectedMap", "T", 2, GenericParameterAttributes.Contravariant, TypeParameter.Types.Variance.In, false),
-        ("CovariantTextMap", "V", 0, GenericParameterAttributes.None, TypeParameter.Types.Variance.Out, true),
-        ("FramedSource", "T", 0, GenericParameterAttributes.Covariant, TypeParameter.Types.Variance.Out, false),
+        ("CovariantSource", "T", 0, GenericParameterAttributes.Covariant, TypeParameter.Types.Variance.Out),
+        ("ContravariantSink", "T", 0, GenericParameterAttributes.Contravariant, TypeParameter.Types.Variance.In),
+        ("MixedProjectedMap", "V", 1, GenericParameterAttributes.None, TypeParameter.Types.Variance.Out),
+        ("MixedProjectedMap", "T", 2, GenericParameterAttributes.Contravariant, TypeParameter.Types.Variance.In),
+        ("CovariantTextMap", "V", 0, GenericParameterAttributes.None, TypeParameter.Types.Variance.Out),
+        ("FramedSource", "T", 0, GenericParameterAttributes.Covariant, TypeParameter.Types.Variance.Out),
     };
     foreach (var path in new[] { implementation, reference })
     {
         using var pe = new PEReader(File.OpenRead(path));
         var md = pe.GetMetadataReader();
         var facts = new MetadataAttributes(md);
-        foreach (var (name, parameter, id, flags, variance, needsDelta) in declarations)
+        foreach (var (name, parameter, id, flags, variance) in declarations)
         {
             var owner = md.TypeDefinitions.Single(handle => {
                 var type = md.GetTypeDefinition(handle);
@@ -924,24 +924,21 @@ static void VerifySourceVariance(string implementation, string reference, string
                 .Single(value => md.StringComparer.Equals(value.Name, parameter));
             Require((gp.Attributes & GenericParameterAttributes.VarianceMask) == flags,
                 $"{path}: {name}.{parameter} changed CLR variance");
-            var type = facts.TypeFacts(owner);
+            var type = facts.PhysicalTypeFacts(owner);
+            var joined = facts.TypeFacts(owner);
+            Require(joined?.Role == KotlinTypeRole.Authored &&
+                joined.Hierarchy?.Variances?.GetValueOrDefault(id) == (variance == TypeParameter.Types.Variance.Out ? "out" : "in"),
+                $"{path}: lost FIR variance for {name}.{parameter}");
+            Require(type?.Hierarchy?.Variances == null, $"{path}: duplicate variance for {name}.{parameter}");
             if (name is "CovariantSource" or "ContravariantSink")
-                Require(type is { Role: KotlinTypeRole.Authored, Hierarchy: null }, $"{path}: {name} lost its role or retained redundant hierarchy");
-            else
+                Require(type?.Hierarchy == null, $"{path}: {name} retained redundant hierarchy");
+            if (name == "FramedSource")
             {
-                var delta = type?.Hierarchy?.Variances?.GetValueOrDefault(id);
-                Require((delta != null) == needsDelta, $"{path}: incorrect source variance delta for {name}.{parameter}");
-                if (needsDelta)
-                    Require(delta == (variance == TypeParameter.Types.Variance.Out ? "out" : "in"),
-                        $"{path}: wrong source variance for {name}.{parameter}");
-                if (name == "FramedSource")
-                {
-                    Require(type?.Hierarchy?.NullableFrame != null &&
-                        md.GetTypeDefinition(owner).GetGenericParameters().Count > 1 &&
-                        gp.GetCustomAttributes().Select(md.GetCustomAttribute)
-                            .Count(attribute => AttributeName(md, attribute) == package + ".VarianceSlot") == 1,
-                        $"{path}: source frame or actual generic-parameter attribute is missing");
-                }
+                Require(type?.Hierarchy?.NullableFrame != null &&
+                    md.GetTypeDefinition(owner).GetGenericParameters().Count > 1 &&
+                    gp.GetCustomAttributes().Select(md.GetCustomAttribute)
+                        .Count(attribute => AttributeName(md, attribute) == package + ".VarianceSlot") == 1,
+                    $"{path}: source frame or actual generic-parameter attribute is missing");
             }
         }
     }
@@ -950,7 +947,7 @@ static void VerifySourceVariance(string implementation, string reference, string
     var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
         .Select(entry => { using var stream = entry.Open(); return KlibFixture.Read(stream); })
         .Single(value => value.FqName == package);
-    foreach (var (name, parameter, id, _, variance, _) in declarations)
+    foreach (var (name, parameter, id, _, variance) in declarations)
     {
         var source = Class(fragment, package + "." + name).TypeParameter.Single(value => value.Id == id);
         Require(String(fragment, source.Name) == parameter && source.Variance == variance,

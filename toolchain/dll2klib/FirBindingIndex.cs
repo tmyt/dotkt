@@ -249,8 +249,17 @@ internal sealed class FirOwner(Class declaration, int arity,
     internal TypeMetadata Restore(TypeMetadata physical)
     {
         var hierarchy = physical.Hierarchy;
-        if (bounds != null && hierarchy?.NullableFrame?.SourceArity == arity)
-            hierarchy = hierarchy with { Bounds = hierarchy.Bounds == null ? bounds : bounds.SetItems(hierarchy.Bounds) };
+        if (bounds != null)
+        {
+            // In an expanded frame even an empty row clears physical
+            // constraints. An ordinary frame has no such synthetic bounds.
+            var defaults = hierarchy?.NullableFrame != null ? bounds :
+                bounds.RemoveRange(bounds.Where(p => p.Value.IsEmpty).Select(p => p.Key));
+            if (!defaults.IsEmpty)
+                hierarchy = (hierarchy ?? new TypeHierarchyMetadata()) with {
+                    Bounds = hierarchy?.Bounds is { } delta ? defaults.SetItems(delta) : defaults
+                };
+        }
         if (!variance.IsEmpty)
             hierarchy = (hierarchy ?? new TypeHierarchyMetadata()) with {
                 Variances = hierarchy?.Variances is { } delta ? variance.SetItems(delta) : variance
@@ -261,17 +270,17 @@ internal sealed class FirOwner(Class declaration, int arity,
     internal TypeMetadata Delta(TypeMetadata source, int physicalArity)
     {
         var hierarchy = source.Hierarchy;
-        if (bounds != null && hierarchy?.NullableFrame?.SourceArity == arity)
+        if ((hierarchy?.NullableFrame?.SourceArity ?? physicalArity) != arity) return source;
+        if (bounds != null && hierarchy?.Bounds is { } rows)
         {
-            if (hierarchy.Bounds is not { } actual || bounds.Keys.Any(i => !actual.ContainsKey(i))) return source;
-            var remaining = actual.RemoveRange(bounds.Where(p => actual[p.Key].Length == p.Value.Length &&
-                actual[p.Key].Zip(p.Value, TypeNodeDataEquality.Equal).All(equal => equal)).Select(p => p.Key));
+            var remaining = rows.RemoveRange(bounds.Where(p => rows.TryGetValue(p.Key, out var row) &&
+                row.Length == p.Value.Length && row.Zip(p.Value, TypeNodeDataEquality.Equal).All(equal => equal)).Select(p => p.Key));
             hierarchy = hierarchy with { Bounds = remaining.IsEmpty ? null : remaining };
+            if (hierarchy.PartCount == 0) hierarchy = null;
         }
         if (variance.Count > 0)
         {
-            if ((hierarchy?.NullableFrame?.SourceArity ?? physicalArity) != arity ||
-                hierarchy?.Variances is not { } actual || variance.Keys.Any(i => !actual.ContainsKey(i)))
+            if (hierarchy?.Variances is not { } actual || variance.Keys.Any(i => !actual.ContainsKey(i)))
                 return source;
             var remaining = actual.RemoveRange(variance.Where(p => actual[p.Key] == p.Value).Select(p => p.Key));
             hierarchy = hierarchy with { Variances = remaining.IsEmpty ? null : remaining };

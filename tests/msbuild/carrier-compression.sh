@@ -50,11 +50,14 @@ fun renamed(p: Plain): Int = p.number
 class Container<out T>(val item: T) { class Nested(val n: Int) }
 class Callback(val invoke: (String) -> String)
 fun renamed(p: Container.Nested): Int = p.n
+fun renamed(p: Array<Container.Nested>): Int = p[0].n
 fun versionOf(s: String) = System.Version(s)
 fun versionOf(v: System.Version): String = v.ToString()
 fun String.labelLength() = length
 fun <T : Annotation> boundedIdentity(value: T): T = value
 interface LocalBound { fun value(): Int }
+class Cell<T : LocalBound>(val item: T)
+class Dependent<A, B : A>
 fun <T : LocalBound> onlyBound(i: Int): Int = i
 fun <U, T : LocalBound> mixedBounds(i: Int): Int = i
 fun <T> arrayIdentity(input: Array<T>): Array<T> = input
@@ -115,6 +118,8 @@ fun main() {
     check(renamed(plain) == 5)
     val container: Container<Any> = Container(Container.Nested(9))
     check(renamed(container.item as Container.Nested) == 9)
+    check(renamed(arrayOf(Container.Nested(11))) == 11)
+    check(Cell(BoundValue()).item.value() == 3)
     check(Callback { it + "!" }.invoke("ok") == "ok!")
     check(versionOf(versionOf("1.2")) == "1.2")
     plain.label = renamed("ok")
@@ -165,6 +170,8 @@ types=[r for r in bindings if r['target'] >> 24 == 0x02]
 container = next(r for r in types if (r['type'] or '').split('`')[0]=='Container')
 assert b'variances' not in container['raw'] and b'bounds' not in container['raw']
 assert b'nullableFrame' in container['raw'], 'missing CLR storage frame'
+assert not any(b'LocalBound' in r['raw'] for r in types if (r['type'] or '').split('`')[0]=='Cell'), 'owner bound repeated from FIR'
+assert not any(b'bounds' in r['raw'] for r in types if (r['type'] or '').split('`')[0]=='Dependent'), 'unexpanded owner repeated its dependent bound'
 assert not any(b'kotlin.String' in r['raw'] for r in bindings if r['slotOwner']=='.ctor'), 'constructor repeated its FIR function type'
 assert not any(r['raw'] in (bytes.fromhex('810001'),bytes.fromhex('810003')) for r in types), 'FIR-linked owner repeated its role'
 assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'

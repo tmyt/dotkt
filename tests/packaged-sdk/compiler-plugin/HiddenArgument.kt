@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.ir.builders.declarations.buildFun
 import org.jetbrains.kotlin.ir.builders.declarations.buildProperty
 import org.jetbrains.kotlin.ir.declarations.*
 import org.jetbrains.kotlin.ir.expressions.IrCall
+import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
@@ -52,6 +53,18 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
             if (fn.parent is IrClass) fn.metadata = null
         } else {
             fn.transformChildrenVoid(object : IrElementTransformerVoid() {
+                override fun visitConstructorCall(expression: IrConstructorCall): IrExpression {
+                    expression.transformChildrenVoid(this)
+                    val ctor = expression.symbol.owner
+                    if ((ctor.parent as? IrClass)?.name?.asString() == "ReorderedConstructor") {
+                        ctor.parameters = ctor.parameters.reversed()
+                        val callback = expression.arguments[0]
+                        expression.arguments[0] = expression.arguments[1]
+                        expression.arguments[1] = callback
+                    }
+                    return expression
+                }
+
                 override fun visitFunctionReference(expression: IrFunctionReference): IrExpression {
                     expression.transformChildrenVoid(this)
                     if (fn.name.asString() == "nullableDispatch" && expression.symbol.owner.name.asString() == "echo")
@@ -114,6 +127,7 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
             is IrClass -> {
                 val constructors = declaration.declarations.filterIsInstance<IrConstructor>()
                 when (declaration.name.asString()) {
+                    "ReorderedConstructor" -> constructors.single().let { it.parameters = it.parameters.reversed() }
                     "ClearedConstructor" -> constructors.single().metadata = null
                     "CopiedConstructor" -> constructors.single { !it.isPrimary }.metadata =
                         constructors.single { it.isPrimary }.metadata
