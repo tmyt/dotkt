@@ -188,7 +188,8 @@ sealed class SourceDeclarationSignatures
                 if (signatures.TryGetValue(id, out var prior) && !prior.SameContent(signature))
                     throw new InvalidOperationException($"declaration identity '{id}' has conflicting semantic signatures");
                 signatures[id] = signature;
-                if (method.Generated.OrDefault()) return method with { DeclarationSourceName = method.Name };
+                // The selected declaration owns its occurrences, irrespective
+                // of who authored it. Independent clones lose these proofs.
                 var methodFrame = MarkFrame(method.TypeParams);
                 var origin = new SlotDeclarationOrigin(id, ownerFrame, Origins(methodFrame));
                 return method with {
@@ -210,8 +211,10 @@ sealed class SourceDeclarationSignatures
                 !ctors.HasValue ? ctors : ctors.Value.Select(ctor => {
                     if (ctor.DeclarationId.OrDefault() is not string id || !ctor.Params.HasValue) return ctor;
                     var origin = new SlotDeclarationOrigin(id, origins, []);
-                    return ctor with { Params = ctor.Params.Value.Select((p, i) =>
-                        p with { SlotSourceOrigin = new(origin, new(i)) }).ToArray() };
+                    // An enclosing instance is an operand, not a FIR value parameter.
+                    var index = 0;
+                    return ctor with { Params = ctor.Params.Value.Select(p =>
+                        p with { SlotSourceOrigin = p.Outer.OrDefault() ? null : new(origin, new(index++)) }).ToArray() };
                 }).ToArray();
             return type switch {
                 BirClassDefinition owner => owner with { TypeParams = frame, Methods = Methods(owner.Methods, origins), Ctors = Constructors(owner.Ctors) },

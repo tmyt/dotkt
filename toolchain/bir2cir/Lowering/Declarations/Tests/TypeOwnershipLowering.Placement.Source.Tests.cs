@@ -26,6 +26,7 @@ static partial class TypeOwnershipLowering
         var fileMethod = Method("file"); fileMethod.SemanticOwner = "File";
         var plain = Method("plain");
         var initial = Method("existing");
+        outerParameter.SlotBinderOrigin = new();
         var outer = new BirClassDefinition { Kind = "class", Name = "Outer",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
         var inner = new BirClassDefinition { Kind = "class", Name = "Outer.Inner", SemanticOwner = "Outer",
@@ -65,6 +66,7 @@ static partial class TypeOwnershipLowering
             && alreadyPlaced.Vis.IsNull, "explicit nesting or unrelated field presence changed");
         var capture = inner.CapturedTypeParams.Value.Single();
         Require(!ReferenceEquals(capture, outerParameter) && capture.Name.Value == "dotkt$outer0$$"
+            && ReferenceEquals(capture.SlotBinderOrigin, outerParameter.SlotBinderOrigin)
             && outerParameter.Name.Value == "T" && capture.Constraints.Value.SequenceEqual(new[] { bound })
             && !ReferenceEquals(capture.Constraints.Value, outerParameter.Constraints.Value)
             && ReferenceEquals(inner.TypeParams.Value[0], own) && ReferenceEquals(inner.TypeParams.Value[1], collision)

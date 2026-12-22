@@ -54,7 +54,7 @@ internal sealed record DeclarationIdentityMetadata(
     IReadOnlyDictionary<int, TypeNode>? SignatureOverrides = null);
 
 internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds,
-    TypeNode[]? ConstructorParameters = null)
+    TypeNode[]? ConstructorParameters = null, TypeNode? SuspendResult = null)
 {
     internal bool Matches(DeclarationIdentitySignature signature) =>
         Signature != null && TypeNodeDataEquality.Equal(Signature.ReturnType, signature.ReturnType)

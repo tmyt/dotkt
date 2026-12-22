@@ -79,17 +79,21 @@ static partial class RoundtripMetadata
             }
 
             MemberSuspendResult suspend = null;
+            var flags = (MemberFlags)method.RoundtripMemberFlags.OrDefault();
             if (method.SuspendResult.HasValue)
             {
                 var result = method.SuspendResult.Value;
                 var proof = method.SlotSourceOrigin;
-                suspend = !method.Generated.OrDefault() &&
-                    proof is { Slot: { ParameterIndex: null }, Declaration: { } occurrence } &&
-                    identity?.Signature is { } signature && occurrence.DeclarationId == identity.Id &&
-                    occurrence.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty()) &&
-                    TypeNodeDataEquality.Equal(result, signature.ReturnType)
-                    ? new MemberSuspendResult.SourceReturn()
-                    : new MemberSuspendResult.Literal(result);
+                var sameFrame = proof is { Slot.ParameterIndex: null, Declaration: { } occurrence } &&
+                    occurrence.DeclarationId == identity?.Id &&
+                    occurrence.Preserves(result, ownerFrame, method.TypeParams.OrEmpty());
+                if (sameFrame && flags.HasFlag(MemberFlags.Suspend) && !flags.HasFlag(MemberFlags.NonPositionalSlots) &&
+                    sourceTypes?.SuspendResult is { } firResult && TypeNodeDataEquality.Equal(result, firResult))
+                    flags &= ~MemberFlags.Suspend;
+                else
+                    suspend = sameFrame && identity?.Signature is { } signature && TypeNodeDataEquality.Equal(result, signature.ReturnType)
+                        ? new MemberSuspendResult.SourceReturn()
+                        : new MemberSuspendResult.Literal(result);
             }
 
             var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
@@ -112,7 +116,7 @@ static partial class RoundtripMetadata
                 firLinks is FirLinks publication && !publication.Contains(identity.Id))
                 publication.Supplemental.Add(identity.Id);
             var placement = method.RoundtripPropertyPlacement.OrDefault();
-            var facts = new MemberMetadata((MemberFlags)method.RoundtripMemberFlags.OrDefault(),
+            var facts = new MemberMetadata(flags,
                 MemberVisibility(method.RoundtripCallableVisibility, method.Vis), origin,
                 bounds is { Count: > 0 } ? bounds : null, suspend, Accessor: accessor,
                 Storage: placement?.StorageOwner.HasValue == true ? new(placement.StorageOwner.Value, placement.StorageField.Value) : null,

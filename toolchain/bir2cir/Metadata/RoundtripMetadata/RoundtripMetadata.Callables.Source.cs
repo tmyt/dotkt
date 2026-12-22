@@ -205,12 +205,18 @@ static partial class RoundtripMetadata
         foreach (var type in file.Types.OrEmpty())
         {
             var implementation = firLinks != null && type.Generated.OrDefault();
-            Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type),
+            // Source occurrences use the complete lexical frame. A captured
+            // outer binder's storage witnesses can precede the inner binders.
+            var physical = TypeParameterFrame.Declarations(type).ToArray();
+            var frame = type.RoundtripTypeFacts?.Hierarchy?.NullableFrame is { } layout
+                ? Enumerable.Range(0, layout.SourceArity).Select(i => physical[layout.SourcePosition(i)]).ToArray()
+                : physical;
+            Methods(type.Methods.OrEmpty(), frame, physical.Length,
                 type.RoundtripTypeFacts?.Representation != null, implementation);
             // Compare only after BindPublishedClassifiers has attached the
             // defining module to the type's bounds, just as for method bounds.
             if (firLinks is FirLinks publication && publication.Owners.TryGetValue(type, out var sourceOwner))
-                type.RoundtripTypeFacts = sourceOwner.Delta(type.RoundtripTypeFacts, TypeParameterFrame.Count(type));
+                type.RoundtripTypeFacts = sourceOwner.Delta(type.RoundtripTypeFacts, physical.Length);
             if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode);
             Fields(type.Fields.OrEmpty(), implementation);
             foreach (var constructor in type.Ctors.OrEmpty())
@@ -220,18 +226,20 @@ static partial class RoundtripMetadata
                 if (reportDefinitionRows && record != null) constructor.DefinitionKey = record.Id;
 
                 var parameters = constructor.Params.OrEmpty();
-                TypeNode[] direct = null;
+                var direct = false;
+                TypeNode[] selected = null;
                 var flags = MemberFlags.None;
                 if (record != null && firLinks is FirLinks links)
                 {
                     if (links.Transformed.Contains(record.Id)) flags = MemberFlags.NonPositionalSlots;
                     else if (links.Types.GetValueOrDefault(record.Id)?.ConstructorParameters is { } source)
                     {
+                        selected = source;
                         if (parameters.Length == source.Length && parameters.Select((p, i) =>
                             p.SlotSourceOrigin is { } origin && origin.Slot.ParameterIndex == i &&
                             origin.Declaration.DeclarationId == record.Id &&
-                            origin.Declaration.HasUnchangedSourceFrame(type.TypeParams.OrEmpty(), [])).All(same => same))
-                            direct = source;
+                            origin.Declaration.HasUnchangedSourceFrame(frame, [])).All(same => same))
+                            direct = true;
                         else if (parameters.Length == source.Length) flags = MemberFlags.NonPositionalSlots;
                     }
                 }
@@ -243,7 +251,11 @@ static partial class RoundtripMetadata
                 {
                     var parameter = parameters[i];
                     if (implementation && record == null) parameter.RoundtripSlot = default;
-                    FinalizeParameterSlot(parameter, direct == null ? null : new(new(i), direct[i]), direct != null);
+                    var slot = selected != null && parameter.SlotSourceOrigin is { Slot.ParameterIndex: int index } proof &&
+                        proof.Declaration.DeclarationId == record.Id && index < selected.Length &&
+                        proof.Declaration.Preserves(selected[index], frame, [])
+                        ? new SlotSignatureNode(proof.Slot, selected[index]) : null;
+                    FinalizeParameterSlot(parameter, slot, direct);
                 }
                 constructor.RoundtripCallableVisibility = default;
                 constructor.RoundtripDeclarationIdentity = default;
@@ -310,7 +322,7 @@ static partial class RoundtripMetadata
                         links.Types.GetValueOrDefault(record.Id)?.Matches(signature) == true));
                 var slots = SlotIdentity(method, ownerFrame, record, firLinks as FirLinks);
                 FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, firLinks);
-                FinalizeMethodSlotMetadata(method, ownerFrame, slots);
+                FinalizeMethodSlotMetadata(method, ownerFrame, slots, fromFir: record?.Signature == null && slots?.Signature != null);
                 method.RoundtripDeclarationIdentity = default;
             }
         }

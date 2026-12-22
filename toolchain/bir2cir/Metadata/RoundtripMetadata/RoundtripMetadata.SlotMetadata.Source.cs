@@ -93,7 +93,8 @@ static partial class RoundtripMetadata
         DeclarationIdentityMetadata identity, bool hasSlotTypes)
     {
         if (identity?.Signature is not { } signature || method.SuspendResult.HasValue ||
-            !CanShareSignature(method, ownerFrame, identity) ||
+            !HasSourceSignature(method, identity) || method.SlotSourceOrigin.LogicalResultOnly ||
+            !method.SlotSourceOrigin.Declaration.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty()) ||
             method.SlotSourceOrigin.Slot != SlotSourceOccurrence.Return ||
             !hasSlotTypes && method.RoundtripReturnSlot.OrDefault()?.Exact.HasValue != true) return identity;
         var parameters = method.Params.OrEmpty();
@@ -121,19 +122,15 @@ static partial class RoundtripMetadata
         return direct;
     }
 
-    static bool CanShareSignature(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, DeclarationIdentityMetadata identity) =>
-        method.SlotSourceOrigin is { LogicalResultOnly: false, Declaration: { } proof } &&
+    static bool HasSourceSignature(BirFunctionDeclaration method, DeclarationIdentityMetadata identity) =>
+        method.SlotSourceOrigin is { Declaration: { } proof } &&
         identity?.Signature is { } signature && proof.DeclarationId == identity.Id &&
-        !method.Generated.OrDefault() &&
-        !method.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is
-            TypeNode.Fqn { Name: "System.Runtime.CompilerServices.CompilerGeneratedAttribute" }) &&
-        proof.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty()) &&
         method.Params.OrEmpty().Length == signature.Parameters.Length + (identity.NullableWitness?.Length ?? 0);
 
     // The only serialization boundary for a declaration slot. Other
     // producers and local queries operate on the typed pending record.
     static void FinalizeMethodSlotMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
-        DeclarationIdentityMetadata identity)
+        DeclarationIdentityMetadata identity, bool fromFir = false)
     {
         var physical = method.Params.OrEmpty();
         // A private MethodImpl body without a declaration of its own is
@@ -152,8 +149,8 @@ static partial class RoundtripMetadata
             return;
         }
         var signature = identity?.Signature;
-        var proof = method.SlotSourceOrigin is { LogicalResultOnly: false } occurrence ? occurrence.Declaration : null;
-        var canShare = CanShareSignature(method, ownerFrame, identity);
+        var proof = method.SlotSourceOrigin?.Declaration;
+        var canShare = HasSourceSignature(method, identity);
         var direct = signature?.DirectSlots == true;
         var semanticCount = canShare ? signature.Parameters.Length : 0;
         HashSet<int> seen = null, duplicates = null;
@@ -162,7 +159,14 @@ static partial class RoundtripMetadata
             if (ParameterSourceIndex(physical[i]) is not int index) continue;
             if (i >= semanticCount || !(seen ??= new()).Add(index)) (duplicates ??= new()).Add(index);
         }
-        var result = canShare && method.SlotSourceOrigin.Slot == SlotSourceOccurrence.Return
+        // The task bridge's result metadata describes the source result, not
+        // Task itself. It may reference that result, but never imply DirectSlots.
+        // A FIR link selects exactly one return, even when lowering removed a
+        // receiver. Without an occurrence proof only a closed result can share.
+        var resultProof = method.SlotSourceOrigin is { Slot.ParameterIndex: null } && proof.DeclarationId == identity?.Id
+            ? proof : null;
+        var result = (fromFir || canShare && resultProof != null) &&
+            SlotDeclarationOrigin.PreservesResult(resultProof, signature.ReturnType, ownerFrame, method.TypeParams.OrEmpty())
             ? new SlotSignatureNode(SlotSourceOccurrence.Return, signature.ReturnType) : null;
         method.RetAttrs = StampSlot(method.RetAttrs, method.RoundtripReturnSlot, SlotMetadataTarget.Return, result, direct);
         method.RoundtripReturnSlot = default;
@@ -170,7 +174,8 @@ static partial class RoundtripMetadata
         for (var i = 0; i < physical.Length; i++)
         {
             var parameter = physical[i];
-            var source = i < semanticCount && ParameterSourceIndex(parameter) is int index && duplicates?.Contains(index) != true
+            var source = i < semanticCount && ParameterSourceIndex(parameter) is int index && duplicates?.Contains(index) != true &&
+                proof.Preserves(signature.Parameters[index], ownerFrame, method.TypeParams.OrEmpty())
                 ? new SlotSignatureNode(new(index), signature.Parameters[index]) : null;
             FinalizeParameterSlot(parameter, source, direct);
         }

@@ -89,6 +89,8 @@ static partial class TypeOwnershipLowering
             {
                 var parameter = parameters[index] == null ? throw MissingCapturedParameter(type.Name.OrDefault(), index)
                     : (BirTypeParameter)parameters[index].DeepClone();
+                // Splitting off the captured prefix renames, but does not rebind, !index.
+                parameter.SlotBinderOrigin = parameters[index].SlotBinderOrigin;
                 parameter.Name = CapturedParameterName(index, usedNames);
                 captured.Add(parameter);
             }

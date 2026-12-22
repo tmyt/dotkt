@@ -128,16 +128,18 @@ static partial class SuspendColdLowering
             method.LocalMethodDefinition = _m.LocalMethodDefinition;
             if (_typeParams.Count > 0) method.TypeParams = _methodTypeParamDecls.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
             if (_generated) method.Generated = true;
-            if (!_generated && _m.SlotSourceOrigin is { Slot.ParameterIndex: null } result)
+            if (_m.SlotSourceOrigin is { Slot.ParameterIndex: null } result)
             {
-                // The source-facing Task replacement preserves method parameter order, but its CLR return
-                // slot is new. Transfer the lexical proof only for the logical result, not any CLR slot.
+                // Only the source-facing task retains the named input occurrences.
+                // Its physical return is a new Task, not the Kotlin result.
                 var sourceFrame = _m.TypeParams.OrEmpty();
                 var bridgeFrame = method.TypeParams.OrEmpty();
                 if (sourceFrame.Length == bridgeFrame.Length)
                 {
                     for (int i = 0; i < sourceFrame.Length; i++)
                         bridgeFrame[i].SlotBinderOrigin = sourceFrame[i].SlotBinderOrigin;
+                    for (int i = 0; i < _params.Length; i++)
+                        method.Params.Value[i].SlotSourceOrigin = ((BirParameter)_params[i].Declaration).SlotSourceOrigin;
                     method.SlotSourceOrigin = result with { LogicalResultOnly = true };
                 }
             }

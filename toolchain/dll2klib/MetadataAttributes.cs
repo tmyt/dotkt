@@ -682,8 +682,10 @@ internal sealed partial class MetadataAttributes
         {
             var source = owner.Kind == HandleKind.MethodDefinition ? FirTypes((MethodDefinitionHandle)owner) : null;
             var constraints = source?.Bounds is { Count: > 0 } rows ? rows : null;
+            var logicalResult = source?.SuspendResult is { } resultType ? new MemberSuspendResult.Literal(resultType) : null;
             if (ReadStructuralPayload(owner, name) is not { } payload)
-                return constraints == null ? null : new MemberMetadata(Bounds: constraints);
+                return logicalResult != null ? new MemberMetadata(MemberFlags.Suspend, Bounds: constraints, SuspendResult: logicalResult)
+                    : constraints == null ? null : new MemberMetadata(Bounds: constraints);
             if (owner.Kind == HandleKind.FieldDefinition)
                 return MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Field);
             if (owner.Kind != HandleKind.MethodDefinition)
@@ -703,6 +705,8 @@ internal sealed partial class MetadataAttributes
             }
             if (facts.Bounds == null && constraints != null && !facts.Flags.HasFlag(MemberFlags.NonPositionalSlots))
                 facts = facts with { Bounds = constraints };
+            if (facts.SuspendResult == null && logicalResult != null && !facts.Flags.HasFlag(MemberFlags.NonPositionalSlots))
+                facts = facts with { Flags = facts.Flags | MemberFlags.Suspend, SuspendResult = logicalResult };
             var identity = facts.Callable;
             arity = identity?.NullableFrame?.SourceArity ?? arity;
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
@@ -813,7 +817,9 @@ internal sealed partial class MetadataAttributes
         if (facts?.Surface != null || facts?.Bottom == true || method.IsNil) return facts;
         var member = Member(method);
         var type = DirectSignature(method, member)?.DirectSlot(sequence);
+        // Extra operands preclude implicit positions, not explicit FIR references.
         if (sequence > 0 && FirTypes(method)?.ConstructorParameters is { } parameters &&
+            PhysicalMemberFrame(method).OperandCount == parameters.Length &&
             member?.Flags.HasFlag(MemberFlags.NonPositionalSlots) != true)
             type = parameters[sequence - 1];
         if (type == null) return facts;
@@ -839,9 +845,6 @@ internal sealed partial class MetadataAttributes
         var method = _md.GetMethodDefinition(handle);
         if (FirTypes(handle)?.ConstructorParameters is { } constructor)
             return constructor[occurrence.ParameterIndex!.Value];
-        if (Has(handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false))
-            throw new FormatException("generated method slot cannot reference a source method signature");
-
         var physical = _md.GetBlobReader(method.Signature);
         if (physical.ReadSignatureHeader().IsGeneric) _ = physical.ReadCompressedInteger();
         var identity = Member(handle)?.Callable;

@@ -82,9 +82,6 @@ static class SlotMetadataCodecTests
             var owner = file.Types.Value.Single();
             var method = owner.Methods.Value.Single();
             if (!capture.TryGetValue(identity, out var signature)) throw new InvalidOperationException("no source capture");
-            if (variant == "generatedSource" && (method.SlotSourceOrigin is not null
-                || method.Params.Value.Any(parameter => parameter.SlotSourceOrigin is not null)))
-                throw new InvalidOperationException("generated source acquired slot proofs");
             if (variant == "generatedLater") method.Generated = true;
             method = variant == "birth" ? (BirFunctionDeclaration)method.DeepClone() : method;
             owner.Methods = new[] { method };
@@ -146,8 +143,9 @@ static class SlotMetadataCodecTests
             _ = Read(method.RetAttrs.Value.Single(), SlotMetadataTarget.Return, Resolve);
             SlotSourceOccurrence[] expected = variant switch {
                 "direct" => [new(0), new(1), SlotSourceOccurrence.Return],
-                "reorder" => [new(1), new(0), SlotSourceOccurrence.Return],
+                "reorder" or "generatedSource" or "generatedLater" => [new(1), new(0), SlotSourceOccurrence.Return],
                 "duplicate" => [SlotSourceOccurrence.Return],
+                "changedFrame" => [new(0)],
                 "hidden" => [new(1), SlotSourceOccurrence.Return],
                 _ => [],
             };

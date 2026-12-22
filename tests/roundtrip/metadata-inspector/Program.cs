@@ -685,7 +685,7 @@ if (args.Length == 3 && args[0] == "--continuation-source-supertypes")
 
 if (args.Length == 3 && args[0] == "--suspend-inline-declarations")
 {
-    VerifyGeneratedSuspendLinks(args[1]);
+    VerifySourceSlotBindings(args[1]);
     VerifySuspendInlineDeclarations(args[1], args[2]);
     Console.WriteLine("suspend inline source carrier and KLIB declaration flags: OK");
     return;
@@ -1154,7 +1154,7 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
         "fixture must exercise all three selected query members for all four unsigned arrays");
 }
 
-static void VerifyGeneratedSuspendLinks(string dllPath)
+static void VerifySourceSlotBindings(string dllPath)
 {
     using var dll = File.OpenRead(dllPath);
     using var pe = new PEReader(dll);
@@ -1164,6 +1164,36 @@ static void VerifyGeneratedSuspendLinks(string dllPath)
     {
         var type = md.TypeDefinitions.Single(h => StripArities(DefinitionName(md, h)) == owner);
         return md.GetTypeDefinition(type).GetMethods().Single(h => md.GetString(md.GetMethodDefinition(h).Name) == name);
+    }
+    const string nested = "roundtrip.constrainedbound.JointOuter+Inner";
+    var ctor = Method("roundtrip.innerdefaults.GenericInnerDefaultOuter+Middle+Leaf", ".ctor");
+    // Sequence 1 is the enclosing instance. The following two parameters
+    // need an erased role but already have types in the FIR constructor.
+    Require(attributes.PhysicalMemberFrame(ctor).OperandCount == 3, "inner constructor lost its physical frame");
+    foreach (var parameter in md.GetMethodDefinition(ctor).GetParameters())
+    {
+        var sequence = md.GetParameter(parameter).SequenceNumber;
+        if (sequence < 2) continue;
+        var expected = new TypeNode.Tv("type", sequence - 2);
+        var payload = attributes.CarrierPayloads(parameter, SlotMetadataCodec.AttributeName).Single();
+        var referenced = false;
+        _ = SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataTarget.Parameter, occurrence =>
+        {
+            Require(occurrence.ParameterIndex == sequence - 2, "enclosing instance shifted the selected FIR parameter");
+            referenced = true;
+            return expected;
+        });
+        Require(referenced && attributes.Slot(parameter)?.Erased == expected,
+            "erased constructor argument must share its FIR type after the enclosing instance");
+    }
+    foreach (var (name, index) in new[] { ("outerValue", 0), ("get_item", 1) })
+    {
+        var method = Method(nested, name);
+        var resultSlot = attributes.WithDirectSlot(null, method, 0);
+        Require(resultSlot?.Exact is TypeNode.Tv { Scope: "type" } variable && variable.I == index &&
+                md.GetMethodDefinition(method).GetParameters().All(p => md.GetParameter(p).SequenceNumber != 0 ||
+                    attributes.CarrierPayloads(p, SlotMetadataCodec.AttributeName).Count == 0),
+            $"{nested}.{name} must use its FIR binder in the complete captured frame without a return delta");
     }
     const string projected = "roundtrip.inheritedsuspend.Produced";
     var members = attributes.ReadMemberTable();
@@ -1175,6 +1205,22 @@ static void VerifyGeneratedSuspendLinks(string dllPath)
             attributes.DeclarationIdentity(add) == null,
         "event projection must share the adder's MethodDef name, not expose it or borrow the property name");
     var hot = Method("roundtrip.inheritedsuspend.Body", "fetchSuspend");
+    var moved = Method("roundtrip.companionstatics.Box$dotkt_statics", "suspendedMake");
+    foreach (var method in new[] { hot, moved })
+    {
+        var resolved = attributes.Member(method);
+        Require(resolved?.Flags.HasFlag(MemberFlags.Suspend) == true &&
+                resolved.SuspendResult is MemberSuspendResult.Literal literal &&
+                (method == hot ? literal.Type is TypeNode.Tv { Scope: "type", I: 0 } : literal.Type is TypeNode.Fqn { Name: "kotlin.Int" }),
+            "the selected FIR declaration must supply the logical result of the Task entry");
+        foreach (var payload in attributes.CarrierPayloads(method, MemberMetadataCodec.AttributeName))
+        {
+            var raw = MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Method,
+                md.GetMethodDefinition(method).GetGenericParameters().Count, attributes.PhysicalMemberFrame(method));
+            Require(!raw.Flags.HasFlag(MemberFlags.Suspend) && raw.SuspendResult == null,
+                "a Task entry must not repeat its selected FIR suspend flag or logical result");
+        }
+    }
     foreach (var role in new[] { MethodRole.Projection, MethodRole.Continuation })
     {
         var generated = members.Single(pair =>

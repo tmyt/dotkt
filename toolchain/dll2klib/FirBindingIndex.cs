@@ -129,13 +129,7 @@ internal sealed partial class MetadataAttributes
     private bool HasSlotFrame(FirCallableTypes.Link link)
     {
         var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(link.Operand);
-        if (link.Types == null || EventAdders.ContainsKey(method)) return false;
-        if (link.Types.ConstructorParameters is not { } parameters) return true;
-        // A constructor with extra CLR inputs (e.g. an enclosing instance)
-        // cannot use positional defaults. This is visible on the MethodDef.
-        var reader = _md.GetBlobReader(_md.GetMethodDefinition(method).Signature);
-        reader.ReadSignatureHeader();
-        return reader.ReadCompressedInteger() == parameters.Length;
+        return link.Types != null && !EventAdders.ContainsKey(method);
     }
 
     private FirMethodTypes? FirTypes(MethodDefinitionHandle method) =>
@@ -368,7 +362,8 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                     fn.HasReceiverTypeId || fn.ReceiverType != null, fn.ContextParameter.Count,
                     Method(fn.TypeTable ?? table, frame, fn.TypeParameter,
                         fn.ReceiverType, fn.HasReceiverTypeId ? fn.ReceiverTypeId : -1,
-                        fn.ContextParameter.Concat(fn.ValueParameter), fn.ReturnType, fn.ReturnTypeId));
+                        fn.ContextParameter.Concat(fn.ValueParameter), fn.ReturnType, fn.ReturnTypeId,
+                        suspend: (fn.Flags & (1 << 13)) != 0));
         foreach (var property in properties)
             foreach (var (operand, setter) in Operands(property.CompilerPluginData))
                 yield return new(operand, owner == null, strings[property.Name], property.TypeParameter, null,
@@ -485,7 +480,7 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
 
     private FirMethodTypes Method(TypeTable? table, IList<TypeParameter> owner, IList<TypeParameter> method,
         KType? receiver, int receiverId, IEnumerable<ValueParameter> values, KType? resultType, int resultId,
-        bool setter = false)
+        bool setter = false, bool suspend = false)
     {
         var Type = Types(table, owner, method);
         var parameters = new List<TypeNode?>();
@@ -506,9 +501,9 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         var bounds = new Dictionary<int, TypeNode[]>();
         for (int i = 0; i < method.Count; ++i)
         {
-            if (Bounds(method[i], Type) is not { } types) return new(signature, null);
+            if (Bounds(method[i], Type) is not { } types) return new(signature, null, SuspendResult: suspend ? result : null);
             bounds.Add(i, types);
         }
-        return new(signature, bounds);
+        return new(signature, bounds, SuspendResult: suspend ? result : null);
     }
 }

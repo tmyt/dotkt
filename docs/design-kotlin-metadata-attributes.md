@@ -350,6 +350,19 @@ back to the same occurrence is emitted. Both readers use the owning MethodDef
 even if its result has no Param row. A non-positional signature (`params`)
 does not imply that correspondence: e.g. a reordered parameter can reference
 its proven source occurrence, never a position inferred from matching arity.
+The compiler-generated flag is not a statement about origin. A generated
+declaration can have a source occurrence; a new copy does not acquire one
+by looking the same. Sharing one type requires the original binders used by
+that type, not unrelated owner variables discarded by static placement.
+In an inner class, map the captured prefix and the class's own parameters
+back to source positions using the declared representation frame. An outer
+instance consumes a CLR operand but no FIR value parameter. The different
+arity prevents positional defaults, not references to proven occurrences.
+Likewise a removed receiver does not remove the unique linked FIR return.
+For a source-facing Task entry, FIR supplies the suspend flag and logical
+result by default. A transformed layout or a different representation retains
+its explicit result. A return-site role may refer to the logical result;
+this never makes that type the physical Task return or a direct slot.
 For a FIR-linked callable, its extension receiver and context parameters
 define the default leading parameter roles. A companion extension's classifier
 does not consume a parameter. Diverging physical layouts and unlinked methods
