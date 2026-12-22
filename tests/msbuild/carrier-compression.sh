@@ -39,16 +39,30 @@ typealias LargeAlias = (String, String, String, String, String, String, String, 
 fun relay(value: LargeAlias): LargeAlias = value
 class Plain(val number: Int) {
     var label: String = "label"
+    var transform: (Int) -> Int = { it }
     private var saved = 0
     fun unchanged(i: Int): Int { saved = i; return saved }
 }
 @kotlin.clr.ClrName("PhysicalName")
 fun renamed(i: Int) = i + 1
 fun renamed(s: String) = s + "!"
+fun renamed(p: Plain): Int = p.number
+fun versionOf(s: String) = System.Version(s)
+fun versionOf(v: System.Version): String = v.ToString()
 fun String.labelLength() = length
 fun <T : Annotation> boundedIdentity(value: T): T = value
 interface LocalBound { fun value(): Int }
 fun <T : LocalBound> onlyBound(i: Int): Int = i
+fun <U, T : LocalBound> mixedBounds(i: Int): Int = i
+fun <T> arrayIdentity(input: Array<T>): Array<T> = input
+class Outer<T>(val first: T) {
+    inner class Inner<U>(var second: U) {
+        fun update(value: U): T { second = value; return first }
+    }
+}
+class Hidden private constructor(val n: Int) {
+    companion object { fun make() = Hidden(7) }
+}
 fun <U, T : U> widen(value: T): U = value
 class BoundValue : LocalBound { override fun value() = 3 }
 fun <T : LocalBound> T.checkedIdentity(i: Int): T { check(value() == i); return this }
@@ -81,12 +95,22 @@ fun main() {
     check("abc".labelLength() == 3)
     check(boundedIdentity(Label("ok")).text == "ok")
     check(onlyBound<BoundValue>(5) == 5 && widen<LocalBound, BoundValue>(BoundValue()).value() == 3)
+    check(mixedBounds<String, BoundValue>(6) == 6)
+    val array = arrayOf("kept")
+    check(arrayIdentity(array) === array)
+    val inner = Outer("outer").Inner(1)
+    check(inner.update(2) == "outer" && inner.second == 2)
+    check(Hidden.make().n == 7)
     val item = BoundValue()
     check(item.checkedIdentity(3) === item)
     var called = false
     schedule(captured { called = true })
     check(called)
     val plain = Plain(5)
+    plain.transform = { it + 1 }
+    check(plain.transform(plain.number) == 6)
+    check(renamed(plain) == 5)
+    check(versionOf(versionOf("1.2")) == "1.2")
     plain.label = renamed("ok")
     check(plain.label == "ok!" && plain.unchanged(renamed(plain.number)) == 6)
     check(Choice.values()[1] === Choice.valueOf("Second"))
@@ -134,12 +158,17 @@ bindings=[r for r in debug if r['name']=='KotlinClrBindingAttribute']
 types=[r for r in bindings if r['target'] >> 24 == 0x02]
 assert not any(r['raw'] in (bytes.fromhex('810001'),bytes.fromhex('810003')) for r in types), 'FIR-linked owner repeated its role'
 assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'
+assert not any(r['method']=='.ctor' for r in bindings), 'redundant constructor binding'
 assert not any(r['method'] in ('unchanged','get_number','get_label','set_label','get_saved','set_saved') for r in bindings), 'redundant binding on plain declaration'
 assert not any(r['slotOwner'] in ('relay', 'captured', 'boundedIdentity', 'checkedIdentity', 'labelLength', 'unchanged', 'get_label', 'set_label') for r in bindings), 'duplicate exact slot'
 assert not any(r['raw']==bytes.fromhex('810002') for r in types), 'duplicate implementation role'
 assert all(b'LocalBound' not in r['raw'] for r in bindings if r['method'] in ('onlyBound', 'checkedIdentity')), 'bound copied from FIR'
-assert [r['raw'] for r in bindings if r['slotOwner']=='schedule'] == [bytes.fromhex('810292a5706172616d00')], 'expected only a reference to source parameter zero'
+for name in ('onlyBound', 'mixedBounds', 'schedule', 'relay', 'captured', 'get_transform', 'set_transform', 'renamed', 'PhysicalName'):
+    assert not any(name in (r['method'], r['slotOwner']) for r in bindings), name+' repeated its FIR signature or bounds'
+assert all(b'array' not in r['raw'] for r in bindings if r['slotOwner']=='arrayIdentity'), 'array type graph copied from FIR'
 assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
+mixed=[r['raw'] for r in bindings if r['method']=='versionOf']
+assert len(mixed)==2 and all(b'System.Version' in b and b'kotlin.String' not in b for b in mixed), 'unchanged part of mixed signature copied from FIR'
 for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
     assert any(r['name']==kind and r['codec']==formats[kind]+'+deflate/1' for r in release), kind+' missing compression'
 for index in (-1, 0):

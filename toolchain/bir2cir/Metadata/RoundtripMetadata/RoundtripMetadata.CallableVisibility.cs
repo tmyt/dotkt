@@ -40,7 +40,9 @@ static partial class RoundtripMetadata
     {
         if (identity is not { PhysicalOnly: false }) return null;
         if (firLinks == null) return identity; // The stdlib has a separate declaration source.
-        var delta = firLinks.Contains(identity.Id)
+        // Unlinked constructors have no source API. Saved bodies select the
+        // exact MethodDef and do not need the primary/secondary distinction.
+        var delta = firLinks.Contains(identity.Id) || identity.ConstructorPrimary.HasValue
             ? identity with { DistinctName = null, ConstructorPrimary = null, Reified = null }
             : identity;
         return delta == new DeclarationIdentityMetadata(identity.Id) ? null : delta;
@@ -81,17 +83,19 @@ static partial class RoundtripMetadata
             }
 
             var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
-            if (callable?.Signature is { } original && sourceTypes?.Matches(original) == true)
+            if (callable?.Signature != null && sourceTypes != null)
             {
-                var projection = FirProjection.Signature;
-                if (original.DirectSlots) projection |= FirProjection.DirectSlots;
-                callable = callable with { Projection = projection };
+                callable = sourceTypes.Project(callable);
+                // Sharing a Kotlin name with another declaration does not by
+                // itself change the ABI. The exact token and its positional
+                // slots already identify and describe this overload.
+                if (callable.Projection.HasFlag(FirProjection.DirectSlots) && callable.SignatureOverrides == null &&
+                    !identity.SignatureAllocated && identity.NullableFrame == null &&
+                    identity.NullableWitness == null && identity.Reified == null && suspend == null)
+                    callable = CallableDelta(identity with { Signature = null }, firLinks);
             }
-            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true)
-            {
-                method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.FirBounds;
-                bounds = null;
-            }
+            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true &&
+                ((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.NonPositionalSlots) == 0) bounds = null;
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
             var placement = method.RoundtripPropertyPlacement.OrDefault();
             var facts = new MemberMetadata((MemberFlags)method.RoundtripMemberFlags.OrDefault(),

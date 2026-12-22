@@ -22,6 +22,8 @@ private fun withCompositeLocal() {
     check(slot.value == "updated")
 }
 fun main() {
+    var ran = false
+    check(pluginprobe.api.reordered({ ran = true }, 39) == 39 && ran)
     check(pluginprobe.api.publishedAnswer() == 42)
     check(pluginprobe.api.publishedValue == 41)
     check(nullableDispatch(pluginprobe.api.TextRelay()) == "nullable receiver 7")

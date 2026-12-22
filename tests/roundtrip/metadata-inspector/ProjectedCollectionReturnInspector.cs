@@ -92,10 +92,11 @@ internal static class ProjectedCollectionReturnInspector
         const string source = "roundtrip.upstreamerasedstdlib.JoinedValue";
         var declaration = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition).Single(type =>
             metadata.GetString(type.Namespace) + "." + metadata.GetString(type.Name) == owner);
-        var method = declaration.GetMethods().Select(metadata.GetMethodDefinition)
-            .Single(method => metadata.GetString(method.Name) == "concreteJoinedValue");
-        var returned = method.GetParameters().Single(handle => metadata.GetParameter(handle).SequenceNumber == 0);
-        Require(new MetadataAttributes(metadata).Slot(returned)?.Exact is TypeNode.Fqn {
+        var selected = declaration.GetMethods()
+            .Single(handle => metadata.GetString(metadata.GetMethodDefinition(handle).Name) == "concreteJoinedValue");
+        var method = metadata.GetMethodDefinition(selected);
+        var attributes = new MetadataAttributes(metadata);
+        Require(attributes.FixtureSlot(metadata, selected, 0)?.Exact is TypeNode.Fqn {
             Name: source, Classifier: null, Args: [TypeNode.Tv { Scope: "method", I: 0 }] },
             "joined value return lost its exact source method-variable association");
         var signature = metadata.GetBlobReader(method.Signature);
@@ -106,7 +107,7 @@ internal static class ProjectedCollectionReturnInspector
             "joined return no longer names an exact erased physical declaration");
         var handle = signature.ReadTypeHandle();
         Require(handle.Kind == HandleKind.TypeDefinition, "joined return does not name its producer-owned carrier");
-        Require(new MetadataAttributes(metadata).TypeFacts((TypeDefinitionHandle)handle)?.Representation is TypeNode.Fqn {
+        Require(attributes.TypeFacts((TypeDefinitionHandle)handle)?.Representation is TypeNode.Fqn {
             Name: source, Classifier: null, Args: [TypeNode.Star] },
             "joined value carrier lost its exact star-projected source association");
     }

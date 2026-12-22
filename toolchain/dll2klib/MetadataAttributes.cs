@@ -612,13 +612,13 @@ internal sealed partial class MetadataAttributes
 
     internal SlotMetadata? Slot(EntityHandle owner)
     {
-        if (owner.IsNil || !IsSlot(owner) || !DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return null;
+        if (owner.IsNil || !IsSlot(owner) || !IsDotKtAssembly) return null;
         return _slots.GetOrAdd(owner, ReadSlot);
     }
 
     internal MemberMetadata? Member(EntityHandle owner)
     {
-        if (owner.IsNil || !DefinesTrustedCarrier(MemberMetadataCodec.AttributeName)) return null;
+        if (owner.IsNil || !IsDotKtAssembly) return null;
         return _members.GetOrAdd(owner, ReadMember);
     }
 
@@ -632,6 +632,8 @@ internal sealed partial class MetadataAttributes
     internal void ValidateMembers()
     {
         ValidateCompilerCarriers();
+        // A linked declaration need not carry any custom attributes at all.
+        foreach (var token in LinkedMethods.Keys) _ = Member(MetadataTokens.EntityHandle(token));
         if (!DefinesTrustedCarrier(MemberMetadataCodec.AttributeName)) return;
         foreach (var handle in _md.CustomAttributes)
         {
@@ -678,7 +680,10 @@ internal sealed partial class MetadataAttributes
         const string name = MemberMetadataCodec.AttributeName;
         try
         {
-            if (ReadStructuralPayload(owner, name) is not { } payload) return null;
+            var source = owner.Kind == HandleKind.MethodDefinition ? FirTypes((MethodDefinitionHandle)owner) : null;
+            var constraints = source?.Bounds is { Count: > 0 } rows ? rows : null;
+            if (ReadStructuralPayload(owner, name) is not { } payload)
+                return constraints == null ? null : new MemberMetadata(Bounds: constraints);
             if (owner.Kind == HandleKind.FieldDefinition)
                 return MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Field);
             if (owner.Kind != HandleKind.MethodDefinition)
@@ -694,12 +699,10 @@ internal sealed partial class MetadataAttributes
                 _md.GetGuid(_md.GetModuleDefinition().Mvid), MetadataTokens.GetToken(handle));
             if (facts.Callable is { Projection: not FirProjection.None } selected)
             {
-                var source = FirTypes(handle);
-                var signature = source.Signature! with { DirectSlots = selected.Projection.HasFlag(FirProjection.DirectSlots) };
-                facts = facts with { Callable = selected with { Signature = signature } };
+                facts = facts with { Callable = selected with { Signature = source!.Resolve(selected) } };
             }
-            if (facts.Flags.HasFlag(MemberFlags.FirBounds))
-                facts = facts with { Bounds = FirTypes(handle).Bounds };
+            if (facts.Bounds == null && constraints != null && !facts.Flags.HasFlag(MemberFlags.NonPositionalSlots))
+                facts = facts with { Bounds = constraints };
             var identity = facts.Callable;
             arity = identity?.NullableFrame?.SourceArity ?? arity;
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
@@ -797,13 +800,17 @@ internal sealed partial class MetadataAttributes
 
     // Slot-only sharing does not create a semantic signature for overload
     // allocation. Consumers of Callable still see the original contract.
-    private DeclarationIdentitySignature? DirectSignature(MethodDefinitionHandle method, MemberMetadata? member) =>
-        member?.Callable?.Signature is { DirectSlots: true } direct ? direct :
-        member?.Flags.HasFlag(MemberFlags.FirSlots) == true ? FirTypes(method).Signature! with { DirectSlots = true } : null;
+    private DeclarationIdentitySignature? DirectSignature(MethodDefinitionHandle method, MemberMetadata? member)
+    {
+        if (member?.Callable?.Signature is { } selected) return selected.DirectSlots ? selected : null;
+        if (((member?.Flags ?? MemberFlags.None) & (MemberFlags.NonPositionalSlots | MemberFlags.Suspend)) != 0) return null;
+        return FirTypes(method)?.Signature is { } fir ? fir with { DirectSlots = true } : null;
+    }
 
     internal SlotMetadata? WithDirectSlot(SlotMetadata? facts, MethodDefinitionHandle method, int sequence)
     {
-        if (facts?.Exact != null || method.IsNil || DirectSignature(method, Member(method))?.DirectSlot(sequence) is not { } type)
+        if (facts?.Surface != null || facts?.Bottom == true || method.IsNil ||
+            DirectSignature(method, Member(method))?.DirectSlot(sequence) is not { } type)
             return facts;
         return (facts ?? new SlotMetadata()) with { Exact = type };
     }
@@ -837,7 +844,7 @@ internal sealed partial class MetadataAttributes
         // when this MethodDef needs no separate invocation signature.
         if (identity?.Signature == null)
         {
-            var source = FirTypes(handle).Signature!;
+            var source = FirTypes(handle)!.Signature!;
             return occurrence.Select(source.Parameters, source.ReturnType);
         }
         var type = occurrence.Resolve(identity, physical.ReadCompressedInteger(), sequence);

@@ -5095,7 +5095,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         MustRejectFrame(() => ReadIdentity(framePayload, 1));
         MustRejectFrame(() => ReadIdentity(framePayload with { Reified = [1] }, 2));
-        MustRejectFrame(() => ReadIdentity(framePayload with { Signature = null }, 2));
+        const FirProjection positional = FirProjection.Signature | FirProjection.DirectSlots;
+        var linkedFrame = framePayload with { Projection = positional, Signature = framePayload.Signature with { DirectSlots = true } };
+        var linkedBytes = DeclarationIdentityCodec.Encode(linkedFrame);
+        if (!linkedBytes.SequenceEqual(DeclarationIdentityCodec.Encode(framePayload with { Signature = null })) ||
+            ReadIdentity(linkedFrame, 2).Projection != positional)
+            throw new InvalidOperationException("A linked frame must imply its positional FIR signature without a separate operand");
         static NullableRepresentationFrame ReadTypeFrame(NullableRepresentationFrame frame, int arity) =>
             TypeMetadataCodec.Decode(BirCarrier.BindingV1,
                 TypeMetadataCodec.Encode(new TypeMetadata(Hierarchy: new(NullableFrame: frame))), arity).Hierarchy.NullableFrame;

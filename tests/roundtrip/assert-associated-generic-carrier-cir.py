@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """A same-named generic slot consumes the selected source ID without reopening its signature."""
-from carrier_inspection import callable_records, member_payloads, fixture_method
+from carrier_inspection import callable_records, member_payloads, fixture_contracts, fixture_method
 import json
 import sys
 from cir_operands import operand
-from carrier_inspection import slot_payloads
 
 
 def nodes(value):
@@ -30,8 +29,11 @@ assert reference == fixture_method(sys.argv[1], declaration, method)
 identity = method["definitionKey"]
 facts = callable_records(method)[0]
 assert facts["nullableFrame"]["sourceArity"] == 1
-assert facts["signature"]["params"][2] == {"t": "tv", "scope": "method", "i": 0}
-assert facts["signature"]["params"][1]["name"].replace("+", ".") == "kotlin.coroutines.CoroutineContext.Element"
+# The nested classifier is a binding delta; the method variable comes from FIR.
+joined = fixture_contracts(sys.argv[1], "RoundtripProducer.dll", owner, owner + "$star")
+parameters = joined[owner]["read"]["sourceParameters"]
+assert parameters[2] == {"t": "tv", "scope": "method", "i": 0}
+assert parameters[1]["name"].replace("+", ".") == "kotlin.coroutines.CoroutineContext.Element"
 carrier = next(item for item in producer["types"] if item["name"] == owner + "$star")
 members = member_payloads(carrier, sys.argv[4])
 slots = [item for item in carrier["methods"]
@@ -40,8 +42,7 @@ assert len(slots) == 1
 slot = slots[0]
 assert slot["name"] == method["name"] == "read" and len(slot["typeParams"]) == 2
 assert slot["params"][-1]["type"].get("name") in ("object", "System.Object")
-assert list(slot_payloads([(slot["params"][2], "attrs", "Parameter", slot)], sys.argv[4]).values()) == [
-    {"t": "tv", "scope": "method", "i": 0}]
+assert joined[carrier["name"]]["read"]["parameters"]["3"] == parameters[2]
 calls = [node for node in nodes(consumer) if node.get("k") == "callInstance"
          and node.get("ownerType", {}).get("name") == carrier["name"] and node.get("method") == slot["name"]]
 assert len(calls) == 1

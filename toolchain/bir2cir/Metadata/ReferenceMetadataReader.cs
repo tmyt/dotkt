@@ -673,7 +673,7 @@ static class ReferenceMetadataReader
                     }
                     foreach (var ctor in MetadataDeclaredMembers.Constructors(type).Where(constructor => !constructor.IsStatic))
                     {
-                        var constructorIdentity = dotKtAuthored ? KotlinDeclarationIdentityPayload(ctor)?.Id : null;
+                        var constructorIdentity = dotKtAuthored ? ReadMethodDefinitionId(ctor) : null;
                         if (kotlinAbiOwners.Contains(type))
                         {
                             // Constructor signatures imported from Kotlin retain source vocabulary even when the

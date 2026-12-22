@@ -90,42 +90,35 @@ static partial class RoundtripMetadata
     // physical slots. Prove this for the whole declaration before stamping
     // anything; equal arities alone do not establish an occurrence mapping.
     static DeclarationIdentityMetadata UseDirectSignature(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
-        DeclarationIdentityMetadata identity, bool nativeSlots)
+        DeclarationIdentityMetadata identity, bool hasSlotTypes)
     {
         if (identity?.Signature is not { } signature || method.SuspendResult.HasValue ||
             !CanShareSignature(method, ownerFrame, identity) ||
             method.SlotSourceOrigin.Slot != SlotSourceOccurrence.Return ||
-            !nativeSlots && method.RoundtripReturnSlot.OrDefault()?.Exact.HasValue != true) return identity;
+            !hasSlotTypes && method.RoundtripReturnSlot.OrDefault()?.Exact.HasValue != true) return identity;
         var parameters = method.Params.OrEmpty();
         for (int i = 0; i < signature.Parameters.Length; i++)
-            if (!nativeSlots && parameters[i].RoundtripSlot.OrDefault()?.Exact.HasValue != true ||
+            if (!hasSlotTypes && parameters[i].RoundtripSlot.OrDefault()?.Exact.HasValue != true ||
                 parameters[i].SlotSourceOrigin is not { } origin || origin.Slot.ParameterIndex != i ||
                 !ReferenceEquals(origin.Declaration, method.SlotSourceOrigin.Declaration)) return identity;
         if (parameters.Skip(signature.Parameters.Length).Any(p => p.SlotSourceOrigin != null)) return identity;
         return identity with { Signature = signature with { DirectSlots = true } };
     }
 
-    // A FIR occurrence can supply one exact slot even without an overload
-    // signature. Only an entirely direct mapping lets the reader fill every
-    // absent slot; otherwise StampSlot records each proven occurrence.
+    // A linked function supplies the logical types at the same positions
+    // unless lowering changed the frame. This does not opt the declaration
+    // into overload allocation. A different exact type remains a slot delta.
     static DeclarationIdentityMetadata SlotIdentity(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
         DeclarationIdentityMetadata identity, FirLinks links)
     {
         if (identity is not { Signature: null, PhysicalOnly: false } ||
             links?.Types.GetValueOrDefault(identity.Id)?.Signature is not { } source) return identity;
         var candidate = identity with { Signature = source };
-        var direct = UseDirectSignature(method, ownerFrame, candidate, false);
-        if (!direct.Signature.DirectSlots) return candidate;
-        var parameters = method.Params.OrEmpty();
-        if (!Same(method.RoundtripReturnSlot, source.ReturnType)) return candidate;
-        for (int i = 0; i < source.Parameters.Length; i++)
-            if (!Same(parameters[i].RoundtripSlot, source.Parameters[i])) return candidate;
-
-        method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.FirSlots;
+        if (((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.Suspend) != 0) return candidate;
+        var direct = UseDirectSignature(method, ownerFrame, candidate, true);
+        if (!direct.Signature.DirectSlots)
+            method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.NonPositionalSlots;
         return direct;
-
-        static bool Same(OptionalField<BirPendingSlotMetadata> slot, TypeNode type) =>
-            slot.OrDefault()?.Exact.OrDefault() is { } exact && TypeNodeDataEquality.Equal(exact, type);
     }
 
     static bool CanShareSignature(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, DeclarationIdentityMetadata identity) =>
@@ -198,7 +191,8 @@ static partial class RoundtripMetadata
         OptionalField<BirPendingSlotMetadata> pending, SlotMetadataTarget target, SlotSignatureNode source = null, bool direct = false)
     {
         var value = SlotFacts(pending);
-        if (value?.Exact != null && direct && source != null && TypeNodeDataEquality.Equal(value.Exact, source.Type))
+        if (value?.Exact != null && direct && source != null && value.Erased == null && value.SuspendFunction == null &&
+            TypeNodeDataEquality.Equal(value.Exact, source.Type))
             value = value with { Exact = null };
         return value is not { IsEmpty: false } ? attrs : Add(attrs, PlacementCarrier(
             SlotMetadataCodec.AttributeName, SlotMetadataCodec.Encode(value, target, source)));
