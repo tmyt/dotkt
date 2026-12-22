@@ -707,6 +707,8 @@ internal sealed partial class MetadataAttributes
                 facts = facts with { Bounds = constraints };
             if (facts.SuspendResult == null && logicalResult != null && !facts.Flags.HasFlag(MemberFlags.NonPositionalSlots))
                 facts = facts with { Flags = facts.Flags | MemberFlags.Suspend, SuspendResult = logicalResult };
+            else if (facts.SuspendResult == null && facts.Flags.HasFlag(MemberFlags.Suspend))
+                facts = facts with { SuspendResult = Member(MetadataTokens.EntityHandle(facts.Link!.Row()))!.SuspendResult };
             var identity = facts.Callable;
             arity = identity?.NullableFrame?.SourceArity ?? arity;
             if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)

@@ -1709,11 +1709,14 @@ sealed class Pipeline
         var publishedCompanions = physicalDocuments.SelectMany(file => file.Types.OrEmpty())
             .Where(type => type.RoundtripTypeFacts?.Companion != null)
             .ToDictionary(type => type.Name.Value, type => type.RoundtripTypeFacts.Companion, StringComparer.Ordinal);
+        // A bridge may select a MethodDef in a later file. Compare both
+        // result types only after binding classifier scopes across the module.
         foreach (var root in physicalDocuments)
-        {
             RoundtripMetadata.BindPublishedClassifiers(root, module.SourceIndex.Classifiers, emittedLocalTypes,
                 externalCanonicalTypes, publishedCompanions,
-                ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
+                ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App, linked);
+        foreach (var root in physicalDocuments)
+        {
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
                 publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
                 firLinks: linked, nativeNames: nativeNames);

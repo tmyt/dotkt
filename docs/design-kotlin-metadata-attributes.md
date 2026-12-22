@@ -363,6 +363,10 @@ For a source-facing Task entry, FIR supplies the suspend flag and logical
 result by default. A transformed layout or a different representation retains
 its explicit result. A return-site role may refer to the logical result;
 this never makes that type the physical Task return or a direct slot.
+On generated projections, constraint entries and constructed dispatch bridges,
+the suspend flag describes the entry itself. Without a result delta the selected
+MethodDef link supplies the identical closed result. A transformed result or
+one mentioning another declaration's binders stays local to the bridge.
 For a FIR-linked callable, its extension receiver and context parameters
 define the default leading parameter roles. A companion extension's classifier
 does not consume a parameter. Diverging physical layouts and unlinked methods

@@ -90,6 +90,13 @@ static partial class RoundtripMetadata
                 if (sameFrame && flags.HasFlag(MemberFlags.Suspend) && !flags.HasFlag(MemberFlags.NonPositionalSlots) &&
                     sourceTypes?.SuspendResult is { } firResult && TypeNodeDataEquality.Equal(result, firResult))
                     flags &= ~MemberFlags.Suspend;
+                else if (flags.HasFlag(MemberFlags.Suspend) && sourceTypes?.SuspendResult == null &&
+                    inherited is [var definition] && MethodLink.SuppliesResult(role) &&
+                    firLinks is FirLinks module && module.SuspendResults.TryGetValue(definition, out var linkedResult) &&
+                    TypeNodeDataEquality.Equal(result, linkedResult) && SlotDeclarationOrigin.IsClosed(result))
+                    // The existing MethodDef edge supplies the result, not the
+                    // suspend calling convention. Never transplant a binder.
+                    suspend = null;
                 else
                     suspend = sameFrame && identity?.Signature is { } signature && TypeNodeDataEquality.Equal(result, signature.ReturnType)
                         ? new MemberSuspendResult.SourceReturn()

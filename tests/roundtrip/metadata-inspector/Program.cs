@@ -481,7 +481,6 @@ if (args is ["--decode-slot-carriers"])
             {
                 if (request.GetArrayLength() == 3) throw new FormatException("missing slot's declaring signature");
                 var method = request[3];
-                if (method[5].GetBoolean()) throw new FormatException("generated slot has a source signature reference");
                 var identity = MemberMetadataCodec.Decode(method[0].GetString()!,
                     Convert.FromBase64String(method[1].GetString()!), MemberMetadataTarget.Method, method[2].GetInt32()).Callable!;
                 return occurrence.Resolve(identity, method[3].GetInt32(), method[4].GetInt32());
@@ -1170,10 +1169,10 @@ static void VerifySourceSlotBindings(string dllPath)
     // Sequence 1 is the enclosing instance. The following two parameters
     // need an erased role but already have types in the FIR constructor.
     Require(attributes.PhysicalMemberFrame(ctor).OperandCount == 3, "inner constructor lost its physical frame");
-    foreach (var parameter in md.GetMethodDefinition(ctor).GetParameters())
+    var arguments = md.GetMethodDefinition(ctor).GetParameters().ToDictionary(p => md.GetParameter(p).SequenceNumber);
+    foreach (var sequence in new[] { 2, 3 })
     {
-        var sequence = md.GetParameter(parameter).SequenceNumber;
-        if (sequence < 2) continue;
+        var parameter = arguments[sequence];
         var expected = new TypeNode.Tv("type", sequence - 2);
         var payload = attributes.CarrierPayloads(parameter, SlotMetadataCodec.AttributeName).Single();
         var referenced = false;
@@ -1197,6 +1196,37 @@ static void VerifySourceSlotBindings(string dllPath)
     }
     const string projected = "roundtrip.inheritedsuspend.Produced";
     var members = attributes.ReadMemberTable();
+    const string covariant = "roundtrip.covarianttaskresults.";
+    foreach (var (owner, role, share) in new[] {
+        ("AnyTaskResult", MethodRole.Projection, true),
+        ("NominalReader", MethodRole.ConstraintEntry, true),
+        ("OptionalCompletion", MethodRole.Projection, false) })
+    {
+        var projections = members.Where(pair => pair.Value.Link is { } link && link.Role == role &&
+            MetadataTokens.EntityHandle(link.Row()) is { Kind: HandleKind.MethodDefinition } targetMethod &&
+            StripArities(DefinitionName(md, md.GetMethodDefinition((MethodDefinitionHandle)targetMethod)
+                .GetDeclaringType())) == covariant + owner).ToArray();
+        Require(projections.Any(p => p.Value.Flags.HasFlag(MemberFlags.Suspend)), $"missing {owner} Task projection");
+        foreach (var (token, entry) in projections)
+        {
+            var selected = members[entry.Link!.Row()];
+            if (!selected.Flags.HasFlag(MemberFlags.Suspend))
+            {
+                Require(!entry.Flags.HasFlag(MemberFlags.Suspend) && entry.SuspendResult == null,
+                    $"{owner} continuation entry acquired a Task result");
+                continue;
+            }
+            var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);
+            var row = attributes.CarrierPayloads(method, MemberMetadataCodec.AttributeName).Single();
+            var raw = MemberMetadataCodec.Decode(row.Codec, row.Content, MemberMetadataTarget.Method,
+                md.GetMethodDefinition(method).GetGenericParameters().Count, attributes.PhysicalMemberFrame(method));
+            Require(raw.Flags.HasFlag(MemberFlags.Suspend) && (raw.SuspendResult == null) == share &&
+                entry.SuspendResult is MemberSuspendResult.Literal actual &&
+                selected.SuspendResult is MemberSuspendResult.Literal target &&
+                TypeNodeDataEquality.Equal(actual.Type, target.Type) == share,
+                $"{owner} projection must share a closed result and preserve a changed result");
+        }
+    }
     var add = Method("roundtrip.nullablefunctionevent.NullableFunctionEvent", "add_Changed");
     var projectedAdd = members.Single(pair => pair.Value.Link is { Role: MethodRole.Projection } edge &&
         edge.Row() == MetadataTokens.GetToken(add));

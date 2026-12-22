@@ -6,7 +6,7 @@ static partial class RoundtripMetadata
 {
     internal static void BindPublishedClassifiers(BirFileDeclaration file, IReadOnlySet<string> sourceClassifiers,
         IReadOnlySet<string> emittedTypes, IReadOnlySet<string> externalCanonicalTypes,
-        IReadOnlyDictionary<string, CompanionTypeMetadata> localCompanions, bool ownsBuiltinVocabulary)
+        IReadOnlyDictionary<string, CompanionTypeMetadata> localCompanions, bool ownsBuiltinVocabulary, FirLinks links)
     {
         TypeNode.Fqn Bind(TypeNode.Fqn type)
         {
@@ -59,7 +59,12 @@ static partial class RoundtripMetadata
             {
                 if (method.RoundtripMethodBounds.HasValue)
                     method.RoundtripMethodBounds = method.RoundtripMethodBounds.Value.RewriteTypes(BindType);
-                if (method.SuspendResult.HasValue) method.SuspendResult = BindPhysicalType(method.SuspendResult.Value);
+                if (method.SuspendResult.HasValue)
+                {
+                    method.SuspendResult = BindPhysicalType(method.SuspendResult.Value);
+                    if (links != null && method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key)
+                        links.SuspendResults.Add(key, method.SuspendResult.Value);
+                }
                 if (method.RoundtripInvocationPlan is { Publish: true, Plan: MemberInvocationPlan.Method plan } placement)
                     method.RoundtripInvocationPlan = placement with { Plan = plan.RewriteBoundTypes(BindPhysicalType) };
             }

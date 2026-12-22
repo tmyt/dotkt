@@ -20,6 +20,8 @@ internal sealed record SlotDeclarationOrigin(
     internal bool Preserves(TypeNode type, BirTypeParameter[] owner, BirTypeParameter[] method) =>
         PreservesResult(this, type, owner, method);
 
+    internal static bool IsClosed(TypeNode type) => PreservesResult(null, type, [], []);
+
     internal static bool PreservesResult(SlotDeclarationOrigin? origin, TypeNode type, BirTypeParameter[] owner, BirTypeParameter[] method)
     {
         if (origin?.HasUnchangedSourceFrame(owner, method) == true) return true;

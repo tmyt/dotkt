@@ -97,6 +97,7 @@ static partial class RoundtripMetadata
         internal readonly HashSet<string> Transformed = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FirMethodTypes> Types = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, string> Names = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, TypeNode> SuspendResults = new(StringComparer.Ordinal);
         internal readonly List<string> Supplemental = [];
         internal readonly List<(BirFileDeclaration File, byte[] Payload, List<(int Offset, string Key)> References)> Modules = [];
         internal readonly Dictionary<IBirTypeDeclaration, FirOwner> Owners = new(ReferenceEqualityComparer.Instance);

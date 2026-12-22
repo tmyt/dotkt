@@ -197,6 +197,22 @@ static partial class RoundtripMetadata
         FinalizeDeclarationRecords(suspendFile, runtimeMode: false);
         if (suspend.SuspendResult.IsPresent || MemberPayload(suspend.Attrs.Value.Single()).SuspendResult?.Resolve(null) != sourceType)
             throw new InvalidOperationException("Logical suspend payload was not consumed by its metadata writer");
+        // A synchronous drain can retain an allocation signature when overloaded.
+        // Neither form may default to the FIR suspend convention.
+        var unit = new TypeNode.Fqn("kotlin.Unit");
+        var linked = new FirLinks { "entry" };
+        linked.Types.Add("entry", new(new([], unit), null, SuspendResult: unit));
+        foreach (var allocated in new[] { false, true })
+        {
+            var declaration = new BirRoundtripDeclarationIdentity { DeclarationId = "entry",
+                DeclarationSourceName = "entry" };
+            if (allocated) declaration.DeclarationSemanticSignature = new SourceDeclarationSignature([], unit);
+            var drain = new BirFunctionDeclaration { Name = "entry", Params = Array.Empty<BirParameter>(),
+                Ret = unit, RoundtripDeclarationIdentity = declaration };
+            FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { drain } }, false, firLinks: linked);
+            if (MemberPayload(drain.Attrs.Value.Single()).Flags != MemberFlags.NonPositionalSlots)
+                throw new InvalidOperationException("Synchronous entry inherited its source suspend calling convention");
+        }
         var identity = MemberPayload(method.Attrs.Value[1], arity: 1, physical: new(1, 1, 0, true)).Callable;
         if (identity.SignatureAllocated || identity.Reified is not { Length: 0 }
             || identity.NullableFrame == null || identity.Signature?.ReturnType != sourceType

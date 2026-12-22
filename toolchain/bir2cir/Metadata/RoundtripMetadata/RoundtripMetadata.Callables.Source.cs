@@ -312,7 +312,11 @@ static partial class RoundtripMetadata
                     method.RoundtripReturnSlot = default;
                     foreach (var parameter in method.Params.OrEmpty()) parameter.RoundtripSlot = default;
                 }
-                if (record != null && firLinks is FirLinks publication && publication.Transformed.Contains(record.Id))
+                // A synchronous entry (e.g. a drained suspend main) does not
+                // inherit the FIR Task/result contract, overloaded or not.
+                if (record != null && firLinks is FirLinks publication &&
+                    (publication.Transformed.Contains(record.Id) ||
+                     publication.Types.GetValueOrDefault(record.Id)?.SuspendResult != null && !method.SuspendResult.HasValue))
                     method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.NonPositionalSlots;
                 if (record?.Signature is { } original && firLinks is FirLinks module &&
                     module.Types.TryGetValue(record.Id, out var sourceTypes))

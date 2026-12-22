@@ -14,6 +14,9 @@ internal enum MemberMetadataTarget { Method, Constructor, Field }
 internal enum MethodRole { Inherited = 13, Projection = 14, Continuation = 15, ConstructorFactory = 16, ConstraintEntry = 17, ConstraintDispatch = 18, ConstructedDispatch = 19, InheritedProjection = 21 }
 internal sealed record MethodLink(MethodRole Role, byte[] Rows, string[]? Sources = null)
 {
+    internal static bool SuppliesResult(MethodRole role) =>
+        role is MethodRole.Projection or MethodRole.ConstraintEntry or MethodRole.ConstructedDispatch;
+
     internal int Row(int index = 0) =>
         System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(Rows.AsSpan(index * sizeof(int)));
 }
@@ -196,7 +199,8 @@ internal static class MemberMetadataCodec
     {
         if (value.IsEmpty || sourceArity < 0 || (value.Flags & ~SupportedFlags) != 0)
             throw new FormatException("invalid member facts");
-        if ((value.Flags & MemberFlags.Suspend) != 0 && value.SuspendResult is null)
+        if ((value.Flags & MemberFlags.Suspend) != 0 && value.SuspendResult is null &&
+            !(value.Link is { Rows.Length: sizeof(int) } link && MethodLink.SuppliesResult(link.Role)))
             throw new FormatException("suspend member has no logical result");
         if (value.Visibility is not (null or "private" or "protected" or "internal" or "public"))
             throw new FormatException("invalid member visibility");

@@ -35,12 +35,8 @@ def slot_payloads(sites, inspector, role="exact"):
                 sequence = 0 if target == "Return" else next(
                     index + 1 for index, param in enumerate(params) if param is owner
                 )
-                generated = method.get("generated", False) or any(
-                    item.get("attr", {}).get("name") == "System.Runtime.CompilerServices.CompilerGeneratedAttribute"
-                    for item in method.get("attrs", [])
-                )
                 request.append([codec["value"], content["bytes"], len(method.get("typeParams", [])),
-                                len(params), sequence, generated])
+                                len(params), sequence])
         requests.append(request)
     result = json.loads(subprocess.check_output([
         "dotnet", inspector, "--decode-slot-carriers",
