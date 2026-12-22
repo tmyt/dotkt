@@ -301,9 +301,13 @@ Some Kotlin callable entries (e.g. retained abstract overrides and generated
 dispatch entries) have neither a FIR declaration nor a nonempty callable delta.
 Only these entries need a supplemental MethodDef operand in the module envelope.
 Collect those operands when finalizing the actual callable deltas, not by
-predicting them in a separate pass. A projection or continuation with a direct
-link to a named FIR declaration uses that declaration's Kotlin name by default.
-The link selects its MethodDef, even if the CLR name is different. Only a
+predicting them in a separate pass. A projection or continuation uses its
+selected callable's logical name by default. A continuation of a projection
+follows both links. FIR owns the name when available; otherwise the selected
+callable's own name delta or CLI property/method row supplies it. A property
+link to a field-like event selects the event, not the adder's name. A selected
+physical helper supplies only its literal MethodDef spelling, without acquiring
+a Kotlin declaration or contributing any source semantics. Only a
 different logical name needs a spelling on the generated entry. This rule
 does not make the generated method a second copy of its source signature.
 A physical helper and a callable can both link to the same underlying method;

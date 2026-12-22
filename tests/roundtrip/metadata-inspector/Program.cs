@@ -1166,21 +1166,39 @@ static void VerifyGeneratedSuspendLinks(string dllPath)
         return md.GetTypeDefinition(type).GetMethods().Single(h => md.GetString(md.GetMethodDefinition(h).Name) == name);
     }
     const string projected = "roundtrip.inheritedsuspend.Produced";
-    var hot = Method("roundtrip.inheritedsuspend.Body", "fetchSuspend");
     var members = attributes.ReadMemberTable();
+    var add = Method("roundtrip.nullablefunctionevent.NullableFunctionEvent", "add_Changed");
+    var projectedAdd = members.Single(pair => pair.Value.Link is { Role: MethodRole.Projection } edge &&
+        edge.Row() == MetadataTokens.GetToken(add));
+    Require(projectedAdd.Value.Callable == null &&
+            attributes.DeclarationIdentity(MetadataTokens.EntityHandle(projectedAdd.Key))?.DistinctName == "add_Changed" &&
+            attributes.DeclarationIdentity(add) == null,
+        "event projection must share the adder's MethodDef name, not expose it or borrow the property name");
+    var hot = Method("roundtrip.inheritedsuspend.Body", "fetchSuspend");
     foreach (var role in new[] { MethodRole.Projection, MethodRole.Continuation })
     {
         var generated = members.Single(pair =>
             pair.Value.Link is { } edge && edge.Role == role && edge.Row() == MetadataTokens.GetToken(hot));
         var row = (MethodDefinitionHandle)MetadataTokens.EntityHandle(generated.Key);
-        Require(generated.Value.Callable?.DistinctName == null &&
+        Require(generated.Value.Callable == null &&
                 attributes.DeclarationIdentity(row)?.DistinctName == "read",
             $"{role} must recover read from the selected FIR declaration, not copy it or use fetchSuspend");
+        if (role == MethodRole.Projection)
+        {
+            var cold = members.Single(pair => pair.Value.Link is { Role: MethodRole.Continuation } edge &&
+                edge.Row() == generated.Key);
+            Require(cold.Value.Callable == null &&
+                    attributes.DeclarationIdentity(MetadataTokens.EntityHandle(cold.Key))?.DistinctName == "read",
+                "a continuation of a projection must share the source name through both selected rows");
+        }
     }
-    var slot = attributes.Member(Method(projected + "$star", "$star$read$0"));
+    var projectedRow = Method(projected + "$star", "$star$read$0");
+    var slot = attributes.Member(projectedRow);
     Require(slot?.Link is { Role: MethodRole.Projection } link &&
             link.Row() == MetadataTokens.GetToken(Method(projected, "fetchSuspend")),
         $"inherited suspend projection does not reference the selected hot MethodDef: {slot?.Link} vs {MetadataTokens.GetToken(Method(projected, "fetchSuspend")):X8}");
+    Require(slot?.Callable?.DistinctName == "read" && attributes.DeclarationIdentity(projectedRow)?.DistinctName == "read",
+        "the inherited physical helper has no FIR name; the projection must retain its distinct logical name");
     const string inherited = "roundtrip.suspendunitslot.InheritedUnitBody";
     var bridge = attributes.Member(Method(inherited, "dotkt$ovslot$read$0"));
     Require(bridge?.Origin?.SourceDeclaration == attributes.MethodReference(Method(inherited, "read")),

@@ -144,17 +144,38 @@ internal sealed partial class MetadataAttributes
     private DeclarationIndex IndexDeclarations(FirModule module)
     {
         var members = ReadMemberTable();
-        var firNames = module.Links.Where(link => link.Name != null).ToDictionary(link => link.Operand, link => link.Name!);
+        var firNames = module.Links.Where(link => link.Name != null &&
+                !EventAdders.ContainsKey((MethodDefinitionHandle)MetadataTokens.EntityHandle(link.Operand)))
+            .ToDictionary(link => link.Operand, link => link.Name!);
+        var entries = new HashSet<int>();
+        for (int i = 0; i < module.Entries.Length; i += sizeof(int))
+            entries.Add(BinaryPrimitives.ReadInt32LittleEndian(module.Entries.AsSpan(i)));
+
+        // Generated entries point to their source, which can itself be a
+        // generated entry (e.g. a continuation of a projected method).
+        // A physical-only helper never becomes a callable through this edge.
+        string? SourceName(int token)
+        {
+            if (firNames.TryGetValue(token, out var name)) return name;
+            var handle = MetadataTokens.EntityHandle(token);
+            if (handle.Kind != HandleKind.MethodDefinition) return null;
+            var method = (MethodDefinitionHandle)handle;
+            var member = members.GetValueOrDefault(token);
+            if (member?.Callable == null && !entries.Contains(token))
+                return _md.GetString(_md.GetMethodDefinition(method).Name);
+            if (member?.Callable?.DistinctName is { } distinct) return distinct;
+            if (member?.Link is { Role: MethodRole.Projection or MethodRole.Continuation } link &&
+                SourceName(link.Row()) is { } original) return original;
+            return NativePropertyAccessor(method)?.Name ?? _md.GetString(_md.GetMethodDefinition(method).Name);
+        }
+
         DeclarationIdentityMetadata FromRow(int token, DeclarationIdentityMetadata? delta = null)
         {
             var handle = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);
             delta ??= new(MethodReference(handle));
-            if (delta.DistinctName == null &&
-                members.GetValueOrDefault(token)?.Link is { Role: MethodRole.Projection or MethodRole.Continuation } link &&
-                firNames.TryGetValue(link.Row(), out var name))
-                return delta with { DistinctName = _md.StringComparer.Equals(_md.GetMethodDefinition(handle).Name, name) ? null : name };
-            return module.Header != null && delta.DistinctName == null && NativePropertyAccessor(handle) is { } property
-                ? delta with { DistinctName = property.Name } : delta;
+            if (module.Header == null || delta.DistinctName != null || SourceName(token) is not { } name) return delta;
+            return _md.StringComparer.Equals(_md.GetMethodDefinition(handle).Name, name)
+                ? delta : delta with { DistinctName = name };
         }
 
         // An authored top-level class (in particular @ClrClass, which has no
@@ -170,11 +191,8 @@ internal sealed partial class MetadataAttributes
         // FIR does not describe every callable entry (e.g. a retained
         // override or a lowered dispatch entry). Only the producer knows
         // which of the remaining MethodDefs have Kotlin call semantics.
-        for (int i = 0; i < module.Entries.Length; i += sizeof(int))
-        {
-            var token = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(module.Entries.AsSpan(i));
+        foreach (var token in entries)
             rows.Add(token, FromRow(token));
-        }
         foreach (var (token, topLevel, name, parameters, primary, receiver, contexts, _, sourceOwner) in links)
         {
             var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);

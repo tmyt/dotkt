@@ -144,7 +144,9 @@ static partial class RoundtripMetadata
                     {
                         var selected = references[link.Operand - 1].Key;
                         roles[selected] = (link.Receiver, link.Contexts);
-                        if (link.Name != null) linked.Names[selected] = link.Name;
+                        // An indirect operand (event property -> adder) selects
+                        // the Event row, not a Kotlin declaration of the method.
+                        if (link.Name != null && linked.Contains(selected)) linked.Names[selected] = link.Name;
                         if (link.TopLevel) topLevel.Add(selected);
                         else members.Add(selected, link.Owner);
                         if (link.Types != null && !linked.Transformed.Contains(selected))
@@ -161,9 +163,15 @@ static partial class RoundtripMetadata
             PreferFirOwners(files, topLevel, members, linked);
             foreach (var file in files)
                 foreach (var method in file.Methods.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
-                    if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key &&
-                        roles.TryGetValue(key, out var layout))
-                        PreferFirRoles(method, layout.Receiver, layout.Contexts);
+                    if (method.RoundtripDeclarationIdentity.OrDefault() is { } identity &&
+                        identity.DeclarationId.OrDefault() is { } key)
+                    {
+                        // A generated entry can share a selected callable's
+                        // logical name, or just the CLI spelling of a helper.
+                        linked.Names.TryAdd(key, identity.DeclarationSourceName.OrDefault() ?? method.Name.Value);
+                        if (roles.TryGetValue(key, out var layout))
+                            PreferFirRoles(method, layout.Receiver, layout.Contexts);
+                    }
         }
         return linked;
     }

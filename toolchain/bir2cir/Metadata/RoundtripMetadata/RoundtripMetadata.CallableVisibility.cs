@@ -56,7 +56,7 @@ static partial class RoundtripMetadata
         if (!runtimeMode)
         {
             // A projection or continuation refers to one selected declaration.
-            // Use that FIR spelling even when its CLR name has been changed.
+            // Share its logical name even if either CLR name has changed.
             if (firLinks is FirLinks index && identity is { PhysicalOnly: false } &&
                 !index.Contains(identity.Id) && inherited is [var target] &&
                 role is MethodRole.Projection or MethodRole.Continuation &&
