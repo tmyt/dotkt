@@ -39,6 +39,8 @@ foreach (var handle in metadata.CustomAttributes)
     var slotOwner = methods.TryGetValue(attribute.Parent, out var declaring)
         ? metadata.GetString(metadata.GetMethodDefinition(declaring).Name) : null;
     var target = MetadataTokens.GetToken(attribute.Parent);
-    carriers.Add(new { name, method, slotOwner, target, index, codec, content });
+    var type = attribute.Parent.Kind == HandleKind.TypeDefinition
+        ? metadata.GetString(metadata.GetTypeDefinition((TypeDefinitionHandle)attribute.Parent).Name) : null;
+    carriers.Add(new { name, type, method, slotOwner, target, index, codec, content });
 }
 Console.WriteLine(JsonSerializer.Serialize(carriers));

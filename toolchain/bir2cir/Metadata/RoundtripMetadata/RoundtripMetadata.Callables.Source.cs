@@ -215,14 +215,31 @@ static partial class RoundtripMetadata
                     runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
                 if (reportDefinitionRows && record != null) constructor.DefinitionKey = record.Id;
 
+                var parameters = constructor.Params.OrEmpty();
+                TypeNode[] direct = null;
+                var flags = MemberFlags.None;
+                if (record != null && firLinks is FirLinks links)
+                {
+                    if (links.Transformed.Contains(record.Id)) flags = MemberFlags.NonPositionalSlots;
+                    else if (links.Types.GetValueOrDefault(record.Id)?.ConstructorParameters is { } source)
+                    {
+                        if (parameters.Length == source.Length && parameters.Select((p, i) =>
+                            p.SlotSourceOrigin is { } origin && origin.Slot.ParameterIndex == i &&
+                            origin.Declaration.DeclarationId == record.Id &&
+                            origin.Declaration.HasUnchangedSourceFrame(type.TypeParams.OrEmpty(), [])).All(same => same))
+                            direct = source;
+                        else if (parameters.Length == source.Length) flags = MemberFlags.NonPositionalSlots;
+                    }
+                }
                 if (!runtimeMode)
                     constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
-                        new MemberMetadata(Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis),
+                        new MemberMetadata(flags, Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis),
                             Callable: CallableDelta(record, firLinks))));
-                foreach (var parameter in constructor.Params.OrEmpty())
+                for (int i = 0; i < parameters.Length; i++)
                 {
+                    var parameter = parameters[i];
                     if (implementation && record == null) parameter.RoundtripSlot = default;
-                    FinalizeParameterSlot(parameter, null);
+                    FinalizeParameterSlot(parameter, direct == null ? null : new(new(i), direct[i]), direct != null);
                 }
                 constructor.RoundtripCallableVisibility = default;
                 constructor.RoundtripDeclarationIdentity = default;
@@ -281,6 +298,9 @@ static partial class RoundtripMetadata
                 }
                 if (record != null && firLinks is FirLinks publication && publication.Transformed.Contains(record.Id))
                     method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.NonPositionalSlots;
+                if (record?.Signature is { } original && firLinks is FirLinks module &&
+                    module.Types.TryGetValue(record.Id, out var sourceTypes))
+                    record = record with { Signature = sourceTypes.LogicalSignature(original) };
                 record = UseDirectSignature(method, ownerFrame, record, firLinks is FirLinks links &&
                     (links.NativeSlots.Contains(method) || record?.Signature is { } signature &&
                         links.Types.GetValueOrDefault(record.Id)?.Matches(signature) == true));

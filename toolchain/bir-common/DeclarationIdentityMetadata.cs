@@ -53,8 +53,26 @@ internal sealed record DeclarationIdentityMetadata(
     bool PhysicalOnly = false, FirProjection Projection = FirProjection.None,
     IReadOnlyDictionary<int, TypeNode>? SignatureOverrides = null);
 
-internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds)
+internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds,
+    TypeNode[]? ConstructorParameters = null)
 {
+    // A nested Kotlin classifier may have been moved to a different CLR
+    // container. The source classifier and its authority identify the logical
+    // type; the physical spelling is already on the selected CLI signature.
+    internal DeclarationIdentitySignature LogicalSignature(DeclarationIdentitySignature signature)
+    {
+        if (Signature == null || signature.Parameters.Length != Signature.Parameters.Length) return signature;
+        static TypeNode Logical(TypeNode actual, TypeNode source) =>
+            actual is TypeNode.Fqn { Classifier: not null } physical &&
+            source is TypeNode.Fqn { Classifier: not null } logical &&
+            physical.Name != logical.Name && TypeNodeDataEquality.Equal(physical with { Name = logical.Name }, logical)
+                ? source : actual;
+        return signature with {
+            ReturnType = Logical(signature.ReturnType, Signature.ReturnType),
+            Parameters = signature.Parameters.Zip(Signature.Parameters, Logical).ToArray()
+        };
+    }
+
     internal bool Matches(DeclarationIdentitySignature signature) =>
         Signature != null && TypeNodeDataEquality.Equal(Signature.ReturnType, signature.ReturnType)
         && Same(Signature.Parameters, signature.Parameters);

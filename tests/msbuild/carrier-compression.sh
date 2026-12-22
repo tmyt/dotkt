@@ -47,6 +47,9 @@ class Plain(val number: Int) {
 fun renamed(i: Int) = i + 1
 fun renamed(s: String) = s + "!"
 fun renamed(p: Plain): Int = p.number
+class Container<out T>(val item: T) { class Nested(val n: Int) }
+class Callback(val invoke: (String) -> String)
+fun renamed(p: Container.Nested): Int = p.n
 fun versionOf(s: String) = System.Version(s)
 fun versionOf(v: System.Version): String = v.ToString()
 fun String.labelLength() = length
@@ -110,6 +113,9 @@ fun main() {
     plain.transform = { it + 1 }
     check(plain.transform(plain.number) == 6)
     check(renamed(plain) == 5)
+    val container: Container<Any> = Container(Container.Nested(9))
+    check(renamed(container.item as Container.Nested) == 9)
+    check(Callback { it + "!" }.invoke("ok") == "ok!")
     check(versionOf(versionOf("1.2")) == "1.2")
     plain.label = renamed("ok")
     check(plain.label == "ok!" && plain.unchanged(renamed(plain.number)) == 6)
@@ -156,6 +162,10 @@ debug,release=read('Debug'),read('Release')
 assert all(r['codec']==formats[r['name']]+'/1' for r in debug), 'Debug performed carrier compression'
 bindings=[r for r in debug if r['name']=='KotlinClrBindingAttribute']
 types=[r for r in bindings if r['target'] >> 24 == 0x02]
+container = next(r for r in types if (r['type'] or '').split('`')[0]=='Container')
+assert b'variances' not in container['raw'] and b'bounds' not in container['raw']
+assert b'nullableFrame' in container['raw'], 'missing CLR storage frame'
+assert not any(b'kotlin.String' in r['raw'] for r in bindings if r['slotOwner']=='.ctor'), 'constructor repeated its FIR function type'
 assert not any(r['raw'] in (bytes.fromhex('810001'),bytes.fromhex('810003')) for r in types), 'FIR-linked owner repeated its role'
 assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'
 assert not any(r['method']=='.ctor' for r in bindings), 'redundant constructor binding'

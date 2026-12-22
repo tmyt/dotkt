@@ -202,7 +202,7 @@ internal static class MemberMetadataCodec
             throw new FormatException("invalid member visibility");
         var allowedFlags = target switch {
             MemberMetadataTarget.Field => MemberFlags.None,
-            MemberMetadataTarget.Constructor => MemberFlags.None,
+            MemberMetadataTarget.Constructor => MemberFlags.NonPositionalSlots,
             _ => SupportedFlags,
         };
         if ((value.Flags & ~allowedFlags) != 0 || (target != MemberMetadataTarget.Method &&

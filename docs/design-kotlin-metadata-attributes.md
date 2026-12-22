@@ -70,6 +70,27 @@ a constructor) or top-level method already identifies the declaring TypeDef.
 Those owners need no role marker. An unlinked authored owner needs a role;
 an implementation type normally already has CLR `CompilerGenerated`. A Property does not own a parallel
 slot: readers use the getter result or setter value selected by MethodSemantics.
+
+### What the join supplies
+
+Absence of a binding is the normal case, not an indication that the selected
+row is foreign. For ordinary DLLs, start with a FIR occurrence and its selected
+definition. Follow MethodDef ownership in the same image. Compare actual facts
+at the end of lowering, not spelling, declaration order or overload counts.
+
+| Question | Authoritative source | What still needs a binding |
+|---|---|---|
+| Which Kotlin class owns an instance declaration? | The enclosing FIR class and the selected MethodDef's declaring TypeDef, including constructors | An unlinked owner or a physical host that does not identify one source class |
+| Where is the package / nested class boundary? | FIR's qualified-name table, including the kind of each component | A distinct classifier, scope or representation, not a repeat of the source path just because its CLR owner moved |
+| What does a type parameter mean? | FIR declares variance and bounds, including the absence of constraints. Captured parameters belong to the enclosing frame. | A physical frame describes extra storage variables and their mapping. A bound in a different representation or outside the linked declaration's own table needs a delta. |
+| Which type occupies a constructor parameter? | FIR parameter of the selected constructor, when the original parameter occurrences and owner binders survive | Equal counts with changed occurrences require a non-positional layout. Different counts are visible on the MethodDef. An erased slot can refer to its FIR argument instead of serializing the type again. |
+
+These rules do not make the mere presence of a field, slot attribute or
+compiler-generated annotation a Kotlin declaration. An additional source of
+truth would need to distinguish two valid programs with the same available FIR
+and CLI facts but different required behavior. Neither the reference/runtime
+stdlib row map nor an executable body's definition operands are substitutes
+for a missing source declaration.
 A generated private MethodImpl body without its own callable declaration does
 not publish another copy of the contract's Kotlin slots. Private backing storage
 and its token are distinct from an imported Kotlin field. A saved body or

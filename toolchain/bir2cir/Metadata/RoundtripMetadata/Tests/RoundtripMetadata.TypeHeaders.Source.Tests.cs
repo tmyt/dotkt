@@ -150,7 +150,15 @@ static partial class RoundtripMetadata
             FileClass = "Facade", RoundtripMetadataPending = true,
             Methods = new[] { Linked("movedMember", true) }, Types = new IBirTypeDeclaration[] { movedHost },
         };
-        OmitLinkedOwnerRoles([movedFile], ["package"], ["member", "movedMember"]);
+        var firOwner = new FirOwner(new DotKt.Klib.Metadata.Class {
+            TypeParameter = { new DotKt.Klib.Metadata.TypeParameter { Variance = DotKt.Klib.Metadata.TypeParameter.Types.Variance.Out } }
+        }, 1);
+        PreferFirOwners([movedFile], ["package"], new() { ["member"] = firOwner, ["movedMember"] = firOwner });
+        var variant = new TypeMetadata(KotlinTypeRole.Authored, Hierarchy: new(
+            Variances: ImmutableSortedDictionary<int, string>.Empty.Add(0, "out")));
+        var residual = firOwner.Delta(variant, 1);
+        if (!residual.IsEmpty || firOwner.Restore(residual).Hierarchy?.Variances?[0] != "out")
+            throw new InvalidOperationException("FIR variance did not round-trip without a binding");
         if (movedHost.RoundtripTypeFacts.Role != KotlinTypeRole.Authored || !movedFile.RoundtripMetadataPending.OrDefault())
             throw new InvalidOperationException("Moved FIR declarations displaced the physical owner role");
         DataIdentitySelfTest();

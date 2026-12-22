@@ -206,10 +206,17 @@ sealed class SourceDeclarationSignatures
         {
             var frame = MarkFrame(type.TypeParams);
             var origins = Origins(frame);
+            OptionalField<BirConstructor[]> Constructors(OptionalField<BirConstructor[]> ctors) =>
+                !ctors.HasValue ? ctors : ctors.Value.Select(ctor => {
+                    if (ctor.DeclarationId.OrDefault() is not string id || !ctor.Params.HasValue) return ctor;
+                    var origin = new SlotDeclarationOrigin(id, origins, []);
+                    return ctor with { Params = ctor.Params.Value.Select((p, i) =>
+                        p with { SlotSourceOrigin = new(origin, new(i)) }).ToArray() };
+                }).ToArray();
             return type switch {
-                BirClassDefinition owner => owner with { TypeParams = frame, Methods = Methods(owner.Methods, origins) },
+                BirClassDefinition owner => owner with { TypeParams = frame, Methods = Methods(owner.Methods, origins), Ctors = Constructors(owner.Ctors) },
                 BirInterfaceDefinition owner => owner with { TypeParams = frame, Methods = Methods(owner.Methods, origins) },
-                BirEnumDefinition owner => owner with { TypeParams = frame, Methods = Methods(owner.Methods, origins) },
+                BirEnumDefinition owner => owner with { TypeParams = frame, Methods = Methods(owner.Methods, origins), Ctors = Constructors(owner.Ctors) },
                 _ => throw new InvalidOperationException("Unaccounted source owner: " + type.GetType().Name),
             };
         }

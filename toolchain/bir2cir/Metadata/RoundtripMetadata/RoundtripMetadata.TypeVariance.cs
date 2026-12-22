@@ -18,7 +18,11 @@ static partial class RoundtripMetadata
                 deferred.Add(type);
         }
 
-        internal bool IsDeferred(IBirTypeDeclaration type) => deferred.Contains(type);
+        internal bool IsDeferred(IBirTypeDeclaration type)
+        {
+            if (type.RoundtripTypeFacts?.Hierarchy?.Variances == null) deferred.Remove(type);
+            return deferred.Contains(type);
+        }
 
         internal CirFileDeclaration Apply(BirFileDeclaration source, CirFileDeclaration physical, bool release)
         {

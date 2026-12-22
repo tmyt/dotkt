@@ -63,7 +63,7 @@ internal fun serializeDeclarations(
                  else property.isConst || emitter.isClrField(property)))
                 return data + ("dotkt.field" to reference(emitter.storageDeclarationId(property, "property")))
             val id = emitter.declarationIdForPhysicalAllocation(target) ?: return data
-            if (target is IrSimpleFunction && changedLayout(declaration, target)) transformed += id
+            if (changedLayout(declaration, target)) transformed += id
             val setter = property?.setter?.let { fn ->
                 emitter.declarationIdForPhysicalAllocation(fn)?.also {
                     if (changedLayout(declaration, fn)) transformed += it

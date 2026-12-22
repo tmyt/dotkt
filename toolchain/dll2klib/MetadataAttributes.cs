@@ -768,11 +768,12 @@ internal sealed partial class MetadataAttributes
         {
             if (owner.Kind != HandleKind.MethodDefinition) continue;
             var method = (MethodDefinitionHandle)owner;
-            if (DirectSignature(method, member) is not { } direct) continue;
+            var direct = DirectSignature(method, member);
+            if (direct == null && FirTypes(method)?.ConstructorParameters == null) continue;
             foreach (var parameter in _md.GetMethodDefinition(method).GetParameters())
                 _ = Slot(parameter);
             // A return without attributes need not have a Param row.
-            _slots[owner] = new SlotMetadata(Exact: direct.ReturnType);
+            if (direct != null) _slots[owner] = new SlotMetadata(Exact: direct.ReturnType);
         }
         return _slots.Where(pair => pair.Value is not null)
             .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
@@ -809,9 +810,13 @@ internal sealed partial class MetadataAttributes
 
     internal SlotMetadata? WithDirectSlot(SlotMetadata? facts, MethodDefinitionHandle method, int sequence)
     {
-        if (facts?.Surface != null || facts?.Bottom == true || method.IsNil ||
-            DirectSignature(method, Member(method))?.DirectSlot(sequence) is not { } type)
-            return facts;
+        if (facts?.Surface != null || facts?.Bottom == true || method.IsNil) return facts;
+        var member = Member(method);
+        var type = DirectSignature(method, member)?.DirectSlot(sequence);
+        if (sequence > 0 && FirTypes(method)?.ConstructorParameters is { } parameters &&
+            member?.Flags.HasFlag(MemberFlags.NonPositionalSlots) != true)
+            type = parameters[sequence - 1];
+        if (type == null) return facts;
         return (facts ?? new SlotMetadata()) with { Exact = type };
     }
 
@@ -832,8 +837,8 @@ internal sealed partial class MetadataAttributes
         var handle = _slotParameterOwners.Value[MetadataTokens.GetRowNumber(parameter)];
         if (handle.IsNil) throw new FormatException("signature reference has no owning MethodDef");
         var method = _md.GetMethodDefinition(handle);
-        if (_md.GetString(method.Name) is ".ctor" or ".cctor")
-            throw new FormatException("constructor slot cannot reference a source method signature");
+        if (FirTypes(handle)?.ConstructorParameters is { } constructor)
+            return constructor[occurrence.ParameterIndex!.Value];
         if (Has(handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false))
             throw new FormatException("generated method slot cannot reference a source method signature");
 

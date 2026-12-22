@@ -104,7 +104,7 @@ static partial class RoundtripMetadata
         var linked = new FirLinks();
         var roles = new Dictionary<string, (bool Receiver, int Contexts)>(StringComparer.Ordinal);
         var topLevel = new HashSet<string>(StringComparer.Ordinal);
-        var members = new HashSet<string>(StringComparer.Ordinal);
+        var members = new Dictionary<string, FirOwner>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
         {
             var reader = new MessagePack.MessagePackReader(Convert.FromBase64String(file.KotlinMetadata.Value));
@@ -140,7 +140,8 @@ static partial class RoundtripMetadata
                     {
                         var selected = references[link.Operand - 1].Key;
                         roles[selected] = (link.Receiver, link.Contexts);
-                        (link.TopLevel ? topLevel : members).Add(selected);
+                        if (link.TopLevel) topLevel.Add(selected);
+                        else members.Add(selected, link.Owner);
                         if (link.Types != null && !linked.Transformed.Contains(selected))
                             linked.Types.Add(selected, link.Types);
                     }
@@ -173,7 +174,7 @@ static partial class RoundtripMetadata
         }
         if (nativeNames != null)
         {
-            OmitLinkedOwnerRoles(files, topLevel, members);
+            PreferFirOwners(files, topLevel, members);
             foreach (var file in files)
                 foreach (var method in file.Methods.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
                     if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key &&
@@ -185,8 +186,8 @@ static partial class RoundtripMetadata
 
     // Use selected MethodDefs (including the adder selected for a field-like
     // event), not source callable IDs. A facade can span multiple files.
-    static void OmitLinkedOwnerRoles(IEnumerable<BirFileDeclaration> files, HashSet<string> topLevel,
-        HashSet<string> members)
+    static void PreferFirOwners(IEnumerable<BirFileDeclaration> files, HashSet<string> topLevel,
+        Dictionary<string, FirOwner> members)
     {
         static bool Linked(BirRoundtripDeclarationIdentity source, HashSet<string> selected) =>
             source?.DeclarationId.OrDefault() is { } key && selected.Contains(key);
@@ -197,18 +198,20 @@ static partial class RoundtripMetadata
                 facades.Add(file.FileClass.Value);
             foreach (var type in file.Types.OrEmpty())
             {
-                bool ownsMember = type.Ctors.OrEmpty().Any(c => Linked(c.RoundtripDeclarationIdentity.OrDefault(), members)) ||
-                    type.Methods.OrEmpty().Any(m => !m.Static.OrDefault() && Linked(m.RoundtripDeclarationIdentity.OrDefault(), members));
+                var sources = type.Ctors.OrEmpty().Select(c => c.RoundtripDeclarationIdentity.OrDefault())
+                    .Concat(type.Methods.OrEmpty().Where(m => !m.Static.OrDefault()).Select(m => m.RoundtripDeclarationIdentity.OrDefault()))
+                    .Select(d => d?.DeclarationId.OrDefault() is string key ? members.GetValueOrDefault(key) : null)
+                    .Where(o => o != null).Distinct().Take(2).ToArray();
                 bool ownsTopLevel = type.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel));
                 if (type.RoundtripTypeFacts is { Role: KotlinTypeRole.Authored } header &&
                     // A moved top-level declaration would identify a facade on
                     // import. Keep an explicit role for its actual class instead.
-                    !ownsTopLevel && ownsMember)
-                    type.RoundtripTypeFacts = header with { Role = KotlinTypeRole.None };
+                    !ownsTopLevel && sources is [var source])
+                    type.RoundtripTypeFacts = source.Delta(header, TypeParameterFrame.Count(type));
                 // CLR already carries CompilerGenerated. An explicit exception is
                 // needed only if this owner also hosts a source declaration.
                 if (type.RoundtripTypeFacts is { Role: KotlinTypeRole.Implementation } implementation &&
-                    type.Generated.OrDefault() && type is not BirEnumDefinition && !ownsMember && !ownsTopLevel)
+                    type.Generated.OrDefault() && type is not BirEnumDefinition && sources.Length == 0 && !ownsTopLevel)
                     type.RoundtripTypeFacts = implementation with { Role = KotlinTypeRole.None };
             }
         }
