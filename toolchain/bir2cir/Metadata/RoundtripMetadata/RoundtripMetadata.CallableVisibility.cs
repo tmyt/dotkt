@@ -91,7 +91,9 @@ static partial class RoundtripMetadata
 
             MemberSuspendResult suspend = null;
             var flags = (MemberFlags)method.RoundtripMemberFlags.OrDefault();
-            if (sourceTypes == null) flags &= ~MemberFlags.ReceiverOnHost;
+            // A plugin can change the signature without changing the linked
+            // receiver. Its placement belongs to the link, not to type reuse.
+            if (identity == null || firLinks?.Contains(identity.Id) != true) flags &= ~MemberFlags.ReceiverOnHost;
             // A forwarding entry may be final in the CLI. Its source modality
             // belongs to the linked callable, not the generated method body.
             if (sourceTypes?.Modality == 1) flags &= ~MemberFlags.FacadeOpen;

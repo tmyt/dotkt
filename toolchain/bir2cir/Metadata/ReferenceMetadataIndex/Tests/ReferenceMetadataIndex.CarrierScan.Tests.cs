@@ -19,14 +19,14 @@ sealed partial class ReferenceMetadataIndex
 
     // Synthetic PE fixtures have no source fragments. Publish their selected
     // MethodDefs in the ordinary module's explicit supplemental entry list.
-    static void AddKotlinEntries(MetadataBuilder metadata, ConstructorInfo ctor, params MethodBuilder[] methods)
+    static void AddKotlinEntries(MetadataBuilder metadata, int ctor, params int[] methods)
     {
-        var content = BirCarrier.EncodeMetadata(methods, (ref MessagePackWriter writer, MethodBuilder[] entries) => {
+        var content = BirCarrier.EncodeMetadata(methods, (ref MessagePackWriter writer, int[] entries) => {
             writer.WriteArrayHeader(2);
             writer.WriteArrayHeader(1);
             writer.Write(Array.Empty<byte>()); // empty KLIB header
             var tokens = new BlobBuilder();
-            foreach (var method in entries) tokens.WriteInt32(method.MetadataToken);
+            foreach (var method in entries) tokens.WriteInt32(method);
             writer.Write(tokens.ToArray());
         });
         var blob = new BlobBuilder();
@@ -36,7 +36,7 @@ sealed partial class ReferenceMetadataIndex
         blob.WriteBytes(content);
         blob.WriteUInt16(0);
         metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),
-            MetadataTokens.EntityHandle(ctor.MetadataToken), metadata.GetOrAddBlob(blob));
+            MetadataTokens.EntityHandle(ctor), metadata.GetOrAddBlob(blob));
     }
 
     // Exercise the actual Build -> per-type scan -> carrier reader -> outer scan
@@ -682,7 +682,7 @@ sealed partial class ReferenceMetadataIndex
                     }
                     owner.CreateType();
                     var metadata = assembly.GenerateMetadata(out var codeStream, out var fields);
-                    AddKotlinEntries(metadata, ctor, methods.ToArray());
+                    AddKotlinEntries(metadata, ctor.MetadataToken, methods.Select(m => m.MetadataToken).ToArray());
                     var image = new BlobBuilder();
                     new ManagedPEBuilder(PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata),
                         codeStream, mappedFieldData: fields).Serialize(image);
@@ -1225,6 +1225,8 @@ sealed partial class ReferenceMetadataIndex
                 var otherOwner = declaringSlot with { KotlinAssembly = "InheritedNamesake" };
                 var selectedSlot = slots.ResolveRefTypeIn(declaringSlot.Name, declaringSlot.KotlinAssembly).GetMethod("ReadSelected");
                 var selectedKey = $"{selectedSlot.Module.ModuleVersionId:N}:{selectedSlot.MetadataToken:X8}";
+                if (slots.SelectedSourceMemberName(selectedKey, declaringSlot.Name) != "originalRead")
+                    throw new InvalidOperationException("Inherited slot has no selected Kotlin source declaration");
                 if (!slots.TrySelectedSourceMethodDeclaration(declaringSlot, selectedKey, 0, [], [], [],
                         out var inheritedMethod)
                     || inheritedMethod.PhysicalMember != "ReadSelected"
@@ -1744,6 +1746,11 @@ sealed partial class ReferenceMetadataIndex
         }
         if (authoredVirtualMethod && name == "DotKt.Private.Stdlib")
             metadata.AddCustomAttribute(read, MarkerAttribute("KotlinStdlibCallableAttribute", 3, 0x20, 0, 1), generatedBody);
+        else if (authoredVirtualMethod && name != "DotKt.Stdlib")
+        {
+            var ctor = MarkerAttribute("KotlinMetadataAttribute", 3, 0x20, 2, 1, 0x0e, 0x1d, 0x05);
+            AddKotlinEntries(metadata, MetadataTokens.GetToken(ctor), MetadataTokens.GetToken(read));
+        }
         if (truncateOrdinal is { } truncate)
         {
             var enumMarker = MarkerAttribute("KotlinBasicEnumAttribute", 3, 0x20, 0, 1);

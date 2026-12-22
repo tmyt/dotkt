@@ -329,7 +329,7 @@ sealed partial class ReferenceMetadataIndex
             both.CreateType();
             var path = Path.Combine(directory.FullName, scope + ".dll");
             var metadata = assembly.GenerateMetadata(out var codeStream, out var fields);
-            AddKotlinEntries(metadata, metadataCtor, source);
+            AddKotlinEntries(metadata, metadataCtor.MetadataToken, source.MetadataToken);
             var target = new byte[sizeof(int)];
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(target, source.MetadataToken);
             Attach(continuation, MemberMetadataCodec.Encode(new(Link: new(MethodRole.Continuation, target)), MemberMetadataTarget.Method));

@@ -146,10 +146,17 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
     using var pe = new PEReader(File.OpenRead(rolesDll));
     var md = pe.GetMetadataReader();
     var attributes = new MetadataAttributes(md);
+    // Read independently: a prior direct lookup would prime the slot cache.
+    var importedSlots = new MetadataAttributes(md).ReadSlotTable();
     SlotMetadata? Slot(string name, int sequence)
     {
         var method = md.MethodDefinitions.Single(h => md.StringComparer.Equals(md.GetMethodDefinition(h).Name, name));
-        return attributes.FixtureSlot(md, method, sequence);
+        var direct = attributes.FixtureSlot(md, method, sequence);
+        var row = md.GetMethodDefinition(method).GetParameters().SingleOrDefault(h => md.GetParameter(h).SequenceNumber == sequence);
+        var key = row.IsNil ? MetadataTokens.GetToken(method) : MetadataTokens.GetToken(row);
+        Require(importedSlots.GetValueOrDefault(key)?.ContextCount == direct?.ContextCount,
+            $"the reference binder and KLIB projector disagree on {name} slot {sequence}");
+        return direct;
     }
     void CheckRows(SlotMetadata? facts, int contexts) =>
         Require(facts is { Exact: not null, ReceiverFunction: false } && facts.ContextCount == contexts,

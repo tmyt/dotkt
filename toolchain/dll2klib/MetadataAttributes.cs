@@ -628,12 +628,16 @@ internal sealed partial class MetadataAttributes
         {
             if (owner.Kind != HandleKind.MethodDefinition) continue;
             var method = (MethodDefinitionHandle)owner;
-            var direct = DirectSignature(method, member);
-            if (direct == null && FirTypes(method)?.ParameterSlots == null) continue;
+            // A linked return may supply just a role (e.g. function contexts
+            // on a suspend result), independent of any physical slot type.
+            if (FirTypes(method) == null && DirectSignature(method, member) == null) continue;
+            bool hasReturnRow = false;
             foreach (var parameter in _md.GetMethodDefinition(method).GetParameters())
+            {
+                if (_md.GetParameter(parameter).SequenceNumber == 0) hasReturnRow = true;
                 _ = Slot(parameter);
-            // A return without attributes need not have a Param row.
-            if (direct != null) _slots[owner] = WithDirectSlot(null, method, 0);
+            }
+            if (!hasReturnRow && Slot(default, method) is { } result) _slots[owner] = result;
         }
         return _slots.Where(pair => pair.Value is not null)
             .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
