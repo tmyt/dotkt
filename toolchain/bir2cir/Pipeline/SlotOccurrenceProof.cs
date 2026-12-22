@@ -63,7 +63,8 @@ internal static class NativeSlotProjection
 {
     // A private, unlinked slot has no FIR source. Its nominal type may
     // still be exactly the CLI type with the ordinary ClassId annotation.
-    internal static bool IsPhysical(TypeNode source, TypeNode? physical)
+    internal static bool IsPhysical(TypeNode source, TypeNode? physical,
+        Func<TypeNode, TypeNode, bool>? scalar = null)
     {
         if (source is not TypeNode.Fqn { Assembly: not null } exact ||
             physical is not TypeNode.Fqn cli) return false;
@@ -73,22 +74,46 @@ internal static class NativeSlotProjection
             if (cli.Name != MetadataName(name, exact.Args)) return false;
             exact = exact with { Classifier = null };
         }
-        return TypeNodeDataEquality.Equal(exact, cli);
+        if (exact.Args is not { Length: > 0 } args) return TypeNodeDataEquality.Equal(exact, cli);
+        if (cli.Args?.Length != args.Length || !TypeNodeDataEquality.Equal(exact with { Args = null }, cli with { Args = null }))
+            return false;
+        for (int i = 0; i < args.Length; ++i)
+            if (!TypeNodeDataEquality.Equal(args[i], cli.Args[i]) &&
+                scalar?.Invoke(args[i], cli.Args[i]) != true && !IsPhysical(args[i], cli.Args[i], scalar))
+                return false;
+        return true;
     }
 
     static string MetadataName(string name, TypeNode[]? args) =>
         args is { Length: > 0 } ? name + "`" + args.Length : name;
 
-    internal static TypeNode Join(TypeNode source, TypeNode? physical)
+    internal static DeclarationIdentitySignature Signature(DeclarationIdentitySignature source,
+        Func<int, TypeNode?> selected, Func<string, string, string?>? forwardedTo = null) => source with {
+        ReturnType = CanJoin(source.ReturnType) ? Join(source.ReturnType, selected(0), forwardedTo) : source.ReturnType,
+        Parameters = source.Parameters.Select((type, i) => CanJoin(type) ? Join(type, selected(i + 1), forwardedTo) : type).ToArray()
+    };
+
+    internal static bool CanJoin(TypeNode? source) =>
+        (source is TypeNode.Nullable n ? n.Of : source) is TypeNode.Fqn { KotlinAssembly: not null, Classifier: null, Assembly: null };
+
+    internal static TypeNode[] Bounds(TypeNode[] source, TypeNode[] physical, Func<string, string, string?>? forwardedTo = null) =>
+        physical.Length == source.Length ? source.Zip(physical, (s, p) => Join(s, p, forwardedTo)).ToArray() : source;
+
+    internal static TypeNode Join(TypeNode source, TypeNode? physical, Func<string, string, string?>? forwardedTo = null)
     {
+        if (source is TypeNode.Nullable nullable)
+            return new TypeNode.Nullable(Join(nullable.Of, physical is TypeNode.Nullable wrapper ? wrapper.Of : physical, forwardedTo));
         if (source is not TypeNode.Fqn { KotlinAssembly: { } scope, Classifier: null, Assembly: null } fir ||
-            physical is not TypeNode.Fqn { Assembly: { } assembly } cli || scope != assembly ||
+            physical is not TypeNode.Fqn { Assembly: { } assembly } cli ||
             fir.Args?.Length != cli.Args?.Length) return source;
         if (cli.Name != MetadataName(fir.Name, fir.Args)) return source;
-        if (fir.Args is not { Length: > 0 } args) return new TypeNode.Fqn(cli.Name) { Assembly = assembly };
+        // Reflection follows forwarders. Keep the producer's selected scope
+        // only if that exact reference resolves to the reflected definition.
+        if (scope != assembly && forwardedTo?.Invoke(cli.Name, scope) != assembly) return source;
+        if (fir.Args is not { Length: > 0 } args) return new TypeNode.Fqn(cli.Name) { Assembly = scope };
         var split = fir.Name.LastIndexOf('.');
         var path = new TypeNode.SourceClassifier(split < 0 ? "" : fir.Name[..split], [], fir.Name[(split + 1)..]);
-        return new TypeNode.Fqn(cli.Name, args.Select((arg, i) => Join(arg, cli.Args![i])).ToArray())
-            { Assembly = assembly, Classifier = path };
+        return new TypeNode.Fqn(cli.Name, args.Select((arg, i) => Join(arg, cli.Args![i], forwardedTo)).ToArray())
+            { Assembly = scope, Classifier = path };
     }
 }

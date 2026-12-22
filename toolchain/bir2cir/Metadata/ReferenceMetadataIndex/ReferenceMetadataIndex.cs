@@ -4643,11 +4643,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return new ReferenceMetadataIndex(assemblies, catalog, new NativeSignatureReader(), metadataBuild, runtimeStdlibBuild);
         using var mlc = catalog.CreateMetadataLoadContext();
         // Each scanned row names a referenced TypeDef by the assembly a consumer links it through.
+        var universe = new ReferenceMetadataUniverse(catalog);
         var scan = new ReferenceMetadataReader.ScanScope(mlc.CoreAssembly,
-            name => LinkAssemblyName(catalog, metadataBuild, name), catalog.CompileStdlibName);
+            name => LinkAssemblyName(catalog, metadataBuild, name), catalog.CompileStdlibName) {
+            ForwardedTo = (name, scope) => universe.ResolveTypeIn(name, scope)?.Assembly.GetName().Name is { } target
+                ? LinkAssemblyName(catalog, metadataBuild, target) : null,
+        };
         // A native signature already states its nominal scopes. Resolve forwarders only from that scope and keep
         // the defining TypeDef; a reference beside the core assembly does not become unscoped vocabulary.
-        var universe = new ReferenceMetadataUniverse(catalog);
         var nativeSignatures = new NativeSignatureReader(nominal: (scope, name) =>
         {
             if (scope.StartsWith("module:", StringComparison.Ordinal)) return new TypeNode.Fqn(name);

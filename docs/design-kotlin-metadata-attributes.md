@@ -103,7 +103,12 @@ For a direct slot, FIR describes the source type and the selected CLI signature
 supplies the native type identity. A top-level external generic type needs no
 extra slot payload when combining those two facts reproduces the exact type,
 including argument scopes. This is a comparison against one selected row, not
-a lookup by name. For private methods without a FIR link the CLI signature
+a lookup by name. The same rule applies to a callable signature and to
+constraints in the selected source parameter's physical frame. For example,
+`fun <N : Node> N.attach(target: Ref<Element>): N` may need an extra storage
+parameter for `N`. The frame describes that relationship; the presence of
+the frame does not require a second copy of `Ref<Element>` or `Node`.
+For private methods without a FIR link the CLI signature
 alone must suffice; a different classifier path or binder is not redundant.
 
 Member binding key 5 records only the Kotlin accessor facts missing from a unique Property/MethodSemantics

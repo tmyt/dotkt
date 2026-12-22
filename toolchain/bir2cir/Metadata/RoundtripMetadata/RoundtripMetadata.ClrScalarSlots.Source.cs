@@ -73,7 +73,8 @@ static partial class RoundtripMetadata
                 || slot.Erased.HasValue || slot.SuspendFunction.HasValue
                 || slot.ReceiverFunction.OrDefault() || slot.ContextCount.HasValue) return;
             if (SameScalar(slot.Exact.Value, physical, attributes.OrEmpty(), context) ||
-                privateBody && NativeSlotProjection.IsPhysical(slot.Exact.Value, physical)) slot.Exact = default;
+                privateBody && NativeSlotProjection.IsPhysical(slot.Exact.Value, physical,
+                    (argument, cli) => SameScalar(argument, cli, [], null))) slot.Exact = default;
         }
 
         bool SameScalar(TypeNode source, TypeNode physical, BirAttribute[] rows, int? context)

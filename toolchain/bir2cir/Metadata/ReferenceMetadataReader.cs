@@ -100,6 +100,7 @@ static class ReferenceMetadataReader
     // re-resolve one in a different reference.
     internal sealed record ScanScope(Assembly CoreAssembly, Func<string, string> LinkName, string CompileStdlib = null)
     {
+        internal Func<string, string, string> ForwardedTo { get; init; }
         // Hierarchy edges record the image that defines the TypeDef.
         internal static ScanScope Defining(Assembly core, string compileStdlib = null) => new(core, name => name, compileStdlib);
 
@@ -227,13 +228,8 @@ static class ReferenceMetadataReader
         bool bindSourceRows)
     {
         TypeNode Declare(Type type) => ScanTypeNode(type, scan);
-        TypeNode ExactSlot(ParameterInfo parameter, TypeNode exact)
-        {
-            if (exact is not TypeNode.Fqn { KotlinAssembly: not null }) return exact;
-            var physical = DeclarationTypeNode(parameter.ParameterType, nominalDelegates: false,
-                scan: scan, stdlibVocabulary: true, sourceHierarchy: true);
-            return NativeSlotProjection.Join(exact, physical);
-        }
+        TypeNode ExactSlot(ParameterInfo parameter, TypeNode exact) => NativeSlotProjection.CanJoin(exact)
+            ? NativeSlotProjection.Join(exact, SlotDeclaration(parameter.ParameterType, scan), scan.ForwardedTo) : exact;
         var metadata = new ReferenceDotKtMetadata();
         var trusted = false;
         try
@@ -532,7 +528,7 @@ static class ReferenceMetadataReader
                         // argument/inline carrier. The consumer must retarget the generated UnsafeAccessor to the
                         // producer's allocated MethodDef without resolving again from its erased signature.
                         var declarationIdentity = dotKtAuthored
-                            ? KotlinDeclarationIdentityPayload(method)
+                            ? KotlinDeclarationIdentityPayload(method, scan)
                             : null;
                         var intrinsic = ClrIntrinsicOf(method.GetCustomAttributesData());
                         var prop = ClrPropertyOf(method.GetCustomAttributesData());
@@ -1073,7 +1069,7 @@ static class ReferenceMetadataReader
         });
         var identities = attributes.ReadIdentityTable().ToDictionary(pair => pair.Key, pair =>
             pair.Value.Signature is { } signature ? pair.Value with {
-                Signature = new(signature.Parameters.Select(BindProducer).ToArray(), BindProducer(signature.ReturnType)),
+                Signature = new(signature.Parameters.Select(BindProducer).ToArray(), BindProducer(signature.ReturnType), signature.DirectSlots),
             } : pair.Value);
         var types = attributes.ReadTypeTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
             Hierarchy = pair.Value.Hierarchy?.RewriteTypes(BindProducer),
@@ -1186,7 +1182,12 @@ static class ReferenceMetadataReader
             .Select(parameter => GenericParamSourceDeclaration(parameter, scan)).ToArray();
         if (!dotKtAuthored || MemberFacts(method)?.Bounds is not { } bounds) return parameters;
         foreach (var (index, constraints) in bounds)
-            parameters[index].Constraints = constraints.Select(BirGraphValue.CopyType).ToArray();
+        {
+            var selected = physicalParameters[frame?.SourcePosition(index) ?? index];
+            var physical = selected.GetGenericParameterConstraints().Select(t => SlotDeclaration(t, scan)).ToArray();
+            parameters[index].Constraints = NativeSlotProjection.Bounds(constraints, physical, scan.ForwardedTo)
+                .Select(BirGraphValue.CopyType).ToArray();
+        }
         return parameters;
     }
 
@@ -1561,11 +1562,18 @@ static class ReferenceMetadataReader
     static DeclarationIdentityMetadata DeclarationIdentityRecord(MemberInfo declaration) =>
         ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities.GetValueOrDefault(declaration.MetadataToken);
 
-    static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
+    static TypeNode SlotDeclaration(Type type, ScanScope scan) =>
+        DeclarationTypeNode(type, nominalDelegates: true, scan: scan, stdlibVocabulary: true, sourceHierarchy: true);
+
+    static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodInfo declaration, ScanScope scan)
     {
         if (DeclarationIdentityRecord(declaration) is not { PhysicalOnly: false } identity) return null;
-        return new(identity.Id, identity.DistinctName ?? declaration.Name, identity.Signature?.Parameters,
-            identity.Signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
+        var signature = identity.Signature;
+        if (signature?.DirectSlots == true)
+            signature = NativeSlotProjection.Signature(signature, i => SlotDeclaration(i == 0 ?
+                declaration.ReturnType : declaration.GetParameters()[i - 1].ParameterType, scan), scan.ForwardedTo);
+        return new(identity.Id, identity.DistinctName ?? declaration.Name, signature?.Parameters,
+            signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
             identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);
     }
 

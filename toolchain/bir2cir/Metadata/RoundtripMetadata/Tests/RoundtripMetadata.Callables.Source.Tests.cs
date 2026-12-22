@@ -17,6 +17,9 @@ static partial class RoundtripMetadata
         var projected = nativeOwner with { Classifier = new("P", [], "Owner") };
         if (!TypeNodeDataEquality.Equal(NativeSlotProjection.Join(firOwner, nativeOwner), projected) ||
             NativeSlotProjection.Join(firOwner, nativeOwner with { Assembly = "B" }) != firOwner ||
+            !TypeNodeDataEquality.Equal(NativeSlotProjection.Join(new TypeNode.Nullable(firOwner),
+                nativeOwner with { Assembly = "B" }, (name, scope) => name == "P.Owner`1" && scope == "A" ? "B" : null),
+                new TypeNode.Nullable(projected)) ||
             NativeSlotProjection.Join(firOwner, nativeOwner with { Name = "P.Renamed`1" }) != firOwner ||
             !NativeSlotProjection.IsPhysical(projected, nativeOwner) ||
             NativeSlotProjection.IsPhysical(projected, nativeOwner with { Args = [new TypeNode.Tv("type", 0)] }) ||

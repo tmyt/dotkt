@@ -63,6 +63,7 @@ class InheritedGenericOwnerTests {
         val direct = nativeOwner()
         val element = InheritedGenericOwners.IntBridge()
         check(passNativeOwner(direct).Echo(element) === element)
+        check(element.useNativeOwner(direct) === element)
         val value = ImportedIntOwner()
         check(value.Echo(7) == 7)
         check(value.Convert(9, "imported") == "imported")

@@ -1179,6 +1179,16 @@ static void VerifySourceSlotBindings(string dllPath)
     }
     const string nested = "roundtrip.constrainedbound.JointOuter+Inner";
     const string nativeOwner = "roundtrip.inheritedowner.InheritedGenericOwnerKt";
+    var extension = Method(nativeOwner, "useNativeOwner");
+    var binding = attributes.CarrierPayloads(extension, MemberMetadataCodec.AttributeName).Single();
+    var delta = MemberMetadataCodec.Decode(binding.Codec, binding.Content, MemberMetadataTarget.Method,
+        md.GetMethodDefinition(extension).GetGenericParameters().Count, attributes.PhysicalMemberFrame(extension));
+    Require(delta.Bounds == null && delta.Callable is { NullableFrame.SourceArity: 1, SignatureOverrides: null } &&
+            attributes.Member(extension)?.Bounds?[0] is [TypeNode.Fqn { KotlinAssembly: "RoundtripPropertySlot" }],
+        "native extension must retain the storage frame without repeating its FIR argument or bound");
+    Require(md.GetMethodDefinition(Method("roundtrip.inheritedowner.NativeStorage", "get_nested")).GetParameters()
+        .All(p => attributes.CarrierPayloads(p, SlotMetadataCodec.AttributeName).Count == 0),
+        "private nested native slot repeated the physical type");
     foreach (var method in new[] { Method(nativeOwner, "nativeOwner"), Method(nativeOwner, "passNativeOwner"),
         Method("roundtrip.inheritedowner.NativeStorage", "get_saved") })
     {
