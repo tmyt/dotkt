@@ -129,25 +129,17 @@ def _member_payloads(sites, inspector):
 
 
 def property_accessors(owner, inspector=None):
-    """Resolve CLR-native accessor relationships and remaining Kotlin deltas in this CIR owner."""
-    methods = owner.get("methods", [])
+    """Read projected carrier slots: no native Property or FIR declaration on these methods."""
+    assert not owner.get("properties"), owner["name"]
     members = member_payloads(owner, inspector)
-    native = {}
-    for prop in owner.get("properties", []):
-        for role in ("get", "set"):
-            if prop.get(role) is None:
-                continue
-            selected = [method for method in methods
-                        if method["name"] == prop[role]
-                        and [parameter["type"] for parameter in method.get("params", [])] == prop[role + "Sig"]
-                        and method.get("ret") == prop[role + "Ret"]
-                        and len(method.get("typeParams", [])) == prop.get(role + "MethodArity", 0)]
-            assert len(selected) == 1, (prop["name"], role, selected)
-            key = id(selected[0])
-            assert key not in native, (prop["name"], role, selected)
-            native[key] = {"name": prop["name"], "kind": role}
-    return {id(method): native.get(id(method), {}) | members.get(id(method), {}).get("accessor", {})
-            for method in methods}
+    result = {}
+    for method in owner.get("methods", []):
+        member = members.get(id(method), {})
+        accessor = member.get("accessor", {})
+        if accessor and "name" not in accessor:
+            accessor = {**accessor, "name": member["distinctName"]}
+        result[id(method)] = accessor
+    return result
 
 
 def executable_payload(attribute, inspector, keys=None):

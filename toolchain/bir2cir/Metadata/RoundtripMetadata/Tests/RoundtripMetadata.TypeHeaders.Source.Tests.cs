@@ -137,14 +137,22 @@ static partial class RoundtripMetadata
 
         RuntimeTypeHeaderSelfTest(user, richFact with { Entries = Array.Empty<BirRichEnumEntry>() });
         DeferredVarianceSelfTest();
+        var parent = new TypeNode.Fqn("Probe.Base");
+        var facet = new TypeNode.Fqn("Probe.Facet");
         var firOwner = new FirOwner(new DotKt.Klib.Metadata.Class {
             TypeParameter = { new DotKt.Klib.Metadata.TypeParameter { Variance = DotKt.Klib.Metadata.TypeParameter.Types.Variance.Out } }
-        }, 1);
+        }, 1) { Supertypes = [facet, parent] };
         var variant = new TypeMetadata(KotlinTypeRole.Authored, Hierarchy: new(
             Variances: ImmutableSortedDictionary<int, string>.Empty.Add(0, "out")));
         var residual = firOwner.Delta(variant, 1);
         if (!residual.IsEmpty || firOwner.Restore(residual).Hierarchy?.Variances?[0] != "out")
             throw new InvalidOperationException("FIR variance did not round-trip without a binding");
+        var edges = new TypeHierarchyMetadata(Base: parent, Interfaces: [new TypeNode.Fqn("Probe.Generated"), facet]);
+        var mixed = firOwner.Delta(variant with { Hierarchy = edges }, 1);
+        var stored = TypeMetadataCodec.Decode(BirCarrier.DotKtAbiV1, TypeMetadataCodec.Encode(mixed), 1);
+        var restored = firOwner.Restore(stored).Hierarchy;
+        if (restored?.Base != parent || !restored.Interfaces.SequenceEqual(edges.Interfaces))
+            throw new InvalidOperationException("Mixing generated and FIR parents changed the selected base or interface order");
         DataIdentitySelfTest();
         TypeMetadataCodecSelfTest();
         Console.WriteLine("[typed type headers] self-test OK (phase eligibility, exact carrier bytes/order, frames/variance, enum entries, runtime and continuing owners)");
