@@ -6,7 +6,7 @@ from bir_lowering_models import CALL_TARGETS, wire_fields, base, compose_shapes,
 # Only declared selection operands, never names, string literals or plugin data.
 reference_fields = {
     "declarationId", "physicalDeclarationId", "constructorDeclarationId", "delegationDeclarationId",
-    "companionGetterDeclarationId", "companionSetterDeclarationId", "extensionCoreDeclarationId",
+    "companionGetterDeclarationId", "companionSetterDeclarationId",
     "lateinitDeclarationId", "sharedCellConstructorId", "unsafeSignatureTargetDeclarationId",
     "unsafeTargetDeclarationId", "classOverrideEventDeclarationId", "eventDeclarationId",
     "eventRaiseDeclarationId", "targetEventDeclarationId", "_capturedGenericTarget",

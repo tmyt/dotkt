@@ -698,7 +698,8 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 	// `sealed` — carry these source modifiers so a re-consuming Kotlin module can restore them.
 	val mods = classModifiers(fnIface = iface.isFun, sealed = iface.modality == Modality.SEALED)
 	return BirInterfaceDefinition(typeName(iface), null, ifaces, staticFields, emptyList(), methods, allIfaceProps,
-		sourceAttributes(iface.annotations), semanticOwner = semanticOwner, vis = visibility, mods = mods,
+		definitionKey = classDefinitions[iface],
+		attrs = sourceAttributes(iface.annotations), semanticOwner = semanticOwner, vis = visibility, mods = mods,
 		typeParams = typeParameterDeclarations(iface.typeParameters, includeAnnotations = true).takeIf { it.isNotEmpty() })
 }
 
@@ -848,8 +849,12 @@ internal fun BirEmitter.sourceEnumDefinition(e: IrClass): BirEnumDefinition {
 	val visibility = sourceVisOf(e).takeUnless { it == "public" }
 	// The companion is emitted as its own semantic declaration; sourceEnumDefinition must not manufacture a duplicate association.
 	return BirEnumDefinition(typeName(e), entries, sourceAttributes(e.annotations), semanticOwner = semanticOwner,
+		definitionKey = classDefinitions[e],
 		vis = visibility, clrEnum = clrEnumFact, pos = if (explicit) sourcePosition(e) else null)
 }
+
+internal fun IrClass.richEnumApi(kind: IrSyntheticBodyKind): IrSimpleFunction =
+	declarations.filterIsInstance<IrSimpleFunction>().single { (it.body as? IrSyntheticBody)?.kind == kind }
 
 /** A "rich" enum has source-authored state/behavior or per-entry bodies -> can't be a CLR enum. */
 internal fun BirEmitter.isRichEnum(ec: IrClass): Boolean {
@@ -1084,8 +1089,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 		isOverride = true, isVirtual = true, objectOverride = true, vis = "public",
 		overrides = inheritedToString?.let { overrideDeclarations(it) })
 	fun enumApi(kind: IrSyntheticBodyKind, params: List<BirParameter>, ret: TypeNode, body: List<BirStatement>): BirFunctionDeclaration {
-		val declaration = ec.declarations.filterIsInstance<IrSimpleFunction>()
-			.single { (it.body as? IrSyntheticBody)?.kind == kind }
+		val declaration = ec.richEnumApi(kind)
 		val sourceName = declaration.name.asString()
 		return BirFunctionDeclaration(params, ret, body, name = sourceName, generated = true, isStatic = true,
 			isOverride = false, isVirtual = false, vis = "public", declarationId = declarationId(declaration))
@@ -1145,11 +1149,12 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	// enum meaning from those members' spellings or signatures. sourceRichEnumDefinitions likewise does not flatten a companion's
 	// declarations into the enum class.
 	val richEnumEntries = entries.map { ent ->
-		BirRichEnumEntry(ent.name.asString(), ent.name.asString())
+		BirRichEnumEntry(ent.name.asString(), storageDeclarationId(ent, "enum-entry"))
 	}
-	val richEnum = BirRichEnumDeclaration(richEnumEntries, "__name", "__ordinal",
+	val richEnum = BirRichEnumDeclaration(richEnumEntries, storageDeclarationId(ec, "enum-name"), storageDeclarationId(ec, "enum-ordinal"),
 		checkNotNull(valuesM.declarationId), checkNotNull(valueOfM.declarationId))
 	val baseDef = BirClassDefinition(name, null, ifaces, fields.toList(), ctors, methods, enumRich = true,
+		definitionKey = classDefinitions[ec],
 		isAbstract = baseAbstract, vis = sourceVisOf(ec), semanticOwner = semanticTypeOwner(ec), properties = allPropsList,
 		inheritedDefaultAccessors = inheritedDefaultAccessors.takeIf { it.isNotEmpty() },
 		inheritedDefaultMethods = inheritedDefaultMethods.takeIf { it.isNotEmpty() },
@@ -2089,6 +2094,7 @@ internal fun BirEmitter.sourceAnnotationDefinition(klass: IrClass): BirClassDefi
 	val interfaces = klass.superTypes.filter { (it.classifierOrNull?.owner as? IrClass)?.kind == ClassKind.INTERFACE }
 		.map { birType(it) }
 	return BirClassDefinition(typeName(klass), null, interfaces, fields, listOf(ctor), methods,
+		definitionKey = classDefinitions[klass],
 		semanticOwner = semanticTypeOwner(klass), mods = classModifiers(annotation = true), vis = visibility,
 		isAbstract = false, properties = properties, attrs = sourceAttributes(klass.annotations))
 }
@@ -2465,6 +2471,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	// `clrEvents` (§4.2): per-event backing directives for the `by clrEvent()` synthesis — bir2cir's ClrEventImplBinding
 	// turns each into a real `<E>$delegate : D` field + a type-level `clrEventDecl` (the `.event` metadata record).
 	val result = BirClassDefinition(typeName(klass), sourceBase, ifaces, fields, ctors, methods,
+		definitionKey = classDefinitions[klass],
 		localClassifierName = if (captureEnclosingGenerics) (if (klass.name.isSpecial) "" else klass.name.asString()) else null,
 		isAbstract = isAbstract, vis = vis, semanticOwner = semanticOwner, staticSemanticOwner = staticSemanticOwner,
 		outerTypeParamCount = outerTypeParamCount.takeIf { it != 0 },
@@ -2910,7 +2917,8 @@ internal fun BirEmitter.isValueParameter(p: IrValueParameter): Boolean =
  *
  *  It is a SLOT fact rather than a field of the type node because a type node is rebuilt by a dozen bir2cir passes
  *  (ReferenceNullableStrip, NullableGenericErasure, …), any of which would silently drop it — the same reason
- *  `suspendFnType`/`retNullableFlags` are slot facts. bir2cir turns it into `[KotlinContextFunctionType(N)]`.
+ *  `suspendFnType`/`retNullableFlags` are slot facts. A direct FIR type already carries this count;
+ *  bir2cir only needs a separate ABI fact for a slot whose count is unavailable or different.
  *
  *  fir2ir ERASES the arity: `context(A) B.(D) -> E` and `B.(A, D) -> E` are the SAME IrType, so the number cannot be
  *  read off `IrType` at all. It comes from the FIR capture ([kotc.frontend.ClrContextFnTypes]), keyed by this slot's

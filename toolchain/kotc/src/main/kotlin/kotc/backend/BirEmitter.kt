@@ -156,6 +156,8 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 
 	internal var constructedOverrides: kotc.frontend.FirOverrideConstructions? = null
 	internal var classifierIds: kotc.pipeline.ClrFirClassifierIds? = null
+	// Assigned by the FIR serializer only to the IR class it selected.
+	internal val classDefinitions = mutableMapOf<IrClass, String>()
 	internal fun compilerStdlibType(name: String, args: List<TypeNode>? = null): TypeNode.Fqn =
 		TypeNode.Fqn(name, args,
 			kotlinAssembly = if (compilerStdlibSource) null else kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY)

@@ -32,14 +32,14 @@ internal static class CallableVisibilityMetadataInspector
                 var handle = type.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name);
                 Require((md.GetMethodDefinition(handle).Attributes & MethodAttributes.MemberAccessMask) ==
                     MethodAttributes.Public, owner + "." + name + ": physical inline access lost");
-                CheckCarrier(md, handle);
+                CheckSourceVisibility(md, handle);
             }
             foreach (var name in fields)
             {
                 var handle = type.GetFields().Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == name);
                 Require((md.GetFieldDefinition(handle).Attributes & FieldAttributes.FieldAccessMask) ==
                     FieldAttributes.Public, name + ": physical inline field access lost");
-                CheckCarrier(md, handle);
+                CheckSourceVisibility(md, handle);
             }
         }
 
@@ -90,16 +90,16 @@ internal static class CallableVisibilityMetadataInspector
             {
                 var method = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name);
                 Require((md.GetMethodDefinition(method).Attributes & MethodAttributes.MemberAccessMask) == access &&
-                    SourceVisibility(md, method) is null, name + ": matched native access was duplicated or changed");
+                    VisibilityDelta(md, method) is null, name + ": matched native access was duplicated or changed");
             }
             var widened = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "asynchronous");
             Require((md.GetMethodDefinition(widened).Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public,
                 "Task bridge physical access changed");
-            CheckCarrier(md, widened, "protected");
+            CheckSourceVisibility(md, widened, "protected");
 
             var field = owner.GetFields().Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == "field");
             Require((md.GetFieldDefinition(field).Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Family &&
-                SourceVisibility(md, field) is null, "matched native field access was duplicated or changed");
+                VisibilityDelta(md, field) is null, "matched native field access was duplicated or changed");
         }
 
         var fragment = Fragment(klibPath, package);
@@ -122,7 +122,7 @@ internal static class CallableVisibilityMetadataInspector
         {
             Require(!handle.IsNil && (md.GetMethodDefinition(handle).Attributes & MethodAttributes.MemberAccessMask)
                 == MethodAttributes.Public, "PublishedApi event lost native public access");
-            CheckCarrier(md, handle);
+            CheckSourceVisibility(md, handle);
         }
         foreach (var field in native.GetFields().Select(md.GetFieldDefinition))
             Require((field.Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Private,
@@ -162,8 +162,8 @@ internal static class CallableVisibilityMetadataInspector
                     (unpromoted ? MethodAttributes.Assembly : MethodAttributes.Public),
                     owner + "." + name + ": selected CLR slot accessibility changed");
                 if (unpromoted)
-                    Require(SourceVisibility(md, handle) is null, owner + "." + name + ": matching internal access was duplicated");
-                else CheckCarrier(md, handle);
+                    Require(VisibilityDelta(md, handle) is null, owner + "." + name + ": matching internal access was duplicated");
+                else CheckSourceVisibility(md, handle);
             }
 
             var source = fragment.Class.Single(type => QualifiedName(fragment, type.FqName) == package + "." + owner);
@@ -182,7 +182,7 @@ internal static class CallableVisibilityMetadataInspector
             TypeName(md, handle) == package + ".PublicDerived"));
         var publicHook = publicType.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "hook");
         Require((md.GetMethodDefinition(publicHook).Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public
-            && SourceVisibility(md, publicHook) is null, "explicit public override was made source-internal");
+            && VisibilityDelta(md, publicHook) is null, "explicit public override was made source-internal");
         var publicSource = fragment.Class.Single(type => QualifiedName(fragment, type.FqName) == package + ".PublicDerived");
         Require((publicSource.Function.Single(function => Name(fragment, function.Name) == "hook" &&
             function.ValueParameter.Count == 0).Flags & 14) == 6, "public override KLIB visibility changed");
@@ -212,7 +212,7 @@ internal static class CallableVisibilityMetadataInspector
         var hook = type.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "hook");
         Require((md.GetMethodDefinition(hook).Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public,
             "referenced override lost public physical access");
-        CheckCarrier(md, hook);
+        CheckSourceVisibility(md, hook);
     }
 
     public static void VerifyReference(string dllPath, string klibPath)
@@ -224,7 +224,7 @@ internal static class CallableVisibilityMetadataInspector
             TypeName(md, handle) == "roundtrip.callablemetadata.PublishedCallableMetadataKt"));
         var helper = type.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "metadataHelper");
         var method = md.GetMethodDefinition(helper);
-        CheckCarrier(md, helper);
+        CheckSourceVisibility(md, helper);
         Require((method.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public,
             "reference helper lost public physical access");
         // Opaque value transport does not remove the independent source/storage frame or its source constraint.
@@ -285,10 +285,10 @@ internal static class CallableVisibilityMetadataInspector
         }
     }
 
-    static void CheckCarrier(MetadataReader md, EntityHandle handle, string expected = "internal") =>
-        Require(SourceVisibility(md, handle) == expected, "source visibility changed");
+    static void CheckSourceVisibility(MetadataReader md, EntityHandle handle, string expected = "internal") =>
+        Require(new MetadataAttributes(md).SourceCallableVisibility(handle) == expected, "source visibility changed");
 
-    static string? SourceVisibility(MetadataReader md, EntityHandle handle) =>
+    static string? VisibilityDelta(MetadataReader md, EntityHandle handle) =>
         new MetadataAttributes(md).Member(handle)?.Visibility;
 
     static bool HasCarrier(MetadataReader md, EntityHandle handle, string name) =>

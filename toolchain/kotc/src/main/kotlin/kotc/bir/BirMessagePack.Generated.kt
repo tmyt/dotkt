@@ -2270,7 +2270,7 @@ internal object BirMessagePack {
 
     private fun writeBirInterfaceDefinition(value: BirInterfaceDefinition, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(9 + (if (value.semanticOwner == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.typeParams == null) 0 else 1))
+        packer.packMapHeader(9 + (if (value.semanticOwner == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.definitionKey == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("kind")
@@ -2336,6 +2336,10 @@ internal object BirMessagePack {
         for (item0 in value.attrs) {
             writeBirAttribute(item0, packer, depth + 1 + 1)
         }
+        value.definitionKey?.let { child ->
+            packer.packString("definitionKey")
+            MessagePackText.write(packer, child)
+        }
     }
 
     private fun writeBirEnumEntryDeclaration(value: BirEnumEntryDeclaration, packer: MessagePacker, depth: Int) {
@@ -2368,7 +2372,7 @@ internal object BirMessagePack {
 
     private fun writeBirEnumDefinition(value: BirEnumDefinition, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.semanticOwner == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.clrEnum == null) 0 else 1) + (if (value.pos == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.semanticOwner == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.clrEnum == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.definitionKey == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("kind")
@@ -2401,11 +2405,15 @@ internal object BirMessagePack {
             packer.packString("pos")
             writeBirDeclarationPosition(child, packer, depth + 1)
         }
+        value.definitionKey?.let { child ->
+            packer.packString("definitionKey")
+            MessagePackText.write(packer, child)
+        }
     }
 
     private fun writeBirClassDefinition(value: BirClassDefinition, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(7 + (if (value.generated == null) 0 else 1) + (if (value.localClassifierName == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.properties == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.staticSemanticOwner == null) 0 else 1) + (if (value.outerTypeParamCount == null) 0 else 1) + (if (value.outerTypeParamOffset == null) 0 else 1) + (if (value.kotlinCompanion == null) 0 else 1) + (if (value.inheritedDefaultAccessors == null) 0 else 1) + (if (value.inheritedDefaultMethods == null) 0 else 1) + (if (value.inheritedClassMethods == null) 0 else 1) + (if (value.iteratorImplementation == null) 0 else 1) + (if (value.clrEvents == null) 0 else 1) + (if (value.clrEventForwarders == null) 0 else 1) + (if (value.enumRich == null) 0 else 1) + (if (value.richEnum == null) 0 else 1) + (if (value.clrClassAbi == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.generated == null) 0 else 1) + (if (value.localClassifierName == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.properties == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.staticSemanticOwner == null) 0 else 1) + (if (value.outerTypeParamCount == null) 0 else 1) + (if (value.outerTypeParamOffset == null) 0 else 1) + (if (value.kotlinCompanion == null) 0 else 1) + (if (value.inheritedDefaultAccessors == null) 0 else 1) + (if (value.inheritedDefaultMethods == null) 0 else 1) + (if (value.inheritedClassMethods == null) 0 else 1) + (if (value.iteratorImplementation == null) 0 else 1) + (if (value.clrEvents == null) 0 else 1) + (if (value.clrEventForwarders == null) 0 else 1) + (if (value.enumRich == null) 0 else 1) + (if (value.richEnum == null) 0 else 1) + (if (value.clrClassAbi == null) 0 else 1) + (if (value.definitionKey == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("kind")
@@ -2566,6 +2574,10 @@ internal object BirMessagePack {
         value.clrClassAbi?.let { child ->
             packer.packString("clrClassAbi")
             packer.packBoolean(child)
+        }
+        value.definitionKey?.let { child ->
+            packer.packString("definitionKey")
+            MessagePackText.write(packer, child)
         }
     }
 

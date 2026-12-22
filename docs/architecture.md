@@ -78,7 +78,7 @@ means no shipped definition. The runtime row owns the physical name, owner and s
 The split prevents frontend declarations, binding metadata, and executable implementations from being treated as one interchangeable artifact.
 
 A compiler-authored representation declaration can carry its exact Kotlin classifier through the existing
-`KotlinTypeMetadata` representation metadata. That declaration association survives in both stdlib twins, unlike ordinary runtime
+`KotlinDotKtAbi` representation metadata. That declaration association survives in both stdlib twins, unlike ordinary runtime
 parameter/result source-slot metadata. `dll2klib` decodes a local TypeDef and an exactly resolved referenced
 TypeRef from the same trusted definition metadata; it never recovers source identity from physical names.
 

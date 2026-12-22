@@ -5,7 +5,7 @@
   "description": "The compiler's internal interchange contract. Source BIR (kotc→bir2cir) and physical CLR CIR (bir2cir→ilemit) have distinct phase-owned definitions maintained here. Typed records and codecs are generated from those definitions. The source-node profile is still partial during migration; it is not yet a closed reader for every BIR producer. Internal ABI compatibility across compiler versions is not promised.",
 
   "type": "object",
-  "$comment": "A BIR/CIR file is a compilation unit. KotlinMetadata uses klib-metadata/1, KotlinClrBinding uses clr-binding/1 and KotlinBody uses bir-msgpack/1. Release compression adds +deflate before /1. KotlinBody's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
+  "$comment": "A BIR/CIR file is a compilation unit. KotlinMetadata uses klib-metadata/1, KotlinDotKtAbi uses dotkt-abi/1 and KotlinBody uses bir-msgpack/1. Release compression adds +deflate before /1. KotlinBody's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
   "properties": {
     "kotlinMetadata": { "type": "string", "description": "Base64 of a MessagePack pair: the binary FIR module header/fragment envelope and a map of byte offsets within it to temporary declaration keys. The keys are consumed during lowering, never shipped in the FIR fragments." },
     "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" }, "description": "CIR assembly attribute applications, emitted literally after local constructors receive metadata tokens" },
@@ -116,14 +116,6 @@
         "sourceDeclaration": { "type": "string" }, "name": { "type": "string" }
       }, "additionalProperties": false
     },
-    "birPendingPropertyPlacement": {
-      "type": "object", "x-dotkt-model": { "name": "BirPendingPropertyPlacement", "domain": "birLoweringValues" },
-      "properties": {
-        "storageOwner": { "type": "string" }, "storageField": { "type": "string" },
-        "stateOwner": { "type": "string" }, "stateDeclaration": { "type": "string" },
-        "extensionCore": { "type": "string" }
-      }, "additionalProperties": false
-    },
     "birPendingCompanionExtension": {
       "type": "object", "x-dotkt-model": { "name": "BirPendingCompanionExtension", "domain": "birLoweringValues" },
       "properties": {
@@ -170,7 +162,7 @@
     },
     "birStaticCarrier": {
       "type": "object", "x-dotkt-model": { "name": "BirStaticCarrier", "domain": "birLoweringValues" },
-      "properties": { "owner": { "type": "string" }, "protectedNested": { "type": "array", "items": { "type": "string" } } },
+      "properties": { "owner": { "type": "string" }, "ownerDefinition": { "type": "string" } },
       "required": ["owner"], "additionalProperties": false
     },
     "birCompanionCarrier": {
@@ -904,7 +896,7 @@
         "_physicalDeclarationSignature": { "type": "boolean" },
         "retKotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "_preparedDelegateReturnArgument": { "type": "boolean" },
-        "lateinit": { "type": "boolean" }, "extensionCoreDeclarationId": { "type": "string" },
+        "lateinit": { "type": "boolean" }, "extensionWrapper": { "type": "boolean" },
         "nullableGenericRet": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableGenericSuspendRet": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "declarationSourceName": { "type": "string" },
@@ -918,7 +910,7 @@
         "kotlinPropertyAccessorCarrier": { "$ref": "#/$defs/eventPropertySourceFacts" },
         "signatureOverrideDeclarations": { "type": "array", "items": { "type": "string" } },
         "reflectedWitnessIndices": { "type": "array", "items": { "type": "integer" } },
-        "roundtripPropertyPlacement": { "$ref": "#/$defs/birPendingPropertyPlacement", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "lateinitQuery": { "type": "string" },
         "roundtripCompanionExtension": { "$ref": "#/$defs/birPendingCompanionExtension", "x-dotkt-frame-role": "FrozenSourceFact" }
       } },
       "properties": {
@@ -943,7 +935,6 @@
     },
     "birConstructor": {
       "type": "object", "x-dotkt-model": { "name": "BirConstructor", "domain": "birCoreValues", "executionFrame": [], "loweringProperties": {
-        "declarationSignatureAllocation": { "type": "boolean" },
         "roundtripMetadataPending": { "type": "boolean" },
         "roundtripCallableVisibility": { "type": "string" },
         "roundtripDeclarationIdentity": { "$ref": "#/$defs/birRoundtripDeclarationIdentity", "x-dotkt-frame-role": "FrozenSourceFact" }
@@ -1025,7 +1016,8 @@
         "base": { "oneOf": [{ "$ref": "#/$defs/type" }, { "type": "null" }] },
         "interfaces": { "type": "array", "items": { "$ref": "#/$defs/type" } }, "fields": { "type": "array", "items": { "$ref": "#/$defs/birFieldDeclaration" } },
         "ctors": { "type": "array", "items": { "$ref": "#/$defs/birConstructor" } }, "methods": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } },
-        "properties": { "type": "array", "items": { "$ref": "#/$defs/birPropertyDeclaration" } }, "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }
+        "properties": { "type": "array", "items": { "$ref": "#/$defs/birPropertyDeclaration" } }, "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
+        "definitionKey": { "type": "string", "description": "Opaque compilation-local link from the FIR class to this declaration." }
       },
       "required": ["name", "kind", "base", "interfaces", "fields", "ctors", "methods", "properties", "attrs"], "additionalProperties": false
     },
@@ -1055,7 +1047,8 @@
       "properties": {
         "name": { "type": "string" }, "kind": { "const": "enum" }, "semanticOwner": { "type": "string" }, "vis": { "type": "string" },
         "clrEnum": { "$ref": "#/$defs/birClrEnumDeclaration" }, "entries": { "type": "array", "items": { "$ref": "#/$defs/birEnumEntryDeclaration" } },
-        "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }, "pos": { "$ref": "#/$defs/birDeclarationPosition" }
+        "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }, "pos": { "$ref": "#/$defs/birDeclarationPosition" },
+        "definitionKey": { "type": "string", "description": "Opaque compilation-local link from the FIR class to this declaration." }
       },
       "required": ["name", "kind", "entries", "attrs"], "additionalProperties": false
     },
@@ -1080,7 +1073,8 @@
         "clrEvents": { "type": "array", "items": { "$ref": "#/$defs/birClrEventBacking" } },
         "clrEventForwarders": { "type": "array", "items": { "$ref": "#/$defs/birClrEventForwarder" } },
         "enumRich": { "type": "boolean" }, "richEnum": { "$ref": "#/$defs/birRichEnumDeclaration" },
-        "clrClassAbi": { "const": true, "description": "Source opt-in to an ordinary CLR declaration contract; not an emitted attribute." }
+        "clrClassAbi": { "const": true, "description": "Source opt-in to an ordinary CLR declaration contract; not an emitted attribute." },
+        "definitionKey": { "type": "string", "description": "Opaque compilation-local link from the FIR class to this declaration." }
       },
       "required": ["name", "kind", "base", "interfaces", "fields", "ctors", "methods"], "additionalProperties": false
     },
@@ -1799,7 +1793,7 @@
           "type": "array", "items": { "$ref": "#/$defs/type" },
           "x-dotkt-kotlin": false,
           "x-dotkt-omit-empty": true,
-          "description": "Reference-metadata-only: the CONTEXT parameters of a Kotlin context function type, supplied structurally or restored from the context count in [KotlinSlotMetadata] while constructing the reference KLIB. `context(A) B.(D) -> E` reads back as ctx=[A], recv=B, params=[D]. kotc BIR MUST omit it — there the fact rides the declaration-slot key `ctxFnType`, because a type node is rebuilt by many lowering passes and would lose it."
+          "description": "Reference-metadata-only: the CONTEXT parameters of a Kotlin context function type, supplied structurally or restored from the context count in [KotlinDotKtAbi] while constructing the reference KLIB. `context(A) B.(D) -> E` reads back as ctx=[A], recv=B, params=[D]. kotc BIR MUST omit it — there the fact rides the declaration-slot key `ctxFnType`, because a type node is rebuilt by many lowering passes and would lose it."
         },
         "clr":     {
           "x-dotkt-kotlin": false,
@@ -2009,7 +2003,7 @@
         "extensionReceiver": { "const": true },
         "override":   { "const": true }, "abstract":  { "const": true },
         "open":       { "const": true },
-        "suspend":    { "const": true, "$comment": "BIR-only. The Kotlin `suspend` modifier is consumed by bir2cir — the cold-core lowering rewrites the declaration into a state machine + `$dotkt_suspend` cold entry + Task bridge, and RoundtripMetadata records the Suspend flag in [KotlinMemberMetadata]. The modifier never reaches CIR." },
+        "suspend":    { "const": true, "$comment": "BIR-only. The Kotlin `suspend` modifier is consumed by bir2cir — the cold-core lowering rewrites the declaration into a state machine + `$dotkt_suspend` cold entry + Task bridge, and RoundtripMetadata stores the suspend ABI delta, if needed, in [KotlinDotKtAbi]. The modifier never reaches CIR." },
         "data":       { "const": true }, "sealed":    { "const": true },
         "inner":      { "const": true }, "enum":      { "const": true },
         "fun":        { "const": true }, "annotation":{ "const": true },
@@ -2984,16 +2978,16 @@
             "type": "object",
             "properties": {
               "name": { "type": "string", "minLength": 1, "$comment": "Kotlin source entry name." },
-              "field": { "type": "string", "minLength": 1, "$comment": "Exact physical singleton field name." }
+              "field": { "type": "string", "minLength": 1, "$comment": "Selected singleton field declaration id." }
             },
             "required": ["name", "field"],
             "additionalProperties": false
           }
         },
-        "name": { "type": "string", "minLength": 1, "$comment": "Exact physical instance field carrying Enum.name." },
-        "ordinal": { "type": "string", "minLength": 1, "$comment": "Exact physical instance field carrying Enum.ordinal." },
-        "values": { "type": "string", "minLength": 1, "$comment": "Exact physical static values method name." },
-        "valueOf": { "type": "string", "minLength": 1, "$comment": "Exact physical static valueOf method name." }
+        "name": { "type": "string", "minLength": 1, "$comment": "Selected Enum.name field declaration id." },
+        "ordinal": { "type": "string", "minLength": 1, "$comment": "Selected Enum.ordinal field declaration id." },
+        "values": { "type": "string", "minLength": 1, "$comment": "Selected values method declaration id." },
+        "valueOf": { "type": "string", "minLength": 1, "$comment": "Selected valueOf method declaration id." }
       },
       "required": ["entries", "name", "ordinal", "values", "valueOf"],
       "additionalProperties": false
@@ -3074,7 +3068,7 @@
         },
         "staticCarrier": {
           "type": "object",
-          "$comment": "bir2cir-only explicit association on the non-generic physical carrier of a generic Kotlin owner's companion-block static surface. RoundtripMetadata consumes it into KotlinTypeMetadata key 7; dll2klib merges the carrier declarations back into owner.",
+          "$comment": "bir2cir-only explicit association on the non-generic physical carrier of a generic Kotlin owner's companion-block static surface. RoundtripMetadata publishes the selected owner TypeDef in KotlinDotKtAbi key 7; dll2klib merges the carrier declarations back into owner.",
           "properties": { "owner": { "type": "string" } },
           "required": ["owner"],
           "additionalProperties": false
@@ -3293,7 +3287,7 @@
         "delegationDeclarationId": { "type": "string", "$comment": "BIR-only frontend-selected Kotlin constructor identity for this/base delegation; consumed into exact localCtorIndex or baseCtorRef." },
         "delegationNativeKey": { "type": "string", "$comment": "Exact open declaration selected from a projected native constructor. Shared by optional-value reading and final baseCtorRef binding, never re-derived from an erased Kotlin signature." },
         "declarationId": { "type": "string", "$comment": "Frontend-selected declaration key within this build, or a module-qualified MethodDef reference for an imported Kotlin declaration. Local definition operands are linked at emission." },
-        "declarationSourceName": { "type": "string", "$comment": "#395 bir2cir hand-off preserving the Kotlin source name when declarationId receives a different physical CLR name. Retained as a callable fact in KotlinClrBinding when required." },
+        "declarationSourceName": { "type": "string", "$comment": "#395 bir2cir hand-off preserving the Kotlin source name when declarationId receives a different physical CLR name. Retained as a callable fact in KotlinDotKtAbi when required." },
         "explicitClrName": { "type": "string", "$comment": "#402 BIR-only source-authored physical MethodDef name from @ClrName or its @JvmName compatibility alias. bir2cir validates and consumes it during final CLR signature allocation; it is forbidden in CIR." },
         "extern":     { "type": "boolean", "$comment": "CIR-only: bodyless CLR extern method. bir2cir uses this for caller-side UnsafeAccessor declarations; ilemit defines the signature/attributes one-to-one and emits no IL body." },
         "pinvoke":    { "$ref": "#/$defs/pinvoke", "$comment": "CIR-only normalized CLR MethodImport descriptor; requires extern:true and a bodyless static non-generic declaration." },

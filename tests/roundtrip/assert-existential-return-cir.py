@@ -26,7 +26,7 @@ with open(sys.argv[2], encoding="utf-8") as stream:
     root = json.load(stream)
 
 decoded_types = slot_payloads(((node, "retAttrs", "Return") for node in objects(root)
-                               if "retAttrs" in node), sys.argv[3])
+                               if "retAttrs" in node), sys.argv[3], documents=[root])
 
 
 def return_types(method):

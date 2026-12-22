@@ -94,8 +94,8 @@ sealed partial class ReferenceMetadataIndex
             typeof(ReferenceMetadataIndex).Assembly.Location });
         var list = new TypeNode.Fqn("kotlin.collections.List", new TypeNode[] { new TypeNode.Tv("type", 0) });
         index._assembliesByName[BottomProofReference].DotKt.Declare(typeof(BottomProofList<>).FullName, arity: 1,
-            kotlin: true, sourceName: "ReferencedList", shape: new ReferenceTypeShape(1, "class", null, new[] { list },
-                new TypeHierarchyMetadata(Interfaces: System.Collections.Immutable.ImmutableArray.Create<TypeNode>(list))));
+            kotlin: true, sourceName: "ReferencedList", shape: new ReferenceTypeShape(1, "class", null, [],
+                new TypeHierarchyMetadata(Interfaces: [list], InterfaceRows: [-1])));
         return index.ReindexFixtureReference(BottomProofReference);
     }
 }

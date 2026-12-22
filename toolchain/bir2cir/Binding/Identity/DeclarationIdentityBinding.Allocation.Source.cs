@@ -40,7 +40,7 @@ static partial class DeclarationIdentityBinding
                             || method.ClrBaseImpls.OrEmpty().Length != 0 || DeclarationSignatureIdentity.HasSelectedClassSlot(method),
                         method.ClrInterfaceImpls.OrEmpty().Length != 0 || method.Overrides.OrEmpty().Length != 0,
                         ownerKind == "interface", method.SignatureOverrideDeclarations.OrEmpty(),
-                        method.Generated.OrDefault() && !method.ExtensionCoreDeclarationId.HasValue
+                        method.Generated.OrDefault() && !method.ExtensionWrapper.OrDefault()
                             && !IsInheritedAwaitProjection(method.DeclarationId.OrDefault()),
                         generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault())));
         }

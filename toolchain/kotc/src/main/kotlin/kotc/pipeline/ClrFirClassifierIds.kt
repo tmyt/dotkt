@@ -29,6 +29,7 @@ internal class ClrFirClassifierIds {
     private val roots = mutableMapOf<Identity, String>()
     private val logicalIds = mutableMapOf<ClassId, Identity>()
     private val boundSymbols = java.util.IdentityHashMap<FirClassLikeSymbol<*>, Identity>()
+    private val nativeOwners = mutableMapOf<Identity, String>()
     private val stdlibSources = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<DeserializedContainerSource, Boolean>())
 
     fun registerStdlibSource(source: DeserializedContainerSource) { stdlibSources.add(source) }
@@ -73,6 +74,7 @@ internal class ClrFirClassifierIds {
         roots.clear()
         logicalIds.clear()
         boundSymbols.clear()
+        nativeOwners.clear()
         stdlibSources.clear()
         displayNames.clear()
         displayMatcher = null
@@ -99,9 +101,13 @@ internal class ClrFirClassifierIds {
         return scoped
     }
 
-    fun bind(symbol: FirClassLikeSymbol<*>, logical: ClassId, assembly: String) {
-        boundSymbols[symbol] = Identity(logical, assembly)
+    fun bind(symbol: FirClassLikeSymbol<*>, logical: ClassId, assembly: String, nativeOwner: String? = null) {
+        val identity = Identity(logical, assembly)
+        boundSymbols[symbol] = identity
+        if (nativeOwner != null) nativeOwners[identity] = nativeOwner
     }
+
+    fun nativeOwner(identity: Identity): String? = nativeOwners[identity]
 
     fun identity(symbol: FirClassLikeSymbol<*>): Identity? = boundSymbols[symbol]
 

@@ -27,10 +27,9 @@ sealed partial class ValueRepresentationLowering
             {
                 var parent = owner.Base.OrDefault();
                 if (parent == null || parent.Equals(AliasFace(parent))) parent = null;
-                var interfaces = owner.Interfaces.OrEmpty().Where(type => !type.Equals(AliasFace(type)))
-                    .Select(BirGraphValue.CopyType).ToArray();
                 var before = NullableRepresentationViews.TypeFacts(node);
-                var after = (before ?? SourceTypeFacts.Empty).Merge(BirGraphValue.CopyType(parent), interfaces, null);
+                var after = (before ?? SourceTypeFacts.Empty).Merge(BirGraphValue.CopyType(parent),
+                    owner.Interfaces.OrEmpty(), null, type => !type.Equals(AliasFace(type)));
                 if (!ReferenceEquals(after, before ?? SourceTypeFacts.Empty)) NullableRepresentationViews.SetTypeFacts(node, after);
             }
             node.VisitOwnChildSlots((field, role, slot) => {

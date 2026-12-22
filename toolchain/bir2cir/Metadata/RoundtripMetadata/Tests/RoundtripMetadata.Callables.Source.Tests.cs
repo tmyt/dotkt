@@ -36,7 +36,7 @@ static partial class RoundtripMetadata
         var constructorSlots = new[] { constructorSlot };
         var constructor = new BirConstructor { RoundtripMetadataPending = true,
             RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
-                DeclarationId = "constructor", DeclarationSourceName = "sourceConstructor", DeclarationSignatureAllocation = true,
+                DeclarationId = "constructor", DeclarationSourceName = "sourceConstructor",
             }, Params = constructorSlots };
         var normalConstructor = (BirConstructor)constructor.DeepClone();
         var normalSlots = normalConstructor.Params.Value;
@@ -47,12 +47,11 @@ static partial class RoundtripMetadata
         } };
         CompleteMetadata(normalFile, runtimeMode: false);
         FinalizeDeclarationRecords(normalFile, runtimeMode: false);
-        var normalPayload = IdentityPayload(normalConstructor.Attrs.Value.Single(), constructor: true);
-        if (normalPayload is not { SignatureAllocated: true, DistinctName: null }
+        if (normalConstructor.Attrs.OrEmpty().Length != 0
             || !ReferenceEquals(normalConstructor.Params.Value, normalSlots) || !ReferenceEquals(normalSlots[0], normalSlot)
             || !ReferenceEquals(normalSlot.Type.Value, normalSignature) || normalConstructor.RoundtripDeclarationIdentity.IsPresent
             || normalConstructor.RoundtripMetadataPending.IsPresent)
-            throw new InvalidOperationException("Normal constructor metadata lost .ctor naming, allocation ownership or exact parameter objects");
+            throw new InvalidOperationException("Constructor needs only the selected CLI signature, including its modifiers");
         var owner = new BirClassDefinition { Name = "Probe", Methods = new[] { first, second }, Ctors = new[] { constructor } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } };
         CompleteMetadata(file, runtimeMode: true);
@@ -91,7 +90,7 @@ static partial class RoundtripMetadata
 
         static void MustReject(byte[] bytes, int arity, bool constructor = false)
         {
-            try { DeclarationIdentityCodec.Decode(BirCarrier.BindingV1, bytes, arity, constructor); }
+            try { DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1, bytes, arity, constructor); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current declaration record was accepted");
         }
@@ -120,7 +119,8 @@ static partial class RoundtripMetadata
             KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
                 Name = "value", Kind = "get", Association = "property", SourceAssociation = "source", EventAdderId = "adder-id", Inherited = true,
             },
-            RetKotlinType = sourceType, RetNullableFlags = new[] { 2 }, RetSuspendFnType = sourceType,
+            RetKotlinType = new TypeNode.Fqn("System.Threading.Tasks.Task`1", [sourceType]),
+            RetNullableFlags = new[] { 2 }, RetSuspendFnType = sourceType,
             RetCtxFnType = 1, NullableGenericRet = sourceType,
         };
         var lateParameter = new BirParameter { Name = "late", KotlinType = sourceType };
@@ -140,9 +140,7 @@ static partial class RoundtripMetadata
             Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = "Probe.Owner", Kind = "class", Methods = Array.Empty<BirFunctionDeclaration>(),
                 Fields = new[] { field, backing, initOnlyField, literalField } } },
             Properties = new[] { property } };
-        StampPropertyStorage(method, "Probe", "storage");
-        StampLateinitState(method, "Probe", "state-declaration-id");
-        StampExtensionCore(late, "core");
+        method.LateinitQuery = "state-declaration-id";
         var encoded = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(encoded)) file.WriteJson(writer);
         if (!file.StructurallyEquals(BirGraphJson.ReadFile(encoded.WrittenSpan.ToArray()))
@@ -174,8 +172,9 @@ static partial class RoundtripMetadata
         {
             var slot = target == SlotMetadataTarget.Field
                 ? MemberPayload(attributes[^1], target: MemberMetadataTarget.Field).FieldSlot : SlotPayload(attributes[^1], target);
-            if (!TypeNodeDataEquality.Equal(slot.Exact, sourceType) || !ReferenceEquals(slot.Exact, slot.SuspendFunction)
-                || !ReferenceEquals(slot.Exact, slot.Erased) || slot.ContextCount != (target == SlotMetadataTarget.Parameter ? 2
+            if (!TypeNodeDataEquality.Equal(slot.SuspendFunction, sourceType) || !ReferenceEquals(slot.SuspendFunction, slot.Erased)
+                || (target == SlotMetadataTarget.Return ? slot.Exact != null : !ReferenceEquals(slot.Exact, slot.SuspendFunction))
+                || slot.ContextCount != (target == SlotMetadataTarget.Parameter ? 2
                     : target == SlotMetadataTarget.Return ? 1 : 0)
                 || slot.Role != (target == SlotMetadataTarget.Parameter ? DeclarationSlotRole.ContextParameter : DeclarationSlotRole.Ordinary))
                 throw new InvalidOperationException("Slot record lost a source type role or its context and receiver metadata");
@@ -187,7 +186,7 @@ static partial class RoundtripMetadata
             RoundtripReturnSlot = new BirPendingSlotMetadata { Exact = sourceType },
             Params = new[] { new BirParameter { RoundtripSlot = new BirPendingSlotMetadata { Exact = sourceType } } },
         };
-        FinalizeMethodSlotMetadata(bridge, [], null);
+        FinalizeMethodSlotMetadata(bridge, [], null, null, positional: false);
         if (bridge.RetAttrs.IsPresent || bridge.Params.Value[0].Attrs.IsPresent ||
             bridge.RoundtripReturnSlot.IsPresent || bridge.Params.Value[0].RoundtripSlot.IsPresent)
             throw new InvalidOperationException("A private MethodImpl body repeated the declared slots");
@@ -197,6 +196,32 @@ static partial class RoundtripMetadata
         FinalizeDeclarationRecords(suspendFile, runtimeMode: false);
         if (suspend.SuspendResult.IsPresent || MemberPayload(suspend.Attrs.Value.Single()).SuspendResult?.Resolve(null) != sourceType)
             throw new InvalidOperationException("Logical suspend payload was not consumed by its metadata writer");
+        // A synchronous drain can retain an allocation signature when overloaded.
+        // Neither form may default to the FIR suspend convention.
+        var unit = new TypeNode.Fqn("kotlin.Unit");
+        var linked = new FirLinks { "entry" };
+        linked.Types.Add("entry", new(new([], unit), null, SuspendResult: unit));
+        foreach (var allocated in new[] { false, true })
+        {
+            var declaration = new BirRoundtripDeclarationIdentity { DeclarationId = "entry",
+                DeclarationSourceName = "entry" };
+            if (allocated) declaration.DeclarationSemanticSignature = new SourceDeclarationSignature([], unit);
+            var drain = new BirFunctionDeclaration { Name = "entry", Params = Array.Empty<BirParameter>(),
+                Ret = unit, RoundtripDeclarationIdentity = declaration };
+            FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { drain } }, false, firLinks: linked);
+            if (MemberPayload(drain.Attrs.Value.Single()).Flags != MemberFlags.NonPositionalSlots)
+                throw new InvalidOperationException("Synchronous entry inherited its source suspend calling convention");
+        }
+        // A plugin-added argument changes the signature, not where the receiver lives.
+        var transformed = new FirLinks { "hosted" };
+        transformed.Transformed.Add("hosted");
+        var hosted = new BirFunctionDeclaration { Name = "hosted", Ret = unit, Static = true,
+            Params = new[] { new BirParameter { Type = new TypeNode.Fqn("kotlin.Int") } },
+            RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = "hosted" },
+            RoundtripMemberFlags = (int)MemberFlags.ReceiverOnHost };
+        FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { hosted } }, false, firLinks: transformed);
+        if (!MemberPayload(hosted.Attrs.Value.Single()).OmitsReceiver)
+            throw new InvalidOperationException("Transformed companion entry would expose its first argument as a receiver");
         var identity = MemberPayload(method.Attrs.Value[1], arity: 1, physical: new(1, 1, 0, true)).Callable;
         if (identity.SignatureAllocated || identity.Reified is not { Length: 0 }
             || identity.NullableFrame == null || identity.Signature?.ReturnType != sourceType
@@ -211,10 +236,8 @@ static partial class RoundtripMetadata
         if (member.Flags != MemberFlags.Suspend
             || member.Bounds?[0].SingleOrDefault() != sourceType)
             throw new InvalidOperationException("Typed callable metadata lost source function flags or method bounds");
-        if (member.Storage != new MemberPropertyStorage("Probe", "storage")
-            || member.LateinitState != new MemberLateinitState("Probe", "state-declaration-id")
-            || MemberPayload(late.Attrs.Value.Single()) != new MemberMetadata(ExtensionCore: "core")
-            || method.RoundtripPropertyPlacement.IsPresent || late.RoundtripPropertyPlacement.IsPresent)
+        if (member.LateinitState != "state-declaration-id"
+            || method.LateinitQuery.IsPresent || late.LateinitQuery.IsPresent)
             throw new InvalidOperationException("Property placement lost an edge or crossed the CIR boundary");
         if (member.Accessor != new MemberPropertyAccessor("value", "get", "property", "source", "adder-id", true))
             throw new InvalidOperationException("Typed accessor metadata changed selected field presence or values");
@@ -276,20 +299,20 @@ static partial class RoundtripMetadata
 
     static void PreparationClockSelfTest(TypeNode type)
     {
-        var original = new BirFunctionDeclaration { Name = "before", DeclarationId = "id", DeclarationSourceName = "source",
+        var original = new BirFunctionDeclaration { Name = "before", DeclarationId = "id", DeclarationSourceName = "source", Virtual = true,
             Mods = new BirModifiers { Suspend = true }, MethodTypeParameterBoundsPre = new SourceBoundsSnapshot(new Dictionary<int, TypeNode[]> { [0] = new[] { type } }),
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Params = new[] { new BirParameter { Name = "p", Type = type } } };
         var frame = new NullableRepresentationFrame(1, Array.Empty<int>());
         var signature = new SourceDeclarationSignature(new[] { type }, type);
         var indices = Array.Empty<int>();
-        original.DeclarationSignatureAllocation = false;
+        original.DeclarationSignatureAllocation = true;
         original.DeclarationSemanticSignature = signature;
         original.SemanticReifiedIndices = indices;
         original.NullableWitnessIndices = OptionalField<int[]>.Null;
         original.NullableRepresentationFrame = frame;
         var constructor = new BirConstructor { DeclarationId = "ctor", DeclarationSourceName = "sourceCtor",
-            DeclarationSignatureAllocation = true, Params = new[] { new BirParameter { Name = "p", Type = type } } };
+            Params = new[] { new BirParameter { Name = "p", Type = type } } };
         var inherited = new BirFunctionDeclaration { Name = "allocatedSlot", Abstract = true, FakeOverride = true,
             Overrides = new[] { new BirOverride { DeclarationId = "selected-base" } },
             Ret = new TypeNode.Fqn("System.Void"), Params = Array.Empty<BirParameter>() };
@@ -301,7 +324,7 @@ static partial class RoundtripMetadata
         owner.Methods = new[] { original, inherited };
         owner.Ctors = new[] { constructor };
         var nullIdentity = new BirFunctionDeclaration { Name = "nullIdentity", DeclarationId = OptionalField<string>.Null,
-            DeclarationSourceName = OptionalField<string>.Null, DeclarationSignatureAllocation = OptionalField<bool>.Null,
+            DeclarationSourceName = OptionalField<string>.Null,
             DeclarationSemanticSignature = OptionalField<SourceDeclarationSignature>.Null, SemanticReifiedIndices = OptionalField<int[]>.Null,
             NullableWitnessIndices = OptionalField<int[]>.Null, NullableRepresentationFrame = OptionalField<NullableRepresentationFrame>.Null,
             MethodTypeParameterBoundsPre = OptionalField<SourceBoundsSnapshot>.Null };
@@ -332,18 +355,17 @@ static partial class RoundtripMetadata
             || original.MethodTypeParameterBoundsPre.IsPresent || !ReferenceEquals(bounds, original.RoundtripMethodBounds.Value)
             || !original.Mods.Value.StructurallyEquals(new BirModifiers()) || original.RoundtripSuspend.Value != true
             || original.Params.Value[0].RoundtripMetadataPending.Value != true
-            || identity.DeclarationSignatureAllocation.IsNull || identity.DeclarationSignatureAllocation.Value != false
+            || !identity.DeclarationSignatureAllocation.Value
             || !ReferenceEquals(identity.DeclarationSemanticSignature.Value, signature) || !ReferenceEquals(identity.SemanticReifiedIndices.Value, indices)
             || !identity.NullableWitnessIndices.IsNull || !ReferenceEquals(identity.NullableRepresentationFrame.Value, frame)
-            || constructor.DeclarationId.IsPresent || constructor.DeclarationSourceName.IsPresent || constructor.DeclarationSignatureAllocation.IsPresent
+            || constructor.DeclarationId.IsPresent || constructor.DeclarationSourceName.IsPresent
             || constructor.RoundtripDeclarationIdentity.Value.DeclarationId.Value != "ctor"
             || constructor.RoundtripDeclarationIdentity.Value.DeclarationSourceName.Value != "sourceCtor"
-            || constructor.RoundtripDeclarationIdentity.Value.DeclarationSignatureAllocation.Value != true
             || constructor.RoundtripDeclarationIdentity.Value.DeclarationSemanticSignature.IsPresent
             || !constructor.Params.Value[0].RoundtripMetadataPending.Value)
             throw new InvalidOperationException("Metadata preparation lost original consumption clock or actual fact identity");
         var nulls = nullIdentity.RoundtripDeclarationIdentity.Value;
-        if (!nulls.DeclarationId.IsNull || !nulls.DeclarationSourceName.IsNull || !nulls.DeclarationSignatureAllocation.IsNull
+        if (!nulls.DeclarationId.IsNull || !nulls.DeclarationSourceName.IsNull
             || !nulls.DeclarationSemanticSignature.IsNull || !nulls.SemanticReifiedIndices.IsNull || !nulls.NullableWitnessIndices.IsNull
             || !nulls.NullableRepresentationFrame.IsNull || !nullIdentity.RoundtripMethodBounds.IsNull
             || nullIdentity.DeclarationId.IsPresent || absentIdentity.RoundtripDeclarationIdentity.IsPresent)

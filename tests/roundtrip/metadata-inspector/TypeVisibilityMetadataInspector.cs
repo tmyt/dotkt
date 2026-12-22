@@ -18,16 +18,16 @@ internal static class TypeVisibilityMetadataInspector
         var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
             .Select(entry => { using var input = entry.Open(); return KlibFixture.Read(input); })
             .Single(fragment => fragment.Package != null && QualifiedName(fragment, fragment.Package.PackageFqName) == scope);
-        foreach (var (name, access, carrier) in new[] {
-            ("Host.Nested", TypeAttributes.NestedAssembly, false),
-            ("Host.Published", TypeAttributes.NestedPublic, true),
-            ("TopLevel", TypeAttributes.NotPublic, true),
+        foreach (var (name, access) in new[] {
+            ("Host.Nested", TypeAttributes.NestedAssembly),
+            ("Host.Published", TypeAttributes.NestedPublic),
+            ("TopLevel", TypeAttributes.NotPublic),
         })
         {
             var handle = md.TypeDefinitions.Single(handle => TypeName(md, handle) == scope + "." + name);
             var type = md.GetTypeDefinition(handle);
             Require((type.Attributes & TypeAttributes.VisibilityMask) == access, name + ": changed CLR visibility");
-            Require(metadata.TypeFacts(handle)?.Visibility == (carrier ? "internal" : null), name + ": incorrect Kotlin visibility delta");
+            Require(metadata.SourceTypeVisibility(handle) == "internal", name + ": incorrect Kotlin visibility");
             var klass = fragment.Class.Single(klass => QualifiedName(fragment, klass.FqName) == scope + "." + name);
             Require((klass.Flags & 14) == 0, name + ": Kotlin visibility is no longer internal");
         }

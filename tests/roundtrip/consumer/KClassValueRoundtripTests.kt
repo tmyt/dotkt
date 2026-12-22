@@ -74,6 +74,7 @@ class KClassValueRoundtripTests {
         check(runtime.annotations.any { it is ImportedTyped })
         check(classifier.simpleName == "ImportedPlainBase" && runtime.qualifiedName == "roundtrip.kclassvalues.ImportedPlainBase")
         check(ImportedPlainBase::class.qualifiedName == runtime.qualifiedName)
+        check(token(roundtrip.arraysource.ArraySourceOuter.Nested()).qualifiedName == "roundtrip.arraysource.ArraySourceOuter.Nested")
         check(literal.isInstance(KClassValueImportedPlain()))
         check(token(KClassValueImportedPlain()) == KClassValueImportedPlain::class)
         class Local<T>(val value: T)

@@ -90,7 +90,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   with the wrong classifier throws `ClassCastException`. Nullable targets accept null.
   A reified class literal can itself demand a witness; it does not require a full type descriptor. Calls construct a witness from a concrete source
   type and forward it when the argument is another reified parameter. The facts
-  are separate compiler-internal ABI: FIR records semantic `reified` indices and `[KotlinClrBinding]` carries physical
+  are separate compiler-internal ABI: FIR records semantic `reified` indices and `[KotlinDotKtAbi]` carries physical
   witness indices across a DLL boundary; `dll2klib` restores the former and hides the latter. If the
   lexical body moves into a closure, SAM shim, suspend-lambda state machine, or lifted object, that body captures the
   same witness in its generated representation; the explicit lifted type-argument correspondence selects the source
@@ -110,7 +110,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   declaration emitted by DotKt, `bir2cir` adds a compiler-generated non-generic existential interface implemented by
   every `G<T...>` closure. For an exported declaration the interface is emitted eagerly as declaration ABI, preserves object identity, supports
   arbitrary arity and mixed masks such as `Pair<*, String>`, and is hidden when the DLL is re-imported. Trusted
-  `KotlinTypeMetadata` records the semantic owner and slot metadata preserves projected declaration types; the carrier's allocated CLR
+  `KotlinClassifierIdentity` names the selected owner by a type operand and `KotlinDotKtAbi` preserves its projected view; the carrier's allocated CLR
   name has no meaning and is chosen collision-free. A named function-local class can also need this interface:
   for example, the result of `if (flag) Local(1) else Local("text")` still refers to the original object.
   Its interface stays in the class's lexical access scope and retains its Kotlin reflection identity, but
@@ -249,7 +249,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   expressible in that frame, not extra invariant owner arguments. If projection removes every owner dependency, the
   ordinary erased interface can forward the reference directly. Checks occur after argument evaluation and before
   dispatch, preserving aliases, exceptional writes and virtual dispatch without boxing pointers, reflection argument
-  arrays or copy-back storage. The managed-reference fact in `KotlinTypeMetadata` preserves the exact edge across DLLs;
+  arrays or copy-back storage. The managed-reference fact in `KotlinDotKtAbi` preserves the exact edge across DLLs;
   the interface is not a Kotlin supertype or an alternative user-facing reference type.
   Constructors can be reached through legal declaration-site variance: widening `G<String>` to `G<Any>` does not
   widen the actual constructor's `ref string` location to `ref object`. A mismatching factory contract therefore
@@ -511,7 +511,7 @@ This is a user-stated foundational deviation, not an implementation detail.
   CPS the public ABI.
 - **DotKt:** the **public CLR ABI is `Task<T> f(…)`** — the Continuation never appears in the signature (it's the
   internal lowered form, with a `Task` sink). A C# caller `await`s it natively. A Kotlin caller in another module sees a
-  `suspend fun` again (restored from the suspend flag and logical result in `[KotlinMemberMetadata]`) and
+  `suspend fun` again (from FIR and any lowered entry/result recorded in `[KotlinDotKtAbi]`) and
   calls its continuation-based cold entry directly, avoiding an intermediate Task allocation.
 - **The bridge's Task runtime is the core assembly's.** `Task`, `Task<T>`, `TaskCompletionSource<T>` and the root
   continuation's `OperationCanceledException`/`CancellationToken` are compiler-authored picks: bir2cir selects each
@@ -1414,8 +1414,8 @@ back** to `kotlin.collections.*` only for Kotlin ABI declarations in an assembly
 The readers validate the declaration's own carrier separately; matching a namespace or attribute full name
 does not make a CLR declaration Kotlin-authored. Consequences:
 
-- **A DotKt library's `fun f(xs: List<String>)`** carries its original Kotlin type in `KotlinSlotMetadata` while the
-  ordinary value slot is `object`. dll2klib restores `List<String>` from that trusted source carrier, so a consumer's
+- **A DotKt library's `fun f(xs: List<String>)`** has its original Kotlin type in FIR while the
+  ordinary value slot is `object`. dll2klib restores `List<String>` from the linked source declaration, so a consumer's
   `listOf(...)` **unifies** with it, and generic inference / element-member resolution (`h.items.size`) work as in
   the same module. For reified collection positions, the reverse targets are the inverse of the forward table:
   `IReadOnlyList→List`, `IList→MutableList`, `IReadOnlyCollection→Collection`, `ICollection→MutableCollection`,
@@ -1695,8 +1695,8 @@ one-parameter property it finds.
   Kotlin's `contexts + receiver + params` (it must — that layout IS the `FunctionN` type argument order, and the
   delegate has to match it).
 
-Cross-module, each context slot carries the context-parameter role in `[KotlinSlotMetadata]` (see §6) so a consuming Kotlin module restores
-it AS a context parameter. Without that marker the same physical method would surface as a plain leading value
+Cross-module, FIR records context parameters; `[KotlinDotKtAbi]` carries only residual slot roles (see §6) so a consuming Kotlin module restores
+it AS a context parameter. Without that distinction the same physical method would surface as a plain leading value
 parameter and `with(scale) { scaled(5) }` would have to become `scaled(scale, 5)` — a Kotlin **source** break at
 the module boundary, which is the one thing the round-trip metadata exists to prevent.
 
@@ -1715,7 +1715,7 @@ context. `evaluate { this.n }` returned the context's field instead of the recei
 
 So kotc CAPTURES the arity from FIR before fir2ir drops it (`kotc.frontend.ClrContextFnTypes`, keyed by the
 declaration slot's source range) and carries it as the slot fact `ctxFnType` / `retCtxFnType`. When the selected
-function type lacks the count, bir2cir records it in `[KotlinSlotMetadata]`, and dll2klib restores the leading N
+function type lacks the count, bir2cir records it in `[KotlinDotKtAbi]`, and dll2klib restores the leading N
 arguments as contexts in the reference KLIB. The selected type's structural receiver supplies its own annotation;
 the slot's function-receiver flag supplies a receiver only when the selected type does not. The context count is a
 SLOT fact rather than a field of the type node because a type node is rebuilt by a dozen lowering passes, any of which
@@ -1763,19 +1763,19 @@ runtime.
 | Kotlin construct | carrier |
 |---|---|
 | Kotlin `typealias`, including an actual alias | Assembly-level `[KotlinMetadata("klib-metadata/1", bytes)]` retains the actualized declaration, original visibility, alias-owned parameters, underlying and expanded Kotlin types, and annotations. An alias has no CLR TypeDef or facade; `is`, `catch`, construction and calls use the expanded type's existing runtime identity. Alias-only packages survive DLL-to-KLIB projection. The stdlib frontend KLIB remains authoritative; stdlib-marked DLLs are not projected a second time. |
-| `infix` / `operator` | Function flags in `[KotlinMemberMetadata]` |
-| `suspend` (a `suspend fun`) | Suspend flag and logical result in `[KotlinMemberMetadata]` |
-| source function overload priority | The low-priority flag in `[KotlinMemberMetadata]` preserves `@kotlin.internal.LowPriorityInOverloadResolution`; DLL import restores the standard Kotlin function annotation, so source and imported calls use the same frontend priority rule. |
-| a `suspend (…) -> T` **function TYPE** (parameter / return / property / field) | The suspend-function slot in `[KotlinClrBinding]` (on accessor parameters or results for a property) carries the structured pre-erasure `fn` node because the CLR slot itself erases to `object`. bir2cir records it, ilemit stamps it, dll2klib reads it, and kotc restores `kotlin.coroutines.SuspendFunctionN`. All four positions are covered by the roundtrip NUnit suite. |
-| top-level functions | The declaring TypeDef of a FIR-linked top-level method identifies the file facade. Only facades without such a link need a role in `[KotlinClrBinding]`. The CLR facade is normally named `<File>Kt`. When that name belongs to a Kotlin classifier in the same assembly, the facade uses `<File>Kt_DotKtFile`, appending `_` until the name is free. This does not change Kotlin source names. A module-local token in `[KotlinMetadata]` links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. The optional `signatureAllocation: true` in `[KotlinClrBinding]` records the declaration-signature allocator's physical obligation independently of function-signature modifiers; reference and minimal runtime carriers retain it. |
-| a Kotlin `companion object` | `kotc` preserves its semantic declaration; `bir2cir` creates a singleton carrier with source owner/name/visibility in `KotlinTypeMetadata` and links it using the physical owner's `KotlinCompanionInstance` attribute. `dll2klib` validates the exact link and writes the standard KLIB `companion_object_name` and nested-class link; no CLR suffix/name heuristic is used. |
+| `infix` / `operator` | FIR function flags in `[KotlinMetadata]` |
+| `suspend` (a `suspend fun`) | FIR modifier and logical result; `[KotlinDotKtAbi]` identifies lowered entry points and any result difference. |
+| source function overload priority | FIR carries `@kotlin.internal.LowPriorityInOverloadResolution`. A lowered entry with no corresponding source needs its own priority decision. |
+| a `suspend (…) -> T` **function TYPE** | The linked FIR occurrence gives the source type even when the CLI slot is `object`. An ABI slot can refer to that occurrence; a distinct physical view must retain its own type. |
+| top-level functions | FIR identifies a top-level declaration; `[KotlinDotKtAbi]` identifies the generated file facade itself. A linked method alone does not determine the role of its declaring TypeDef. The CLR facade is normally named `<File>Kt`. When that name belongs to a Kotlin classifier in the same assembly, the facade uses `<File>Kt_DotKtFile`, appending `_` until the name is free. This does not change Kotlin source names. A module-local token in `[KotlinMetadata]` links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. Calls use the selected CLR signature, including its modifiers. |
+| a Kotlin `companion object` | `kotc` preserves its semantic declaration; `bir2cir` creates a singleton carrier whose source owner/name/visibility come from the linked FIR declaration and links it using the physical owner's `KotlinCompanionInstance` attribute. `dll2klib` validates the exact link and writes the standard KLIB `companion_object_name` and nested-class link; no CLR suffix/name heuristic is used. |
 | `inline` (with a lambda) | `[KotlinBody(-1, "bir-msgpack/1", bytes)]` (only for cross-module non-local return; see §3) |
-| a **context parameter** (`context(s: S) fun f()`) | The context-parameter role in `[KotlinSlotMetadata]` on the emitted positional parameter. The parameter is physically ordinary (§5i), so without it the consumer would restore a plain leading value parameter and `with(s) { f() }` would stop resolving. Covers functions and property accessors, top-level and member. |
-| an **extension receiver** (`fun T.f()`) | The extension-receiver role in `[KotlinSlotMetadata]` on the emitted leading positional parameter. The parameter name is only physical spelling and has no semantic role. Covers top-level and member functions and property accessors; companion extensions use their existing association carrier because they have no physical receiver slot. |
+| a **context parameter** (`context(s: S) fun f()`) | The selected FIR declaration gives the context parameters; the ABI records only a non-direct physical placement or an unlinked role. |
+| an **extension receiver** (`fun T.f()`) | The selected FIR receiver, not a parameter's spelling, determines the role. A companion extension may need an ABI edge when there is no CLI receiver parameter. |
 | **reference-type nullability** (`String?`) | **.NET's own NRT** `[Nullable]`/`[NullableContext]` (§9) — readable by C# too |
 | `final`/`open`/`abstract` | **none** — ride .NET virtual-ness |
-| source visibility differing from CLR accessibility | Visibility in `[KotlinTypeMetadata]` or `[KotlinMemberMetadata]` preserves Kotlin access independently of the public CLR ABI needed by `@PublishedApi internal` declarations. A property retains its accessor visibility as well; a public physical member does not grant ordinary Kotlin source access. |
-| generics, `reified` | FIR records reified parameters; `[KotlinClrBinding]` records physical nullable-witness indices (§2) |
+| source visibility differing from CLR accessibility | Visibility on the linked FIR declaration (or an unlinked ABI visibility delta) preserves Kotlin access independently of the public CLR ABI needed by `@PublishedApi internal` declarations. A property retains its accessor visibility as well; a public physical member does not grant ordinary Kotlin source access. |
+| generics, `reified` | FIR records reified parameters; `[KotlinDotKtAbi]` records physical nullable-witness indices (§2) |
 | parameter names (named-argument calls) | emitted via `DefineParameter` (were dropped before; not a FIR limitation) |
 
 Deep dive: `docs/design-kotlin-metadata-attributes.md`.
@@ -1795,7 +1795,7 @@ preferred name unless the final signatures collide. A disambiguated method is se
 irreconcilable fixed slots or explicit names are not silently renamed.
 Declarations and uses follow the same authoritative identity map, never a fresh search of the erased overload set.
 A declaration in an erased collision set additionally carries its pre-erasure Kotlin parameter and return types in
-`[KotlinClrBinding]`; the FIR metadata supplies the original overload set and points to each exact MethodDef. The set includes pairs that live in different file facades and therefore do not collide as CLR
+`[KotlinDotKtAbi]`; the FIR metadata supplies the original overload set and points to each exact MethodDef. The set includes pairs that live in different file facades and therefore do not collide as CLR
 MethodDefs: dll2klib merges those facades back into one Kotlin package. Ordinary declarations continue through their
 existing specialized metadata paths. Older compiler-produced artifacts are not inferred or repaired.
 
@@ -2079,7 +2079,7 @@ continuation genuinely IS `Continuation<Any>`, a resume result genuinely IS `Res
 
 `kotlin.Nothing` has no CLR analog — it is the type of an expression that never produces a value — so a
 `fun f(): Nothing` is emitted as a method returning `object`, with a Kotlin source type or a bottom flag in
-`[KotlinSlotMetadata]` on the return so a re-consuming
+`[KotlinDotKtAbi]` on the return so a re-consuming
 DotKt module recovers the Kotlin classifier (§10). The return slot's source type and nullability still
 distinguish `Nothing?` from `Nothing`: a consumer can override a `Nothing?` return and execution can
 continue after the call returns null. Nothing on the CLR side records "this never returns", which matters
@@ -2234,7 +2234,7 @@ of the CLR target configuration is not an authoritative analyzer for a `.ktproj`
 declarations as unavailable.
 
 A companion restored from a DotKt assembly is a different declaration. The producer records its Kotlin identity and
-visibility in `KotlinTypeMetadata` on the carrier. The owning TypeDef links to that carrier via
+visibility in the FIR declaration directly linked to the carrier. The owning TypeDef links to that carrier via
 `KotlinCompanionInstance`. The source companion retains its singleton value, supertypes, instance members, and
 source name (`Companion`/`Factory`/`Key`); a same-named ordinary nested class remains a separate classifier.
 `dll2klib` resolves and checks the exact local link, never inferring one from a physical type suffix.
@@ -2327,20 +2327,14 @@ receivers. The extension container itself owns neither fields nor Property rows,
 For a generic associated classifier, C# needs receiver-block type parameters on the source-named executable wrapper
 so `GenericTag<string>.of()` can infer the closed receiver. Kotlin has no such callable type parameters: its bare
 `GenericTag.of()` call targets a receiverless semantic core. The wrapper forwards to that core, and both property
-accessors share the same file-facade storage. A trusted member-metadata edge connects the two physical methods;
-the standard C# 14 graph remains authoritative for receiver, source name, and declaration kind. On round-trip,
-`dll2klib` projects the core and removes the wrapper-only receiver block from the bare associated classifier.
+accessors share the same file-facade storage. The linked FIR declaration selects the
+Kotlin entry directly. The C# wrapper graph is not searched to recover the Kotlin method or its backing field.
 
-The Property row carries neither `const` nor `lateinit`. For a constant or when declaration annotation
-readback needs the relocated backing field, the implementation getter carries a trusted
-storage edge in `KotlinMemberMetadata` naming its exact private storage owner and field. `dll2klib` follows it for
-the CLR `Literal` and native field annotations, and reads the `Lateinit` flag on the getter itself. The edge does not repeat the receiver,
-property name, or member kind already represented by the standard graph.
+The source property supplies `const` and `lateinit`. The FIR property can link to its FieldDef, including a
+relocated field, for native field annotations and literal values. When initialization must be queried across
+assemblies, a separate ABI edge points to the selected state MethodDef, not to a storage name.
 
-Round-trip needs no DotKt-specific encoding for those functions. `dll2klib` validates the attributed graph and
-restores the standard Kotlin shape — the `IS_STATIC_FUNCTION` flag plus a receiver type — so a second module resolves
-`Tag.of(...)` from metadata alone. Overloads retain their CLR signatures and generic method constraints; visibility
-is copied onto both the executable and signature declaration. Like any extension, it must be in scope at the use site
+Like any extension, it must be in scope at the use site
 (same package, or `import`ed by name).
 
 This is an incremental migration: suspend functions and context-parameter properties still use the trusted
@@ -2580,7 +2574,7 @@ both stdlib builds; ilemit does not synthesize the family out of band. `dll2klib
 by resolving the TypeRef against the stdlib TypeDef and decoding the delegate's actual `Invoke` signature. The stdlib
 still produces no projected KLIB of its own; keeping it in the reference catalog is distinct from projecting its
 Kotlin surface.
-The family deliberately needs no `[KotlinMemberMetadata]`: that record describes Kotlin declarations, whereas
+The family deliberately needs no `[KotlinDotKtAbi]`: that record describes lowering choices, whereas
 delegate restoration is the canonical function-family rule; arbitrary CLR delegates retain their nominal identity
 under §8e instead.
 
@@ -2597,7 +2591,7 @@ Arities 0..22 are the supported surface, and every one of them has exactly one d
 toward the arity, so the practical remedy is to group parameters into a class or pass them as a collection.
 
 **The limit is on delegates, so a `suspend` function type has no arity limit at all.** A suspend type is not a
-delegate: it lowers to an object carrier plus the suspend-function role in `[KotlinSlotMetadata]` (§4), which costs nothing per arity, so
+delegate: it lowers to an object carrier plus the suspend-function role in `[KotlinDotKtAbi]` (§4), which costs nothing per arity, so
 `suspend (…23 params…) -> R` — and `suspend R.(…22 params…) -> R`, receiver included — compiles, emits and
 runs exactly as a two-parameter one does, same-module and across a module boundary. Measured rather than
 assumed: across
@@ -2724,12 +2718,12 @@ tell the two apart by name. Both ends implement the same rule — `dll2klib` see
 that hold no byte, `bir2cir` skips it when it writes the array — so `Pair<Unit, String?>` is `[1, 2]` and its `?`
 survives the round trip. A C# consumer reading such an NRT signature counts one position too few. Nullable Unit
 in DotKt declaration signatures (including nested types) instead retains its exact source type through the
-`KotlinSlotMetadata` carrier, so DLL-to-KLIB import restores `Unit?` without changing this NRT byte convention.
+`KotlinDotKtAbi` carrier, so DLL-to-KLIB import restores `Unit?` without changing this NRT byte convention.
 
 The public **suspend Task bridge return** is a separate boundary: its Unit reference positions do occupy NRT bytes
 for CLR consumers. In particular, `suspend fun f(): Unit?` exports `Task<kotlin.Unit?>` with `[Nullable({1,2})]`;
 non-null `Unit` still exports non-generic `Task`. DotKt imports this return's logical Kotlin type from the exact
-logical result in `KotlinMemberMetadata`, not by decoding those Task return NRT bytes. `SuspendColdLowering` therefore must not
+logical result in `KotlinDotKtAbi`, not by decoding those Task return NRT bytes. `SuspendColdLowering` therefore must not
 apply the ordinary `NullableFlags` Unit-skipping convention to this return slot.
 
 `T!` is a flexible type `(T..T?)` (`ConeFlexibleType`): the consumer may use it as `T` or `T?` and the compiler
@@ -2994,14 +2988,10 @@ invariant constructions is introduced to repair a disagreement. A CLR alias reta
 the extra implementation parameters do not alter the native CLR TypeDef's arity.
 
 The Kotlin surface survives through explicit metadata, which a re-consuming DotKt reader recombines:
-the erased role in `[KotlinSlotMetadata]` carries the pre-erasure type node of a declaration SLOT, the ordinary `[Nullable(2)]` NRT
-byte carries the outer `?`, and `KotlinTypeMetadata` carries the type's pre-erasure supertype edges and the upper
-bounds of the type's OWN type parameters — the erased positions with no slot to hang a per-slot carrier on. Without
-that third one a consumer re-imports `class E : Sink<Int?>` as `Sink<Any?>` and `val s: Sink<Int?> = E()` stops
-compiling, and `class Box<T : Sink<Int?>>` re-imports with the erased physical bound unless the carrier restores it,
-so `Box<BadSink>` can fail at the wrong layer. Both are Kotlin source breaks rather than internal ones. Method
-type-parameter bounds are preserved separately in `[KotlinMemberMetadata]`. Type frames travel in
-the hierarchy in `KotlinTypeMetadata`, while method frames and original signatures travel in `KotlinClrBinding`.
+the selected FIR declaration supplies the Kotlin type. An erased slot in `[KotlinDotKtAbi]` can point at its
+source position; the ordinary `[Nullable(2)]` NRT byte carries the outer `?`. A TypeDef can also require
+non-native hierarchy edges, as in `class E : Sink<Int?>` or `class Box<T : Sink<Int?>>`. The type and method
+records preserve their respective physical frames and bound differences, not a copy of the FIR bounds.
 `dll2klib` consumes those facts to hide companions and restore source variables, rather than deriving a frame from
 parameter names or CLR arity. A class type parameter's ordinary CLR constraint rows are projected directly: an unmoved
 `class Box<T : Sink<String>>` retains that bound, while the carrier replaces only bounds whose Kotlin type arguments
@@ -3199,7 +3189,7 @@ sibling slot may state it outright: with a real `Take(List<object>)` beside the 
 `override fun Take(xs: List<Int?>)` and `override fun Take(ys: List<Any?>)` emit the SAME CLR member. The first is
 the crossing's and is refused; the second fills the sibling and is accepted. They are told apart by the fact this
 erasure recorded on the declaration — at a position it moved, the parameter carries its pre-erasure Kotlin type on
-the erased role in `[KotlinSlotMetadata]`. Letting the sibling's existence discharge the crossing instead accepted both, and the CLR
+the erased role in `[KotlinDotKtAbi]`. Letting the sibling's existence discharge the crossing instead accepted both, and the CLR
 then bound the emitted body to the `object` slot while a call through `Take(List<int?>)` ran the base
 implementation: a silently wrong answer, which is the outcome this refusal exists to prevent.
 
@@ -3265,7 +3255,7 @@ overload and make `IntSink().accept("s")` compile.
 The one position where the declaration still moves is a `T?` **nested** in a constructed generic: a base `Box<T?>`
 erases to `Box<object>`, and `Box<object>` and `Box<Nullable<int32>>` are unrelated invariant reified generics that no
 cast converts, so there is no forwarding body to write and the override's own `Box<Int?>` becomes `Box<object>`. Its
-Kotlin type rides the erased role in `[KotlinSlotMetadata]`, so the surface still reads `Box<Int?>`.
+Kotlin type rides the erased role in `[KotlinDotKtAbi]`, so the surface still reads `Box<Int?>`.
 
 ### A covariant return keeps its narrow member and fills every referenced interface slot
 

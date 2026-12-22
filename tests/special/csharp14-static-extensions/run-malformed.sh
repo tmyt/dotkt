@@ -39,16 +39,6 @@ accept() {
     fi
 }
 
-accept_bir2cir() {
-    local dll="$1"
-    local stem="$(basename "$dll" .dll)"
-    if ! dotnet "$BIR2CIR_DLL" "$WORK/$stem-cir" --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$dll")" "$BIR" \
-        >"$WORK/$stem.bir2cir.log" 2>&1; then
-        cat "$WORK/$stem.bir2cir.log" >&2
-        return 1
-    fi
-}
-
 reject() {
     local tool="$1" dll="$2" mode="$3" expected="$4"
     local log="$WORK/$mode.$tool.log"
@@ -71,10 +61,8 @@ reject() {
 
 valid="$(generate valid)"
 accept "$valid"
-forged_core="$(generate forged-core)"
-accept_bir2cir "$forged_core"
 
-for mode in missing-marker duplicate-implementation signature-mismatch callable-declaration callable-marker core-visibility; do
+for mode in missing-marker duplicate-implementation signature-mismatch callable-declaration callable-marker; do
     dll="$(generate "$mode")"
     case "$mode" in
         missing-marker) expected='receiver marker.*resolve' ;;
@@ -82,7 +70,6 @@ for mode in missing-marker duplicate-implementation signature-mismatch callable-
         signature-mismatch) expected='resolves to 0 implementation' ;;
         callable-declaration) expected='declaration.*callable' ;;
         callable-marker) expected='invalid marker method|invalid signature or body' ;;
-        core-visibility) expected='Kotlin( extension)? core.*resolves to 0' ;;
     esac
     reject dll2klib "$dll" "$mode" "$expected"
     reject bir2cir "$dll" "$mode" "$expected"

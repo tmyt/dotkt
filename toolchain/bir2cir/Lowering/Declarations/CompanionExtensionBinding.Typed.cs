@@ -140,6 +140,7 @@ static partial class CompanionExtensionBinding
             signatures.Add(signature);
             declaration.Name = coreName;
             RemoveCompanionFacts(declaration);
+            declaration.RoundtripMemberFlags = (int)MemberFlags.ReceiverOnHost;
             implementations.Add(declaration);
             if (arity != 0) implementations.Add(WrapperImplementation(declaration, name, coreName, containerName, parameters, frame));
         }

@@ -89,6 +89,8 @@ static partial class TypeOwnershipLowering
             {
                 var parameter = parameters[index] == null ? throw MissingCapturedParameter(type.Name.OrDefault(), index)
                     : (BirTypeParameter)parameters[index].DeepClone();
+                // Splitting off the captured prefix renames, but does not rebind, !index.
+                parameter.SlotBinderOrigin = parameters[index].SlotBinderOrigin;
                 parameter.Name = CapturedParameterName(index, usedNames);
                 captured.Add(parameter);
             }
@@ -128,7 +130,7 @@ static partial class TypeOwnershipLowering
 
     // Slot identity and constraints stay intact when Kotlin's shadowed generic
     // names share the flattened CLR namespace. dll2klib drops this prefix using
-    // the captured prefix in KotlinTypeMetadata, not these physical names.
+    // the captured prefix in KotlinDotKtAbi, not these physical names.
     static string CapturedParameterName(int index, ISet<string> usedNames)
     {
         var name = $"dotkt$outer{index}";

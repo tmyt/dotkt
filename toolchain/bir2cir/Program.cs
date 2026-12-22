@@ -1437,9 +1437,9 @@ sealed class Pipeline
         // Helpers added during invocation lowering are not part of this inventory.
         var capturedInvocations = CapturedGenericInvocation.PrepareLocalDeclarations(captured,
             flattenMissingOwners: substituteStdlibBuild);
+        KClassMemberBinding.BindDeclarations(captured, localExistentialOwners, refs);
         foreach (var source in captured)
         {
-            KClassMemberBinding.BindLocalDeclarations(source, localExistentialOwners, refs);
             RoundtripMetadata.PrepareMetadata(source, substituteStdlibBuild,
                 suspendTransitions.ReportMetadataIdentityTransfer);
             SuspendResidueLowering.DropModifier(source);
@@ -1682,8 +1682,8 @@ sealed class Pipeline
         // do not defer a generated/user collision to ilemit and do not invent a late name after calls are bound.
         DeclarationIdentityBinding.ValidateFinalPhysicalNames(physicalDocuments, refs);
         foreach (var (root, _) in physicalRoots) TypedProtectedRegions.Apply(root, refs);
-        if (!_options.SubstituteStdlibBuild)
-            foreach (var (root, _) in physicalRoots) RoundtripMetadata.StampImplementationTypes(root);
+        if (!_options.SubstituteStdlibBuild && _options.StdlibMode != BuildStdlibMode.App)
+            foreach (var (root, _) in physicalRoots) RoundtripMetadata.StampStdlibImplementations(root);
         RoundtripMetadata.PreferNativeTypeVisibility(physicalDocuments);
 
         // Canonical runtime synthetics were useful as module-wide representation templates, but an application does
@@ -1694,13 +1694,18 @@ sealed class Pipeline
                 root.Types = root.Types.Value.Where(type => !externalCanonicalTypes.Contains(TypedCirProjection.TypeName(type))).ToArray();
 
         // Compare against the attributes and declarations that will actually be emitted.
+        // Direct edges now have their final physical shape. Assign InterfaceImpl
+        // rows before encoding hierarchy deltas; CIR preserves this vector.
+        PhysicalInterfaceIdentity.ApplyAll(physicalDocuments, refs);
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         var definitions = RoundtripMetadata.LocalDefinitions(physicalDocuments);
-        var nativeNames = _options.StdlibMode == BuildStdlibMode.App
-            ? new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance) : null;
+        // MethodSemantics belongs to the emitted module, independent of
+        // whether this image also carries its own FIR declarations.
+        var nativeNames = new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance);
         var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments, nativeNames);
-        var linked = RoundtripMetadata.PublishSourceDeclarations(physicalDocuments, definitions, nativeNames);
-        if (_options.StdlibMode != BuildStdlibMode.App) linked = null;
+        var ordinary = _options.StdlibMode == BuildStdlibMode.App;
+        var publication = RoundtripMetadata.IndexSourceDeclarations(physicalDocuments, definitions, nativeNames, ordinary);
+        var linked = ordinary ? publication : null;
         foreach (var root in physicalDocuments)
         {
             RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs, linked);
@@ -1716,8 +1721,9 @@ sealed class Pipeline
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
                 publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
-                firLinks: linked, nativeNames: nativeNames);
+                firLinks: linked, nativeNames: nativeNames, stdlibReference: _options.RefBuild);
         }
+        RoundtripMetadata.PublishSourceDeclarations(publication);
         if (!_options.SubstituteStdlibBuild)
             foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions);
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
@@ -1786,7 +1792,7 @@ sealed class Pipeline
             // and every Kotlin stamp would then silently vanish (its attr class absent -> BuildCab skips).
             if (pendingOutput.Any(f => f.OutputName == synthName) || physicalDefinitions.Any(file => file.OutputName == synthName))
                 throw new InvalidOperationException($"bir2cir: reserved synthetic CIR name '{synthName}' collides with an input file");
-            var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, runtimeOnly: _options.SubstituteStdlibBuild);
+            var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, _options.StdlibMode);
             if (fixedMemberTable != null) attributeDefinitions = attributeDefinitions with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
@@ -1834,8 +1840,8 @@ sealed class Pipeline
             localTypes: emittedLocalTypes,
             interfaceMarkers: valueRepresentations.InterfaceMarkers,
             file: file.OutputName)).ToArray();
-        var declarations = PhysicalInterfaceIdentity.ApplyAll(ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
-            new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs), refs);
+        var declarations = ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
+            new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs);
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;

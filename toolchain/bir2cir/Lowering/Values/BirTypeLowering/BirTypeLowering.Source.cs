@@ -92,7 +92,7 @@ static partial class BirTypeLowering
                 || node is BirTry expression && IsUnitHead(expression.Type.OrDefault());
             node.RewritePhysicalFieldsInPlace(
                 (_, role, type) => ProjectType(type, role, here, context),
-                (_, role, types) => ProjectTypes(types, role, here, context),
+                (_, role, types) => ProjectTypes(types, role, here, context, node),
                 (_, role, slot) => Project(slot.Read(), here || role == BirPhysicalTypeRole.Attributes));
             node.ConsumePhysicalSourceFacts();
             metadata();
@@ -126,15 +126,38 @@ static partial class BirTypeLowering
     static bool IsUnitHead(TypeNode type) => type is TypeNode.Fqn { Name: "kotlin.Unit" };
 
     static TypeNode[] ProjectTypes(TypeNode[] types, BirPhysicalTypeRole role, bool force,
-        PhysicalTypeContext context)
+        PhysicalTypeContext context, BirGraphValue declaration = null)
     {
         if (role != BirPhysicalTypeRole.Interfaces || context.RefBuild && !force)
             return types.Select(type => type == null ? null : ProjectType(type, role, force, context)).ToArray();
-        return types.SelectMany(type => type is TypeNode.Fqn owner
-                && context.InterfaceMarkers.TryGetValue(owner.Name, out var markers)
-                    ? markers.Select(marker => ProjectType(SupertypeGraph.SubstOwnerTvs(marker, owner.Args ?? []), BirPhysicalTypeRole.Owner, force, context))
-                    : new[] { ProjectType(type, BirPhysicalTypeRole.Value, force, context) })
-            .DistinctBy(type => SupertypeGraph.TypeKey((TypeNode.Fqn)type)).ToArray();
+        // A declaration can contribute several marker facets, or share a
+        // physical face with another declaration. Record the actual output
+        // index while expanding, before any later representation changes.
+        var facts = NullableRepresentationViews.TypeFacts(declaration);
+        var rows = facts?.Interfaces == null ? null : new int[types.Length];
+        var output = new List<TypeNode>();
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        int Add(TypeNode face)
+        {
+            var key = SupertypeGraph.TypeKey(face);
+            if (seen.TryAdd(key, output.Count)) output.Add(face);
+            return seen[key];
+        }
+        for (int i = 0; i < types.Length; i++)
+        {
+            var row = -1;
+            if (types[i] is TypeNode.Fqn owner && context.InterfaceMarkers.TryGetValue(owner.Name, out var markers))
+                foreach (var marker in markers)
+                {
+                    var applied = SupertypeGraph.SubstOwnerTvs(marker, owner.Args ?? []);
+                    var facet = Add(ProjectType(applied, BirPhysicalTypeRole.Owner, force, context));
+                    if (row < 0) row = facet;
+                }
+            else row = Add(ProjectType(types[i], BirPhysicalTypeRole.Value, force, context));
+            if (rows != null) rows[i] = row;
+        }
+        if (rows != null) NullableRepresentationViews.SetTypeFacts(declaration, facts.RemapInterfaces(rows));
+        return output.ToArray();
     }
 
     static TypeNode ProjectType(TypeNode type, BirPhysicalTypeRole role, bool force, PhysicalTypeContext context)

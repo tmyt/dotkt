@@ -1167,6 +1167,9 @@ for proj in "${PROJECTS[@]}"; do
 		echo "  RUNTIME PROVENANCE FAIL — $runtime_copy differs from the verified stdlib"; rc=1; continue
 	fi
 	if [[ "$proj" == "tests/roundtrip/bidirectional/consumer" ]]; then
+		dotnet "$METADATA_INSPECTOR_DLL" --klib-class-supertypes \
+			"$dir/../kotlin-producer/obj/$CONFIGURATION/net10.0/klib/BidirectionalProducer.klib" \
+			BidirectionalInterop.VisibleChild nestedlist.VisibleRoot || rc=1
 		aot="$ROOT/build/nunit-fixed-slot-aot"
 		if ! dotnet publish "$dir/../aot-fixed-slot/FixedSlot.csproj" -c Release --use-current-runtime \
 			-p:VerifiedInput="$(dirname "$emitted")" -o "$aot" -v:q || ! "$aot/FixedSlot"; then

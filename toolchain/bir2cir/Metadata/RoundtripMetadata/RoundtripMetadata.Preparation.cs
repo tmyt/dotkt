@@ -29,13 +29,11 @@ static partial class RoundtripMetadata
                 var identity = new BirRoundtripDeclarationIdentity {
                     DeclarationId = constructor.DeclarationId,
                     DeclarationSourceName = constructor.DeclarationSourceName,
-                    DeclarationSignatureAllocation = constructor.DeclarationSignatureAllocation,
                     ConstructorPrimary = constructor.Primary,
                 };
                 if (IdentityPresent(identity)) constructor.RoundtripDeclarationIdentity = identity;
                 constructor.DeclarationId = default;
                 constructor.DeclarationSourceName = default;
-                constructor.DeclarationSignatureAllocation = default;
                 constructor.Primary = default;
                 Parameters(constructor.Params.OrEmpty());
             }
@@ -49,11 +47,16 @@ static partial class RoundtripMetadata
                 var published = method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
                 if (published != null && method.DeclarationId.HasValue && method.DeclarationId.Value != published)
                     throw new InvalidOperationException("Published physical declaration identity changed during allocation");
+                // A caller reads the exact CLI signature. Only an overriding
+                // declaration needs to know who owns its modifiers.
+                bool overrideSlot = owner != null && !method.Static.OrDefault() &&
+                    (owner is BirInterfaceDefinition || method.SourceCallableVirtual ||
+                     method.Virtual.OrDefault() || method.Abstract.OrDefault() || method.Override.OrDefault());
                 var identity = new BirRoundtripDeclarationIdentity {
                     DeclarationId = published == null ? method.DeclarationId : OptionalField<string>.Of(published),
                     InheritedSources = method.RoundtripDeclarationIdentity.OrDefault()?.InheritedSources ?? default,
                     DeclarationSourceName = method.DeclarationSourceName,
-                    DeclarationSignatureAllocation = method.DeclarationSignatureAllocation,
+                    DeclarationSignatureAllocation = overrideSlot ? method.DeclarationSignatureAllocation : default,
                     DeclarationSemanticSignature = method.DeclarationSemanticSignature,
                     SemanticReifiedIndices = method.SemanticReifiedIndices,
                     NullableWitnessIndices = method.NullableWitnessIndices,

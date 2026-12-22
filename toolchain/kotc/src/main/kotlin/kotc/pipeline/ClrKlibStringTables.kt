@@ -412,7 +412,17 @@ private class ClrKlibSymbolProvider(
         val proto = entry.klass ?: return null
         val part = entry.part
         return ClassMetadataFindResult.NoMetadata { symbol ->
-            part.scopes?.assembly?.let { classifierIds.bind(symbol, logical, it) }
+            part.scopes?.assembly?.let { assembly ->
+                // Copy the selected projection, never infer a CLR name from the ClassId.
+                val binding = proto.getExtension(KlibMetadataProtoBuf.classAnnotation).firstOrNull {
+                    part.rawNames.getQualifiedClassName(it.id) == "kotlin/clr/ClrExternal"
+                }
+                fun argument(name: String) = binding?.argumentList?.firstOrNull {
+                    part.rawNames.getString(it.nameId) == name
+                }?.value?.let { part.rawNames.getString(it.stringValue) }
+                val native = if (argument("declaringAssembly") == assembly) argument("physicalOwner") else null
+                classifierIds.bind(symbol, logical, assembly, native)
+            }
             deserializeClassToSymbol(classId, proto, symbol, part.names, session, part.module,
                 annotationDeserializer, kdocDeserializer, flexibleTypes, kotlinScopeProvider,
                 KlibMetadataSerializerProtocol, parentContext, part.source,

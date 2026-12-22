@@ -38,7 +38,7 @@ static partial class DeclarationSignatureIdentity
                     case BirFunctionDeclaration declaration when declaration.Params.HasValue:
                         declaration.DeclarationSignatureAllocation = true; Parameters(declaration.Params.Value, types); break;
                     case BirConstructor declaration when declaration.Params.HasValue:
-                        declaration.DeclarationSignatureAllocation = true; Parameters(declaration.Params.Value, types); break;
+                        Parameters(declaration.Params.Value, types); break;
                     case BirCallStatic call: call.CalleeParams = CopyTypes(types); break;
                     case BirCallInstance call: call.CalleeParams = CopyTypes(types); break;
                     case BirConstrainedCall call: call.CalleeParams = CopyTypes(types); break;

@@ -7,19 +7,9 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// ROUNDTRIP-METADATA GENERATION (#71 S2). bir2cir GENERATES every Kotlin round-trip metadata attribute — as ordinary
-// CIR `attrs`/`retAttrs` entries {attr:fqn,args:[…]} + the embedded attribute-class DEFS — and ilemit only STAMPS them
-// dumbly through its generic BuildCab/ConstArgValue path. This is the "ilemit knows NO Kotlin" endgame: the whole
-// [Kotlin*]/[Nullable]/[NullableContext] generation block + EnsureKotlinAttrs + every Apply* was deleted from ilemit;
-// the Kotlin-semantic DECISION (which modifier -> which attribute, the flags bit-pack, the scalar-vs-array Nullable
-// collapse) now lives HERE, the Kotlin<->CLR layer.
-//
-// Runs in the ref (metadata) + app builds — the two that carry the round-trip surface — and is SKIPPED in the runtime
-// build (`!SubstituteStdlibBuild`), except assembly-level alias declarations, which are encoded at the input
-// boundary and survive in both stdlib twins. This gate REPLACES ilemit's deleted `_stripMetadata`. Reads the already-
-// materialized facts (post-BirTypeLowering): mods(infix/operator/suspend/inline/fun/sealed), suspendBridge,
-// retNullableFlags/nullableFlags (DeclNullableFlags), retSuspendFnType/suspendFnType (BirTypeLowering's suspend-fn-type
-// erasure records the pre-erasure shape as this fact), readOnly, and the S1 `inlineBir` carrier string.
+// kotc owns the FIR source graph. bir2cir binds its definition operands,
+// records only remaining ABI decisions and authors concrete CIR attributes.
+// ilemit fixes the selected row operands and emits the attributes unchanged.
 //
 // The referenced DotKt.Runtime.CompilerServices.* carrier defs are emitted once per assembly in a synthetic CIR file.
 // The standard NullableAttribute/NullableContextAttribute types are target-BCL declarations and each
@@ -72,6 +62,9 @@ static partial class RoundtripMetadata
         foreach (var file in files)
         {
             var types = file.Types.OrEmpty();
+            foreach (var type in types)
+                if (type.DefinitionKey.OrDefault() is { } typeKey)
+                    definitions.Add(typeKey, typeKey);
             foreach (var field in file.Fields.OrEmpty().Concat(types.SelectMany(t => t.Fields.OrEmpty())))
                 if (FieldDefinitionKey(field, true) is { } fieldKey)
                     definitions.Add(fieldKey, fieldKey);
@@ -95,16 +88,21 @@ static partial class RoundtripMetadata
     {
         internal readonly HashSet<BirFunctionDeclaration> NativeSlots = new(ReferenceEqualityComparer.Instance);
         internal readonly HashSet<string> Transformed = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, FirCallableTypes.Field> Fields = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FirMethodTypes> Types = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, (string Name, string Accessor)> EntryNames = new(StringComparer.Ordinal);
+        internal readonly List<string> Supplemental = [];
+        internal readonly List<(BirFileDeclaration File, byte[] Payload, List<(int Offset, string Key)> References)> Modules = [];
+        internal readonly Dictionary<string, FirOwner> Owners = new(StringComparer.Ordinal);
     }
 
-    internal static FirLinks PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions,
-        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames)
+    internal static FirLinks IndexSourceDeclarations(IEnumerable<BirFileDeclaration> files,
+        IReadOnlyDictionary<string, string> definitions, IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames,
+        bool ordinary)
     {
         var linked = new FirLinks();
+        var eventProperties = new Dictionary<string, FirMethodTypes>(StringComparer.Ordinal);
         var roles = new Dictionary<string, (bool Receiver, int Contexts)>(StringComparer.Ordinal);
-        var topLevel = new HashSet<string>(StringComparer.Ordinal);
-        var members = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
         {
             var reader = new MessagePack.MessagePackReader(Convert.FromBase64String(file.KotlinMetadata.Value));
@@ -122,7 +120,7 @@ static partial class RoundtripMetadata
             }
             for (int i = reader.ReadArrayHeader(); i > 0; i--)
                 linked.Transformed.Add(reader.ReadString());
-            if (nativeNames != null)
+            if (ordinary)
             {
                 // Patch the selected operands with temporary row indexes for this
                 // comparison only. ilemit later fills the same offsets with tokens.
@@ -136,100 +134,91 @@ static partial class RoundtripMetadata
                     var part = DotKt.Klib.Metadata.PackageFragment.Parser.ParseFrom(
                         System.Buffers.BuffersExtensions.ToArray(module.ReadBytes().Value));
                     KlibStringTables.RestoreIndexedTable(part.Strings);
-                    foreach (var link in new FirCallableTypes(part).Links())
+                    var declarations = new FirCallableTypes(part);
+                    foreach (var (operand, source) in declarations.TypeLinks())
+                        linked.Owners.Add(references[operand - 1].Key, source);
+                    foreach (var (operand, field) in declarations.FieldLinks())
+                    {
+                        var selected = references[operand - 1].Key;
+                        linked.Fields.Add(selected, field);
+                    }
+                    foreach (var link in declarations.Links())
                     {
                         var selected = references[link.Operand - 1].Key;
+                        // A field-like event selects its adder, not a source declaration of that method.
+                        if (!linked.Contains(selected))
+                        {
+                            eventProperties.Add(selected, link.Types);
+                            continue;
+                        }
                         roles[selected] = (link.Receiver, link.Contexts);
-                        (link.TopLevel ? topLevel : members).Add(selected);
-                        if (link.Types != null && !linked.Transformed.Contains(selected))
+                        if (!linked.Transformed.Contains(selected))
                             linked.Types.Add(selected, link.Types);
                     }
                 }
                 foreach (var (offset, _) in references) payload.AsSpan(offset, sizeof(int)).Clear();
             }
-            // Neither the existence of a generated link nor a method's
-            // visibility distinguishes a Kotlin entry from a physical helper.
-            // Link only entries not described by FIR or a callable delta.
-            var entries = nativeNames != null ? SupplementalEntries(files, linked, nativeNames).ToArray() : [];
+            linked.Modules.Add((file, payload, references));
+            file.KotlinMetadata = default;
+        }
+        if (ordinary)
+        {
+            var accessors = new Dictionary<MethodDefinitionIdentity, FirMethodTypes>();
+            foreach (var backing in files.SelectMany(f => f.Types.OrEmpty()).SelectMany(t => t.ClrEvents.OrEmpty()))
+            {
+                if (backing.SelectedEventAccessors is not { } row || row.Add.EventDeclaration is not { } property ||
+                    !definitions.TryGetValue(property, out var adder) || !eventProperties.TryGetValue(adder, out var source)) continue;
+                accessors[row.Add] = accessors[row.Remove] = source.EventAccessor(handler: true);
+                if (row.Raise != null) accessors[row.Raise] = source.EventAccessor(handler: false);
+            }
+            foreach (var file in files)
+                foreach (var method in file.Methods.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
+                {
+                    if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is not { } key) continue;
+                    if (roles.TryGetValue(key, out var layout))
+                    {
+                        var omitted = method.RoundtripCompanionExtension.HasValue ||
+                            ((MemberFlags)method.RoundtripMemberFlags.OrDefault()).HasFlag(MemberFlags.ReceiverOnHost);
+                        PreferFirRoles(method, layout.Receiver && !omitted, layout.Contexts);
+                        if (omitted && linked.Types.TryGetValue(key, out var sourceTypes))
+                            linked.Types[key] = sourceTypes.WithoutReceiverSlot();
+                    }
+                    else if (method.LocalMethodDefinition is { } entry && accessors.TryGetValue(entry, out var source))
+                        linked.Types.Add(key, source);
+                    var fir = linked.Types.GetValueOrDefault(key);
+                    var label = fir?.Name ?? method.RoundtripDeclarationIdentity.Value.DeclarationSourceName.OrDefault()
+                        ?? nativeNames.GetValueOrDefault(method) ?? method.Name.OrDefault();
+                    linked.EntryNames.Add(key, (label, fir?.AccessorKind ?? method.KotlinPropertyAccessorCarrier.OrDefault()?.Kind.OrDefault()));
+                }
+        }
+        return linked;
+    }
+
+    // Record actual callable entries, not a prediction made before their
+    // final physical links and signature deltas have been selected.
+    internal static void PublishSourceDeclarations(FirLinks linked)
+    {
+        var entries = linked.Supplemental;
+        foreach (var (file, payload, references) in linked.Modules)
+        {
             var envelope = BirCarrier.EncodeMetadata(payload, (ref MessagePack.MessagePackWriter writer, byte[] module) => {
                 writer.WriteArrayHeader(2);
                 writer.WriteRaw(module);
-                writer.Write(new byte[sizeof(int) * entries.Length]);
+                writer.Write(new byte[sizeof(int) * entries.Count]);
             });
             var carrier = PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, envelope, BirCarrier.KlibV1);
-            if (references.Count != 0 || entries.Length != 0)
+            if (references.Count != 0 || entries.Count != 0)
             {
                 // The original module immediately follows the fixarray(2) header.
                 for (int i = 0; i < references.Count; i++)
                     references[i] = (references[i].Offset + 1, references[i].Key);
-                for (int i = 0; i < entries.Length; i++)
-                    references.Add((envelope.Length - sizeof(int) * (entries.Length - i), entries[i]));
+                for (int i = 0; i < entries.Count; i++)
+                    references.Add((envelope.Length - sizeof(int) * (entries.Count - i), entries[i]));
                 var bytes = (BirOpaqueBytes)carrier.Args.Value[1];
                 bytes.TokenOffsets = references.Select(r => r.Offset).ToArray();
                 bytes.TokenKeys = references.Select(r => r.Key).ToArray();
             }
             file.AssemblyAttrs = Add(file.AssemblyAttrs, carrier);
-            file.KotlinMetadata = default;
-        }
-        if (nativeNames != null)
-        {
-            OmitLinkedOwnerRoles(files, topLevel, members);
-            foreach (var file in files)
-                foreach (var method in file.Methods.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
-                    if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key &&
-                        roles.TryGetValue(key, out var layout))
-                        PreferFirRoles(method, layout.Receiver, layout.Contexts);
-        }
-        return linked;
-    }
-
-    // Use selected MethodDefs (including the adder selected for a field-like
-    // event), not source callable IDs. A facade can span multiple files.
-    static void OmitLinkedOwnerRoles(IEnumerable<BirFileDeclaration> files, HashSet<string> topLevel,
-        HashSet<string> members)
-    {
-        static bool Linked(BirRoundtripDeclarationIdentity source, HashSet<string> selected) =>
-            source?.DeclarationId.OrDefault() is { } key && selected.Contains(key);
-        var facades = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var file in files)
-        {
-            if (file.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel)))
-                facades.Add(file.FileClass.Value);
-            foreach (var type in file.Types.OrEmpty())
-            {
-                bool ownsMember = type.Ctors.OrEmpty().Any(c => Linked(c.RoundtripDeclarationIdentity.OrDefault(), members)) ||
-                    type.Methods.OrEmpty().Any(m => !m.Static.OrDefault() && Linked(m.RoundtripDeclarationIdentity.OrDefault(), members));
-                bool ownsTopLevel = type.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel));
-                if (type.RoundtripTypeFacts is { Role: KotlinTypeRole.Authored } header &&
-                    // A moved top-level declaration would identify a facade on
-                    // import. Keep an explicit role for its actual class instead.
-                    !ownsTopLevel && ownsMember)
-                    type.RoundtripTypeFacts = header with { Role = KotlinTypeRole.None };
-                // CLR already carries CompilerGenerated. An explicit exception is
-                // needed only if this owner also hosts a source declaration.
-                if (type.RoundtripTypeFacts is { Role: KotlinTypeRole.Implementation } implementation &&
-                    type.Generated.OrDefault() && type is not BirEnumDefinition && !ownsMember && !ownsTopLevel)
-                    type.RoundtripTypeFacts = implementation with { Role = KotlinTypeRole.None };
-            }
-        }
-        foreach (var file in files)
-            if (file.RoundtripMetadataPending.OrDefault() && facades.Contains(file.FileClass.Value))
-                file.RoundtripMetadataPending = default;
-    }
-
-    static IEnumerable<string> SupplementalEntries(IEnumerable<BirFileDeclaration> files, IReadOnlySet<string> linked,
-        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames)
-    {
-        foreach (var file in files)
-        {
-            var types = file.Types.OrEmpty();
-            foreach (var method in file.Methods.OrEmpty().Concat(types.SelectMany(type => type.Methods.OrEmpty())))
-            {
-                var source = method.RoundtripDeclarationIdentity.OrDefault();
-                if (source?.DeclarationId.OrDefault() is not { } id || !source.DeclarationSourceName.HasValue || linked.Contains(id)) continue;
-                if (CallableDelta(MethodIdentity(method, false, nativeNames), linked) == null)
-                    yield return id;
-            }
         }
     }
 
@@ -311,7 +300,7 @@ static partial class RoundtripMetadata
     // The catalog emits each carrier with exactly its one authored constructor.
     internal const int CompilerCarrierConstructorIndex = 0;
 
-    public static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, bool runtimeOnly = false)
+    public static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, BuildStdlibMode build)
     {
         // Resolve the shared base delegation BEFORE any ctor is built, so every synthesized class states the
         // member it delegates to rather than describing it.
@@ -328,7 +317,11 @@ static partial class RoundtripMetadata
             [new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes")],
             [new AttributeArgument.Int32Value((int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)],
             AttrExternal: true, AttrAssembly: "System.Runtime"), refs);
-        var mode = runtimeOnly ? CarrierMode.Runtime : CarrierMode.Ordinary;
+        var mode = build switch {
+            BuildStdlibMode.Runtime => CarrierMode.Runtime,
+            BuildStdlibMode.Metadata => CarrierMode.Ordinary | CarrierMode.StdlibReference,
+            _ => CarrierMode.Ordinary,
+        };
         var types = CompilerCarrierCatalog.Definitions.Where(definition => (definition.Mode & mode) != 0).Select(definition =>
         {
             var parameters = definition.Arguments.Select(argument => argument switch {

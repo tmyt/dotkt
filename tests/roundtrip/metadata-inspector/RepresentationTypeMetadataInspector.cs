@@ -34,7 +34,7 @@ internal static class RepresentationTypeMetadataInspector
             var blob = metadata.GetBlobReader(attributes[0].Value);
             Require(blob.ReadUInt16() == 1, "association envelope changed");
             var codec = blob.ReadSerializedString();
-            Require(codec is BirCarrier.BindingV1 or BirCarrier.BindingDeflateV1, "association did not use the selected MessagePack codec");
+            Require(codec is BirCarrier.DotKtAbiV1 or BirCarrier.DotKtAbiDeflateV1, "association did not use the selected MessagePack codec");
             var length = blob.ReadInt32();
             Require(length >= 0 && length <= blob.RemainingBytes - 2, "association payload length changed");
             var source = TypeMetadataCodec.Decode(codec!, blob.ReadBytes(length), declaration.GetGenericParameters().Count).Representation;

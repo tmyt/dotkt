@@ -11,30 +11,31 @@ internal sealed partial class AssemblyScanner
     {
         if (!_md.IsAssembly || !_attrs.IsDotKtAssembly || _attrs.IsStandardLibrary) return null;
         var (header, parts) = _attrs.ReadDeclarations();
-        // Within this assembly a FIR ClassId identifies its declaration, including the
-        // package/nested-type boundary. Do not search the reference universe or use
-        // the CLR spelling of a lifted companion as its Kotlin classifier.
-        var owners = new Dictionary<(string Package, string Classes), TypeDefinitionHandle>();
-        var native = new Dictionary<(string Package, string Name, int Arity), TypeDefinitionHandle>();
-        foreach (var type in _md.TypeDefinitions)
-        {
-            var facts = _attrs.TypeFacts(type);
-            if (facts == null && _md.GetTypeDefinition(type) is var def &&
-                (def.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public)
-            {
-                var path = KotlinDefinitionPath(type);
-                native.Add((path.Package, path.Chain.Single(), def.GetGenericParameters().Count), type);
-            }
-            if (facts?.Role != KotlinTypeRole.Authored && facts?.Companion == null) continue;
-            var (package, chain) = KotlinDefinitionPath(type);
-            owners.Add((package, string.Join('/', chain)), type);
-        }
         var authored = new HashSet<MethodDefinitionHandle>();
         foreach (var (_, fragment) in parts)
         {
             // The standalone compiler need not know the final PE name. Bind
             // self references to this module; never retarget external scopes.
             var scopes = fragment.ClassifierAuthority;
+            // A consumer can have a different arity catalog or a forwarded
+            // TypeDef. Project the exact selected native leaf in that catalog;
+            // never look up a declaration by the producer's Kotlin spelling.
+            var strings = new NameTable(fragment);
+            foreach (var entry in fragment.NativeAuthority.Chunk(3))
+            {
+                var (index, assembly) = (entry[0], entry[1]);
+                var physical = entry[2] == 0 ? FirCallableTypes.Qualified(fragment, index).Name
+                    : strings.StringValue(entry[2] - 1);
+                if (_publicTypeCatalog.ResolveScopedDefinition(strings.StringValue(assembly), physical) is { } selected)
+                {
+                    var path = SignatureDecoderSeeds.DefinitionKotlinPath(selected.Reader, _arityNames, selected.Handle);
+                    fragment.QualifiedNames.QualifiedName[index].ShortName = strings.String(path.Names[^1]);
+                    assembly = strings.String(SignatureDecoderSeeds.ClassifierAssembly(selected.Reader)!);
+                }
+                scopes.Add(index);
+                scopes.Add(assembly);
+            }
+            fragment.NativeAuthority.Clear();
             var self = _md.GetString(_md.GetAssemblyDefinition().Name);
             int? module = null;
             for (var i = 1; i < scopes.Count; i += 2)
@@ -112,26 +113,19 @@ internal sealed partial class AssemblyScanner
             for (var i = 0; i < fragment.Class.Count; ++i)
             {
                 var klass = fragment.Class[i];
-                var chain = new Stack<string>();
-                for (var index = klass.FqName; index >= 0;)
+                // Class-level enum operands have already been indexed with their FIR entries.
+                if (klass.CompilerPluginData.SingleOrDefault(d => names.StringValue(d.PluginId) == "dotkt.richEnum") is { } rich)
+                    klass.CompilerPluginData.Remove(rich);
+                if (Take(klass.CompilerPluginData, "dotkt.nativeType") is { IsNil: false } native)
                 {
-                    var row = fragment.QualifiedNames.QualifiedName[index];
-                    if (row.Kind != QualifiedNameTable.Types.QualifiedName.Types.Kind.Class) break;
-                    chain.Push(names.StringValue(row.ShortName));
-                    index = row.ParentQualifiedName;
-                }
-                // @ClrClass publishes a top-level ordinary CLR type, even in a
-                // mixed assembly. Its methods carry no Kotlin declaration links.
-                if (chain.Count == 1 && klass.ClassAnnotation.Count != 0 &&
-                    klass.ClassAnnotation.Any(a => a.Id == names.Class("kotlin.clr.ClrClass", MetadataAttributes.StdlibClassifierAssembly)))
-                {
-                    var clr = native[(fragment.FqName, chain.Peek(), klass.TypeParameter.Count)];
+                    var clr = (TypeDefinitionHandle)native;
                     fragment.Class[i] = ReadClass(clr, _md.GetTypeDefinition(clr), names, signatures);
                     continue;
                 }
                 Members(klass.Function, klass.Property, false);
-                if (owners.TryGetValue((fragment.FqName, string.Join('/', chain)), out var owner))
+                if (Take(klass.CompilerPluginData, "dotkt.type") is { IsNil: false } selected)
                 {
+                    var owner = (TypeDefinitionHandle)selected;
                     klass.ClassAnnotation.Add(ScopedExternalAnnotation(names, owner));
                     klass.Flags |= 1;
                     var def = _md.GetTypeDefinition(owner);
@@ -162,8 +156,8 @@ internal sealed partial class AssemblyScanner
                                 !method.IsNil && !authored.Contains(method) &&
                                 (_md.GetMethodDefinition(method).Attributes & MethodAttributes.Abstract) != 0 &&
                                 IsPublicOrProtected(_md.GetMethodDefinition(method).Attributes) &&
-                                !_attrs.IsDotKtImplementationMethod(method) &&
-                                _attrs.DeclarationIdentity(method) is { PhysicalOnly: false };
+                                _attrs.DeclarationIdentity(method) is { PhysicalOnly: false } &&
+                                _attrs.Member(method)?.Link?.Role is null or MethodRole.Inherited;
                             foreach (var accessor in accessors)
                                 if ((Obligation(accessor.Getter) || Obligation(accessor.Setter)) &&
                                     (accessor.Getter.IsNil || KotlinPropertyAccessorCarrier(accessor.Getter)?.Inherited != true))

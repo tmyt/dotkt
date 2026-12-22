@@ -79,8 +79,8 @@ static partial class FBoundStarProjectionErasure
                 var originalBase = owner.Base.OrDefault();
                 facts = facts.Merge(originalBase != null && !context.Projection.Rewrite(originalBase, preserveConstructedHead: true).Equals(originalBase)
                         ? BirGraphValue.CopyType(originalBase) : null,
-                    owner.Interfaces.OrEmpty().Where(edge => !context.Projection.Rewrite(edge, preserveConstructedHead: true).Equals(edge))
-                        .Select(BirGraphValue.CopyType).ToArray(), null);
+                    owner.Interfaces.OrEmpty(), null,
+                    edge => !context.Projection.Rewrite(edge, preserveConstructedHead: true).Equals(edge));
                 if (!ReferenceEquals(facts, SourceTypeFacts.Empty)) NullableRepresentationViews.SetTypeFacts(node, facts);
             }
             if (node is BirFunctionDeclaration method && method.Name.HasValue && method.Params.HasValue)

@@ -29,7 +29,7 @@ assert reference == fixture_method(sys.argv[1], declaration, method)
 identity = method["definitionKey"]
 facts = callable_records(method)[0]
 assert facts["nullableFrame"]["sourceArity"] == 1
-# The nested classifier is a binding delta; the method variable comes from FIR.
+# Read the joined declaration, including the nested classifier and method variable.
 joined = fixture_contracts(sys.argv[1], "RoundtripProducer.dll", owner, owner + "$star")
 parameters = joined[owner]["read"]["sourceParameters"]
 assert parameters[2] == {"t": "tv", "scope": "method", "i": 0}

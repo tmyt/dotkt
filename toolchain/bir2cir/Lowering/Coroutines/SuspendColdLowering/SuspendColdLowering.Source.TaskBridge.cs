@@ -123,24 +123,27 @@ static partial class SuspendColdLowering
                     ArgTypes = new[] { tcs }, Args = new IBirExpression[] { Local(TaskCompletionSourceLocal) } } },
         };
 
+        // Source-facing entries retain the named inputs, not a direct CLR
+        // return. The cold implementation instead owns a continuation input.
+        void CarrySourceSlots(BirFunctionDeclaration method)
+        {
+            if (_m.SlotSourceOrigin is not { Slot.ParameterIndex: null } result) return;
+            var sourceFrame = _m.TypeParams.OrEmpty();
+            var bridgeFrame = method.TypeParams.OrEmpty();
+            if (sourceFrame.Length != bridgeFrame.Length) return;
+            for (int i = 0; i < sourceFrame.Length; i++)
+                bridgeFrame[i].SlotBinderOrigin = sourceFrame[i].SlotBinderOrigin;
+            for (int i = 0; i < _params.Length; i++)
+                method.Params.Value[i].SlotSourceOrigin = ((BirParameter)_params[i].Declaration).SlotSourceOrigin;
+            method.SlotSourceOrigin = result with { LogicalResultOnly = true };
+        }
+
         void FinishBridgeDeclaration(BirFunctionDeclaration method, TypeNode.Fqn taskReturn)
         {
             method.LocalMethodDefinition = _m.LocalMethodDefinition;
             if (_typeParams.Count > 0) method.TypeParams = _methodTypeParamDecls.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
             if (_generated) method.Generated = true;
-            if (!_generated && _m.SlotSourceOrigin is { Slot.ParameterIndex: null } result)
-            {
-                // The source-facing Task replacement preserves method parameter order, but its CLR return
-                // slot is new. Transfer the lexical proof only for the logical result, not any CLR slot.
-                var sourceFrame = _m.TypeParams.OrEmpty();
-                var bridgeFrame = method.TypeParams.OrEmpty();
-                if (sourceFrame.Length == bridgeFrame.Length)
-                {
-                    for (int i = 0; i < sourceFrame.Length; i++)
-                        bridgeFrame[i].SlotBinderOrigin = sourceFrame[i].SlotBinderOrigin;
-                    method.SlotSourceOrigin = result with { LogicalResultOnly = true };
-                }
-            }
+            CarrySourceSlots(method);
             CarrySourceDeclaration(method);
             CarryKotlinDeclarationMetadata(method);
             CarryOverrideMarkers(method);
@@ -159,7 +162,6 @@ static partial class SuspendColdLowering
                     ?? throw new InvalidOperationException("suspend declaration identity has no frontend source name");
             }
             if (_explicitClrName != null) method.ExplicitClrName = _explicitClrName;
-            if (IsNothingTn(_resultType)) method.RetNothing = true;
             _methodProjections.Add(new(_m, method));
         }
 
@@ -227,11 +229,13 @@ static partial class SuspendColdLowering
                 Expr = ClrMemberResolution.BindDeclaredParameterlessInstance(_refs, awaiter, "GetResult", getAwaiter),
             });
             body.Add(Label(skip));
-            return new BirFunctionDeclaration { Name = _name, EntryPoint = true, Static = true, Override = false, Virtual = false,
+            var drain = new BirFunctionDeclaration { Name = _name, EntryPoint = true, Static = true, Override = false, Virtual = false,
                 DeclarationId = _m.DeclarationId, DeclarationSourceName = _m.DeclarationSourceName, ExplicitClrName = _m.ExplicitClrName,
                 Abstract = false, Vis = "public", Params = CloneNamedParameters(),
                 Ret = UnitTn, Body = body.ToArray(),
                 Attrs = EntryPointApartment.ForDrain(_m, _refs) };
+            CarrySourceSlots(drain);
+            return drain;
         }
     }
 }

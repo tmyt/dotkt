@@ -53,7 +53,7 @@ static partial class CompanionExtensionBinding
             var binding = index.Bindings[DeclarationKey("echo-id")];
             var container = (BirClassDefinition)root.Types.Value.Single(type => type.Name.OrDefault() == binding.PhysicalOwner.Name);
             var core = container.Methods.Value.Single(method => method.DeclarationId.OrDefault() == "echo-id");
-            var wrapper = container.Methods.Value.Single(method => method.ExtensionCoreDeclarationId.OrDefault() == "echo-id");
+            var wrapper = container.Methods.Value.Single(method => method.ExtensionWrapper.OrDefault() && method.TypeParams.Value.Length == 2);
             var group = (BirClassDefinition)root.Types.Value.Single(type => type.NestedIn.OrDefault() == container.Name.Value);
             var marker = (BirClassDefinition)root.Types.Value.Single(type => type.NestedIn.OrDefault() == group.Name.Value);
             if (!ReferenceEquals(core, implementation) || !ReferenceEquals(core.Params.Value[0], parameter)

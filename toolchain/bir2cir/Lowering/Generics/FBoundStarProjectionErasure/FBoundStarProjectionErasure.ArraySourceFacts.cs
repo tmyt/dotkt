@@ -23,12 +23,12 @@ static partial class FBoundStarProjectionErasure
         }
 
         SourceTypeFacts TypeFacts(SourceTypeFacts before, TypeNode baseType,
-            IEnumerable<TypeNode> interfaces, IEnumerable<BirTypeParameter> parameters)
+            IReadOnlyList<TypeNode> interfaces, IEnumerable<BirTypeParameter> parameters)
         {
             var bounds = before?.NullableFrame != null ? null : Bounds(parameters);
             return (before ?? SourceTypeFacts.Empty).Merge(
                 ContainsGenericArray(baseType) ? BirGraphValue.CopyType(baseType) : null,
-                interfaces.Where(ContainsGenericArray).Select(BirGraphValue.CopyType).ToArray(), bounds);
+                interfaces, bounds, ContainsGenericArray);
         }
 
         void Visit(BirGraphValue node)

@@ -18,7 +18,11 @@ static partial class RoundtripMetadata
                 deferred.Add(type);
         }
 
-        internal bool IsDeferred(IBirTypeDeclaration type) => deferred.Contains(type);
+        internal bool IsDeferred(IBirTypeDeclaration type)
+        {
+            if (type.RoundtripTypeFacts?.Hierarchy?.Variances == null) deferred.Remove(type);
+            return deferred.Contains(type);
+        }
 
         internal CirFileDeclaration Apply(BirFileDeclaration source, CirFileDeclaration physical, bool release)
         {
@@ -46,7 +50,7 @@ static partial class RoundtripMetadata
                 if (record.IsEmpty) continue;
                 var attribute = new AttributeApplication(new TypeNode.Fqn(TypeMetadataCodec.AttributeName),
                     [new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte"))],
-                    [new A.TextValue(BirCarrier.BindingV1), new A.BytesValue(TypeMetadataCodec.Encode(record))],
+                    [new A.TextValue(BirCarrier.DotKtAbiV1), new A.BytesValue(TypeMetadataCodec.Encode(record))],
                     LocalCtorIndex: CompilerCarrierConstructorIndex);
                 updated ??= physical.Types.ToArray();
                 updated[i] = type with { Attrs = type.Attrs.OrEmpty().Append(SelectCarrierTransport(attribute, release)).ToArray() };

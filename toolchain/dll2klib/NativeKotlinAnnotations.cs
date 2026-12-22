@@ -14,34 +14,6 @@ internal sealed partial class AssemblyScanner
         AnnotationTypeDefinitions.GetValue(reader, md => md.TypeDefinitions.ToLookup(
             handle => ExactMetadataTypeName(md, handle), StringComparer.Ordinal));
 
-    private SourceClassifier? NativeAnnotationClassifier(TypeDefinitionHandle handle) => NativeAnnotationClassifier(_md, _attrs, handle);
-
-    private static SourceClassifier? NativeAnnotationClassifier(MetadataReader reader, MetadataAttributes attrs,
-        TypeDefinitionHandle handle, bool followStaticOwner = false)
-    {
-        var definition = reader.GetTypeDefinition(handle);
-        if (attrs.TypeFacts(handle) is not { Role: KotlinTypeRole.Authored, Companion: null, Statics: null } facts ||
-            attrs.HasCompanionInstanceLink(handle)) return null;
-        // Use the actual DeclaringType row, not the display names after the
-        // consumer has applied arity disambiguation.
-        var name = reader.GetString(definition.Name);
-        var arity = definition.GetGenericParameters().Count -
-            (facts.InnerCaptured ?? 0);
-        if (arity != 0)
-        {
-            var suffix = FormattableString.Invariant($"`{arity}");
-            if (!name.EndsWith(suffix, StringComparison.Ordinal)) return null;
-            name = name[..^suffix.Length];
-        }
-        var parent = definition.GetDeclaringType();
-        if (parent.IsNil) return new(reader.GetString(definition.Namespace), [], name);
-        if (followStaticOwner && SignatureDecoderSeeds.StaticTypeSourceOwner(reader, parent) is { IsNil: false } semantic)
-            parent = semantic;
-        return NativeAnnotationClassifier(reader, attrs, parent, followStaticOwner) is { } enclosing
-            ? new(enclosing.PackageName, enclosing.OwnerPath.Append(enclosing.Name).ToArray(), name)
-            : null;
-    }
-
     private NativeAnnotationValues.Slot[]? NativeAnnotationSlots(MetadataReader reader, BlobHandle signatureHandle,
         bool external = false, bool ignoreValueModifiers = false)
     {
@@ -130,7 +102,7 @@ internal sealed partial class AssemblyScanner
         {
             authority = SignatureDecoderSeeds.ClassifierAssembly(_md);
             if (LocalAnnotationType(_md, type) is { IsNil: false } local)
-                classifier = NativeAnnotationClassifier(local) ?? LinkedNativeAnnotationClassifier(_md, _attrs, local);
+                classifier = _attrs.FirClassifier(local) ?? LinkedNativeAnnotationClassifier(_md, _attrs, local);
         }
         else
         {
@@ -159,12 +131,11 @@ internal sealed partial class AssemblyScanner
 
     private static SourceClassifier? LinkedNativeAnnotationClassifier(MetadataReader reader, MetadataAttributes attrs, TypeDefinitionHandle physical)
     {
-        if (attrs.TypeFacts(physical)?.Role != KotlinTypeRole.Implementation ||
-            attrs.ClassifierIdentity(physical) is not { } link ||
+        if (attrs.ClassifierIdentity(physical) is not { } link ||
             !TypeName.TryParse(link.Token, out var token) || LocalAnnotationType(reader, token) != physical ||
             !TypeName.TryParse(link.Declaration, out var declaration) ||
             LocalAnnotationType(reader, declaration) is not { IsNil: false } source ||
-            NativeAnnotationClassifier(reader, attrs, source, followStaticOwner: true) is not { } path)
+            attrs.FirClassifier(source) is not { } path)
             return null;
         return NativeAnnotationValues.QualifiedClassifierName(path) == link.Name ? path : null;
     }
@@ -199,7 +170,7 @@ internal sealed partial class AssemblyScanner
 
     private NativeAnnotationValues.EnumDefinition? ReadNativeAnnotationEnum(TypeDefinitionHandle handle)
     {
-        if (NativeAnnotationClassifier(handle) is { } classifier &&
+        if (_attrs.FirClassifier(handle) is { } classifier &&
             IsSystemType(_md.GetTypeDefinition(handle).BaseType, "System", "Enum") &&
             _attrs.ReadBasicEnum(handle) is { } @enum)
             return new(classifier with { DeclaringAssembly = SignatureDecoderSeeds.ClassifierAssembly(_md) },

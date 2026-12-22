@@ -12,7 +12,6 @@ using DotKt.Cir;
 // Keep the value/generic frame unchanged; state that distinction in modopt.
 static partial class DeclarationSignatureIdentity
 {
-    internal const string AllocatedKey = "declarationSignatureAllocation";
     static readonly Dictionary<string, BirClassDefinition> Markers = new(StringComparer.Ordinal);
     static readonly HashSet<(bool Required, string Owner, int Arity)> ReferencedModifiers = new();
     static readonly Dictionary<string, List<(BirMethodImpl Descriptor, bool IsInterface)>> PhysicalSlots = new(StringComparer.Ordinal);

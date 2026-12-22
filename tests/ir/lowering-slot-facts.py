@@ -18,14 +18,16 @@ def methods(root):
 
 inspector, *paths = sys.argv[1:]
 sites = []
+documents = []
 for path in paths:
     with open(path, encoding="utf-8") as source:
-        for owner, method in methods(json.load(source)):
+        documents.append(json.load(source))
+        for owner, method in methods(documents[-1]):
             sites.append((owner, method, None, (method, "retAttrs", "Return")))
             for index, parameter in enumerate(method.get("params", [])):
                 sites.append((owner, method, index, (parameter, "attrs", "Parameter", method)))
 
-facts = slot_payloads((site for _, _, _, site in sites), inspector, role=None)
+facts = slot_payloads((site for _, _, _, site in sites), inspector, role=None, documents=documents)
 result = []
 for owner, method, position, (slot, key, *_) in sites:
     for attribute in slot.get(key, []):
