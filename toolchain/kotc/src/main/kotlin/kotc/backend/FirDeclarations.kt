@@ -7,6 +7,7 @@ import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.fir.backend.utils.extractFirDeclarations
 import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
+import org.jetbrains.kotlin.fir.declarations.FirEnumEntry
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
@@ -17,6 +18,9 @@ import org.jetbrains.kotlin.fir.serialization.TypeApproximatorForMetadataSeriali
 import org.jetbrains.kotlin.fir.serialization.isNotPrivateOrShouldBeSerialized
 import org.jetbrains.kotlin.fir.serialization.FirKLibSerializerExtension
 import org.jetbrains.kotlin.fir.serialization.serializeSingleFirFile
+import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrEnumEntry
+import org.jetbrains.kotlin.ir.expressions.IrSyntheticBodyKind
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrFile
@@ -36,6 +40,8 @@ internal fun serializeDeclarations(
     frontend: MetadataFrontendPipelineArtifact,
     result: Fir2IrActualizedResult,
     targets: Map<FirCallableDeclaration, IrFunction>,
+    classes: Map<FirRegularClass, IrClass>,
+    changedClasses: Set<IrClass>,
     emitter: BirEmitter,
     changedLayout: (FirCallableDeclaration, IrFunction) -> Boolean,
 ): String {
@@ -55,15 +61,44 @@ internal fun serializeDeclarations(
         override fun hasGeneratedAnnotationsFor(declaration: FirDeclaration) = plugins.hasGeneratedAnnotationsFor(declaration)
         override fun findMetadataExtensionsFor(declaration: FirDeclaration): Map<String, ByteArray> {
             val data = plugins.findMetadataExtensionsFor(declaration)
+            if (declaration is FirRegularClass) {
+                val target = classes[declaration] ?: return data
+                val key = emitter.classDefinitions.getOrPut(target) { "type:${emitter.classDefinitions.size}" }
+                if (target in changedClasses) transformed += key
+                val role = if (target.declaresClrClassAbi()) "dotkt.nativeType" else "dotkt.type"
+                val bound = data + (role to reference(key))
+                if (!emitter.isRichEnum(target)) return bound
+                // EnumEntry has no compiler-plugin extension slot. Attach its
+                // selected FieldDef to the containing FIR class in FIR order.
+                val entries = declaration.declarations.filterIsInstance<FirEnumEntry>()
+                val fields = java.nio.ByteBuffer.allocate((4 + entries.size) * Int.SIZE_BYTES)
+                fields.put(reference(emitter.storageDeclarationId(target, "enum-name")))
+                fields.put(reference(emitter.storageDeclarationId(target, "enum-ordinal")))
+                fields.put(reference(emitter.declarationId(target.richEnumApi(IrSyntheticBodyKind.ENUM_VALUES))))
+                fields.put(reference(emitter.declarationId(target.richEnumApi(IrSyntheticBodyKind.ENUM_VALUEOF))))
+                // A plugin can replace the class. FIR storage still points at
+                // the original entries; IR copies retain their attribute owner.
+                val live = target.declarations.filterIsInstance<IrEnumEntry>().groupBy { it.attributeOwnerId }
+                for (entry in entries) {
+                    val original = components.classifierStorage.getIrEnumEntrySymbol(entry).owner
+                    val candidates = live.getValue(original.attributeOwnerId)
+                    val selected = if (original in candidates) original else candidates.single()
+                    fields.put(reference(emitter.storageDeclarationId(selected, "enum-entry")))
+                }
+                return bound + ("dotkt.richEnum" to fields.array())
+            }
             if (declaration !is FirCallableDeclaration) return data
             val target = targets[declaration] ?: return data
             val property = (target as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
             if (property != null && emitter.companionReceiverType(property) == null &&
                 (if (property.parent is IrFile) !emitter.accessorRoutedTopLevelProperty(property)
-                 else property.isConst || emitter.isClrField(property)))
-                return data + ("dotkt.field" to reference(emitter.storageDeclarationId(property, "property")))
+                 else property.isConst || emitter.isClrField(property))) {
+                val id = emitter.storageDeclarationId(property, "property")
+                if (changedLayout(declaration, target)) transformed += id
+                return data + ("dotkt.field" to reference(id))
+            }
             val id = emitter.declarationIdForPhysicalAllocation(target) ?: return data
-            if (target is IrSimpleFunction && changedLayout(declaration, target)) transformed += id
+            if (changedLayout(declaration, target)) transformed += id
             val setter = property?.setter?.let { fn ->
                 emitter.declarationIdForPhysicalAllocation(fn)?.also {
                     if (changedLayout(declaration, fn)) transformed += it
@@ -111,7 +146,8 @@ internal fun serializeDeclarations(
             setExtension(KlibMetadataProtoBuf.isEmpty, false)
         }.build()
         val selection = TypeAliasDeclarations.classifierIdentity(frontend, file.moduleData.session)
-        val scoped = ClrKlibScopeCodec.encode(fragment, authority, selection)
+        val ids = configuration.get(kotc.pipeline.clrFirClassifierIdsKey)
+        val scoped = ClrKlibScopeCodec.encode(fragment, authority, selection) { ids?.nativeOwner(it) }
         // Preserve UTF-16 code units before protobuf's UTF-8 writer can replace
         // lone surrogates. Use the same indexed string-table transport as KLIB.
         val strings = scoped.strings.toBuilder()
@@ -166,7 +202,7 @@ internal fun serializeDeclarations(
 }
 
 // The upstream serializer owns field order and extensions. Visit only the
-// compiler-plugin records of callable declarations, never arbitrary byte strings.
+// compiler-plugin records on the declarations, never arbitrary byte strings.
 private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray, record: (Int) -> Unit) {
     val input = CodedInputStream.newInstance(bytes)
     fun fields(visit: (Int) -> Boolean) {
@@ -182,15 +218,15 @@ private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray,
         input.popLimit(limit)
         return true
     }
-    fun callable(pluginField: Int) = nested { field ->
-        if (field != pluginField) return@nested false
+    fun operand(): Boolean {
         var plugin = -1
         var offset = -1
+        var size = 0
         nested pluginData@{ key ->
             when (key) {
                 ProtoBuf.CompilerPluginData.PLUGIN_ID_FIELD_NUMBER -> plugin = input.readInt32()
                 ProtoBuf.CompilerPluginData.DATA_FIELD_NUMBER -> {
-                    val size = input.readRawVarint32()
+                    size = input.readRawVarint32()
                     offset = input.totalBytesRead
                     input.skipRawBytes(size)
                 }
@@ -199,10 +235,12 @@ private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray,
             true
         }
         when (part.strings.getString(plugin)) {
-            "dotkt.binding", "dotkt.setter", "dotkt.field" -> record(offset)
+            "dotkt.binding", "dotkt.setter", "dotkt.field", "dotkt.type", "dotkt.nativeType" -> record(offset)
+            "dotkt.richEnum" -> for (i in 0 until size step Int.SIZE_BYTES) record(offset + i)
         }
-        true
+        return true
     }
+    fun callable(pluginField: Int) = nested { field -> field == pluginField && operand() }
     fields { outer ->
         when (outer) {
             ProtoBuf.PackageFragment.PACKAGE_FIELD_NUMBER -> nested {
@@ -214,6 +252,7 @@ private fun declarationOffsets(part: ProtoBuf.PackageFragment, bytes: ByteArray,
             }
             ProtoBuf.PackageFragment.CLASS_FIELD_NUMBER -> nested {
                 when (it) {
+                    ProtoBuf.Class.COMPILER_PLUGIN_DATA_FIELD_NUMBER -> operand()
                     ProtoBuf.Class.CONSTRUCTOR_FIELD_NUMBER -> callable(ProtoBuf.Constructor.COMPILER_PLUGIN_DATA_FIELD_NUMBER)
                     ProtoBuf.Class.FUNCTION_FIELD_NUMBER -> callable(ProtoBuf.Function.COMPILER_PLUGIN_DATA_FIELD_NUMBER)
                     ProtoBuf.Class.PROPERTY_FIELD_NUMBER -> callable(ProtoBuf.Property.COMPILER_PLUGIN_DATA_FIELD_NUMBER)

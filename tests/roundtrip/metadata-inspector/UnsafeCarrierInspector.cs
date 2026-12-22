@@ -17,13 +17,8 @@ static class UnsafeCarrierInspector
         return attributes.NativePropertyAccessor(method) is { } native ? (native.Name, native.Kind) : null;
     }
 
-    internal static MethodDefinitionHandle SelectStateQuery(MetadataReader md, MetadataAttributes attributes, MemberLateinitState edge)
-    {
-        var owner = md.TypeDefinitions.Single(handle =>
-            Strip(Name(md, handle)).Replace('+', '.') == edge.Owner.Replace('+', '.'));
-        return md.GetTypeDefinition(owner).GetMethods().Single(handle =>
-            attributes.MethodReference(handle) == edge.Declaration);
-    }
+    internal static MethodDefinitionHandle SelectStateQuery(string edge) =>
+        (MethodDefinitionHandle)MetadataTokens.EntityHandle(Convert.ToInt32(edge.Split(':')[1], 16));
 
     public static void Verify(string consumerPath, string producerPath)
     {
@@ -136,8 +131,8 @@ static class UnsafeCarrierInspector
         var valueGetter = producer.GetTypeDefinition(Source(lateinit)).GetProperties()
             .Select(producer.GetPropertyDefinition).Single(p => producer.GetString(p.Name) == "value").GetAccessors().Getter;
         var edge = producerAttributes.Member(valueGetter)?.LateinitState;
-        Require(edge is { Owner: lateinit }, "lateinit getter lost its exact state edge");
-        var query = SelectStateQuery(producer, producerAttributes, edge!);
+        Require(edge != null, "lateinit getter lost its exact state edge");
+        var query = SelectStateQuery(edge!);
         var definition = producer.GetMethodDefinition(query);
         Require((definition.Attributes & MethodAttributes.Static) == 0, "lateinit state query is not an instance method");
         VerifyPath(lateinit, query, handle =>

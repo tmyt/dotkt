@@ -44,13 +44,6 @@ static partial class DeclarationIdentityBinding
             if (method.Mods.OrDefault()?.External.OrDefault() == true)
                 method.NativeImportDefaultName = method.ExplicitClrName.OrDefault() ?? method.Name.OrDefault();
             method.Name = physical;
-            if (method.ExtensionCoreDeclarationId.OrDefault() is string coreId)
-            {
-                if (!physicalById.TryGetValue(coreId, out var corePhysical))
-                    throw new InvalidOperationException($"bir2cir: companion-extension wrapper core identity '{coreId}' has no physical name");
-                RoundtripMetadata.StampExtensionCore(method, corePhysical);
-                method.ExtensionCoreDeclarationId = default;
-            }
             if (id.Contains(PhysicalOnlySuffix, StringComparison.Ordinal))
             {
                 method.NullableRepresentationFrame = default;

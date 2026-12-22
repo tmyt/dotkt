@@ -10,6 +10,7 @@ public class Base<T>
 
 public class IntBridge : Base<int> { }
 public class GenericBridge<T> : Base<T> { }
+public class ScopedBox<T> : Base<T> { }
 
 public class Nested<T>
 {

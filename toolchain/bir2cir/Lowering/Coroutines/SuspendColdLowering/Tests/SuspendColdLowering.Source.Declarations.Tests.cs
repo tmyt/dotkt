@@ -148,7 +148,7 @@ static partial class SuspendColdLowering
         };
         RoundtripMetadata.FinalizeDeclarationRecords(file, runtimeMode: false);
         var member = task.Attrs.Value.Single(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: MemberMetadataCodec.AttributeName });
-        var facts = MemberMetadataCodec.Decode(BirCarrier.BindingV1,
+        var facts = MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1,
             ((BirOpaqueBytes)member.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, sourceArity: 1);
         Require(facts.SuspendResult is MemberSuspendResult.SourceReturn, "the source-facing Task bridge lost its logical return occurrence");
 

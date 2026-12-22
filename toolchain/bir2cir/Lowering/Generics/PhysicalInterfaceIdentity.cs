@@ -1,25 +1,41 @@
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 // Different source contracts can project to the same constructed CLR interface.
 // Emit one InterfaceImpl row per physical identity, after source facts are frozen.
 static class PhysicalInterfaceIdentity
 {
-    static TypeNode[] Unique(IEnumerable<TypeNode> interfaces, ReferenceMetadataIndex refs)
+    static TypeNode[] Unique(TypeNode[] interfaces, ReferenceMetadataIndex refs, out int[] rows)
     {
-        var seen = new HashSet<TypeNode>();
-        return interfaces.Where(face => seen.Add(
-            ClrMemberResolution.SelectedPhysicalSlotKey(face, refs, valueShape: true))).ToArray();
+        var seen = new Dictionary<TypeNode, int>();
+        var result = new List<TypeNode>();
+        rows = new int[interfaces.Length];
+        for (var i = 0; i < interfaces.Length; i++)
+        {
+            var face = interfaces[i];
+            var key = ClrMemberResolution.SelectedPhysicalSlotKey(face, refs, valueShape: true);
+            if (seen.TryAdd(key, result.Count)) result.Add(face);
+            rows[i] = seen[key];
+        }
+        return result.Count == interfaces.Length ? interfaces : result.ToArray();
     }
 
-    internal static CirFileDeclaration[] ApplyAll(IReadOnlyList<CirFileDeclaration> roots, ReferenceMetadataIndex refs)
+    internal static void ApplyAll(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
     {
-        CirTypeDeclaration Project(CirTypeDeclaration type)
+        foreach (var type in roots.SelectMany(file => file.Types.OrEmpty()))
         {
-            if (!type.Interfaces.HasValue) return type;
-            return type with { Interfaces = Unique(type.Interfaces.Value, refs) };
+            if (type.Interfaces.OrEmpty() is not { Length: > 1 } interfaces) continue;
+            var unique = Unique(interfaces, refs, out var rows);
+            if (unique == interfaces) continue;
+            type.Interfaces = unique;
+            if (type.RoundtripTypeFacts?.Hierarchy is { InterfaceRows.IsDefaultOrEmpty: false } hierarchy)
+                type.RoundtripTypeFacts = type.RoundtripTypeFacts with {
+                    Hierarchy = hierarchy with {
+                        InterfaceRows = [.. hierarchy.InterfaceRows.Select(i => i < 0 ? i : rows[i])]
+                    }
+                };
         }
-        return roots.Select(root => root with { Types = root.Types.Select(Project).ToArray() }).ToArray();
     }
 
     internal static void SelfTest()
@@ -30,8 +46,9 @@ static class PhysicalInterfaceIdentity
         var same = Face("First", "string");
         var otherScope = Face("Second", "System.String");
         var otherArgument = Face("First", "System.Int32");
-        var unique = Unique([first, same, otherScope, otherArgument], null);
+        var unique = Unique([first, same, otherScope, otherArgument], null, out var rows);
         if (unique.Length != 3 || !ReferenceEquals(unique[0], first)
+            || !rows.SequenceEqual([0, 0, 1, 2])
             || !ReferenceEquals(unique[1], otherScope) || !ReferenceEquals(unique[2], otherArgument))
             throw new InvalidOperationException("Physical interface identity lost scope or construction");
     }

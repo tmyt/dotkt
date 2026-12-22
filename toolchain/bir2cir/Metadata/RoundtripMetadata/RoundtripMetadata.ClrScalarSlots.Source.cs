@@ -24,10 +24,12 @@ static partial class RoundtripMetadata
             foreach (var method in methods)
             {
                 var methodContext = Nullability(method.Attrs.OrEmpty(), ANullableCtx, context);
-                Minimize(method.Ret.OrDefault(), method.RoundtripReturnSlot, method.RetAttrs, methodContext);
-                var parameters = method.Params.OrEmpty();
-                Parameters(parameters, methodContext);
                 var record = method.RoundtripDeclarationIdentity.OrDefault();
+                var privateBody = method.Vis.OrDefault() == "private" && firLinks is FirLinks linksForOwner &&
+                    !linksForOwner.Contains(record?.DeclarationId.OrDefault());
+                Minimize(method.Ret.OrDefault(), method.RoundtripReturnSlot, method.RetAttrs, methodContext, privateBody);
+                var parameters = method.Params.OrEmpty();
+                Parameters(parameters, methodContext, privateBody);
                 if (record?.DeclarationSemanticSignature.OrDefault() is not { } signature ||
                     firLinks?.Contains(record.DeclarationId.Value) != true) continue;
                 var witnesses = record.NullableWitnessIndices.OrEmpty().Length;
@@ -59,18 +61,20 @@ static partial class RoundtripMetadata
             foreach (var field in fields) Minimize(field.Type.OrDefault(), field.RoundtripSlot, field.Attrs, context);
         }
 
-        void Parameters(BirParameter[] parameters, int? context)
+        void Parameters(BirParameter[] parameters, int? context, bool privateBody = false)
         {
-            foreach (var parameter in parameters) Minimize(parameter.Type.OrDefault(), parameter.RoundtripSlot, parameter.Attrs, context);
+            foreach (var parameter in parameters) Minimize(parameter.Type.OrDefault(), parameter.RoundtripSlot, parameter.Attrs, context, privateBody);
         }
 
         void Minimize(TypeNode physical, OptionalField<BirPendingSlotMetadata> pending,
-            OptionalField<BirAttribute[]> attributes, int? context)
+            OptionalField<BirAttribute[]> attributes, int? context, bool privateBody = false)
         {
             if (pending.OrDefault() is not { Exact.HasValue: true } slot
                 || slot.Erased.HasValue || slot.SuspendFunction.HasValue
                 || slot.ReceiverFunction.OrDefault() || slot.ContextCount.HasValue) return;
-            if (SameScalar(slot.Exact.Value, physical, attributes.OrEmpty(), context)) slot.Exact = default;
+            if (SameScalar(slot.Exact.Value, physical, attributes.OrEmpty(), context) ||
+                privateBody && slot.Exact.Value is TypeNode.Fqn { Assembly: not null } &&
+                TypeNodeDataEquality.Equal(slot.Exact.Value, physical)) slot.Exact = default;
         }
 
         bool SameScalar(TypeNode source, TypeNode physical, BirAttribute[] rows, int? context)

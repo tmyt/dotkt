@@ -99,6 +99,10 @@ if ! dotnet build tests/roundtrip/metadata-inspector/CompanionMetadataInspector.
 	echo "LOWERING GATE: RED — failed to build the slot metadata inspector"
 	exit 1
 fi
+# Finalize the compiler-owned reference once before any parallel reader opens it.
+dotnet "$work/metadata-inspector/CompanionMetadataInspector.dll" --bind-intrinsic-fixture \
+	"$exact_intrinsic_ref/DotKt.Tests.ExactIntrinsicOverloads.dll" tests/ir/lowering/exact-intrinsic-override-signature.bir.json \
+	"$work/exact-intrinsic-override-signature.bir.json"
 
 reference_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$exact_intrinsic_ref/DotKt.Tests.ExactIntrinsicOverloads.dll")"
 refs="$(refset_join "$reference_refs" "$STDLIB_RT_DLL")"
@@ -127,8 +131,6 @@ run_fixture() {
 	mkdir -p "$out"
 	if [[ "$name" == exact-intrinsic-override-signature ]]; then
 		inputs=("$work/$name.bir.json")
-		dotnet "$work/metadata-inspector/CompanionMetadataInspector.dll" --bind-intrinsic-fixture \
-			"$exact_intrinsic_ref/DotKt.Tests.ExactIntrinsicOverloads.dll" "$fixture" "${inputs[0]}" || return 1
 	fi
 	if [[ "$name" == reject-* ]]; then
 		expected="$stem.expected"

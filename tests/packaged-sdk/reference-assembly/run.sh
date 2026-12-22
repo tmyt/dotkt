@@ -161,7 +161,7 @@ if (SourceMetadata(md) != SourceMetadata(implementationPe.GetMetadataReader()))
 var refPlacement = Placement(md);
 var implPlacement = Placement(implementationPe.GetMetadataReader());
 if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribute") != 2 ||
-    !implPlacement.Any(row => row.Attribute == "KotlinClrBindingAttribute") ||
+    !implPlacement.Any(row => row.Attribute == "KotlinDotKtAbiAttribute") ||
     !refPlacement.SequenceEqual(implPlacement))
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
 
@@ -196,7 +196,7 @@ static (string Type, string Attribute, string Blob)[] Placement(MetadataReader r
             let attribute = reader.GetTypeDefinition(ctor.GetDeclaringType())
             where reader.GetString(attribute.Namespace) == "DotKt.Runtime.CompilerServices"
             let name = reader.GetString(attribute.Name)
-            where name is "KotlinCompanionInstanceAttribute" or "KotlinClrBindingAttribute"
+            where name is "KotlinCompanionInstanceAttribute" or "KotlinDotKtAbiAttribute"
             select (Type: Identity(type), Attribute: name, Blob: Convert.ToHexString(reader.GetBlobBytes(row.Value))))
         .OrderBy(row => row.Type, StringComparer.Ordinal)
         .ThenBy(row => row.Attribute, StringComparer.Ordinal)

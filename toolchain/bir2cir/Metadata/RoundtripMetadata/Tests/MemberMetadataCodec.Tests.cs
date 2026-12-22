@@ -9,9 +9,9 @@ static class MemberMetadataCodecTests
         var identity = new DeclarationIdentityMetadata(id, DistinctName: "source",
             Signature: new DeclarationIdentitySignature([], variable));
         const MemberMetadataTarget method = MemberMetadataTarget.Method;
-        const string codec = BirCarrier.BindingV1;
+        const string codec = BirCarrier.DotKtAbiV1;
         var value = new MemberMetadata(MemberFlags.Suspend, "protected",
-            new MemberOrigin(id, UseOwnName: true),
+            new MemberOrigin(id, NameFrom: OriginNameSource.Callable),
             new Dictionary<int, TypeNode[]> { [1] = [variable], [0] = [] },
             new MemberSuspendResult.SourceReturn());
         var body = MemberMetadataCodec.Encode(value, method, sourceArity: 2);
@@ -23,7 +23,7 @@ static class MemberMetadataCodecTests
             decoded.Bounds[0].Length == 0 && decoded.Bounds[1].Single() == variable,
             "ordered sparse bound rows, including an explicit empty row");
 
-        var nameOnly = new MemberMetadata(Origin: new MemberOrigin());
+        var nameOnly = new MemberMetadata(Origin: new MemberOrigin(NameFrom: OriginNameSource.MethodDef));
         var origin = MemberMetadataCodec.Decode(codec, MemberMetadataCodec.Encode(nameOnly, method), method);
         Require(origin.Origin?.ResolveName("physical", null) == "physical", "same-name origin without own identity");
         var literal = new MemberMetadata(SuspendResult: new MemberSuspendResult.Literal(variable));
@@ -43,8 +43,7 @@ static class MemberMetadataCodecTests
         var receiver = new TypeNode.Fqn("Probe.Receiver");
         var property = new MemberMetadata(
             Accessor: new("current", "get", "p1", "p0", "Changed", Inherited: true),
-            Storage: new("Holder", "storage"), LateinitState: new("Holder", "state-declaration-id"),
-            CompanionExtension: new(receiver, "current", "get"), ExtensionCore: "get_source");
+            LateinitState: "state-declaration-id", CompanionExtension: new(receiver, "current", "get"));
         Require(Roundtrip(property, method) == property, "property delta and explicit instance state query");
         var inheritedEvent = new MemberMetadata(Accessor: new(Kind: "get", Inherited: true,
             InheritedEventAdderKey: "selected-native-adder"));
@@ -55,8 +54,9 @@ static class MemberMetadataCodecTests
         Require(Roundtrip(partial, method) == partial, "unresolved native property association");
         Require(partial.Accessor.Resolve("clr", "get") == new MemberPropertyAccessor("clr", "get", "p0"),
             "exact native role and name with retained source association");
-        Require(new MemberPropertyAccessor(Name: "source").Resolve("clr", "set") == new MemberPropertyAccessor("source", "set"),
-            "only the distinct source name is carried");
+        var renamed = new MemberMetadata(Accessor: new(Name: "source"), Callable: new(id, DistinctName: "source"));
+        Require(Roundtrip(renamed, method).Accessor.Resolve("clr", "set") == new MemberPropertyAccessor("source", "set"),
+            "accessor references its own callable spelling and the native setter role");
         RequireReject(() => partial.Accessor.Resolve(null, null), "missing exact edge for partial accessor");
         RequireReject(() => new MemberPropertyAccessor(EventAdderId: "adder-id").Resolve("clr", "set"), "event on native setter");
         var field = new MemberMetadata(CompanionExtension: new(receiver, "value", "field"));
@@ -71,7 +71,7 @@ static class MemberMetadataCodecTests
     private static void InvocationPlans(string id)
     {
         const MemberMetadataTarget method = MemberMetadataTarget.Method;
-        const string codec = BirCarrier.BindingV1;
+        const string codec = BirCarrier.DotKtAbiV1;
         var binder = new MemberPhysicalFrame(8, 2, 1, false);
         var bound = new TypeNode.Fqn("I", [new TypeNode.Tv("type", 0), new TypeNode.Tv("method", 1)]);
         var plan = new MemberInvocationPlan.Method([new(1, bound, true)], [1], [1], [1], id);
@@ -115,11 +115,11 @@ static class MemberMetadataCodecTests
     }
 
     private static MemberMetadata Roundtrip(MemberMetadata value, MemberMetadataTarget target) =>
-        MemberMetadataCodec.Decode(BirCarrier.BindingV1, MemberMetadataCodec.Encode(value, target), target);
+        MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1, MemberMetadataCodec.Encode(value, target), target);
 
     private static void Reject(byte[] bytes, MemberMetadataTarget target, int arity = 2, MemberPhysicalFrame? physical = null)
     {
-        try { _ = MemberMetadataCodec.Decode(BirCarrier.BindingV1, bytes, target, arity, physical); }
+        try { _ = MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1, bytes, target, arity, physical); }
         catch (InvalidDataException) { return; }
         throw new InvalidOperationException("malformed current member metadata was accepted");
     }

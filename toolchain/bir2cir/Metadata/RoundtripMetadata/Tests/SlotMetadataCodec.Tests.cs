@@ -8,7 +8,7 @@ static class SlotMetadataCodecTests
 {
     internal static void Run()
     {
-        const string codec = BirCarrier.BindingV1;
+        const string codec = BirCarrier.DotKtAbiV1;
         const SlotMetadataTarget parameter = SlotMetadataTarget.Parameter;
         const SlotMetadataTarget result = SlotMetadataTarget.Return;
         var owner = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
@@ -51,7 +51,6 @@ static class SlotMetadataCodecTests
 
         SignatureReferences(owner, method, suspend);
         WriterReferences(owner, method);
-        SlotSignatureReaderTests.Run();
 
         Console.WriteLine("[typed slot metadata] self-test OK (local pool, separate roles and exact frames)");
     }
@@ -82,9 +81,6 @@ static class SlotMetadataCodecTests
             var owner = file.Types.Value.Single();
             var method = owner.Methods.Value.Single();
             if (!capture.TryGetValue(identity, out var signature)) throw new InvalidOperationException("no source capture");
-            if (variant == "generatedSource" && (method.SlotSourceOrigin is not null
-                || method.Params.Value.Any(parameter => parameter.SlotSourceOrigin is not null)))
-                throw new InvalidOperationException("generated source acquired slot proofs");
             if (variant == "generatedLater") method.Generated = true;
             method = variant == "birth" ? (BirFunctionDeclaration)method.DeepClone() : method;
             owner.Methods = new[] { method };
@@ -117,7 +113,7 @@ static class SlotMetadataCodecTests
             if (variant == "direct" && !suspend)
             {
                 var binding = method.Attrs.Value.Single();
-                var signatureRow = MemberMetadataCodec.Decode(BirCarrier.BindingV1,
+                var signatureRow = MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1,
                     ((BirOpaqueBytes)binding.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, 1).Callable.Signature;
                 if (method.RetAttrs.OrEmpty().Length != 0 || method.Params.Value.Any(p => p.Attrs.OrEmpty().Length != 0)
                     || !TypeNodeDataEquality.Equal(signatureRow.DirectSlot(0), methodType)
@@ -146,16 +142,17 @@ static class SlotMetadataCodecTests
             _ = Read(method.RetAttrs.Value.Single(), SlotMetadataTarget.Return, Resolve);
             SlotSourceOccurrence[] expected = variant switch {
                 "direct" => [new(0), new(1), SlotSourceOccurrence.Return],
-                "reorder" => [new(1), new(0), SlotSourceOccurrence.Return],
-                "duplicate" => [SlotSourceOccurrence.Return],
-                "hidden" => [new(1), SlotSourceOccurrence.Return],
+                "reorder" or "generatedSource" or "generatedLater" => [new(1), new(0), SlotSourceOccurrence.Return],
+                "duplicate" => [new(0), new(0), SlotSourceOccurrence.Return],
+                "hidden" => [new(0), new(1), new(0), SlotSourceOccurrence.Return],
+                "changedFrame" => [new(0)], // Only the method binder changed; !0 is still the original owner.
                 _ => [],
             };
             if (!occurrences.SequenceEqual(expected))
                 throw new InvalidOperationException($"Incorrect signature reference eligibility: {variant}");
             var member = method.Attrs.Value.Single(attribute =>
                 attribute.Attr.OrDefault() is TypeNode.Fqn { Name: MemberMetadataCodec.AttributeName });
-            var logicalResult = MemberMetadataCodec.Decode(BirCarrier.BindingV1,
+            var logicalResult = MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1,
                 ((BirOpaqueBytes)member.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, 1).SuspendResult;
             if (!suspend)
             {
@@ -169,25 +166,17 @@ static class SlotMetadataCodecTests
         }
 
         static SlotMetadata Read(BirAttribute attribute, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode> resolve) =>
-            SlotMetadataCodec.Decode(BirCarrier.BindingV1, ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, resolve);
+            SlotMetadataCodec.Decode(BirCarrier.DotKtAbiV1, ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, resolve);
     }
 
     private static void SignatureReferences(TypeNode owner, TypeNode method, TypeNode suspend)
     {
-        const string codec = BirCarrier.BindingV1;
+        const string codec = BirCarrier.DotKtAbiV1;
         const SlotMetadataTarget parameter = SlotMetadataTarget.Parameter;
         const SlotMetadataTarget result = SlotMetadataTarget.Return;
         var sourceParameter = new SlotSourceOccurrence(2);
         var reference = new SlotSignatureNode(sourceParameter, owner);
         var shared = SlotMetadataCodec.Encode(new(Exact: owner, Erased: owner), parameter, reference);
-        var wire = new MessagePackReader(shared);
-        if (wire.ReadMapHeader() != 2) throw new InvalidOperationException("Shared source refs still use a local pool");
-        foreach (var role in new[] { 2, 4 })
-            if (wire.ReadInt32() != role || wire.ReadArrayHeader() != 2
-                || wire.ReadString() != "param" || wire.ReadInt32() != 2)
-                throw new InvalidOperationException("An explicit source parameter did not retain both roles");
-        if (!wire.End) throw new InvalidOperationException("Local data followed the source reference");
-
         var calls = 0;
         TypeNode Resolve(SlotSourceOccurrence occurrence)
         {
@@ -215,7 +204,7 @@ static class SlotMetadataCodecTests
 
         static void Reject(byte[] bytes, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode>? resolve = null)
         {
-            try { _ = SlotMetadataCodec.Decode(BirCarrier.BindingV1, bytes, target, resolve); }
+            try { _ = SlotMetadataCodec.Decode(BirCarrier.DotKtAbiV1, bytes, target, resolve); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current source occurrence was accepted");
         }

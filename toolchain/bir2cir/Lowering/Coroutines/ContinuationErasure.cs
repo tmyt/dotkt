@@ -56,7 +56,7 @@ static partial class ContinuationErasure
                 .Where(entry => entry.parameter.Constraints.OrEmpty().Any(Moves))
                 .ToDictionary(entry => entry.index, entry => entry.parameter.Constraints.Value);
             var merged = original.Merge(Moves(baseType.OrDefault()) ? baseType.Value : null,
-                interfaces.OrEmpty().Where(Moves).ToArray(), bounds);
+                interfaces.OrEmpty(), bounds, Moves);
             return ReferenceEquals(original, merged) ? previous : merged;
         }
         return node switch {

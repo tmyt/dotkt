@@ -291,15 +291,11 @@ Field-backed `val`/`var` declarations become ordinary `get_`/`set_` implementati
 storage on the source file facade; keeping all storage there preserves its single type-initializer order across
 receiver-partitioned C# extension containers.
 same-module Kotlin code is rewritten through those methods too, so the Property row has one executable meaning.
-`dll2klib` restores the source name and standard Kotlin shape from that attributed
-graph — the static-declaration flag plus a receiver type, which is exactly what
-`isStatic && receiverParameter != null` means. No generated-name inference is
-involved. For a generic associated classifier, the standard source-named executable method carries the receiver
-block's CLR method parameters for C# inference and forwards to an unspeakable receiverless Kotlin core. A trusted
-`KotlinMemberMetadata` core edge records only that wrapper-to-core relationship; the standard graph remains the sole
-source of the receiver, source name, and declaration kind. `dll2klib` projects the core and erases the wrapper-only
-receiver block so the Kotlin classifier remains bare. Suspend functions and context-parameter properties remain on
-the residual companion-extension member facts during the staged migration.
+For a generic associated classifier, the C# wrapper exposes the receiver block's type parameters
+and forwards to a receiverless Kotlin core. The FIR declaration in `KotlinMetadata` links to the
+selected entry, and its field link identifies any published storage directly. The C# graph is not
+a second source of Kotlin declaration identity. A companion-extension ABI decision remains explicit
+when the receiver has no physical argument and cannot be read from the linked declaration.
 
 An ordinary C# 14 static extension member is imported into that same standard
 Kotlin shape from its released metadata graph. `dll2klib` starts from

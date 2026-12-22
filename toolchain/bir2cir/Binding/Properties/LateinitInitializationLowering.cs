@@ -47,7 +47,7 @@ static class LateinitInitializationLowering
                 && method.DeclarationId.OrDefault() is string declarationId && identities.TryGetValue(declarationId, out var declarationStorage))
             {
                 method.Lateinit = true;
-                RoundtripMetadata.StampLateinitState(method, declarationStorage.Owner, declarationStorage.QueryMethod.DeclarationId.Value);
+                method.LateinitQuery = declarationStorage.QueryMethod.DeclarationId;
             }
             if (node is BirLateinitIsInitialized query)
             {

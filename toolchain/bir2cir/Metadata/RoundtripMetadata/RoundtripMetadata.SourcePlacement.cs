@@ -4,7 +4,7 @@ using DotKt.Cir;
 
 static partial class RoundtripMetadata
 {
-    static BirAttribute PlacementCarrier(string name, byte[] content, string codec = BirCarrier.BindingV1) => new() {
+    static BirAttribute PlacementCarrier(string name, byte[] content, string codec = BirCarrier.DotKtAbiV1) => new() {
         Attr = new TypeNode.Fqn(name),
         LocalCtorIndex = CompilerCarrierConstructorIndex,
         ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
@@ -33,28 +33,6 @@ static partial class RoundtripMetadata
         }
     }
 
-    internal static void StampPropertyStorage(BirFunctionDeclaration getter, string owner, string field)
-    {
-        var placement = PropertyPlacement(getter);
-        placement.StorageOwner = owner;
-        placement.StorageField = field;
-    }
-
-    internal static void StampLateinitState(BirFunctionDeclaration getter, string owner, string declaration)
-    {
-        var placement = PropertyPlacement(getter);
-        placement.StateOwner = owner;
-        placement.StateDeclaration = declaration;
-    }
-
-    static BirPendingPropertyPlacement PropertyPlacement(BirFunctionDeclaration method)
-    {
-        if (method.RoundtripPropertyPlacement.OrDefault() is { } existing) return existing;
-        var placement = new BirPendingPropertyPlacement();
-        method.RoundtripPropertyPlacement = placement;
-        return placement;
-    }
-
     // A body copy can still need the physical-value decision, but is not the
     // exact externally selectable MethodDef on which the plan was placed.
     internal sealed record InvocationPlanPlacement(MemberInvocationPlan Plan, bool Publish = true, bool Coerce = true);
@@ -67,9 +45,6 @@ static partial class RoundtripMetadata
     internal static void StampProjectedConstructor(BirFunctionDeclaration factory, ProjectedConstructorPlan plan)
         => factory.RoundtripInvocationPlan = new(new MemberInvocationPlan.Factory(plan.PrimaryArity, plan.Captured,
             plan.Facets.Select(f => new MemberPlanFacet(f.Primary, f.Bound, f.NativeArgument)).ToArray()));
-
-    internal static void StampExtensionCore(BirFunctionDeclaration wrapper, string core)
-        => PropertyPlacement(wrapper).ExtensionCore = core;
 
     // Shared physical declarations have two consumers: local allocation and
     // the other stdlib image. The latter needs the same ID after allocation

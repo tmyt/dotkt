@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.ir.builders.declarations.buildFun
 import org.jetbrains.kotlin.ir.builders.declarations.buildProperty
 import org.jetbrains.kotlin.ir.declarations.*
 import org.jetbrains.kotlin.ir.expressions.IrCall
+import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
@@ -52,6 +53,18 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
             if (fn.parent is IrClass) fn.metadata = null
         } else {
             fn.transformChildrenVoid(object : IrElementTransformerVoid() {
+                override fun visitConstructorCall(expression: IrConstructorCall): IrExpression {
+                    expression.transformChildrenVoid(this)
+                    val ctor = expression.symbol.owner
+                    if ((ctor.parent as? IrClass)?.name?.asString() == "ReorderedConstructor") {
+                        ctor.parameters = ctor.parameters.reversed()
+                        val callback = expression.arguments[0]
+                        expression.arguments[0] = expression.arguments[1]
+                        expression.arguments[1] = callback
+                    }
+                    return expression
+                }
+
                 override fun visitFunctionReference(expression: IrFunctionReference): IrExpression {
                     expression.transformChildrenVoid(this)
                     if (fn.name.asString() == "nullableDispatch" && expression.symbol.owner.name.asString() == "echo")
@@ -114,6 +127,7 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
             is IrClass -> {
                 val constructors = declaration.declarations.filterIsInstance<IrConstructor>()
                 when (declaration.name.asString()) {
+                    "ReorderedConstructor" -> constructors.single().let { it.parameters = it.parameters.reversed() }
                     "ClearedConstructor" -> constructors.single().metadata = null
                     "CopiedConstructor" -> constructors.single { !it.isPrimary }.metadata =
                         constructors.single { it.isPrimary }.metadata
@@ -134,7 +148,18 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
             }
         }
     }
-    module.files.forEach(::visit)
+    for (file in module.files) {
+        val original = file.declarations.filterIsInstance<IrClass>().singleOrNull { it.name.asString() == "ClearedConstructor" }
+        if (original != null) {
+            // Helpers preceding the still-live original are not its TypeDef.
+            for (i in 1..2) file.declarations.add(0, original.deepCopyWithSymbols(file).also {
+                it.name = Name.identifier("PhysicalSibling$i")
+                it.metadata = original.metadata
+            })
+            original.metadata = null
+        }
+        visit(file)
+    }
     for (file in module.files) {
         val source = file.declarations.filterIsInstance<IrSimpleFunction>().firstOrNull(::target) ?: continue
         // Copying metadata onto a new IR helper must not give a second function the source signature.

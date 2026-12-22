@@ -42,9 +42,10 @@ static partial class CompanionExtensionBinding
         var wrapper = (BirFunctionDeclaration)core.DeepClone();
         wrapper.Name = name;
         SetPhysicalOnlyIdentity(wrapper, core, "wrapper");
+        wrapper.ExtensionWrapper = true;
         RemovePropertyIdentity(wrapper);
         wrapper.Generated = true; wrapper.Mods = new BirModifiers(); wrapper.InlineBir = default; wrapper.SuspendBridge = default;
-        wrapper.RoundtripPropertyPlacement = default;
+        wrapper.LateinitQuery = default;
         wrapper.Lateinit = default;
         var own = core.TypeParams.OrEmpty();
         var block = WrapperBlockTypeParameters(blockParameters, own);
@@ -68,8 +69,7 @@ static partial class CompanionExtensionBinding
             Args = wrapper.Params.OrEmpty().Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
             Ret = BirGraphValue.CopyType(wrapper.Ret.Value),
         };
-        if (core.DeclarationId.HasValue) { call.Target = call.Target.WithDeclarationId(core.DeclarationId); wrapper.ExtensionCoreDeclarationId = core.DeclarationId; }
-        else RoundtripMetadata.StampExtensionCore(wrapper, coreName);
+        if (core.DeclarationId.HasValue) call.Target = call.Target.WithDeclarationId(core.DeclarationId);
         if (own.Length != 0) call.TypeArgs = Enumerable.Range(0, own.Length).Select(index => (TypeNode)new TypeNode.Tv("method", blockArity + index)).ToArray();
         wrapper.Body = SignatureValueTypes.IsUnitOrVoid(wrapper.Ret.Value)
             ? new IBirStatement[] { new BirExpressionStatement { Expr = call }, new BirReturn() }
@@ -117,15 +117,10 @@ static partial class CompanionExtensionBinding
         if (field.CompanionGetterExplicitClrName.HasValue) parts.Getter.ExplicitClrName = field.CompanionGetterExplicitClrName;
         if (field.CompanionGetterDeclarationId.HasValue)
         {
-            parts.Getter.DeclarationId = field.CompanionGetterDeclarationId;
-            parts.Getter.DeclarationSourceName = name;
+            SelectAccessor(parts.Getter, field.CompanionGetterDeclarationId.Value);
             field.AnnotationBackingGetter = field.CompanionGetterDeclarationId;
             field.AnnotationBackingRole = "field";
         }
-        // Lateinit and the state query belong to the selected getter. A
-        // storage edge is needed only to read a native constant or, later,
-        // to recover native annotations from the relocated field.
-        if (isConst) RoundtripMetadata.StampPropertyStorage(parts.Getter, owner, backing);
         if (mutable) parts.Setter = Accessor(name, "set", setterVisibility, new IBirStatement[] {
             new BirExpressionStatement { Expr = LocalFieldDefinitions.Select(new BirStaticFieldSet {
                 OwnerType = new TypeNode.Fqn(owner), Name = backing, Value = new BirLocal { Name = "value" },
@@ -138,11 +133,25 @@ static partial class CompanionExtensionBinding
                 parts.Setter.Params.Value[0].KotlinType = field.KotlinType;
             }
             if (field.CompanionSetterExplicitClrName.HasValue) parts.Setter.ExplicitClrName = field.CompanionSetterExplicitClrName;
-            if (field.CompanionSetterDeclarationId.HasValue) { parts.Setter.DeclarationId = field.CompanionSetterDeclarationId; parts.Setter.DeclarationSourceName = name; }
+            if (field.CompanionSetterDeclarationId.HasValue) SelectAccessor(parts.Setter, field.CompanionSetterDeclarationId.Value);
             CallableVisibilityLowering.Copy(field, parts.Setter, setterVisibility);
         }
         field.CompanionGetterExplicitClrName = default; field.CompanionSetterExplicitClrName = default;
         field.CompanionGetterDeclarationId = default; field.CompanionSetterDeclarationId = default;
+
+        // These accessors are born after source slot capture. The field
+        // explicitly selects their declarations. Static storage introduces
+        // no binders; a later wrapper must supply its own correspondence.
+        void SelectAccessor(BirFunctionDeclaration accessor, string id)
+        {
+            accessor.DeclarationId = id;
+            accessor.DeclarationSourceName = name;
+            var origin = new SlotDeclarationOrigin(id, [], []);
+            accessor.SlotSourceOrigin = new(origin, SlotSourceOccurrence.Return);
+            var parameters = accessor.Params.OrEmpty();
+            for (int i = 0; i < parameters.Length; ++i)
+                parameters[i].SlotSourceOrigin = new(origin, new(i));
+        }
     }
 
     static BirFunctionDeclaration Accessor(string name, string kind, string visibility, IBirStatement[] body,
@@ -156,7 +165,9 @@ static partial class CompanionExtensionBinding
     {
         accessor.Name = name; accessor.Static = true; accessor.Override = false; accessor.Virtual = false;
         accessor.Abstract = false; accessor.SpecialName = false;
-        RemoveCompanionFacts(accessor); implementations.Add(accessor);
+        RemoveCompanionFacts(accessor);
+        accessor.RoundtripMemberFlags = (int)MemberFlags.ReceiverOnHost;
+        implementations.Add(accessor);
     }
 
     static BirFunctionDeclaration Signature(ReferenceMetadataIndex refs, BirFunctionDeclaration source, string name, string markerName, bool specialName)
@@ -168,7 +179,7 @@ static partial class CompanionExtensionBinding
         signature.Attrs = new[] { ExtensionMarker(markerName) }; signature.Body = ThrowStubBody(refs);
         signature.RoundtripCallableVisibility = default;
         signature.RoundtripMemberOrigin = default;
-        signature.RoundtripPropertyPlacement = default;
+        signature.LateinitQuery = default;
         signature.Lateinit = default;
         signature.Generated = default; signature.InlineBir = default; RemoveCompanionFacts(signature);
         return signature;

@@ -187,6 +187,7 @@ message Property {
 }
 
 message Class {
+  repeated CompilerPluginData compiler_plugin_data = 33;
   optional TypeTable type_table = 30;
   repeated int32 supertype_id = 2 [packed = true];
   optional int32 inline_class_underlying_type_id = 19;
@@ -233,4 +234,7 @@ message PackageFragment {
   // (qualified_name_index, assembly_string_index) pairs.
   repeated int32 classifier_authority = 190 [packed = true];
   optional string declaring_assembly = 191;
+  // Embedded FIR only: replaces the authority pair for a selected native
+  // classifier. Third element is zero for the same name, else string index + 1.
+  repeated int32 native_authority = 192 [packed = true];
 }

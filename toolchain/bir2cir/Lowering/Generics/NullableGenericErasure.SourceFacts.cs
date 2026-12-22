@@ -71,7 +71,6 @@ static partial class NullableGenericErasure
     static void RecordEdges(NullableRepresentationViews.Owner owner, ValueTypeOracle isValue)
     {
         var baseType = owner.Base is { } source && Erase(source, Pos.Slot, isValue) != source ? source : null;
-        var interfaces = owner.Interfaces.Where(type => Erase(type, Pos.Slot, isValue) != type).ToArray();
         var bounds = new Dictionary<int, TypeNode[]>();
         var frame = owner.Facts?.NullableFrame;
         var parameters = owner.Parameters.OrEmpty();
@@ -80,7 +79,8 @@ static partial class NullableGenericErasure
                 && parameters[index].Constraints.Value.Any(type => Erase(type, Pos.Slot, isValue) != type)
                 && (frame == null ? index : frame.SourceIndex(index)) is int sourceIndex)
                 bounds[sourceIndex] = parameters[index].Constraints.Value;
-        if (baseType != null || interfaces.Length != 0 || bounds.Count != 0)
-            owner.Facts = (owner.Facts ?? SourceTypeFacts.Empty).Merge(baseType, interfaces, bounds);
+        var prior = owner.Facts ?? SourceTypeFacts.Empty;
+        var current = prior.Merge(baseType, owner.Interfaces, bounds, type => Erase(type, Pos.Slot, isValue) != type);
+        if (prior != current) owner.Facts = current;
     }
 }

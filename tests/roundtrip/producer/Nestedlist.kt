@@ -55,8 +55,15 @@ class NullableCollectionBase : CollectionEdge<List<String?>>(listOf<String?>(nul
 class StarCollectionBase : CollectionEdge<List<*>>(listOf<Any?>("star edge"))
 
 interface NullableEdge<T>
+// T? adds a physical witness to the middle interface. Its second source
+// argument is itself erased; neither rewrite creates another source edge.
+interface NullableMiddle<T, B> : NullableEdge<T?>
 interface ReadonlyEdge<T>
-class MixedInterfaceEdges<T> : NullableEdge<T?>, ReadonlyEdge<List<T>>
+class MixedInterfaceEdges<T> : NullableMiddle<T, Int?>, ReadonlyEdge<List<T>>
+
+interface VisibleRoot
+interface AppliedParent<A, B> : VisibleRoot
+interface NullableChild<T> : AppliedParent<Int?, T>
 
 class CollectionOuter<A> {
     inner class BoundInner<B : CollectionEdge<List<String>>>(val value: B)

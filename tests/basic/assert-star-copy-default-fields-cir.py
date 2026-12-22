@@ -244,7 +244,7 @@ if derived.get("base") != {"t": "fqn", "name": "DefaultArgStarBase", "args": [
         {"t": "tv", "scope": "type", "i": 1}, {"t": "tv", "scope": "type", "i": 2}]}:
     raise SystemExit(f"CIR: inherited construction lost B's ordinary/storage frames: {derived.get('base')!r}")
 logical_parameters = list(slot_payloads([(inherited_helpers[0]["params"][0], "attrs", "Parameter", inherited_helpers[0])],
-                                        sys.argv[2]).values())
+                                        sys.argv[2], documents=[root]).values())
 if logical_parameters != [{"t": "fqn", "name": "DefaultArgStarDerived", "args": [
         {"t": "star"}, {"t": "fqn", "name": "kotlin.String"}], "producerRelative": True}]:
     raise SystemExit(f"CIR: reordered inherited source frame was lost: {logical_parameters!r}")

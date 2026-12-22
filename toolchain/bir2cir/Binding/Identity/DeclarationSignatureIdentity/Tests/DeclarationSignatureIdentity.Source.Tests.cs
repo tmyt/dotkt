@@ -115,7 +115,7 @@ static partial class DeclarationSignatureIdentity
         });
         Require(removed.Count > 0 && removed.All(row => !captured.Types.Value.Any(value => ReferenceEquals(value, row)))
             && captured.Types.Value.Any(type => Markers.ContainsKey(type.Name.Value)), "marker liveness/retirement changed");
-        Require(left.DeclarationSignatureAllocation.Value && constructors[0].DeclarationSignatureAllocation.Value
+        Require(left.DeclarationSignatureAllocation.Value
             && !left.Params.Value[0].GenericParameterSignatureBounds.IsPresent
             && !left.Params.Value[0].NominalParameterSignatureIdentity.IsPresent
             && ReferenceEquals(left.Body.Value, body) && ReferenceEquals(call.Args.Value[0], argument)

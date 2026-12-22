@@ -1,6 +1,7 @@
 #nullable enable
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using KType = DotKt.Klib.Metadata.Type;
 using System.Reflection;
 using System.Reflection.Metadata;
@@ -12,7 +13,7 @@ using MessagePack;
 internal sealed partial class MetadataAttributes
 {
     private sealed record DeclarationIndex(Dictionary<int, DeclarationIdentityMetadata> Methods,
-        Dictionary<TypeDefinitionHandle, KotlinTypeRole> Owners,
+        Dictionary<TypeDefinitionHandle, (TypeMetadata Facts, SourceClassifier Classifier)> Owners,
         Dictionary<MethodDefinitionHandle, (bool Receiver, int Contexts)> Roles);
 
     internal DeclarationSlotRole SlotRole(ParameterHandle parameter)
@@ -37,19 +38,29 @@ internal sealed partial class MetadataAttributes
         _eventAdders ??= _md.EventDefinitions.Select(handle => _md.GetEventDefinition(handle).GetAccessors())
             .Where(row => !row.Adder.IsNil).ToDictionary(row => row.Adder);
 
-    public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
-        && TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation
-            or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) ||
-            facts.Representation is not null || facts.Companion is not null || facts.Statics is not null);
+    // In an ordinary DotKt module the native declarations are explicit FIR
+    // selections. All other physical rows belong to this compiler, which
+    // does NOT by itself make them Kotlin source declarations.
+    public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly && (IsStandardLibrary
+        ? TypeFacts(owner) is { HasKotlinOwnerContract: true } or { Role: KotlinTypeRole.Implementation }
+        : !Module.NativeTypes.Contains(MetadataTokens.GetToken(owner)));
+
+    internal SourceClassifier? FirClassifier(TypeDefinitionHandle owner) =>
+        IsDotKtAssembly ? Declarations.Owners.GetValueOrDefault(owner).Classifier : null;
+
+    internal TypeDefinitionHandle StaticOwner(TypeDefinitionHandle physical) =>
+        IsDotKtAssembly && PhysicalTypeFacts(physical)?.Statics is { } statics
+            ? (TypeDefinitionHandle)MetadataTokens.EntityHandle(statics.OwnerToken) : default;
 
     internal TypeMetadata? TypeFacts(TypeDefinitionHandle owner)
     {
         if (owner.IsNil || !IsDotKtAssembly) return null;
+        var owners = Declarations.Owners;
+        if (owners.TryGetValue(owner, out var source)) return source.Facts;
         var facts = PhysicalTypeFacts(owner);
-        if ((facts == null || facts.Role == KotlinTypeRole.None) &&
-            Declarations.Owners.TryGetValue(owner, out var role))
-            return (facts ?? new TypeMetadata()) with { Role = role };
-        return facts;
+        if (facts?.Statics is not { Owner: null } statics) return facts;
+        var target = (TypeDefinitionHandle)MetadataTokens.EntityHandle(statics.OwnerToken);
+        return facts with { Statics = statics with { Owner = NativeAnnotationValues.QualifiedClassifierName(owners[target].Classifier) } };
     }
 
     internal IReadOnlyDictionary<int, TypeMetadata> ReadTypeTable()
@@ -68,6 +79,12 @@ internal sealed partial class MetadataAttributes
             (definition.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedAssembly ? "internal" : null;
     }
 
+    internal string? SourceCallableVisibility(EntityHandle handle) =>
+        Member(handle)?.Visibility ??
+        (handle.Kind == HandleKind.MethodDefinition ? FirTypes((MethodDefinitionHandle)handle)?.Visibility :
+            handle.Kind == HandleKind.FieldDefinition && IsDotKtAssembly
+                ? Module.Fields.GetValueOrDefault(MetadataTokens.GetToken(handle))?.Visibility : null);
+
     // Origin can refer to the joined FIR name, not just the physical delta.
     internal string? KotlinSourceMethodName(MethodDefinitionHandle method) =>
         Member(method)?.Origin?.ResolveName(_md.GetString(_md.GetMethodDefinition(method).Name), DeclarationIdentity(method));
@@ -80,10 +97,23 @@ internal sealed partial class MetadataAttributes
 
     // Slot validation can precede the declaration join. Decode the envelope
     // and its original operands once, before dll2klib edits the fragments.
-    private sealed record FirModule(Header? Header, IReadOnlyList<Fragment> Parts, byte[] Entries)
+    internal sealed record FirModule(Header? Header, IReadOnlyList<Fragment> Parts, byte[] Entries)
     {
         internal readonly FirCallableTypes.Link[] Links = Parts.SelectMany(part =>
             new FirCallableTypes(part.Message).Links()).ToArray();
+
+        internal readonly Dictionary<int, FirCallableTypes.Field> Fields = Parts.SelectMany(part =>
+            new FirCallableTypes(part.Message).FieldLinks()).ToDictionary(link => link.Operand, link => link.Source);
+
+        internal readonly HashSet<int> NativeTypes = Parts.SelectMany(part =>
+            part.Message.Class.SelectMany(c => c.CompilerPluginData)
+                .Where(d => part.Message.Strings.String[d.PluginId] == "dotkt.nativeType")
+                .Select(d => BinaryPrimitives.ReadInt32LittleEndian(d.Data.Span))).ToHashSet();
+
+        // Read the class operands only once, during IndexDeclarations, before
+        // the linked fragments are handed to the KLIB projector.
+        internal IEnumerable<(int Token, FirOwner Owner)> TypeLinks => Parts.SelectMany(part =>
+            new FirCallableTypes(part.Message).TypeLinks());
     }
 
     private FirModule? _module;
@@ -109,7 +139,12 @@ internal sealed partial class MetadataAttributes
     {
         var payload = CarrierPayloads(MetadataTokens.EntityHandle(0x20000001),
             CompilerCarrierCatalog.KotlinMetadata).Single();
-        var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(payload.Codec, payload.Content, BirCarrier.KlibV1));
+        return DecodeDeclarations(payload.Codec, payload.Content);
+    }
+
+    internal static FirModule DecodeDeclarations(string codec, byte[] content)
+    {
+        var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.KlibV1));
         reader.ReadArrayHeader();
         var count = reader.ReadArrayHeader() - 1;
         var header = Header.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());
@@ -125,12 +160,32 @@ internal sealed partial class MetadataAttributes
 
     private Dictionary<int, FirMethodTypes>? _firTypes;
     private Dictionary<int, FirMethodTypes> LinkedMethods =>
-        LazyInitializer.EnsureInitialized(ref _firTypes, () => Module.Links.Where(link => link.Types != null &&
-                !EventAdders.ContainsKey((MethodDefinitionHandle)MetadataTokens.EntityHandle(link.Operand)))
-            .ToDictionary(link => link.Operand, link => link.Types!));
+        LazyInitializer.EnsureInitialized(ref _firTypes, IndexMethodTypes);
+
+    private Dictionary<int, FirMethodTypes> IndexMethodTypes()
+    {
+        var rows = new Dictionary<int, FirMethodTypes>();
+        foreach (var link in Module.Links)
+        {
+            var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(link.Operand);
+            if (!EventAdders.TryGetValue(method, out var accessors))
+            {
+                rows.Add(link.Operand, link.Types);
+                continue;
+            }
+            var subscription = link.Types.EventAccessor(handler: true);
+            rows.Add(link.Operand, subscription);
+            if (!accessors.Remover.IsNil) rows.Add(MetadataTokens.GetToken(accessors.Remover), subscription);
+            if (!accessors.Raiser.IsNil) rows.Add(MetadataTokens.GetToken(accessors.Raiser), link.Types.EventAccessor(handler: false));
+        }
+        return rows;
+    }
 
     private FirMethodTypes? FirTypes(MethodDefinitionHandle method) =>
         LinkedMethods.GetValueOrDefault(MetadataTokens.GetToken(method));
+
+    internal static FirMethodTypes? EntryTypes(FirMethodTypes? source, MemberMetadata? member) =>
+        member?.OmitsReceiver == true ? source?.WithoutReceiverSlot() : source;
 
     private DeclarationIndex IndexDeclarations(FirModule module)
     {
@@ -138,34 +193,41 @@ internal sealed partial class MetadataAttributes
         {
             var handle = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);
             delta ??= new(MethodReference(handle));
-            return module.Header != null && delta.DistinctName == null && NativePropertyAccessor(handle) is { } property
+            return delta.DistinctName == null && NativePropertyAccessor(handle) is { } property
                 ? delta with { DistinctName = property.Name } : delta;
         }
 
-        // An authored top-level class (in particular @ClrClass, which has no
-        // Kotlin method links) can itself carry CompilerGenerated. Its exact FIR
-        // classifier still wins over the CLR implementation default.
-        var classifiers = new HashSet<(string Package, string MetadataName)>();
         var roles = new Dictionary<MethodDefinitionHandle, (bool, int)>();
-        var owners = new Dictionary<TypeDefinitionHandle, KotlinTypeRole>();
+        var owners = new Dictionary<TypeDefinitionHandle, (TypeMetadata, SourceClassifier)>();
+        foreach (var (token, source) in module.TypeLinks)
+        {
+            var owner = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
+            var physical = PhysicalTypeFacts(owner) ?? new TypeMetadata();
+            owners.Add(owner, (source.Restore(physical), source.Classifier));
+        }
         var links = module.Links;
-        var rows = ReadMemberTable().Where(pair => pair.Value.Callable != null)
-            .ToDictionary(pair => pair.Key, pair => FromRow(pair.Key, pair.Value.Callable));
+        var members = ReadMemberTable();
+        var rows = new Dictionary<int, DeclarationIdentityMetadata>();
+        if (IsStandardLibrary)
+            foreach (var method in _md.MethodDefinitions)
+                if (Has(method, CompilerCarrierCatalog.StdlibCallable))
+                {
+                    var token = MetadataTokens.GetToken(method);
+                    rows.Add(token, FromRow(token, members.GetValueOrDefault(token)?.Callable));
+                }
         // FIR does not describe every callable entry (e.g. a retained
         // override or a lowered dispatch entry). Only the producer knows
         // which of the remaining MethodDefs have Kotlin call semantics.
         for (int i = 0; i < module.Entries.Length; i += sizeof(int))
         {
-            var token = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(module.Entries.AsSpan(i));
-            rows.Add(token, FromRow(token));
+            var token = BinaryPrimitives.ReadInt32LittleEndian(module.Entries.AsSpan(i));
+            rows.Add(token, FromRow(token, members.GetValueOrDefault(token)?.Callable));
         }
-        foreach (var (token, topLevel, name, parameters, primary, receiver, contexts, _) in links)
+        foreach (var (token, parameters, primary, receiver, contexts, types) in links)
         {
+            var name = types.Name;
             var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);
             var physical = _md.GetMethodDefinition(method);
-            if (topLevel) owners[physical.GetDeclaringType()] = KotlinTypeRole.FileFacade;
-            else if ((physical.Attributes & MethodAttributes.Static) == 0)
-                owners.TryAdd(physical.GetDeclaringType(), KotlinTypeRole.Authored);
             // A field-like event uses its add method to select the Event row.
             // It is not the Kotlin property's getter.
             if (EventAdders.ContainsKey(method)) continue;
@@ -173,43 +235,130 @@ internal sealed partial class MetadataAttributes
             {
                 var member = Member(method);
                 if (((member?.Flags ?? MemberFlags.None) & MemberFlags.PhysicalParameterRoles) == 0)
-                    roles[method] = (receiver && member?.CompanionExtension == null, contexts);
+                    roles[method] = (receiver && member?.OmitsReceiver != true, contexts);
             }
-            var delta = rows.GetValueOrDefault(token) ?? new DeclarationIdentityMetadata(MethodReference(method));
+            var delta = members.GetValueOrDefault(token)?.Callable ?? new DeclarationIdentityMetadata(MethodReference(method));
             var reified = parameters?.Select((p, i) => p.Reified ? i : -1).Where(i => i >= 0).ToArray();
             rows[token] = delta with {
                 DistinctName = name != null && !_md.StringComparer.Equals(physical.Name, name) ? name : null,
-                ConstructorPrimary = primary ?? delta.ConstructorPrimary,
-                Reified = reified is { Length: > 0 } ? reified : delta.Reified,
+                ConstructorPrimary = primary,
+                Reified = reified is { Length: > 0 } ? reified : null,
             };
         }
-        foreach (var (_, fragment) in module.Parts)
-        {
-            var strings = fragment.Strings.String;
-            foreach (var type in fragment.Class)
-            {
-                var names = fragment.QualifiedNames.QualifiedName;
-                var q = names[type.FqName];
-                if (q.ParentQualifiedName >= 0 &&
-                    names[q.ParentQualifiedName].Kind != QualifiedNameTable.Types.QualifiedName.Types.Kind.Package) continue;
-                var simple = strings[q.ShortName];
-                var arity = type.TypeParameter.Count;
-                classifiers.Add((fragment.FqName, arity == 0 ? simple : simple + "`" + arity));
-            }
-        }
-        if (module.Header != null)
-        {
-            foreach (var handle in _md.TypeDefinitions)
-            {
-                if (owners.ContainsKey(handle) || _trusted.Value.ByDefinition.ContainsKey(handle) ||
-                    !HasFrameworkCompilerGenerated(handle)) continue;
-                var def = _md.GetTypeDefinition(handle);
-                if (def.GetDeclaringType().IsNil &&
-                    classifiers.Contains((_md.GetString(def.Namespace), _md.GetString(def.Name)))) continue;
-                owners[handle] = KotlinTypeRole.Implementation;
-            }
-        }
         return new(rows, owners, roles);
+    }
+}
+
+// One class row linked directly to its TypeDef, independent of any methods.
+internal sealed class FirOwner(Class declaration, int arity,
+    ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>? bounds = null, CompanionTypeMetadata? companion = null,
+    RichEnumMetadata? richEnum = null)
+{
+    internal SourceClassifier Classifier { get; init; } = null!;
+    internal string? UnderlyingProperty { get; init; }
+    internal ImmutableArray<TypeNode?> Supertypes { get; init; } = [];
+    internal IReadOnlyList<TypeNode>? DeclaredBounds(int index) =>
+        bounds != null && bounds.TryGetValue(index, out var row) ? row : null;
+    internal string Name => NativeAnnotationValues.QualifiedClassifierName(Classifier);
+    // The visibility bits belong to the linked FIR class, even when its
+    // TypeDef is widened for a published API or CLR nesting.
+    private readonly string? visibility = FirCallableTypes.Visibility(declaration.Flags);
+    private readonly KotlinTypeFlags flags = ((declaration.Flags >> 6) & 7) is 5 or 6
+        ? KotlinTypeFlags.Object : (declaration.Flags & (1 << 13)) != 0 ? KotlinTypeFlags.Value : KotlinTypeFlags.None;
+    private readonly int? innerCaptured = (declaration.Flags & (1 << 9)) != 0 ? arity - declaration.TypeParameter.Count : null;
+
+    private readonly ImmutableSortedDictionary<int, string> variance = declaration.TypeParameter
+        .Select((p, i) => (p.Variance, Index: arity - declaration.TypeParameter.Count + i))
+        .Where(p => p.Variance != TypeParameter.Types.Variance.Inv)
+        .ToImmutableSortedDictionary(p => p.Index, p => p.Variance == TypeParameter.Types.Variance.Out ? "out" : "in");
+
+    // Intern type *values* inside one selected declaration and binder frame.
+    // The base and interface edges (including order and multiplicity) were
+    // already selected by lowering. An index never identifies a CLR row.
+    private static readonly IEqualityComparer<TypeNode> ExactData =
+        EqualityComparer<TypeNode>.Create(TypeNodeDataEquality.Equal, t => t.GetHashCode());
+
+    private TypeHierarchyMetadata ShareParents(TypeHierarchyMetadata hierarchy)
+    {
+        if (Supertypes.IsEmpty || hierarchy.Base == null && hierarchy.Interfaces.IsDefaultOrEmpty) return hierarchy;
+        var pool = new Dictionary<TypeNode, int>(ExactData);
+        for (int i = 0; i < Supertypes.Length; ++i)
+            if (Supertypes[i] is { } type) pool.TryAdd(type, i);
+        var links = ImmutableSortedDictionary.CreateBuilder<int, int>();
+        bool Shared(TypeNode type, int position)
+        {
+            if (!pool.TryGetValue(type, out var index)) return false;
+            links.Add(position, index);
+            return true;
+        }
+        var parent = hierarchy.Base;
+        if (parent != null && Shared(parent, 0)) parent = null;
+        var interfaces = hierarchy.Interfaces;
+        if (!interfaces.IsDefaultOrEmpty)
+            interfaces = [.. interfaces.Where((type, index) => !Shared(type, index + 1))];
+        return links.Count == 0 ? hierarchy : hierarchy with {
+            Base = parent, Interfaces = interfaces, FirParents = links.ToImmutable()
+        };
+    }
+
+    internal TypeMetadata Restore(TypeMetadata physical)
+    {
+        if (richEnum != null) physical = physical with { RichEnum = richEnum };
+        if (physical.ValueStorage is { Property: null } storage)
+            physical = physical with { ValueStorage = storage with { Property = UnderlyingProperty } };
+        // The definition edge is independent of how its binders were lowered.
+        var sharedFrame = !physical.HasFlag(KotlinTypeFlags.IndependentFrame);
+        var hierarchy = physical.Hierarchy;
+        if (hierarchy?.FirParents is { } links)
+        {
+            var parent = hierarchy.Base;
+            var interfaces = hierarchy.Interfaces.IsDefault ? ImmutableArray.CreateBuilder<TypeNode>() : hierarchy.Interfaces.ToBuilder();
+            foreach (var (position, index) in links)
+                if (position == 0) parent = Supertypes[index]!;
+                else interfaces.Insert(position - 1, Supertypes[index]!);
+            hierarchy = hierarchy with { Base = parent, Interfaces = interfaces.ToImmutable(), FirParents = null };
+        }
+        if (sharedFrame && bounds != null)
+        {
+            // In an expanded frame even an empty row clears physical
+            // constraints. An ordinary frame has no such synthetic bounds.
+            var defaults = hierarchy?.NullableFrame != null ? bounds :
+                bounds.RemoveRange(bounds.Where(p => p.Value.IsEmpty).Select(p => p.Key));
+            if (!defaults.IsEmpty)
+                hierarchy = (hierarchy ?? new TypeHierarchyMetadata()) with {
+                    Bounds = hierarchy?.Bounds is { } delta ? defaults.SetItems(delta) : defaults
+                };
+        }
+        if (sharedFrame && !variance.IsEmpty)
+            hierarchy = (hierarchy ?? new TypeHierarchyMetadata()) with {
+                Variances = hierarchy?.Variances is { } delta ? variance.SetItems(delta) : variance
+            };
+        return physical with {
+            Role = physical.Role == KotlinTypeRole.None ? KotlinTypeRole.Authored : physical.Role,
+            Flags = physical.Flags | flags, InnerCaptured = physical.InnerCaptured ?? innerCaptured,
+            Hierarchy = hierarchy, Companion = physical.Companion ?? companion,
+            Visibility = physical.Visibility ?? (physical.Companion == null && companion == null ? visibility : null)
+        };
+    }
+
+    internal TypeMetadata Delta(TypeMetadata source, int physicalArity, bool changedBinders = false)
+    {
+        if (richEnum != null) source = source with { RichEnum = null };
+        var hierarchy = source.Hierarchy;
+        var sharedFrame = !changedBinders && (hierarchy?.NullableFrame?.SourceArity ?? physicalArity) == arity;
+        if (sharedFrame && hierarchy != null) hierarchy = ShareParents(hierarchy);
+        if (sharedFrame && hierarchy?.Variances is { } actual)
+        {
+            var remaining = actual.RemoveRange(variance.Where(p => actual.GetValueOrDefault(p.Key) == p.Value).Select(p => p.Key));
+            hierarchy = hierarchy with { Variances = remaining.IsEmpty ? null : remaining };
+            if (hierarchy.PartCount == 0) hierarchy = null;
+        }
+        return source with {
+            Role = source.Role == KotlinTypeRole.Authored ? KotlinTypeRole.None : source.Role,
+            Flags = (source.Flags & ~flags) | (sharedFrame ? KotlinTypeFlags.None : KotlinTypeFlags.IndependentFrame),
+            InnerCaptured = source.InnerCaptured == innerCaptured ? null : source.InnerCaptured,
+            Hierarchy = hierarchy, Companion = source.Companion == companion ? null : source.Companion,
+            Visibility = source.Visibility == visibility ? null : source.Visibility };
     }
 }
 
@@ -217,6 +366,12 @@ internal sealed partial class MetadataAttributes
 // projection with the post-lowering shape; the reader never searches by name.
 internal sealed class FirCallableTypes(PackageFragment fragment)
 {
+    internal static string? Visibility(int flags) => (flags & 0xE) switch {
+        0 => "internal", 2 => "private", 4 => "protected", 6 => "public", _ => null
+    };
+
+    private readonly Dictionary<int, (string Assembly, string? Name)> native = fragment.NativeAuthority.Chunk(3)
+        .ToDictionary(p => p[0], p => (fragment.Strings.String[p[1]], p[2] == 0 ? null : fragment.Strings.String[p[2] - 1]));
     private readonly Dictionary<int, string> scopes = fragment.ClassifierAuthority.Chunk(2)
         .ToDictionary(p => p[0], p => fragment.Strings.String[p[1]]);
     private readonly Dictionary<int, Class> classes = fragment.Class.ToDictionary(c => c.FqName);
@@ -232,18 +387,78 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         return [.. Frame(classes[parent]), .. owner.TypeParameter];
     }
 
-    internal sealed record Link(int Operand, bool TopLevel, string? Name, IList<TypeParameter>? TypeParameters,
-        bool? Primary, bool Receiver, int Contexts, FirMethodTypes? Types);
+    internal sealed record Link(int Operand, IList<TypeParameter>? TypeParameters,
+        bool? Primary, bool Receiver, int Contexts, FirMethodTypes Types);
+    internal sealed record Field(TypeNode? Type, string? Visibility, int ContextCount = 0);
+
+    internal IEnumerable<(int Operand, FirOwner Owner)> TypeLinks()
+    {
+        foreach (var owner in fragment.Class)
+        {
+            var link = owner.CompilerPluginData.FirstOrDefault(d => fragment.Strings.String[d.PluginId] == "dotkt.type");
+            if (link == null) continue;
+            var token = BinaryPrimitives.ReadInt32LittleEndian(link.Data.Span);
+            if (token == 0) continue;
+            var frame = Frame(owner);
+            // Enclosing parameters have their own type tables. Only this
+            // class's declared bounds belong to its table and its suffix.
+            var read = Types(owner.TypeTable, frame, []);
+            var bounds = ImmutableSortedDictionary.CreateBuilder<int, ImmutableArray<TypeNode>>();
+            for (var i = frame.Count - owner.TypeParameter.Count; i < frame.Count; i++)
+                if (Bounds(frame[i], read) is { } row) bounds.Add(i, [.. row]);
+            CompanionTypeMetadata? companion = null;
+            if (((owner.Flags >> 6) & 7) == 6 && Visibility(owner.Flags) is { } visibility)
+            {
+                var qualified = fragment.QualifiedNames.QualifiedName[owner.FqName];
+                companion = new(Qualified(fragment, qualified.ParentQualifiedName).Name,
+                    fragment.Strings.String[qualified.ShortName], visibility);
+            }
+            var rich = owner.CompilerPluginData.SingleOrDefault(d => fragment.Strings.String[d.PluginId] == "dotkt.richEnum");
+            var path = Qualified(fragment, owner.FqName, includeTopLevel: true).Path!;
+            yield return (token, new FirOwner(owner, frame.Count, bounds.Count == 0 ? null : bounds.ToImmutable(),
+                companion, rich == null ? null : new(
+                    [.. owner.EnumEntry.Select(entry => fragment.Strings.String[entry.Name])], rich.Data.ToByteArray())) {
+                Classifier = new(path.PackageName, path.OwnerPath, path.Name),
+                Supertypes = [.. owner.Supertype.Select(t => read(t, 0)), .. owner.SupertypeId.Select(id => read(null, id))],
+                UnderlyingProperty = owner.HasInlineClassUnderlyingPropertyName
+                    ? fragment.Strings.String[owner.InlineClassUnderlyingPropertyName] : null
+            });
+        }
+    }
+
+    internal IEnumerable<(int Operand, Field Source)> FieldLinks()
+    {
+        foreach (var source in Fields(fragment.Package.Property, null)) yield return source;
+        foreach (var owner in fragment.Class)
+            foreach (var source in Fields(owner.Property, owner)) yield return source;
+
+        IEnumerable<(int, Field)> Fields(IEnumerable<Property> properties, Class? owner)
+        {
+            foreach (var property in properties)
+            foreach (var data in property.CompilerPluginData)
+            {
+                if (fragment.Strings.String[data.PluginId] != "dotkt.field") continue;
+                var token = BinaryPrimitives.ReadInt32LittleEndian(data.Data.Span);
+                if (token == 0) continue;
+                var table = owner == null ? fragment.Package.TypeTable : owner.TypeTable;
+                var read = Types(table, Frame(owner), property.TypeParameter);
+                var type = property.ReturnType ?? table.Type[property.ReturnTypeId];
+                yield return (token, new(read(property.ReturnType, property.ReturnTypeId), Visibility(property.Flags), ContextCount(type)));
+            }
+        }
+    }
 
     internal IEnumerable<Link> Links()
     {
         foreach (var link in Members(fragment.Package.Function, fragment.Package.Property, null)) yield return link;
         foreach (var owner in fragment.Class)
         {
+            var frame = Frame(owner);
             foreach (var link in Members(owner.Function, owner.Property, owner)) yield return link;
             foreach (var ctor in owner.Constructor)
                 foreach (var (operand, _) in Operands(ctor.CompilerPluginData))
-                    yield return new(operand, false, null, null, (ctor.Flags & (1 << 4)) == 0, false, 0, null);
+                    yield return new(operand, null, (ctor.Flags & (1 << 4)) == 0, false, 0,
+                        Method(ctor.Flags, owner.TypeTable, frame, [], null, -1, ctor.ValueParameter, null, -1));
         }
     }
 
@@ -254,18 +469,22 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         var frame = Frame(owner);
         foreach (var fn in functions)
             foreach (var (operand, _) in Operands(fn.CompilerPluginData))
-                yield return new(operand, owner == null, strings[fn.Name], fn.TypeParameter, null,
+                yield return new(operand, fn.TypeParameter, null,
                     fn.HasReceiverTypeId || fn.ReceiverType != null, fn.ContextParameter.Count,
-                    Method(fn.TypeTable ?? table, frame, fn.TypeParameter,
+                    Method(fn.Flags, fn.TypeTable ?? table, frame, fn.TypeParameter,
                         fn.ReceiverType, fn.HasReceiverTypeId ? fn.ReceiverTypeId : -1,
-                        fn.ContextParameter.Concat(fn.ValueParameter), fn.ReturnType, fn.ReturnTypeId));
+                        fn.ContextParameter.Concat(fn.ValueParameter), fn.ReturnType, fn.ReturnTypeId,
+                        name: strings[fn.Name], suspend: (fn.Flags & (1 << 13)) != 0));
         foreach (var property in properties)
             foreach (var (operand, setter) in Operands(property.CompilerPluginData))
-                yield return new(operand, owner == null, strings[property.Name], property.TypeParameter, null,
+                yield return new(operand, property.TypeParameter, null,
                     property.HasReceiverTypeId || property.ReceiverType != null, property.ContextParameter.Count,
-                    Method(table, frame, property.TypeParameter,
+                    Method(setter && property.HasSetterFlags ? property.SetterFlags :
+                            !setter && property.HasGetterFlags ? property.GetterFlags : property.Flags,
+                        table, frame, property.TypeParameter,
                         property.ReceiverType, property.HasReceiverTypeId ? property.ReceiverTypeId : -1,
-                        property.ContextParameter, property.ReturnType, property.ReturnTypeId, setter));
+                        property.ContextParameter, property.ReturnType, property.ReturnTypeId, strings[property.Name],
+                        accessor: setter ? "set" : "get"));
     }
 
     private IEnumerable<(int Token, bool Setter)> Operands(IEnumerable<CompilerPluginData> data)
@@ -278,21 +497,40 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             }
     }
 
-    private FirMethodTypes Method(TypeTable? table, IList<TypeParameter> owner, IList<TypeParameter> method,
-        KType? receiver, int receiverId, IEnumerable<ValueParameter> values, KType? resultType, int resultId,
-        bool setter = false)
+    // The FIR row already records ClassId's package/class boundary.
+    // Preserve it for nested classifiers, independently of their CLR spelling.
+    internal static (string Name, TypeNode.SourceClassifier? Path) Qualified(PackageFragment fragment, int index,
+        bool includeTopLevel = false)
     {
-        string Qualified(int index)
+        var parts = new Stack<string>();
+        var classes = 0;
+        while (index >= 0)
         {
-            var parts = new Stack<string>();
-            while (index >= 0)
-            {
-                var q = fragment.QualifiedNames.QualifiedName[index];
-                parts.Push(fragment.Strings.String[q.ShortName]);
-                index = q.ParentQualifiedName;
-            }
-            return string.Join('.', parts);
+            var q = fragment.QualifiedNames.QualifiedName[index];
+            if (q.Kind == QualifiedNameTable.Types.QualifiedName.Types.Kind.Class) classes++;
+            parts.Push(fragment.Strings.String[q.ShortName]);
+            index = q.ParentQualifiedName;
         }
+        var name = string.Join('.', parts);
+        if (classes < 2 && !includeTopLevel) return (name, null);
+        var path = parts.ToArray();
+        var boundary = path.Length - classes;
+        return (name, new(string.Join(".", path, 0, boundary), path[boundary..^1], path[^1]));
+    }
+
+    private bool IsBuiltin(int index) => scopes.GetValueOrDefault(index) is null or MetadataAttributes.StdlibClassifierAssembly &&
+        !native.ContainsKey(index);
+
+    private int ContextCount(KType type)
+    {
+        foreach (var annotation in type.TypeAnnotation)
+            if (IsBuiltin(annotation.Id) && Qualified(fragment, annotation.Id).Name == "kotlin.ContextFunctionTypeParams")
+                return (int)annotation.Argument.Single().Value.IntValue;
+        return 0;
+    }
+
+    private Func<KType?, int, TypeNode?> Types(TypeTable? table, IList<TypeParameter> owner, IList<TypeParameter> method)
+    {
         TypeNode? Type(KType? value, int id)
         {
             var type = value ?? table!.Type[id];
@@ -310,7 +548,8 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             }
             else if (type.HasClassName)
             {
-                var name = Qualified(type.ClassName);
+                var external = native.TryGetValue(type.ClassName, out var selected);
+                var (name, path) = Qualified(fragment, type.ClassName, includeTopLevel: selected.Name != null);
                 // Constructed applications, unlike binders, use Kotlin's own-then-enclosing order.
                 var arguments = type.Argument.AsEnumerable();
                 for (var part = type; part.OuterType != null || part.HasOuterTypeId;)
@@ -333,23 +572,46 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                     else return null;
                 }
                 var scope = scopes.GetValueOrDefault(type.ClassName);
-                if (name == "kotlin.Array" && args.Length == 1 && scope is null or MetadataAttributes.StdlibClassifierAssembly)
+                if (external)
+                {
+                    node = new TypeNode.Fqn(selected.Name ?? name, args.Length == 0 ? null : args)
+                        { Assembly = selected.Assembly, Classifier = path };
+                }
+                else if (IsBuiltin(type.ClassName) && name == "kotlin.Array" && args.Length == 1)
                     node = new TypeNode.Array(args[0]);
-                else if (args.Length != 0 && name == "kotlin.Function" + (args.Length - 1))
-                    node = args.Length > 1 && type.TypeAnnotation.Any(a => Qualified(a.Id) == "kotlin.ExtensionFunctionType")
-                        ? new TypeNode.Fn(false, args[^1], args[1..^1], args[0])
-                        : new TypeNode.Fn(false, args[^1], args[..^1]);
+                else if (IsBuiltin(type.ClassName) && name == "kotlin.clr.ClrRef" && args.Length == 1)
+                    node = new TypeNode.ByRef(args[0]);
+                else if (IsBuiltin(type.ClassName) && args.Length != 0 && name == "kotlin.Function" + (args.Length - 1))
+                {
+                    // Kotlin's SUSPEND_TYPE flag owns this encoding. A plain
+                    // function accepting a Continuation is still a plain function.
+                    bool suspend = (type.Flags & 1) != 0;
+                    if (suspend)
+                    {
+                        if (args.Length < 2 || args[^2] is not TypeNode.Fqn { Args: [var result] }) return null;
+                        args[^2] = result;
+                        args = args[..^1];
+                    }
+                    node = args.Length > 1 && type.TypeAnnotation.Any(a => IsBuiltin(a.Id) &&
+                        Qualified(fragment, a.Id).Name == "kotlin.ExtensionFunctionType")
+                        ? new TypeNode.Fn(suspend, args[^1], args[1..^1], args[0])
+                        : new TypeNode.Fn(suspend, args[^1], args[..^1]);
+                }
                 else
                 {
-                    var ordinary = new TypeNode.Fqn(name, args.Length == 0 ? null : args);
-                    // BirEmitter.sourceClassifierType leaves only the compiler's
-                    // scalar vocabulary unqualified here, not arbitrary stdlib types.
+                    var ordinary = new TypeNode.Fqn(name, args.Length == 0 ? null : args) { Classifier = path };
+                    // Match kotc's intrinsic vocabulary only for the actual stdlib.
+                    // An authored classifier with the same ClassId keeps its scope.
                     node = scope == fragment.DeclaringAssembly ? ordinary with { ProducerRelative = true } :
                         scope == null || scope == MetadataAttributes.StdlibClassifierAssembly && name is
                             ("kotlin.Unit" or "kotlin.Nothing" or "kotlin.Any" or "kotlin.String" or
                              "kotlin.Boolean" or "kotlin.Char" or "kotlin.Byte" or "kotlin.Short" or
                              "kotlin.Int" or "kotlin.Long" or "kotlin.Float" or "kotlin.Double" or
-                             "kotlin.UByte" or "kotlin.UShort" or "kotlin.UInt" or "kotlin.ULong")
+                             "kotlin.UByte" or "kotlin.UShort" or "kotlin.UInt" or "kotlin.ULong" or
+                             "kotlin.BooleanArray" or "kotlin.CharArray" or "kotlin.ByteArray" or "kotlin.ShortArray" or
+                             "kotlin.IntArray" or "kotlin.LongArray" or "kotlin.FloatArray" or "kotlin.DoubleArray" or
+                             "kotlin.UByteArray" or "kotlin.UShortArray" or "kotlin.UIntArray" or "kotlin.ULongArray" or
+                             "kotlin.clr.Span")
                         ? ordinary : ordinary with { KotlinAssembly = scope };
                 }
             }
@@ -358,12 +620,47 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                 ? new TypeNode.Nullable(node) : node;
         }
 
+        return Type;
+    }
+
+    private static TypeNode[]? Bounds(TypeParameter p, Func<KType?, int, TypeNode?> read)
+    {
+        var types = p.UpperBound.Select(b => read(b, 0)).Concat(p.UpperBoundId.Select(id => read(null, id))).ToArray();
+        return types.Any(t => t == null) ? null : types.Select(t => t!).ToArray();
+    }
+
+    private FirMethodTypes Method(int flags, TypeTable? table, IList<TypeParameter> owner, IList<TypeParameter> method,
+        KType? receiver, int receiverId, IEnumerable<ValueParameter> values, KType? resultType, int resultId,
+        string? name = null, string? accessor = null, bool suspend = false)
+    {
+        var read = Types(table, owner, method);
+        Dictionary<int, int>? contexts = null;
+        TypeNode? Slot(KType? value, int id, int sequence)
+        {
+            var count = ContextCount(value ?? table!.Type[id]);
+            if (count != 0) (contexts ??= new())[sequence] = count;
+            return read(value, id);
+        }
         var parameters = new List<TypeNode?>();
-        if (receiverId >= 0 || receiver != null) parameters.Add(Type(receiver, receiverId));
+        var receiverType = receiverId >= 0 || receiver != null ? Slot(receiver, receiverId, 1) : null;
+        if (receiverId >= 0 || receiver != null) parameters.Add(receiverType);
         foreach (var parameter in values)
-            parameters.Add(Type(parameter.Type, parameter.TypeId));
-        var result = Type(resultType, resultId);
-        if (setter)
+        {
+            var type = Slot(parameter.Type, parameter.TypeId, parameters.Count + 1);
+            // FIR exposes a vararg as Array<out E>. The invocation slot is
+            // the array of the declared element; ordinary projections remain.
+            if (type is TypeNode.Array { Elem: TypeNode.Projection { Variance: "out" } } &&
+                (parameter.VarargElementType != null || parameter.HasVarargElementTypeId))
+                type = read(parameter.VarargElementType, parameter.VarargElementTypeId) is { } element
+                    ? new TypeNode.Array(element) : null;
+            parameters.Add(type);
+        }
+        // A constructor has no logical result slot or method binders.
+        if (resultType == null && resultId < 0)
+            return new(null, null, parameters.All(p => p != null) ? parameters.Select(p => p!).ToArray() : null,
+                Visibility: Visibility(flags), FunctionContexts: contexts);
+        var result = Slot(resultType, resultId, accessor == "set" ? parameters.Count + 1 : 0);
+        if (accessor == "set")
         {
             parameters.Add(result);
             result = new TypeNode.Fqn("kotlin.Unit");
@@ -372,12 +669,9 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             ? new DeclarationIdentitySignature(parameters.ToArray()!, result) : null;
         var bounds = new Dictionary<int, TypeNode[]>();
         for (int i = 0; i < method.Count; ++i)
-        {
-            var p = method[i];
-            var types = p.UpperBound.Select(b => Type(b, 0)).Concat(p.UpperBoundId.Select(id => Type(null, id))).ToArray();
-            if (types.Any(t => t == null)) return new(signature, null);
-            bounds.Add(i, types!);
-        }
-        return new(signature, bounds);
+            if (Bounds(method[i], read) is { } types) bounds.Add(i, types);
+        return new(signature, bounds, SuspendResult: suspend ? result : null, Visibility: Visibility(flags),
+            Name: name, AccessorKind: accessor, Receiver: receiverType as TypeNode.Fqn, Modality: (flags >> 4) & 3,
+            FunctionContexts: contexts);
     }
 }

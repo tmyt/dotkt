@@ -27,7 +27,8 @@ internal sealed class NullableRepresentationFrame
     readonly int[] _canonicalToPhysical;
     readonly Slot[] _canonical;
     public int PhysicalArity => _canonical.Length;
-    public bool RequiresMetadata => PhysicalArity != SourceArity || PhysicalOrder.Where((slot, index) => slot != index).Any();
+    public bool HasNonCanonicalOrder => PhysicalOrder.Where((slot, index) => slot != index).Any();
+    public bool RequiresMetadata => PhysicalArity != SourceArity || HasNonCanonicalOrder;
     public IEnumerable<Slot> Companions => _canonical.Skip(SourceArity);
 
     public enum Role { Ordinary, Nullable, Storage, NullableStorage, Element, NullableElement }

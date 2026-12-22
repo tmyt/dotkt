@@ -191,6 +191,19 @@ public sealed class NativeSignatureReader
         public ScopedType Primitive(string name) => ScopedType.Nominal(name, core(name), primitive: true);
     }
     public sealed record Signature(TypeNode Return, TypeNode[] Parameters);
+
+    // The occurrence is selected by the attribute's parent, not by comparing
+    // signatures. Keep the row's own type/method variables and nominal scope.
+    internal static TypeNode DeclarationSlot(MetadataReader reader, EntityHandle owner, int sequence = 0)
+    {
+        var provider = new Provider<TypeNode>(new NodeFactory((scope, name) =>
+            new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name }), exactArrayShape: true);
+        if (owner.Kind == HandleKind.FieldDefinition)
+            return reader.GetFieldDefinition((FieldDefinitionHandle)owner).DecodeSignature(provider, reader);
+        var signature = ReadDeclaration(reader, owner, provider);
+        return sequence == 0 ? signature.ReturnType : signature.ParameterTypes[sequence - 1];
+    }
+
     public static MethodSignature<TypeNode> Declaration(MetadataReader reader, EntityHandle method,
         TypeNode[]? arguments = null, Func<string, string, TypeNode.Fqn>? nominal = null) =>
         ReadDeclaration(reader, method,

@@ -8,43 +8,47 @@ from pathlib import Path
 import subprocess
 
 
-def slot_payloads(sites, inspector, role="exact"):
+def slot_payloads(sites, inspector, role="exact", *, documents=()):
     """Read one role (or all roles with None) from selected CIR slots, preserving occurrence identity."""
     attributes = []
     for owner, key, target, *declaring in sites:
         matches = [attribute for attribute in owner.get(key, [])
                    if attribute.get("attr", {}).get("name") ==
-                   "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
+                   "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"]
         assert len(matches) <= 1, f"duplicate slot metadata on {target} {owner.get('name')!r}"
         method = owner if target == "Return" else declaring[0] if declaring else None
         attributes.extend((attribute, target, method, owner) for attribute in matches)
     if not attributes:
         return {}
+    keys = {}
+    modules = [[a["args"][0]["value"], _prelink(a["args"][1], keys)]
+               for document in documents for a in document.get("assemblyAttrs", [])
+               if a["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinMetadataAttribute"]
     requests = []
     for attribute, target, method, owner in attributes:
         assert len(attribute["args"]) == 2, "invalid slot carrier envelope"
         request = [attribute["args"][0]["value"], attribute["args"][1]["bytes"], target]
-        if method is not None:
+        if target == "Field":
+            request.append(owner.get("definitionKey"))
+        elif method is not None:
             records = [value for value in method.get("attrs", [])
                        if value.get("attr", {}).get("name") ==
-                       "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
+                       "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"]
             assert len(records) <= 1, "duplicate declaring identity"
-            if records:
-                codec, content = records[0]["args"]
-                params = method.get("params", [])
-                sequence = 0 if target == "Return" else next(
-                    index + 1 for index, param in enumerate(params) if param is owner
-                )
-                generated = method.get("generated", False) or any(
-                    item.get("attr", {}).get("name") == "System.Runtime.CompilerServices.CompilerGeneratedAttribute"
-                    for item in method.get("attrs", [])
-                )
-                request.append([codec["value"], content["bytes"], len(method.get("typeParams", [])),
-                                len(params), sequence, generated])
+            codec, content = records[0]["args"] if records else ({}, {})
+            params = method.get("params", [])
+            sequence = 0 if target == "Return" else next(
+                index + 1 for index, param in enumerate(params) if param is owner
+            )
+            request.append([codec.get("value"), _prelink(content, keys) if records else None, len(method.get("typeParams", [])),
+                            len(params), sequence, method.get("definitionKey")])
+        else:
+            request.append(None)
+        request.append(owner["ret" if target == "Return" else "type"])
         requests.append(request)
     result = json.loads(subprocess.check_output([
         "dotnet", inspector, "--decode-slot-carriers",
-    ], input=json.dumps(requests), text=True))
+    ], input=json.dumps(dict(slots=requests, modules=modules, keys=keys)), text=True))
     assert len(result) == len(attributes), "typed slot inspection lost a requested occurrence"
     return {id(attribute): payload if role is None else payload[role]
             for (attribute, *_), payload in zip(attributes, result) if role is None or role in payload}
@@ -56,7 +60,7 @@ def type_payloads(declarations, inspector=None, facet="representation"):
     requests = []
     for declaration in declarations:
         matches = [a for a in declaration.get("attrs", []) if a.get("attr", {}).get("name") ==
-                   "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
+                   "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"]
         assert len(matches) <= 1, f"duplicate type metadata on {declaration.get('name')!r}"
         if matches:
             codec, content = matches[0]["args"]
@@ -102,7 +106,7 @@ def _member_payloads(sites, inspector):
     prefix = "DotKt.Runtime.CompilerServices."
     for method, owner in sites:
         attributes = method.get("attrs", [])
-        members = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinClrBindingAttribute"]
+        members = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinDotKtAbiAttribute"]
         if not members:
             continue
         assert len(members) == 1, f"duplicate member record for {method['name']}"
@@ -128,25 +132,11 @@ def _member_payloads(sites, inspector):
 
 
 def property_accessors(owner, inspector=None):
-    """Resolve CLR-native accessor relationships and remaining Kotlin deltas in this CIR owner."""
-    methods = owner.get("methods", [])
+    """Read projected carrier slots: no native Property or FIR declaration on these methods."""
+    assert not owner.get("properties"), owner["name"]
     members = member_payloads(owner, inspector)
-    native = {}
-    for prop in owner.get("properties", []):
-        for role in ("get", "set"):
-            if prop.get(role) is None:
-                continue
-            selected = [method for method in methods
-                        if method["name"] == prop[role]
-                        and [parameter["type"] for parameter in method.get("params", [])] == prop[role + "Sig"]
-                        and method.get("ret") == prop[role + "Ret"]
-                        and len(method.get("typeParams", [])) == prop.get(role + "MethodArity", 0)]
-            assert len(selected) == 1, (prop["name"], role, selected)
-            key = id(selected[0])
-            assert key not in native, (prop["name"], role, selected)
-            native[key] = {"name": prop["name"], "kind": role}
-    return {id(method): native.get(id(method), {}) | members.get(id(method), {}).get("accessor", {})
-            for method in methods}
+    return {id(method): members.get(id(method), {}).get("accessor", {})
+            for method in owner.get("methods", [])}
 
 
 def executable_payload(attribute, inspector, keys=None):
@@ -198,7 +188,7 @@ def fixture_method(cir_path, owner, method):
 
 def callable_records(method, inspector=None):
     for attribute in method.get("attrs", []):
-        if attribute["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute":
+        if attribute["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute":
             record = metadata_record(attribute["args"], inspector, method)
             if record is not None:
                 record["id"] = method["definitionKey"]

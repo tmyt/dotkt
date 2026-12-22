@@ -53,11 +53,34 @@ internal sealed record DeclarationIdentityMetadata(
     bool PhysicalOnly = false, FirProjection Projection = FirProjection.None,
     IReadOnlyDictionary<int, TypeNode>? SignatureOverrides = null);
 
-internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds)
+internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds,
+    TypeNode[]? ParameterSlots = null, TypeNode? SuspendResult = null, string? Visibility = null,
+    string? Name = null, string? AccessorKind = null, TypeNode.Fqn? Receiver = null, int Modality = 0,
+    IReadOnlyDictionary<int, int>? FunctionContexts = null)
 {
-    internal bool Matches(DeclarationIdentitySignature signature) =>
+    // The explicit Event association, not the accessor name, identifies the
+    // property. Add/remove take its handler. Raise is a separate signature.
+    internal FirMethodTypes EventAccessor(bool handler) =>
+        new(null, null, handler && Signature?.ReturnType is TypeNode.Fqn { Args: [var type] } ? [type] : null,
+            Visibility: Visibility);
+
+    // The KLIB type annotation describes the leading operands of a function
+    // value. It is independent of the enclosing callable's parameter roles.
+    internal int ContextCount(int sequence) => FunctionContexts?.GetValueOrDefault(sequence) ?? 0;
+
+    // A companion receiver is not an argument of its selected implementation.
+    // Keep it on the declaration, but index slot references in the entry's
+    // logical frame. This decision comes from placement, never from arity.
+    internal FirMethodTypes WithoutReceiverSlot() => this with {
+        Signature = Signature == null ? null : Signature with { Parameters = Signature.Parameters[1..] },
+        FunctionContexts = FunctionContexts?.Where(p => p.Key != 1)
+            .ToDictionary(p => p.Key == 0 ? 0 : p.Key - 1, p => p.Value)
+    };
+
+    internal bool HasSameSlots(DeclarationIdentitySignature signature) =>
         Signature != null && TypeNodeDataEquality.Equal(Signature.ReturnType, signature.ReturnType)
-        && Same(Signature.Parameters, signature.Parameters);
+        && Signature.Parameters.Length == signature.Parameters.Length
+        && Signature.Parameters.Zip(signature.Parameters, TypeNodeDataEquality.Equal).All(equal => equal);
 
     // Positions are in the selected declaration, not the expanded CLI frame.
     // 0 denotes its result; parameters start at 1.
@@ -87,13 +110,6 @@ internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, I
             Parameters = source.Parameters.Select((p, i) => changes.GetValueOrDefault(i + 1, p)).ToArray()
         };
     }
-
-    internal bool Matches(IReadOnlyDictionary<int, TypeNode[]> bounds) =>
-        Bounds != null && Bounds.All(pair => pair.Value.Length == 0 || bounds.ContainsKey(pair.Key)) && bounds.All(pair =>
-            Bounds.TryGetValue(pair.Key, out var row) && Same(row, pair.Value));
-
-    private static bool Same(TypeNode[] a, TypeNode[] b) =>
-        a.Length == b.Length && a.Zip(b, TypeNodeDataEquality.Equal).All(equal => equal);
 }
 
 internal sealed record DeclarationIdentitySignature(TypeNode[] Parameters, TypeNode ReturnType, bool DirectSlots = false)
@@ -116,18 +132,15 @@ internal static class DeclarationIdentityCodec
 
     internal static void WriteFacts(ref MessagePackWriter writer, DeclarationIdentityMetadata value)
     {
-        // A frame or witness already requires a signature. Only an exception
-        // to the positional FIR mapping needs an additional field there.
-        bool implicitSignature = value.SignatureOverrides == null && value.Projection == (FirProjection.Signature | FirProjection.DirectSlots) &&
-            (value.NullableFrame != null || value.NullableWitness is { Length: > 0 });
+        // Frame expansion and the relation to the FIR signature are independent.
         writer.WriteMapHeader((value.DistinctName is null ? 0 : 1) + (value.SignatureAllocated ? 1 : 0)
-            + (value.ConstructorPrimary.HasValue ? 1 : 0) + (value.Signature is null || implicitSignature ? 0 : 1)
+            + (value.ConstructorPrimary.HasValue ? 1 : 0) + (value.Signature != null || value.Projection != FirProjection.None ? 1 : 0)
             + (value.Reified is null ? 0 : 1) + (value.NullableWitness is null ? 0 : 1)
             + (value.ReflectedWitness is null ? 0 : 1) + (value.NullableFrame is null ? 0 : 1));
         if (value.DistinctName is { } name) { writer.Write(1); IrMessagePack.WriteString(ref writer, name); }
         if (value.SignatureAllocated) { writer.Write(2); writer.Write(true); }
         if (value.ConstructorPrimary is bool primary) { writer.Write(3); writer.Write(primary); }
-        if (!implicitSignature && value.Projection != FirProjection.None)
+        if (value.Projection != FirProjection.None)
         {
             writer.Write(4);
             if (value.SignatureOverrides != null) writer.WriteArrayHeader(2);
@@ -142,7 +155,7 @@ internal static class DeclarationIdentityCodec
                 }
             }
         }
-        else if (!implicitSignature && value.Signature is { } signature)
+        else if (value.Signature is { } signature)
         {
             writer.Write(4);
             writer.WriteMapHeader(2);
@@ -162,7 +175,7 @@ internal static class DeclarationIdentityCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.DotKtAbiV1));
             var count = reader.ReadMapHeader();
             if (count > 8) throw new FormatException("invalid field count");
             string? name = null;
@@ -207,8 +220,6 @@ internal static class DeclarationIdentityCodec
             if (!reader.End) throw new FormatException("trailing data");
             if (primary.HasValue && !constructor || constructor && frame is not null)
                 throw new FormatException("constructor facts used on the wrong declaration");
-            if (signature is null && projection == FirProjection.None && (frame is not null || witness is { Length: > 0 }))
-                projection = FirProjection.Signature | FirProjection.DirectSlots;
             var sourceArity = frame?.SourceArity ?? physicalArity;
             CheckIndices(reified, sourceArity);
             CheckIndices(witness, sourceArity);
@@ -321,43 +332,41 @@ internal static class DeclarationIdentityCodec
         }
     }
 
+    // A frame only records companions and a non-canonical permutation. The
+    // selected TypeDef/MethodDef already supplies the total number of slots.
     internal static NullableRepresentationFrame ReadFrame(ref MessagePackReader reader, int physicalArity)
     {
         var count = reader.ReadMapHeader();
-        if (count is < 5 or > 7) throw new FormatException("invalid representation frame");
-        int? source = null;
-        int[]? nullable = null, storage = null, nullableStorage = null, element = null, nullableElement = null, order = null;
+        var source = physicalArity;
+        int[]? order = null;
+        int[]?[] companions = new int[6][];
         for (var i = 0; i < count; i++)
         {
-            switch (IrMessagePack.ReadString(ref reader))
+            var role = reader.ReadInt32();
+            if (role == 0 && order is null) order = ReadIndices(ref reader);
+            else if (role is >= 1 and <= 5 && companions[role] is null)
             {
-                case "sourceArity" when !source.HasValue: source = reader.ReadInt32(); break;
-                case "nullable" when nullable is null: nullable = ReadIndices(ref reader); break;
-                case "storage" when storage is null: storage = ReadIndices(ref reader); break;
-                case "nullableStorage" when nullableStorage is null: nullableStorage = ReadIndices(ref reader); break;
-                case "element" when element is null: element = ReadIndices(ref reader); break;
-                case "nullableElement" when nullableElement is null: nullableElement = ReadIndices(ref reader); break;
-                case "order" when order is null: order = ReadIndices(ref reader); break;
-                default: throw new FormatException("unknown or duplicate representation frame field");
+                var indices = companions[role] = ReadIndices(ref reader);
+                source -= indices.Length;
             }
+            else throw new FormatException("unknown or duplicate representation frame field");
         }
-        if (source is null || nullable is null || storage is null || nullableStorage is null || order is null
-            || source < 0 || order.Length != physicalArity
-            || source + (long)nullable.Length + storage.Length + nullableStorage.Length
-                + (element?.Length ?? 0) + (nullableElement?.Length ?? 0) != physicalArity)
-            throw new FormatException("Nullable representation frame disagrees with declared CLR generic arity");
-        return new(source.Value, nullable, order, storage, nullableStorage, element, nullableElement);
+        return new(source, companions[1] ?? [], order, companions[2], companions[3], companions[4], companions[5]);
     }
 
     internal static void WriteFrame(ref MessagePackWriter writer, NullableRepresentationFrame frame)
     {
-        writer.WriteMapHeader(5 + (frame.ElementIndices.Count > 0 ? 1 : 0) + (frame.NullableElementIndices.Count > 0 ? 1 : 0));
-        writer.Write("sourceArity"); writer.Write(frame.SourceArity);
-        writer.Write("nullable"); WriteIndices(ref writer, frame.NullableIndices);
-        writer.Write("storage"); WriteIndices(ref writer, frame.StorageIndices);
-        writer.Write("nullableStorage"); WriteIndices(ref writer, frame.NullableStorageIndices);
-        if (frame.ElementIndices.Count > 0) { writer.Write("element"); WriteIndices(ref writer, frame.ElementIndices); }
-        if (frame.NullableElementIndices.Count > 0) { writer.Write("nullableElement"); WriteIndices(ref writer, frame.NullableElementIndices); }
-        writer.Write("order"); WriteIndices(ref writer, frame.PhysicalOrder);
+        IReadOnlyList<int>[] fields = [
+            frame.HasNonCanonicalOrder ? frame.PhysicalOrder : [],
+            frame.NullableIndices, frame.StorageIndices, frame.NullableStorageIndices,
+            frame.ElementIndices, frame.NullableElementIndices
+        ];
+        writer.WriteMapHeader(fields.Count(indices => indices.Count != 0));
+        for (var i = 0; i < fields.Length; i++)
+        {
+            if (fields[i].Count == 0) continue;
+            writer.Write(i);
+            WriteIndices(ref writer, fields[i]);
+        }
     }
 }

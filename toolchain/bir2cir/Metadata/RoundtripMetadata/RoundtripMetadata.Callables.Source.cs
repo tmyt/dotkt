@@ -162,7 +162,7 @@ static partial class RoundtripMetadata
     {
         var attributes = method.Attrs;
         var mods = method.Mods.OrDefault();
-        var flags = (MemberFlags)method.FacadeModalityFlags;
+        var flags = (MemberFlags)(method.FacadeModalityFlags | method.RoundtripMemberFlags.OrDefault());
         method.Lateinit = default;
         if (method.RoundtripSuspend.OrDefault() || method.SuspendBridge.OrDefault()) flags |= MemberFlags.Suspend;
         if (attributes.OrEmpty().Any(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name == SourceLowPriority))
@@ -182,7 +182,10 @@ static partial class RoundtripMetadata
             method.CompanionReceiver = default; method.CompanionSourceName = default; method.CompanionMemberKind = default;
         }
         method.Attrs = attributes;
-        method.RoundtripReturnSlot = PrepareSlot(method.Ret.OrDefault(), method.RetKotlinType, method.RetSuspendFnType,
+        // A suspend entry has a logical result and a physical CLI return.
+        // The intermediate, partially lowered Task is neither contract.
+        var exactReturn = flags.HasFlag(MemberFlags.Suspend) && method.SuspendResult.HasValue ? default : method.RetKotlinType;
+        method.RoundtripReturnSlot = PrepareSlot(method.Ret.OrDefault(), exactReturn, method.RetSuspendFnType,
             method.NullableGenericRet, method.RetCtxFnType, bottom: method.RetNothing.OrDefault());
         method.RetKotlinType = default;
         method.RetCtxFnType = default;
@@ -195,7 +198,7 @@ static partial class RoundtripMetadata
         PendingTypeVariance typeVariance = null, bool publishPhysicalFieldIdentities = false,
         bool reportDefinitionRows = false, Dictionary<string, string> definitions = null,
         IReadOnlySet<string> firLinks = null,
-        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames = null)
+        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames = null, bool stdlibReference = false)
     {
         if (file.RoundtripMetadataPending.OrDefault() && !runtimeMode)
             file.Attrs = Add(file.Attrs, TypeMetadataAttribute(new TypeMetadata(KotlinTypeRole.FileFacade)));
@@ -205,9 +208,36 @@ static partial class RoundtripMetadata
         foreach (var type in file.Types.OrEmpty())
         {
             var implementation = firLinks != null && type.Generated.OrDefault();
-            Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type),
+            // Source occurrences use the complete lexical frame. A captured
+            // outer binder's storage witnesses can precede the inner binders.
+            var physical = TypeParameterFrame.Declarations(type).ToArray();
+            var frame = type.RoundtripTypeFacts?.Hierarchy?.NullableFrame is { } layout
+                ? Enumerable.Range(0, layout.SourceArity).Select(i => physical[layout.SourcePosition(i)]).ToArray()
+                : physical;
+            Methods(type.Methods.OrEmpty(), frame, physical.Length,
                 type.RoundtripTypeFacts?.Representation != null, implementation);
-            if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode);
+            // Compare only after BindPublishedClassifiers has attached the
+            // defining module to the type's bounds, just as for method bounds.
+            if (type.RoundtripTypeFacts is { } facts)
+            {
+                var publication = firLinks as FirLinks;
+                var key = type.DefinitionKey.OrDefault();
+                var owner = key == null ? null : publication?.Owners.GetValueOrDefault(key);
+                if (owner != null)
+                    facts = owner.Delta(facts, physical.Length, publication.Transformed.Contains(key));
+                if (facts.Hierarchy is { Bounds: { Count: > 0 } rows } hierarchy)
+                {
+                    var independent = facts.HasFlag(KotlinTypeFlags.IndependentFrame);
+                    var fir = independent ? null : owner;
+                    var keep = rows.RemoveRange(rows.Where(pair => SameDeclaredBounds(
+                        pair.Value, fir?.DeclaredBounds(pair.Key), frame[pair.Key],
+                        independent ? null : "type", hierarchy.NullableFrame)).Select(pair => pair.Key));
+                    hierarchy = hierarchy with { Bounds = keep.IsEmpty ? null : keep };
+                    facts = facts with { Hierarchy = hierarchy.PartCount == 0 ? null : hierarchy };
+                }
+                type.RoundtripTypeFacts = facts;
+            }
+            if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode, firLinks as FirLinks);
             Fields(type.Fields.OrEmpty(), implementation);
             foreach (var constructor in type.Ctors.OrEmpty())
             {
@@ -215,14 +245,33 @@ static partial class RoundtripMetadata
                     runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
                 if (reportDefinitionRows && record != null) constructor.DefinitionKey = record.Id;
 
+                var parameters = constructor.Params.OrEmpty();
+                var links = firLinks as FirLinks;
+                var declaration = record == null ? null : links?.Types.GetValueOrDefault(record.Id);
+                var selected = declaration?.ParameterSlots;
+                var positional = selected != null && parameters.Length == selected.Length;
+                var direct = positional && parameters.Select((p, i) =>
+                    p.SlotSourceOrigin is { } origin && origin.Slot.ParameterIndex == i &&
+                    origin.Declaration.DeclarationId == record.Id &&
+                    origin.Declaration.Preserves(selected[i], frame, [])).All(same => same);
+                var flags = selected != null && !direct || record != null && links?.Transformed.Contains(record.Id) == true
+                    ? MemberFlags.NonPositionalSlots : MemberFlags.None;
+                // Ordinary unlinked constructors are physical body targets only.
+                if (stdlibReference && record != null)
+                    constructor.Attrs = Add(constructor.Attrs, HeaderMarker(CompilerCarrierCatalog.StdlibCallable));
                 if (!runtimeMode)
                     constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
-                        new MemberMetadata(Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis),
+                        new MemberMetadata(flags, Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis, declaration?.Visibility),
                             Callable: CallableDelta(record, firLinks))));
-                foreach (var parameter in constructor.Params.OrEmpty())
+                for (int i = 0; i < parameters.Length; i++)
                 {
+                    var parameter = parameters[i];
                     if (implementation && record == null) parameter.RoundtripSlot = default;
-                    FinalizeParameterSlot(parameter, null);
+                    var slot = selected != null && parameter.SlotSourceOrigin is { Slot.ParameterIndex: int index } proof &&
+                        proof.Declaration.DeclarationId == record.Id && index < selected.Length &&
+                        proof.Declaration.Preserves(selected[index], frame, [])
+                        ? new SlotSignatureNode(proof.Slot with { InFir = true }, selected[index]) : null;
+                    FinalizeParameterSlot(parameter, slot, direct, direct ? declaration.ContextCount(i + 1) : 0);
                 }
                 constructor.RoundtripCallableVisibility = default;
                 constructor.RoundtripDeclarationIdentity = default;
@@ -236,6 +285,15 @@ static partial class RoundtripMetadata
             {
                 var record = MethodIdentity(method, runtimeMode, nativeNames);
                 if (reportDefinitionRows && record != null) method.DefinitionKey = record.Id;
+                // Membership must not depend on the presence of a signature
+                // delta. Only the stdlib reference build lacks the FIR graph.
+                if (record is { PhysicalOnly: false })
+                {
+                    if (stdlibReference)
+                        method.Attrs = Add(method.Attrs, HeaderMarker(CompilerCarrierCatalog.StdlibCallable));
+                    else if (firLinks is FirLinks entries && !entries.Contains(record.Id))
+                        entries.Supplemental.Add(record.Id);
+                }
                 var inherited = method.RoundtripDeclarationIdentity.OrDefault()?.InheritedSources.OrDefault();
                 if (definitions == null) inherited = null;
                 var role = MethodRole.Inherited;
@@ -265,8 +323,8 @@ static partial class RoundtripMetadata
                     }
                 }
 
-                var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
-                    ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
+                if (shortenedAccessors == null || !shortenedAccessors.TryGetValue(method, out var accessor))
+                    accessor = AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
                 // Like implementation fields and constructors, a body with no
                 // published Kotlin declaration is consumed through the CLI slot.
                 // Projected carriers and linked bridges have an ABI of their own.
@@ -279,14 +337,20 @@ static partial class RoundtripMetadata
                     method.RoundtripReturnSlot = default;
                     foreach (var parameter in method.Params.OrEmpty()) parameter.RoundtripSlot = default;
                 }
-                if (record != null && firLinks is FirLinks publication && publication.Transformed.Contains(record.Id))
+                // A synchronous entry (e.g. a drained suspend main) does not
+                // inherit the FIR Task/result contract, overloaded or not.
+                if (record != null && firLinks is FirLinks publication &&
+                    (publication.Transformed.Contains(record.Id) ||
+                     publication.Types.GetValueOrDefault(record.Id)?.SuspendResult != null && !method.SuspendResult.HasValue))
                     method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.NonPositionalSlots;
-                record = UseDirectSignature(method, ownerFrame, record, firLinks is FirLinks links &&
-                    (links.NativeSlots.Contains(method) || record?.Signature is { } signature &&
-                        links.Types.GetValueOrDefault(record.Id)?.Matches(signature) == true));
+                var links = firLinks as FirLinks;
+                var fir = record != null ? links?.Types.GetValueOrDefault(record.Id) : null;
+                record = UseDirectSignature(method, ownerFrame, record,
+                    links?.NativeSlots.Contains(method) == true || record?.Signature != null && fir?.HasSameSlots(record.Signature) == true, fir);
                 var slots = SlotIdentity(method, ownerFrame, record, firLinks as FirLinks);
+                var positional = ((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.NonPositionalSlots) == 0;
                 FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, firLinks);
-                FinalizeMethodSlotMetadata(method, ownerFrame, slots);
+                FinalizeMethodSlotMetadata(method, ownerFrame, slots, fir, positional);
                 method.RoundtripDeclarationIdentity = default;
             }
         }
@@ -312,12 +376,21 @@ static partial class RoundtripMetadata
                     field.RoundtripCallableVisibility = default;
                 }
                 field.DeclarationId = default;
+                var property = identity != null && firLinks is FirLinks source ? source.Fields.GetValueOrDefault(identity) : null;
+                var flags = (MemberFlags)field.RoundtripMemberFlags.OrDefault();
+                var direct = property;
+                if (property != null && firLinks is FirLinks graph && graph.Transformed.Contains(identity))
+                {
+                    flags |= MemberFlags.NonPositionalSlots;
+                    direct = null;
+                }
                 if (!runtimeMode)
                     field.Attrs = Add(field.Attrs, MemberAttribute(MemberMetadataTarget.Field,
-                        new MemberMetadata((MemberFlags)field.RoundtripMemberFlags.OrDefault(),
-                            Visibility: MemberVisibility(field.RoundtripCallableVisibility, field.Vis),
+                        new MemberMetadata(flags,
+                            Visibility: MemberVisibility(field.RoundtripCallableVisibility, field.Vis, property?.Visibility),
                             CompanionExtension: MemberExtension(field.RoundtripCompanionExtension),
-                            FieldSlot: SlotFacts(field.RoundtripSlot))));
+                            FieldSlot: SlotFacts(field.RoundtripSlot, direct?.ContextCount ?? 0, direct?.Type)),
+                        firProperty: direct?.Type, physicalField: SlotMetadata.CliType(field.Type.OrDefault())));
                 field.RoundtripSlot = default;
                 field.RoundtripCallableVisibility = default;
                 field.RoundtripMemberFlags = default;
@@ -331,7 +404,6 @@ static partial class RoundtripMetadata
     static void PreferFirRoles(BirFunctionDeclaration method, bool receiver, int contexts)
     {
         var parameters = method.Params.OrEmpty();
-        receiver &= !method.RoundtripCompanionExtension.HasValue;
         int count = (receiver ? 1 : 0) + contexts;
         DeclarationSlotRole Expected(int i) => receiver && i == 0 ? DeclarationSlotRole.ExtensionReceiver :
             i < count ? DeclarationSlotRole.ContextParameter : DeclarationSlotRole.Ordinary;
@@ -351,8 +423,7 @@ static partial class RoundtripMetadata
     static string SingletonStorageId(BirFieldDeclaration field) =>
         field.DeclarationId.OrDefault() ?? throw new InvalidOperationException("Selected singleton storage has no declaration identity");
 
-    // The same unique Property/MethodSemantics edge supplies the accessor
-    // name in both the supplemental-entry pass and final delta emission.
+    // A unique Property/MethodSemantics edge supplies the accessor name.
     static DeclarationIdentityMetadata MethodIdentity(BirFunctionDeclaration method, bool runtimeMode,
         IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames) =>
         BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(), runtimeMode, false,

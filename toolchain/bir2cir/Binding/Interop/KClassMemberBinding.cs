@@ -37,9 +37,30 @@ static class KClassMemberBinding
         },
     };
 
-    internal static void BindLocalDeclarations(BirFileDeclaration root, IReadOnlyDictionary<string, string> carriers, ReferenceMetadataIndex refs)
+    internal static void BindDeclarations(IReadOnlyList<BirFileDeclaration> roots,
+        IReadOnlyDictionary<string, string> carriers, ReferenceMetadataIndex refs)
     {
-        foreach (var type in root.Types.OrEmpty().OfType<BirClassDefinition>()) {
+        var types = roots.SelectMany(root => root.Types.OrEmpty()).ToArray();
+        // A static carrier relocates the whole subtree. Runtime KClass cannot
+        // read FIR, and the physical enclosing type is not the Kotlin parent.
+        var children = types.Where(t => t.NestedIn.HasValue).ToLookup(t => t.NestedIn.Value, StringComparer.Ordinal);
+        foreach (var host in types.Where(t => t.StaticCarrier.HasValue)) BindMovedChildren(host.Name.Value);
+
+        void BindMovedChildren(string host)
+        {
+            foreach (var type in children[host])
+            {
+                if (type.Generated.OrDefault() || type.StaticCarrier.HasValue ||
+                    type is BirClassDefinition { LocalClassifierName.HasValue: true }) continue;
+                var name = type.Name.Value;
+                // Existential synthesis already attached the classifier/declaration pair.
+                if (!carriers.ContainsKey(name))
+                    type.Attrs = type.Attrs.OrEmpty().Append(Identity(refs, name, name, name, false)).ToArray();
+                BindMovedChildren(name);
+            }
+        }
+
+        foreach (var type in types.OfType<BirClassDefinition>()) {
             if (type.LocalClassifierName.OrDefault() is not string sourceName) continue;
             var owner = type.Name.Value;
             type.Attrs = type.Attrs.OrEmpty().Append(Identity(refs, carriers.GetValueOrDefault(owner, owner), owner, sourceName, true)).ToArray();

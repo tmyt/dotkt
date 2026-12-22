@@ -456,7 +456,7 @@ static class ClrDeclarationMatching
         definition.Assembly.GetName().Name is { } assembly
         && ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly
         && ReferenceMetadataReader.IsDotKtEmittedAssembly(definition.Assembly)
-        && ReferenceMetadataReader.OwnsKotlinAbi(definition);
+        && ReferenceMetadataReader.HasKotlinOwnerContract(definition);
 
     /// <summary>
     /// The @ClrTypeAlias index key for a reflected type: dotted, with the arity backtick dropped from EVERY

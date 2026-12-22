@@ -32,10 +32,15 @@ internal object ClrKlibScopeCodec {
         ProtoBuf.PackageFragment.getDefaultInstance(), "", null, null, 191,
         WireFormat.FieldType.STRING, String::class.java,
     )
+    private val nativeAuthority = GeneratedMessageLite.newRepeatedGeneratedExtension<ProtoBuf.PackageFragment, List<Int>>(
+        ProtoBuf.PackageFragment.getDefaultInstance(), null, null, 192,
+        WireFormat.FieldType.INT32, true, Int::class.javaObjectType,
+    )
     private val registry = ExtensionRegistryLite.newInstance().apply {
         KlibMetadataProtoBuf.registerAllExtensions(this)
         SerializationPluginMetadataExtensions.registerAllExtensions(this)
         add(classifierAuthority)
+        add(nativeAuthority)
         add(declaringAssembly)
     }
 
@@ -47,6 +52,7 @@ internal object ClrKlibScopeCodec {
         fragment: ProtoBuf.PackageFragment,
         assembly: String,
         selection: (ClassId) -> ClrFirClassifierIds.Identity?,
+        nativeOwner: ((ClrFirClassifierIds.Identity) -> String?)? = null,
     ): ProtoBuf.PackageFragment {
         val result = fragment.toBuilder().setExtension(declaringAssembly, assembly)
         val names = NameResolverImpl(fragment.strings, fragment.qualifiedNames)
@@ -62,8 +68,14 @@ internal object ClrKlibScopeCodec {
             val selected = selection(id) ?: continue
             if (id.shortClassName != selected.logical.shortClassName)
                 qualified.setQualifiedName(index, row.toBuilder().setShortName(text(selected.logical.shortClassName.asString())))
-            result.addExtension(classifierAuthority, index)
-            result.addExtension(classifierAuthority, text(selected.assembly))
+            val physical = nativeOwner?.invoke(selected)
+            val key = if (physical == null) classifierAuthority else nativeAuthority
+            result.addExtension(key, index)
+            result.addExtension(key, text(selected.assembly))
+            if (physical != null) {
+                val same = physical == selected.logical.asSingleFqName().asString()
+                result.addExtension(key, if (same) 0 else text(physical) + 1)
+            }
         }
         return result.setStrings(strings).setQualifiedNames(qualified).build()
     }

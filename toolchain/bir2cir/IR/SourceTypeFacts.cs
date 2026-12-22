@@ -9,14 +9,15 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 // Declaration-owned source types, before physical representation changes them.
 // Text is emitted only at the frozen metadata leaf's codec boundary.
 sealed class SourceTypeFacts
 {
-    enum Part { Base, Interfaces, Bounds, NullableFrame, Variances, InterfaceAliasTargets }
+    enum Part { Base, Interfaces, Bounds, NullableFrame, Variances }
     readonly Part[] order;
-    readonly IReadOnlyDictionary<string, string> interfaceAliasTargets;
+    readonly IReadOnlyList<int> interfaceRows;
     internal static readonly SourceTypeFacts Empty = new(null, null, new Dictionary<int, TypeNode[]>(), Array.Empty<Part>());
     internal TypeNode Base { get; }
     internal IReadOnlyList<TypeNode> Interfaces { get; }
@@ -29,7 +30,7 @@ sealed class SourceTypeFacts
     internal TypeHierarchyMetadata ToHierarchyMetadata()
     {
         var result = new TypeHierarchyMetadata(Base, Interfaces?.ToImmutableArray() ?? default,
-            interfaceAliasTargets is { Count: > 0 } ? interfaceAliasTargets.ToImmutableSortedDictionary(StringComparer.Ordinal) : null,
+            interfaceRows?.ToImmutableArray() ?? default,
             Bounds.Count == 0 ? null : Bounds.ToImmutableSortedDictionary(pair => pair.Key, pair => pair.Value.ToImmutableArray()),
             Variances.Count == 0 ? null : Variances.ToImmutableSortedDictionary(),
             NullableFrame is { RequiresMetadata: true } ? NullableFrame : null);
@@ -41,13 +42,13 @@ sealed class SourceTypeFacts
 
     SourceTypeFacts(TypeNode baseType, IReadOnlyList<TypeNode> interfaces,
         IReadOnlyDictionary<int, TypeNode[]> bounds, IReadOnlyList<Part> order,
-        NullableRepresentationFrame nullableFrame = null, IReadOnlyDictionary<int, string> variances = null, IReadOnlyDictionary<string, string> aliasTargets = null)
+        NullableRepresentationFrame nullableFrame = null, IReadOnlyDictionary<int, string> variances = null, IReadOnlyList<int> rows = null)
     {
         Base = baseType;
         Interfaces = interfaces?.ToArray();
         Bounds = new ReadOnlyDictionary<int, TypeNode[]>(bounds.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()));
         this.order = order.ToArray();
-        interfaceAliasTargets = aliasTargets;
+        interfaceRows = rows;
         NullableFrame = nullableFrame;
         Variances = new ReadOnlyDictionary<int, string>(variances?.ToDictionary(pair => pair.Key, pair => pair.Value)
             ?? new Dictionary<int, string>());
@@ -55,24 +56,24 @@ sealed class SourceTypeFacts
 
     internal SourceTypeFacts Merge(IReadOnlyDictionary<int, TypeNode[]> bounds) => Merge(null, null, bounds);
 
-    internal SourceTypeFacts WithInterfaceAliasTargets(IReadOnlyDictionary<string, string> targets)
-    {
-        return new(Base, Interfaces, Bounds, interfaceAliasTargets == null ? order.Append(Part.InterfaceAliasTargets).ToArray() : order,
-            NullableFrame, Variances, targets);
-    }
+    // The pass changing the vector remaps occurrences. A source function
+    // can have no InterfaceImpl at all, independently of the other edges.
+    internal SourceTypeFacts RemapInterfaces(int[] rows) => interfaceRows == null ? this :
+        new(Base, Interfaces, Bounds, order, NullableFrame, Variances,
+            interfaceRows.Select(index => index < 0 ? index : rows[index]).ToArray());
 
     // Binding a frozen source record changes its classifier tokens, not the
     // authored field order, source frame or the presence of empty vectors.
     internal SourceTypeFacts RewriteTypes(Func<TypeNode, TypeNode> rewrite)
         => new(Base == null ? null : rewrite(Base), Interfaces?.Select(rewrite).ToArray(),
-            Bounds.ToDictionary(pair => pair.Key, pair => pair.Value.Select(rewrite).ToArray()), order, NullableFrame, Variances, interfaceAliasTargets);
+            Bounds.ToDictionary(pair => pair.Key, pair => pair.Value.Select(rewrite).ToArray()), order, NullableFrame, Variances, interfaceRows);
 
     // A concretized synthetic declaration no longer owns generic bounds or a
     // nullable companion frame. Its source supertypes retain their authored order.
     internal SourceTypeFacts ConcretizeSynthetic(Func<TypeNode, TypeNode> rewrite)
         => new(Base == null ? null : rewrite(Base), Interfaces?.Select(rewrite).ToArray(),
-            new Dictionary<int, TypeNode[]>(), order.Where(part => part is Part.Base or Part.Interfaces or Part.InterfaceAliasTargets).ToArray(),
-            aliasTargets: interfaceAliasTargets);
+            new Dictionary<int, TypeNode[]>(), order.Where(part => part is Part.Base or Part.Interfaces).ToArray(),
+            rows: interfaceRows);
 
     internal SourceTypeFacts MergeNullableFrame(NullableRepresentationFrame frame)
     {
@@ -85,7 +86,7 @@ sealed class SourceTypeFacts
             || !prior.PhysicalOrder.SequenceEqual(frame.PhysicalOrder)))
             throw new InvalidOperationException("Conflicting declaration-owned nullable representation frames");
         return new SourceTypeFacts(Base, Interfaces, Bounds,
-            NullableFrame == null ? order.Append(Part.NullableFrame).ToArray() : order, frame, Variances, interfaceAliasTargets);
+            NullableFrame == null ? order.Append(Part.NullableFrame).ToArray() : order, frame, Variances, interfaceRows);
     }
 
     internal SourceTypeFacts MergeVariances(IReadOnlyDictionary<int, string> additions)
@@ -94,7 +95,7 @@ sealed class SourceTypeFacts
         var merged = Variances.ToDictionary(pair => pair.Key, pair => pair.Value);
         foreach (var pair in additions) merged.TryAdd(pair.Key, pair.Value);
         return new SourceTypeFacts(Base, Interfaces, Bounds,
-            order.Contains(Part.Variances) ? order : order.Append(Part.Variances).ToArray(), NullableFrame, merged, interfaceAliasTargets);
+            order.Contains(Part.Variances) ? order : order.Append(Part.Variances).ToArray(), NullableFrame, merged, interfaceRows);
     }
 
     // Capturing an owner changes the source-index correspondence itself. Unlike
@@ -125,31 +126,35 @@ sealed class SourceTypeFacts
         if (owner != null) foreach (var pair in owner.Variances) variances[pair.Key] = pair.Value;
         if (!parts.Contains(Part.NullableFrame)) parts.Add(Part.NullableFrame);
         return new SourceTypeFacts(Base == null ? null : Remap(Base), Interfaces?.Select(Remap).ToArray(), bounds, parts, frame,
-            variances, interfaceAliasTargets);
+            variances, interfaceRows);
     }
 
+    // Pass the complete declaration vector, never an already filtered list.
+    // The first rewrite owns each occurrence, even when later rewrites change
+    // its classifier, arguments, or both. Different rows need not have different names.
     internal SourceTypeFacts Merge(TypeNode baseType, IReadOnlyList<TypeNode> interfaces,
-        IReadOnlyDictionary<int, TypeNode[]> bounds)
+        IReadOnlyDictionary<int, TypeNode[]> bounds, Func<TypeNode, bool> changed = null)
     {
-        if (baseType == null && interfaces is not { Count: > 0 } && bounds is not { Count: > 0 }) return this;
+        List<int> rows = null;
+        List<TypeNode> added = null;
+        for (var index = 0; index < interfaces?.Count; ++index)
+        {
+            var edge = interfaces[index];
+            if (changed != null && !changed(edge) || interfaceRows?.Contains(index) == true) continue;
+            (rows ??= interfaceRows?.ToList() ?? []).Add(index);
+            (added ??= Interfaces?.ToList() ?? []).Add(BirGraphValue.CopyType(edge));
+        }
+        if ((baseType == null || Base != null) && added == null && bounds is not { Count: > 0 }) return this;
         var parts = order.ToList();
         if (Base == null && baseType != null) parts.Add(Part.Base);
-        var mergedInterfaces = Interfaces?.ToList();
-        if (interfaces is { Count: > 0 })
-        {
-            if (mergedInterfaces == null) { mergedInterfaces = new(); parts.Add(Part.Interfaces); }
-            foreach (var edge in interfaces)
-                if (!mergedInterfaces.Any(prior => prior is TypeNode.Fqn left && edge is TypeNode.Fqn right
-                    && left.Name == right.Name && (left.Args?.Length ?? 0) == (right.Args?.Length ?? 0)))
-                    mergedInterfaces.Add(edge);
-        }
+        if (Interfaces == null && added != null) parts.Add(Part.Interfaces);
         var mergedBounds = Bounds.ToDictionary(pair => pair.Key, pair => pair.Value);
         if (bounds is { Count: > 0 })
         {
             if (!parts.Contains(Part.Bounds)) parts.Add(Part.Bounds);
             foreach (var pair in bounds) mergedBounds.TryAdd(pair.Key, pair.Value);
         }
-        return new SourceTypeFacts(Base ?? baseType, mergedInterfaces, mergedBounds, parts, NullableFrame, Variances, interfaceAliasTargets);
+        return new SourceTypeFacts(Base ?? baseType, added ?? Interfaces, mergedBounds, parts, NullableFrame, Variances, rows ?? interfaceRows);
     }
 
     internal static SourceTypeFacts Read(ref Utf8JsonReader reader)
@@ -162,7 +167,7 @@ sealed class SourceTypeFacts
         if (!inner.Read() || inner.TokenType != JsonTokenType.StartObject) throw new FormatException();
         TypeNode baseType = null;
         TypeNode[] interfaces = null;
-        Dictionary<string, string> targets = null;
+        List<int> rows = null;
         var bounds = new Dictionary<int, TypeNode[]>();
         NullableRepresentationFrame nullableFrame = null;
         var variances = new Dictionary<int, string>();
@@ -174,7 +179,6 @@ sealed class SourceTypeFacts
                 "base" => Part.Base, "interfaces" => Part.Interfaces, "bounds" => Part.Bounds,
                 "nullableFrame" => Part.NullableFrame,
                 "variances" => Part.Variances,
-                "interfaceAliasTargets" => Part.InterfaceAliasTargets,
                 _ => throw new FormatException(),
             };
             if (parts.Contains(part) || !inner.Read()) throw new FormatException();
@@ -182,8 +186,17 @@ sealed class SourceTypeFacts
             switch (part)
             {
                 case Part.Base: baseType = TypeNode.ReadJson(ref inner); break;
-                case Part.Interfaces: interfaces = Types(ref inner); break;
-                case Part.InterfaceAliasTargets: targets = JsonSerializer.Deserialize<Dictionary<string, string>>(ref inner); break;
+                case Part.Interfaces:
+                    var edges = new List<TypeNode>();
+                    rows = [];
+                    while (inner.Read() && inner.TokenType != JsonTokenType.EndArray)
+                    {
+                        rows.Add(inner.GetInt32());
+                        inner.Read();
+                        edges.Add(TypeNode.ReadJson(ref inner));
+                    }
+                    interfaces = edges.ToArray();
+                    break;
                 case Part.NullableFrame: nullableFrame = NullableRepresentationFrame.ReadJson(ref inner); break;
                 case Part.Variances:
                     if (inner.TokenType != JsonTokenType.StartObject) throw new FormatException();
@@ -209,7 +222,7 @@ sealed class SourceTypeFacts
             }
         }
         if (inner.TokenType != JsonTokenType.EndObject || inner.Read()) throw new FormatException();
-        return new SourceTypeFacts(baseType, interfaces, bounds, parts, nullableFrame, variances, targets);
+        return new SourceTypeFacts(baseType, interfaces, bounds, parts, nullableFrame, variances, rows);
     }
 
     static TypeNode[] Types(ref Utf8JsonReader reader)
@@ -241,12 +254,12 @@ sealed class SourceTypeFacts
                     writer.WritePropertyName("base"); TypeNode.WriteJson(writer, Base); break;
                 case Part.Interfaces:
                     writer.WriteStartArray("interfaces");
-                    foreach (var edge in Interfaces) TypeNode.WriteJson(writer, edge);
+                    for (var i = 0; i < Interfaces.Count; i++)
+                    {
+                        writer.WriteNumberValue(interfaceRows[i]);
+                        TypeNode.WriteJson(writer, Interfaces[i]);
+                    }
                     writer.WriteEndArray(); break;
-                case Part.InterfaceAliasTargets:
-                    writer.WriteStartObject("interfaceAliasTargets");
-                    foreach (var (source, target) in interfaceAliasTargets) writer.WriteString(source, target);
-                    writer.WriteEndObject(); break;
                 case Part.NullableFrame:
                     writer.WritePropertyName("nullableFrame"); NullableFrame.WriteJson(writer); break;
                 case Part.Variances:
@@ -289,10 +302,12 @@ sealed class SourceTypeFacts
         var firstEdge = new TypeNode.Fqn("Contract", new TypeNode[] { first });
         var edges = new TypeNode[] { firstEdge };
         merged = merged.Merge(first, edges, null).Merge(new TypeNode.Fqn("Later"), new TypeNode[] {
-            new TypeNode.Fqn("Contract", new TypeNode[] { new TypeNode.Fqn("Later") }), new TypeNode.Fqn("Other"),
+            new TypeNode.Fqn("Contract", [first, new TypeNode.Tv("type", 1)]),
+            new TypeNode.Fqn("Contract", [first]) { Assembly = "Other" },
         }, null);
         edges[0] = new TypeNode.Fqn("MutatedInput");
         if (merged.Base != first || merged.Interfaces.Count != 2 || merged.Interfaces[0] != firstEdge
+            || merged.Interfaces[1] is not TypeNode.Fqn { Assembly: "Other" }
             || snapshot.Base != null || snapshot.Interfaces != null)
             throw new InvalidOperationException("Source type facts lost earliest edges or caller ownership");
         var bytes = Encoding.UTF8.GetBytes(ToDom(merged).ToJsonString(BirJson.Writer));

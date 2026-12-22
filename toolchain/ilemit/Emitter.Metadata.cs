@@ -430,10 +430,8 @@ sealed partial class Emitter
             var name = p.Name.OrDefault() ?? "";
             bool vararg = p.Mods.OrDefault()?.Vararg.OrDefault() == true;
             bool hasDefault = p.Default.IsPresent;
-            // PARAMETER-level custom attributes — the generic BuildAttribute path. bir2cir (RoundtripMetadata) folds the
-            // round-trip metadata into this array too ([Nullable] for a nullable-reference param, [KotlinSuspendFunctionType]
-            // for a suspend fn-type param), so the parameter builder must be forced whenever attrs are present even if the
-            // param otherwise carries no name/vararg/default. ilemit only STAMPS — no Kotlin-semantic decision here.
+            // Parameter attributes (including NRT and ABI differences) require
+            // a Param row even if there is no name, vararg or default.
             var pattrs = p.Attrs.OrEmpty();
             bool hasAttrs = pattrs.Length > 0;
             if (name.Length == 0 && !vararg && !hasDefault && !hasAttrs) { i++; continue; }

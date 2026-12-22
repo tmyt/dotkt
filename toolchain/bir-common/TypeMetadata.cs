@@ -15,7 +15,7 @@ internal enum KotlinTypeRole { None = 0, Authored = 1, Implementation = 2, FileF
 [Flags]
 internal enum KotlinTypeFlags
 {
-    None = 0, Object = 2, Value = 8, ConstructedDispatch = 32,
+    None = 0, Object = 2, Value = 8, ConstructedDispatch = 32, IndependentFrame = 64,
 }
 
 internal sealed record TypeMetadata(
@@ -28,24 +28,40 @@ internal sealed record TypeMetadata(
     ManagedReferenceTypeMetadata? ManagedReference = null,
     CompanionTypeMetadata? Companion = null,
     StaticTypeMetadata? Statics = null,
-    ImmutableArray<RichEnumEntryMetadata> RichEntries = default,
+    RichEnumMetadata? RichEnum = null,
     int? SingletonField = null,
     ValueStorageMetadata? ValueStorage = null)
 {
     internal bool IsEmpty => Role == KotlinTypeRole.None && Flags == KotlinTypeFlags.None &&
         Visibility is null && InnerCaptured is null && Representation is null && Hierarchy is null &&
-        ManagedReference is null && Companion is null && Statics is null && RichEntries.IsDefault
+        ManagedReference is null && Companion is null && Statics is null && RichEnum is null
         && SingletonField is null && ValueStorage is null;
     internal bool HasFlag(KotlinTypeFlags flag) => (Flags & flag) != 0;
+
+    // T4 is the explicit Kotlin type of this representation. Neither the
+    // generated name nor a CompilerGenerated annotation identifies a view.
+    internal TypeNode.Fqn? StarProjection =>
+        Representation is TypeNode.Fqn { Args: { Length: > 0 } args } source &&
+        args.All(arg => arg is TypeNode.Star) ? source : null;
+
+    // Each alternative actually declares an owner or attaches the TypeDef
+    // to one. Unrelated type facts and mere ABI attribute presence do not.
+    internal bool HasKotlinOwnerContract => Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade ||
+        HasFlag(KotlinTypeFlags.ConstructedDispatch) || Representation != null || Companion != null || Statics != null;
 }
 
 internal sealed record TypeHierarchyMetadata(
     TypeNode? Base = null,
     ImmutableArray<TypeNode> Interfaces = default,
-    ImmutableSortedDictionary<string, string>? InterfaceAliasTargets = null,
+    // One direct InterfaceImpl ordinal per restored interface (-1 for a
+    // source-only edge). Multiple source interfaces can share one CLI row.
+    ImmutableArray<int> InterfaceRows = default,
     ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>? Bounds = null,
     ImmutableSortedDictionary<int, string>? Variances = null,
-    NullableRepresentationFrame? NullableFrame = null)
+    NullableRepresentationFrame? NullableFrame = null,
+    // Position 0 is the base, 1..n are the recorded interfaces, in lowering
+    // order. Each value points into this class's own FIR supertype vector.
+    ImmutableSortedDictionary<int, int>? FirParents = null)
 {
     internal TypeHierarchyMetadata RewriteTypes(Func<TypeNode, TypeNode> rewrite) => this with {
         Base = Base is { } parent ? rewrite(parent) : null,
@@ -56,8 +72,9 @@ internal sealed record TypeHierarchyMetadata(
 
     // A bound row with no entries is significant even when the other facts are absent.
     internal int PartCount => (Base is null ? 0 : 1) + (Interfaces.IsDefaultOrEmpty ? 0 : 1) +
-        (InterfaceAliasTargets is { Count: > 0 } ? 1 : 0) + (Bounds is { Count: > 0 } ? 1 : 0) +
-        (Variances is { Count: > 0 } ? 1 : 0) + (NullableFrame is null ? 0 : 1);
+        (InterfaceRows.IsDefaultOrEmpty ? 0 : 1) + (Bounds is { Count: > 0 } ? 1 : 0) +
+        (Variances is { Count: > 0 } ? 1 : 0) + (NullableFrame is null ? 0 : 1) +
+        (FirParents is null ? 0 : 1);
 }
 
 // Parameter i of the physical interface uses slot Slots[i] of the semantic owner.
@@ -65,22 +82,27 @@ internal sealed record TypeHierarchyMetadata(
 internal sealed record ManagedReferenceTypeMetadata(string Owner, int? Declaration, ImmutableArray<int> Slots,
     int SlotMethod, int InvokerMethod);
 internal sealed record CompanionTypeMetadata(string Owner, string Name, string Visibility);
-internal sealed record StaticTypeMetadata(string Owner, ImmutableArray<string> ProtectedNested = default);
-internal sealed record ValueStorageMetadata(string Property, int FieldToken, int? GetterToken);
-internal sealed record RichEnumEntryMetadata(string Name, string? Field = null)
+// A non-generic implementation TypeDef is hosted separately from its generic
+// declaring TypeDef. Only an owner without a matching FIR name needs a spelling.
+internal sealed record StaticTypeMetadata(int OwnerToken, string? Owner = null);
+internal sealed record ValueStorageMetadata(string? Property, int FieldToken, int? GetterToken);
+// Source order is explicit. Both the FIR extension and a source-less
+// header carry the selected name/ordinal fields, values/valueOf methods,
+// then one FieldDef per entry. Only the latter needs standalone names.
+internal sealed record RichEnumMetadata(ImmutableArray<string> Entries, byte[] Rows)
 {
-    internal string PhysicalField => Field ?? Name;
+    internal int Row(int position) => BinaryPrimitives.ReadInt32LittleEndian(Rows.AsSpan(sizeof(int) * position));
 }
 
 internal static class TypeMetadataCodec
 {
-    internal const string AttributeName = CompilerCarrierCatalog.Binding;
+    internal const string AttributeName = CompilerCarrierCatalog.DotKtAbi;
     private const int Role = 0, Flags = 1, Visibility = 2, InnerCaptured = 3, Representation = 4, Hierarchy = 5;
-    private const int Companion = 6, Statics = 7, ManagedReference = 8, RichEntries = 9;
+    private const int Companion = 6, Statics = 7, ManagedReference = 8, RichEnum = 9;
     private const int SingletonField = 10, ValueStorage = 11;
     private static readonly char[] ForbiddenCompanionNameCharacters = ['.', '/', '\\', '<', '>', ':', '[', ']', '$'];
     private const KotlinTypeFlags SupportedFlags = KotlinTypeFlags.Object |
-        KotlinTypeFlags.Value | KotlinTypeFlags.ConstructedDispatch;
+        KotlinTypeFlags.Value | KotlinTypeFlags.ConstructedDispatch | KotlinTypeFlags.IndependentFrame;
 
     internal static byte[] Encode(TypeMetadata value)
     {
@@ -95,7 +117,7 @@ internal static class TypeMetadataCodec
             (value.InnerCaptured.HasValue ? 1 : 0) + (value.Representation is null ? 0 : 1) +
             (value.Hierarchy is null ? 0 : 1) + (value.Companion is null ? 0 : 1) +
             (value.Statics is null ? 0 : 1) + (value.ManagedReference is null ? 0 : 1) +
-            (value.RichEntries.IsDefault ? 0 : 1) + (value.SingletonField is null ? 0 : 1)
+            (value.RichEnum is null ? 0 : 1) + (value.SingletonField is null ? 0 : 1)
             + (value.ValueStorage is null ? 0 : 1));
         if (value.Role != KotlinTypeRole.None) { writer.Write(Role); writer.Write((int)value.Role); }
         if (value.Flags != KotlinTypeFlags.None) { writer.Write(Flags); writer.Write((int)value.Flags); }
@@ -112,23 +134,20 @@ internal static class TypeMetadataCodec
         }
         if (value.Statics is { } statics)
         {
-            writer.Write(Statics); writer.WriteMapHeader(statics.ProtectedNested.IsDefaultOrEmpty ? 1 : 2);
-            writer.Write("owner"); IrMessagePack.WriteString(ref writer, statics.Owner);
-            if (!statics.ProtectedNested.IsDefaultOrEmpty)
-            {
-                writer.Write("protectedNested"); writer.WriteArrayHeader(statics.ProtectedNested.Length);
-                foreach (var name in statics.ProtectedNested) IrMessagePack.WriteString(ref writer, name);
-            }
+            writer.Write(Statics);
+            writer.WriteArrayHeader(statics.Owner is null ? 1 : 2);
+            if (statics.Owner is { } owner) IrMessagePack.WriteString(ref writer, owner);
+            var row = new byte[sizeof(int)];
+            BinaryPrimitives.WriteInt32LittleEndian(row, statics.OwnerToken);
+            writer.Write(row);
         }
-        if (!value.RichEntries.IsDefault)
+        if (value.RichEnum is { } rich)
         {
-            writer.Write(RichEntries); writer.WriteArrayHeader(value.RichEntries.Length);
-            foreach (var entry in value.RichEntries)
-            {
-                writer.WriteMapHeader(entry.Field is null ? 1 : 2);
-                writer.Write("name"); IrMessagePack.WriteString(ref writer, entry.Name);
-                if (entry.Field is { } field) { writer.Write("field"); IrMessagePack.WriteString(ref writer, field); }
-            }
+            writer.Write(RichEnum);
+            writer.WriteArrayHeader(2);
+            writer.WriteArrayHeader(rich.Entries.Length);
+            foreach (var entry in rich.Entries) IrMessagePack.WriteString(ref writer, entry);
+            writer.Write(rich.Rows);
         }
         if (value.SingletonField is { } singleton)
         {
@@ -140,8 +159,8 @@ internal static class TypeMetadataCodec
         if (value.ValueStorage is { } storage)
         {
             writer.Write(ValueStorage);
-            writer.WriteArrayHeader(2);
-            IrMessagePack.WriteString(ref writer, storage.Property);
+            writer.WriteArrayHeader(storage.Property == null ? 1 : 2);
+            if (storage.Property is { } property) IrMessagePack.WriteString(ref writer, property);
             var rows = new byte[storage.GetterToken == null ? sizeof(int) : 2 * sizeof(int)];
             BinaryPrimitives.WriteInt32LittleEndian(rows, storage.FieldToken);
             if (storage.GetterToken is { } getter) BinaryPrimitives.WriteInt32LittleEndian(rows.AsSpan(sizeof(int)), getter);
@@ -165,7 +184,7 @@ internal static class TypeMetadataCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.DotKtAbiV1));
             var count = reader.ReadMapHeader();
             if (count is < 1 or > ValueStorage + 1) throw new FormatException("invalid field count");
             var role = KotlinTypeRole.None;
@@ -177,7 +196,7 @@ internal static class TypeMetadataCodec
             ManagedReferenceTypeMetadata? managedReference = null;
             CompanionTypeMetadata? companion = null;
             StaticTypeMetadata? statics = null;
-            ImmutableArray<RichEnumEntryMetadata> richEntries = default;
+            RichEnumMetadata? richEnum = null;
             int? singleton = null;
             ValueStorageMetadata? valueStorage = null;
             var seen = 0;
@@ -204,11 +223,15 @@ internal static class TypeMetadataCodec
                     case Companion: companion = ReadCompanion(ref reader); break;
                     case Statics: statics = ReadStatics(ref reader); break;
                     case ManagedReference: managedReference = ReadManagedReference(ref reader); break;
-                    case RichEntries: richEntries = ReadRichEntries(ref reader); break;
+                    case RichEnum:
+                        reader.ReadArrayHeader();
+                        var entries = ImmutableArray.CreateBuilder<string>(reader.ReadArrayHeader());
+                        while (entries.Count < entries.Capacity) entries.Add(IrMessagePack.ReadString(ref reader));
+                        richEnum = new(entries.MoveToImmutable(), reader.ReadBytes()!.Value.ToArray());
+                        break;
                     case SingletonField: singleton = BinaryPrimitives.ReadInt32LittleEndian(reader.ReadBytes()!.Value.ToArray()); break;
                     case ValueStorage:
-                        if (reader.ReadArrayHeader() != 2) throw new FormatException("invalid value-class storage");
-                        var property = IrMessagePack.ReadString(ref reader);
+                        var property = reader.ReadArrayHeader() == 2 ? ReadText(ref reader) : null;
                         var rows = reader.ReadBytes()!.Value.ToArray();
                         valueStorage = new(property, BinaryPrimitives.ReadInt32LittleEndian(rows),
                             rows.Length == sizeof(int) ? null : BinaryPrimitives.ReadInt32LittleEndian(rows.AsSpan(sizeof(int))));
@@ -217,7 +240,7 @@ internal static class TypeMetadataCodec
             }
             if (!reader.End) throw new FormatException("trailing type data");
             var value = new TypeMetadata(role, flags, visibility, innerCaptured, representation, hierarchy, managedReference,
-                companion, statics, richEntries, singleton, valueStorage);
+                companion, statics, richEnum, singleton, valueStorage);
             Validate(value);
             if (innerCaptured > physicalArity || managedReference is not null && managedReference.Slots.Length != physicalArity)
                 throw new FormatException("type metadata does not match the physical generic frame");
@@ -226,7 +249,7 @@ internal static class TypeMetadataCodec
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
             or OverflowException or NotSupportedException or EndOfStreamException or MessagePackSerializationException)
         {
-            throw new InvalidDataException("malformed [KotlinTypeMetadata] payload: " + ex.Message, ex);
+            throw new InvalidDataException("malformed [KotlinDotKtAbi] type payload: " + ex.Message, ex);
         }
     }
 
@@ -235,10 +258,15 @@ internal static class TypeMetadataCodec
         writer.WriteMapHeader(value.PartCount);
         if (value.Base is { } parent) { writer.Write("base"); TypeNodeMessagePack.Write(ref writer, parent); }
         if (!value.Interfaces.IsDefaultOrEmpty) { writer.Write("interfaces"); WriteTypes(ref writer, value.Interfaces); }
-        if (value.InterfaceAliasTargets is { Count: > 0 } aliases)
+        if (value.FirParents is { } parents)
         {
-            writer.Write("interfaceAliasTargets"); writer.WriteMapHeader(aliases.Count);
-            foreach (var (source, target) in aliases) { IrMessagePack.WriteString(ref writer, source); IrMessagePack.WriteString(ref writer, target); }
+            writer.Write("firParents"); writer.WriteMapHeader(parents.Count);
+            foreach (var (position, index) in parents) { writer.Write(position); writer.Write(index); }
+        }
+        if (!value.InterfaceRows.IsDefaultOrEmpty)
+        {
+            writer.Write("interfaceRows"); writer.WriteArrayHeader(value.InterfaceRows.Length);
+            foreach (var row in value.InterfaceRows) writer.Write(row);
         }
         if (value.Bounds is { Count: > 0 } bounds)
         {
@@ -260,10 +288,11 @@ internal static class TypeMetadataCodec
     private static TypeHierarchyMetadata ReadHierarchy(ref MessagePackReader reader, int physicalArity)
     {
         var count = reader.ReadMapHeader();
-        if (count is < 1 or > 6) throw new FormatException("invalid hierarchy field count");
+        if (count is < 1 or > 7) throw new FormatException("invalid hierarchy field count");
         TypeNode? parent = null;
         ImmutableArray<TypeNode> interfaces = default;
-        ImmutableSortedDictionary<string, string>? aliases = null;
+        ImmutableSortedDictionary<int, int>? firParents = null;
+        ImmutableArray<int> rows = default;
         ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>? bounds = null;
         ImmutableSortedDictionary<int, string>? variances = null;
         NullableRepresentationFrame? frame = null;
@@ -272,15 +301,15 @@ internal static class TypeMetadataCodec
             {
                 case "base" when parent is null: parent = TypeNodeMessagePack.Read(ref reader); break;
                 case "interfaces" when interfaces.IsDefault: interfaces = ReadTypes(ref reader, allowEmpty: false); break;
-                case "interfaceAliasTargets" when aliases is null:
-                    var items = reader.ReadMapHeader();
-                    if (items < 1 || items > (reader.Sequence.Length - reader.Consumed) / 2)
-                        throw new FormatException("invalid interface alias count");
-                    var builder = ImmutableSortedDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
-                    for (var j = 0; j < items; j++)
-                        if (!builder.TryAdd(ReadText(ref reader), ReadText(ref reader)))
-                            throw new FormatException("duplicate interface alias target");
-                    aliases = builder.ToImmutable();
+                case "firParents" when firParents is null:
+                    var links = ImmutableSortedDictionary.CreateBuilder<int, int>();
+                    for (var n = reader.ReadMapHeader(); n > 0; --n) links.Add(reader.ReadInt32(), reader.ReadInt32());
+                    firParents = links.ToImmutable();
+                    break;
+                case "interfaceRows" when rows.IsDefault:
+                    var indices = ImmutableArray.CreateBuilder<int>(reader.ReadArrayHeader());
+                    while (indices.Count < indices.Capacity) indices.Add(reader.ReadInt32());
+                    rows = indices.MoveToImmutable();
                     break;
                 case "bounds" when bounds is null:
                     bounds = ReadIndexed(ref reader, physicalArity,
@@ -304,7 +333,7 @@ internal static class TypeMetadataCodec
             foreach (var vector in bounds.Values)
                 foreach (var bound in vector)
                     DeclarationIdentityCodec.CheckSignatureVariables(bound, arity: null, ownerArity: sourceArity);
-        return new(parent, interfaces, aliases, bounds, variances, frame);
+        return new(parent, interfaces, rows, bounds, variances, frame, firParents);
     }
 
     private delegate T ReadValue<T>(ref MessagePackReader reader);
@@ -326,26 +355,8 @@ internal static class TypeMetadataCodec
 
     private static StaticTypeMetadata ReadStatics(ref MessagePackReader reader)
     {
-        var count = reader.ReadMapHeader();
-        if (count is < 1 or > 2) throw new FormatException("invalid static placement field count");
-        string? owner = null;
-        ImmutableArray<string> nested = default;
-        for (var i = 0; i < count; i++)
-            switch (IrMessagePack.ReadString(ref reader))
-            {
-                case "owner" when owner is null: owner = ReadText(ref reader); break;
-                case "protectedNested" when nested.IsDefault:
-                    var size = reader.ReadArrayHeader();
-                    if (size < 1 || size > reader.Sequence.Length - reader.Consumed)
-                        throw new FormatException("invalid protected nested vector length");
-                    var items = ImmutableArray.CreateBuilder<string>(size);
-                    for (var j = 0; j < size; j++) items.Add(ReadText(ref reader));
-                    nested = items.MoveToImmutable();
-                    break;
-                default: throw new FormatException("unknown or duplicate static placement field");
-            }
-        if (owner is null) throw new FormatException("missing static placement owner");
-        return new(owner, nested);
+        var owner = reader.ReadArrayHeader() == 2 ? ReadText(ref reader) : null;
+        return new(BinaryPrimitives.ReadInt32LittleEndian(reader.ReadBytes()!.Value.ToArray()), owner);
     }
 
     private static ImmutableSortedDictionary<int, T> ReadIndexed<T>(ref MessagePackReader reader, int physicalArity, ReadValue<T> read)
@@ -366,29 +377,6 @@ internal static class TypeMetadataCodec
 
     private static string ReadText(ref MessagePackReader reader) => IrMessagePack.ReadString(ref reader) is { Length: > 0 } value
         ? value : throw new FormatException("empty type metadata text");
-
-    private static ImmutableArray<RichEnumEntryMetadata> ReadRichEntries(ref MessagePackReader reader)
-    {
-        var count = reader.ReadArrayHeader();
-        if (count > (reader.Sequence.Length - reader.Consumed) / 3)
-            throw new FormatException("invalid rich enum entry count");
-        var entries = ImmutableArray.CreateBuilder<RichEnumEntryMetadata>(count);
-        for (var i = 0; i < count; i++)
-        {
-            var fields = reader.ReadMapHeader();
-            if (fields is < 1 or > 2) throw new FormatException("invalid rich enum entry field count");
-            string? name = null, field = null;
-            for (var j = 0; j < fields; j++)
-                switch (IrMessagePack.ReadString(ref reader))
-                {
-                    case "name" when name is null: name = ReadText(ref reader); break;
-                    case "field" when field is null: field = ReadText(ref reader); break;
-                    default: throw new FormatException("unknown or duplicate rich enum entry field");
-                }
-            entries.Add(new(name ?? throw new FormatException("missing rich enum entry name"), field));
-        }
-        return entries.MoveToImmutable();
-    }
 
     private static void WriteIndex(ref MessagePackWriter writer, int index) => writer.Write(index.ToString(CultureInfo.InvariantCulture));
 
@@ -425,9 +413,6 @@ internal static class TypeMetadataCodec
             throw new FormatException("invalid type facts");
         if (value.Visibility is not (null or "private" or "protected" or "internal" or "public" or "protectedInternal"))
             throw new FormatException("invalid type visibility");
-        if (value.ValueStorage is { } storage && (!value.HasFlag(KotlinTypeFlags.Value)
-            || string.IsNullOrEmpty(storage.Property)))
-            throw new FormatException("invalid value-class storage");
         if (value.Companion is { } companion)
         {
             static bool Segment(string name) => !string.IsNullOrEmpty(name) &&
@@ -437,23 +422,13 @@ internal static class TypeMetadataCodec
             if (value.Visibility is not null || companion.Visibility is not ("private" or "protected" or "internal" or "public" or "protectedInternal"))
                 throw new FormatException("invalid companion visibility");
         }
-        if (value.Statics is { } statics && (string.IsNullOrEmpty(statics.Owner) ||
-            !statics.ProtectedNested.IsDefaultOrEmpty && (statics.ProtectedNested.Any(string.IsNullOrEmpty) ||
-                statics.ProtectedNested.Distinct(StringComparer.Ordinal).Count() != statics.ProtectedNested.Length)))
-            throw new FormatException("invalid static placement metadata");
         if (value.Hierarchy is { } hierarchy && (hierarchy.PartCount == 0 || hierarchy.NullableFrame is { RequiresMetadata: false } ||
             hierarchy.Bounds?.Any(pair => pair.Key < 0 || pair.Value.IsDefault) == true ||
-            hierarchy.Variances?.Any(pair => pair.Key < 0 || pair.Value is not ("in" or "out")) == true ||
-            hierarchy.InterfaceAliasTargets?.Any(pair => pair.Key.Length == 0 || string.IsNullOrEmpty(pair.Value)) == true))
+            hierarchy.Variances?.Any(pair => pair.Key < 0 || pair.Value is not ("in" or "out")) == true))
             throw new FormatException("invalid type hierarchy");
         if (value.ManagedReference is { } reference &&
             (string.IsNullOrEmpty(reference.Owner) ||
              reference.Slots.IsDefaultOrEmpty || reference.Slots.Any(slot => slot < 0) || reference.Slots.Distinct().Count() != reference.Slots.Length))
             throw new FormatException("invalid managed-reference contract");
-        if (!value.RichEntries.IsDefault && (value.RichEntries.Any(entry =>
-                string.IsNullOrEmpty(entry.Name) || entry.Field is "" || entry.Field == entry.Name) ||
-            value.RichEntries.Select(entry => entry.Name).Distinct(StringComparer.Ordinal).Count() != value.RichEntries.Length ||
-            value.RichEntries.Select(entry => entry.PhysicalField).Distinct(StringComparer.Ordinal).Count() != value.RichEntries.Length))
-            throw new FormatException("rich enum entries require unique names and fields; omit an identical field name");
     }
 }

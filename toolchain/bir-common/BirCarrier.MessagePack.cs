@@ -13,8 +13,8 @@ public static partial class BirCarrier
 {
     public const string MessagePackV1 = "bir-msgpack/1";
     public const string MessagePackDeflateV1 = "bir-msgpack+deflate/1";
-    public const string BindingV1 = "clr-binding/1";
-    public const string BindingDeflateV1 = "clr-binding+deflate/1";
+    public const string DotKtAbiV1 = "dotkt-abi/1";
+    public const string DotKtAbiDeflateV1 = "dotkt-abi+deflate/1";
     public const string KlibV1 = "klib-metadata/1";
     public const string KlibDeflateV1 = "klib-metadata+deflate/1";
     public delegate T MessagePackBodyReader<T>(ref MessagePackReader reader);
@@ -103,7 +103,7 @@ public static partial class BirCarrier
 
     public static string? DeflateCodec(string codec) => codec switch {
         MessagePackV1 => MessagePackDeflateV1,
-        BindingV1 => BindingDeflateV1,
+        DotKtAbiV1 => DotKtAbiDeflateV1,
         KlibV1 => KlibDeflateV1,
         _ => null,
     };

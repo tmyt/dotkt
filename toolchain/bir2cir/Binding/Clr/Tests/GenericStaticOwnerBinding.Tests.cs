@@ -94,7 +94,8 @@ static partial class GenericStaticOwnerBinding
         var carrier = root.Types.Value.Single(type => type.StaticCarrier.HasValue);
         var carrierName = "Generic" + Marker;
         if (carrier.Name.OrDefault() != carrierName || carrier.StaticCarrier.Value.Owner.OrDefault() != "Generic"
-            || !carrier.StaticCarrier.Value.ProtectedNested.Value.SequenceEqual(new[] { "Protected" })
+            || carrier.StaticCarrier.Value.OwnerDefinition.Value != owner.DefinitionKey.Value
+            || protectedNested.RoundtripTypeFacts?.Visibility != "protected"
             || TypeParameterFrame.Count(carrier) != 0 || carrier.Fields.Value.Length != 2
             || !ReferenceEquals(carrier.Fields.Value[0], field) || field.Vis.OrDefault() != "private"
             || carrier.Fields.Value[1].Name.OrDefault() != CarrierInitMarker

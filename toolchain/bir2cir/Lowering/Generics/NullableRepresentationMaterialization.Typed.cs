@@ -299,8 +299,8 @@ static partial class NullableRepresentationMaterialization
             return true;
         }
         var baseType = owner.Base is { } edge && Projected(edge) ? edge : null;
-        var interfaces = owner.Interfaces.Where(Projected).ToArray();
-        if (baseType != null || interfaces.Length != 0 || bounds.Count != 0)
-            owner.Facts = (owner.Facts ?? SourceTypeFacts.Empty).Merge(baseType, interfaces, bounds);
+        var prior = owner.Facts ?? SourceTypeFacts.Empty;
+        var current = prior.Merge(baseType, owner.Interfaces, bounds, Projected);
+        if (prior != current) owner.Facts = current;
     }
 }

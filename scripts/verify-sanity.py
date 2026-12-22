@@ -31,7 +31,7 @@
 #      sibling. The mirror of IrSanity.CheckCollectionViewFaces + bir-common/CollectionViewFaces.cs; unlike
 #      1-7 it is a fact about a TYPE's `interfaces`, not about a body scope.
 #   9. SUSPEND MODIFIER CONSUMED — no method DECLARATION (abstract or concrete) still carries mods.suspend:
-#      the Kotlin modifier is bir2cir's to consume (cold lowering and KotlinMemberMetadata),
+#      the Kotlin modifier is bir2cir's to consume (cold lowering and KotlinDotKtAbi),
 #      and CIR describes a physical CLR graph.
 #  11. DECLARATION LINKS — late physical operands stating optional reference/slot
 #      fields must carry exactly one of those alternatives.

@@ -52,7 +52,7 @@ static partial class CompanionRepresentationLowering
                 throw new InvalidOperationException($"reserved physical companion type identity '{physicalName}' is already declared");
             var constructor = companion.Ctors.OrEmpty().Single(ctor => ctor.Primary.OrDefault());
             var singleton = new BirFieldDeclaration {
-                Name = "$INSTANCE", Type = new TypeNode.Fqn(physicalName), Static = true,
+                Name = "$INSTANCE", Type = new TypeNode.Fqn(physicalName), Static = true, ObjectSingleton = true,
                 DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(semanticName, "companion-singleton"),
                 ReadOnly = true, InitOnly = true, Init = new BirNew {
                     Type = new TypeNode.Fqn(physicalName), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),

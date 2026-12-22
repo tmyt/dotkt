@@ -257,9 +257,8 @@ sealed partial class ReferenceMetadataIndex
             var readIl = source.GetILGenerator();
             readIl.Emit(OpCodes.Ldc_I4_1);
             readIl.Emit(OpCodes.Ret);
-            var bindingCtor = Carrier("KotlinClrBindingAttribute");
-            source.SetCustomAttribute(new CustomAttributeBuilder(bindingCtor,
-                [BirCarrier.BindingV1, MemberMetadataCodec.Encode(new(Callable: new("")), MemberMetadataTarget.Method)]));
+            var bindingCtor = Carrier("KotlinDotKtAbiAttribute");
+            var metadataCtor = Carrier("KotlinMetadataAttribute");
             MethodBuilder continuation = null;
             foreach (var name in new[] { "ContinueRead", "Read$dotkt_suspend" })
             {
@@ -330,6 +329,7 @@ sealed partial class ReferenceMetadataIndex
             both.CreateType();
             var path = Path.Combine(directory.FullName, scope + ".dll");
             var metadata = assembly.GenerateMetadata(out var codeStream, out var fields);
+            AddKotlinEntries(metadata, metadataCtor.MetadataToken, source.MetadataToken);
             var target = new byte[sizeof(int)];
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(target, source.MetadataToken);
             Attach(continuation, MemberMetadataCodec.Encode(new(Link: new(MethodRole.Continuation, target)), MemberMetadataTarget.Method));
@@ -341,7 +341,7 @@ sealed partial class ReferenceMetadataIndex
             {
                 var blob = new BlobBuilder();
                 blob.WriteUInt16(1);
-                blob.WriteSerializedString(BirCarrier.BindingV1);
+                blob.WriteSerializedString(BirCarrier.DotKtAbiV1);
                 blob.WriteInt32(payload.Length);
                 blob.WriteBytes(payload);
                 blob.WriteUInt16(0);

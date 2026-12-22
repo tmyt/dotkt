@@ -17,7 +17,8 @@ using DotKt.Toolchain;
 static class ReferenceMetadataReader
 {
     sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members,
-        IReadOnlyDictionary<int, TypeMetadata> Types, IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions,
+        IReadOnlySet<int> KotlinAbiTypes, IReadOnlyDictionary<int, (TypeMetadata Facts, string SourceName)> Types,
+        IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions,
         IReadOnlyDictionary<int, MetadataAttributes.RichEnumAssociation> RichEnums,
         IReadOnlyDictionary<int, BasicEnumMetadata> BasicEnums,
         IReadOnlyDictionary<int, DeclarationIdentityMetadata> Identities,
@@ -25,7 +26,8 @@ static class ReferenceMetadataReader
         IReadOnlyDictionary<(int Token, string Name), MetadataAttributes.Attr> ExecutableCarriers)
     {
         internal static readonly ModuleMetadata Empty = new(ImmutableDictionary<int, SlotMetadata>.Empty,
-            ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableDictionary<int, TypeMetadata>.Empty,
+            ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableHashSet<int>.Empty,
+            ImmutableDictionary<int, (TypeMetadata, string)>.Empty,
             ImmutableDictionary<int, MetadataAttributes.CompanionAssociation>.Empty,
             ImmutableDictionary<int, MetadataAttributes.RichEnumAssociation>.Empty,
             ImmutableDictionary<int, BasicEnumMetadata>.Empty,
@@ -251,7 +253,6 @@ static class ReferenceMetadataReader
                 _ = ModuleFacts.GetValue(asm.ManifestModule, _ => moduleFacts);
 
             // Assembly provenance comes from the assembly marker, even if no file facade exists.
-            // Each Kotlin ABI owner still has to publish its own trusted declaration marker.
             var dotKtAuthored = IsDotKtEmittedAssembly(asm);
             trusted |= dotKtAuthored;
             Type[] types;
@@ -261,76 +262,33 @@ static class ReferenceMetadataReader
                 metadata.Diagnostics.Add($"subst scan partial type load: {ex.GetType().Name}");
                 types = ex.Types.Where(t => t != null).Cast<Type>().ToArray();
             }
-            var kotlinAbiOwners = dotKtAuthored ? types.Where(OwnsKotlinAbi).ToHashSet() : [];
-            var implementationTypes = dotKtAuthored ? types.Where(type =>
-                TypeFacts(type)?.Role == KotlinTypeRole.Implementation).ToHashSet() : [];
-            // Compiler-generated implementation TypeDefs remain on the
-            // compiler ABI path, but do not give them a source declaration
-            // mapping. The current compilation may create its own TypeDef
-            // from an inline payload with the same private identity.
-            foreach (var kotlinOwner in kotlinAbiOwners.Concat(implementationTypes))
-                metadata.KotlinAbiTypeDefs.Add(ExactPhysicalMetadataName(kotlinOwner));
+            // The native boundary and the Kotlin declaration surface are
+            // distinct. A closure belongs to this module's ABI but never
+            // exports a classifier spelling or a source constructor frame.
+            if (dotKtAuthored)
+                foreach (var type in types)
+                    if (ModuleFacts.GetValue(type.Module, ReadModuleFacts).KotlinAbiTypes.Contains(type.MetadataToken))
+                        metadata.KotlinAbiTypeDefs.Add(ExactPhysicalMetadataName(type));
 
-            var companionSourcePaths = new Dictionary<Type, string>();
             var companionRepresentations = dotKtAuthored
                 ? ProjectCompanionAssociations(types, metadata.SingletonCompanionCarrierBySemanticOwner,
                     metadata.CompanionCarrierByPhysicalOwner,
                     metadata.CompanionPhysicalOwnerBySemanticType,
-                    metadata.CompanionSemanticOwnerByCarrier, companionSourcePaths)
+                    metadata.CompanionSemanticOwnerByCarrier)
                 : new Dictionary<Type, bool>();
-            var semanticOwnerByStaticCarrier = new Dictionary<string, string>(StringComparer.Ordinal);
+            var semanticOwnerByStaticCarrier = new Dictionary<Type, string>();
             var semanticTypeDefByStaticCarrier = new Dictionary<Type, string>();
             if (dotKtAuthored)
-                foreach (var carrierType in types)
-                    if (TypeFacts(carrierType)?.Statics is { } statics)
-                        semanticOwnerByStaticCarrier.Add(StripGenericArity(DottedFqn(carrierType.FullName ?? carrierType.Name)),
-                            StripGenericArity(DottedFqn(statics.Owner)));
-
-            string StaticNestedSourceName(Type type)
             {
-                if (companionSourcePaths.TryGetValue(type, out var companionPath)) return companionPath;
-                var physical = StripGenericArity(DottedFqn(type.FullName ?? type.Name));
-                if (semanticOwnerByStaticCarrier.TryGetValue(physical, out var semantic)) return semantic;
-                return type.DeclaringType == null ? physical
-                    : StaticNestedSourceName(type.DeclaringType) + "." + StripGenericArity(type.Name);
-            }
-
-            if (dotKtAuthored)
-            {
-                var bySemanticName = types.Where(type => !semanticOwnerByStaticCarrier.ContainsKey(
-                        StripGenericArity(DottedFqn(type.FullName ?? type.Name))))
-                    .GroupBy(StaticNestedSourceName, StringComparer.Ordinal)
-                    .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+                var rows = types.ToDictionary(t => (t.Module, t.MetadataToken));
                 foreach (var carrierType in types)
                 {
                     if (TypeFacts(carrierType)?.Statics is not { } statics) continue;
-                    var owner = statics.Owner;
-                    // The semantic lookup key is normalized below, but the
-                    // selected target is the exact CLR TypeDef, including '+'.
-                    var physical = carrierType.FullName ?? carrierType.Name;
-                    if (!carrierType.IsPublic && !carrierType.IsNestedPublic)
-                        throw new MalformedTrustedStaticCarrierException(
-                            $"trusted [KotlinStaticCarrier] '{carrierType.FullName}' must be public");
-                    if (carrierType.IsGenericType ||
-                        !HasAttribute(carrierType.GetCustomAttributesData(), CompilerGeneratedAttr) ||
-                        !bySemanticName.TryGetValue(StripGenericArity(DottedFqn(owner)), out var semanticTypes) ||
-                        semanticTypes.Length != 1 || !semanticTypes[0].IsGenericTypeDefinition)
-                        throw new MalformedTrustedStaticCarrierException(
-                            $"malformed trusted [KotlinStaticCarrier] on '{carrierType.FullName}'");
                     ValidateStaticCarrierMembers(carrierType);
-                    if (!statics.ProtectedNested.IsDefault)
-                    {
-                        var children = carrierType.GetNestedTypes(BindingFlags.Public);
-                        foreach (var name in statics.ProtectedNested)
-                            if (children.Count(type => StripGenericArity(type.Name) == name) != 1)
-                                throw new MalformedTrustedStaticCarrierException(
-                                    $"protected nested classifier '{name}' of '{carrierType.FullName}' is not a unique public declaration");
-                    }
-                    var semanticOwner = StripGenericArity(DottedFqn(owner));
-                    semanticTypeDefByStaticCarrier.Add(carrierType, ExactPhysicalMetadataName(semanticTypes[0]));
-                    if (!metadata.GenericStaticCarrierBySemanticOwner.TryAdd(semanticOwner, physical))
-                        throw new MalformedTrustedStaticCarrierException(
-                            $"duplicate trusted [KotlinStaticCarrier] for semantic owner '{semanticOwner}'");
+                    var target = rows[(carrierType.Module, statics.OwnerToken)];
+                    semanticOwnerByStaticCarrier.Add(carrierType, statics.Owner);
+                    semanticTypeDefByStaticCarrier.Add(carrierType, ExactPhysicalMetadataName(target));
+                    metadata.GenericStaticCarrierBySemanticOwner.Add(statics.Owner, ExactPhysicalMetadataName(carrierType));
                 }
             }
 
@@ -344,14 +302,14 @@ static class ReferenceMetadataReader
                     // binding) or, for any not-yet-renamed bound class, a class-level @ClrIntrinsic.
                     var exactPhysicalOwner = ExactPhysicalMetadataName(type);
                     var ownerFqn = StripGenericArity(type.FullName ?? type.Name);
-                    metadata.AddTypeSpelling(ownerFqn, exactPhysicalOwner, semantic: kotlinAbiOwners.Contains(type)
-                        && !implementationTypes.Contains(type));
-                    if (kotlinAbiOwners.Contains(type) && !implementationTypes.Contains(type))
-                    {
-                        var sourceName = StaticNestedSourceName(type);
-                        if (sourceName != StripGenericArity(DottedFqn(ownerFqn)))
-                            metadata.AddTypeSpelling(sourceName, exactPhysicalOwner, semantic: true);
-                    }
+                    var (facts, sourceName) = dotKtAuthored ? TypeEntry(type) : default;
+                    var publishesType = facts is
+                        { Role: KotlinTypeRole.Authored or KotlinTypeRole.FileFacade, Companion: null };
+                    metadata.AddTypeSpelling(ownerFqn, exactPhysicalOwner, semantic: publishesType && sourceName == null);
+                    // Relocation changes physical nesting. The source spelling
+                    // comes from the selected declaration, never its new parent.
+                    if (publishesType && sourceName != null)
+                        metadata.AddTypeSpelling(sourceName, exactPhysicalOwner, semantic: true);
                     var valueRepresentation = dotKtAuthored ? type.GetCustomAttributesData().SingleOrDefault(attribute =>
                         attribute.AttributeType.FullName == ValueRepresentationLowering.TypeAttribute) : null;
                     var representationSource = valueRepresentation == null ? ownerFqn
@@ -379,27 +337,14 @@ static class ReferenceMetadataReader
                                 referenceContract.InvokerMethod)));
                     }
                     if (dotKtAuthored && type.IsInterface && !type.IsGenericType
-                        && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr)
-                        && TypeFacts(type)?.Representation is TypeNode.Fqn
-                        {
-                            Args: { Length: > 0 } existentialArgs
-                        } existentialSurface
-                        && existentialArgs.All(a => a is TypeNode.Star))
+                        && TypeFacts(type)?.StarProjection is { } existentialSurface)
                     {
                         var semantic = StripGenericArity(DottedFqn(existentialSurface.Name));
-                        var declarations = types.Where(candidate =>
-                        {
-                            if (HasAttribute(candidate.GetCustomAttributesData(), CompilerGeneratedAttr)) return false;
-                            var candidateName = StaticNestedSourceName(candidate);
-                            return candidateName == semantic
-                                && candidate.GetGenericArguments().Length == existentialArgs.Length;
-                        }).ToArray();
-                        if (declarations.Length != 1)
-                            throw new InvalidDataException(
-                                $"trusted Kotlin existential '{type.FullName}' resolves semantic owner "
-                                + $"'{semantic}'/{existentialArgs.Length} to {declarations.Length} declarations");
+                        // The runtime identity already holds the selected TypeDef as System.Type.
+                        // The representation's logical arity is independent of the CLR frame.
+                        var declaration = ClassifierDeclaration(type);
                         var physical = ExactPhysicalMetadataName(type);
-                        metadata.ExistentialPhysicalByDefinition.Add(ExactPhysicalMetadataName(declarations[0]), physical);
+                        metadata.ExistentialPhysicalByDefinition.Add(ExactPhysicalMetadataName(declaration), physical);
                         // The logical carrier key is dotted; a TypeRef to a
                         // nested carrier needs its actual arity-bearing owner.
                         metadata.AddTypeSpelling(physical, physical, semantic: true);
@@ -407,8 +352,7 @@ static class ReferenceMetadataReader
                             || metadata.ExistentialPhysicalBySemanticOwner[semantic] != physical)
                             throw new InvalidDataException($"duplicate Kotlin existential ABI for '{semantic}'");
                     }
-                    var indexedOwnerFqn = semanticOwnerByStaticCarrier.GetValueOrDefault(
-                        StripGenericArity(DottedFqn(ownerFqn))) ?? ownerFqn;
+                    var indexedOwnerFqn = semanticOwnerByStaticCarrier.GetValueOrDefault(type) ?? ownerFqn;
                     // dll2klib never exposes compiler-generated implementation classifiers to Kotlin. Do not let a
                     // same-named inline-materialized closure in the current compilation be rebound to a stale helper
                     // TypeDef from a reference assembly merely because both deterministic names coincide.
@@ -438,7 +382,7 @@ static class ReferenceMetadataReader
                         SelectedHierarchyView(type.BaseType, hierarchyScope, nominalDelegates: false),
                         type.GetInterfaces().Select(edge => SelectedHierarchyView(edge, hierarchyScope, nominalDelegates: false))
                             .OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
-                        NativeDeclaration: kotlinAbiOwners.Contains(type) || implementationTypes.Contains(type) ? null : type);
+                        NativeDeclaration: metadata.KotlinAbiTypeDefs.Contains(exactPhysicalOwner) ? null : type);
                     metadata.TypeShapes.Add(exactPhysicalOwner, semanticTypeShape);
                     // Inheritance edges are declaration identities just like member owners. The exact index retains
                     // the reflected TypeDef spelling so current-format override markers traverse a physical graph
@@ -474,7 +418,8 @@ static class ReferenceMetadataReader
                     var isFileClass = typeFacts?.Role == KotlinTypeRole.FileFacade;
                     if (dotKtAuthored)
                         ValidateCompanionExtensionMembers(type, isFileClass);
-                    ValidateCSharp14StaticExtensionMembers(type, dotKtAuthored);
+                    else
+                        ValidateCSharp14StaticExtensionMembers(type);
 
                     if (typeFacts?.ValueStorage is { } storage)
                     {
@@ -512,8 +457,7 @@ static class ReferenceMetadataReader
                         var member = dotKtAuthored ? MemberFacts(method) : null;
                         var carriedProperty = member?.Accessor;
                         var sourceMethod = member?.Origin;
-                        var sourceMethodName = !HasAttribute(method.GetCustomAttributesData(), CompilerGeneratedAttr)
-                            ? sourceMethod?.Name : null;
+                        var sourceMethodName = sourceMethod?.Name;
                         var innerConstructorFactory = member?.InnerFactory;
                         // Match the indexed-property projection in dll2klib: only the default participates when
                         // one is declared. Named accessors keep their MethodDef name as their Kotlin name.
@@ -674,7 +618,7 @@ static class ReferenceMetadataReader
                     foreach (var ctor in MetadataDeclaredMembers.Constructors(type).Where(constructor => !constructor.IsStatic))
                     {
                         var constructorIdentity = dotKtAuthored ? ReadMethodDefinitionId(ctor) : null;
-                        if (kotlinAbiOwners.Contains(type))
+                        if (dotKtAuthored && HasKotlinOwnerContract(type))
                         {
                             // Constructor signatures imported from Kotlin retain source vocabulary even when the
                             // owning class has no companions (or no type parameters at all).
@@ -912,8 +856,7 @@ static class ReferenceMetadataReader
         Type[] types, Dictionary<string, string> singletonCompanionCarriers,
         Dictionary<string, string> companionCarriersByPhysicalOwner,
         Dictionary<string, string> companionPhysicalOwnerBySemanticType,
-        Dictionary<string, string> companionSemanticOwnerByCarrier,
-        Dictionary<Type, string> companionSourcePaths)
+        Dictionary<string, string> companionSemanticOwnerByCarrier)
     {
         var result = new Dictionary<Type, bool>();
         foreach (var group in types.GroupBy(type => type.Module))
@@ -930,7 +873,6 @@ static class ReferenceMetadataReader
                 var physicalCarrier = carrierType.FullName ?? carrierType.Name;
                 var semanticOwner = StripGenericArity(facts.Owner);
                 companionSemanticOwnerByCarrier.Add(StripGenericArity(DottedFqn(physicalCarrier)), semanticOwner);
-                companionSourcePaths.Add(carrierType, facts.Owner + "." + facts.Name);
 
                 // All claims were checked in the PE. Only accessible ones
                 // participate in downstream member binding.
@@ -946,51 +888,12 @@ static class ReferenceMetadataReader
         return result;
     }
 
-    static bool HasTrustedMarker(Type type, Assembly assembly, string marker) =>
-        type.GetCustomAttributesData().Any(c => c.AttributeType.FullName == marker &&
-            c.AttributeType.Assembly == assembly &&
-            HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr));
+    static Type ClassifierDeclaration(Type token) => (Type)token.GetCustomAttributesData()
+        .Single(attribute => attribute.AttributeType.FullName == RoundtripMetadata.RuntimeClassifierAttribute &&
+            attribute.AttributeType.Assembly == token.Assembly).ConstructorArguments[1].Value;
 
-    internal static SourceClassifier LinkedAnnotationClassifier(Type token)
-    {
-        var assembly = token.Assembly;
-        if (!IsDotKtEmittedAssembly(assembly) ||
-            TypeFacts(token)?.Role != KotlinTypeRole.Implementation)
-            return null;
-        var links = token.GetCustomAttributesData().Where(attribute =>
-            attribute.AttributeType.FullName == RoundtripMetadata.RuntimeClassifierAttribute &&
-            attribute.AttributeType.Assembly == assembly &&
-            HasAttribute(attribute.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).Take(2).ToArray();
-        return links is [var link] && link.ConstructorArguments is [
-            { Value: Type classifier }, { Value: Type declaration }, { Value: string name }, { Value: false }
-        ] && classifier == token && declaration.Assembly == assembly &&
-            Path(declaration, allowStaticCarrier: false) is { } result &&
-            NativeAnnotationValues.QualifiedClassifierName(result) == name ? result : null;
-
-        SourceClassifier Path(Type type, bool allowStaticCarrier)
-        {
-            var facts = TypeFacts(type);
-            var staticOwner = allowStaticCarrier ? facts?.Statics?.Owner : null;
-            if (staticOwner == null &&
-                (facts is not { Role: KotlinTypeRole.Authored, Companion: null } ||
-                 HasTrustedMarker(type, assembly, RoundtripMetadata.RuntimeCompanionAttribute)))
-                return null;
-            var simple = staticOwner == null ? StripGenericArity(type.Name) : staticOwner[(staticOwner.LastIndexOf('.') + 1)..];
-            SourceClassifier path;
-            if (type.DeclaringType is { } parent)
-            {
-                if (Path(parent, allowStaticCarrier: true) is not { } enclosing) return null;
-                path = new(enclosing.PackageName, enclosing.OwnerPath.Append(enclosing.Name).ToArray(), simple);
-            }
-            else path = new(type.Namespace ?? "", [], simple);
-            return staticOwner == null || NativeAnnotationValues.QualifiedClassifierName(path) == staticOwner ? path : null;
-        }
-    }
-
-    internal static bool OwnsKotlinAbi(Type type) =>
-        TypeFacts(type) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade
-            || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) || facts.Representation != null
-            || facts.Companion is not null || facts.Statics is not null);
+    internal static bool HasKotlinOwnerContract(Type type) =>
+        TypeFacts(type)?.HasKotlinOwnerContract == true;
 
     static bool IsPubliclyVisible(Type type) => type.IsNested
         ? (type.IsNestedPublic || type.IsNestedFamily || type.IsNestedFamORAssem) &&
@@ -1038,7 +941,9 @@ static class ReferenceMetadataReader
     static MemberMetadata MemberFacts(MemberInfo member) =>
         ModuleFacts.GetValue(member.Module, ReadModuleFacts).Members.GetValueOrDefault(member.MetadataToken);
 
-    internal static TypeMetadata TypeFacts(Type type) =>
+    internal static TypeMetadata TypeFacts(Type type) => TypeEntry(type).Facts;
+
+    static (TypeMetadata Facts, string SourceName) TypeEntry(Type type) =>
         ModuleFacts.GetValue(type.Module, ReadModuleFacts).Types.GetValueOrDefault(type.MetadataToken);
 
     internal static MetadataAttributes.RichEnumAssociation RichEnumFacts(Type type) =>
@@ -1068,14 +973,23 @@ static class ReferenceMetadataReader
             pair.Value.Signature is { } signature ? pair.Value with {
                 Signature = new(signature.Parameters.Select(BindProducer).ToArray(), BindProducer(signature.ReturnType)),
             } : pair.Value);
-        var types = attributes.ReadTypeTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
-            Hierarchy = pair.Value.Hierarchy?.RewriteTypes(BindProducer),
-            Representation = BindProducer(pair.Value.Representation),
+        var types = attributes.ReadTypeTable().ToDictionary(pair => pair.Key, pair => {
+            var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(pair.Key);
+            // A declaration without FIR (notably the stdlib) can still carry
+            // its own non-local Kotlin classifier identity. It is not a rule
+            // for spelling the type in terms of its physical enclosing class.
+            var sourceName = attributes.FirClassifier(handle) is { } classifier
+                ? NativeAnnotationValues.QualifiedClassifierName(classifier)
+                : pair.Value.Role == KotlinTypeRole.Authored ? attributes.ClassifierIdentity(handle)?.Name : null;
+            return (pair.Value with {
+                Hierarchy = pair.Value.Hierarchy?.RewriteTypes(BindProducer),
+                Representation = BindProducer(pair.Value.Representation),
+            }, sourceName);
         });
         var members = attributes.ReadMemberTable().ToDictionary(pair => pair.Key, pair => pair.Value with {
             Origin = pair.Value.Origin is { } origin ? origin with {
                 Name = attributes.KotlinSourceMethodName((MethodDefinitionHandle)MetadataTokens.EntityHandle(pair.Key)),
-                UseOwnName = false,
+                NameFrom = null,
             } : null,
             Bounds = pair.Value.Bounds?.ToDictionary(bound => bound.Key, bound => bound.Value.Select(BindProducer).ToArray()),
             SuspendResult = pair.Value.SuspendResult is MemberSuspendResult.Literal literal
@@ -1088,7 +1002,8 @@ static class ReferenceMetadataReader
         var generated = members.Where(p => p.Value.Link?.Role is MethodRole.Continuation or MethodRole.ConstraintEntry
                 or MethodRole.ConstraintDispatch or MethodRole.ConstructedDispatch)
             .ToDictionary(p => (p.Value.Link.Row(), p.Value.Link.Role), p => p.Key);
-        return new(slots, members, types,
+        var kotlinTypes = definitions.Where(attributes.OwnsKotlinAbi).Select(h => MetadataTokens.GetToken(h)).ToHashSet();
+        return new(slots, members, kotlinTypes, types,
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             enums, identities, generated,
@@ -1206,7 +1121,7 @@ static class ReferenceMetadataReader
             if (MemberFacts(method)?.CompanionExtension == null) continue;
             if (!isFileClass || !method.IsStatic || method.IsSpecialName)
                 throw new InvalidDataException(
-                    $"malformed trusted [KotlinMemberMetadata] companion extension on method '{type.FullName}.{method.Name}'");
+                    $"malformed trusted [KotlinDotKtAbi] companion extension on method '{type.FullName}.{method.Name}'");
         }
 
         foreach (var field in type.GetFields(
@@ -1216,13 +1131,13 @@ static class ReferenceMetadataReader
             if (MemberFacts(field)?.CompanionExtension == null) continue;
             if (!isFileClass || !field.IsStatic)
                 throw new InvalidDataException(
-                    $"malformed trusted [KotlinMemberMetadata] companion extension on field '{type.FullName}.{field.Name}'");
+                    $"malformed trusted [KotlinDotKtAbi] companion extension on field '{type.FullName}.{field.Name}'");
         }
     }
 
     // A C# 14 static extension graph must be well formed. Uses select its members by the native method key or the
     // declaration identity the frontend resolved, never by the receiver and source name this graph spells.
-    static void ValidateCSharp14StaticExtensionMembers(Type container, bool dotKtAuthored)
+    static void ValidateCSharp14StaticExtensionMembers(Type container)
     {
         const string extensionAttribute = "System.Runtime.CompilerServices.ExtensionAttribute";
         const string markerAttribute = "System.Runtime.CompilerServices.ExtensionMarkerAttribute";
@@ -1306,11 +1221,9 @@ static class ReferenceMetadataReader
                 var getter = property.GetMethod ?? throw new InvalidDataException(
                     $"malformed C# 14 static extension graph at '{group.FullName}': property has no getter");
                 if (!getter.IsStatic) continue;
-                var getterImplementation = CSharp14Implementation(container, group, getter, blockParameters.Length);
-                CSharp14KotlinImplementation(container, group, getter, getterImplementation, dotKtAuthored);
+                CSharp14Implementation(container, group, getter, blockParameters.Length);
                 if (property.SetMethod is { } setter)
-                    CSharp14KotlinImplementation(container, group, setter,
-                        CSharp14Implementation(container, group, setter, blockParameters.Length), dotKtAuthored);
+                    CSharp14Implementation(container, group, setter, blockParameters.Length);
             }
 
             foreach (var declaration in group.GetMethods(
@@ -1322,8 +1235,7 @@ static class ReferenceMetadataReader
                         $"malformed C# 14 static extension graph at '{group.FullName}': unmarked callable declaration");
                 if (propertyAccessors.Contains(declaration)) continue;
                 if (!declaration.IsStatic) continue;
-                CSharp14KotlinImplementation(container, group, declaration,
-                    CSharp14Implementation(container, group, declaration, blockParameters.Length), dotKtAuthored);
+                CSharp14Implementation(container, group, declaration, blockParameters.Length);
             }
         }
     }
@@ -1365,51 +1277,6 @@ static class ReferenceMetadataReader
                 $"malformed C# 14 static extension graph at '{group.FullName}': declaration '{declaration.Name}' " +
                 $"resolves to {matches.Length} implementations");
         return matches[0];
-    }
-
-    static MethodInfo CSharp14KotlinImplementation(
-        Type container,
-        Type group,
-        MethodInfo declaration,
-        MethodInfo wrapper,
-        bool dotKtAuthored)
-    {
-        // The extension core link is an internal DotKt edge, not part of the standard C# 14 graph. A foreign assembly may
-        // legally define a same-named attribute; without the assembly marker it has no authority to redirect Kotlin
-        // calls away from the standard implementation. Keep this trust boundary aligned with dll2klib's raw reader.
-        if (!dotKtAuthored) return wrapper;
-        var coreName = MemberFacts(wrapper)?.ExtensionCore;
-        if (coreName == null) return wrapper;
-        var matches = container.GetMethods(
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(candidate => candidate.Name == coreName && !candidate.IsSpecialName)
-            .Where(candidate => CSharp14CoreSignatureMatches(declaration, candidate))
-            .ToArray();
-        if (matches.Length != 1)
-            throw new InvalidDataException(
-                $"malformed C# 14 static extension graph at '{group.FullName}': Kotlin core '{coreName}' " +
-                $"resolves to {matches.Length} methods");
-        return matches[0];
-    }
-
-    static bool CSharp14CoreSignatureMatches(MethodInfo declaration, MethodInfo core)
-    {
-        if (!core.IsStatic ||
-            (core.Attributes & MethodAttributes.MemberAccessMask) !=
-                (declaration.Attributes & MethodAttributes.MemberAccessMask) ||
-            core.GetGenericArguments().Length != declaration.GetGenericArguments().Length ||
-            CSharp14TypeKey(declaration.ReturnType, implementation: false, blockArity: 0) !=
-                CSharp14TypeKey(core.ReturnType, implementation: true, blockArity: 0))
-            return false;
-        var declarationParameters = declaration.GetParameters();
-        var coreParameters = core.GetParameters();
-        if (declarationParameters.Length != coreParameters.Length) return false;
-        for (var index = 0; index < declarationParameters.Length; index++)
-            if (CSharp14TypeKey(declarationParameters[index].ParameterType, implementation: false, blockArity: 0) !=
-                CSharp14TypeKey(coreParameters[index].ParameterType, implementation: true, blockArity: 0))
-                return false;
-        return CSharp14GenericParametersMatch(
-            declaration.GetGenericArguments(), core.GetGenericArguments(), implementationBlockArity: 0);
     }
 
     static bool CSharp14SignaturesMatch(MethodInfo declaration, MethodInfo implementation, int blockArity)
@@ -1588,7 +1455,7 @@ static class ReferenceMetadataReader
                 property.GetAccessors(nonPublic: true) is not { Length: > 0 } accessors ||
                 accessors.Any(accessor => !accessor.IsStatic)))
             throw new MalformedTrustedStaticCarrierException(
-                $"trusted [KotlinStaticCarrier] '{carrierType.FullName}' contains an instance declaration");
+                $"generic static host '{carrierType.FullName}' contains an instance declaration");
     }
 
     // The first constructor string argument of the attribute `fullName` (e.g. @ClrArrayFactory("sized") -> "sized"),
@@ -2086,7 +1953,7 @@ static class ReferenceMetadataReader
         bool IsCorePrimitive(Type definition) => references != null ? references.IsCoreSignaturePrimitive(definition)
             : definition.Assembly == scan.CoreAssembly && ExactReferenceTypeName.IsPrimitiveName(definition.FullName);
         TypeNode.Fqn Nominal(Type definition, TypeNode[] arguments = null) =>
-            sourceHierarchy && IsDotKtEmittedAssembly(definition.Assembly) && OwnsKotlinAbi(definition)
+            sourceHierarchy && IsDotKtEmittedAssembly(definition.Assembly) && HasKotlinOwnerContract(definition)
             ? new(ExactPhysicalMetadataName(definition), arguments) { KotlinAssembly = definition.Assembly.GetName().Name }
             : stdlibVocabulary && IsCompileStdlib(definition)
             ? new(DottedFqn(StripGenericArity(definition.FullName ?? definition.Name)), arguments)

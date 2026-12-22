@@ -25,25 +25,25 @@ static class TypedCharSequenceIdentity
             return role is "length" or "get" or "subSequence" ? SharedSyntheticSynthesis.CharSequenceSlotId(role) : null;
         }
         TypeNode Project(TypeNode type) => RewriteType(type, references);
-        TypeNode Changed(string owner, TypeNode type)
+        bool Changed(string owner, TypeNode type)
         {
-            if (type == null) return null;
+            if (type == null) return false;
             var projected = Project(type);
-            if (TypeNodeDataEquality.Equal(type, projected)) return null;
+            if (TypeNodeDataEquality.Equal(type, projected)) return false;
             if (type is TypeNode.Fqn source && projected is TypeNode.Fqn physical)
                 edges?.Record(owner, source, physical);
-            return BirGraphValue.CopyType(type);
+            return true;
         }
         void Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
             if (node is IBirTypeDeclaration owner && owner.Kind.OrDefault() is "class" or "interface" or "struct" or "enum")
             {
-                var baseType = Changed(owner.Name.Value, owner.Base.OrDefault());
-                var interfaces = owner.Interfaces.OrEmpty().Select(type => Changed(owner.Name.Value, type)).Where(type => type != null).ToArray();
-                if (baseType != null || interfaces.Length != 0)
-                    NullableRepresentationViews.SetTypeFacts(node,
-                        (NullableRepresentationViews.TypeFacts(node) ?? SourceTypeFacts.Empty).Merge(baseType, interfaces, null));
+                var prior = NullableRepresentationViews.TypeFacts(node) ?? SourceTypeFacts.Empty;
+                var current = prior.Merge(Changed(owner.Name.Value, owner.Base.OrDefault())
+                    ? BirGraphValue.CopyType(owner.Base.Value) : null,
+                    owner.Interfaces.OrEmpty(), null, type => Changed(owner.Name.Value, type));
+                if (current != prior) NullableRepresentationViews.SetTypeFacts(node, current);
             }
             if (node is BirCallInstance call
                 && ProjectSlot(call.OwnerType.OrDefault(), call.DeclarationId.OrDefault()) is { } callSlot)

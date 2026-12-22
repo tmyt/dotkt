@@ -43,7 +43,8 @@ static partial class GenericStaticOwnerBinding
                 var initializes = fields.Any(field => !field.Const.OrDefault() && field.Init.HasValue);
                 var carrierName = name + Marker;
                 if (!names.Add(carrierName)) throw new InvalidOperationException($"reserved generic-static carrier '{carrierName}' is already declared");
-                var protectedNames = new List<string>();
+                if (!owner.DefinitionKey.HasValue)
+                    RoundtripMetadata.RecordTypeDefinition(owner, name, "static-owner");
                 foreach (var child in children)
                 {
                     child.NestedIn = carrierName;
@@ -54,8 +55,7 @@ static partial class GenericStaticOwnerBinding
                     }
                     if (child.Vis.OrDefault() is "protected" or "protectedInternal")
                     {
-                        var childName = child.Name.Value;
-                        protectedNames.Add(childName[(childName.LastIndexOf('.') + 1)..]);
+                        RoundtripMetadata.PreserveTypeVisibility(child);
                         child.Vis = "public";
                     }
                 }
@@ -102,7 +102,7 @@ static partial class GenericStaticOwnerBinding
                     Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(), Fields = physicalFields.ToArray(),
                     Ctors = Array.Empty<BirConstructor>(), Methods = physicalMethods, Properties = properties, ClrEvents = events,
                     Attrs = Array.Empty<BirAttribute>(), StaticCarrier = new BirStaticCarrier { Owner = name,
-                        ProtectedNested = protectedNames.Count == 0 ? default : OptionalField<string[]>.Of(protectedNames.ToArray()) },
+                        OwnerDefinition = owner.DefinitionKey },
                 };
                 root.Types = root.Types.OrEmpty().Append((IBirTypeDeclaration)carrier).ToArray();
                 staticScopes.Add((owner, carrier));
