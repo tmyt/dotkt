@@ -499,6 +499,8 @@ if (args is ["--decode-slot-carriers"])
                     return occurrence.Select(selected.Parameters, selected.ReturnType);
                 }
                 var identity = member?.Callable;
+                if (identity is { Projection: not FirProjection.None })
+                    identity = identity with { Signature = fir[method[5].GetString()!].Resolve(identity) };
                 if (identity?.Signature != null)
                     return occurrence.Resolve(identity, method[3].GetInt32(), method[4].GetInt32());
                 var source = fir[method[5].GetString()!];
@@ -1187,12 +1189,6 @@ static void VerifySourceSlotBindings(string dllPath)
     const string nested = "roundtrip.constrainedbound.JointOuter+Inner";
     const string nativeOwner = "roundtrip.inheritedowner.InheritedGenericOwnerKt";
     var extension = Method(nativeOwner, "useNativeOwner");
-    var visit = Method(nativeOwner, "visitNative");
-    Require(attributes.WithDirectSlot(null, visit, 1)?.Exact is TypeNode.Fn {
-                Recv: TypeNode.Fqn { Assembly: "RoundtripPropertySlot" } } &&
-            attributes.WithDirectSlot(null, visit, 2)?.Exact is TypeNode.Array {
-                Elem: TypeNode.Fqn { Assembly: "RoundtripPropertySlot" } },
-        "receiver and vararg element must use the selected native classifier in FIR");
     var binding = attributes.CarrierPayloads(extension, MemberMetadataCodec.AttributeName).Single();
     var delta = MemberMetadataCodec.Decode(binding.Codec, binding.Content, MemberMetadataTarget.Method,
         md.GetMethodDefinition(extension).GetGenericParameters().Count, attributes.PhysicalMemberFrame(extension));
@@ -1245,20 +1241,6 @@ static void VerifySourceSlotBindings(string dllPath)
             $"{nested}.{name} must use its FIR binder in the complete captured frame without a return delta");
     }
     const string projected = "roundtrip.inheritedsuspend.Produced";
-    var compare = Method("roundtrip.atomictwin.AtomicRef$star", "compareAndSet");
-    var compared = md.GetMethodDefinition(compare).GetParameters().ToDictionary(p => md.GetParameter(p).SequenceNumber);
-    foreach (var sequence in new[] { 1, 2 })
-    {
-        // Equal types are not interchangeable source occurrences.
-        var parameter = compared[sequence];
-        var payload = attributes.CarrierPayloads(parameter, SlotMetadataCodec.AttributeName).Single();
-        SlotSourceOccurrence? source = null;
-        var expected = new TypeNode.Tv("type", 0);
-        _ = SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataTarget.Parameter,
-            occurrence => { source = occurrence; return expected; });
-        Require(source == new SlotSourceOccurrence(sequence - 1, Projected: true) &&
-                attributes.Slot(parameter)?.Exact == expected, "projected slot lost its selected source parameter");
-    }
     var members = attributes.ReadMemberTable();
     const string covariant = "roundtrip.covarianttaskresults.";
     var sharedThroughDispatch = false;

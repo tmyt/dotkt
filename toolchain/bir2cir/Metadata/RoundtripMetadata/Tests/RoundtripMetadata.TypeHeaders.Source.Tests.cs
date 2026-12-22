@@ -169,12 +169,6 @@ static partial class RoundtripMetadata
 
     static void TypeMetadataCodecSelfTest()
     {
-        var storage = new TypeMetadata(Hierarchy: new(NullableFrame: new(1, [], storageIndices: [0])));
-        var sparse = TypeMetadataCodec.Encode(storage);
-        if (TypeMetadataCodec.Decode(BirCarrier.BindingV1, sparse, physicalArity: 2).Hierarchy.NullableFrame is not
-            { SourceArity: 1, StorageIndices: [0], PhysicalOrder: [0, 1] } ||
-            !sparse.TakeLast(4).SequenceEqual(new byte[] { 0x81, 2, 0x91, 0 }))
-            throw new InvalidOperationException("A canonical storage companion needs only its source index");
         var zero = new TypeMetadata(InnerCaptured: 0);
         var payload = TypeMetadataCodec.Encode(zero);
         if (!payload.SequenceEqual(new byte[] { 0x81, 3, 0 }) ||

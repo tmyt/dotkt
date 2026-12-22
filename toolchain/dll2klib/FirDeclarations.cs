@@ -35,12 +35,23 @@ internal sealed partial class AssemblyScanner
             // The standalone compiler need not know the final PE name. Bind
             // self references to this module; never retarget external scopes.
             var scopes = fragment.ClassifierAuthority;
-            // The consuming FIR session binds the projected class itself.
-            // Its KLIB needs the selected authority, not the producer's CLR spelling.
+            // A consumer can have a different arity catalog or a forwarded
+            // TypeDef. Project the exact selected native leaf in that catalog;
+            // never look up a declaration by the producer's Kotlin spelling.
+            var strings = new NameTable(fragment);
             foreach (var entry in fragment.NativeAuthority.Chunk(3))
             {
-                scopes.Add(entry[0]);
-                scopes.Add(entry[1]);
+                var (index, assembly) = (entry[0], entry[1]);
+                var physical = entry[2] == 0 ? FirCallableTypes.Qualified(fragment, index).Name
+                    : strings.StringValue(entry[2] - 1);
+                if (_publicTypeCatalog.ResolveScopedDefinition(strings.StringValue(assembly), physical) is { } selected)
+                {
+                    var path = SignatureDecoderSeeds.DefinitionKotlinPath(selected.Reader, _arityNames, selected.Handle);
+                    fragment.QualifiedNames.QualifiedName[index].ShortName = strings.String(path.Names[^1]);
+                    assembly = strings.String(SignatureDecoderSeeds.ClassifierAssembly(selected.Reader)!);
+                }
+                scopes.Add(index);
+                scopes.Add(assembly);
             }
             fragment.NativeAuthority.Clear();
             var self = _md.GetString(_md.GetAssemblyDefinition().Name);

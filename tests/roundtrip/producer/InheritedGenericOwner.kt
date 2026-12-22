@@ -11,6 +11,7 @@ private class NativeStorage {
 }
 
 fun nativeOwner(): GenericBridge<IntBridge> = NativeStorage().read()
+fun scopedBox() = InheritedGenericOwners.ScopedBox<Int>()
 fun passNativeOwner(value: GenericBridge<IntBridge>): GenericBridge<IntBridge> = value
 fun visitNative(action: IntBridge.() -> Unit, vararg values: IntBridge) {
     for (value in values) value.action()

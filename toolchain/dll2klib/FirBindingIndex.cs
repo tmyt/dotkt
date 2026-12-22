@@ -390,27 +390,29 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             }
     }
 
+    // The FIR row already records ClassId's package/class boundary.
+    // Preserve it for nested classifiers, independently of their CLR spelling.
+    internal static (string Name, TypeNode.SourceClassifier? Path) Qualified(PackageFragment fragment, int index)
+    {
+        var parts = new Stack<string>();
+        var classes = 0;
+        while (index >= 0)
+        {
+            var q = fragment.QualifiedNames.QualifiedName[index];
+            if (q.Kind == QualifiedNameTable.Types.QualifiedName.Types.Kind.Class) classes++;
+            parts.Push(fragment.Strings.String[q.ShortName]);
+            index = q.ParentQualifiedName;
+        }
+        var name = string.Join('.', parts);
+        if (classes < 2) return (name, null);
+        var path = parts.ToArray();
+        var boundary = path.Length - classes;
+        return (name, new(string.Join(".", path, 0, boundary), path[boundary..^1], path[^1]));
+    }
+
     private Func<KType?, int, TypeNode?> Types(TypeTable? table, IList<TypeParameter> owner, IList<TypeParameter> method)
     {
-        // The FIR row already records ClassId's package/class boundary.
-        // Preserve it for nested classifiers, independently of their CLR spelling.
-        (string Name, TypeNode.SourceClassifier? Path) Qualified(int index)
-        {
-            var parts = new Stack<string>();
-            var classes = 0;
-            while (index >= 0)
-            {
-                var q = fragment.QualifiedNames.QualifiedName[index];
-                if (q.Kind == QualifiedNameTable.Types.QualifiedName.Types.Kind.Class) classes++;
-                parts.Push(fragment.Strings.String[q.ShortName]);
-                index = q.ParentQualifiedName;
-            }
-            var name = string.Join('.', parts);
-            if (classes < 2) return (name, null);
-            var path = parts.ToArray();
-            var boundary = path.Length - classes;
-            return (name, new(string.Join(".", path, 0, boundary), path[boundary..^1], path[^1]));
-        }
+        (string Name, TypeNode.SourceClassifier? Path) Qualified(int index) => FirCallableTypes.Qualified(fragment, index);
         TypeNode? Type(KType? value, int id)
         {
             var type = value ?? table!.Type[id];

@@ -61,6 +61,8 @@ class InheritedGenericOwnerTests {
 
     @TestAttribute fun importedSubclassRetainsClosedOwnerAndMethodArguments() {
         val direct = nativeOwner()
+        val scoped: InheritedGenericOwners.ScopedBox1<Int> = scopedBox()
+        check(scoped.Echo(42) == 42)
         val element = InheritedGenericOwners.IntBridge()
         check(passNativeOwner(direct).Echo(element) === element)
         check(element.useNativeOwner(direct) === element)

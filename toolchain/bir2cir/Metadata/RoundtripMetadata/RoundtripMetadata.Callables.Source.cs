@@ -378,7 +378,7 @@ static partial class RoundtripMetadata
         static TypeNode Logical(TypeNode type, TypeNode expected)
         {
             if (TypeNodeDataEquality.Equal(type, expected)) return type;
-            var logical = SourceDeclarationSignature.RewriteType(type, f => f.Classifier is { } path
+            var logical = SourceDeclarationSignature.RewriteType(type, f => f is { Assembly: null, Classifier: { } path }
                 ? f with { Name = string.Join(".", path.OwnerPath.Prepend(path.PackageName).Append(path.Name).Where(s => s.Length != 0)) }
                 : f);
             return TypeNodeDataEquality.Equal(logical, expected) ? expected : type;
