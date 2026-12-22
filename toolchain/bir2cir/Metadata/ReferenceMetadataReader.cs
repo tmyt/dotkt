@@ -227,6 +227,13 @@ static class ReferenceMetadataReader
         bool bindSourceRows)
     {
         TypeNode Declare(Type type) => ScanTypeNode(type, scan);
+        TypeNode ExactSlot(ParameterInfo parameter, TypeNode exact)
+        {
+            if (exact is not TypeNode.Fqn { KotlinAssembly: not null }) return exact;
+            var physical = DeclarationTypeNode(parameter.ParameterType, nominalDelegates: false,
+                scan: scan, stdlibVocabulary: true, sourceHierarchy: true);
+            return NativeSlotProjection.Join(exact, physical);
+        }
         var metadata = new ReferenceDotKtMetadata();
         var trusted = false;
         try
@@ -582,7 +589,7 @@ static class ReferenceMetadataReader
                             method.GetGenericArguments().Length,
                             method.GetParameters().Select((p, i) => nativeSignature?.Parameters[i] ?? Declare(p.ParameterType)).ToArray(),
                             method.IsVirtual,
-                            dotKtAuthored ? SlotFacts(method.ReturnParameter)?.Exact : null,
+                            dotKtAuthored ? ExactSlot(method.ReturnParameter, SlotFacts(method.ReturnParameter)?.Exact) : null,
                             suspendReturn,
                             // #86 D1 — the positional pre-erasure carrier, per slot. Only a DotKt-authored assembly can
                             // carry it, and only the erasure records it, so a slot without one is simply absent here and
@@ -616,7 +623,7 @@ static class ReferenceMetadataReader
                             dotKtAuthored
                                 ? method.GetParameters().Select(p => {
                                     var slot = SlotFacts(p);
-                                    return slot?.SuspendFunction ?? slot?.Exact ?? Declare(p.ParameterType);
+                                    return slot?.SuspendFunction ?? ExactSlot(p, slot?.Exact) ?? Declare(p.ParameterType);
                                 }).ToArray()
                                 : null,
                             innerConstructorFactory?.Inner,

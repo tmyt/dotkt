@@ -173,7 +173,8 @@ static partial class RoundtripMetadata
         var result = (fromFir || canShare && resultProof != null) &&
             SlotDeclarationOrigin.PreservesResult(resultProof, signature.ReturnType, ownerFrame, method.TypeParams.OrEmpty())
             ? new SlotSignatureNode(SlotSourceOccurrence.Return, signature.ReturnType) : null;
-        method.RetAttrs = StampSlot(method.RetAttrs, method.RoundtripReturnSlot, SlotMetadataTarget.Return, result, direct);
+        method.RetAttrs = StampSlot(method.RetAttrs, method.RoundtripReturnSlot, SlotMetadataTarget.Return, result, direct,
+            method.Ret.OrDefault());
         method.RoundtripReturnSlot = default;
         method.SlotSourceOrigin = null;
         for (var i = 0; i < physical.Length; i++)
@@ -192,17 +193,20 @@ static partial class RoundtripMetadata
 
     static void FinalizeParameterSlot(BirParameter parameter, SlotSignatureNode source, bool direct = false)
     {
-        parameter.Attrs = StampSlot(parameter.Attrs, parameter.RoundtripSlot, SlotMetadataTarget.Parameter, source, direct);
+        parameter.Attrs = StampSlot(parameter.Attrs, parameter.RoundtripSlot, SlotMetadataTarget.Parameter, source, direct,
+            parameter.Type.OrDefault());
         parameter.RoundtripSlot = default;
         parameter.SlotSourceOrigin = null;
     }
 
     static OptionalField<BirAttribute[]> StampSlot(OptionalField<BirAttribute[]> attrs,
-        OptionalField<BirPendingSlotMetadata> pending, SlotMetadataTarget target, SlotSignatureNode source = null, bool direct = false)
+        OptionalField<BirPendingSlotMetadata> pending, SlotMetadataTarget target, SlotSignatureNode source = null,
+        bool direct = false, TypeNode physical = null)
     {
         var value = SlotFacts(pending);
         if (value?.Exact != null && direct && source != null && value.Erased == null && value.SuspendFunction == null &&
-            TypeNodeDataEquality.Equal(value.Exact, source.Type))
+            (TypeNodeDataEquality.Equal(value.Exact, source.Type) ||
+             TypeNodeDataEquality.Equal(value.Exact, NativeSlotProjection.Join(source.Type, physical))))
             value = value with { Exact = null };
         return value is not { IsEmpty: false } ? attrs : Add(attrs, PlacementCarrier(
             SlotMetadataCodec.AttributeName, SlotMetadataCodec.Encode(value, target, source)));

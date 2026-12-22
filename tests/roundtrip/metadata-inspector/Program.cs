@@ -1178,6 +1178,20 @@ static void VerifySourceSlotBindings(string dllPath)
         return md.GetTypeDefinition(type).GetMethods().Single(h => md.GetString(md.GetMethodDefinition(h).Name) == name);
     }
     const string nested = "roundtrip.constrainedbound.JointOuter+Inner";
+    const string nativeOwner = "roundtrip.inheritedowner.InheritedGenericOwnerKt";
+    foreach (var method in new[] { Method(nativeOwner, "nativeOwner"), Method(nativeOwner, "passNativeOwner"),
+        Method("roundtrip.inheritedowner.NativeStorage", "get_saved") })
+    {
+        var definition = md.GetMethodDefinition(method);
+        Require(definition.GetParameters().All(p =>
+                attributes.CarrierPayloads(p, SlotMetadataCodec.AttributeName).Count == 0),
+            $"{md.GetString(definition.Name)} duplicated the external generic signature");
+        if (md.StringComparer.Equals(definition.Name, "get_saved")) continue;
+        Require(attributes.WithDirectSlot(null, method, 0)?.Exact is TypeNode.Fqn {
+            Name: "InheritedGenericOwners.GenericBridge", KotlinAssembly: "RoundtripPropertySlot",
+            Args: [TypeNode.Fqn { Name: "InheritedGenericOwners.IntBridge", KotlinAssembly: "RoundtripPropertySlot" }] },
+            "the FIR return lost its external classifier or argument");
+    }
     var ctor = Method("roundtrip.innerdefaults.GenericInnerDefaultOuter+Middle+Leaf", ".ctor");
     // Sequence 1 is the enclosing instance. The following two parameters
     // need an erased role but already have types in the FIR constructor.

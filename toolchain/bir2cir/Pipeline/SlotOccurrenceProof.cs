@@ -55,3 +55,40 @@ internal sealed record SlotDeclarationOrigin(
 }
 
 internal sealed record SlotOccurrenceProof(SlotDeclarationOrigin Declaration, SlotSourceOccurrence Slot, bool LogicalResultOnly = false);
+
+// FIR owns the classifier and its logical arguments. An already selected
+// native declaration supplies the CLR identity, never a candidate lookup.
+// Both directions use the same join: a writer may omit only its exact output.
+internal static class NativeSlotProjection
+{
+    // A private, unlinked slot has no FIR source. Its nominal type may
+    // still be exactly the CLI type with the ordinary ClassId annotation.
+    internal static bool IsPhysical(TypeNode source, TypeNode? physical)
+    {
+        if (source is not TypeNode.Fqn { Assembly: not null } exact ||
+            physical is not TypeNode.Fqn cli) return false;
+        if (cli.Classifier == null && exact.Classifier is { OwnerPath.Length: 0 } path)
+        {
+            var name = path.PackageName.Length == 0 ? path.Name : path.PackageName + "." + path.Name;
+            if (cli.Name != MetadataName(name, exact.Args)) return false;
+            exact = exact with { Classifier = null };
+        }
+        return TypeNodeDataEquality.Equal(exact, cli);
+    }
+
+    static string MetadataName(string name, TypeNode[]? args) =>
+        args is { Length: > 0 } ? name + "`" + args.Length : name;
+
+    internal static TypeNode Join(TypeNode source, TypeNode? physical)
+    {
+        if (source is not TypeNode.Fqn { KotlinAssembly: { } scope, Classifier: null, Assembly: null } fir ||
+            physical is not TypeNode.Fqn { Assembly: { } assembly } cli || scope != assembly ||
+            fir.Args?.Length != cli.Args?.Length) return source;
+        if (cli.Name != MetadataName(fir.Name, fir.Args)) return source;
+        if (fir.Args is not { Length: > 0 } args) return new TypeNode.Fqn(cli.Name) { Assembly = assembly };
+        var split = fir.Name.LastIndexOf('.');
+        var path = new TypeNode.SourceClassifier(split < 0 ? "" : fir.Name[..split], [], fir.Name[(split + 1)..]);
+        return new TypeNode.Fqn(cli.Name, args.Select((arg, i) => Join(arg, cli.Args![i])).ToArray())
+            { Assembly = assembly, Classifier = path };
+    }
+}

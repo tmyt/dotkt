@@ -11,6 +11,18 @@ static partial class RoundtripMetadata
 {
     internal static void RuntimeLinkageSelfTest()
     {
+        var binder = new TypeNode.Tv("method", 0);
+        var firOwner = new TypeNode.Fqn("P.Owner", [binder]) { KotlinAssembly = "A" };
+        var nativeOwner = new TypeNode.Fqn("P.Owner`1", [binder]) { Assembly = "A" };
+        var projected = nativeOwner with { Classifier = new("P", [], "Owner") };
+        if (!TypeNodeDataEquality.Equal(NativeSlotProjection.Join(firOwner, nativeOwner), projected) ||
+            NativeSlotProjection.Join(firOwner, nativeOwner with { Assembly = "B" }) != firOwner ||
+            NativeSlotProjection.Join(firOwner, nativeOwner with { Name = "P.Renamed`1" }) != firOwner ||
+            !NativeSlotProjection.IsPhysical(projected, nativeOwner) ||
+            NativeSlotProjection.IsPhysical(projected, nativeOwner with { Args = [new TypeNode.Tv("type", 0)] }) ||
+            NativeSlotProjection.IsPhysical(projected, nativeOwner with { Classifier = new("", ["P"], "Owner") }))
+            throw new InvalidOperationException("A native slot must preserve the selected classifier and binder");
+
         var user = HeaderMarker("Probe.User");
         BirFunctionDeclaration RuntimeMethod(string id, string modifier) => new() {
             Name = "overloaded", RoundtripMetadataPending = true,

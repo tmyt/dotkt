@@ -99,6 +99,13 @@ Likewise a closure's storage and the constructor that initializes it are not
 source declarations. Literal reads and projected field getters still need
 their own slot facts when their source and CLI types differ.
 
+For a direct slot, FIR describes the source type and the selected CLI signature
+supplies the native type identity. A top-level external generic type needs no
+extra slot payload when combining those two facts reproduces the exact type,
+including argument scopes. This is a comparison against one selected row, not
+a lookup by name. For private methods without a FIR link the CLI signature
+alone must suffice; a different classifier path or binder is not redundant.
+
 Member binding key 5 records only the Kotlin accessor facts missing from a unique Property/MethodSemantics
 relationship on the actual declaring type. Without that relationship it carries name, role and an
 opaque association; with it a different source spelling needs only the name. Keep an association
