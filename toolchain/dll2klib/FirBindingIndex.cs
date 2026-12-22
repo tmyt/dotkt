@@ -143,10 +143,16 @@ internal sealed partial class MetadataAttributes
 
     private DeclarationIndex IndexDeclarations(FirModule module)
     {
+        var members = ReadMemberTable();
+        var firNames = module.Links.Where(link => link.Name != null).ToDictionary(link => link.Operand, link => link.Name!);
         DeclarationIdentityMetadata FromRow(int token, DeclarationIdentityMetadata? delta = null)
         {
             var handle = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);
             delta ??= new(MethodReference(handle));
+            if (delta.DistinctName == null &&
+                members.GetValueOrDefault(token)?.Link is { Role: MethodRole.Projection or MethodRole.Continuation } link &&
+                firNames.TryGetValue(link.Row(), out var name))
+                return delta with { DistinctName = _md.StringComparer.Equals(_md.GetMethodDefinition(handle).Name, name) ? null : name };
             return module.Header != null && delta.DistinctName == null && NativePropertyAccessor(handle) is { } property
                 ? delta with { DistinctName = property.Name } : delta;
         }
@@ -159,7 +165,7 @@ internal sealed partial class MetadataAttributes
         var owners = new Dictionary<TypeDefinitionHandle, TypeMetadata>();
         var sourceOwners = new Dictionary<TypeDefinitionHandle, FirOwner?>();
         var links = module.Links;
-        var rows = ReadMemberTable().Where(pair => pair.Value.Callable != null)
+        var rows = members.Where(pair => pair.Value.Callable != null)
             .ToDictionary(pair => pair.Key, pair => FromRow(pair.Key, pair.Value.Callable));
         // FIR does not describe every callable entry (e.g. a retained
         // override or a lowered dispatch entry). Only the producer knows

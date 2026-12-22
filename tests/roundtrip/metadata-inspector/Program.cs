@@ -1166,6 +1166,17 @@ static void VerifyGeneratedSuspendLinks(string dllPath)
         return md.GetTypeDefinition(type).GetMethods().Single(h => md.GetString(md.GetMethodDefinition(h).Name) == name);
     }
     const string projected = "roundtrip.inheritedsuspend.Produced";
+    var hot = Method("roundtrip.inheritedsuspend.Body", "fetchSuspend");
+    var members = attributes.ReadMemberTable();
+    foreach (var role in new[] { MethodRole.Projection, MethodRole.Continuation })
+    {
+        var generated = members.Single(pair =>
+            pair.Value.Link is { } edge && edge.Role == role && edge.Row() == MetadataTokens.GetToken(hot));
+        var row = (MethodDefinitionHandle)MetadataTokens.EntityHandle(generated.Key);
+        Require(generated.Value.Callable?.DistinctName == null &&
+                attributes.DeclarationIdentity(row)?.DistinctName == "read",
+            $"{role} must recover read from the selected FIR declaration, not copy it or use fetchSuspend");
+    }
     var slot = attributes.Member(Method(projected + "$star", "$star$read$0"));
     Require(slot?.Link is { Role: MethodRole.Projection } link &&
             link.Row() == MetadataTokens.GetToken(Method(projected, "fetchSuspend")),

@@ -300,6 +300,12 @@ an explicit physical role; this takes precedence over the linked default.
 Some Kotlin callable entries (e.g. retained abstract overrides and generated
 dispatch entries) have neither a FIR declaration nor a nonempty callable delta.
 Only these entries need a supplemental MethodDef operand in the module envelope.
+Collect those operands when finalizing the actual callable deltas, not by
+predicting them in a separate pass. A projection or continuation with a direct
+link to a named FIR declaration uses that declaration's Kotlin name by default.
+The link selects its MethodDef, even if the CLR name is different. Only a
+different logical name needs a spelling on the generated entry. This rule
+does not make the generated method a second copy of its source signature.
 A physical helper and a callable can both link to the same underlying method;
 the link alone cannot distinguish them. No lookup depends on a binding attribute
 being present. An executable payload belongs to its own MethodDef. A saved

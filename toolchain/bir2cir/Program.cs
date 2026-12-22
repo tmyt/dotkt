@@ -1699,8 +1699,8 @@ sealed class Pipeline
         var nativeNames = _options.StdlibMode == BuildStdlibMode.App
             ? new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance) : null;
         var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments, nativeNames);
-        var linked = RoundtripMetadata.PublishSourceDeclarations(physicalDocuments, definitions, nativeNames);
-        if (_options.StdlibMode != BuildStdlibMode.App) linked = null;
+        var publication = RoundtripMetadata.IndexSourceDeclarations(physicalDocuments, definitions, nativeNames != null);
+        var linked = nativeNames != null ? publication : null;
         foreach (var root in physicalDocuments)
         {
             RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs, linked);
@@ -1718,6 +1718,7 @@ sealed class Pipeline
                 publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
                 firLinks: linked, nativeNames: nativeNames);
         }
+        RoundtripMetadata.PublishSourceDeclarations(publication);
         if (!_options.SubstituteStdlibBuild)
             foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions);
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);

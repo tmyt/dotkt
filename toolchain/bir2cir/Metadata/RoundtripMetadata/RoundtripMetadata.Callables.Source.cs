@@ -394,8 +394,7 @@ static partial class RoundtripMetadata
     static string SingletonStorageId(BirFieldDeclaration field) =>
         field.DeclarationId.OrDefault() ?? throw new InvalidOperationException("Selected singleton storage has no declaration identity");
 
-    // The same unique Property/MethodSemantics edge supplies the accessor
-    // name in both the supplemental-entry pass and final delta emission.
+    // A unique Property/MethodSemantics edge supplies the accessor name.
     static DeclarationIdentityMetadata MethodIdentity(BirFunctionDeclaration method, bool runtimeMode,
         IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames) =>
         BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(), runtimeMode, false,

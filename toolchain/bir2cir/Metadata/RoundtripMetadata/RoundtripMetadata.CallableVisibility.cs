@@ -55,6 +55,16 @@ static partial class RoundtripMetadata
     {
         if (!runtimeMode)
         {
+            // A projection or continuation refers to one selected declaration.
+            // Use that FIR spelling even when its CLR name has been changed.
+            if (firLinks is FirLinks index && identity is { PhysicalOnly: false } &&
+                !index.Contains(identity.Id) && inherited is [var target] &&
+                role is MethodRole.Projection or MethodRole.Continuation &&
+                index.Names.TryGetValue(target, out var original))
+            {
+                var name = method.RoundtripDeclarationIdentity.Value.DeclarationSourceName.Value;
+                identity = identity with { DistinctName = name == original ? null : name };
+            }
             var callable = CallableDelta(identity, firLinks);
             var sourceTypes = firLinks is FirLinks links && identity is { PhysicalOnly: false } ? links.Types.GetValueOrDefault(identity.Id) : null;
 
@@ -63,8 +73,8 @@ static partial class RoundtripMetadata
             {
                 var name = captured.Name.OrDefault();
                 var nativeName = name is null || name == method.Name.OrDefault();
-                var useOwnName = !nativeName && (name == callable?.DistinctName ||
-                    identity is { PhysicalOnly: false } && name == identity.DistinctName && firLinks?.Contains(identity.Id) == true);
+                var useOwnName = !nativeName && identity is { PhysicalOnly: false } &&
+                    name == method.RoundtripDeclarationIdentity.Value.DeclarationSourceName.OrDefault();
                 origin = new MemberOrigin(captured.SourceDeclaration.OrDefault(), nativeName || useOwnName ? null : name, useOwnName);
             }
 
@@ -97,6 +107,10 @@ static partial class RoundtripMetadata
             if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true &&
                 ((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.NonPositionalSlots) == 0) bounds = null;
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
+            // A link alone does not distinguish a callable from a physical helper.
+            if (callable == null && identity is { PhysicalOnly: false } &&
+                firLinks is FirLinks publication && !publication.Contains(identity.Id))
+                publication.Supplemental.Add(identity.Id);
             var placement = method.RoundtripPropertyPlacement.OrDefault();
             var facts = new MemberMetadata((MemberFlags)method.RoundtripMemberFlags.OrDefault(),
                 MemberVisibility(method.RoundtripCallableVisibility, method.Vis), origin,

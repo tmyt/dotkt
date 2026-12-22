@@ -96,11 +96,14 @@ static partial class RoundtripMetadata
         internal readonly HashSet<BirFunctionDeclaration> NativeSlots = new(ReferenceEqualityComparer.Instance);
         internal readonly HashSet<string> Transformed = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FirMethodTypes> Types = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, string> Names = new(StringComparer.Ordinal);
+        internal readonly List<string> Supplemental = [];
+        internal readonly List<(BirFileDeclaration File, byte[] Payload, List<(int Offset, string Key)> References)> Modules = [];
         internal readonly Dictionary<IBirTypeDeclaration, FirOwner> Owners = new(ReferenceEqualityComparer.Instance);
     }
 
-    internal static FirLinks PublishSourceDeclarations(IEnumerable<BirFileDeclaration> files, IReadOnlyDictionary<string, string> definitions,
-        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames)
+    internal static FirLinks IndexSourceDeclarations(IEnumerable<BirFileDeclaration> files,
+        IReadOnlyDictionary<string, string> definitions, bool ordinary)
     {
         var linked = new FirLinks();
         var roles = new Dictionary<string, (bool Receiver, int Contexts)>(StringComparer.Ordinal);
@@ -123,7 +126,7 @@ static partial class RoundtripMetadata
             }
             for (int i = reader.ReadArrayHeader(); i > 0; i--)
                 linked.Transformed.Add(reader.ReadString());
-            if (nativeNames != null)
+            if (ordinary)
             {
                 // Patch the selected operands with temporary row indexes for this
                 // comparison only. ilemit later fills the same offsets with tokens.
@@ -141,6 +144,7 @@ static partial class RoundtripMetadata
                     {
                         var selected = references[link.Operand - 1].Key;
                         roles[selected] = (link.Receiver, link.Contexts);
+                        if (link.Name != null) linked.Names[selected] = link.Name;
                         if (link.TopLevel) topLevel.Add(selected);
                         else members.Add(selected, link.Owner);
                         if (link.Types != null && !linked.Transformed.Contains(selected))
@@ -149,31 +153,10 @@ static partial class RoundtripMetadata
                 }
                 foreach (var (offset, _) in references) payload.AsSpan(offset, sizeof(int)).Clear();
             }
-            // Neither the existence of a generated link nor a method's
-            // visibility distinguishes a Kotlin entry from a physical helper.
-            // Link only entries not described by FIR or a callable delta.
-            var entries = nativeNames != null ? SupplementalEntries(files, linked, nativeNames).ToArray() : [];
-            var envelope = BirCarrier.EncodeMetadata(payload, (ref MessagePack.MessagePackWriter writer, byte[] module) => {
-                writer.WriteArrayHeader(2);
-                writer.WriteRaw(module);
-                writer.Write(new byte[sizeof(int) * entries.Length]);
-            });
-            var carrier = PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, envelope, BirCarrier.KlibV1);
-            if (references.Count != 0 || entries.Length != 0)
-            {
-                // The original module immediately follows the fixarray(2) header.
-                for (int i = 0; i < references.Count; i++)
-                    references[i] = (references[i].Offset + 1, references[i].Key);
-                for (int i = 0; i < entries.Length; i++)
-                    references.Add((envelope.Length - sizeof(int) * (entries.Length - i), entries[i]));
-                var bytes = (BirOpaqueBytes)carrier.Args.Value[1];
-                bytes.TokenOffsets = references.Select(r => r.Offset).ToArray();
-                bytes.TokenKeys = references.Select(r => r.Key).ToArray();
-            }
-            file.AssemblyAttrs = Add(file.AssemblyAttrs, carrier);
+            linked.Modules.Add((file, payload, references));
             file.KotlinMetadata = default;
         }
-        if (nativeNames != null)
+        if (ordinary)
         {
             PreferFirOwners(files, topLevel, members, linked);
             foreach (var file in files)
@@ -221,19 +204,31 @@ static partial class RoundtripMetadata
                 file.RoundtripMetadataPending = default;
     }
 
-    static IEnumerable<string> SupplementalEntries(IEnumerable<BirFileDeclaration> files, IReadOnlySet<string> linked,
-        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames)
+    // Record actual callable entries, not a prediction made before their
+    // final physical links and signature deltas have been selected.
+    internal static void PublishSourceDeclarations(FirLinks linked)
     {
-        foreach (var file in files)
+        var entries = linked.Supplemental;
+        foreach (var (file, payload, references) in linked.Modules)
         {
-            var types = file.Types.OrEmpty();
-            foreach (var method in file.Methods.OrEmpty().Concat(types.SelectMany(type => type.Methods.OrEmpty())))
+            var envelope = BirCarrier.EncodeMetadata(payload, (ref MessagePack.MessagePackWriter writer, byte[] module) => {
+                writer.WriteArrayHeader(2);
+                writer.WriteRaw(module);
+                writer.Write(new byte[sizeof(int) * entries.Count]);
+            });
+            var carrier = PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, envelope, BirCarrier.KlibV1);
+            if (references.Count != 0 || entries.Count != 0)
             {
-                var source = method.RoundtripDeclarationIdentity.OrDefault();
-                if (source?.DeclarationId.OrDefault() is not { } id || !source.DeclarationSourceName.HasValue || linked.Contains(id)) continue;
-                if (CallableDelta(MethodIdentity(method, false, nativeNames), linked) == null)
-                    yield return id;
+                // The original module immediately follows the fixarray(2) header.
+                for (int i = 0; i < references.Count; i++)
+                    references[i] = (references[i].Offset + 1, references[i].Key);
+                for (int i = 0; i < entries.Count; i++)
+                    references.Add((envelope.Length - sizeof(int) * (entries.Count - i), entries[i]));
+                var bytes = (BirOpaqueBytes)carrier.Args.Value[1];
+                bytes.TokenOffsets = references.Select(r => r.Offset).ToArray();
+                bytes.TokenKeys = references.Select(r => r.Key).ToArray();
             }
+            file.AssemblyAttrs = Add(file.AssemblyAttrs, carrier);
         }
     }
 
