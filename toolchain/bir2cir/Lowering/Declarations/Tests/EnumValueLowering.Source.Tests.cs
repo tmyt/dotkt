@@ -12,10 +12,10 @@ static partial class EnumValueLowering
     {
         var declaration = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { new BirClassDefinition {
             Kind = "class", Name = "MappedRich", EnumRich = true, Fields = new[] {
-                new BirFieldDeclaration { Name = "display", Type = new TypeNode.Fqn("kotlin.String") },
-                new BirFieldDeclaration { Name = "rank", Type = new TypeNode.Fqn("kotlin.Int") },
+                new BirFieldDeclaration { DeclarationId = "display-id", Name = "display", Type = new TypeNode.Fqn("kotlin.String") },
+                new BirFieldDeclaration { DeclarationId = "rank-id", Name = "rank", Type = new TypeNode.Fqn("kotlin.Int") },
             }, RichEnum = new BirRichEnumDeclaration {
-                Entries = Array.Empty<BirRichEnumEntry>(), Name = "display", Ordinal = "rank", Values = "all", ValueOf = "parse" } } } };
+                Entries = Array.Empty<BirRichEnumEntry>(), Name = "display-id", Ordinal = "rank-id", Values = "all", ValueOf = "parse" } } } };
         var fields = CollectRichInstanceFields(new[] { new BirFileDeclaration(), declaration });
         // A failed parse constructs the stdlib's Kotlin failure through its own
         // selected constructor row.

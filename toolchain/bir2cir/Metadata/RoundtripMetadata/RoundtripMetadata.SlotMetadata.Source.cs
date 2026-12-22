@@ -6,7 +6,7 @@ static partial class RoundtripMetadata
 {
     internal static void BindPublishedClassifiers(BirFileDeclaration file, IReadOnlySet<string> sourceClassifiers,
         IReadOnlySet<string> emittedTypes, IReadOnlySet<string> externalCanonicalTypes,
-        IReadOnlyDictionary<string, CompanionTypeMetadata> localCompanions, bool ownsBuiltinVocabulary, FirLinks links)
+        IReadOnlyDictionary<string, CompanionTypeMetadata> localCompanions, bool ownsBuiltinVocabulary)
     {
         TypeNode.Fqn Bind(TypeNode.Fqn type)
         {
@@ -59,12 +59,7 @@ static partial class RoundtripMetadata
             {
                 if (method.RoundtripMethodBounds.HasValue)
                     method.RoundtripMethodBounds = method.RoundtripMethodBounds.Value.RewriteTypes(BindType);
-                if (method.SuspendResult.HasValue)
-                {
-                    method.SuspendResult = BindPhysicalType(method.SuspendResult.Value);
-                    if (links != null && method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key)
-                        links.SuspendResults.Add(key, method.SuspendResult.Value);
-                }
+                if (method.SuspendResult.HasValue) method.SuspendResult = BindPhysicalType(method.SuspendResult.Value);
                 if (method.RoundtripInvocationPlan is { Publish: true, Plan: MemberInvocationPlan.Method plan } placement)
                     method.RoundtripInvocationPlan = placement with { Plan = plan.RewriteBoundTypes(BindPhysicalType) };
             }
@@ -95,11 +90,10 @@ static partial class RoundtripMetadata
     // physical slots. Prove this for the whole declaration before stamping
     // anything; equal arities alone do not establish an occurrence mapping.
     static DeclarationIdentityMetadata UseDirectSignature(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
-        DeclarationIdentityMetadata identity, bool hasSlotTypes)
+        DeclarationIdentityMetadata identity, bool hasSlotTypes, FirMethodTypes fir = null)
     {
         if (identity?.Signature is not { } signature || method.SuspendResult.HasValue ||
-            !HasSourceSignature(method, identity) || method.SlotSourceOrigin.LogicalResultOnly ||
-            !method.SlotSourceOrigin.Declaration.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty()) ||
+            !CanShareSignature(method, ownerFrame, identity) || method.SlotSourceOrigin.LogicalResultOnly ||
             method.SlotSourceOrigin.Slot != SlotSourceOccurrence.Return ||
             !hasSlotTypes && method.RoundtripReturnSlot.OrDefault()?.Exact.HasValue != true) return identity;
         var parameters = method.Params.OrEmpty();
@@ -108,6 +102,13 @@ static partial class RoundtripMetadata
                 parameters[i].SlotSourceOrigin is not { } origin || origin.Slot.ParameterIndex != i ||
                 !ReferenceEquals(origin.Declaration, method.SlotSourceOrigin.Declaration)) return identity;
         if (parameters.Skip(signature.Parameters.Length).Any(p => p.SlotSourceOrigin != null)) return identity;
+        // A direct slot already contains its original type, even when the
+        // physical signature names a moved TypeDef. Compare those facts as-is.
+        if (fir?.Signature is { } source && source.Parameters.Length == signature.Parameters.Length &&
+            TypeNodeDataEquality.Equal(method.RoundtripReturnSlot.OrDefault()?.Exact.OrDefault() ?? signature.ReturnType, source.ReturnType) &&
+            source.Parameters.Select((type, i) => TypeNodeDataEquality.Equal(
+                parameters[i].RoundtripSlot.OrDefault()?.Exact.OrDefault() ?? signature.Parameters[i], type)).All(same => same))
+            signature = source;
         return identity with { Signature = signature with { DirectSlots = true } };
     }
 
@@ -127,15 +128,15 @@ static partial class RoundtripMetadata
         return direct;
     }
 
-    static bool HasSourceSignature(BirFunctionDeclaration method, DeclarationIdentityMetadata identity) =>
+    static bool CanShareSignature(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, DeclarationIdentityMetadata identity) =>
         method.SlotSourceOrigin is { Declaration: { } proof } &&
         identity?.Signature is { } signature && proof.DeclarationId == identity.Id &&
+        proof.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty()) &&
         method.Params.OrEmpty().Length == signature.Parameters.Length + (identity.NullableWitness?.Length ?? 0);
-
     // The only serialization boundary for a declaration slot. Other
     // producers and local queries operate on the typed pending record.
     static void FinalizeMethodSlotMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
-        DeclarationIdentityMetadata identity, bool fromFir = false, DeclarationIdentitySignature projected = null)
+        DeclarationIdentityMetadata identity, DeclarationIdentitySignature fir)
     {
         var physical = method.Params.OrEmpty();
         // A private MethodImpl body without a declaration of its own is
@@ -155,50 +156,23 @@ static partial class RoundtripMetadata
         }
         var signature = identity?.Signature;
         var proof = method.SlotSourceOrigin?.Declaration;
-        var canShare = HasSourceSignature(method, identity);
+        // Explicit occurrences survive moves and copies. Only the implicit
+        // positional view requires a one-to-one layout.
         var direct = signature?.DirectSlots == true;
-        var semanticCount = canShare ? signature.Parameters.Length : 0;
-        HashSet<int> seen = null, duplicates = null;
-        for (var i = 0; canShare && i < physical.Length; i++)
-        {
-            if (ParameterSourceIndex(physical[i]) is not int index) continue;
-            if (i >= semanticCount || !(seen ??= new()).Add(index)) (duplicates ??= new()).Add(index);
-        }
-        // The task bridge's result metadata describes the source result, not
-        // Task itself. It may reference that result, but never imply DirectSlots.
-        // A FIR link selects exactly one return, even when lowering removed a
-        // receiver. Without an occurrence proof only a closed result can share.
-        var resultProof = method.SlotSourceOrigin is { Slot.ParameterIndex: null } && proof.DeclarationId == identity?.Id
-            ? proof : null;
-        var result = (fromFir || canShare && resultProof != null) &&
-            SlotDeclarationOrigin.PreservesResult(resultProof, signature.ReturnType, ownerFrame, method.TypeParams.OrEmpty())
-            ? new SlotSignatureNode(SlotSourceOccurrence.Return, signature.ReturnType) : null;
-        result ??= ProjectedSlot(method.SlotSourceOrigin);
+        var canShare = proof != null && proof.DeclarationId == identity?.Id && signature != null &&
+            proof.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty());
+        var result = canShare && method.SlotSourceOrigin.Slot == SlotSourceOccurrence.Return
+            ? new SlotSignatureNode(SlotSourceOccurrence.Return, signature.ReturnType, fir?.ReturnType) : null;
         method.RetAttrs = StampSlot(method.RetAttrs, method.RoundtripReturnSlot, SlotMetadataTarget.Return, result, direct);
         method.RoundtripReturnSlot = default;
         method.SlotSourceOrigin = null;
-        for (var i = 0; i < physical.Length; i++)
+        foreach (var parameter in physical)
         {
-            var parameter = physical[i];
-            var source = i < semanticCount && ParameterSourceIndex(parameter) is int index && duplicates?.Contains(index) != true &&
-                proof.Preserves(signature.Parameters[index], ownerFrame, method.TypeParams.OrEmpty())
-                ? new SlotSignatureNode(new(index), signature.Parameters[index]) : null;
-            FinalizeParameterSlot(parameter, source ?? ProjectedSlot(parameter.SlotSourceOrigin), direct);
+            var source = canShare && parameter.SlotSourceOrigin is { Slot.ParameterIndex: int index } origin &&
+                ReferenceEquals(origin.Declaration, proof) && (uint)index < (uint)signature.Parameters.Length
+                ? new SlotSignatureNode(origin.Slot, signature.Parameters[index], fir?.Parameters.ElementAtOrDefault(index)) : null;
+            FinalizeParameterSlot(parameter, source, direct);
         }
-
-        // A projection reference addresses the original FIR binder, not a
-        // variable at the same index on this erased owner. StampSlot interns
-        // only an unchanged node; substitutions remain explicit deltas.
-        SlotSignatureNode ProjectedSlot(SlotOccurrenceProof origin)
-        {
-            if (projected == null || origin == null || !ReferenceEquals(proof, origin.Declaration) ||
-                origin.Slot.ParameterIndex is int index && (uint)index >= (uint)projected.Parameters.Length) return null;
-            return new(origin.Slot with { Projected = true }, origin.Slot.Select(projected.Parameters, projected.ReturnType));
-        }
-
-        int? ParameterSourceIndex(BirParameter parameter) =>
-            parameter.SlotSourceOrigin is { Slot.ParameterIndex: int index } origin
-            && ReferenceEquals(origin.Declaration, proof) && (uint)index < (uint)semanticCount ? index : null;
     }
 
     static void FinalizeParameterSlot(BirParameter parameter, SlotSignatureNode source, bool direct = false)

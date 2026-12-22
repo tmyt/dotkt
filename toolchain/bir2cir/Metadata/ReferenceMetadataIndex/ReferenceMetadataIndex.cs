@@ -1421,12 +1421,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal (TypeNode.Fqn Owner, string Declaration, string Name, bool Static) LateinitStateForDeclaration(string id, TypeNode[] ownerArguments)
     {
-        if (!TryReadSourceMethod(id, out var getter) || getter.LateinitState is not { } target
-            || getter.DeclaringReference is not { } origin)
+        if (!TryReadSourceMethod(id, out var getter) || getter.LateinitState is not { } target)
             throw new InvalidOperationException($"Kotlin lateinit declaration '{id}' has no initialization-state binding");
-        var owner = new TypeNode.Fqn(target.Owner, ownerArguments) { KotlinAssembly = origin.AssemblyName };
-        var method = ReadPublishedMethodDefinition(owner, target.Declaration);
-        return (method.IsStatic ? owner with { Args = null } : owner, target.Declaration, method.Name, method.IsStatic);
+        // This is a module + MethodDef row, not a logical id shared by several implementations.
+        var query = _publishedMethodById[target].Values.Single();
+        var owner = new TypeNode.Fqn(query.Owner, query.IsStatic ? null : ownerArguments) {
+            KotlinAssembly = query.DeclaringReference.AssemblyName,
+        };
+        return (owner, target, query.Name, query.IsStatic);
     }
 
     internal IEnumerable<MemberBinding> ValueMembers => _declarationById.Values.Where(member => member.ValueAdapter != null);
@@ -2683,7 +2685,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal FieldInfo KotlinRichEnumEntryField(TypeNode.Fqn owner, string entryName)
     {
         if (SelectedKotlinEnum(owner) is not { } type || RichEnumFacts(type) is not { } metadata) return null;
-        return RichEnumField(type, metadata.Entries.SingleOrDefault(row => row.Entry.Name == entryName).Field)
+        return RichEnumField(type, metadata.Entries.SingleOrDefault(row => row.Name == entryName).Field)
             ?? throw new InvalidOperationException($"Kotlin enum '{owner.Name}' has no trusted entry '{entryName}'");
     }
 
@@ -3994,7 +3996,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // #86 D1 — the PRE-erasure declaration of a selected referenced member's slots, as the consuming module needs them
     // to type a USE as `Subst(Erase(declaredKotlinType(slot)), typeArgs)`. Two sources, in order, per slot:
-    //   * the erased role in `[KotlinSlotMetadata]` — the pre-erasure Kotlin TypeNode NullableGenericErasure recorded
+    //   * the erased role in `[KotlinDotKtAbi]` — the pre-erasure Kotlin TypeNode NullableGenericErasure recorded
     //     on that slot, present iff this slot is one the erasure rewrote;
     //   * otherwise the PHYSICAL declaration (`ParamTypeNodes`/`ReturnTypeNode`), which IS `Erase(declared)` by
     //     construction, with generic parameters retained as `Tv`. Where the reader may only state open slots, a
@@ -4767,9 +4769,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || FramedSlot(new TypeNode.Nullable(returnSource), objectReturn, true, false).Node
                 != new TypeNode.Nullable(returnSource))
             throw new InvalidOperationException("Materialized frame stole closed return ownership or lost scalar/open slots");
-        var allocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.BindingV1,
+        var allocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1,
             DeclarationIdentityCodec.Encode(new("allocated-slot", "accept", SignatureAllocated: true)), 0, constructor: false);
-        var unallocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.BindingV1,
+        var unallocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1,
             DeclarationIdentityCodec.Encode(new("function-slot", "accept")), 0, constructor: false);
         if (!allocatedIdentity.SignatureAllocated || unallocatedIdentity.SignatureAllocated)
             throw new InvalidOperationException("Declaration signature allocation lost its explicit owning role");
@@ -5083,7 +5085,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var framePayload = new DeclarationIdentityMetadata("frame-test", "sourceMethod",
             Signature: new([], sourceReturn), Reified: [0], NullableWitness: [0], NullableFrame: nullableFrame);
         static DeclarationIdentityMetadata ReadIdentity(DeclarationIdentityMetadata record, int arity) =>
-            DeclarationIdentityCodec.Decode(BirCarrier.BindingV1, DeclarationIdentityCodec.Encode(record), arity, constructor: false);
+            DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1, DeclarationIdentityCodec.Encode(record), arity, constructor: false);
         var parsedFrame = ReadIdentity(framePayload, 2);
         if (!SameFrame(parsedFrame.NullableFrame, nullableFrame) || parsedFrame.Signature?.ReturnType != sourceReturn)
             throw new InvalidOperationException("Reference metadata reader lost nullable frame or original signature");
@@ -5097,12 +5099,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         MustRejectFrame(() => ReadIdentity(framePayload with { Reified = [1] }, 2));
         const FirProjection positional = FirProjection.Signature | FirProjection.DirectSlots;
         var linkedFrame = framePayload with { Projection = positional, Signature = framePayload.Signature with { DirectSlots = true } };
-        var linkedBytes = DeclarationIdentityCodec.Encode(linkedFrame);
-        if (!linkedBytes.SequenceEqual(DeclarationIdentityCodec.Encode(framePayload with { Signature = null })) ||
-            ReadIdentity(linkedFrame, 2).Projection != positional)
-            throw new InvalidOperationException("A linked frame must imply its positional FIR signature without a separate operand");
+        if (ReadIdentity(linkedFrame, 2).Projection != positional)
+            throw new InvalidOperationException("A linked frame lost its explicit positional FIR signature");
         static NullableRepresentationFrame ReadTypeFrame(NullableRepresentationFrame frame, int arity) =>
-            TypeMetadataCodec.Decode(BirCarrier.BindingV1,
+            TypeMetadataCodec.Decode(BirCarrier.DotKtAbiV1,
                 TypeMetadataCodec.Encode(new TypeMetadata(Hierarchy: new(NullableFrame: frame))), arity).Hierarchy.NullableFrame;
         if (!SameFrame(ReadTypeFrame(nullableFrame, 2), nullableFrame))
             throw new InvalidOperationException("Type frame metadata reader lost explicit correspondence");
@@ -5323,7 +5323,7 @@ sealed class ReferenceDotKtMetadata
 // A single ref.dll member's call-substitution shape. Owner is the Kotlin FQN ("kotlin.String"); Intrinsic is the
 // @ClrIntrinsic BCL name or null (null + no @ClrProperty + !IsAbstract = a rule-3 hoist candidate). PropertyName (+ the
 // READ/WRITE access flags) is set when the member carries @ClrProperty — an EXPLICIT .NET property accessor binding.
-// Suspend = the Kotlin `suspend` modifier, read from the DotKt round-trip [KotlinMemberMetadata] attribute
+// Suspend = the Kotlin `suspend` modifier, read from the DotKt round-trip [KotlinDotKtAbi] attribute
 // (Suspend bit = 4) in the LIVE MetadataLoadContext scan. Populated for the Task-based coroutine bundle (bundle 6):
 // a cross-module call site must know "is this referenced callee suspend?" (its CLR shape is the Task<T> kickoff).
 // NO consumer reads it yet — bundle 6 wires it.
@@ -5389,7 +5389,7 @@ sealed record MemberBinding(string Owner, string Name, int ParamCount, string In
     public NativeSignatureReader.Signature MetadataValueSignature { get; init; }
     public bool SignatureAllocated { get; init; }
     public bool IsFinal { get; init; }
-    public MemberLateinitState LateinitState { get; init; }
+    public string LateinitState { get; init; }
     public TypeNode SignatureReturn { get; init; }
     public string PhysicalVisibility { get; init; }
     public byte[][] ParameterNullableFlags { get; init; }

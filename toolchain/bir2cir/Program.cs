@@ -1682,8 +1682,8 @@ sealed class Pipeline
         // do not defer a generated/user collision to ilemit and do not invent a late name after calls are bound.
         DeclarationIdentityBinding.ValidateFinalPhysicalNames(physicalDocuments, refs);
         foreach (var (root, _) in physicalRoots) TypedProtectedRegions.Apply(root, refs);
-        if (!_options.SubstituteStdlibBuild)
-            foreach (var (root, _) in physicalRoots) RoundtripMetadata.StampImplementationTypes(root);
+        if (!_options.SubstituteStdlibBuild && _options.StdlibMode != BuildStdlibMode.App)
+            foreach (var (root, _) in physicalRoots) RoundtripMetadata.StampStdlibImplementations(root);
         RoundtripMetadata.PreferNativeTypeVisibility(physicalDocuments);
 
         // Canonical runtime synthetics were useful as module-wide representation templates, but an application does
@@ -1709,14 +1709,11 @@ sealed class Pipeline
         var publishedCompanions = physicalDocuments.SelectMany(file => file.Types.OrEmpty())
             .Where(type => type.RoundtripTypeFacts?.Companion != null)
             .ToDictionary(type => type.Name.Value, type => type.RoundtripTypeFacts.Companion, StringComparer.Ordinal);
-        // A bridge may select a MethodDef in a later file. Compare both
-        // result types only after binding classifier scopes across the module.
-        foreach (var root in physicalDocuments)
-            RoundtripMetadata.BindPublishedClassifiers(root, module.SourceIndex.Classifiers, emittedLocalTypes,
-                externalCanonicalTypes, publishedCompanions,
-                ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App, linked);
         foreach (var root in physicalDocuments)
         {
+            RoundtripMetadata.BindPublishedClassifiers(root, module.SourceIndex.Classifiers, emittedLocalTypes,
+                externalCanonicalTypes, publishedCompanions,
+                ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
                 publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
                 firLinks: linked, nativeNames: nativeNames);

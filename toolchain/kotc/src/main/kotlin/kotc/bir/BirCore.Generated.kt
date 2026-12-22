@@ -2855,7 +2855,8 @@ data class BirInterfaceDefinition(
     val semanticOwner: String? = null,
     val vis: String? = null,
     val mods: BirModifiers? = null,
-    val typeParams: List<TypeParameterDeclaration>? = null
+    val typeParams: List<TypeParameterDeclaration>? = null,
+    val definitionKey: String? = null
 ) : BirTypeDeclaration {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2932,6 +2933,10 @@ data class BirInterfaceDefinition(
             item0.writeJson(output)
         }
         output.append(']')
+        definitionKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"definitionKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append('}')
     }
 }
@@ -2985,7 +2990,8 @@ data class BirEnumDefinition(
     val semanticOwner: String? = null,
     val vis: String? = null,
     val clrEnum: BirClrEnumDeclaration? = null,
-    val pos: BirDeclarationPosition? = null
+    val pos: BirDeclarationPosition? = null,
+    val definitionKey: String? = null
 ) : BirTypeDeclaration {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -3024,6 +3030,10 @@ data class BirEnumDefinition(
             if (hasField) output.append(','); hasField = true; output.append("\"pos\":")
             value.writeJson(output)
         }
+        definitionKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"definitionKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append('}')
     }
 }
@@ -3058,7 +3068,8 @@ data class BirClassDefinition(
     val clrEventForwarders: List<BirClrEventForwarder>? = null,
     val enumRich: Boolean? = null,
     val richEnum: BirRichEnumDeclaration? = null,
-    val clrClassAbi: Boolean? = null
+    val clrClassAbi: Boolean? = null,
+    val definitionKey: String? = null
 ) : BirTypeDeclaration {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -3235,6 +3246,10 @@ data class BirClassDefinition(
         clrClassAbi?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"clrClassAbi\":")
             output.append(value)
+        }
+        definitionKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"definitionKey\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }

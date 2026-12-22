@@ -59,11 +59,6 @@ static partial class FBoundStarProjectionErasure
             method.DeclarationId.OrDefault(), method.DeclarationId.HasValue ? []
                 : method.Overrides.OrEmpty().Select(edge => (BirOverride)edge.DeepClone()).ToArray());
         CopyResultFactsSource(method, slot, context);
-        // Erasure changes the CLI binder, not the source of a copied slot.
-        // Keep this provenance only for the projection, never for a bridge.
-        slot.SlotSourceOrigin = method.SlotSourceOrigin;
-        for (var i = 0; i < slot.Params.Value.Length; i++)
-            slot.Params.Value[i].SlotSourceOrigin = method.Params.Value[i].SlotSourceOrigin;
         return slot;
     }
 

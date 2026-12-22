@@ -325,7 +325,7 @@ internal static class MetadataProjectionProbe
         var afterConstructor = MetadataTokens.MethodDefinitionHandle(2);
         md.AddTypeDefinition(0, default, S("<Module>"), default, firstField, firstMethod);
         var attribute = md.AddTypeDefinition(TypeAttributes.Public, S("DotKt.Runtime.CompilerServices"),
-            S("KotlinClrBindingAttribute"), default, firstField, firstMethod);
+            S("KotlinDotKtAbiAttribute"), default, firstField, firstMethod);
         var semantic = md.AddTypeDefinition(TypeAttributes.Public, S("Fixture"), S("Owner`1"),
             default, firstField, afterConstructor);
         md.AddGenericParameter(semantic, 0, S("T"), 0);
@@ -340,7 +340,7 @@ internal static class MetadataProjectionProbe
         var nullableCtor = Ctor(md.AddTypeReference(runtime, S(nullableNamespace), S("NullableAttribute")),
             0x20, 1, 1, 0x05);
         var foreignCtor = Ctor(md.AddTypeReference(runtime, S("DotKt.Runtime.CompilerServices"),
-            S("KotlinClrBindingAttribute")), 0x20, 2, 1, 0x0e, 0x1d, 0x05);
+            S("KotlinDotKtAbiAttribute")), 0x20, 2, 1, 0x0e, 0x1d, 0x05);
         var carrierCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
             MethodImplAttributes.Runtime, S(".ctor"), B(0x20, 2, 1, 0x0e, 0x1d, 0x05), 0, MetadataTokens.ParameterHandle(1));
         if (compiler)
@@ -354,7 +354,7 @@ internal static class MetadataProjectionProbe
         md.AddCustomAttribute(semantic, nullableCtor, B(1, 0, 2, 0, 0));
         md.AddCustomAttribute(physical, foreignCtor, B(0));
         var carrier = tool.GetType("DotKt.Bir.BirCarrier", true)!;
-        var version = (string)carrier.GetField("BindingV1")!.GetRawConstantValue()!;
+        var version = (string)carrier.GetField("DotKtAbiV1")!.GetRawConstantValue()!;
         var content = new ArrayBufferWriter<byte>();
         var writer = new MessagePack.MessagePackWriter(content);
         writer.WriteMapHeader(1);

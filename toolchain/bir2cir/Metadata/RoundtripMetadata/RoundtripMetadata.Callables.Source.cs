@@ -215,9 +215,11 @@ static partial class RoundtripMetadata
                 type.RoundtripTypeFacts?.Representation != null, implementation);
             // Compare only after BindPublishedClassifiers has attached the
             // defining module to the type's bounds, just as for method bounds.
-            if (firLinks is FirLinks publication && publication.Owners.TryGetValue(type, out var sourceOwner))
+            if (type.RoundtripTypeFacts != null &&
+                firLinks is FirLinks publication && type.DefinitionKey.OrDefault() is { } typeKey &&
+                publication.Owners.TryGetValue(typeKey, out var sourceOwner))
                 type.RoundtripTypeFacts = sourceOwner.Delta(type.RoundtripTypeFacts, physical.Length);
-            if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode);
+            if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode, firLinks as FirLinks);
             Fields(type.Fields.OrEmpty(), implementation);
             foreach (var constructor in type.Ctors.OrEmpty())
             {
@@ -226,26 +228,19 @@ static partial class RoundtripMetadata
                 if (reportDefinitionRows && record != null) constructor.DefinitionKey = record.Id;
 
                 var parameters = constructor.Params.OrEmpty();
-                var direct = false;
-                TypeNode[] selected = null;
-                var flags = MemberFlags.None;
-                if (record != null && firLinks is FirLinks links)
-                {
-                    if (links.Transformed.Contains(record.Id)) flags = MemberFlags.NonPositionalSlots;
-                    else if (links.Types.GetValueOrDefault(record.Id)?.ConstructorParameters is { } source)
-                    {
-                        selected = source;
-                        if (parameters.Length == source.Length && parameters.Select((p, i) =>
-                            p.SlotSourceOrigin is { } origin && origin.Slot.ParameterIndex == i &&
-                            origin.Declaration.DeclarationId == record.Id &&
-                            origin.Declaration.HasUnchangedSourceFrame(frame, [])).All(same => same))
-                            direct = true;
-                        else if (parameters.Length == source.Length) flags = MemberFlags.NonPositionalSlots;
-                    }
-                }
+                var links = firLinks as FirLinks;
+                var declaration = record == null ? null : links?.Types.GetValueOrDefault(record.Id);
+                var selected = declaration?.ConstructorParameters;
+                var positional = selected != null && parameters.Length == selected.Length;
+                var direct = positional && parameters.Select((p, i) =>
+                    p.SlotSourceOrigin is { } origin && origin.Slot.ParameterIndex == i &&
+                    origin.Declaration.DeclarationId == record.Id &&
+                    origin.Declaration.HasUnchangedSourceFrame(frame, [])).All(same => same);
+                var flags = selected != null && !direct || record != null && links?.Transformed.Contains(record.Id) == true
+                    ? MemberFlags.NonPositionalSlots : MemberFlags.None;
                 if (!runtimeMode)
                     constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
-                        new MemberMetadata(flags, Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis),
+                        new MemberMetadata(flags, Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis, declaration),
                             Callable: CallableDelta(record, firLinks))));
                 for (int i = 0; i < parameters.Length; i++)
                 {
@@ -253,8 +248,8 @@ static partial class RoundtripMetadata
                     if (implementation && record == null) parameter.RoundtripSlot = default;
                     var slot = selected != null && parameter.SlotSourceOrigin is { Slot.ParameterIndex: int index } proof &&
                         proof.Declaration.DeclarationId == record.Id && index < selected.Length &&
-                        proof.Declaration.Preserves(selected[index], frame, [])
-                        ? new SlotSignatureNode(proof.Slot, selected[index]) : null;
+                        proof.Declaration.HasUnchangedSourceFrame(frame, [])
+                        ? new SlotSignatureNode(proof.Slot with { InFir = true }, selected[index]) : null;
                     FinalizeParameterSlot(parameter, slot, direct);
                 }
                 constructor.RoundtripCallableVisibility = default;
@@ -318,19 +313,13 @@ static partial class RoundtripMetadata
                     (publication.Transformed.Contains(record.Id) ||
                      publication.Types.GetValueOrDefault(record.Id)?.SuspendResult != null && !method.SuspendResult.HasValue))
                     method.RoundtripMemberFlags = method.RoundtripMemberFlags.OrDefault() | (int)MemberFlags.NonPositionalSlots;
-                if (record?.Signature is { } original && firLinks is FirLinks module &&
-                    module.Types.TryGetValue(record.Id, out var sourceTypes))
-                    record = record with { Signature = LogicalSignature(sourceTypes, original) };
-                record = UseDirectSignature(method, ownerFrame, record, firLinks is FirLinks links &&
-                    (links.NativeSlots.Contains(method) || record?.Signature is { } signature &&
-                        links.Types.GetValueOrDefault(record.Id)?.Matches(signature) == true));
+                var links = firLinks as FirLinks;
+                var fir = record != null ? links?.Types.GetValueOrDefault(record.Id) : null;
+                record = UseDirectSignature(method, ownerFrame, record,
+                    links?.NativeSlots.Contains(method) == true || record?.Signature != null && fir?.HasSameSlots(record.Signature) == true, fir);
                 var slots = SlotIdentity(method, ownerFrame, record, firLinks as FirLinks);
                 FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, firLinks);
-                var projected = !runtimeMode && role == MethodRole.Projection && inherited is [var target] &&
-                    method.SlotSourceOrigin?.Declaration.DeclarationId == target && firLinks is FirLinks selected
-                    ? selected.Types.GetValueOrDefault(target)?.Signature : null;
-                FinalizeMethodSlotMetadata(method, ownerFrame, slots, fromFir: record?.Signature == null && slots?.Signature != null,
-                    projected: projected);
+                FinalizeMethodSlotMetadata(method, ownerFrame, slots, fir?.Signature);
                 method.RoundtripDeclarationIdentity = default;
             }
         }
@@ -368,25 +357,6 @@ static partial class RoundtripMetadata
                 field.RoundtripCompanionExtension = default;
             }
         }
-    }
-
-    // CLR moves rewrite classifier spellings recursively. The logical path
-    // and authority survive. Use FIR only if the entire occurrence agrees.
-    static DeclarationIdentitySignature LogicalSignature(FirMethodTypes source, DeclarationIdentitySignature actual)
-    {
-        if (source.Signature is not { } fir || actual.Parameters.Length != fir.Parameters.Length) return actual;
-        static TypeNode Logical(TypeNode type, TypeNode expected)
-        {
-            if (TypeNodeDataEquality.Equal(type, expected)) return type;
-            var logical = SourceDeclarationSignature.RewriteType(type, f => f is { Assembly: null, Classifier: { } path }
-                ? f with { Name = string.Join(".", path.OwnerPath.Prepend(path.PackageName).Append(path.Name).Where(s => s.Length != 0)) }
-                : f);
-            return TypeNodeDataEquality.Equal(logical, expected) ? expected : type;
-        }
-        return actual with {
-            ReturnType = Logical(actual.ReturnType, fir.ReturnType),
-            Parameters = actual.Parameters.Zip(fir.Parameters, Logical).ToArray()
-        };
     }
 
     // Compare the actual finalized layout with the FIR default. A companion

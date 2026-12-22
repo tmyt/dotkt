@@ -2,7 +2,7 @@
 # as well as nested. A top-level `T?` param and a top-level `T?` return both become `object`, so a reader has two
 # things to recover and needs both channels — and this document is the witness that neither is dropped.
 #
-#  * the erased role in [KotlinSlotMetadata] carries the pre-erasure TypeNode, but a reader strips its OUTER nullability (the carrier
+#  * the erased role in [KotlinDotKtAbi] carries the pre-erasure TypeNode, but a reader strips its OUTER nullability (the carrier
 #    owns the inner tree, the slot's NRT byte owns the outer `?`), so on its own it restores a NON-null `T`.
 #  * the NullableAttribute(2) byte is what puts the `?` back. It cannot come from the ordinary decl-position byte
 #    walk, which runs after the erasure and would walk `object` — a non-null default that stamps nothing at all. It

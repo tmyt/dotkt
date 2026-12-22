@@ -27,7 +27,7 @@ Names below omit the CLR `Attribute` suffix.
 | Carrier | Owner and reason |
 |---|---|
 | KotlinMetadata | One assembly record. The upstream FIR serializer owns Kotlin declarations, annotations, contracts, type aliases, modifiers and plugin data. These describe the source API, not the transformed IR. |
-| KotlinClrBinding | The selected TypeDef, member, parameter or return row determines the record schema. Properties use their selected accessor slots. A field's slot belongs inside its member record. These describe how to use the physical representation, not a second Kotlin API. |
+| KotlinDotKtAbi | The selected TypeDef, member, parameter or return row determines the record schema. Properties use their selected accessor slots. A field's slot belongs inside its member record. These describe how to use the physical representation, not a second Kotlin API. |
 | KotlinBody | The executable BIR needed across modules, not present in FIR metadata. On methods and constructors, index -1 denotes the whole body; on a parameter the index selects the source default. |
 | KotlinClassifierIdentity | Runtime KClass token, declaration, name and interface retention for erased or substituted classifiers. The declaration token has a trimming contract. |
 | KotlinCompanionInstance | The declaring type points to its companion carrier. The runtime can inspect the type directly. |
@@ -65,14 +65,89 @@ modifiers from CLR flags or duplicate those modifiers in a binding record.
 The selected declaration joins these views even when a plugin rewrites a
 signature. Reference assemblies keep both views when bodies are stripped.
 
-For ordinary classes and file facades, a FIR-linked instance method (including
-a constructor) or top-level method already identifies the declaring TypeDef.
-Those owners need no role marker. An unlinked authored owner needs a role;
-an implementation type normally already has CLR `CompilerGenerated`. A Property does not own a parallel
+Each published FIR class links directly to its selected TypeDef, including
+classes that have no instance methods. A method's owner is its **physical**
+owner, not evidence of a particular Kotlin class or file facade. A facade
+or an unlinked source owner needs a positive role. A plain implementation
+needs no marker; users may apply `CompilerGenerated` too.
+A Property does not own a parallel
 slot: readers use the getter result or setter value selected by MethodSemantics.
 
-### What the join supplies
+### KotlinDotKtAbiAttribute
 
+Stores only DotKt-specific ABI facts that cannot be obtained from Kotlin metadata or ECMA-335 metadata.
+
+“Obtained” means following explicit links, not inferring relationships from names or signatures.
+Do not normalize names, search candidates, or reverse a lowering decision.
+
+Start with the FIR fragment and the ECMA-335 tables in the selected module.
+Nothing about a Kotlin API is read from the **presence** of a binding.
+The following are the only inputs to the effective view shared by the
+KLIB projector (`dll2klib`, **K**) and the reference binder
+(`bir2cir`, **B**). This is a logical model, not a list of wire tags.
+
+```
+Source      = occurrence in this FIR fragment (including an accessor or a slot)
+Row         = definition in this image (module + typed metadata token)
+Association = Source -> Row, with a role when one declaration has multiple entries
+DotKt ABI   = lowering-only edge | invocation decision | representation difference
+Occurrence  = this declaration's source position | explicit lowered type
+```
+
+The module carries the declaration edges with the FIR occurrences, not a
+second table of Kotlin names or permanent compiler IDs. A row-local binding
+has its origin in its attachment site. Type and method binders are different
+domains. A position in one is never a position in the other. An external
+operand retains its selected scope. A reference assembly gets its own row
+operands; the stdlib reference/runtime map remains a separate product.
+
+No normalization, stripping prefixes, signature matching, candidate search
+or inversion of a lowering pass is a source of facts. A direct comparison is
+allowed **after** selection to omit an identical value. A different entry
+does not acquire its target's semantics by following dispatch edges. If the
+two source views and the explicit associations answer the question, no
+other field is allowed, even if a consumer previously needed a cached answer.
+The following allowlist identifies the decision, the missing information
+and what would be lost without it. Omit empty groups.
+
+#### Definition and storage edges
+
+| Retained fact | Consumer decision | Why neither input answers it; failure if missing |
+|---|---|---|
+| FIR class → TypeDef, including its native-exposure choice | K/B select this classifier and its ABI | Placement and a plugin may change its owner. Neither ClassId nor a similarly named TypeDef establishes the pairing. |
+| FIR callable, constructor, accessor or field → MethodDef or FieldDef | K projects the physical operand; B invokes it | Names, order and arity cannot disambiguate overloads, moves or renames. A field-like event uses the selected adder and the native event association, not a fictional getter. |
+| Supplemental callable MethodDef, unlinked role (authored, facade, or implementation in the stdlib reference image) and constructed-dispatch role | K/B distinguish an exported obligation, source owner, generated contract and private helper | A generated or retained entry can have no FIR row. Neither visibility, `CompilerGenerated` nor the existence of another binding decides Kotlin ABI membership. |
+| Generated edge kind and selected target row(s): inherited obligation, projection, continuation, factory, constraint entry/dispatch, constructed dispatch, inherited projection | B selects the implementation or view; K hides helper entries | MethodImpl describes virtual dispatch, not a cold entry, generic factory or source lineage. Losing the kind or target would require inspecting a body or reselecting a method. |
+| Implementation origin, accessor pair and source association; event adder or inherited event edge | K/B associate generated accessors and override bodies with the logical member | A MethodImpl body need not be the ordinary accessor. Only a unique Property/Event MethodSemantics edge supplies its own name, kind and pairing. An unrelated method with a matching prefix is not an accessor. |
+| Lateinit-state method, singleton field, value storage field and optional getter | B tests initialization, loads singletons and accesses unboxed storage | The CLI does not connect an accessor to an initialization test, a type to its unboxing endpoint or an object to its singleton. Use the selected rows; never inspect bodies or look for a generated spelling. |
+| Rich enum class → name/ordinal fields, values/valueOf methods and entry FieldDefs in FIR order | K/B bind generated enum operations to the exact definitions | A class-backed enum has no CLI enum table. The class's FIR extension carries the row operands. Only a source-less header (e.g. the stdlib) carries these edges and entry names in the ABI record. The runtime reflection API does not participate in compiler lookup. |
+| Placement edge: companion or static host → owning type; representation → source type | K projects nesting and enum entries; B resolves static and erased views | Lifted types are ordinary CLI classes. Follow the companion or classifier identity Type operand. A static host needs its owner's TypeDef token because no CLI association identifies it. Protected nesting uses the child's own visibility, never a name list. |
+| Managed-reference interface → owner, optional original declaration, slot map, slot and invoker methods | B invokes a captured managed-reference contract | Physical generic indices and the calling endpoint of a synthesized contract are not source parameters or virtual overrides. |
+
+#### Invocation and type decisions
+
+| Retained fact | Consumer decision | Why neither input answers it; failure if missing |
+|---|---|---|
+| Owner or method frame: companion indices by role and any non-default permutation; capture correspondence | B instantiates types and calls; K distinguishes captured arguments from source parameters | CLI variables have no Kotlin owner/storage/nullable/element role. Do not replay demand analysis. The row gives the total width, and the explicitly tagged companion positions identify the other slots. |
+| Nullable and reflected witness positions, allocation decision | B supplies hidden operands and preserves the allocated entry | A CLI parameter or modifier does not say which source variable needs a witness or whether this invocation uses the allocated overload. Parameter types themselves stay in the CLI. |
+| Invocation plan: facet → primary, bound and native role; address, native and managed-reference arguments; optional representation endpoint | B builds the concrete generic/ref call | Neither the primary/facet relation nor the by-address and reference witnesses are part of the logical signature. Without them the binder can choose a different construction or lose aliasing. |
+| Factory → constructor/inner type, captured and primary arguments, argument positions including a bottom argument | B constructs an inner or projected instance | The factory signature has no enclosing-instance map or source construction; these cannot be derived from matching generic arities. |
+| Non-positional layout, source-occurrence references and ABI type differences for a signature, parameter, result or field | K/B interpret the physical operand as an exact, erased or suspend-function view | Reordered, inserted and erased operands need their actual mapping and role. Equal type graphs at different positions are not a link. A direct reference replaces a type payload only within the original binder scope. |
+| Receiver/context position differences; context count, receiver-function and bottom distinctions not already supplied by a source type | K reconstructs the calling form; B supplies receiver/contexts | Ordinary CLI arguments, delegates and a void/object result do not encode the receiver, contexts or Nothing distinction. Do not repeat a distinction present on the selected FIR type. |
+| Suspend convention and logical result difference | K exposes suspend; B selects the cold call and logical result | A Task, continuation or synchronous entry need not implement the original calling convention. A changed result may refer to different binders. A dispatch edge is not its result type. |
+| Generic bound, variance and parent/interface differences, including a cleared row or alias target | B closes applications and follows the selected source contract; K projects the Kotlin hierarchy | CLR constraints may be split, erased or synthetic. Without the divergent row, a consumer would impose a physical constraint on the source or use a different supertype. |
+| Unlinked surface only: distinct logical spelling, visibility, modality, constructor kind, reified positions, inner/object/value distinction or inherited exposure | K/B interpret an exported synthetic obligation, omitted source declaration or the separately built stdlib | There is no directly linked FIR fact here. If the CLI itself gives the answer use it. A widened entry, synthetic bridge or private storage cannot otherwise say which source surface it represents. This is not an alternative source declaration for a linked API. |
+| Companion extension → selected receiver and declaration kind, logical name only when different | K exposes the source receiver and callable kind; B selects the physical entry | A static member does not identify a companion, and the implementation may omit the source receiver. |
+
+Nothing else is admitted. In particular, a serializer is not given an
+effective Kotlin declaration to dump. The producer owns the choices and
+their locations. The readers join the recorded endpoints to the selected
+rows once, then use the resulting view for both reference binding and KLIB
+projection. They never pick an alternative declaration when a link is absent.
+Ordinary FIR-linked declarations do not need binding attributes merely
+because they exist. Byte size and row counts are measurements, not rules.
+
+### What the join supplies
 Absence of a binding is the normal case, not an indication that the selected
 row is foreign. For ordinary DLLs, start with a FIR occurrence and its selected
 definition. Follow MethodDef ownership in the same image. Compare actual facts
@@ -80,10 +155,10 @@ at the end of lowering, not spelling, declaration order or overload counts.
 
 | Question | Authoritative source | What still needs a binding |
 |---|---|---|
-| Which Kotlin class owns an instance declaration? | The enclosing FIR class and the selected MethodDef's declaring TypeDef, including constructors | An unlinked owner or a physical host that does not identify one source class |
+| Which Kotlin class owns an instance declaration? | The enclosing FIR class and its own TypeDef operand | An unlinked owner or a physical host that does not identify one source class |
 | Where is the package / nested class boundary? | FIR's qualified-name table, including the kind of each component | A distinct classifier, scope or representation, not a repeat of the source path just because its CLR owner moved |
 | What does a type parameter mean? | FIR declares variance and bounds, including the absence of constraints. Captured parameters belong to the enclosing frame. | A physical frame describes extra storage variables and their mapping. A bound in a different representation or outside the linked declaration's own table needs a delta. |
-| Which type occupies a constructor parameter? | FIR parameter of the selected constructor, when the original parameter occurrences and owner binders survive | Equal counts with changed occurrences require a non-positional layout. Different counts are visible on the MethodDef. An erased slot can refer to its FIR argument instead of serializing the type again. |
+| Which type occupies a constructor parameter? | FIR parameter of the selected constructor, when the original parameter occurrences and owner binders survive | A non-positional layout is marked by the producer, including added arguments. Width alone does not establish correspondence. An erased slot can refer to its FIR argument instead of serializing the type again. |
 
 These rules do not make the mere presence of a field, slot attribute or
 compiler-generated annotation a Kotlin declaration. An additional source of
@@ -108,9 +183,15 @@ constraints in the selected source parameter's physical frame. For example,
 `fun <N : Node> N.attach(target: Ref<Element>): N` may need an extra storage
 parameter for `N`. The frame describes that relationship; the presence of
 the frame does not require a second copy of `Ref<Element>` or `Node`.
-For private methods without a FIR link the CLI signature
-alone must suffice; a different classifier path or binder is not redundant.
+For a private method without a FIR link, omit a slot only if the CLI row
+itself supplies the same type. An additional classifier path, a changed
+binder or an erased representation cannot be recovered by inspecting a
+metadata name. Keep that information on the entry.
 
+Use the visibility flags of the linked FIR class or callable even for
+widened CLR declarations. A field-like event uses its adder to identify
+the Event row, not as a source method. Unlinked entries retain visibility
+differences not represented by their own physical declaration.
 Member binding key 5 records only the Kotlin accessor facts missing from a unique Property/MethodSemantics
 relationship on the actual declaring type. Without that relationship it carries name, role and an
 opaque association; with it a different source spelling needs only the name. Keep an association
@@ -146,17 +227,17 @@ classification.
 assembly attributes, type-token operands and dependencies of retained attribute definitions. A file without
 a materialized CLR facade does not get facade attributes.
 
-Provenance says which carriers may be trusted, not which signatures use the
-Kotlin ABI. An explicit role wins over a linked FIR owner; a linked owner wins
-over the implementation default. Only within an ordinary DotKt module,
-a remaining compiler-generated TypeDef without a matching FIR declaration
-is an implementation detail. User-applied `CompilerGenerated` alone cannot
-turn a Kotlin declaration or an authored `@ClrClass` into a helper.
-The flags are independent of the role:
-`ConstructedDispatch` explicitly denotes a physical Kotlin ABI view even if
-the role is absent. Other flags alone do not confer ownership. Representations
-and file facades retain their specific identity facts.
-`@ClrClass` declarations publish only ordinary CLR metadata. Both readers use
+Provenance determines which carriers may be trusted. In an ordinary module,
+`dotkt.type` identifies Kotlin declarations, and `dotkt.nativeType` explicitly
+selects the CLR projection of an `@ClrClass` TypeDef. The remaining physical
+rows are compiler-owned, **not** additional source classifiers. In particular,
+a closure can use the compiler's calling conventions without publishing a
+classifier spelling or a per-closure marker. No role is inferred from a name
+or a `CompilerGenerated` annotation.
+The separately projected stdlib has its frontend graph outside the module
+and records the roles of its own definitions in the reference image.
+A constructed-dispatch view, a representation and a file facade have
+independent ABI decisions. Both readers use
 the declaration that owns a signature to choose its projection, so a CLR
 property of type `IList<T>` is not restored as a Kotlin collection merely
 because another class in the same DLL needs that restoration.
@@ -210,13 +291,12 @@ A basic CLR enum still owns the nested carrier and round-trips as an enum, but h
 ECMA-335 enum types cannot own the `.cctor` needed to initialize that reference-valued accessor. Degrading the enum to
 a class would lose enum-entry semantics, so the C# accessor is explicitly deferred for this owner kind.
 The physical owner carries `KotlinCompanionInstance(System.Type)`, naming the exact carrier TypeDef in its module.
-`KotlinClrBinding` key 6 on that carrier retains only the semantic owner, name and visibility. Neither physical
-owner identity, placement nor generic arity is serialized a second time. `ilemit` emits the authored CIR attributes 1:1.
+The linked FIR class supplies its owner, name and visibility; only a missing or different
+source view needs key 6 in `KotlinDotKtAbi`. The singleton storage is a separate FieldDef operand. `ilemit` emits the authored CIR attributes 1:1.
 
 `dll2klib` and reference indexing share the PE association check before projecting types. It requires a unique
-local link to each source carrier and checks its physical placement against the actual owning TypeDef and its
-GenericParam rows. A runtime-only link need not have a source record. `dll2klib` then attaches the physical type to the owner as a metadata
-`COMPANION_OBJECT`, retaining supertypes and instance members while hiding the physical `$INSTANCE` field. It sets
+local type operand for each source carrier. It does not choose an owner from the carrier's placement or arity. A runtime-only link need not have a source record. `dll2klib` then attaches the physical type to the owner as a metadata
+`COMPANION_OBJECT`, retaining supertypes and instance members while hiding the selected singleton field. It sets
 `companion_object_name` and `nested_class_name`; no path recognizes a
 companion from a CLR suffix, the word `Companion`, or member names. Consequently a named companion and an unrelated
 nested class called `Companion` remain distinct, and arbitrary CLR statics remain direct static declarations without
@@ -225,14 +305,13 @@ visible owner is projected with protected Kotlin class/member flags; its carrier
 reference/state-machine helpers are not subclasses of the source outer class. `dll2klib` also maps carrier type
 signatures back to the exact nested companion classifier ID,
 not a similarly rendered dotted top-level name. A valid but source-invisible association
-(a private/internal semantic companion or any companion whose owner/carrier is not externally visible) is skipped before
-projection indexes or hiding are populated, so it cannot abort assembly conversion or synthesize a public empty companion.
+(a private/internal semantic companion or any companion whose owner/carrier is not externally visible) remains hidden and does not create a public companion.
 
 ### The erased slot type — which slots carry it, and why it needs the NRT byte too
 
 `bir2cir` erases a possibly-value `X?` to `object` in every reified ARGUMENT and an open `Nullable(Tv)` everywhere
 (carrier-argument erasure, `docs/dotkt-semantics.md` §9c-bis), and records the pre-erasure type node on the same
-slot in `[KotlinClrBinding]`. The position set is the full declaration surface, not a subset:
+slot in `[KotlinDotKtAbi]`. The position set is the full declaration surface, not a subset:
 
 | slot | carrier rides |
 |---|---|
@@ -248,7 +327,7 @@ carrier when it has an open `Nullable(Tv)` anywhere, or a possibly-value `X?` in
 and restores `List<Any?>`, a DIFFERENT Kotlin type a consumer's own `List<Int?>` cannot bind to. A direct `Int?`
 HEAD is deliberately not eligible: it keeps its `System.Nullable<int32>` and reads back without help.
 
-### `KotlinClrBinding` hierarchy — the edge a per-slot carrier cannot reach
+### `KotlinDotKtAbi` hierarchy — the edge a per-slot carrier cannot reach
 
 A SUPERTYPE ARGUMENT erases like any other reified argument, and it is the one erased position with no declaration
 slot to hang a carrier on. Left unrestored it is a **Kotlin SOURCE break**, not an internal one: a consumer that
@@ -259,8 +338,8 @@ TYPE-LEVEL carrier:
 
 | carrier | rides | payload |
 |---|---|---|
-| `KotlinClrBinding` key 4 | TypeDef | the exact Kotlin TypeNode represented by a physical declaration |
-| `KotlinClrBinding` key 5 | TypeDef | `{base?, interfaces?, interfaceAliasTargets?, bounds?, variances?, nullableFrame?}`; source edges and generic deltas |
+| `KotlinDotKtAbi` key 4 | TypeDef | the exact Kotlin TypeNode represented by a physical declaration |
+| `KotlinDotKtAbi` key 5 | TypeDef | `{base?, interfaces?, interfaceAliasTargets?, bounds?, variances?, nullableFrame?}`; source edges and generic deltas |
 
 The payload is the same opaque TypeNode encoding every other carrier uses, so no new format is introduced; `bounds`
 maps a TYPE parameter's index to the pre-erasure list of that parameter's upper bounds, which erase for the same
@@ -275,7 +354,7 @@ source slot with the final physical flag using the declaration frame. `variances
 Kotlin class covariance or an interface whose physical signatures require a CLR-invariant parameter.
 
 The static factory for a projected Kotlin constructor carries a `factory` invocation plan in
-`KotlinClrBinding` key 11. It records the number of primary CLR slots, the captured outer prefix, and, in factory
+`KotlinDotKtAbi` key 11. It records the number of primary CLR slots, the captured outer prefix, and, in factory
 slot order, the primary slot, required interface bound (in the owner's binder), and native-argument
 requirement of each extra slot. The reference assembly retains this relation. The consumer selects
 the factory by declaration identity and matches the named bound against its shipped MethodDef's
@@ -293,7 +372,7 @@ mapping comes from the selected reference declaration; the constraints come from
 projected MethodDef. The consumer does not reconstruct extra slots from the exact forwarder.
 
 The declaration-signature allocator additionally records `signatureAllocation: true` on the existing
-`KotlinClrBinding` payload for declarations whose physical parameter identity it allocated. Absence is
+`KotlinDotKtAbi` payload for declarations whose physical parameter identity it allocated. Absence is
 the current unallocated form. Full reference metadata and minimal runtime linkage retain this physical obligation;
 the DLL reader consumes it without exposing a Kotlin source annotation argument. An optional modifier alone is
 not this fact: function-signature modifiers have their own bridge owner and must not trigger another allocation bridge.
@@ -313,22 +392,19 @@ Some Kotlin callable entries (e.g. retained abstract overrides and generated
 dispatch entries) have neither a FIR declaration nor a nonempty callable delta.
 Only these entries need a supplemental MethodDef operand in the module envelope.
 Collect those operands when finalizing the actual callable deltas, not by
-predicting them in a separate pass. A projection or continuation uses its
-selected callable's logical name by default. A continuation of a projection
-follows both links. FIR owns the name when available; otherwise the selected
-callable's own name delta or CLI property/method row supplies it. A property
-link to a field-like event selects the event, not the adder's name. A selected
-physical helper supplies only its literal MethodDef spelling, without acquiring
-a Kotlin declaration or contributing any source semantics. Only a
-different logical name needs a spelling on the generated entry. This rule
-does not make the generated method a second copy of its source signature.
+predicting them in a separate pass. Use the logical name of the selected
+FIR declaration or the actual method/property name. A generated entry with
+neither a direct FIR name nor the desired CLI name stores the difference.
+An edge to another entry specifies a dispatch target, not a name to inherit.
+A field-like event links to the Event row through the adder; it does not
+make the adder a source declaration.
 A physical helper and a callable can both link to the same underlying method;
 the link alone cannot distinguish them. No lookup depends on a binding attribute
 being present. An executable payload belongs to its own MethodDef. A saved
 constructor call selects its module and MethodDef directly; no supplemental
 constructor entry or primary/secondary marker is needed in ordinary DLLs.
 
-Member key 20 is a callable delta (`clr-binding/1`), not a serialized ID. Keys 1
+Member key 20 is a callable delta (`dotkt-abi/1`), not a serialized ID. Keys 1
 (name), 3 (constructor kind) and 5 (reification) are unnecessary on FIR-linked
 methods. Unlinked methods may still need names and reification. The separately built stdlib
 uses its own declaration source and reference/runtime map. Keys 2 (allocation), 4 (signature for
@@ -337,8 +413,8 @@ and 8 (frame) describe how to invoke the selected CLR definition. A witness is
 not a source parameter; its physical type is already in the CLI signature.
 When the selected FIR function supplies the exact type graph, key 4 is a
 projection: bit 0 selects its signature and bit 1 applies it directly to slots.
-Frames and witnesses already require a signature, so the positional FIR
-projection is implicit for them and key 4 is omitted in that case.
+A witness or a frame describes the CLR representation, not whether the
+entry uses the FIR signature. Keep the projection decision explicit.
 For a mixed signature with the same source arity, key 4 carries the projection
 bits and just the differing types, keyed by source position (0 for the result,
 1 onwards for parameters). Neither an added CLR witness nor a parameter move
@@ -364,8 +440,8 @@ does not imply that correspondence: e.g. a reordered parameter can reference
 its proven source occurrence, never a position inferred from matching arity.
 The compiler-generated flag is not a statement about origin. A generated
 declaration can have a source occurrence; a new copy does not acquire one
-by looking the same. Sharing one type requires the original binders used by
-that type, not unrelated owner variables discarded by static placement.
+by looking the same. Share an open type only when the original declaration
+and binder frame survive. A closed suspend result has no binder dependency.
 In an inner class, map the captured prefix and the class's own parameters
 back to source positions using the declared representation frame. An outer
 instance consumes a CLR operand but no FIR value parameter. The different
@@ -376,9 +452,8 @@ result by default. A transformed layout or a different representation retains
 its explicit result. A return-site role may refer to the logical result;
 this never makes that type the physical Task return or a direct slot.
 On generated projections, constraint entries and constructed dispatch bridges,
-the suspend flag describes the entry itself. Without a result delta the selected
-MethodDef link supplies the identical closed result. A transformed result or
-one mentioning another declaration's binders stays local to the bridge.
+the suspend flag and result describe the entry itself. Do not follow a chain
+of dispatch edges to reconstruct the logical result of a generated method.
 For a FIR-linked callable, its extension receiver and context parameters
 define the default leading parameter roles. A companion extension's classifier
 does not consume a parameter. Diverging physical layouts and unlinked methods
@@ -425,12 +500,13 @@ not a reconstructed CLR classifier, without teaching dll2klib which transform pr
 
 ### Declaration-owned generic representation frames
 
-`nullableFrame` records the source/physical generic correspondence in `KotlinClrBinding` key 5
-or a method's `KotlinClrBinding` payload. Its current fields are `sourceArity`, `nullable`, `storage`,
-`nullableStorage`, and `order`, with `element` and `nullableElement` when a Kotlin list construction needs
-those witnesses. The companion arrays contain sorted, distinct source indices. Canonical slots are ordinary
-parameters followed by nullable, storage, nullable-storage, element, and nullable-element companions; `order`
-maps physical positions to those canonical slots. This makes an enclosing type's complete physical prefix
+`nullableFrame` records the source/physical generic correspondence in `KotlinDotKtAbi` key 5
+or a method's `KotlinDotKtAbi` payload. It explicitly identifies the nullable,
+storage, nullable-storage, element and nullable-element companions by their
+source indices. The selected TypeDef or MethodDef gives the total slot count;
+all slots other than these companions are source slots. Canonical order is
+the source slots followed by companions in the listed order. A noncanonical
+frame also records the physical-to-canonical permutation. This makes an enclosing type's complete physical prefix
 explicit even when the child's source parameters precede its captured enclosing parameters.
 
 Declaration-relative source variables are distinct from the argument order of a Kotlin inner application.
@@ -552,7 +628,7 @@ From the **consumer surface**, an imported inline body and a reified type parame
   token for `T::class`; otherwise a newly constructed witness leaves the slot null. Forwarding preserves
   the caller's shape rather than reconstructing it from the CLR storage type.
   This preserves Kotlin identity when CLR storage is erased or native values cannot inherit a Kotlin class. FIR records semantic `reified` indices;
-  `[KotlinClrBinding]` records physical nullable-witness indices; `dll2klib` restores the former and hides the latter, while
+  `[KotlinDotKtAbi]` records physical nullable-witness indices; `dll2klib` restores the former and hides the latter, while
   consumer `bir2cir` uses the trusted physical indices to pass or forward each witness. Consequently the ordinary
   Kotlin `TYPE_PARAMETER_AS_REIFIED` rule remains in force across DLL→KLIB boundaries. A body
   lifted into a closure, SAM shim, suspend state machine, or generated object captures the witness using the lift's
@@ -564,7 +640,7 @@ From the **consumer surface**, an imported inline body and a reified type parame
   parameter**. Without the body we can't inline, so such a call simply won't compile on the consumer (a normal
   "return not allowed here") — not silent breakage.
 
-`[KotlinClrBinding]` and `[KotlinBody]` carry these separate facts. The inline matrix is:
+`[KotlinDotKtAbi]` and `[KotlinBody]` carry these separate facts. The inline matrix is:
 
 | case | result |
 |---|---|

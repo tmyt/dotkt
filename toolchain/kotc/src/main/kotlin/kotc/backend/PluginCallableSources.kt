@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.cli.pipeline.metadata.MetadataFrontendPipelineArtifa
 import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
+import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
 import org.jetbrains.kotlin.ir.declarations.*
 
@@ -32,7 +33,7 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
             else (metadata as? FirMetadataSource.Function)?.fir
     }
 
-    private fun visit(container: IrDeclarationContainer, action: (IrFunction) -> Unit) {
+    private fun visit(container: IrDeclarationContainer, classes: MutableMap<FirRegularClass, IrClass>, action: (IrFunction) -> Unit) {
         for (decl in container.declarations) {
             // FIR may expose members inherited through a non-public supertype.
             // Visit its declarations too; the FIR serializer owns API visibility.
@@ -42,13 +43,25 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
                 is IrConstructor -> action(decl)
                 is IrProperty -> decl.getter?.takeUnless { it.isFakeOverride || Visibilities.isPrivate(it.visibility.delegate) }
                     ?.let { action(it) }
-                is IrClass -> visit(decl, action)
+                is IrClass -> {
+                    val source = (decl.metadata as? FirMetadataSource.Class)?.fir as? FirRegularClass
+                    if (source != null) {
+                        val previous = classes[source]
+                        val original = originalClasses[source]
+                        if (previous == null || decl === original) classes[source] = decl
+                        else if (previous !== original && previous !== decl)
+                            error("Multiple IR classes claim the Kotlin declaration ${source.symbol}")
+                    }
+                    visit(decl, classes, action)
+                }
             }
         }
     }
 
+    private val originalClasses = mutableMapOf<FirRegularClass, IrClass>()
+
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
-        for (file in moduleFragment.files) visit(file) { fn ->
+        for (file in moduleFragment.files) visit(file, originalClasses) { fn ->
             fn.fir()?.let { originals[it] = Original(fn, (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner) }
         }
     }
@@ -57,7 +70,8 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
         val live = mutableSetOf<IrFunction>()
         val bindings = mutableMapOf<FirCallableDeclaration, IrFunction>()
         val representatives = mutableMapOf<FirCallableDeclaration, MutableList<IrFunction>>()
-        for (file in result.irModuleFragment.files) visit(file) { fn ->
+        val classes = mutableMapOf<FirRegularClass, IrClass>()
+        for (file in result.irModuleFragment.files) visit(file, classes) { fn ->
             live += fn
             fn.fir()?.let {
                 if (it in originals) representatives.getOrPut(it) { mutableListOf() }.add(fn)
@@ -76,7 +90,7 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
             }
             bindings[source] = fn
         }
-        return serializeDeclarations(frontend, result, bindings, emitter) { declaration, target ->
+        return serializeDeclarations(frontend, result, bindings, classes, emitter) { declaration, target ->
             // Without IR extensions the capture pass is not installed.
             val original = originals[declaration] ?: return@serializeDeclarations false
             val before = if (target === (target as? IrSimpleFunction)?.correspondingPropertySymbol?.owner?.setter)

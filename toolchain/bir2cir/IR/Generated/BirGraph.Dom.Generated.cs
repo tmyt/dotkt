@@ -102,29 +102,6 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirPendingPropertyPlacement ReadBirPendingPropertyPlacement(JsonNode source)
-    {
-        var fields = source.AsObject();
-        foreach (var field in fields)
-            switch (field.Key)
-            {
-                case "storageOwner": break;
-                case "storageField": break;
-                case "stateOwner": break;
-                case "stateDeclaration": break;
-                case "extensionCore": break;
-                default: throw new FormatException($"Unprojected {field.Key} on BirPendingPropertyPlacement at {source.GetPath()}");
-            }
-        return new BirPendingPropertyPlacement
-        {
-            StorageOwner = Field<string>(fields, "storageOwner", value => value!.GetValue<string>()),
-            StorageField = Field<string>(fields, "storageField", value => value!.GetValue<string>()),
-            StateOwner = Field<string>(fields, "stateOwner", value => value!.GetValue<string>()),
-            StateDeclaration = Field<string>(fields, "stateDeclaration", value => value!.GetValue<string>()),
-            ExtensionCore = Field<string>(fields, "extensionCore", value => value!.GetValue<string>()),
-        };
-    }
-
     internal static BirPendingCompanionExtension ReadBirPendingCompanionExtension(JsonNode source)
     {
         var fields = source.AsObject();
@@ -254,13 +231,13 @@ internal static class BirGraphDom
             switch (field.Key)
             {
                 case "owner": break;
-                case "protectedNested": break;
+                case "ownerDefinition": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirStaticCarrier at {source.GetPath()}");
             }
         return new BirStaticCarrier
         {
             Owner = Field<string>(fields, "owner", value => value!.GetValue<string>()),
-            ProtectedNested = Field<string[]>(fields, "protectedNested", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
+            OwnerDefinition = Field<string>(fields, "ownerDefinition", value => value!.GetValue<string>()),
         };
     }
 
@@ -2236,7 +2213,7 @@ internal static class BirGraphDom
                 case "retKotlinType": break;
                 case "_preparedDelegateReturnArgument": break;
                 case "lateinit": break;
-                case "extensionCoreDeclarationId": break;
+                case "extensionWrapper": break;
                 case "nullableGenericRet": break;
                 case "nullableGenericSuspendRet": break;
                 case "declarationSourceName": break;
@@ -2250,7 +2227,7 @@ internal static class BirGraphDom
                 case "kotlinPropertyAccessorCarrier": break;
                 case "signatureOverrideDeclarations": break;
                 case "reflectedWitnessIndices": break;
-                case "roundtripPropertyPlacement": break;
+                case "lateinitQuery": break;
                 case "roundtripCompanionExtension": break;
                 case "retAttrs": break;
                 case "clrFinal": break;
@@ -2341,7 +2318,7 @@ internal static class BirGraphDom
             RetKotlinType = Field<TypeNode>(fields, "retKotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             _preparedDelegateReturnArgument = Field<bool>(fields, "_preparedDelegateReturnArgument", value => value!.GetValue<bool>()),
             Lateinit = Field<bool>(fields, "lateinit", value => value!.GetValue<bool>()),
-            ExtensionCoreDeclarationId = Field<string>(fields, "extensionCoreDeclarationId", value => value!.GetValue<string>()),
+            ExtensionWrapper = Field<bool>(fields, "extensionWrapper", value => value!.GetValue<bool>()),
             NullableGenericRet = Field<TypeNode>(fields, "nullableGenericRet", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGenericSuspendRet = Field<TypeNode>(fields, "nullableGenericSuspendRet", value => TypeNode.Parse(value!.GetValue<string>())),
             DeclarationSourceName = Field<string>(fields, "declarationSourceName", value => value!.GetValue<string>()),
@@ -2355,7 +2332,7 @@ internal static class BirGraphDom
             KotlinPropertyAccessorCarrier = Field<EventPropertySourceFacts>(fields, "kotlinPropertyAccessorCarrier", value => ReadEventPropertySourceFacts(value!)),
             SignatureOverrideDeclarations = Field<string[]>(fields, "signatureOverrideDeclarations", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
             ReflectedWitnessIndices = Field<int[]>(fields, "reflectedWitnessIndices", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
-            RoundtripPropertyPlacement = Field<BirPendingPropertyPlacement>(fields, "roundtripPropertyPlacement", value => ReadBirPendingPropertyPlacement(value!)),
+            LateinitQuery = Field<string>(fields, "lateinitQuery", value => value!.GetValue<string>()),
             RoundtripCompanionExtension = Field<BirPendingCompanionExtension>(fields, "roundtripCompanionExtension", value => ReadBirPendingCompanionExtension(value!)),
             RetAttrs = Field<BirAttribute[]>(fields, "retAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             ClrFinal = Field<bool>(fields, "clrFinal", value => value!.GetValue<bool>()),
@@ -2647,6 +2624,7 @@ internal static class BirGraphDom
                 case "methods": break;
                 case "properties": break;
                 case "attrs": break;
+                case "definitionKey": break;
                 case "kotlinType": break;
                 case "kotlinSupertypesPre": break;
                 case "_ownerConstraintDispatchBounds": break;
@@ -2667,7 +2645,6 @@ internal static class BirGraphDom
                 case "clrEvents": break;
                 case "underlying": break;
                 case "entries": break;
-                case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInterfaceDefinition at {source.GetPath()}");
             }
         return new BirInterfaceDefinition
@@ -2685,6 +2662,7 @@ internal static class BirGraphDom
             Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
             Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             _ownerConstraintDispatchBounds = Field<OwnerConstraintDispatchBounds>(fields, "_ownerConstraintDispatchBounds", value => OwnerConstraintDispatchBounds.ReadFrozenText(value!.GetValue<string>())),
@@ -2705,7 +2683,6 @@ internal static class BirGraphDom
             ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
             Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
-            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
@@ -2786,6 +2763,7 @@ internal static class BirGraphDom
                 case "entries": break;
                 case "attrs": break;
                 case "pos": break;
+                case "definitionKey": break;
                 case "kotlinSupertypesPre": break;
                 case "staticCarrier": break;
                 case "companionCarrier": break;
@@ -2808,7 +2786,6 @@ internal static class BirGraphDom
                 case "mods": break;
                 case "clrEvents": break;
                 case "underlying": break;
-                case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirEnumDefinition at {source.GetPath()}");
             }
         return new BirEnumDefinition
@@ -2821,6 +2798,7 @@ internal static class BirGraphDom
             Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             StaticCarrier = Field<BirStaticCarrier>(fields, "staticCarrier", value => ReadBirStaticCarrier(value!)),
             CompanionCarrier = Field<BirCompanionCarrier>(fields, "companionCarrier", value => ReadBirCompanionCarrier(value!)),
@@ -2843,7 +2821,6 @@ internal static class BirGraphDom
             Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
             ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
-            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
@@ -2884,6 +2861,7 @@ internal static class BirGraphDom
                 case "enumRich": break;
                 case "richEnum": break;
                 case "clrClassAbi": break;
+                case "definitionKey": break;
                 case "kotlinSupertypesPre": break;
                 case "_ownerConstraintDispatchBounds": break;
                 case "_syntheticFrameBound": break;
@@ -2899,7 +2877,6 @@ internal static class BirGraphDom
                 case "capturedTypeParams": break;
                 case "underlying": break;
                 case "entries": break;
-                case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirClassDefinition at {source.GetPath()}");
             }
         return new BirClassDefinition
@@ -2935,6 +2912,7 @@ internal static class BirGraphDom
             EnumRich = Field<bool>(fields, "enumRich", value => value!.GetValue<bool>()),
             RichEnum = Field<BirRichEnumDeclaration>(fields, "richEnum", value => ReadBirRichEnumDeclaration(value!)),
             ClrClassAbi = Field<bool>(fields, "clrClassAbi", value => value!.GetValue<bool>()),
+            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             _ownerConstraintDispatchBounds = Field<OwnerConstraintDispatchBounds>(fields, "_ownerConstraintDispatchBounds", value => OwnerConstraintDispatchBounds.ReadFrozenText(value!.GetValue<string>())),
             _syntheticFrameBound = Field<bool>(fields, "_syntheticFrameBound", value => value!.GetValue<bool>()),
@@ -2950,7 +2928,6 @@ internal static class BirGraphDom
             CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
             Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
-            DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 

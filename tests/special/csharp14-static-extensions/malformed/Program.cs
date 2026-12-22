@@ -72,7 +72,7 @@ if (mode is "core-visibility" or "forged-core")
 {
     fileAttributeType = md.AddTypeDefinition(
         TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
-        S("DotKt.Runtime.CompilerServices"), S("KotlinClrBindingAttribute"), attributeType,
+        S("DotKt.Runtime.CompilerServices"), S("KotlinDotKtAbiAttribute"), attributeType,
         firstField, fileAttributeCtor);
 }
 
@@ -140,7 +140,7 @@ if (mode is "core-visibility" or "forged-core")
     md.AddCustomAttribute(implementationMethod, fileAttributeCtor,
         StructuredAttr(blob =>
         {
-            SerString(blob, "clr-binding/1");
+            SerString(blob, "dotkt-abi/1");
             byte[] payload = [0x81, 0x09, 0xa4, .."Core"u8]; // M9
             blob.WriteInt32(payload.Length);
             blob.WriteBytes(payload);

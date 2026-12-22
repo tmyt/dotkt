@@ -54,11 +54,12 @@ internal sealed record DeclarationIdentityMetadata(
     IReadOnlyDictionary<int, TypeNode>? SignatureOverrides = null);
 
 internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds,
-    TypeNode[]? ConstructorParameters = null, TypeNode? SuspendResult = null)
+    TypeNode[]? ConstructorParameters = null, TypeNode? SuspendResult = null, string? Visibility = null)
 {
-    internal bool Matches(DeclarationIdentitySignature signature) =>
+    internal bool HasSameSlots(DeclarationIdentitySignature signature) =>
         Signature != null && TypeNodeDataEquality.Equal(Signature.ReturnType, signature.ReturnType)
-        && Same(Signature.Parameters, signature.Parameters);
+        && Signature.Parameters.Length == signature.Parameters.Length
+        && Signature.Parameters.Zip(signature.Parameters, TypeNodeDataEquality.Equal).All(equal => equal);
 
     // Positions are in the selected declaration, not the expanded CLI frame.
     // 0 denotes its result; parameters start at 1.
@@ -89,12 +90,9 @@ internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, I
         };
     }
 
-    internal bool Matches(IReadOnlyDictionary<int, TypeNode[]> bounds) =>
-        Bounds != null && Bounds.All(pair => pair.Value.Length == 0 || bounds.ContainsKey(pair.Key)) && bounds.All(pair =>
-            Bounds.TryGetValue(pair.Key, out var row) && Same(row, pair.Value));
-
-    private static bool Same(TypeNode[] a, TypeNode[] b) =>
-        a.Length == b.Length && a.Zip(b, TypeNodeDataEquality.Equal).All(equal => equal);
+    internal IReadOnlyDictionary<int, TypeNode[]> BoundDeltas(IReadOnlyDictionary<int, TypeNode[]> actual) =>
+        actual.Where(p => !Bounds!.TryGetValue(p.Key, out var row) || row.Length != p.Value.Length ||
+            !row.Zip(p.Value, TypeNodeDataEquality.Equal).All(equal => equal)).ToDictionary();
 }
 
 internal sealed record DeclarationIdentitySignature(TypeNode[] Parameters, TypeNode ReturnType, bool DirectSlots = false)
@@ -117,18 +115,15 @@ internal static class DeclarationIdentityCodec
 
     internal static void WriteFacts(ref MessagePackWriter writer, DeclarationIdentityMetadata value)
     {
-        // A frame or witness already requires a signature. Only an exception
-        // to the positional FIR mapping needs an additional field there.
-        bool implicitSignature = value.SignatureOverrides == null && value.Projection == (FirProjection.Signature | FirProjection.DirectSlots) &&
-            (value.NullableFrame != null || value.NullableWitness is { Length: > 0 });
+        // Frame expansion and the relation to the FIR signature are independent.
         writer.WriteMapHeader((value.DistinctName is null ? 0 : 1) + (value.SignatureAllocated ? 1 : 0)
-            + (value.ConstructorPrimary.HasValue ? 1 : 0) + (value.Signature is null || implicitSignature ? 0 : 1)
+            + (value.ConstructorPrimary.HasValue ? 1 : 0) + (value.Signature != null || value.Projection != FirProjection.None ? 1 : 0)
             + (value.Reified is null ? 0 : 1) + (value.NullableWitness is null ? 0 : 1)
             + (value.ReflectedWitness is null ? 0 : 1) + (value.NullableFrame is null ? 0 : 1));
         if (value.DistinctName is { } name) { writer.Write(1); IrMessagePack.WriteString(ref writer, name); }
         if (value.SignatureAllocated) { writer.Write(2); writer.Write(true); }
         if (value.ConstructorPrimary is bool primary) { writer.Write(3); writer.Write(primary); }
-        if (!implicitSignature && value.Projection != FirProjection.None)
+        if (value.Projection != FirProjection.None)
         {
             writer.Write(4);
             if (value.SignatureOverrides != null) writer.WriteArrayHeader(2);
@@ -143,7 +138,7 @@ internal static class DeclarationIdentityCodec
                 }
             }
         }
-        else if (!implicitSignature && value.Signature is { } signature)
+        else if (value.Signature is { } signature)
         {
             writer.Write(4);
             writer.WriteMapHeader(2);
@@ -163,7 +158,7 @@ internal static class DeclarationIdentityCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.DotKtAbiV1));
             var count = reader.ReadMapHeader();
             if (count > 8) throw new FormatException("invalid field count");
             string? name = null;
@@ -208,8 +203,6 @@ internal static class DeclarationIdentityCodec
             if (!reader.End) throw new FormatException("trailing data");
             if (primary.HasValue && !constructor || constructor && frame is not null)
                 throw new FormatException("constructor facts used on the wrong declaration");
-            if (signature is null && projection == FirProjection.None && (frame is not null || witness is { Length: > 0 }))
-                projection = FirProjection.Signature | FirProjection.DirectSlots;
             var sourceArity = frame?.SourceArity ?? physicalArity;
             CheckIndices(reified, sourceArity);
             CheckIndices(witness, sourceArity);

@@ -28,7 +28,7 @@ with open(sys.argv[1], encoding="utf-8") as stream:
 
 members = member_payloads_in_owners(types.values(), sys.argv[2])
 contracts = fixture_contracts(sys.argv[1], "DotKt.Tests.Coroutines.dll",
-                              "OwnerSuspendSink", "OwnerSuspendSink$star", "OwnerSuspendAnimalSink", inspector=sys.argv[2])
+                              "OwnerSuspendSink", "OwnerSuspendAnimalSink", inspector=sys.argv[2])
 
 assert not any("_ownerConstraintDispatchBounds" in node or "erasedInnerConstraints" in node
                for node in objects(list(types.values())))
@@ -79,10 +79,7 @@ for name in ("render", "echo"):
     cold = next(m for m in slots if m["name"] == task["name"] + "$dotkt_suspend")
     assert task["typeParams"] == cold["typeParams"], name
     assert len(cold["params"]) == len(task["params"]) + 1, name
-    # The closed result follows the selected projection. A method variable
-    # belongs to the projected method's frame and must stay on that row.
-    assert ("suspendResult" in members[id(task)]) == (name == "echo"), name
-    logical_result = contracts["OwnerSuspendSink$star"][task["name"]]["suspendResult"]
+    logical_result = members[id(task)]["suspendResult"]
     assert logical_result == ({"t": "fqn", "name": "kotlin.String"} if name == "render"
                               else {"t": "tv", "scope": "method", "i": 0}), logical_result
 

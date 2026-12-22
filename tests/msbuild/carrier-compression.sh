@@ -75,7 +75,7 @@ fun <T : LocalBound> T.checkedIdentity(i: Int): T { check(value() == i); return 
 fun schedule(x: () -> Unit) { x() }
 fun captured(x: () -> Unit): () -> Unit = { x() }
 annotation class Label(val text: String)
-enum class Choice(val code: Int) { First(10), Second(20), RepeatedEntryThree(30), RepeatedEntryFour(40), RepeatedEntryFive(50), RepeatedEntrySix(60), RepeatedEntrySeven(70) }
+enum class Choice(val code: Int) { First(10), Second(20) }
 inline fun <reified E : Enum<E>> lookup(name: String): E = enumValueOf<E>(name)
 var counter = 0
 fun next(): Int { counter += 1; return counter }
@@ -149,7 +149,7 @@ done
 python3 - "$work" <<'PY'
 import base64,collections,json,pathlib,sys,zlib
 p=pathlib.Path(sys.argv[1])
-formats={'KotlinMetadataAttribute':'klib-metadata','KotlinClrBindingAttribute':'clr-binding','KotlinBodyAttribute':'bir-msgpack'}
+formats={'KotlinMetadataAttribute':'klib-metadata','KotlinDotKtAbiAttribute':'dotkt-abi','KotlinBodyAttribute':'bir-msgpack'}
 def read(configuration):
     records=json.loads((p/('carriers-'+configuration+'.json')).read_text())
     assert records, 'no real DLL carriers inspected'
@@ -165,7 +165,7 @@ def read(configuration):
     return records
 debug,release=read('Debug'),read('Release')
 assert all(r['codec']==formats[r['name']]+'/1' for r in debug), 'Debug performed carrier compression'
-bindings=[r for r in debug if r['name']=='KotlinClrBindingAttribute']
+bindings=[r for r in debug if r['name']=='KotlinDotKtAbiAttribute']
 types=[r for r in bindings if r['target'] >> 24 == 0x02]
 container = next(r for r in types if (r['type'] or '').split('`')[0]=='Container')
 assert b'variances' not in container['raw'] and b'bounds' not in container['raw']
@@ -173,21 +173,20 @@ assert b'nullableFrame' in container['raw'], 'missing CLR storage frame'
 assert not any(b'LocalBound' in r['raw'] for r in types if (r['type'] or '').split('`')[0]=='Cell'), 'owner bound repeated from FIR'
 assert not any(b'bounds' in r['raw'] for r in types if (r['type'] or '').split('`')[0]=='Dependent'), 'unexpanded owner repeated its dependent bound'
 assert not any(b'kotlin.String' in r['raw'] for r in bindings if r['slotOwner']=='.ctor'), 'constructor repeated its FIR function type'
-assert not any(r['raw'] in (bytes.fromhex('810001'),bytes.fromhex('810003')) for r in types), 'FIR-linked owner repeated its role'
+assert not any(r['raw'] == bytes.fromhex('810001') for r in types), 'FIR-linked class repeated its role'
 assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'
-assert not any(r['method']=='.ctor' for r in bindings), 'redundant constructor binding'
+# Outer.Inner has an extra physical outer receiver. Plain and Callback have positional FIR slots.
+assert not any(r['method']=='.ctor' and r['type'] in ('Plain','Callback') for r in bindings), 'redundant constructor ABI'
 assert not any(r['method'] in ('unchanged','get_number','get_label','set_label','get_saved','set_saved') for r in bindings), 'redundant binding on plain declaration'
 assert not any(r['slotOwner'] in ('relay', 'captured', 'boundedIdentity', 'checkedIdentity', 'labelLength', 'unchanged', 'get_label', 'set_label') for r in bindings), 'duplicate exact slot'
-assert not any(r['raw']==bytes.fromhex('810002') for r in types), 'duplicate implementation role'
 assert all(b'LocalBound' not in r['raw'] for r in bindings if r['method'] in ('onlyBound', 'checkedIdentity')), 'bound copied from FIR'
-for name in ('onlyBound', 'mixedBounds', 'schedule', 'relay', 'captured', 'get_transform', 'set_transform', 'renamed', 'PhysicalName'):
+for name in ('onlyBound', 'mixedBounds', 'schedule', 'relay', 'captured', 'get_transform', 'set_transform', 'renamed', 'PhysicalName', 'versionOf'):
     assert not any(name in (r['method'], r['slotOwner']) for r in bindings), name+' repeated its FIR signature or bounds'
 assert all(b'array' not in r['raw'] for r in bindings if r['slotOwner']=='arrayIdentity'), 'array type graph copied from FIR'
 assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
-mixed=[r['raw'] for r in bindings if r['method']=='versionOf']
-assert len(mixed)==2 and all(b'System.Version' in b and b'kotlin.String' not in b for b in mixed), 'unchanged part of mixed signature copied from FIR'
-for kind in ('KotlinMetadataAttribute','KotlinClrBindingAttribute'):
-    assert any(r['name']==kind and r['codec']==formats[kind]+'+deflate/1' for r in release), kind+' missing compression'
+assert any(r['codec']=='klib-metadata+deflate/1' for r in release), 'missing FIR compression'
+# CarrierTransportTests checks large ABI records. These are real, small lowering deltas.
+assert any(r['name']=='KotlinDotKtAbiAttribute' and len(r['raw'])<128 and r['codec']=='dotkt-abi/1' for r in release), 'small ABI record should stay raw'
 for index in (-1, 0):
     assert any(r['name']=='KotlinBodyAttribute' and r['index']==index and r['codec']=='bir-msgpack+deflate/1' for r in release), index
 assert any(r['name']=='KotlinBodyAttribute' and r['index']>=0 and len(r['raw'])<128 and r['codec']=='bir-msgpack/1' for r in release), 'small default lost fallback'

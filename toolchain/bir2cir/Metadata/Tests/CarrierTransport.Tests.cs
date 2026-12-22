@@ -83,7 +83,7 @@ static class CarrierTransportTests
         var core = typeof(object).Assembly.Location;
         var refs = ReferenceMetadataIndex.Build([core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")]);
         var common = new[] {
-            "ClrBinding",
+            "DotKtAbi",
             "ClassifierIdentity", "CompanionInstance", "BasicEnum", "BasicEnumOrdinal", "EnumRuntimeApi",
         };
         var ordinary = new[] { "Metadata", "Body" };
@@ -111,7 +111,7 @@ static class CarrierTransportTests
             var args = new List<A>();
             if (slot == 1) args.Add(new A.Int32Value(3));
             var codec = definition.Name switch {
-                CompilerCarrierCatalog.Binding => BirCarrier.BindingV1,
+                CompilerCarrierCatalog.DotKtAbi => BirCarrier.DotKtAbiV1,
                 CompilerCarrierCatalog.KotlinMetadata => BirCarrier.KlibV1,
                 _ => BirCarrier.MessagePackV1,
             };

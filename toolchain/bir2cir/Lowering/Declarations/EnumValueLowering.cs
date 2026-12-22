@@ -22,7 +22,7 @@ static partial class EnumValueLowering
     }
 
     internal static BirFieldDeclaration RichInstanceField(BirClassDefinition owner, string selectedStorage) =>
-        owner.Fields.Value.Single(field => field.Name.Value == selectedStorage);
+        owner.Fields.Value.Single(field => field.DeclarationId.OrDefault() == selectedStorage);
 
     static BasicEnumMetadata ReferencedOrdinalMetadata(TypeNode enumType, ReferenceMetadataIndex refs)
     {

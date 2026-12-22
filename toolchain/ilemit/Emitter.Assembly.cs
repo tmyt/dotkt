@@ -305,8 +305,8 @@ sealed partial class Emitter
         foreach (var ti in _types.Values)
         {
             // #71 S2: EVERY attribute here — user annotations AND the Kotlin round-trip metadata ([NullableContext]/
-            // [KotlinTypeMetadata] on the type; [KotlinMemberMetadata]/[KotlinInline] on
-            // methods; [Nullable]/[KotlinSlotMetadata] in return position) — is an ordinary CIR `attrs`/`retAttrs`
+            // [KotlinDotKtAbi] on the type; [KotlinDotKtAbi]/[KotlinInline] on
+            // methods; [Nullable]/[KotlinDotKtAbi] in return position) — is an ordinary CIR `attrs`/`retAttrs`
             // entry that bir2cir (RoundtripMetadata) generated. ilemit only STAMPS them dumbly through BuildAttribute; the
             // Kotlin-semantic DECISION (which modifier -> which attribute) lives in bir2cir. A runtime-build CIR carries
             // none (the pass is skipped there), so there is nothing to strip.
@@ -658,7 +658,7 @@ sealed partial class Emitter
         if (m.SpecialName.OrDefault()) attrs |= MethodAttributes.SpecialName;
 
         // NOTE: a coroutine arrives here as ordinary CIR and nothing on this path knows it is one. The cold-core
-        // lowering (bir2cir) has already made the public `Task<T>` bridge its own method with KotlinMemberMetadata,
+        // lowering (bir2cir) has already made the public `Task<T>` bridge its own method with KotlinDotKtAbi,
         // and the cold
         // entry / state-machine class are plain methods/types. The Kotlin `suspend` modifier itself does not reach CIR.
 

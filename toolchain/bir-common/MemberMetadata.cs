@@ -14,9 +14,6 @@ internal enum MemberMetadataTarget { Method, Constructor, Field }
 internal enum MethodRole { Inherited = 13, Projection = 14, Continuation = 15, ConstructorFactory = 16, ConstraintEntry = 17, ConstraintDispatch = 18, ConstructedDispatch = 19, InheritedProjection = 21 }
 internal sealed record MethodLink(MethodRole Role, byte[] Rows, string[]? Sources = null)
 {
-    internal static bool SuppliesResult(MethodRole role) =>
-        role is MethodRole.Projection or MethodRole.ConstraintEntry or MethodRole.ConstructedDispatch;
-
     internal int Row(int index = 0) =>
         System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(Rows.AsSpan(index * sizeof(int)));
 }
@@ -70,8 +67,6 @@ internal sealed record MemberPropertyAccessor(string? Name = null, string? Kind 
     }
 }
 
-internal sealed record MemberPropertyStorage(string Owner, string Field);
-internal sealed record MemberLateinitState(string Owner, string Declaration);
 internal sealed record MemberCompanionExtension(TypeNode.Fqn Receiver, string Name, string Kind);
 
 internal sealed record MemberMetadata(
@@ -81,10 +76,8 @@ internal sealed record MemberMetadata(
     IReadOnlyDictionary<int, TypeNode[]>? Bounds = null,
     MemberSuspendResult? SuspendResult = null,
     MemberPropertyAccessor? Accessor = null,
-    MemberPropertyStorage? Storage = null,
-    MemberLateinitState? LateinitState = null,
+    string? LateinitState = null,
     MemberCompanionExtension? CompanionExtension = null,
-    string? ExtensionCore = null,
     MemberInnerFactory? InnerFactory = null,
     MemberInvocationPlan? InvocationPlan = null,
     SlotMetadata? FieldSlot = null,
@@ -92,16 +85,16 @@ internal sealed record MemberMetadata(
     DeclarationIdentityMetadata? Callable = null)
 {
     internal bool IsEmpty => Flags == MemberFlags.None && Visibility is null && Origin is null &&
-        Bounds is null && SuspendResult is null && Accessor is null && Storage is null &&
-        LateinitState is null && CompanionExtension is null && ExtensionCore is null &&
+        Bounds is null && SuspendResult is null && Accessor is null &&
+        LateinitState is null && CompanionExtension is null &&
         InnerFactory is null && InvocationPlan is null && FieldSlot is null && Link is null && Callable is null;
 }
 
 internal static class MemberMetadataCodec
 {
-    internal const string AttributeName = CompilerCarrierCatalog.Binding;
+    internal const string AttributeName = CompilerCarrierCatalog.DotKtAbi;
     private const int Flags = 0, Visibility = 1, Origin = 2, Bounds = 3, SuspendResult = 4;
-    private const int Accessor = 5, Storage = 6, LateinitState = 7, CompanionExtension = 8, ExtensionCore = 9;
+    private const int Accessor = 5, LateinitState = 7, CompanionExtension = 8;
     private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.InheritedProjection;
     private const MemberFlags SupportedFlags = MemberFlags.PhysicalParameterRoles | MemberFlags.NonPositionalSlots | MemberFlags.Suspend |
         MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
@@ -124,7 +117,7 @@ internal static class MemberMetadataCodec
     {
         try
         {
-            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.BindingV1));
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.DotKtAbiV1));
             var count = reader.ReadMapHeader();
             if (count < 1 || count > Last + 1) throw new FormatException("invalid field count");
             var seen = 0;
@@ -134,10 +127,8 @@ internal static class MemberMetadataCodec
             Dictionary<int, TypeNode[]>? bounds = null;
             MemberSuspendResult? suspendResult = null;
             MemberPropertyAccessor? accessor = null;
-            MemberPropertyStorage? storage = null;
-            MemberLateinitState? lateinitState = null;
+            string? lateinitState = null;
             MemberCompanionExtension? companionExtension = null;
-            string? extensionCore = null;
             MemberInnerFactory? innerFactory = null;
             MemberInvocationPlan? invocationPlan = null;
             SlotMetadata? fieldSlot = null;
@@ -157,17 +148,15 @@ internal static class MemberMetadataCodec
                     case Bounds: bounds = ReadBounds(ref reader, sourceArity); break;
                     case SuspendResult: suspendResult = ReadSuspendResult(ref reader); break;
                     case Accessor: accessor = ReadAccessor(ref reader, module); break;
-                    case Storage: storage = ReadStorage(ref reader); break;
-                    case LateinitState: lateinitState = ReadLateinitState(ref reader, module); break;
+                    case LateinitState: lateinitState = DefinitionOperands.Read(ref reader, module); break;
                     case CompanionExtension: companionExtension = ReadCompanionExtension(ref reader); break;
-                    case ExtensionCore: extensionCore = IrMessagePack.ReadString(ref reader); break;
                     case InnerFactory: innerFactory = MemberInvocationCodec.ReadInner(ref reader, module); break;
                     case FieldSlot:
-                        fieldSlot = SlotMetadataCodec.Decode(BirCarrier.BindingV1, reader.ReadRaw().ToArray(), SlotMetadataTarget.Field);
+                        fieldSlot = SlotMetadataCodec.Decode(BirCarrier.DotKtAbiV1, reader.ReadRaw().ToArray(), SlotMetadataTarget.Field);
                         break;
                     case InvocationPlan: invocationPlan = MemberInvocationCodec.ReadPlan(ref reader, module); break;
                     case Callable:
-                        callable = DeclarationIdentityCodec.Decode(BirCarrier.BindingV1, reader.ReadRaw().ToArray(),
+                        callable = DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1, reader.ReadRaw().ToArray(),
                             physicalFrame?.MethodArity ?? sourceArity, target == MemberMetadataTarget.Constructor, $"{module:N}:{token:X8}");
                         sourceArity = callable.NullableFrame?.SourceArity ?? sourceArity;
                         break;
@@ -183,14 +172,14 @@ internal static class MemberMetadataCodec
             }
             if (!reader.End) throw new FormatException("trailing member data");
             var value = new MemberMetadata(flags, visibility, origin, bounds, suspendResult,
-                accessor, storage, lateinitState, companionExtension, extensionCore, innerFactory, invocationPlan, fieldSlot, link, callable);
+                accessor, lateinitState, companionExtension, innerFactory, invocationPlan, fieldSlot, link, callable);
             Validate(value, target, sourceArity, physicalFrame);
             return value;
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
             or OverflowException or NotSupportedException or EndOfStreamException or MessagePackSerializationException)
         {
-            throw new InvalidDataException("malformed [KotlinMemberMetadata] payload: " + ex.Message, ex);
+            throw new InvalidDataException("malformed [KotlinDotKtAbi] member payload: " + ex.Message, ex);
         }
     }
 
@@ -199,8 +188,7 @@ internal static class MemberMetadataCodec
     {
         if (value.IsEmpty || sourceArity < 0 || (value.Flags & ~SupportedFlags) != 0)
             throw new FormatException("invalid member facts");
-        if ((value.Flags & MemberFlags.Suspend) != 0 && value.SuspendResult is null &&
-            !(value.Link is { Rows.Length: sizeof(int) } link && MethodLink.SuppliesResult(link.Role)))
+        if ((value.Flags & MemberFlags.Suspend) != 0 && value.SuspendResult is null)
             throw new FormatException("suspend member has no logical result");
         if (value.Visibility is not (null or "private" or "protected" or "internal" or "public"))
             throw new FormatException("invalid member visibility");
@@ -211,7 +199,7 @@ internal static class MemberMetadataCodec
         };
         if ((value.Flags & ~allowedFlags) != 0 || (target != MemberMetadataTarget.Method &&
             (value.Origin is not null || value.Bounds is not null || value.SuspendResult is not null ||
-                value.Accessor is not null || value.Storage is not null || value.LateinitState is not null || value.ExtensionCore is not null ||
+                value.Accessor is not null || value.LateinitState is not null ||
                 value.InnerFactory is not null || value.InvocationPlan is not null)))
             throw new FormatException("member facts on an unsupported target");
         if (value.Origin is { } origin &&
@@ -227,10 +215,6 @@ internal static class MemberMetadataCodec
                 (accessor.InheritedEventAdderKey is not null &&
                     (!accessor.Inherited || accessor.InheritedEventAdderKey.Length == 0 || accessor.EventAdderId is not null))))
             throw new FormatException("invalid property accessor facts");
-        if (value.Storage is { } storage && (string.IsNullOrEmpty(storage.Owner) || string.IsNullOrEmpty(storage.Field)))
-            throw new FormatException("invalid property storage edge");
-        if (value.LateinitState is { } state && (string.IsNullOrEmpty(state.Owner) || string.IsNullOrEmpty(state.Declaration)))
-            throw new FormatException("invalid lateinit state edge");
         if (value.CompanionExtension is { } extension &&
             (extension.Receiver is not { Args: null } || string.IsNullOrEmpty(extension.Name) || (target switch {
                 MemberMetadataTarget.Field => extension.Kind != "field",
@@ -238,7 +222,6 @@ internal static class MemberMetadataCodec
                 _ => true,
             })))
             throw new FormatException("invalid companion extension facts");
-        if (value.ExtensionCore is { Length: 0 }) throw new FormatException("empty extension core name");
         MemberInvocationCodec.Validate(value.InnerFactory, value.InvocationPlan, physicalFrame);
     }
 
@@ -246,8 +229,8 @@ internal static class MemberMetadataCodec
     {
         writer.WriteMapHeader((value.Flags != MemberFlags.None ? 1 : 0) + (value.Visibility is null ? 0 : 1)
             + (value.Origin is null ? 0 : 1) + (value.Bounds is null ? 0 : 1) + (value.SuspendResult is null ? 0 : 1)
-            + (value.Accessor is null ? 0 : 1) + (value.Storage is null ? 0 : 1) + (value.LateinitState is null ? 0 : 1)
-            + (value.CompanionExtension is null ? 0 : 1) + (value.ExtensionCore is null ? 0 : 1)
+            + (value.Accessor is null ? 0 : 1) + (value.LateinitState is null ? 0 : 1)
+            + (value.CompanionExtension is null ? 0 : 1)
             + (value.InnerFactory is null ? 0 : 1) + (value.InvocationPlan is null ? 0 : 1)
             + (value.FieldSlot is null ? 0 : 1) + (value.Link is null ? 0 : 1) + (value.Callable is null ? 0 : 1));
         if (value.Callable is { } callable)
@@ -302,19 +285,10 @@ internal static class MemberMetadataCodec
             if (accessor.Inherited) { writer.Write("inherited"); writer.Write(true); }
             WriteText(ref writer, "inheritedEventAdderKey", accessor.InheritedEventAdderKey);
         }
-        if (value.Storage is { } storage)
-        {
-            writer.Write(Storage);
-            writer.WriteMapHeader(2);
-            WriteText(ref writer, "owner", storage.Owner);
-            WriteText(ref writer, "field", storage.Field);
-        }
         if (value.LateinitState is { } state)
         {
             writer.Write(LateinitState);
-            writer.WriteMapHeader(2);
-            WriteText(ref writer, "owner", state.Owner);
-            writer.Write("declaration"); DefinitionOperands.Write(ref writer, state.Declaration, operands);
+            DefinitionOperands.Write(ref writer, state, operands);
         }
         if (value.CompanionExtension is { } extension)
         {
@@ -324,7 +298,6 @@ internal static class MemberMetadataCodec
             WriteText(ref writer, "name", extension.Name);
             WriteText(ref writer, "kind", extension.Kind);
         }
-        if (value.ExtensionCore is { } core) { writer.Write(ExtensionCore); IrMessagePack.WriteString(ref writer, core); }
         if (value.InnerFactory is { } inner) { writer.Write(InnerFactory); MemberInvocationCodec.WriteInner(ref writer, inner, operands); }
         if (value.InvocationPlan is { } plan) { writer.Write(InvocationPlan); MemberInvocationCodec.WritePlan(ref writer, plan, operands); }
         if (value.FieldSlot is { } slot) { writer.Write(FieldSlot); SlotMetadataCodec.WriteField(ref writer, slot); }
@@ -366,35 +339,6 @@ internal static class MemberMetadataCodec
                 default: throw new FormatException("unknown or duplicate accessor field");
             }
         return new(name, kind, association, source, eventAdderId, inherited, inheritedAdderKey);
-    }
-
-    private static MemberPropertyStorage ReadStorage(ref MessagePackReader reader)
-    {
-        if (reader.ReadMapHeader() != 2) throw new FormatException("invalid property storage field count");
-        string? owner = null, field = null;
-        for (var i = 0; i < 2; i++)
-            switch (IrMessagePack.ReadString(ref reader))
-            {
-                case "owner" when owner is null: owner = IrMessagePack.ReadString(ref reader); break;
-                case "field" when field is null: field = IrMessagePack.ReadString(ref reader); break;
-                default: throw new FormatException("unknown or duplicate property storage field");
-            }
-        return new(owner ?? throw new FormatException("missing storage owner"), field ?? throw new FormatException("missing storage field"));
-    }
-
-    private static MemberLateinitState ReadLateinitState(ref MessagePackReader reader, Guid module)
-    {
-        if (reader.ReadMapHeader() != 2) throw new FormatException("invalid lateinit state field count");
-        string? owner = null, declaration = null;
-        for (var i = 0; i < 2; i++)
-            switch (IrMessagePack.ReadString(ref reader))
-            {
-                case "owner" when owner is null: owner = IrMessagePack.ReadString(ref reader); break;
-                case "declaration" when declaration is null: declaration = DefinitionOperands.Read(ref reader, module); break;
-                default: throw new FormatException("unknown or duplicate lateinit state field");
-            }
-        return new(owner ?? throw new FormatException("missing lateinit state owner"),
-            declaration ?? throw new FormatException("missing lateinit state declaration"));
     }
 
     private static MemberCompanionExtension ReadCompanionExtension(ref MessagePackReader reader)

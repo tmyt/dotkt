@@ -7,19 +7,9 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// ROUNDTRIP-METADATA GENERATION (#71 S2). bir2cir GENERATES every Kotlin round-trip metadata attribute — as ordinary
-// CIR `attrs`/`retAttrs` entries {attr:fqn,args:[…]} + the embedded attribute-class DEFS — and ilemit only STAMPS them
-// dumbly through its generic BuildCab/ConstArgValue path. This is the "ilemit knows NO Kotlin" endgame: the whole
-// [Kotlin*]/[Nullable]/[NullableContext] generation block + EnsureKotlinAttrs + every Apply* was deleted from ilemit;
-// the Kotlin-semantic DECISION (which modifier -> which attribute, the flags bit-pack, the scalar-vs-array Nullable
-// collapse) now lives HERE, the Kotlin<->CLR layer.
-//
-// Runs in the ref (metadata) + app builds — the two that carry the round-trip surface — and is SKIPPED in the runtime
-// build (`!SubstituteStdlibBuild`), except assembly-level alias declarations, which are encoded at the input
-// boundary and survive in both stdlib twins. This gate REPLACES ilemit's deleted `_stripMetadata`. Reads the already-
-// materialized facts (post-BirTypeLowering): mods(infix/operator/suspend/inline/fun/sealed), suspendBridge,
-// retNullableFlags/nullableFlags (DeclNullableFlags), retSuspendFnType/suspendFnType (BirTypeLowering's suspend-fn-type
-// erasure records the pre-erasure shape as this fact), readOnly, and the S1 `inlineBir` carrier string.
+// kotc owns the FIR source graph. bir2cir binds its definition operands,
+// records only remaining ABI decisions and authors concrete CIR attributes.
+// ilemit fixes the selected row operands and emits the attributes unchanged.
 //
 // The referenced DotKt.Runtime.CompilerServices.* carrier defs are emitted once per assembly in a synthetic CIR file.
 // The standard NullableAttribute/NullableContextAttribute types are target-BCL declarations and each
@@ -72,6 +62,9 @@ static partial class RoundtripMetadata
         foreach (var file in files)
         {
             var types = file.Types.OrEmpty();
+            foreach (var type in types)
+                if (type.DefinitionKey.OrDefault() is { } typeKey)
+                    definitions.Add(typeKey, typeKey);
             foreach (var field in file.Fields.OrEmpty().Concat(types.SelectMany(t => t.Fields.OrEmpty())))
                 if (FieldDefinitionKey(field, true) is { } fieldKey)
                     definitions.Add(fieldKey, fieldKey);
@@ -96,11 +89,9 @@ static partial class RoundtripMetadata
         internal readonly HashSet<BirFunctionDeclaration> NativeSlots = new(ReferenceEqualityComparer.Instance);
         internal readonly HashSet<string> Transformed = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FirMethodTypes> Types = new(StringComparer.Ordinal);
-        internal readonly Dictionary<string, string> Names = new(StringComparer.Ordinal);
-        internal readonly Dictionary<string, TypeNode> SuspendResults = new(StringComparer.Ordinal);
         internal readonly List<string> Supplemental = [];
         internal readonly List<(BirFileDeclaration File, byte[] Payload, List<(int Offset, string Key)> References)> Modules = [];
-        internal readonly Dictionary<IBirTypeDeclaration, FirOwner> Owners = new(ReferenceEqualityComparer.Instance);
+        internal readonly Dictionary<string, FirOwner> Owners = new(StringComparer.Ordinal);
     }
 
     internal static FirLinks IndexSourceDeclarations(IEnumerable<BirFileDeclaration> files,
@@ -108,8 +99,6 @@ static partial class RoundtripMetadata
     {
         var linked = new FirLinks();
         var roles = new Dictionary<string, (bool Receiver, int Contexts)>(StringComparer.Ordinal);
-        var topLevel = new HashSet<string>(StringComparer.Ordinal);
-        var members = new Dictionary<string, FirOwner>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.KotlinMetadata.HasValue))
         {
             var reader = new MessagePack.MessagePackReader(Convert.FromBase64String(file.KotlinMetadata.Value));
@@ -141,15 +130,15 @@ static partial class RoundtripMetadata
                     var part = DotKt.Klib.Metadata.PackageFragment.Parser.ParseFrom(
                         System.Buffers.BuffersExtensions.ToArray(module.ReadBytes().Value));
                     KlibStringTables.RestoreIndexedTable(part.Strings);
-                    foreach (var link in new FirCallableTypes(part).Links())
+                    var declarations = new FirCallableTypes(part);
+                    foreach (var (operand, source) in declarations.TypeLinks())
+                        linked.Owners.Add(references[operand - 1].Key, source);
+                    foreach (var link in declarations.Links())
                     {
                         var selected = references[link.Operand - 1].Key;
+                        // A field-like event selects its adder, not a source declaration of that method.
+                        if (!linked.Contains(selected)) continue;
                         roles[selected] = (link.Receiver, link.Contexts);
-                        // An indirect operand (event property -> adder) selects
-                        // the Event row, not a Kotlin declaration of the method.
-                        if (link.Name != null && linked.Contains(selected)) linked.Names[selected] = link.Name;
-                        if (link.TopLevel) topLevel.Add(selected);
-                        else members.Add(selected, link.Owner);
                         if (link.Types != null && !linked.Transformed.Contains(selected))
                             linked.Types.Add(selected, link.Types);
                     }
@@ -161,56 +150,13 @@ static partial class RoundtripMetadata
         }
         if (ordinary)
         {
-            PreferFirOwners(files, topLevel, members, linked);
             foreach (var file in files)
                 foreach (var method in file.Methods.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
-                    if (method.RoundtripDeclarationIdentity.OrDefault() is { } identity &&
-                        identity.DeclarationId.OrDefault() is { } key)
-                    {
-                        // A generated entry can share a selected callable's
-                        // logical name, or just the CLI spelling of a helper.
-                        linked.Names.TryAdd(key, identity.DeclarationSourceName.OrDefault() ?? method.Name.Value);
-                        if (roles.TryGetValue(key, out var layout))
-                            PreferFirRoles(method, layout.Receiver, layout.Contexts);
-                    }
+                    if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } key &&
+                        roles.TryGetValue(key, out var layout))
+                        PreferFirRoles(method, layout.Receiver, layout.Contexts);
         }
         return linked;
-    }
-
-    // Use selected MethodDefs (including the adder selected for a field-like
-    // event), not source callable IDs. A facade can span multiple files.
-    static void PreferFirOwners(IEnumerable<BirFileDeclaration> files, HashSet<string> topLevel,
-        Dictionary<string, FirOwner> members, FirLinks linked)
-    {
-        static bool Linked(BirRoundtripDeclarationIdentity source, HashSet<string> selected) =>
-            source?.DeclarationId.OrDefault() is { } key && selected.Contains(key);
-        var facades = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var file in files)
-        {
-            if (file.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel)))
-                facades.Add(file.FileClass.Value);
-            foreach (var type in file.Types.OrEmpty())
-            {
-                var sources = type.Ctors.OrEmpty().Select(c => c.RoundtripDeclarationIdentity.OrDefault())
-                    .Concat(type.Methods.OrEmpty().Where(m => !m.Static.OrDefault()).Select(m => m.RoundtripDeclarationIdentity.OrDefault()))
-                    .Select(d => d?.DeclarationId.OrDefault() is string key ? members.GetValueOrDefault(key) : null)
-                    .Where(o => o != null).Distinct().Take(2).ToArray();
-                bool ownsTopLevel = type.Methods.OrEmpty().Any(m => Linked(m.RoundtripDeclarationIdentity.OrDefault(), topLevel));
-                if (type.RoundtripTypeFacts is { Role: KotlinTypeRole.Authored } &&
-                    // A moved top-level declaration would identify a facade on
-                    // import. Keep an explicit role for its actual class instead.
-                    !ownsTopLevel && sources is [var source])
-                    linked.Owners.Add(type, source);
-                // CLR already carries CompilerGenerated. An explicit exception is
-                // needed only if this owner also hosts a source declaration.
-                if (type.RoundtripTypeFacts is { Role: KotlinTypeRole.Implementation } implementation &&
-                    type.Generated.OrDefault() && type is not BirEnumDefinition && sources.Length == 0 && !ownsTopLevel)
-                    type.RoundtripTypeFacts = implementation with { Role = KotlinTypeRole.None };
-            }
-        }
-        foreach (var file in files)
-            if (file.RoundtripMetadataPending.OrDefault() && facades.Contains(file.FileClass.Value))
-                file.RoundtripMetadataPending = default;
     }
 
     // Record actual callable entries, not a prediction made before their

@@ -26,7 +26,10 @@ internal sealed record CompilerCarrier(string Name, ImmutableArray<CarrierArgume
 internal static class CompilerCarrierCatalog
 {
     internal const string Namespace = "DotKt.Runtime.CompilerServices.";
-    internal const string Binding = Namespace + "KotlinClrBindingAttribute";
+    // Stores only DotKt-specific ABI facts that cannot be obtained from Kotlin metadata or ECMA-335 metadata.
+    // "Obtained" means following explicit links, not inferring relationships from names or signatures.
+    // Document the consumer, missing fact and avoided inference in design-kotlin-metadata-attributes.md.
+    internal const string DotKtAbi = Namespace + "KotlinDotKtAbiAttribute";
     internal const string KotlinMetadata = Namespace + "KotlinMetadataAttribute";
     internal const string ClassifierIdentity = Namespace + "KotlinClassifierIdentityAttribute";
     internal const string CompanionInstance = Namespace + "KotlinCompanionInstanceAttribute";
@@ -40,7 +43,7 @@ internal static class CompilerCarrierCatalog
     internal static readonly ImmutableArray<CompilerCarrier> Definitions = [
         new(KotlinMetadata, Payload, CarrierSite.Assembly, CarrierMode.Ordinary, CodecSlot: 0),
         // The CLR row determines the schema. A field owns one member record including its slot.
-        new(Binding, Payload, CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor |
+        new(DotKtAbi, Payload, CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor |
             CarrierSite.Field | CarrierSite.LiteralField | CarrierSite.Parameter | CarrierSite.Return, CarrierMode.Both, CodecSlot: 0),
         new(ClassifierIdentity, [CarrierArgument.Type, CarrierArgument.Type, CarrierArgument.String, CarrierArgument.Boolean],
             CarrierSite.Type, CarrierMode.Both, TrimInterfacesSlot: 1),

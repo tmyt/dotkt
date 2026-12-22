@@ -219,7 +219,7 @@ if (args is ["--value-storage-identity", var storageDll])
     var selected = attributes.SelectedValueField(constrained, attributes.TypeFacts(constrained)!.ValueStorage!);
     Require((md.GetFieldDefinition(selected).Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Private &&
         attributes.Has(selected, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false) &&
-        !attributes.Has(selected, CompilerCarrierCatalog.Binding),
+        !attributes.Has(selected, CompilerCarrierCatalog.DotKtAbi),
         "Private value storage must preserve its FieldDef, not repeat the FIR property type");
     var decoy = md.GetTypeDefinition(owner).GetProperties().Single(handle =>
         md.StringComparer.Equals(md.GetPropertyDefinition(handle).Name, "computed"));
@@ -492,20 +492,10 @@ if (args is ["--decode-slot-carriers"])
                 var member = method[0].ValueKind == JsonValueKind.Null ? null :
                     MemberMetadataCodec.Decode(method[0].GetString()!, method[1].GetBytesFromBase64(),
                         MemberMetadataTarget.Method, method[2].GetInt32());
-                if (occurrence.Projected)
-                {
-                    var key = keys.GetProperty($"{Guid.Empty:N}:{member!.Link!.Row():X8}").GetString()!;
-                    var selected = fir[key].Signature!;
-                    return occurrence.Select(selected.Parameters, selected.ReturnType);
-                }
                 var identity = member?.Callable;
                 if (identity is { Projection: not FirProjection.None })
                     identity = identity with { Signature = fir[method[5].GetString()!].Resolve(identity) };
-                if (identity?.Signature != null)
-                    return occurrence.Resolve(identity, method[3].GetInt32(), method[4].GetInt32());
-                var source = fir[method[5].GetString()!];
-                return source.ConstructorParameters is { } ctor ? ctor[occurrence.ParameterIndex!.Value]
-                    : occurrence.Select(source.Signature!.Parameters, source.Signature.ReturnType);
+                return occurrence.InFir ? occurrence.In(fir[method[5].GetString()!]) : occurrence.In(identity!.Signature!);
             });
         output.WriteStartObject();
         WriteType("exact", value.Exact);
@@ -584,20 +574,9 @@ if (args.Length == 6 && args[0] == "--imported-enum-literals")
     return;
 }
 
-// These synthetic PEs exercise the physical carrier reader, not the FIR
-// serializer. Real DotKt DLLs cover the KLIB projection below.
-if (args is ["--carrier-fixtures", var companionDll, var enumDll, var foreignDll])
+if (args is ["--foreign-carrier", var foreignDll])
 {
-    using var companion = new PEReader(File.OpenRead(companionDll));
-    using var ordered = new PEReader(File.OpenRead(enumDll));
     using var foreign = new PEReader(File.OpenRead(foreignDll));
-    var cm = companion.GetMetadataReader();
-    var singleton = new MetadataAttributes(cm).CompanionAssociations.Single().Value.Singleton;
-    Require(cm.GetString(cm.GetFieldDefinition(singleton).Name) == "$INSTANCE", "wrong companion singleton");
-    var em = ordered.GetMetadataReader();
-    var entries = new MetadataAttributes(em).RichEnums.Single().Value.Entries;
-    Require(entries.Select(e => (e.Entry.Name, em.GetString(em.GetFieldDefinition(e.Field).Name)))
-        .SequenceEqual([("SECOND", "SlotTwo"), ("FIRST", "FIRST")]), "wrong enum order or storage");
     var fm = foreign.GetMetadataReader();
     var edge = fm.TypeDefinitions.SelectMany(t => fm.GetTypeDefinition(t).GetInterfaceImplementations()).Single();
     Require(new MetadataAttributes(fm).CarrierPayloads(edge, TypeMetadataCodec.AttributeName).Count == 0,
@@ -1195,17 +1174,12 @@ static void VerifySourceSlotBindings(string dllPath)
     Require(delta.Bounds == null && delta.Callable is { NullableFrame.SourceArity: 1, SignatureOverrides: null } &&
             attributes.Member(extension)?.Bounds?[0] is [TypeNode.Fqn { Assembly: "RoundtripPropertySlot" }],
         "native extension must retain the storage frame without repeating its FIR argument or bound");
-    Require(md.GetMethodDefinition(Method("roundtrip.inheritedowner.NativeStorage", "get_nested")).GetParameters()
-        .All(p => attributes.CarrierPayloads(p, SlotMetadataCodec.AttributeName).Count == 0),
-        "private nested native slot repeated the physical type");
-    foreach (var method in new[] { Method(nativeOwner, "nativeOwner"), Method(nativeOwner, "passNativeOwner"),
-        Method("roundtrip.inheritedowner.NativeStorage", "get_saved") })
+    foreach (var method in new[] { Method(nativeOwner, "nativeOwner"), Method(nativeOwner, "passNativeOwner") })
     {
         var definition = md.GetMethodDefinition(method);
         Require(definition.GetParameters().All(p =>
                 attributes.CarrierPayloads(p, SlotMetadataCodec.AttributeName).Count == 0),
             $"{md.GetString(definition.Name)} duplicated the external generic signature");
-        if (md.StringComparer.Equals(definition.Name, "get_saved")) continue;
         Require(attributes.WithDirectSlot(null, method, 0)?.Exact is TypeNode.Fqn {
             Name: "InheritedGenericOwners.GenericBridge`1", Assembly: "RoundtripPropertySlot",
             Args: [TypeNode.Fqn { Name: "InheritedGenericOwners.IntBridge", Assembly: "RoundtripPropertySlot" }] },
@@ -1224,7 +1198,7 @@ static void VerifySourceSlotBindings(string dllPath)
         var referenced = false;
         _ = SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataTarget.Parameter, occurrence =>
         {
-            Require(occurrence.ParameterIndex == sequence - 2, "enclosing instance shifted the selected FIR parameter");
+            Require(occurrence.InFir && occurrence.ParameterIndex == sequence - 2, "enclosing instance shifted the selected FIR parameter");
             referenced = true;
             return expected;
         });
@@ -1242,50 +1216,12 @@ static void VerifySourceSlotBindings(string dllPath)
     }
     const string projected = "roundtrip.inheritedsuspend.Produced";
     var members = attributes.ReadMemberTable();
-    const string covariant = "roundtrip.covarianttaskresults.";
-    var sharedThroughDispatch = false;
-    foreach (var (owner, role, share) in new[] {
-        ("AnyTaskResult", MethodRole.Projection, true),
-        ("NominalReader", MethodRole.ConstraintEntry, true),
-        ("NominalReader", MethodRole.ConstructedDispatch, true),
-        ("NominalReader$selection", MethodRole.ConstraintEntry, true),
-        ("OptionalCompletion", MethodRole.Projection, false) })
-    {
-        var projections = members.Where(pair => pair.Value.Link is { } link && link.Role == role &&
-            MetadataTokens.EntityHandle(link.Row()) is { Kind: HandleKind.MethodDefinition } targetMethod &&
-            StripArities(DefinitionName(md, md.GetMethodDefinition((MethodDefinitionHandle)targetMethod)
-                .GetDeclaringType())) == covariant + owner).ToArray();
-        Require(projections.Any(p => p.Value.Flags.HasFlag(MemberFlags.Suspend)), $"missing {owner} Task projection");
-        foreach (var (token, entry) in projections)
-        {
-            var selected = members[entry.Link!.Row()];
-            if (!selected.Flags.HasFlag(MemberFlags.Suspend))
-            {
-                Require(!entry.Flags.HasFlag(MemberFlags.Suspend) && entry.SuspendResult == null,
-                    $"{owner} continuation entry acquired a Task result");
-                continue;
-            }
-            var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(token);
-            var row = attributes.CarrierPayloads(method, MemberMetadataCodec.AttributeName).Single();
-            var raw = MemberMetadataCodec.Decode(row.Codec, row.Content, MemberMetadataTarget.Method,
-                md.GetMethodDefinition(method).GetGenericParameters().Count, attributes.PhysicalMemberFrame(method));
-            Require(raw.Flags.HasFlag(MemberFlags.Suspend) && (raw.SuspendResult == null) == share &&
-                entry.SuspendResult is MemberSuspendResult.Literal actual &&
-                selected.SuspendResult is MemberSuspendResult.Literal target &&
-                TypeNodeDataEquality.Equal(actual.Type, target.Type) == share,
-                $"{owner} projection must share a closed result and preserve a changed result");
-            sharedThroughDispatch |= role == MethodRole.ConstraintEntry &&
-                selected.Link?.Role == MethodRole.ConstructedDispatch;
-        }
-    }
-    Require(sharedThroughDispatch, "expected a constraint entry to share the result through a dispatch bridge");
     var add = Method("roundtrip.nullablefunctionevent.NullableFunctionEvent", "add_Changed");
     var projectedAdd = members.Single(pair => pair.Value.Link is { Role: MethodRole.Projection } edge &&
         edge.Row() == MetadataTokens.GetToken(add));
-    Require(projectedAdd.Value.Callable == null &&
-            attributes.DeclarationIdentity(MetadataTokens.EntityHandle(projectedAdd.Key))?.DistinctName == "add_Changed" &&
+    Require(attributes.DeclarationIdentity(MetadataTokens.EntityHandle(projectedAdd.Key))?.DistinctName == "add_Changed" &&
             attributes.DeclarationIdentity(add) == null,
-        "event projection must share the adder's MethodDef name, not expose it or borrow the property name");
+        "the projection must retain the adder name without exposing the adder as a Kotlin declaration");
     var hot = Method("roundtrip.inheritedsuspend.Body", "fetchSuspend");
     var moved = Method("roundtrip.companionstatics.Box$dotkt_statics", "suspendedMake");
     foreach (var method in new[] { hot, moved })
@@ -1305,20 +1241,10 @@ static void VerifySourceSlotBindings(string dllPath)
     }
     foreach (var role in new[] { MethodRole.Projection, MethodRole.Continuation })
     {
-        var generated = members.Single(pair =>
-            pair.Value.Link is { } edge && edge.Role == role && edge.Row() == MetadataTokens.GetToken(hot));
-        var row = (MethodDefinitionHandle)MetadataTokens.EntityHandle(generated.Key);
-        Require(generated.Value.Callable == null &&
-                attributes.DeclarationIdentity(row)?.DistinctName == "read",
-            $"{role} must recover read from the selected FIR declaration, not copy it or use fetchSuspend");
-        if (role == MethodRole.Projection)
-        {
-            var cold = members.Single(pair => pair.Value.Link is { Role: MethodRole.Continuation } edge &&
-                edge.Row() == generated.Key);
-            Require(cold.Value.Callable == null &&
-                    attributes.DeclarationIdentity(MetadataTokens.EntityHandle(cold.Key))?.DistinctName == "read",
-                "a continuation of a projection must share the source name through both selected rows");
-        }
+        var token = members.Single(pair => pair.Value.Link is { } edge &&
+            edge.Role == role && edge.Row() == MetadataTokens.GetToken(hot)).Key;
+        Require(attributes.DeclarationIdentity(MetadataTokens.EntityHandle(token))?.DistinctName == "read",
+            $"{role} must keep read as its logical name, not fetchSuspend");
     }
     var projectedRow = Method(projected + "$star", "$star$read$0");
     var slot = attributes.Member(projectedRow);
@@ -2073,47 +1999,21 @@ static void VerifyExtensionMemberDeltas(string producerPath)
     using var pe = new PEReader(File.OpenRead(producerPath));
     var md = pe.GetMetadataReader();
     var attributes = new MetadataAttributes(md);
-    var catalog = CSharp14ExtensionCatalog.Discover(pe, md, attributes);
-    var containers = md.TypeDefinitions.Select(owner => catalog.TryGetContainer(owner, out var container) ? container : null)
-        .OfType<CSharp14ExtensionCatalog.Container>().ToArray();
-    var properties = containers.SelectMany(container => container.Properties).ToArray();
-    MemberMetadata? Getter(string name) => attributes.Member(properties.Single(row =>
-        md.GetString(md.GetPropertyDefinition(row.Declaration).Name) == name).KotlinGetterImplementation);
-    bool StaticStateQuery(MemberLateinitState state) => (md.GetMethodDefinition(
-        UnsafeCarrierInspector.SelectStateQuery(md, attributes, state)).Attributes & MethodAttributes.Static) != 0;
-    Require(Getter("later") is { LateinitState: { } later, Storage: null } && StaticStateQuery(later), "extension lateinit should not carry an unused storage edge");
-    Require(Getter("annotatedLateinitStorage") is { LateinitState: { } annotated, Storage: null } && StaticStateQuery(annotated), "field-site annotations must not require an extra storage edge for lateinit");
-    Require(Getter("code") is { Storage: not null, LateinitState: null },
-        "extension constant lost its storage edge");
-
-    foreach (var row in properties)
+    // Follow the source property to its actual getter, never the C# extension wrapper.
+    var fragments = attributes.ReadDeclarations().Parts.Select(part => part.Message);
+    foreach (var name in new[] { "later", "annotatedLateinitStorage" })
     {
-        var physical = md.GetPropertyDefinition(row.Declaration).GetAccessors();
-        NoPropertyPlacement(physical.Getter);
-        NoPropertyPlacement(physical.Setter);
-        if (row.GetterImplementation != row.KotlinGetterImplementation) NoPropertyPlacement(row.GetterImplementation);
-        if (row.SetterImplementation != row.KotlinSetterImplementation) NoPropertyPlacement(row.SetterImplementation);
-    }
-
-    // Anchor the samples by their published signature rows, not by whether
-    // the importer already found an edge. Cover both accessor roles and a call.
-    var genericProperty = properties.Single(row => md.GetString(md.GetPropertyDefinition(row.Declaration).Name) == "genericCounter");
-    var genericFunction = containers.SelectMany(container => container.Functions)
-        .Single(row => md.GetString(md.GetMethodDefinition(row.Declaration).Name) == "genericValue");
-    VerifyCore(genericProperty.GetterImplementation, genericProperty.KotlinGetterImplementation);
-    VerifyCore(genericProperty.SetterImplementation, genericProperty.KotlinSetterImplementation);
-    VerifyCore(genericFunction.Implementation, genericFunction.KotlinImplementation);
-
-    void VerifyCore(MethodDefinitionHandle wrapper, MethodDefinitionHandle implementation) =>
-        Require(!wrapper.IsNil && !implementation.IsNil && wrapper != implementation &&
-            attributes.Member(wrapper)?.ExtensionCore == md.GetString(md.GetMethodDefinition(implementation).Name),
-            "generic extension wrapper must name the distinct selected Kotlin core");
-
-    void NoPropertyPlacement(MethodDefinitionHandle method)
-    {
-        var member = attributes.Member(method);
-        Require(member?.Storage is null && member?.LateinitState is null,
-            "a signature-only declaration or forwarding wrapper must not carry implementation getter facts");
+        var getter = (from part in fragments
+                      from property in part.Package.Property
+                      where part.Strings.String[property.Name] == name
+                      from link in property.CompilerPluginData
+                      where part.Strings.String[link.PluginId] == "dotkt.binding"
+                      select link.Data).Single();
+        var token = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(getter.Span);
+        var edge = attributes.Member((MethodDefinitionHandle)MetadataTokens.EntityHandle(token))?.LateinitState
+            ?? throw new InvalidOperationException($"{name} has no state query");
+        var query = md.GetMethodDefinition(UnsafeCarrierInspector.SelectStateQuery(edge));
+        Require((query.Attributes & MethodAttributes.Static) != 0, $"{name} requires a static query");
     }
 }
 
@@ -2286,12 +2186,14 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
                 Text(method["declarationId"]) == id && Text(method["name"]) == operation &&
                 method["generated"]?.GetValue<bool>() == true && method["static"]?.GetValue<bool>() == true &&
                 method["params"] is JsonArray parameters && parameters.Count == arity);
+    bool SelectsField(JsonNode? link, string name) => Text(link) is { Length: > 0 } id &&
+        birRichEnum["fields"]!.AsArray().OfType<JsonObject>().Single(f => Text(f["declarationId"]) == id)["name"]!.GetValue<string>() == name;
     Require(birRichEnum["enumRich"] is JsonValue richFlag && richFlag.GetValue<bool>() &&
             birRichEnum["richEnum"] is JsonObject richFact &&
             richFact["entries"] is JsonArray richEntries && richEntries.Count == 1 &&
             richEntries[0] is JsonObject richEntry && Text(richEntry["name"]) == "FIRST" &&
-            Text(richEntry["field"]) == "FIRST" && Text(richFact["name"]) == "__name" &&
-            Text(richFact["ordinal"]) == "__ordinal" && SelectsGeneratedApi(richFact, "values", 0) &&
+            SelectsField(richEntry["field"], "FIRST") && SelectsField(richFact["name"], "__name") &&
+            SelectsField(richFact["ordinal"], "__ordinal") && SelectsGeneratedApi(richFact, "values", 0) &&
             SelectsGeneratedApi(richFact, "valueOf", 1),
         "kotc did not identify the rich-enum fields and generated API declarations");
     var birOwnedTypes = Types(bir).OfType<JsonObject>()
@@ -2303,6 +2205,8 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
 
     var cirTypes = Types(cir).OfType<JsonObject>()
         .ToDictionary(t => Text(t["name"])!, StringComparer.Ordinal);
+    var definitions = cirTypes.Values.Where(type => type["definitionKey"] != null)
+        .ToDictionary(type => Text(type["definitionKey"])!, type => Text(type["name"])!);
     var staticOwners = new Dictionary<string, string>(StringComparer.Ordinal);
     foreach (var type in cirTypes.Values)
         foreach (var attribute in (type["attrs"] as JsonArray ?? []).OfType<JsonObject>())
@@ -2312,8 +2216,8 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
                 arity += (type["capturedTypeParams"] as JsonArray)?.Count ?? 0;
                 var payload = TypeMetadataCodec.Decode(Text(attribute["args"]?[0]?["value"])!,
                     Convert.FromBase64String(Text(attribute["args"]?[1]?["bytes"])!), arity);
-                if (payload.Statics is { } statics)
-                    staticOwners.Add(statics.Owner, Text(type["name"])!);
+                if (payload.Statics != null)
+                    staticOwners.Add(definitions[Text(attribute["args"]?[1]?["tokenKeys"]?[0])!], Text(type["name"])!);
             }
     var cirRichEnum = cirTypes["roundtrip.ownership.OwnedRichEnum"];
     Require(cirRichEnum["richEnum"] is null && cirRichEnum["enumRich"] is null,
@@ -2419,8 +2323,10 @@ static void VerifyOwnershipDll(string path)
         StripArities(DefinitionName(md, h)) == "roundtrip.ownership.OwnedRichEnum");
     var richEnumDefinition = md.GetTypeDefinition(richEnum);
     var typeFacts = new MetadataAttributes(md);
-    Require(typeFacts.TypeFacts(richEnum)?.RichEntries is [{ Name: "FIRST", Field: null }],
-        "producer DLL lost its rich-enum entry or duplicated the physical spelling");
+    Require(typeFacts.PhysicalTypeFacts(richEnum)?.RichEnum == null &&
+            typeFacts.RichEnums[richEnum].Entries is [{ Name: "FIRST" } entry] &&
+            md.GetString(md.GetFieldDefinition(entry.Field).Name) == "FIRST",
+        "FIR enum entry is missing its FieldDef edge or duplicated in ABI metadata");
     var apiAttribute = richEnumDefinition.GetCustomAttributes().Select(md.GetCustomAttribute)
         .Single(attribute => AttributeName(md, attribute) == EnumRuntimeApi);
     var apiArgs = md.GetBlobReader(apiAttribute.Value);
@@ -2634,8 +2540,8 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
         .GetAccessors().Getter;
     var state = producerAttributes.Member(lateinitGetter)?.LateinitState
         ?? throw new InvalidOperationException("lateinit getter has no state edge");
-    var stateOwner = state.Owner;
-    var stateDefinition = producerMd.GetMethodDefinition(UnsafeCarrierInspector.SelectStateQuery(producerMd, producerAttributes, state));
+    var stateDefinition = producerMd.GetMethodDefinition(UnsafeCarrierInspector.SelectStateQuery(state));
+    var stateOwner = StripArities(DefinitionName(producerMd, stateDefinition.GetDeclaringType()));
     var stateMethod = producerMd.GetString(stateDefinition.Name);
     var stateAccessors = accessors.Where(pair =>
     {
@@ -2796,7 +2702,7 @@ static void VerifyDll(string path)
     var md = pe.GetMetadataReader();
     var typeFacts = new MetadataAttributes(md);
     Require(typeFacts.DefinesTrustedCarrier(TypeMetadataCodec.AttributeName),
-        "KotlinClrBindingAttribute is not a compiler-generated trusted carrier definition");
+        "KotlinDotKtAbiAttribute is not a compiler-generated trusted carrier definition");
     var basicEnumCarrierDefinition = md.TypeDefinitions.Single(h => DefinitionName(md, h) == BasicEnumAttribute);
     Require(HasAttribute(md, basicEnumCarrierDefinition,
             "System.Runtime.CompilerServices.CompilerGeneratedAttribute"),

@@ -352,10 +352,10 @@ static class ComparableRepresentationLowering
             throw new InvalidOperationException("Comparison classification ignored the selected declaration or its owning TypeDef");
         var enumRoot = JsonNode.Parse("""
         {"fileClass":"EnumComparisons","types":[{"name":"RichOrder","kind":"class","interfaces":[],
-          "fields":[{"name":"selectedOrdinalField","type":{"t":"fqn","name":"kotlin.Int"}}],
+          "fields":[{"name":"selectedOrdinalField","declarationId":"enum:ordinal","type":{"t":"fqn","name":"kotlin.Int"}}],
           "methods":[],"ctors":[{"params":[],"baseArgs":null,"thisArgs":null,"delegationDeclarationId":"replace-base-target","body":[]},
           {"params":[],"baseArgs":null,"thisArgs":[],"delegationSig":[],"delegationDeclarationId":"retain-this-target","body":[]}],
-          "richEnum":{"ordinal":"selectedOrdinalField"}}],"methods":[]}
+          "richEnum":{"ordinal":"enum:ordinal"}}],"methods":[]}
         """).AsObject();
         var typedEnum = BirGraphJson.ReadFile(Encoding.UTF8.GetBytes(enumRoot.ToJsonString(BirJson.Writer)));
         var localSlot = FixtureComparisonSlot();

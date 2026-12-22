@@ -11,15 +11,6 @@ static partial class RoundtripMetadata
 {
     internal static void RuntimeLinkageSelfTest()
     {
-        var binder = new TypeNode.Tv("method", 0);
-        var nativeOwner = new TypeNode.Fqn("P.Owner`1", [binder]) { Assembly = "A" };
-        var projected = nativeOwner with { Classifier = new("P", [], "Owner") };
-        if (!NativeSlotProjection.IsPhysical(projected, nativeOwner) ||
-            NativeSlotProjection.IsPhysical(projected, nativeOwner with { Assembly = "B" }) ||
-            NativeSlotProjection.IsPhysical(projected, nativeOwner with { Args = [new TypeNode.Tv("type", 0)] }) ||
-            NativeSlotProjection.IsPhysical(projected, nativeOwner with { Classifier = new("", ["P"], "Owner") }))
-            throw new InvalidOperationException("A native slot must preserve the selected classifier and binder");
-
         var user = HeaderMarker("Probe.User");
         BirFunctionDeclaration RuntimeMethod(string id, string modifier) => new() {
             Name = "overloaded", RoundtripMetadataPending = true,
@@ -100,7 +91,7 @@ static partial class RoundtripMetadata
 
         static void MustReject(byte[] bytes, int arity, bool constructor = false)
         {
-            try { DeclarationIdentityCodec.Decode(BirCarrier.BindingV1, bytes, arity, constructor); }
+            try { DeclarationIdentityCodec.Decode(BirCarrier.DotKtAbiV1, bytes, arity, constructor); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current declaration record was accepted");
         }
@@ -149,9 +140,7 @@ static partial class RoundtripMetadata
             Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = "Probe.Owner", Kind = "class", Methods = Array.Empty<BirFunctionDeclaration>(),
                 Fields = new[] { field, backing, initOnlyField, literalField } } },
             Properties = new[] { property } };
-        StampPropertyStorage(method, "Probe", "storage");
-        StampLateinitState(method, "Probe", "state-declaration-id");
-        StampExtensionCore(late, "core");
+        method.LateinitQuery = "state-declaration-id";
         var encoded = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(encoded)) file.WriteJson(writer);
         if (!file.StructurallyEquals(BirGraphJson.ReadFile(encoded.WrittenSpan.ToArray()))
@@ -196,7 +185,7 @@ static partial class RoundtripMetadata
             RoundtripReturnSlot = new BirPendingSlotMetadata { Exact = sourceType },
             Params = new[] { new BirParameter { RoundtripSlot = new BirPendingSlotMetadata { Exact = sourceType } } },
         };
-        FinalizeMethodSlotMetadata(bridge, [], null);
+        FinalizeMethodSlotMetadata(bridge, [], null, null);
         if (bridge.RetAttrs.IsPresent || bridge.Params.Value[0].Attrs.IsPresent ||
             bridge.RoundtripReturnSlot.IsPresent || bridge.Params.Value[0].RoundtripSlot.IsPresent)
             throw new InvalidOperationException("A private MethodImpl body repeated the declared slots");
@@ -236,10 +225,8 @@ static partial class RoundtripMetadata
         if (member.Flags != MemberFlags.Suspend
             || member.Bounds?[0].SingleOrDefault() != sourceType)
             throw new InvalidOperationException("Typed callable metadata lost source function flags or method bounds");
-        if (member.Storage != new MemberPropertyStorage("Probe", "storage")
-            || member.LateinitState != new MemberLateinitState("Probe", "state-declaration-id")
-            || MemberPayload(late.Attrs.Value.Single()) != new MemberMetadata(ExtensionCore: "core")
-            || method.RoundtripPropertyPlacement.IsPresent || late.RoundtripPropertyPlacement.IsPresent)
+        if (member.LateinitState != "state-declaration-id"
+            || method.LateinitQuery.IsPresent || late.LateinitQuery.IsPresent)
             throw new InvalidOperationException("Property placement lost an edge or crossed the CIR boundary");
         if (member.Accessor != new MemberPropertyAccessor("value", "get", "property", "source", "adder-id", true))
             throw new InvalidOperationException("Typed accessor metadata changed selected field presence or values");

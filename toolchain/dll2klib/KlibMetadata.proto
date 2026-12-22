@@ -187,6 +187,7 @@ message Property {
 }
 
 message Class {
+  repeated CompilerPluginData compiler_plugin_data = 33;
   optional TypeTable type_table = 30;
   repeated int32 supertype_id = 2 [packed = true];
   optional int32 inline_class_underlying_type_id = 19;

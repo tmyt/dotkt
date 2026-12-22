@@ -42,9 +42,10 @@ static partial class CompanionExtensionBinding
         var wrapper = (BirFunctionDeclaration)core.DeepClone();
         wrapper.Name = name;
         SetPhysicalOnlyIdentity(wrapper, core, "wrapper");
+        wrapper.ExtensionWrapper = true;
         RemovePropertyIdentity(wrapper);
         wrapper.Generated = true; wrapper.Mods = new BirModifiers(); wrapper.InlineBir = default; wrapper.SuspendBridge = default;
-        wrapper.RoundtripPropertyPlacement = default;
+        wrapper.LateinitQuery = default;
         wrapper.Lateinit = default;
         var own = core.TypeParams.OrEmpty();
         var block = WrapperBlockTypeParameters(blockParameters, own);
@@ -68,8 +69,7 @@ static partial class CompanionExtensionBinding
             Args = wrapper.Params.OrEmpty().Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
             Ret = BirGraphValue.CopyType(wrapper.Ret.Value),
         };
-        if (core.DeclarationId.HasValue) { call.Target = call.Target.WithDeclarationId(core.DeclarationId); wrapper.ExtensionCoreDeclarationId = core.DeclarationId; }
-        else RoundtripMetadata.StampExtensionCore(wrapper, coreName);
+        if (core.DeclarationId.HasValue) call.Target = call.Target.WithDeclarationId(core.DeclarationId);
         if (own.Length != 0) call.TypeArgs = Enumerable.Range(0, own.Length).Select(index => (TypeNode)new TypeNode.Tv("method", blockArity + index)).ToArray();
         wrapper.Body = SignatureValueTypes.IsUnitOrVoid(wrapper.Ret.Value)
             ? new IBirStatement[] { new BirExpressionStatement { Expr = call }, new BirReturn() }
@@ -122,10 +122,6 @@ static partial class CompanionExtensionBinding
             field.AnnotationBackingGetter = field.CompanionGetterDeclarationId;
             field.AnnotationBackingRole = "field";
         }
-        // Lateinit and the state query belong to the selected getter. A
-        // storage edge is needed only to read a native constant or, later,
-        // to recover native annotations from the relocated field.
-        if (isConst) RoundtripMetadata.StampPropertyStorage(parts.Getter, owner, backing);
         if (mutable) parts.Setter = Accessor(name, "set", setterVisibility, new IBirStatement[] {
             new BirExpressionStatement { Expr = LocalFieldDefinitions.Select(new BirStaticFieldSet {
                 OwnerType = new TypeNode.Fqn(owner), Name = backing, Value = new BirLocal { Name = "value" },
@@ -168,7 +164,7 @@ static partial class CompanionExtensionBinding
         signature.Attrs = new[] { ExtensionMarker(markerName) }; signature.Body = ThrowStubBody(refs);
         signature.RoundtripCallableVisibility = default;
         signature.RoundtripMemberOrigin = default;
-        signature.RoundtripPropertyPlacement = default;
+        signature.LateinitQuery = default;
         signature.Lateinit = default;
         signature.Generated = default; signature.InlineBir = default; RemoveCompanionFacts(signature);
         return signature;

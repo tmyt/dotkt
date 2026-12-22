@@ -6,7 +6,7 @@ static partial class RoundtripMetadata
 {
     // Compare after all physical moves and visibility widening. CLR family-or-
     // assembly members are projected as protected on the Kotlin surface.
-    static string MemberVisibility(OptionalField<string> source, OptionalField<string> physical)
+    static string MemberVisibility(OptionalField<string> source, OptionalField<string> physical, FirMethodTypes declaration = null)
     {
         var projected = physical.OrDefault() switch {
             "private" => "private",
@@ -14,7 +14,7 @@ static partial class RoundtripMetadata
             "protected" or "protectedInternal" => "protected",
             _ => "public",
         };
-        return source.OrDefault() is { } visibility && visibility != projected ? visibility : null;
+        return source.OrDefault() is { } visibility && visibility != (declaration?.Visibility ?? projected) ? visibility : null;
     }
 
     static BirAttribute MemberAttribute(MemberMetadataTarget target, MemberMetadata value, int sourceArity = 0,
@@ -55,16 +55,6 @@ static partial class RoundtripMetadata
     {
         if (!runtimeMode)
         {
-            // A projection or continuation refers to one selected declaration.
-            // Share its logical name even if either CLR name has changed.
-            if (firLinks is FirLinks index && identity is { PhysicalOnly: false } &&
-                !index.Contains(identity.Id) && inherited is [var target] &&
-                role is MethodRole.Projection or MethodRole.Continuation &&
-                index.Names.TryGetValue(target, out var original))
-            {
-                var name = method.RoundtripDeclarationIdentity.Value.DeclarationSourceName.Value;
-                identity = identity with { DistinctName = name == original ? null : name };
-            }
             var callable = CallableDelta(identity, firLinks);
             var sourceTypes = firLinks is FirLinks links && identity is { PhysicalOnly: false } ? links.Types.GetValueOrDefault(identity.Id) : null;
 
@@ -83,20 +73,16 @@ static partial class RoundtripMetadata
             if (method.SuspendResult.HasValue)
             {
                 var result = method.SuspendResult.Value;
-                var proof = method.SlotSourceOrigin;
-                var sameFrame = proof is { Slot.ParameterIndex: null, Declaration: { } occurrence } &&
+                // A closed result is self-contained. For type variables, only
+                // the original occurrence in its original frame is comparable.
+                bool open = false;
+                BirGraphNameFields.VisitTypeNodes(result, node => open |= node is TypeNode.Tv);
+                var sameFrame = !open || method.SlotSourceOrigin is { Slot.ParameterIndex: null, Declaration: { } occurrence } &&
                     occurrence.DeclarationId == identity?.Id &&
-                    occurrence.Preserves(result, ownerFrame, method.TypeParams.OrEmpty());
+                    occurrence.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty());
                 if (sameFrame && flags.HasFlag(MemberFlags.Suspend) && !flags.HasFlag(MemberFlags.NonPositionalSlots) &&
                     sourceTypes?.SuspendResult is { } firResult && TypeNodeDataEquality.Equal(result, firResult))
                     flags &= ~MemberFlags.Suspend;
-                else if (flags.HasFlag(MemberFlags.Suspend) && sourceTypes?.SuspendResult == null &&
-                    inherited is [var definition] && MethodLink.SuppliesResult(role) &&
-                    firLinks is FirLinks module && module.SuspendResults.TryGetValue(definition, out var linkedResult) &&
-                    TypeNodeDataEquality.Equal(result, linkedResult) && SlotDeclarationOrigin.IsClosed(result))
-                    // The existing MethodDef edge supplies the result, not the
-                    // suspend calling convention. Never transplant a binder.
-                    suspend = null;
                 else
                     suspend = sameFrame && identity?.Signature is { } signature && TypeNodeDataEquality.Equal(result, signature.ReturnType)
                         ? new MemberSuspendResult.SourceReturn()
@@ -115,22 +101,31 @@ static partial class RoundtripMetadata
                     identity.NullableWitness == null && identity.Reified == null && suspend == null)
                     callable = CallableDelta(identity with { Signature = null }, firLinks);
             }
-            if (bounds is { Count: > 0 } && sourceTypes?.Matches(bounds) == true &&
-                ((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.NonPositionalSlots) == 0) bounds = null;
+            if (bounds is { Count: > 0 } && firLinks != null && !flags.HasFlag(MemberFlags.NonPositionalSlots))
+            {
+                if (sourceTypes?.Bounds != null) bounds = sourceTypes.BoundDeltas(bounds);
+                else
+                {
+                    // Without FIR, both readers already use this GenericParam row.
+                    // Keep projections and binder-dependent bounds explicit.
+                    bounds = bounds.Where(pair => {
+                        var index = identity?.NullableFrame?.SourcePosition(pair.Key) ?? pair.Key;
+                        var row = method.TypeParams.Value[index].Constraints.OrEmpty();
+                        return pair.Value.Any(t => t is not TypeNode.Fqn { Assembly: not null, Args: null }) ||
+                            pair.Value.Length != row.Length || !pair.Value.Zip(row, TypeNodeDataEquality.Equal).All(equal => equal);
+                    }).ToDictionary();
+                }
+            }
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
             // A link alone does not distinguish a callable from a physical helper.
             if (callable == null && identity is { PhysicalOnly: false } &&
                 firLinks is FirLinks publication && !publication.Contains(identity.Id))
                 publication.Supplemental.Add(identity.Id);
-            var placement = method.RoundtripPropertyPlacement.OrDefault();
             var facts = new MemberMetadata(flags,
-                MemberVisibility(method.RoundtripCallableVisibility, method.Vis), origin,
+                MemberVisibility(method.RoundtripCallableVisibility, method.Vis, sourceTypes), origin,
                 bounds is { Count: > 0 } ? bounds : null, suspend, Accessor: accessor,
-                Storage: placement?.StorageOwner.HasValue == true ? new(placement.StorageOwner.Value, placement.StorageField.Value) : null,
-                LateinitState: placement?.StateOwner.HasValue == true
-                    ? new(placement.StateOwner.Value, placement.StateDeclaration.Value) : null,
+                LateinitState: method.LateinitQuery.OrDefault(),
                 CompanionExtension: MemberExtension(method.RoundtripCompanionExtension),
-                ExtensionCore: placement?.ExtensionCore.OrDefault(),
                 InnerFactory: method.ExistentialInnerConstructorFactory.OrDefault() is { } link
                     ? new(link.Inner.Value, link.Declaration.Value, link.TypeArgs.Value) : null,
                 InvocationPlan: method.RoundtripInvocationPlan is { Publish: true } invocation ? invocation.Plan : null,
@@ -154,7 +149,8 @@ static partial class RoundtripMetadata
         method.RoundtripMemberFlags = default;
         method.RoundtripMemberOrigin = default;
         method.RoundtripMethodBounds = default;
-        method.RoundtripPropertyPlacement = default;
+        method.LateinitQuery = default;
+        method.ExtensionWrapper = default;
         method.RoundtripCompanionExtension = default;
         method.KotlinPropertyAccessorCarrier = default;
         method.SuspendResult = default;

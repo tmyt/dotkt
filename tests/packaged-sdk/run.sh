@@ -210,7 +210,7 @@ using System.Reflection.Metadata.Ecma335; using System.Reflection.PortableExecut
 //     -> exit 0 iff the dll declares the requested member (the DECLARATION mode).
 // refcheck --shape <dll> <ownerFqn> <methodName> <slot> <clrTypeFullName> <carrier:0|1|any> [exactRefs]
 //     -> exit 0 iff that method's SLOT has EXACTLY <clrTypeFullName> as its CLR type and does (1) / does not (0)
-//        carry the erased role in [KotlinSlotMetadata]; `any` asserts the physical type only.
+//        carry the erased role in [KotlinDotKtAbi]; `any` asserts the physical type only.
 //        <slot> is `ret` or `pN` (0-based param).
 // refcheck --tfm <dll> <frameworkName> [exactRefs]
 //     -> exit 0 iff the assembly carries exactly that TargetFrameworkAttribute.FrameworkName.
@@ -1016,7 +1016,7 @@ PY
 # signature literally, so it is the only lane that measures what the ABI actually IS. Two independent verdicts over
 # one library, because metadata shape and consumer behavior are distinct contracts:
 #   nullable-generic-shape — METADATA: a nullable-generic slot's physical type is `System.Object` and its
-#                            pre-erasure Kotlin shape rides the erased role of [KotlinSlotMetadata]. A slot can be
+#                            pre-erasure Kotlin shape rides the erased role of [KotlinDotKtAbi]. A slot can be
 #                            physically wrong and still run when nothing crosses it, so this is asserted directly.
 #   csharp-consumer        — BEHAVIOR: a C# program COMPILES against those slots (passing `null` at T=int, which
 #                            no bare-`T` slot admits) and RUNS to the expected output.

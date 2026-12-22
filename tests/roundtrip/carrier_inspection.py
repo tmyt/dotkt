@@ -14,7 +14,7 @@ def slot_payloads(sites, inspector, role="exact", *, documents=()):
     for owner, key, target, *declaring in sites:
         matches = [attribute for attribute in owner.get(key, [])
                    if attribute.get("attr", {}).get("name") ==
-                   "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
+                   "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"]
         assert len(matches) <= 1, f"duplicate slot metadata on {target} {owner.get('name')!r}"
         method = owner if target == "Return" else declaring[0] if declaring else None
         attributes.extend((attribute, target, method, owner) for attribute in matches)
@@ -31,7 +31,7 @@ def slot_payloads(sites, inspector, role="exact", *, documents=()):
         if method is not None:
             records = [value for value in method.get("attrs", [])
                        if value.get("attr", {}).get("name") ==
-                       "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
+                       "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"]
             assert len(records) <= 1, "duplicate declaring identity"
             codec, content = records[0]["args"] if records else ({}, {})
             params = method.get("params", [])
@@ -55,7 +55,7 @@ def type_payloads(declarations, inspector=None, facet="representation"):
     requests = []
     for declaration in declarations:
         matches = [a for a in declaration.get("attrs", []) if a.get("attr", {}).get("name") ==
-                   "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute"]
+                   "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"]
         assert len(matches) <= 1, f"duplicate type metadata on {declaration.get('name')!r}"
         if matches:
             codec, content = matches[0]["args"]
@@ -101,7 +101,7 @@ def _member_payloads(sites, inspector):
     prefix = "DotKt.Runtime.CompilerServices."
     for method, owner in sites:
         attributes = method.get("attrs", [])
-        members = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinClrBindingAttribute"]
+        members = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinDotKtAbiAttribute"]
         if not members:
             continue
         assert len(members) == 1, f"duplicate member record for {method['name']}"
@@ -197,7 +197,7 @@ def fixture_method(cir_path, owner, method):
 
 def callable_records(method, inspector=None):
     for attribute in method.get("attrs", []):
-        if attribute["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinClrBindingAttribute":
+        if attribute["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute":
             record = metadata_record(attribute["args"], inspector, method)
             if record is not None:
                 record["id"] = method["definitionKey"]

@@ -8,11 +8,10 @@ using DotKt.Cir;
 
 static partial class RoundtripMetadata
 {
-    internal static void StampImplementationTypes(BirFileDeclaration file)
+    internal static void StampStdlibImplementations(BirFileDeclaration file)
     {
-        // Generated is a compiler-owned fact on the actual declaration. A
-        // source-authored CLR CompilerGenerated attribute alone says nothing
-        // about which owner/frame rules may be applied to the definition.
+        // The stdlib reference image has no in-module FIR selection of the
+        // native surface. Its declaration roles remain explicit.
         foreach (var type in file.Types.OrEmpty().Where(type => type.Generated.OrDefault()))
             type.RoundtripTypeFacts = TypeRecord(type) with { Role = KotlinTypeRole.Implementation };
     }
@@ -89,41 +88,59 @@ static partial class RoundtripMetadata
     internal static void RecordTypeDefinition(IBirTypeDeclaration type, string sourceDeclaration, string role) =>
         type.DefinitionKey = DeclarationIdentityBinding.PhysicalOnlyId(sourceDeclaration, role);
 
-    static void FinalizeTypeMetadata(IBirTypeDeclaration type, bool runtimeMode)
+    static void FinalizeTypeMetadata(IBirTypeDeclaration type, bool runtimeMode, FirLinks links = null)
     {
-        var value = type.RoundtripTypeFacts;
-        string[] storageKeys = null;
+        // Collect each lowering decision independently. A generated TypeDef
+        // can have a managed-reference contract and no source header at all.
+        var value = TypeRecord(type);
+        string[] definitionKeys = null;
+        if (type is BirClassDefinition { RichEnum.HasValue: true } rich)
+        {
+            if (value.RichEnum != null)
+            {
+                var api = rich.RichEnum.Value;
+                definitionKeys = [api.Name.Value, api.Ordinal.Value, api.Values.Value, api.ValueOf.Value,
+                    .. api.Entries.Value.Select(entry => entry.Field.Value)];
+            }
+            rich.RichEnum = default;
+        }
         if (type.Fields.OrEmpty().SingleOrDefault(field => field.ObjectSingleton.OrDefault()) is { } singleton)
         {
-            value = TypeRecord(type) with { SingletonField = 0 };
-            storageKeys = [SingletonStorageId(singleton)];
+            value = value with { SingletonField = 0 };
+            definitionKeys = [SingletonStorageId(singleton)];
         }
-        else if (!runtimeMode && value?.HasFlag(KotlinTypeFlags.Value) == true)
+        else if (!runtimeMode && type.Fields.OrEmpty().Select(field => field.LocalFieldDefinition?.ValueStorage)
+                    .SingleOrDefault(selected => selected != null) is { } selection)
         {
-            var selection = type.Fields.OrEmpty().Select(field => field.LocalFieldDefinition?.ValueStorage).Single(v => v != null);
             value = value with { ValueStorage = new(selection.Property, 0, selection.GetterId != null ? 0 : null) };
-            storageKeys = selection.GetterId is { } getter ? [selection.FieldId, getter] : [selection.FieldId];
+            definitionKeys = selection.GetterId is { } getter ? [selection.FieldId, getter] : [selection.FieldId];
         }
-        if (value == null) return;
+        if (type.StaticCarrier.OrDefault() is { } statics)
+        {
+            var key = statics.OwnerDefinition.Value;
+            var linked = links?.Owners.GetValueOrDefault(key)?.Name == statics.Owner.Value;
+            value = value with { Statics = new(0, linked ? null : statics.Owner.Value) };
+            definitionKeys = [key];
+            type.StaticCarrier = default;
+        }
         type.RoundtripTypeFacts = null;
         if (runtimeMode)
             value = new TypeMetadata(value.Role == KotlinTypeRole.Authored ? value.Role : KotlinTypeRole.None,
-                Representation: value.Representation, RichEntries: value.RichEntries,
+                Representation: value.Representation, RichEnum: value.RichEnum,
                 SingletonField: value.SingletonField);
         if (!runtimeMode && type is BirInterfaceDefinition { ManagedReferenceContract.HasValue: true } contract)
         {
             var fact = contract.ManagedReferenceContract.Value;
-            var binding = TypeMetadataAttribute(value with { ManagedReference = new(fact.Owner.Value,
-                fact.Declaration.HasValue ? 0 : null, fact.Slots.Value.ToImmutableArray(), 0, 0) });
-            LinkRows(binding, fact.Declaration.HasValue ? [fact.SlotId.Value, fact.InvokerId.Value, fact.Declaration.Value]
-                : [fact.SlotId.Value, fact.InvokerId.Value]);
-            AppendHeader(type, binding);
+            value = value with { ManagedReference = new(fact.Owner.Value,
+                fact.Declaration.HasValue ? 0 : null, fact.Slots.Value.ToImmutableArray(), 0, 0) };
+            definitionKeys = fact.Declaration.HasValue ? [fact.SlotId.Value, fact.InvokerId.Value, fact.Declaration.Value]
+                : [fact.SlotId.Value, fact.InvokerId.Value];
             contract.ManagedReferenceContract = default;
         }
-        else if (!value.IsEmpty)
+        if (!value.IsEmpty)
         {
             var binding = TypeMetadataAttribute(value);
-            if (storageKeys != null) LinkRows(binding, storageKeys);
+            if (definitionKeys != null) LinkRows(binding, definitionKeys);
             AppendHeader(type, binding);
         }
     }
@@ -171,7 +188,6 @@ static partial class RoundtripMetadata
         if (type is BirClassDefinition { RichEnum.HasValue: true } rich)
         {
             StampRichEnumHeader(type, rich.RichEnum.Value);
-            rich.RichEnum = default;
             rich.EnumRich = default;
         }
         if (type is BirClassDefinition { KotlinCompanion.HasValue: true })
@@ -185,15 +201,6 @@ static partial class RoundtripMetadata
                 Companion = new(companion.Owner.Value, companion.Name.Value, companion.Visibility.Value),
             };
             type.CompanionCarrier = default;
-        }
-        if (type.StaticCarrier.HasValue)
-        {
-            var statics = type.StaticCarrier.Value;
-            type.RoundtripTypeFacts = TypeRecord(type) with {
-                Statics = new(statics.Owner.Value, statics.ProtectedNested.HasValue
-                    ? statics.ProtectedNested.Value.ToImmutableArray() : default),
-            };
-            type.StaticCarrier = default;
         }
         var source = HeaderSupertypes(type);
         var frame = source?.NullableFrame;
@@ -226,19 +233,22 @@ static partial class RoundtripMetadata
     static void StampRichEnumHeader(IBirTypeDeclaration type, BirRichEnumDeclaration fact)
     {
         type.RoundtripTypeFacts = TypeRecord(type) with {
-            RichEntries = fact.Entries.Value.Select(entry => new RichEnumEntryMetadata(
-                entry.Name.Value, entry.Field.Value == entry.Name.Value ? null : entry.Field.Value)).ToImmutableArray(),
+            RichEnum = new([.. fact.Entries.Value.Select(entry => entry.Name.Value)],
+                new byte[(4 + fact.Entries.Value.Length) * sizeof(int)]),
         };
         // Runtime reflection needs only these four selected member names. Do not
         // introduce a runtime dependency on the compiler's BIR codec or inflater.
         var text = new TypeNode.Fqn("System.String");
+        var storage = (BirClassDefinition)type;
+        var name = EnumValueLowering.RichInstanceField(storage, fact.Name.Value);
+        var ordinal = EnumValueLowering.RichInstanceField(storage, fact.Ordinal.Value);
         var values = EnumIntrinsicLowering.RichEnumMethod(type, fact.Values.Value);
         var parse = EnumIntrinsicLowering.RichEnumMethod(type, fact.ValueOf.Value);
         AppendHeader(type, new BirAttribute {
             Attr = new TypeNode.Fqn(AKEnumRuntimeApi),
             LocalCtorIndex = CompilerCarrierConstructorIndex,
             ArgTypes = new TypeNode[] { text, text, text, text },
-            Args = new[] { fact.Name, fact.Ordinal, values.Name, parse.Name }.Select(s =>
+            Args = new[] { name.Name, ordinal.Name, values.Name, parse.Name }.Select(s =>
                 (IBirAttributeValue)new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral(s.Value) }).ToArray(),
         });
     }
@@ -292,7 +302,6 @@ static partial class RoundtripMetadata
         }
         if (type is BirClassDefinition runtimeClass)
         {
-            runtimeClass.RichEnum = default;
             runtimeClass.EnumRich = default;
         }
         StampBasicEnumHeader(type);
