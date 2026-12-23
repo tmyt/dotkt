@@ -290,8 +290,9 @@ static partial class ClrMemberResolution
 
     internal static void MarkFunctionParameters(BirGraphValue node, TypeNode[] signature)
     {
-        if (signature?.Any(type => DelegateSlotCore(type) is TypeNode.Fn) == true)
-            node.SelectedFunctionParameters = signature.Select(type => DelegateSlotCore(type) as TypeNode.Fn).ToArray();
+        // An imported signature wraps a function parameter in the modifier that identifies its declaration.
+        var functions = signature?.Select(type => FunctionTypeOf(SignatureValueTypes.Of(type))).ToArray();
+        if (functions?.Any(function => function != null) == true) node.SelectedFunctionParameters = functions;
     }
 
     static void ClearNativeGenericDescriptor(BirGraphValue node)

@@ -80,10 +80,10 @@ esac
 declare -A EXPECTED_DISCOVERED=(
 	["tests/basic"]=1105
 	["tests/coroutines"]=283
-	["tests/roundtrip/consumer"]=858
+	["tests/roundtrip/consumer"]=864
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
 	["tests/roundtrip/bidirectional/consumer"]=70
-	["tests/interop/consumer"]=590
+	["tests/interop/consumer"]=593
 )
 
 # Validate the baseline map before doing any expensive work. A new/renamed suite without a reviewed count is a
