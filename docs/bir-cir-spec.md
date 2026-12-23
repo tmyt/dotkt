@@ -465,6 +465,8 @@ Notes:
   It carries the selected local constructor ordinal, applied owner, and capture parameter types.
   For local and imported Kotlin fun interfaces a literal supplies the implementation body directly;
   a function value or callable reference is captured once and invoked by the implementation.
+  A nullable conversion evaluates the operand once and passes null through without constructing
+  an implementation or adapter. Only the non-null branch converts to the underlying interface.
   A non-literal SAM conversion to a native projection is a BIR `samConvert` expression with its frontend-selected interface
   in `type`, operand function type in `funcType`, and the operand in `e`. The conversion is independent of operand
   replacement during inline expansion, call evaluation and suspension lowering. bir2cir realizes it when the

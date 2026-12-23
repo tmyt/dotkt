@@ -492,10 +492,14 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 	return BirNewClosure(TypeNode.Fqn(cname), capExprs, "invoke", ftype, synthClass, typeArgs = typeArgs)
 }
 
-private fun BirEmitter.samOperandFunctionType(type: IrType): TypeNode.Fn {
+private fun BirEmitter.samOperandFunctionType(type: IrType, sam: IrSimpleFunction): TypeNode.Fn {
+	// The conversion target determines which FunctionN view of a nominal operand is used.
+	val arity = orderedLambdaParams(sam).size
 	val visited = HashSet<org.jetbrains.kotlin.ir.symbols.IrClassifierSymbol>()
 	fun find(current: IrType): TypeNode.Fn? {
-		(birType(current.makeNotNull()) as? TypeNode.Fn)?.let { return it }
+		(birType(current.makeNotNull()) as? TypeNode.Fn)?.let {
+			return it.takeIf { fn -> fn.suspend == sam.isSuspend && fn.params.size + (if (fn.recv == null) 0 else 1) == arity }
+		}
 		val classifier = current.classifierOrNull ?: return null
 		if (!visited.add(classifier)) return null
 		return when (val declaration = classifier.owner) {
@@ -518,17 +522,28 @@ private fun BirEmitter.samOperandFunctionType(type: IrType): TypeNode.Fn {
  * and invoked. Only a native projection leaves the non-literal conversion to bir2cir.
  */
 internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
-	val funIface = node.typeOperand
+	val funIface = node.typeOperand.makeNotNull()
 	val ifaceClass = funIface.classifierOrNull?.owner as? IrClass ?: return expr(node.argument)
-	val fn = (node.argument as? IrFunctionExpression)?.function
-	if (fn == null && nativeDeclarationKey(ifaceClass, "declaringAssembly") != null) {
-		// The conversion owns its operand: inline substitution and evaluation-plan lowering may replace the
-		// operand without replacing the surrounding Kotlin SAM operation. CLR realization belongs to bir2cir.
-		return BirSamConversion(birType(funIface), samOperandFunctionType(node.argument.type), expr(node.argument))
-	}
 	val sam = ifaceClass.declarations.filterIsInstance<IrSimpleFunction>()
 		.singleOrNull { it.modality == Modality.ABSTRACT } ?: return expr(node.argument)
-	if (fn == null) return forwardingSam(node, ifaceClass, sam)
+	val fn = (node.argument as? IrFunctionExpression)?.function
+	if (fn == null) {
+		val value = expr(node.argument)
+		val function = samOperandFunctionType(node.argument.type, sam)
+		fun convert(operand: BirExpression): BirExpression {
+			if (nativeDeclarationKey(ifaceClass, "declaringAssembly") != null)
+				return BirSamConversion(birType(funIface), function, operand)
+			return forwardingSam(funIface as IrSimpleType, ifaceClass, sam, node.argument.type, function, operand)
+		}
+		// A nullable SAM conversion maps null to null, not to an instance wrapping null.
+		if (!node.typeOperand.isMarkedNullable()) return convert(value)
+		val temp = BirLocal("__samOperand${scopeCounter++}")
+		val result = birType(node.typeOperand)
+		return sourceValueBlock(
+			listOf(BirVariable(temp.name, birType(node.argument.type), init = BirField.Value(value))),
+			BirConditional(BirObjectEquals(temp, nullConstant()), nullConstant(), convert(temp), type = result),
+			type = result)
+	}
 	val ret = birType(fn.returnType)
 	val captures = capturedVars(fn, includeThis = true)
 	val cname = "dotkt\$${synthScope}\$Sam${closureCounter++}"
@@ -562,22 +577,21 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 // A function value is evaluated once at conversion, not on every SAM call.
 // The implemented signature belongs to the interface, not the (possibly
 // contravariant) function stored in the capture.
-private fun BirEmitter.forwardingSam(node: IrTypeOperatorCall, owner: IrClass, sam: IrSimpleFunction): BirExpression {
-	val target = node.typeOperand as IrSimpleType
+private fun BirEmitter.forwardingSam(target: IrSimpleType, owner: IrClass, sam: IrSimpleFunction,
+	operandType: IrType, function: TypeNode.Fn, operand: BirExpression): BirExpression {
 	val close = org.jetbrains.kotlin.ir.types.IrTypeSubstitutor(owner.typeParameters.map { it.symbol }, target.arguments, true)
-	val params = sam.parameters.filter { it.kind != IrParameterKind.DispatchReceiver }.mapIndexed { i, p ->
+	val params = orderedLambdaParams(sam).mapIndexed { i, p ->
 		BirParameter("arg$i", birType(close.substitute(p.type)))
 	}
 	val ret = birType(close.substitute(sam.returnType))
-	val function = samOperandFunctionType(node.argument.type)
 	val name = "dotkt\$${synthScope}\$Sam${closureCounter++}"
-	val free = freeTypeParams(listOf(target, node.argument.type))
+	val free = freeTypeParams(listOf(target, operandType))
 	val field = BirFieldDeclaration("function", function, sourceFieldId = allocateSourceStorageId())
 	val receiver = BirFieldGet(TypeNode.Fqn(name, liftedTypeArguments(free)), BirThis(), field.name,
 		sourceFieldId = field.sourceFieldId, sty = function)
 	val call = BirFunctionInvoke(function, receiver, params.map { BirLocal(it.name) }, sty = function.ret)
 	val statement = if (ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
-	return newSam(target, owner, sam, name, free, listOf(field), listOf(expr(node.argument)), params, ret, listOf(statement))
+	return newSam(target, owner, sam, name, free, listOf(field), listOf(operand), params, ret, listOf(statement))
 }
 
 private fun BirEmitter.newSam(
@@ -604,8 +618,12 @@ private fun BirEmitter.newSam(
 		else ownerSpec(ifaceClass, funIface) ?: birType(funIface)
 	// A SAM body implements the selected Kotlin declaration just like an authored override. Preserve that
 	// relation independently of its substituted signature; bir2cir owns any physical slot adaptation.
+	// Member declarations put the extension receiver before context parameters.
+	// Keep the function invocation in IR order (contexts first), moving only the declaration slot.
+	val receiver = orderedLambdaParams(sam).indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
+	val methodParams = if (receiver <= 0) samParams else samParams.toMutableList().apply { add(0, removeAt(receiver)) }
 	val samMethod = BirFunctionDeclaration(name = samName, isStatic = false, isOverride = true, isVirtual = true,
-		params = samParams, ret = ret, mods = samMods, suspendRet = ret.takeIf { sam.isSuspend },
+		params = methodParams, ret = ret, mods = samMods, suspendRet = ret.takeIf { sam.isSuspend },
 		overrides = liftedOverrideDeclarations(sam, funIface, ifaceSpec), body = body)
 	val ctorBody = fields.map { field ->
 		BirSetField(captureOwner, BirThis(), field.name, BirLocal(field.name, outer = field.outer), outer = field.outer,
