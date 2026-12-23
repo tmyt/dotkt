@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -75,10 +76,12 @@ static partial class StarProjectionLowering
     internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
         Func<string, SourceModuleIndex.Declaration?> selectedDeclaration)
     {
-        var views = ForeignStarProjectionBinding.CollectClosedViewHints(new[] { root }, refs);
-        root.VisitChildSlots(slot => Walk(slot, new CollectionHelperBinding.CollectionSourceContext(selectedDeclaration)));
+        var writes = new SourceGraphRewrite.LocalWrites(root);
+        Children(root, new CollectionHelperBinding.CollectionSourceContext(selectedDeclaration),
+            ImmutableDictionary.Create<string, TypeNode.Fqn>(StringComparer.Ordinal));
 
-        void Walk(BirGraphSlot slot, CollectionHelperBinding.CollectionSourceContext context)
+        void Walk(BirGraphSlot slot, CollectionHelperBinding.CollectionSourceContext context,
+            ImmutableDictionary<string, TypeNode.Fqn> views)
         {
             var node = slot.Value;
             if (node == null || node is IBirExecutablePayload) return;
@@ -92,18 +95,18 @@ static partial class StarProjectionLowering
                 if (plan != null)
                 {
                     var operation = CollectionHelperBinding.CreatePhysicalCollectionOperation(plan, call, refs, context, refs.IsValueType);
-                    slot.Replace(operation); Children(operation, context); return;
+                    slot.Replace(operation); Children(operation, context, views); return;
                 }
                 if (IsIdentityCollection(call.OwnerType.OrDefault(), refs, out var kind, out _))
                 {
                     if (kind is 0 or 1 or 2 or 5 && role == "size" && call.Prop.OrDefault() == "get"
                         && LowerCollectionCount(call, kind, views) is { } count)
-                    { UsedRuntimeFallback = true; slot.Replace(count); Children(count, context); return; }
+                    { UsedRuntimeFallback = true; slot.Replace(count); Children(count, context, views); return; }
                     if (kind is 3 or 4 && LowerListMember(call, role, kind, views, refs) is { } member)
-                    { UsedRuntimeFallback = true; slot.Replace(member); Children(member, context); return; }
+                    { UsedRuntimeFallback = true; slot.Replace(member); Children(member, context, views); return; }
                     if (call.Recv.OrDefault() is BirCast cast && IsIdentityCollection(cast.Type.OrDefault(), refs, out var castKind, out _)
                         && !HasConcreteTypeArguments(cast.Type.OrDefault()) && LowerIdentityMember(call, role, cast, castKind, refs, context) is { } identity)
-                    { UsedRuntimeFallback = true; slot.Replace(identity); Children(identity, context); return; }
+                    { UsedRuntimeFallback = true; slot.Replace(identity); Children(identity, context, views); return; }
                 }
                 if (IsStarCollection(call.OwnerType.OrDefault(), refs, out _) && call.Recv.OrDefault() is BirCast receiver
                     && IsStarCollection(receiver.Type.OrDefault(), refs, out var physical)
@@ -111,7 +114,7 @@ static partial class StarProjectionLowering
                 {
                     slot.Replace(iterable);
                     // This branch's authored operands are final, as on the DOM path.
-                    iterable.VisitOwnChildSlots((field, _, child) => { if (field is "recv" or "args") Walk(child, context); });
+                    iterable.VisitOwnChildSlots((field, _, child) => { if (field is "recv" or "args") Walk(child, context, views); });
                     return;
                 }
             }
@@ -135,9 +138,15 @@ static partial class StarProjectionLowering
                     slot.Replace(node);
                 }
             }
-            Children(node, context);
+            Children(node, context, views);
         }
-        void Children(BirGraphValue node, CollectionHelperBinding.CollectionSourceContext context) => node.VisitChildSlots(child => Walk(child, context));
+        void Children(BirGraphValue node, CollectionHelperBinding.CollectionSourceContext context,
+            ImmutableDictionary<string, TypeNode.Fqn> views)
+            => SourceGraphRewrite.VisitChildren(node, views, (child, scope) => {
+                var next = ForeignStarProjectionBinding.ClosedViewsAfter(child.Value, node, writes, scope, refs);
+                Walk(child, context, scope);
+                return next;
+            });
     }
 
     static BirGraphValue LowerIdentityClassifier(string kind, IBirExpression operand, int classifier, bool nullable, TypeNode target,

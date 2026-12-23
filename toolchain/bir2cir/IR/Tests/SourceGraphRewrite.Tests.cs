@@ -131,6 +131,50 @@ static partial class SourceGraphRewrite
             || BirGraphStaticType.Value(block, locals) != wide
             || BirGraphStaticType.Value(block with { Type = text }, locals) != text)
             throw new InvalidOperationException("Cast stripping changed single-layer Any or underlying-value policy");
-        Console.WriteLine("[source lexical rewrite] self-test OK (parameters/defaults, preceding locals, independent regions, opaque payloads, value recognition)");
+        LocalWritesSelfTest(integer);
+        Console.WriteLine("[source lexical rewrite] self-test OK (parameters/defaults, preceding locals, independent regions, opaque payloads, value recognition, local writes)");
+    }
+
+    static void LocalWritesSelfTest(TypeNode integer)
+    {
+        BirLocal Read() => new() { Name = "x", Sty = integer };
+        BirVariable Declare() => new() { Name = "x", Type = integer, Init = Read() };
+        BirSetLocal Write() => new() { Name = "x", Value = Read() };
+        BirBlock Block(params IBirStatement[] body) => new() { Body = body };
+        IBirStatement Use(IBirExpression expression) => new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) };
+        void Check(string name, bool expected, IBirStatement following)
+        {
+            var declaration = Declare();
+            var root = Block(declaration, following);
+            if (new LocalWrites(root).Assigns(declaration, root) != expected)
+                throw new InvalidOperationException("Local writes disagree with the scope of the declaration: " + name);
+        }
+        Check("nested block", true, Block(Block(Write())));
+        Check("hidden by a declaration", false, Block(Declare(), Write()));
+        Check("after a hiding block", true, Block(Block(Declare(), Write()), Write()));
+        Check("lambda", true, Use(new BirInlineLambda { Body = new IBirStatement[] { Write() }, Result = Read() }));
+        Check("lambda parameter", false, Use(new BirInlineLambda { Params = new[] { new BirLambdaParameter { Name = "x", Type = integer } },
+            Body = new IBirStatement[] { Write() }, Result = Read() }));
+        Check("loop variable", false, new BirForRange { Var = "x", Range = Read(), Body = new IBirStatement[] { Write() } });
+        Check("finally", true, new BirTry { Body = new IBirStatement[] { Declare() }, Finally = new IBirStatement[] { Write() } });
+        Check("address", true, Use(new BirByRefOf { Inner = Read() }));
+        BirCallStatic Call(TypeNode parameter) => new() { Method = "swap", Sig = new[] { parameter }, Args = new IBirExpression[] { Read() } };
+        Check("argument by reference", true, Use(Call(new TypeNode.ByRef(integer))));
+        Check("argument by value", false, Use(Call(integer)));
+        BirLocalFunction Local(OptionalField<TypeNode> cell) => new() { Decl = new BirFunctionDeclaration { Name = "swap",
+            Params = new[] { new BirParameter { Name = "x", Type = integer, SharedCellType = cell } }, Body = new IBirStatement[] { Write() } } };
+        Check("borrowed by a local function", true, Local(new TypeNode.Fqn("probe.Cell")));
+        Check("parameter of a local function", false, Local(default));
+
+        // A copy made after the first question gets an answer of its own, and equal declarations stay apart.
+        var original = Declare();
+        var body = Block(original, Block(Declare(), Write()));
+        var writes = new LocalWrites(body);
+        var before = writes.Assigns(original, body);
+        var copy = (BirBlock)body.DeepClone();
+        copy.Body.Value[1] = Write();
+        if (before || !writes.Assigns((BirVariable)copy.Body.Value[0], copy) || writes.Assigns(original, body)
+            || !writes.Assigns((BirVariable)((BirBlock)body.Body.Value[1]).Body.Value[0], body))
+            throw new InvalidOperationException("Local writes confused a copy or an equal declaration with the original");
     }
 }
