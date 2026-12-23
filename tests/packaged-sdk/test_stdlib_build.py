@@ -286,13 +286,19 @@ class StdlibBuildTests(unittest.TestCase):
         self.write("docs/user/getting-started.md", "dotnet new install DotKt.Templates@0.0.1\n")
         result = self.run_bash("bash scripts/pack-nuget.sh")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        template = self.root / "packaging/DotKt.Templates/content/dotkt-cli/DotKtApp.csproj"
+        original = template.read_text()
+        template.write_text(original.replace("DOTKT_SDK_VERSION", version))
+        result = self.run_bash("bash scripts/pack-nuget.sh")
+        self.assertIn("lost its 'DotKt.Sdk/DOTKT_SDK_VERSION' placeholder", result.stderr)
+        template.write_text(original)
         pins = self.root / "global.json"
         pins.write_text(pins.read_text().replace(version, "0.0.1"))
         result = self.run_bash("bash scripts/pack-nuget.sh")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("global.json DotKt.Sdk version", result.stderr)
 
-    def test_template_install_example_tracks_release_version(self):
+    def test_documentation_examples_track_stable_release_version(self):
         version = self.set_package_version("")
         self.write("README.md", f"DotKt.Sdk/{version}\n")
         self.write("gradlew", '#!/bin/sh\nprintf "gradle\\n" >> "$TRACE"\n', executable=True)
@@ -300,16 +306,17 @@ class StdlibBuildTests(unittest.TestCase):
         command = f"dotnet new install DotKt.Templates@{version}"
         original = f"DotKt.Sdk/{version}\n{command}\n"
         stale_command = command + "-stale"
-        for name, content in (
-            ("stale", original.replace(command, stale_command)),
-            ("mixed", original + "\n" + stale_command + "\n"),
-            ("missing", original.replace(command, "")),
+        missing = "no 'dotnet new install DotKt.Templates@"
+        for name, content, message in (
+            ("sdk", original.replace(f"DotKt.Sdk/{version}", "DotKt.Sdk/0.0.1"), "SDK-version fragment"),
+            ("stale", original.replace(command, stale_command), missing),
+            ("mixed", original + "\n" + stale_command + "\n", "stale Templates install version"),
+            ("missing", original.replace(command, ""), missing),
         ):
             with self.subTest(example=name):
                 guide.write_text(content)
                 result = self.run_bash("bash scripts/pack-nuget.sh")
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                message = "stale Templates install version" if name == "mixed" else "no 'dotnet new install DotKt.Templates@"
                 self.assertIn(message, result.stderr)
                 self.assertEqual(self.calls(), [], "version drift must fail before compiler builds")
         guide.write_text(original)
