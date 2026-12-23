@@ -15,7 +15,6 @@ public static partial class BirCarrier
     public const string MessagePackDeflateV1 = "bir-msgpack+deflate/1";
     public const string DotKtAbiV1 = "dotkt-abi/1";
     public const string DotKtAbiDeflateV1 = "dotkt-abi+deflate/1";
-    public const string MetadataResourceName = "DotKt.KotlinMetadata";
     public delegate T MessagePackBodyReader<T>(ref MessagePackReader reader);
     public delegate void MessagePackBodyWriter<T>(ref MessagePackWriter writer, T value);
 

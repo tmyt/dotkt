@@ -129,7 +129,7 @@ internal sealed partial class MetadataAttributes
         foreach (var handle in md.ManifestResources)
         {
             var row = md.GetManifestResource(handle);
-            if (!md.StringComparer.Equals(row.Name, BirCarrier.MetadataResourceName)) continue;
+            if (!md.StringComparer.Equals(row.Name, CompilerResources.KotlinMetadata)) continue;
             var attributes = new MetadataAttributes(md);
             if (!attributes.IsDotKtAssembly || attributes.IsStandardLibrary) break;
             if (!row.Implementation.IsNil || row.Attributes != ManifestResourceAttributes.Private)

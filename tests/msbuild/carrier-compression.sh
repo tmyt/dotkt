@@ -222,6 +222,34 @@ else:
     assert records and all('+deflate' not in r['codec'] for r in records), 'shared CIR reused Release transport'
 PY
 done
+# Make the two TypeDef tables differ even when this fixture needs no body-only carrier.
+# Re-emit the Release CIR, prepending one implementation-only type before the linked declarations.
+ilemit="$(dotnet msbuild "$producer" -getProperty:DotKtIlEmit -nologo)"
+python3 - "$work" "$ilemit" <<'PY'
+import base64,json,pathlib,struct,subprocess,sys,zlib
+p=pathlib.Path(sys.argv[1]).resolve()
+out=p/'shifted'
+out.mkdir(exist_ok=True)
+shift=out/'shift.cir.json'
+shift.write_text(json.dumps(dict(fileClass='Shift',fields=[],methods=[],types=[
+    dict(kind='interface',name='Shift.Only',abstract=True,implementationOnly=True,fields=[],methods=[])])))
+inputs=sorted((p/'shared-cir').glob('*.cir.json'))
+args=(p/'producer/obj/Release/net10.0/dotkt-ilemit.rsp').read_text().splitlines()
+def option(key): return args[args.index(key)+1].strip('"')
+subprocess.run(['dotnet',sys.argv[2],out,'producer','--reference-assembly',out/'ref.dll',
+                '--compile-refs',option('--compile-refs'),'--runtime-refs',option('--runtime-refs'),
+                '--assembly-options',option('--assembly-options'),shift,*inputs],check=True)
+def read(name):
+    data=json.loads(subprocess.check_output(['dotnet',p/'inspector/Inspector.dll',out/name]))
+    return zlib.decompress(base64.b64decode(data['module']),-15)
+ref=read('ref.dll')
+expected=bytearray(ref)
+resource,=[r for f in inputs for r in json.loads(f.read_text()).get('linkedResources',[]) if r['name']=='DotKt.KotlinMetadata']
+for offset in resource['tokenOffsets']:
+    token,=struct.unpack_from('<I',ref,offset)
+    if token>>24==2: struct.pack_into('<I',expected,offset,token+1)
+assert ref!=expected and read('producer.dll')==expected, 'resource did not use each image’s TypeDef rows'
+PY
 for image in bin/Release/net10.0 obj/Debug/net10.0/ref; do
     dotnet build "$work/consumer/consumer.ktproj" -c Debug -t:Rebuild -v q --nologo \
         -p:ProducerImage="../producer/$image/producer.dll" > "$work/consumer.log" 2>&1

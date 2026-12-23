@@ -57,7 +57,7 @@ internal static class SourceMetadataTests
                 carrier = Directory.EnumerateFiles(probe.FullName, "*.cir.msgpack")
                     .Select(path => CirFileCodec.Decode(File.ReadAllBytes(path)))
                     .SelectMany(file => file.LinkedResources.OrDefault() ?? [])
-                    .Single(resource => resource.Name == BirCarrier.MetadataResourceName);
+                    .Single(resource => resource.Name == "DotKt.KotlinMetadata");
             }
             finally { probe.Delete(recursive: true); }
             if (!carrier.Bytes.SequenceEqual((byte[])[0x92, .. module, 0xc4, 0x00]))

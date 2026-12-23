@@ -34,7 +34,7 @@ sealed partial class ReferenceMetadataIndex
         blob.WriteByte(0);
         blob.WriteBytes(content);
         metadata.AddManifestResource(ManifestResourceAttributes.Private,
-            metadata.GetOrAddString(BirCarrier.MetadataResourceName), default, 0);
+            metadata.GetOrAddString(CompilerResources.KotlinMetadata), default, 0);
         return blob;
     }
 

@@ -208,7 +208,7 @@ static partial class RoundtripMetadata
         });
         // The module follows the fixarray(2) header. Supplemental tokens occupy the final binary field.
         return new CirLinkedResource {
-            Name = BirCarrier.MetadataResourceName, Bytes = envelope, TryDeflate = release,
+            Name = CompilerResources.KotlinMetadata, Bytes = envelope, TryDeflate = release,
             TokenOffsets = [..references.Select(r => r.Offset + 1),
                 ..Enumerable.Range(0, entries.Count).Select(i => envelope.Length - sizeof(int) * (entries.Count - i))],
             TokenKeys = [..references.Select(r => r.Key), ..entries],

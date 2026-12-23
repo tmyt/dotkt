@@ -306,7 +306,7 @@ class P {
         var carrier = false;
         if (a[5] != "any") {
             using var image = new PEReader(File.OpenRead(parameter.Member.Module.FullyQualifiedName));
-            carrier = new MetadataAttributes(image.GetMetadataReader())
+            carrier = new MetadataAttributes(MetadataAttributes.ReadImage(image))
                 .Slot(MetadataTokens.EntityHandle(parameter.MetadataToken))?.Erased != null;
         }
         var ok = actual == a[4] && (a[5] == "any" || carrier == (a[5] == "1"));
