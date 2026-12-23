@@ -509,6 +509,13 @@ static class ClrDeclarationMatching
     }
 
     internal static Type NullableDef(ReferenceMetadataIndex references) => references?.PlatformDefinition("System.Nullable`1");
+
+    // Native signatures can carry the selected TypeDef where Kotlin uses a
+    // structural nullable value. Only the configured core definition agrees.
+    internal static TypeNode StructuralNullable(TypeNode slot, ReferenceMetadataIndex refs) =>
+        slot is TypeNode.Fqn { Name: "System.Nullable`1", Args: [var element], DeclarationAssembly: not null } nominal
+            && refs.ResolveSelectedType(nominal) == NullableDef(refs)
+                ? new TypeNode.Nullable(element) : slot;
     // The CLR root array type, matching `T[]` to Array.Copy(Array,...).
     internal static Type SystemArrayMlc(ReferenceMetadataIndex references) => references.PlatformDefinition("System.Array");
 

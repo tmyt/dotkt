@@ -164,7 +164,8 @@ static partial class TypedPhysicalValueCoercion
                 var selected = References.ResolveSelectedType(element);
                 return selected.IsEnum || selected.IsValueType && References.IsCoreSignaturePrimitive(selected);
             }
-            if (types.TryGetValue(element.Name, out var local)) return local.Kind == "enum";
+            if (types.TryGetValue(element.Name, out var local) && local.Arity == (element.Args?.Length ?? 0))
+                return local.Kind == "enum";
             return ReferenceMetadataIndex.IsFoundationalValuePrimitive(element.Name)
                 || NumericRank(element) >= 0 || element.Name is "System.Boolean" or "System.IntPtr" or "System.UIntPtr";
         }
@@ -1597,7 +1598,9 @@ static partial class TypedPhysicalValueCoercion
             return operand is BirLocal ? result : new BirValueBlock { Type = flag,
                 Stmts = new IBirStatement[] { new BirExpressionStatement { Expr = Field(operand) } }, Result = result };
         }
-        if (!nullLeft && !nullRight && left == right && left is TypeNode.Nullable { Of: TypeNode.Fqn element }
+        if (!nullLeft && !nullRight
+            && ClrDeclarationMatching.StructuralNullable(left, index.References) is TypeNode.Nullable { Of: TypeNode.Fqn element } nullable
+            && nullable == ClrDeclarationMatching.StructuralNullable(right, index.References)
             && index.ScalarIdentity(element))
             return PrimitiveOperatorLowering.LiftNullableEquality(lhs, true, rhs, true, element,
                 new TypeNode.Fqn("System.Boolean"), totalOrder: false,
