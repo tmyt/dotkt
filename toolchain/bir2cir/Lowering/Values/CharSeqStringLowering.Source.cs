@@ -186,7 +186,9 @@ static partial class CharSeqStringLowering
             if (!HasSourceParameterArray(node)) return this;
             var vars = new Dictionary<string, TypeNode>(Vars, StringComparer.Ordinal);
             node.VisitSourceParameters((name, type) => vars[name] = IsCharSeqT(type) ? LowerTokT(type) : type);
-            var returnType = node is BirNewSuspendLambda lambda ? lambda.SuspendRet.OrDefault() : OwnType(node, "ret");
+            // A suspend lambda delivers an erased value, not a write to the enclosing result slot.
+            if (node is BirNewSuspendLambda) return new SourceEnv(vars, null, References, Slots);
+            var returnType = OwnType(node, "ret");
             var ret = returnType == null ? RetCharSeq : IsCharSeqT(returnType) && !HasOpenSuspendResult(node) ? returnType : null;
             return new SourceEnv(vars, ret, References, Slots);
         }
@@ -357,9 +359,6 @@ static partial class CharSeqStringLowering
         }
         switch (node)
         {
-            case BirNewSuspendLambda lambda when IsScalarSequence(lambda.SuspendRet.OrDefault()):
-                lambda.SuspendRet = LowerTokT(lambda.SuspendRet.Value);
-                break;
             case BirVariable variable when IsCharSeqT(variable.Type.OrDefault()):
                 var slot = variable.Type.Value;
                 variable.Type = LowerTokT(variable.Type.Value);
