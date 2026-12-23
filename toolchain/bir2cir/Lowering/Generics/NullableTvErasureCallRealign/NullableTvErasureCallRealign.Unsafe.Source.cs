@@ -17,7 +17,7 @@ static partial class NullableTvErasureCallRealign
             if (type.Name.OrDefault() is string owner)
             {
                 if (index.Ctors.ContainsKey(owner)) AdmitFields(type.Fields.OrEmpty(), index);
-                else AdmitNewType(index, owner, () => CaptureRecipe(type));
+                else AdmitNewType(index, owner, () => CaptureRecipe(type, index));
             }
     }
 
@@ -35,7 +35,7 @@ static partial class NullableTvErasureCallRealign
     static void CollectGeneratedMethods(IEnumerable<BirFunctionDeclaration> methods, string owner, DeclIndex index)
     {
         foreach (var method in methods)
-            if (method.Generated.OrDefault() && method.Name.HasValue && ReadSig(method) is { } signature)
+            if (method.Generated.OrDefault() && method.Name.HasValue && ReadSig(method, index) is { } signature)
                 index.AdmitMethod(RuntimeMethodDefinitions.IdentityOf(method), owner, signature, retainEarlierSnapshot: true);
     }
 

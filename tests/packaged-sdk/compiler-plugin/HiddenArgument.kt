@@ -81,7 +81,8 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
                         expression.arguments[1] = block
                         return expression
                     }
-                    if (fn.name.asString() == "nullableDispatch" && callee.name.asString() in setOf("echo", "get")) {
+                    if (fn.name.asString() == "nullableDispatch" && callee.name.asString() in setOf("echo", "get")
+                        || fn.name.asString() == "nullableOrdinal" && callee.name.asString() == "<get-ordinal>") {
                         // Model a plugin which knows the value is present without refining its IR type.
                         expression.arguments[0] = DeclarationIrBuilder(context, fn.symbol).irGet(fn.parameters.single())
                         return expression

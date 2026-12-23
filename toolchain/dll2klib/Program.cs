@@ -27,7 +27,7 @@ internal sealed record Dll2KlibProjectionInput(
 
 internal static class Program
 {
-    private const int ProjectionStateVersion = 9;
+    private const int ProjectionStateVersion = 10;
 
     public static async Task<int> Main(string[] args)
     {
@@ -1275,7 +1275,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         int Depth,
         bool IsExplicit,
         TypeNode.Fqn? NativeOwner = null,
-        EventDefinitionHandle EventDefinition = default)
+        EntityHandle Association = default)
     {
         public MetadataReader Reader => Interface.Reader;
     }
@@ -2061,9 +2061,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             var propertyType = getter is not null
                 ? ProjectReturn(accessors.Getter, getter.Value, signature.ReturnType, names, signatures, context)
                 : ProjectType(
-                    PhysicalParameters(setter!.Value).Last().Handle,
+                    ParameterSlot(_md, representative, 1),
                     signature.ReturnType,
-                    representative.GetDeclaringType(),
+                    accessors.Setter,
                     names,
                     signatures,
                     context);
@@ -2074,7 +2074,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Flags = Flags.Property(
                     explicitInterfaceProperty ? MethodAttributes.Public : representative.Attributes,
                     canWrite,
-                    isStatic),
+                    isStatic, canRead: getter is not null),
                 SetterValueParameter = canWrite
                     ? new ValueParameter { Name = names.String("value"), Type = propertyType.Clone() }
                     : null,
@@ -2089,6 +2089,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             if ((!kotlinAbi || getterIdentity == null) && getter is { } selectedGetter
                 && IsPublicOrProtected(selectedGetter.Attributes))
                 AttachAccessorKey(projected, names, handle, _md, accessors.Getter, setter: false);
+            if (getter is null && setterIdentity is null)
+                AttachOverriddenGetter(projected, names, def, typeContext, signatures, _md, accessors.Setter);
             if ((!kotlinAbi || setterIdentity == null) && canWrite)
                 AttachAccessorKey(projected, names, handle, _md, accessors.Setter, setter: true);
             result.Property.Add(projected);
@@ -2393,8 +2395,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     // a default implementation on the omitted carrier itself.
                     IsExplicit: !carrierViewsOnly && !isInterface && !carrierSlots.Contains(nativeOwner),
                     NativeOwner: nativeOwner,
-                    EventDefinition: accessor?.Association.Kind == HandleKind.EventDefinition
-                        ? (EventDefinitionHandle)accessor.Value.Association : default));
+                    Association: accessor?.Association ?? default));
                 continue;
             }
             var declarationName = implementation.MethodDeclaration.Kind switch
@@ -2498,18 +2499,23 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
                 continue;
             }
+            // MethodImpl rows describe implementations, not the complete property. The interface may
+            // supply a default getter itself while only the setter is implemented by a hidden provider.
+            var getterOwner = pair.Getter ?? pair.Setter!;
+            var getterHandle = pair.Getter?.Declaration ?? AssociatedGetter(getterOwner.Reader,
+                (PropertyDefinitionHandle)getterOwner.Association, requireDefault: true);
             KType propertyType;
-            if (pair.Getter is { } getter)
+            if (!getterHandle.IsNil)
             {
-                var method = getter.Reader.GetMethodDefinition(getter.Declaration);
-                var context = InheritedContext(getter.Reader, getter.Declaration, method);
-                var signature = method.DecodeProjectedSignature(getter.Signatures, context);
+                var method = getterOwner.Reader.GetMethodDefinition(getterHandle);
+                var context = InheritedContext(getterOwner.Reader, getterHandle, method);
+                var signature = method.DecodeProjectedSignature(getterOwner.Signatures, context);
                 propertyType = ProjectInheritedReturn(
-                    getter.Reader,
-                    getter.Declaration,
+                    getterOwner.Reader,
+                    getterHandle,
                     method,
-                    SubstituteTypeParameters(signature.ReturnType, getter.InterfaceArguments),
-                    getter.Signatures, ownerArguments: getter.InterfaceArguments);
+                    SubstituteTypeParameters(signature.ReturnType, getterOwner.InterfaceArguments),
+                    getterOwner.Signatures, ownerArguments: getterOwner.InterfaceArguments);
             }
             else
             {
@@ -2519,8 +2525,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var signature = method.DecodeProjectedSignature(setter.Signatures, context);
                 propertyType = ProjectInheritedType(
                     setter.Reader,
-                    method.GetParameters().FirstOrDefault(handle =>
-                        setter.Reader.GetParameter(handle).SequenceNumber == signature.ParameterTypes.Length),
+                    ParameterSlot(setter.Reader, method, signature.ParameterTypes.Length),
                     SubstituteTypeParameters(signature.ParameterTypes[^1], setter.InterfaceArguments),
                     setter.Declaration,
                     setter.Signatures, ownerArguments: setter.InterfaceArguments);
@@ -2566,7 +2571,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         (propertyIsAbstract ? MethodAttributes.Abstract : 0) |
                         (hiddenCompletion && !propertyIsAbstract ? MethodAttributes.Virtual : 0),
                     pair.Setter is not null,
-                    isStatic: false),
+                    isStatic: false, canRead: !getterHandle.IsNil),
                 SetterValueParameter = pair.Setter is null
                     ? null
                     : new ValueParameter { Name = names.String("value"), Type = propertyType.Clone() },
@@ -2578,20 +2583,21 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             if (propertyIsAbstract)
             {
-                if (pair.Getter is { } inheritedGetter)
+                if (!getterHandle.IsNil)
                     projectedProperty.GetterFlags = Flags.Accessor(
-                        MethodAttributes.Public | (inheritedGetter.IsAbstract ? MethodAttributes.Abstract : 0));
+                        MethodAttributes.Public | (pair.Getter?.IsAbstract == true ? MethodAttributes.Abstract : 0));
                 if (pair.Setter is { } inheritedSetter)
                     projectedProperty.SetterFlags = Flags.Accessor(
                         MethodAttributes.Public | (inheritedSetter.IsAbstract ? MethodAttributes.Abstract : 0));
             }
             // As for inherited methods, the view carries the identity of each inherited accessor: a Kotlin declaration
             // on a Kotlin-ABI owner by its declaration identity, every other accessor by its MethodDef.
-            var getterIdentity = _attrs.IsDotKtAssembly && pair.Getter is { } kotlinGetter ? InheritedKotlinIdentity(kotlinGetter) : null;
+            var getterIdentity = _attrs.IsDotKtAssembly && !getterHandle.IsNil
+                ? SignatureDecoderSeeds.Attributes(getterOwner.Reader).DeclarationIdentity(getterHandle)?.Id : null;
             var setterIdentity = _attrs.IsDotKtAssembly && pair.Setter is { } kotlinSetter ? InheritedKotlinIdentity(kotlinSetter) : null;
             if (getterIdentity is not null || setterIdentity is not null)
             {
-                if ((pair.Getter is not null && getterIdentity is null) || (pair.Setter is not null && setterIdentity is null))
+                if ((!getterHandle.IsNil && getterIdentity is null) || (pair.Setter is not null && setterIdentity is null))
                     throw new InvalidDataException(
                         $"inherited property '{propertyName}' of '{MetadataTypeName(handle)}' mixes Kotlin and CLR accessors");
                 BindMethod(names, projectedProperty.CompilerPluginData, getterIdentity ?? "", setterIdentity ?? "");
@@ -2599,9 +2605,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             else
             {
-                if (pair.Getter is { } selectedGetter)
-                    AttachAccessorKey(projectedProperty, names, handle, selectedGetter.Reader, selectedGetter.Declaration,
-                        setter: false, selectedGetter.NativeOwner);
+                if (!getterHandle.IsNil)
+                    AttachAccessorKey(projectedProperty, names, handle, getterOwner.Reader, getterHandle,
+                        setter: false, getterOwner.NativeOwner);
                 if (pair.Setter is { } selectedSetter)
                     AttachAccessorKey(projectedProperty, names, handle, selectedSetter.Reader, selectedSetter.Declaration,
                         setter: true, selectedSetter.NativeOwner);
@@ -2709,7 +2715,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     canWrite: false,
                     isStatic: false),
             };
-            var accessors = reader.GetEventDefinition(inherited.EventDefinition).GetAccessors();
+            var accessors = reader.GetEventDefinition((EventDefinitionHandle)inherited.Association).GetAccessors();
             projectedEvent.PropertyAnnotation.Add(EventDeclarationAnnotation(names, reader, accessors, inherited.NativeOwner));
             if (hiddenCompletion)
             {
@@ -3036,8 +3042,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     instance.Depth,
                     IsExplicit: false,
                     NativeOwner: nativeOwner,
-                    EventDefinition: accessor?.Association.Kind == HandleKind.EventDefinition
-                        ? (EventDefinitionHandle)accessor.Value.Association : default));
+                    Association: accessor?.Association ?? default));
             }
         }
 
@@ -3237,7 +3242,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         TypeNode[]? nativeArguments = null;
         string? definitionPath = _definitionPath;
         ImmutableArray<KType> arguments = [];
-        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<(Guid, TypeDefinitionHandle)>();
         while (!definition.BaseType.IsNil)
         {
             var baseEntity = definition.BaseType;
@@ -3247,7 +3252,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 decoder.DecodeEntity(baseEntity, context, platform: false), arguments);
             var nativeOwner = SelectedMetadataTypeApplication(reader, baseEntity, resolved, nativeArguments);
             nativeArguments = nativeOwner.Args;
-            var key = AssemblySimpleName(resolved.Reader) + ":" + MetadataTokens.GetRowNumber(resolved.Handle);
+            var key = (resolved.Reader.GetGuid(resolved.Reader.GetModuleDefinition().Mvid), resolved.Handle);
             if (!visited.Add(key)) yield break;
             reader = resolved.Reader;
             definitionPath = resolved.DefinitionPath;
@@ -3285,8 +3290,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var propertyType = !accessors.Getter.IsNil
                     ? ProjectInheritedReturn(reader, representativeHandle, representative, signature.ReturnType, decoder)
                     : ProjectInheritedType(reader,
-                        representative.GetParameters().FirstOrDefault(parameter =>
-                            reader.GetParameter(parameter).SequenceNumber == 1),
+                        ParameterSlot(reader, representative, 1),
                         signature.ReturnType, representativeHandle, decoder);
                 // Carriers and NRT describe the declaration's type tree, before owner arguments expand it.
                 propertyType = SubstituteTypeParameters(propertyType, arguments);
@@ -3297,7 +3301,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     Name = names.String(name),
                     ReturnType = propertyType,
                     Flags = CallableVisibility(decoder.Attributes, representativeHandle,
-                        Flags.Property(representative.Attributes, canWrite, isStatic: false)),
+                        Flags.Property(representative.Attributes, canWrite, isStatic: false, canRead: !accessors.Getter.IsNil)),
                     SetterValueParameter = canWrite
                         ? new ValueParameter { Name = names.String("value"), Type = propertyType.Clone() }
                         : null,
@@ -3313,6 +3317,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 // whether the base assembly was built by DotKt or another compiler.
                 if (!accessors.Getter.IsNil)
                     AttachAccessorKey(projected, names, surfaceOwner, reader, accessors.Getter, setter: false, nativeOwner);
+                else
+                    AttachOverriddenGetter(projected, names, _md.GetTypeDefinition(surfaceOwner), context,
+                        signatures, reader, accessors.Setter);
                 if (canWrite)
                     AttachAccessorKey(projected, names, surfaceOwner, reader, accessors.Setter, setter: true, nativeOwner);
                 return projected;
@@ -3474,6 +3481,44 @@ internal sealed partial class AssemblyScanner : IDisposable
             methodHandle,
             reader.GetTypeDefinition(owner).GetGenericParameters()
                 .ToDictionary(handle => handle, handle => reader.GetGenericParameter(handle).Index));
+    }
+
+    // A CLR override can replace just the setter. Follow its virtual slot, never the property name:
+    // even a same-named base property is unrelated when the setter starts a new slot.
+    private void AttachOverriddenGetter(Property property, NameTable names, TypeDefinition definition,
+        GenericContext context, SignatureDecoder signatures, MetadataReader reader, MethodDefinitionHandle setter)
+    {
+        var method = reader.GetMethodDefinition(setter);
+        if ((method.Attributes & MethodAttributes.Virtual) == 0) return;
+        var bases = OverrideBases(definition, context, names, signatures);
+        var owner = method.GetDeclaringType();
+        var start = -1;
+        if (reader != _md || owner != context.Type)
+        {
+            start = bases.FindIndex(b => b.Reader == reader && b.Owner == owner);
+            if (start < 0) return;
+        }
+        VisitClassOverrides(bases, start, setter, InheritedContext(reader, setter, method), (parent, declaration) =>
+        {
+            if (InheritedAccessor(parent.Reader, declaration) is not { Kind: 2 } accessor) return false;
+            var getter = AssociatedGetter(parent.Reader, (PropertyDefinitionHandle)accessor.Association, requireDefault: false);
+            if (getter.IsNil) return true;
+            property.Flags |= Flags.HasGetter;
+            property.GetterFlags = CallableVisibility(parent.Decoder.Attributes, getter,
+                Flags.Accessor(parent.Reader.GetMethodDefinition(getter).Attributes));
+            AttachAccessorKey(property, names, context.Type, parent.Reader, getter, setter: false, parent.NativeOwner);
+            return false;
+        });
+    }
+
+    private static MethodDefinitionHandle AssociatedGetter(MetadataReader reader,
+        PropertyDefinitionHandle property, bool requireDefault)
+    {
+        var getter = reader.GetPropertyDefinition(property).GetAccessors().Getter;
+        if (getter.IsNil) return default;
+        var flags = reader.GetMethodDefinition(getter).Attributes;
+        return IsPublicOrProtected(flags) && (flags & MethodAttributes.Static) == 0 &&
+            (!requireDefault || (flags & MethodAttributes.Abstract) == 0) ? getter : default;
     }
 
     private static (string Name, int Kind, EntityHandle Association)? InheritedAccessor(
@@ -5009,7 +5054,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var signature = marker.DecodeProjectedSignature(signatures, context);
         // Roslyn omits the Param row when the synthetic receiver parameter has an empty metadata name. Its type is
         // still present in the method signature; a nil slot correctly falls back to the marker method's NRT context.
-        var parameterHandle = PhysicalParameters(marker).Select(parameter => parameter.Handle).FirstOrDefault();
+        var parameterHandle = ParameterSlot(_md, marker, 1);
         var receiver = ProjectType(
             parameterHandle,
             signature.ParameterTypes.Single(),
@@ -5284,9 +5329,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             var type = !accessors.Getter.IsNil
                 ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
                 : ProjectType(
-                    PhysicalParameters(method).Last().Handle,
+                    ParameterSlot(_md, method, sig.ParameterTypes.Length + 1),
                     sig.ReturnType,
-                    handle,
+                    methodHandle,
                     names,
                     signatures,
                     context);
@@ -5308,7 +5353,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 Name = names.String(propCompanion?.Name ?? KotlinPropertySourceName(property, accessors)),
                 ReturnType = type,
-                Flags = Flags.Property(method.Attributes, canWrite, isStatic: propCompanion is not null),
+                Flags = Flags.Property(method.Attributes, canWrite, isStatic: propCompanion is not null,
+                    canRead: !accessors.Getter.IsNil),
                 SetterValueParameter = canWrite ? new ValueParameter { Name = names.String("value"), Type = type.Clone() } : null,
             };
             if (propCompanion is not null)
@@ -5317,10 +5363,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             else if (!_attrs.IsDotKtAssembly && sig.ParameterTypes.Length != 0)
             {
-                var receiverHandle = method.GetParameters()
-                    .Select(h => (Handle: h, Row: _md.GetParameter(h)))
-                    .First(x => x.Row.SequenceNumber == 1).Handle;
-                projected.ReceiverType = ProjectType(receiverHandle, sig.ParameterTypes[0], handle, names, signatures, context);
+                var receiverHandle = ParameterSlot(_md, method, 1);
+                projected.ReceiverType = ProjectType(receiverHandle, sig.ParameterTypes[0], methodHandle, names, signatures, context);
             }
             ApplyAccessorFlags(projected, accessors.Getter, accessors.Setter);
             var getterIdentity = accessors.Getter.IsNil
@@ -5937,6 +5981,11 @@ internal sealed partial class AssemblyScanner : IDisposable
         return property;
     }
 
+    // Param rows are optional (ECMA-335 II.22.33). Look up annotations by signature
+    // position, never by row order: a missing row leaves a nil slot for ProjectType.
+    private static ParameterHandle ParameterSlot(MetadataReader reader, MethodDefinition method, int sequence) =>
+        method.GetParameters().FirstOrDefault(handle => reader.GetParameter(handle).SequenceNumber == sequence);
+
     private List<(ParameterHandle Handle, Parameter Row)> PhysicalParameters(MethodDefinition method) =>
         method.GetParameters()
             .Select(h => (Handle: h, Row: _md.GetParameter(h)))
@@ -6363,13 +6412,10 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (!seen.Add(name))
                 throw new InvalidDataException(
                     $"CLR attribute '{MetadataTypeName(owner)}' declares duplicate named argument '{name}'");
-            var valueParameter = setter.GetParameters()
-                .Select(parameterHandle => (Handle: parameterHandle, Row: _md.GetParameter(parameterHandle)))
-                .Single(parameter => parameter.Row.SequenceNumber == 1).Handle;
             var type = ProjectType(
-                valueParameter,
+                ParameterSlot(_md, setter, 1),
                 signature.ReturnType,
-                owner,
+                accessors.Setter,
                 names,
                 signatures,
                 context);
@@ -7207,10 +7253,11 @@ internal static class Flags
     public static int AsOpen(int flags) => (flags & ~(3 << 4)) | (1 << 4);
 
     public static bool IsStaticFunction(int flags) => (flags & (1 << 18)) != 0;
-    public static int Property(MethodAttributes attrs, bool canWrite, bool isStatic) =>
+    public const int HasGetter = 1 << 9;
+    public static int Property(MethodAttributes attrs, bool canWrite, bool isStatic, bool canRead = true) =>
         Visibility(attrs) | (((attrs & MethodAttributes.Abstract) != 0 ? 2
             : (attrs & MethodAttributes.Virtual) != 0 && (attrs & MethodAttributes.Final) == 0 ? 1 : 0) << 4)
-        | (canWrite ? 1 << 8 : 0) | 1 << 9 | (canWrite ? 1 << 10 : 0)
+        | (canWrite ? 1 << 8 : 0) | (canRead ? HasGetter : 0) | (canWrite ? 1 << 10 : 0)
         | (isStatic ? 1 << 19 : 0);
     public static int Property(FieldAttributes attrs, bool canWrite) =>
         ((attrs & FieldAttributes.FieldAccessMask) == FieldAttributes.Public ? 6 : 4)

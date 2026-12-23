@@ -3,13 +3,11 @@
 //
 // `Nothing` has no CLR analog, so such a call returns `object`, and bir2cir's NothingValueTermination rewrites a
 // `Nothing`-stamped value position into `throw <call>` so the erased `object` never reaches the slot that reads it.
-// In a suspend body that rewrite lands in a DIFFERENT lowering: SuspendColdLowering turns a conditional into a
-// `__cond$` result slot plus explicit control flow, and its `EmitCondBranch` emits a `throwExpr` arm as a bare
-// statement with NO store — so one rule serves the plain merge and the state machine. It also WIDENS what that
-// lowering handles: `EscapesExpression` is a whole-subtree walk, so a terminated arm anywhere under a conditional
-// (or a `valueBlock`) now routes the whole node through the control-flow path that mints and types the `__cond$`
-// slot. A slot that lowering cannot type is a hard refusal, so these shapes are exactly where such a refusal
-// would surface — an abort on frontend-accepted IR, which is a compiler bug, not a limitation.
+// In a suspend body a conditional that contains a suspension lands in a DIFFERENT lowering: SuspendColdLowering turns
+// it into a `__cond$` result slot plus explicit control flow, and its `EmitCondBranch` emits a `throwExpr` arm as a
+// bare statement with NO store — so one rule serves the plain merge and the state machine. A slot that lowering
+// cannot type is a hard refusal, so these shapes are exactly where such a refusal would surface — an abort on
+// frontend-accepted IR, which is a compiler bug, not a limitation. A conditional without a suspension keeps its place.
 //
 // The formal half (ilverify over the emitted assembly, tests/run-ilverify.sh) is the one that regresses first:
 // every assert here also passed BEFORE the fix, because the terminated arm always throws before the merge is

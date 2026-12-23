@@ -2,6 +2,7 @@ using System.Collections;
 using System.IO.Compression;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 
 internal static class NativeInterfacePropertyProbe
 {
@@ -32,11 +33,41 @@ internal static class NativeInterfacePropertyProbe
         owner.DefineProperty("Physical", PropertyAttributes.None, typeof(int), Type.EmptyTypes).SetGetMethod(getter);
         owner.DefineMethodOverride(getter, slot);
         owner.CreateType();
+
+        // A setter's signature is independent of whether DefineParameter emits a Param row.
+        void AddProperty(string name, Type parent, bool readable, bool explicitValue = false)
+        {
+            var type = module.DefineType("Fixture." + name, TypeAttributes.Public, parent);
+            type.DefineDefaultConstructor(MethodAttributes.Public);
+            var property = type.DefineProperty("Text", PropertyAttributes.None,
+                CallingConventions.Standard | CallingConventions.HasThis, typeof(string), Type.EmptyTypes);
+            const MethodAttributes flags = MethodAttributes.Public | MethodAttributes.SpecialName;
+            var setter = type.DefineMethod("set_Text", flags, typeof(void), [typeof(string)]);
+            setter.SetCustomAttribute(new CustomAttributeBuilder(
+                typeof(NullableContextAttribute).GetConstructor([typeof(byte)])!, [(byte)2]));
+            if (explicitValue)
+                setter.DefineParameter(1, ParameterAttributes.None, "value").SetCustomAttribute(
+                    new CustomAttributeBuilder(typeof(NullableAttribute).GetConstructor([typeof(byte)])!, [(byte)1]));
+            setter.GetILGenerator().Emit(OpCodes.Ret);
+            property.SetSetMethod(setter);
+            if (readable)
+            {
+                var reader = type.DefineMethod("get_Text", flags, typeof(string), Type.EmptyTypes);
+                var body = reader.GetILGenerator();
+                body.Emit(OpCodes.Ldnull);
+                body.Emit(OpCodes.Ret);
+                property.SetGetMethod(reader);
+            }
+            type.CreateType();
+        }
+        AddProperty("LabelAttribute", typeof(Attribute), readable: true);
+        AddProperty("SetterOnly", typeof(object), readable: false);
+        AddProperty("WithRow", typeof(object), readable: false, explicitValue: true);
         var dll = Path.Combine(root, "PropertyDeltaProjection.dll");
         assembly.Save(dll);
         var output = Path.Combine(root, "property-projection");
         var response = Path.Combine(root, "properties.rsp");
-        File.WriteAllLines(response, [dll]);
+        File.WriteAllLines(response, [dll, typeof(object).Assembly.Location]);
         var result = (Task<int>)main.Invoke(null, [new[] { "--out", output, "@" + response }])!;
         if (result.GetAwaiter().GetResult() != 0) throw new Exception("interface property fixture failed projection");
         using var library = ZipFile.OpenRead(Path.Combine(output, "PropertyDeltaProjection.klib"));
@@ -52,5 +83,21 @@ internal static class NativeInterfacePropertyProbe
         if (!Properties("NativeOnly").Contains("Value"))
             throw new Exception("a differently named physical getter suppressed the native interface property");
         Console.WriteLine("Native interface property with a differently named explicit implementation: PASS");
+        var argument = Items(classes["LabelAttribute"], "Constructor")
+            .SelectMany(ctor => Items(ctor, "ValueParameter")).Single();
+        var writeOnly = Items(classes["SetterOnly"], "Property").Single();
+        var value = Get(writeOnly, "SetterValueParameter");
+        var annotated = Get(Items(classes["WithRow"], "Property").Single(), "SetterValueParameter");
+        bool IsString(object parameter, bool nullable)
+        {
+            var type = Get(parameter, "Type");
+            var classifier = qualified[(int)Get(type, "ClassName")];
+            return names[(int)Get(classifier, "ShortName")] == "String" &&
+                (bool)Get(type, "Nullable") == nullable && Get(type, "FlexibleUpperBound") is null;
+        }
+        if (names[(int)Get(argument, "Name")] != "Text" || !IsString(argument, true) ||
+            names[(int)Get(writeOnly, "Name")] != "Text" || !IsString(value, true) || !IsString(annotated, false))
+            throw new Exception("missing setter Param row changed the projected property or named argument");
+        Console.WriteLine("Setter value types without Param rows: PASS");
     }
 }

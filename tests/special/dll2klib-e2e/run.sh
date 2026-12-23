@@ -487,15 +487,20 @@ grep -q "explicit-slot-direct-call\.kt(12,27): error UNRESOLVED_REFERENCE_WRONG_
 # CLR statics are direct KLIB declarations. A plain CLR owner must not acquire a companion classifier/value merely
 # because it has static members; otherwise source can silently depend on projection scaffolding that does not exist in
 # CLR metadata. Keep this as a negative frontend probe alongside the positive Widget.Global / Widget.Twice uses above.
-no_companion_log="$OUT/no-synthetic-companion.log"
+widget_log="$OUT/invalid-widget.log"
 if "$KOTC" "$ROOT/tests/special/dll2klib-e2e/no-synthetic-companion.kt" \
+	"$ROOT/tests/special/dll2klib-e2e/invalid-write-only.kt" \
 	-no-stdlib \
-	-classpath "$consumer_classpath" -d "$OUT/no-synthetic-companion-bir" \
-	>"$no_companion_log" 2>&1; then
-	die "plain CLR static owner unexpectedly exposed Widget.Companion"
+	-classpath "$consumer_classpath" -d "$OUT/invalid-widget-bir" \
+	>"$widget_log" 2>&1; then
+	die "invalid Widget accesses unexpectedly compiled"
 fi
-grep -q "unresolved reference.*Companion" "$no_companion_log" \
+grep -q "unresolved reference.*Companion" "$widget_log" \
 	|| die "Widget.Companion was rejected for an unexpected reason"
+for line in 5 6 7; do
+	grep -q "invalid-write-only\.kt($line,.*error .*cannot read write-only CLR property 'WriteOnly'" "$widget_log" \
+		|| die "missing write-only property diagnostic on line $line"
+done
 
 reabstract_log="$OUT/reabstract-interface.log"
 if "$KOTC" "$ROOT/tests/special/dll2klib-e2e/reabstract-interface-consumer.kt" \
