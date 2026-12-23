@@ -463,7 +463,9 @@ Notes:
   another assembly cannot supply that reference or share its CLR encoding helper.
   A Kotlin fun-interface implementation carried by BIR `newSam` becomes an ordinary CIR `new`.
   It carries the selected local constructor ordinal, applied owner, and capture parameter types.
-  A non-literal projected SAM conversion is a BIR `samConvert` expression with its frontend-selected interface
+  For local and imported Kotlin fun interfaces a literal supplies the implementation body directly;
+  a function value or callable reference is captured once and invoked by the implementation.
+  A non-literal SAM conversion to a native projection is a BIR `samConvert` expression with its frontend-selected interface
   in `type`, operand function type in `funcType`, and the operand in `e`. The conversion is independent of operand
   replacement during inline expansion, call evaluation and suspension lowering. bir2cir realizes it when the
   selected interface is physically a CLR delegate. Callable constructions may be retargeted; an existing function

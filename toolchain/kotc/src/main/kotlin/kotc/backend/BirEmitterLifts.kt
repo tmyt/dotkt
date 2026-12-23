@@ -492,13 +492,6 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 	return BirNewClosure(TypeNode.Fqn(cname), capExprs, "invoke", ftype, synthClass, typeArgs = typeArgs)
 }
 
-/**
- * SAM conversion `Comparator { a, b -> … }` -> a synthetic class that IMPLEMENTS the fun interface (the SAM method =
- * the lambda body) and is instantiated via `newSam`. Unlike a function-type lambda (which lowers to a Func delegate),
- * a fun-interface value is used by INTERFACE (`comparator.compare(...)`), so a delegate has no matching method
- * (EntryPointNotFound). This mirrors the closure-class build but implements the iface + names the method after the SAM
- * + override:true, and returns the instance itself (not a delegate). Reuses the working object:Comparator emission.
- */
 private fun BirEmitter.samOperandFunctionType(type: IrType): TypeNode.Fn {
 	val visited = HashSet<org.jetbrains.kotlin.ir.symbols.IrClassifierSymbol>()
 	fun find(current: IrType): TypeNode.Fn? {
@@ -519,21 +512,23 @@ private fun BirEmitter.samOperandFunctionType(type: IrType): TypeNode.Fn {
 	return find(type) ?: error("SAM operand has no Kotlin function supertype")
 }
 
+/**
+ * Kotlin fun interfaces, including imported ones, require an implementation of the
+ * selected method. A literal supplies its body directly; other operands are captured
+ * and invoked. Only a native projection leaves the non-literal conversion to bir2cir.
+ */
 internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	val funIface = node.typeOperand
 	val ifaceClass = funIface.classifierOrNull?.owner as? IrClass ?: return expr(node.argument)
-	val lamExpr = node.argument as? IrFunctionExpression
-	if (lamExpr == null) {
-		val value = expr(node.argument)   // callable reference / existing implementation
-		if (!isExternalNetType(ifaceClass)) return value
+	val fn = (node.argument as? IrFunctionExpression)?.function
+	if (fn == null && nativeDeclarationKey(ifaceClass, "declaringAssembly") != null) {
 		// The conversion owns its operand: inline substitution and evaluation-plan lowering may replace the
 		// operand without replacing the surrounding Kotlin SAM operation. CLR realization belongs to bir2cir.
-		return BirSamConversion(birType(funIface), samOperandFunctionType(node.argument.type), value)
+		return BirSamConversion(birType(funIface), samOperandFunctionType(node.argument.type), expr(node.argument))
 	}
-	val fn = lamExpr.function
 	val sam = ifaceClass.declarations.filterIsInstance<IrSimpleFunction>()
 		.singleOrNull { it.modality == Modality.ABSTRACT } ?: return expr(node.argument)
-	val samName = sam.name.asString()
+	if (fn == null) return forwardingSam(node, ifaceClass, sam)
 	val ret = birType(fn.returnType)
 	val captures = capturedVars(fn, includeThis = true)
 	val cname = "dotkt\$${synthScope}\$Sam${closureCounter++}"
@@ -560,6 +555,39 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	val body = withFreshLambdaLocalFunctionIds(fn) {
 		sourceBodyStatements(fn.body)
 	}
+	savedSubst.forEach { (decl, prev) -> if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
+	return newSam(funIface, ifaceClass, sam, cname, freeTps, fields, captures.map { capValueExpr(it) }, samParams, ret, body)
+}
+
+// A function value is evaluated once at conversion, not on every SAM call.
+// The implemented signature belongs to the interface, not the (possibly
+// contravariant) function stored in the capture.
+private fun BirEmitter.forwardingSam(node: IrTypeOperatorCall, owner: IrClass, sam: IrSimpleFunction): BirExpression {
+	val target = node.typeOperand as IrSimpleType
+	val close = org.jetbrains.kotlin.ir.types.IrTypeSubstitutor(owner.typeParameters.map { it.symbol }, target.arguments, true)
+	val params = sam.parameters.filter { it.kind != IrParameterKind.DispatchReceiver }.mapIndexed { i, p ->
+		BirParameter("arg$i", birType(close.substitute(p.type)))
+	}
+	val ret = birType(close.substitute(sam.returnType))
+	val function = samOperandFunctionType(node.argument.type)
+	val name = "dotkt\$${synthScope}\$Sam${closureCounter++}"
+	val free = freeTypeParams(listOf(target, node.argument.type))
+	val field = BirFieldDeclaration("function", function, sourceFieldId = allocateSourceStorageId())
+	val receiver = BirFieldGet(TypeNode.Fqn(name, liftedTypeArguments(free)), BirThis(), field.name,
+		sourceFieldId = field.sourceFieldId, sty = function)
+	val call = BirFunctionInvoke(function, receiver, params.map { BirLocal(it.name) }, sty = function.ret)
+	val statement = if (ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
+	return newSam(target, owner, sam, name, free, listOf(field), listOf(expr(node.argument)), params, ret, listOf(statement))
+}
+
+private fun BirEmitter.newSam(
+	funIface: IrType, ifaceClass: IrClass, sam: IrSimpleFunction, cname: String, freeTps: List<IrTypeParameter>,
+	fields: List<BirFieldDeclaration>, capExprs: List<BirExpression>, samParams: List<BirParameter>,
+	ret: TypeNode, body: List<BirStatement>
+): BirExpression {
+	val tArgs = liftedTypeArguments(freeTps)
+	val captureOwner = TypeNode.Fqn(cname, tArgs)
+	val samName = sam.name.asString()
 	// A `suspend fun interface` (e.g. FlowCollector { emit(...) }) — the SAM method carries the pure suspend FACT via
 	// `mods.suspend`, the discriminator bir2cir's SuspendColdLowering.IsMemberShapeEligible gates on. Without it a
 	// suspend SAM `emit` body keeps its raw `suspendCall`-tagged nodes (never cold-transformed) — the whole flow
@@ -579,7 +607,6 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	val samMethod = BirFunctionDeclaration(name = samName, isStatic = false, isOverride = true, isVirtual = true,
 		params = samParams, ret = ret, mods = samMods, suspendRet = ret.takeIf { sam.isSuspend },
 		overrides = liftedOverrideDeclarations(sam, funIface, ifaceSpec), body = body)
-	savedSubst.forEach { (decl, prev) -> if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
 	val ctorBody = fields.map { field ->
 		BirSetField(captureOwner, BirThis(), field.name, BirLocal(field.name, outer = field.outer), outer = field.outer,
 			sourceFieldId = field.sourceFieldId)
@@ -593,7 +620,6 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	val synthClass = BirClassDefinition(name = cname, generated = true, base = null, typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() },
 		semanticOwner = activeSemanticOwner ?: fileClass, interfaces = listOf(ifaceSpec), fields = fields,
 		ctors = listOf(BirConstructor(fields.map { BirParameter(it.name, it.type, outer = it.outer) }, null, ctorBody)), methods = listOf(samMethod))
-	val capExprs = captures.map { capValueExpr(it) }
 	return BirNewSam(TypeNode.Fqn(cname), capExprs, synthClass, typeArgs = tArgs)
 }
 
