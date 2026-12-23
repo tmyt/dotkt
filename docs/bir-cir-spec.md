@@ -896,10 +896,16 @@ not choose boxing or infer identity semantics from operand types. Homogeneous
 comparisons retain the documented physical comparison contract (§5a-bis in
 `dotkt-semantics.md`).
 
-Mixed numeric `binOp` operands receive explicit `conv` nodes in bir2cir once their
-physical types are final; ilemit does not select or widen operand types. Small
-integer storage types use the CLR Int32 evaluation-stack category. Shift operands
-retain their value width and Int32 distance rather than a shared arithmetic width.
+A `binOp` has no result slot; an arithmetic result has its left operand's type.
+Lowering a `primitiveOperation` therefore states its declared `ret` immediately.
+An Int, Long, Float or UInt receiver narrower than `ret` (`Int + Long`) is
+converted to it. For a Byte, Short, Char, UByte or UShort receiver the operands
+stay unconverted and a `conv` to `ret` wraps the whole `binOp`. The remaining
+mixed numeric `binOp` operands receive explicit `conv` nodes in bir2cir once
+their physical types are final; ilemit does not select or widen operand types.
+Small integer storage types use the CLR Int32 evaluation-stack category. Shift
+operands retain their value width and Int32 distance rather than a shared
+arithmetic width.
 
 Node kinds are `{k}`-tagged objects but their FIELD names drifted (each wave's agent named fields ad-hoc).
 Audit-confirmed drift: the "a type" concept is spelled `type`/`retType`/`ret`/`elem`/`of`/`keyType`
@@ -938,6 +944,10 @@ node-format stability is achieved DECLARATIVELY, in three parts:
    field, or a wrong value shape reddens a gate. **This is the ENFORCER** — because there is no single shared
    node model, the validator is node-format's ONLY structural safety net (contrast `Type`, which is drift-proof
    by construction). Therefore the validator is NOT deferred to last; it lands early enough to guard the flip.
+
+`enumOrdinal` names its enum in `type`. In BIR its operand `e` can still have the type `E?`, when the source has
+established that it is not null. bir2cir converts the operand explicitly to `type` unless the enum is a rich one, whose
+ordinal is a field read. In CIR the operand is therefore always a value of the enum.
 
 `enumBits` is a CIR-only physical reinterpretation node with the exact shape
 `{"k":"enumBits","type":<enum Type>,"underlying":<integral Type>,"e":<expression>}`. bir2cir authors it only
@@ -1722,7 +1732,9 @@ read), and the name-keyed `kotlin.Array<E>` spelling its classifiers match inste
 a declared slot needs. A stamp-less desugar is typed through its own shape — a `cond` by its LIVE branch (a
 `throw`/`return` arm produces no value, so it cannot answer for one that does), a `valueBlock` by the `var` it
 declares — because the alternative is a spill slot with no type, which is unverifiable IL and so a refusal to
-compile accepted source.
+compile accepted source. This covers a `cond` with ONE live arm, such as `!!`. When both arms yield a value, they
+can differ (`Nullable<int>` and an erased `object`, or `int` and `long`), so kotc states the join's `type` and each
+arm is converted to it.
 
 **Stamp PRECEDENCE — `sty`, then `ret`, then `dynRet`.** One order, stated once in `bir-common/NodeType.cs` and
 inherited by every reader (#199). `sty` is the frontend's INSTANTIATED type, stamped per CALL SITE, so where it

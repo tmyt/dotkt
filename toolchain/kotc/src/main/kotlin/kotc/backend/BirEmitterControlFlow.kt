@@ -406,21 +406,23 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 			val memberAlreadyNullable = nullableElem(whenExpr.branches.last().result.type) != null
 			fun present(member: BirExpression): BirExpression =
 				if (memberAlreadyNullable) member else kotc.bir.BirNullableWrap(elem = elem, e = member)
+			// Both arms yield a value, and an erased generic member yields an object: the join must state its own type.
+			val resultType = birType(block.type)
 			val core: BirExpression
 			if (recvElem != null) {
 				valSubst[key] = kotc.bir.BirNullableValue(elem = recvElem, e = subj)
 				valSubstUnwrapped.add(key)   // receiver already reads .Value -> the value-nullable unwrap helpers must not re-wrap
 				val member = expr(whenExpr.branches.last().result)
-				core = kotc.bir.BirConditional(cond = kotc.bir.BirNullableHasValue(elem = recvElem, e = subj), thenValue = present(member), elseValue = kotc.bir.BirNullableNull(elem))
+				core = kotc.bir.BirConditional(cond = kotc.bir.BirNullableHasValue(elem = recvElem, e = subj), thenValue = present(member), elseValue = kotc.bir.BirNullableNull(elem), type = resultType)
 			} else {
 				valSubst[key] = subj
 				val nullCheck = expr(whenExpr.branches.first().condition)
 				val member = expr(whenExpr.branches.last().result)
-				core = kotc.bir.BirConditional(cond = nullCheck, thenValue = kotc.bir.BirNullableNull(elem), elseValue = present(member))
+				core = kotc.bir.BirConditional(cond = nullCheck, thenValue = kotc.bir.BirNullableNull(elem), elseValue = present(member), type = resultType)
 			}
 			restore()
 			return if (subjVar == null) core
-			else sourceValueBlock(type = birType(block.type), stmts = listOf(subjVar), result = core)
+			else sourceValueBlock(type = resultType, stmts = listOf(subjVar), result = core)
 		}
 		// `nv ?: d` where nv is a Nullable<T> -> evaluate once, then HasValue ? Value : d.
 		if (origin == IrStatementOrigin.ELVIS) nullableElem(tmp.type)?.let { elem ->
@@ -430,10 +432,12 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 			// branches[0].result is the fallback; branches.last() is tmp (ignored — we read .Value).
 			val elseResult = expr(whenExpr.branches.first().result)
 			val nvLoc = kotc.bir.BirLocal(nv)
+			// The fallback may have any type (`Int? ?: Long`, `Int? ?: String`), so the join must state its own.
+			val resultType = birType(whenExpr.type)
 			return sourceValueBlock(
-				type = null,
+				type = resultType,
 				stmts = listOf(BirVariable(name = nv, type = TypeNode.Nullable(elem), init = BirField.Value(init))),
-				result = kotc.bir.BirConditional(cond = kotc.bir.BirNullableHasValue(elem = elem, e = nvLoc), thenValue = kotc.bir.BirNullableValue(elem = elem, e = nvLoc), elseValue = elseResult),
+				result = kotc.bir.BirConditional(cond = kotc.bir.BirNullableHasValue(elem = elem, e = nvLoc), thenValue = kotc.bir.BirNullableValue(elem = elem, e = nvLoc), elseValue = elseResult, type = resultType),
 			)
 		}
 		val (subjVar, subj) = bindOnce(tmp.initializer!!, tmp.type, "__subj")

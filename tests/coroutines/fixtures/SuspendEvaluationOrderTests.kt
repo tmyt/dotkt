@@ -14,6 +14,9 @@
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import dotkt.support.blockOn
+import kotlin.coroutines.*
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 // ---- il-coevalorder: `side() + g()` must evaluate the left side effect BEFORE g() runs ----------------------
 val suspendEvaluationSideEffectLog = mutableListOf<String>()
@@ -62,9 +65,9 @@ suspend fun suspendEvaluationCopyReceiverSuspendingArg(): String = suspendEvalua
 // is impure, so it spills into an SM field ahead of the suspending argument, and a spill field must be TYPED.
 // Until the shared node-local deriver read a cond through its LIVE branch (a `throw` arm says nothing about the
 // value's type) and a `local` through the block's own `var`, nothing could type these and the whole function was
-// REJECTED at compile time — an abort on frontend-accepted source. Four desugars reach the same stamp-less shape
-// and each answers through a different slot: the reference `!!` (the block's `var`), the value-type `!!` and the
-// elvis (`nullableValue.elem`), and a bare-receiver safe call (a raw `cond` whose live arm is a `nullableWrap`).
+// REJECTED at compile time — an abort on frontend-accepted source. The reference `!!` answers through the block's
+// `var` and the value-type `!!` through `nullableValue.elem`. An elvis and a safe call have two live arms that can
+// differ in type, so kotc states the type of their `cond`; the spill field holds that type.
 val suspendEvaluationUntypedOperandLog = mutableListOf<String>()
 suspend fun suspendEvaluationUntypedOperandSusp(): Int { suspendEvaluationUntypedOperandLog.add("S"); return 2 }
 fun suspendEvaluationUntypedOperandHs(a: String, b: Int): String = "$a/$b"
@@ -82,6 +85,36 @@ suspend fun suspendEvaluationUntypedOperandValueBang(): String = suspendEvaluati
 suspend fun suspendEvaluationUntypedOperandFieldBang(): String = suspendEvaluationUntypedOperandHs(suspendEvaluationUntypedOperandSideBox().name!!, suspendEvaluationUntypedOperandSusp())
 suspend fun suspendEvaluationUntypedOperandElvis(): String = suspendEvaluationUntypedOperandHi(suspendEvaluationUntypedOperandSideVal() ?: 0, suspendEvaluationUntypedOperandSusp())
 suspend fun suspendEvaluationUntypedOperandSafeCall(b: SuspendEvaluationUntypedOperandBox?): String = suspendEvaluationUntypedOperandHq(b?.size(), suspendEvaluationUntypedOperandSusp())
+
+// ---- mixed-width arithmetic spilled left of a suspension ---------------------------------------------------
+// `Int + Long` is a Long although its receiver is an Int: the spill field must hold the declared result.
+suspend fun suspendEvaluationMixedWidthRelay(): Long = 1L
+fun suspendEvaluationMixedWidthPair(a: Long, b: Long): String = "$a/$b"
+suspend fun suspendEvaluationMixedWidthArgument(a: Int, b: Long): String = suspendEvaluationMixedWidthPair(a + b, suspendEvaluationMixedWidthRelay())
+suspend fun suspendEvaluationMixedWidthComparison(a: Int, b: Long): Boolean = a + b > suspendEvaluationMixedWidthRelay()
+fun suspendEvaluationMixedWidthUnsignedPair(a: ULong, b: Long): String = "$a/$b"
+suspend fun suspendEvaluationMixedWidthUnsigned(a: UInt, b: ULong): String = suspendEvaluationMixedWidthUnsignedPair(a + b, suspendEvaluationMixedWidthRelay())
+suspend fun suspendEvaluationMixedWidthNarrow(a: Byte, b: Short, c: Char): String =
+    "${a + suspendEvaluationMixedWidthRelay()}/${b + suspendEvaluationMixedWidthRelay()}/${c + suspendEvaluationMixedWidthRelay().toInt()}"
+
+// ---- a conditional whose two arms differ in type, held in a spill field while the coroutine is suspended ------
+private var suspendEvaluationJoinedOperandResume: Continuation<Int>? = null
+private suspend fun suspendEvaluationJoinedOperandSusp(): Int = suspendCoroutine { suspendEvaluationJoinedOperandResume = it }
+private fun <T> suspendEvaluationJoinedOperandDrive(block: suspend () -> T): T {
+    val results = mutableListOf<Result<T>>()
+    block.startCoroutine(Continuation(EmptyCoroutineContext) { results.add(it) })
+    assertEquals(0, results.size)              // really suspended, not completed synchronously
+    suspendEvaluationJoinedOperandResume!!.resume(2)
+    return results.single().getOrThrow()
+}
+fun suspendEvaluationJoinedOperandHa(a: Any?, b: Int): String = "$a/$b"
+suspend fun suspendEvaluationJoinedOperandElvis(a: Int?, b: Long): String = suspendEvaluationJoinedOperandHa(a ?: b, suspendEvaluationJoinedOperandSusp())
+suspend fun suspendEvaluationJoinedOperandElvisText(a: Int?): String = suspendEvaluationJoinedOperandHa(a ?: "none", suspendEvaluationJoinedOperandSusp())
+suspend fun suspendEvaluationJoinedOperandSafeCall(m: Map<String, Long>?): String = suspendEvaluationJoinedOperandHa(m?.get("a"), suspendEvaluationJoinedOperandSusp())
+suspend fun suspendEvaluationJoinedOperandInlined(m: Map<String, Long>?): Long? = run {
+    suspendEvaluationJoinedOperandSusp()
+    m?.get("a")
+}
 
 // ---- a companion/object singleton receiver evaluated before a suspending argument ------------------------
 // External companion values have already been replaced with their physical `$INSTANCE` field read when the
@@ -132,7 +165,21 @@ suspend fun suspendEvaluationLocalHoistedCompanion(): Int =
 suspend fun suspendEvaluationLocalValueClassCompanion(): Int =
     SuspendEvaluationCompanionOperandValue.accept(suspendEvaluationCompanionOperandOne())
 
+// ---- a nullable enum operand is read at its place, before a later suspension ---------------------------------
+private enum class SuspendEvaluationLevel { LOW, MIDDLE, HIGH }
+private suspend fun suspendEvaluationRank(level: SuspendEvaluationLevel?): Int = suspendCoroutine { it.resume(level!!.ordinal) }
+private suspend fun suspendEvaluationNullableOrdinal(level: SuspendEvaluationLevel?): Int {
+    val before = level!!.ordinal * 10 + suspendEvaluationRank(level)
+    return level!!.ordinal * 100 + before
+}
+
 class SuspendEvaluationOrderTests {
+    @TestAttribute
+    fun nullableEnumOrdinalAcrossSuspension() {
+        assertEquals(222, blockOn { suspendEvaluationNullableOrdinal(SuspendEvaluationLevel.HIGH) })
+        assertEquals(0, blockOn { suspendEvaluationNullableOrdinal(SuspendEvaluationLevel.LOW) })
+    }
+
     @TestAttribute
     fun sideEffectBeforeSuspend() {
         suspendEvaluationSideEffectLog.clear()
@@ -153,6 +200,14 @@ class SuspendEvaluationOrderTests {
     @TestAttribute
     fun arrayElemReadBeforeSuspend() {
         assertEquals(15, blockOn { suspendEvaluationArrayOrderCompute() })   // 10 + 5 = 15 (a miscompile prints 105)
+    }
+
+    @TestAttribute
+    fun mixedWidthOperandBeforeSuspend() {
+        assertEquals("4294967297/1", blockOn { suspendEvaluationMixedWidthArgument(1, 4294967296L) }) // an Int spill keeps only 1
+        assertEquals(true, blockOn { suspendEvaluationMixedWidthComparison(1, 4294967296L) })
+        assertEquals("4294967296/1", blockOn { suspendEvaluationMixedWidthUnsigned(1u, 4294967295uL) }) // a UInt spill keeps only 0
+        assertEquals("-127/-32767/b", blockOn { suspendEvaluationMixedWidthNarrow(-128, -32768, 'a') })
     }
 
     // A cross-module data-class `copy` with an omitted field, on a SUSPENDING receiver.
@@ -208,9 +263,21 @@ class SuspendEvaluationOrderTests {
 
     @TestAttribute
     fun safeCallOperandBeforeSuspension() {
-        // A bare-local receiver, so the safe call is a RAW `cond` with no `type` stamp at all.
+        // A bare-local receiver, so the safe call is a `cond` with no value block around it.
         assertEquals("7/2", blockOn { suspendEvaluationUntypedOperandSafeCall(SuspendEvaluationUntypedOperandBox("q")) })
         assertEquals("null/2", blockOn { suspendEvaluationUntypedOperandSafeCall(null) })
+    }
+
+    @TestAttribute
+    fun joinOfDifferentTypesBeforeSuspension() {
+        assertEquals("1/2", suspendEvaluationJoinedOperandDrive { suspendEvaluationJoinedOperandElvis(1, 4294967296L) })
+        assertEquals("4294967296/2", suspendEvaluationJoinedOperandDrive { suspendEvaluationJoinedOperandElvis(null, 4294967296L) })
+        assertEquals("1/2", suspendEvaluationJoinedOperandDrive { suspendEvaluationJoinedOperandElvisText(1) })
+        assertEquals("none/2", suspendEvaluationJoinedOperandDrive { suspendEvaluationJoinedOperandElvisText(null) })
+        assertEquals("4294967301/2", suspendEvaluationJoinedOperandDrive { suspendEvaluationJoinedOperandSafeCall(mapOf("a" to 4294967301L)) })
+        assertEquals("null/2", suspendEvaluationJoinedOperandDrive { suspendEvaluationJoinedOperandSafeCall(null) })
+        assertEquals(4294967301L, suspendEvaluationJoinedOperandDrive { suspendEvaluationJoinedOperandInlined(mapOf("a" to 4294967301L)) })
+        assertEquals(null, suspendEvaluationJoinedOperandDrive { suspendEvaluationJoinedOperandInlined(null) })
     }
 
     @TestAttribute

@@ -54,7 +54,7 @@ class SuspendResultTypeBox(val n: Int)
 
 suspend fun SuspendResultTypeBox.suspendResultTypeNext(): Int = suspendResultTypeTick(n)
 
-// `b?.suspendResultTypeNext()` — a `cond` with no type stamp, carrying a VALUE type (`Int?`) across a suspension.
+// `b?.suspendResultTypeNext()` — a `cond` carrying a VALUE type (`Int?`) across a suspension.
 suspend fun suspendResultTypeSafeInt(b: SuspendResultTypeBox?): Int? = b?.suspendResultTypeNext()
 
 // The same through an elvis, so the conditional's value is CONSUMED as a bare Int rather than stored.
