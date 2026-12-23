@@ -153,13 +153,22 @@ internal fun BirEmitter.erasedTypeOperand(type: IrType): TypeNode? {
 }
 
 internal fun BirEmitter.birType(t0: IrType): TypeNode {
-	// A default expression is the CALLEE's IR, rendered into the CALLER's frame (the `$default` scope at the JSON
-	// level, see [filledArgs]). Every type it mentions — a parameter type, a receiver's own type, the owner of a member
+	// A default expression is the CALLEE's IR, rendered into the CALLER's frame (see [filledArgs]).
+	// Every type it mentions — a parameter type, a receiver's own type, the owner of a member
 	// it reads — is written in the CALLEE's type-parameter frame, where a positional type VARIABLE names a slot the
 	// caller's frame does not have. Closing them against THIS call site's instantiation is the type-level half of the
-	// same substitution, and it belongs at this one chokepoint: every rendered type reaches the emitted JSON through
+	// same substitution, and it belongs at this one chokepoint: every rendered type reaches the emitted BIR through
 	// here, so no reader of a spliced default has to remember to ask. Identity outside a default (the field is null).
-	val t = (if (defaultTypeArgumentDepth > 0) defaultTypeArgSubst else defaultTypeSubst)?.invoke(t0) ?: t0
+	val close = (if (defaultTypeArgumentDepth > 0) defaultTypeArgSubst else defaultTypeSubst)
+		?: return renderClosedType(t0)
+	// Substitution closes the whole tree. A recursive call can put the very
+	// same symbol in the caller's argument (T -> List<T>); it is no longer
+	// a callee variable when descending through that argument.
+	val closed = close(t0)
+	return withDefaultTypeFrame(defaultTypeFrame.closed) { renderClosedType(closed) }
+}
+
+private fun BirEmitter.renderClosedType(t: IrType): TypeNode {
 	if (defaultTypeArgumentDepth > 0 &&
 		(t.classifierOrNull as? org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol) in defaultStarTypeParams)
 		return TypeNode.Star

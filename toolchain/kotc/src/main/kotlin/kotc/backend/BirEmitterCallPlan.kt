@@ -29,6 +29,9 @@ internal class DefaultTypeFrame(
 	val callerBounds: Map<IrTypeParameter, DefaultTypeFrame> = emptyMap(),
 ) {
 	fun boundsFrame(parameter: IrTypeParameter): DefaultTypeFrame = callerBounds[parameter] ?: this
+	val closed: DefaultTypeFrame by lazy(LazyThreadSafetyMode.NONE) {
+		DefaultTypeFrame(stars = stars, callerBounds = callerBounds)
+	}
 }
 
 internal inline fun <T> BirEmitter.withDefaultTypeFrame(frame: DefaultTypeFrame, emit: () -> T): T {
