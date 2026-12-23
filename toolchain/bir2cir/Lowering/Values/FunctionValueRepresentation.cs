@@ -124,7 +124,7 @@ static partial class FunctionValueRepresentation
 
     // Owning source occurrences use this mapping. A native pointer or already-selected callable is a
     // complete signature boundary, including any nested function types.
-    static TypeNode RepresentType(TypeNode type, ValueTypeOracle isByRefLike) => type switch {
+    internal static TypeNode RepresentType(TypeNode type, ValueTypeOracle isByRefLike) => type switch {
         TypeNode.Fqn { Name: FunctionPointerVocabulary.Pointer } => type,
         TypeNode.Fn { Suspend: false, Clr: null } fn => OrdinaryView(fn, isByRefLike),
         TypeNode.Fn => type,
