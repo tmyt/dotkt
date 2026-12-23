@@ -16,10 +16,10 @@
 // behaviorally identical to GetAwaiter()), so it is pinned by CIR shape in tests/ir/lowering/await-capture-*.
 //
 // The order sections assert POSITIONALLY through `dynamicCaptureLog`: the captureContext expression is a value Kotlin
-// evaluates exactly ONCE and AFTER the awaitable receiver. Three shapes, because each takes a different path
-// through the lowering: an ordinary expression (evaluated in its own slot), one that SUSPENDS (which splits the
-// marker's own operand list across a resume), and one that TRANSFERS CONTROL instead of producing a value —
-// including from inside a closure capture, where the transfer sits one frame down but still runs in this one.
+// evaluates exactly ONCE and AFTER the awaitable receiver. Three shapes: an ordinary expression, one that SUSPENDS
+// (which splits the marker's own operand list across a resume), and one that TRANSFERS CONTROL instead of producing
+// a value. The first and the last stay in their own slot; the final operand normalization stores the receiver ahead
+// of a transfer, also when it runs inside a closure capture.
 //
 // Consolidated coverage: il-cfgawait (non-generic configured awaiter, synchronous constant-false path) and
 // il-cfgawaitgen (generic ConfiguredTaskAwaitable`1 backtick arity) are represented by constantShapes below.

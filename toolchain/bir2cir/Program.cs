@@ -1673,7 +1673,7 @@ sealed class Pipeline
         // This must follow suspend lowering: a temporary CLR address must never become a state-machine field.
         if (!_options.RefBuild)
         {
-            var physicalResultType = TypedPhysicalValueCoercion.ResultTypeOracle(physicalDocuments);
+            var physicalResultType = TypedPhysicalValueCoercion.ResultTypeOracle(physicalDocuments, refs);
             foreach (var root in physicalDocuments)
                 TypedPhysicalOperandNormalization.Apply(root, isValueFqn, physicalResultType, refs);
         }

@@ -45,6 +45,23 @@ static partial class TypedPhysicalOperandNormalization
             || orderedCall.Args.Value.Any(argument => argument is not BirLocal))
             throw new InvalidOperationException("Typed operand normalization lost prefix order or local snapshots");
 
+        // A counted loop declares its variable for the operands in its body, and a
+        // stack allocation needs the same empty stack as a protected region.
+        var allocation = new BirValueBlock { Type = integer, Stmts = new IBirStatement[] { new BirVariable {
+            Name = "buffer", Type = new TypeNode.Fqn("dotkt$stackptr"),
+            Init = new BirStackAllocation { Count = Literal(1), Elem = integer } } }, Result = Literal(1) };
+        var allocatingCall = Call(new BirLocal { Name = "index" }, allocation);
+        var counted = new BirFor { Var = "index", From = Literal(0), To = Literal(2), Step = 1, Cmp = "<",
+            Body = new IBirStatement[] { new BirExpressionStatement { Expr = allocatingCall } } };
+        Normalize(File(Method(counted)));
+        if (counted.Body.Value.Length != 3
+            || counted.Body.Value[0] is not BirVariable { Init.HasValue: true } index
+            || index.Type.Value != integer || index.Init.Value is not BirLocal { Name.Value: "index" }
+            || counted.Body.Value[1] is not BirVariable { Init.HasValue: true } buffer
+            || !ReferenceEquals(buffer.Init.Value, allocation)
+            || allocatingCall.Args.Value.Any(argument => argument is not BirLocal))
+            throw new InvalidOperationException("Typed operand normalization ran a stack allocation above a pending operand");
+
         var conditionCall = Call(new BirLocal { Name = "value" }, Boundary(integer));
         var loop = new BirWhile { Cond = conditionCall, Body = Array.Empty<IBirStatement>() };
         var guarded = Method(loop);
@@ -129,6 +146,6 @@ static partial class TypedPhysicalOperandNormalization
             if (CallEvalLowering.ReceiverNeedsAddress(value, type => type.Name == integer.Name)
                 != CallEvalLowering.ReceiverNeedsAddress(value.ToDom(), type => type.Name == integer.Name))
                 throw new InvalidOperationException("Typed/DOM address-receiver classifiers disagree");
-        Console.WriteLine("[typed physical operands] self-test OK (ordered values, guarded sites, exact addresses, generic receivers, delegation, deferred frames, shared classifiers)");
+        Console.WriteLine("[typed physical operands] self-test OK (ordered values, stack allocations, guarded sites, exact addresses, generic receivers, delegation, deferred frames, shared classifiers)");
     }
 }
