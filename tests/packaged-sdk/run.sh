@@ -433,8 +433,8 @@ case_exe() {
 </Project>
 EOF
 	cat > "$d/App;Response.kt" <<'EOF'
+import a.textSize
 fun nullableCharSequence(): CharSequence? = null
-val CharSequence.textSize: Int get() = length
 fun nullableBuilder(value: StringBuilder?): CharSequence? = value
 var producerCalls = 0
 fun nextBuilder(): StringBuilder? {
@@ -453,6 +453,9 @@ fun main() {
     val value: Any? = nullableCharSequence()
     check(value == null)
     check("abc".textSize == 3)
+    fun localText(): CharSequence = "abc"
+    val read: () -> CharSequence = ::localText
+    check(localText().length == 3 && read().length == 3)
     check(nullableBuilder(null) == null)
     val builder = StringBuilder()
     builder.append("snapshot")
@@ -473,7 +476,7 @@ fun warn() {
 EOF
 	# Distinct directories keep these valid source paths even on a case-insensitive filesystem.
 	mkdir -p "$d/a" "$d/b" "$d/c"
-	printf '%s\n' 'package a' 'class One { fun value() = "A" }' > "$d/a/Probe.kt"
+	printf '%s\n' 'package a' 'class One { fun value() = "A" }' 'val CharSequence.textSize: Int get() = length' > "$d/a/Probe.kt"
 	printf '%s\n' 'package b' 'class Two { fun value() = "B" }' > "$d/b/probe.kt"
 	# Where the filesystem permits it, also cover case-only source paths in kotc's response file.
 	if [[ ! -e "$d/a/probe.kt" ]]; then mv "$d/b/probe.kt" "$d/a/probe.kt"; fi

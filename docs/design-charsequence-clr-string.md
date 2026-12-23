@@ -21,7 +21,9 @@ applies to a scalar entering string storage, never to the enclosing array. This 
 a foreign interface array interchangeable with a local `string[]`: neither CLR array can be
 retyped as the other while preserving its identity.
 
-The pass handles the local declaration/call boundary. External stdlib extension signatures and
+The pass records the physical slots of local file and type methods by declaration ID. The
+bridge uses the selected declaration's slots before converting call arguments, including
+extension receivers of top-level property accessors. External stdlib extension signatures and
 higher-order delegate contracts can still require the synthetic interface, so collapsing every
 CharSequence occurrence to string would be incorrect.
 
