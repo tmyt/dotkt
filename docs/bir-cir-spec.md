@@ -1728,7 +1728,9 @@ read), and the name-keyed `kotlin.Array<E>` spelling its classifiers match inste
 a declared slot needs. A stamp-less desugar is typed through its own shape — a `cond` by its LIVE branch (a
 `throw`/`return` arm produces no value, so it cannot answer for one that does), a `valueBlock` by the `var` it
 declares — because the alternative is a spill slot with no type, which is unverifiable IL and so a refusal to
-compile accepted source.
+compile accepted source. This covers a `cond` with ONE live arm, such as `!!`. When both arms yield a value, they
+can differ (`Nullable<int>` and an erased `object`, or `int` and `long`), so kotc states the join's `type` and each
+arm is converted to it.
 
 **Stamp PRECEDENCE — `sty`, then `ret`, then `dynRet`.** One order, stated once in `bir-common/NodeType.cs` and
 inherited by every reader (#199). `sty` is the frontend's INSTANTIATED type, stamped per CALL SITE, so where it
