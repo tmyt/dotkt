@@ -11,6 +11,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 STACK = "StackBufferTests::stackAllocationAndSpanInterop()"
 BYREF = "ByRefParameterTests::byrefOfAStackSlotEvaluatesItsIndexOnce()"
+OPERANDS = ("StackBufferTestsKt::stackOperandsOrdinary([S.P.CoreLib]System.Nullable`1<int32>)",
+            "StackBufferTestsKt+StackBufferTestsKt_stackOperandsSuspend$sm::invokeSuspend(object)")
 SPAN_INPUT = "NominalFunctionDelegateTests::dotkt:lambda:66([S.P.CoreLib]System.Span`1<int32>)"
 SPAN_HEAP = "NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure191::invoke()"
 SPAN_RETURNS = (SPAN_INPUT, SPAN_HEAP, "NominalFunctionDelegateTests::heapView(int32[])")
@@ -112,6 +114,7 @@ class HarnessTests(unittest.TestCase):
         self.dll = self.work / "InteropConsumer.Tests.dll"
         self.dll.touch()
         self.run_probe(self.complete([self.finding(), self.finding(BYREF),
+                                      *(self.finding(m) for m in OPERANDS),
                                       *(self.finding(m, "ReturnPtrToStack") for m in SPAN_RETURNS)]), 2, 0, "--audit-baseline")
 
     def test_exact_span_verifier_limits(self):
