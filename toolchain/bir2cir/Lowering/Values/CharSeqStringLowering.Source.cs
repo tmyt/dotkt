@@ -110,14 +110,14 @@ static partial class CharSeqStringLowering
         node is BirFunctionDeclaration method && IsScalarSequence(method.SuspendRet.OrDefault())
         && (method.Abstract.OrDefault() || method.Virtual.OrDefault() || method.Override.OrDefault());
 
-    internal static BirFileDeclaration Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, IReadOnlySet<string> localTopLevelFns,
+    internal static BirFileDeclaration Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
         out CharSeqRetLambdas retLambdas, MemberSlots results = null)
-        => (BirFileDeclaration)Apply((BirGraphValue)root, refs, localTopLevelFns, out retLambdas, results);
+        => (BirFileDeclaration)Apply((BirGraphValue)root, refs, out retLambdas, results);
 
-    internal static BirGraphValue Apply(BirGraphValue root, ReferenceMetadataIndex refs, IReadOnlySet<string> localTopLevelFns)
-        => Apply(root, refs, localTopLevelFns, out _);
+    internal static BirGraphValue Apply(BirGraphValue root, ReferenceMetadataIndex refs)
+        => Apply(root, refs, out _);
 
-    internal static BirGraphValue Apply(BirGraphValue root, ReferenceMetadataIndex refs, IReadOnlySet<string> localTopLevelFns,
+    internal static BirGraphValue Apply(BirGraphValue root, ReferenceMetadataIndex refs,
         out CharSeqRetLambdas retLambdas, MemberSlots results = null)
     {
         // These facts describe the original callable contract, before either a
@@ -154,17 +154,19 @@ static partial class CharSeqStringLowering
         Collect(root);
         retLambdas = new CharSeqRetLambdas(statics, closures);
         var candidates = root is BirFileDeclaration file && results != null
-            ? file.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty()
-                .Select(m => (Owner: t.Name.OrDefault(), Method: m, SequenceResult: IsCharSeqT(m.Ret.OrDefault())))
-                .Where(c => c.SequenceResult || c.Method.Params.OrEmpty().Any(p => IsCharSeqT(p.Type.OrDefault()))))
+            ? file.Methods.OrEmpty().Select(m => (Owner: (string)null, Method: m))
+                .Concat(file.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty().Select(m => (Owner: t.Name.OrDefault(), Method: m))))
+                .Select(c => (c.Owner, c.Method, SequenceResult: IsCharSeqT(c.Method.Ret.OrDefault())))
+                .Where(c => c.SequenceResult || c.Method.Params.OrEmpty().Any(p => IsCharSeqT(p.Type.OrDefault())))
                 .ToArray() : null;
         var slots = results ?? new MemberSlots();
         if (root is BirFileDeclaration unit) slots.CollectFields(unit);
-        var lowered = WalkSource(root, new SourceEnv(refs, slots), localTopLevelFns ?? new HashSet<string>(StringComparer.Ordinal), exempt);
+        var lowered = WalkSource(root, new SourceEnv(refs, slots), exempt);
         if (candidates != null)
             foreach (var (owner, method, sequenceResult) in candidates)
                 results.Collect(method, sequenceResult && IsStringShape(method.Ret.OrDefault())
-                    && !StringCharSequenceBridge.RestoresClosureReturn(owner, method, retLambdas));
+                    && (owner == null ? !retLambdas.Statics.Contains(method.DeclarationId.OrDefault())
+                        : !StringCharSequenceBridge.RestoresClosureReturn(owner, method, retLambdas)));
         return lowered;
     }
 
@@ -242,7 +244,7 @@ static partial class CharSeqStringLowering
         return found;
     }
 
-    static BirGraphValue WalkSource(BirGraphValue node, SourceEnv env, IReadOnlySet<string> localFns,
+    static BirGraphValue WalkSource(BirGraphValue node, SourceEnv env,
         IReadOnlySet<string> exempt)
     {
         if (node is IBirExecutablePayload) return node;
@@ -251,7 +253,7 @@ static partial class CharSeqStringLowering
         if (node is BirFunctionDeclaration { DeclarationId.HasValue: true } function && exempt.Contains(function.DeclarationId.Value))
             return node;
         var childEnv = env.WithDecl(node);
-        node.VisitSourceChildren(slot => slot.Replace(WalkSource(slot.Value, childEnv, localFns, exempt)), region => {
+        node.VisitSourceChildren(slot => slot.Replace(WalkSource(slot.Value, childEnv, exempt)), region => {
             // The original valueBlock rule snapshots all source var types for
             // its result before walking statements. Other paired regions (an
             // inlineLambda body/result) do not inherit that special rule.
@@ -264,21 +266,21 @@ static partial class CharSeqStringLowering
             var current = childEnv;
             for (var index = 0; index < region.Statements.Length; index++)
             {
-                var statement = (IBirStatement)WalkSource((BirGraphValue)region.Statements[index], current, localFns, exempt);
+                var statement = (IBirStatement)WalkSource((BirGraphValue)region.Statements[index], current, exempt);
                 region.Statements[index] = statement;
                 if (statement is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
                     current = current.WithVar(variable.Name.Value,
                         IsCharSeqT(variable.Type.Value) ? LowerTokT(variable.Type.Value) : variable.Type.Value);
             }
             if (region.Result is { } result)
-                result.Replace(WalkSource(result.Value, resultEnv, localFns, exempt));
+                result.Replace(WalkSource(result.Value, resultEnv, exempt));
         });
         // Structured TypeNodes were visited by the old DOM walk too. In
         // particular Fn/FnPtr own a ret field; lowering that return is distinct
         // from globally rewriting their argument/receiver classifiers. Encoded
         // frozen facts are deliberately absent from this generated field API.
         node.RewriteOwnTypeFieldsInPlace((_, _, type) => LowerFunctionReturns(type));
-        return TransformSource(node, env, localFns);
+        return TransformSource(node, env);
     }
 
     static TypeNode LowerFunctionReturns(TypeNode type)
@@ -314,7 +316,7 @@ static partial class CharSeqStringLowering
         };
     }
 
-    static BirGraphValue TransformSource(BirGraphValue node, SourceEnv env, IReadOnlySet<string> localFns)
+    static BirGraphValue TransformSource(BirGraphValue node, SourceEnv env)
     {
         if (node is (BirFieldGet or BirLateinitGet or BirStaticFieldGet) && env.Slots.FieldUsesScalarString(node)
             || node is BirLocal local && (!local.Name.HasValue
@@ -361,9 +363,6 @@ static partial class CharSeqStringLowering
                 if (variable.Init.HasValue && SnapshotAtSlot(variable.Init.Value, env, slot) is { } initializer)
                     variable.Init = ExpressionField(initializer);
                 break;
-            case BirCallStatic call:
-                LowerLocalCall(call, env, localFns);
-                break;
             case BirConditional conditional when IsScalarSequence(conditional.Type.OrDefault()):
                 var nullableJoin = conditional.Type.Value is TypeNode.Nullable;
                 conditional.Type = LowerTokT(conditional.Type.Value);
@@ -383,25 +382,6 @@ static partial class CharSeqStringLowering
                 break;
         }
         return node;
-    }
-
-    static void LowerLocalCall(BirCallStatic call, SourceEnv env, IReadOnlySet<string> localFns)
-    {
-        if (call.Owner.OrDefault() is TypeNode.Fqn { Name: not null }
-            || !call.Method.HasValue || !localFns.Contains(call.Method.Value) || !call.Sig.HasValue) return;
-        var signature = call.Sig.Value;
-        var arguments = call.Args.OrDefault();
-        for (var index = 0; index < signature.Length; index++)
-        {
-            var type = signature[index];
-            if (!IsCharSeqT(type)) continue;
-            signature[index] = LowerTokT(type);
-            if (arguments != null && index < arguments.Length
-                && SnapshotAtSlot(arguments[index], env, type) is { } converted)
-                arguments[index] = converted;
-        }
-        call.RewriteOwnTypeFieldsInPlace((field, _, type) =>
-            (field is "sty" or "ret" or "dynRet" or "memberReturnType") && IsCharSeqT(type) ? LowerTokT(type) : type);
     }
 
     static BirGraphValue RewriteMemberRead(BirCallInstance call, SourceEnv env)

@@ -902,7 +902,7 @@ sealed class Pipeline
             // Collapse only pure apps, while property identity is still explicit.
             CharSeqStringLowering.CharSeqRetLambdas charSeqReturns = null;
             if (charSeqResults != null)
-                CharSeqStringLowering.Apply(source, refs, inventory.LocalTopLevelFunctions, out charSeqReturns, charSeqResults);
+                CharSeqStringLowering.Apply(source, refs, out charSeqReturns, charSeqResults);
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,

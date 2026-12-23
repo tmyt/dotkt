@@ -38,7 +38,7 @@ static partial class CharSeqStringLowering
         var nullableVariable = new BirVariable { Name = "snapshot", Type = nullableCs, Init = originalCall };
         var nullValue = new BirConstant { Type = nullableCs, Value = new BirLiteral.NullLiteral() };
         var localCall = new BirCallStatic {
-            Method = "localText", Sig = new[] { nullableCs }, Args = new IBirExpression[] { nullValue },
+            Target = BirStaticTarget.Kotlin("local-id"), Method = "displayText", Sig = new[] { nullableCs }, Args = new IBirExpression[] { nullValue },
             Sty = nullableCs, Ret = nullableCs, DynRet = nullableCs, MemberReturnType = nullableCs,
         };
         var externalCall = new BirCallStatic {
@@ -64,10 +64,13 @@ static partial class CharSeqStringLowering
         var field = new BirFieldDeclaration { Name = "value", Type = nullableCs };
         LocalFieldDefinitions.Select(fieldRead, field);
         var type = new BirClassDefinition { Name = "Owner", Kind = "class", Fields = new[] { field } };
-        var root = new BirFileDeclaration { FileClass = "CharSeqFixtureKt", Methods = new[] { method },
+        var callee = Method("localText", [], nullableCs, [new BirParameter { Name = "arg", Type = nullableCs }]);
+        callee.DeclarationId = "local-id";
+        var slots = new MemberSlots();
+        var root = new BirFileDeclaration { FileClass = "CharSeqFixtureKt", Methods = new[] { method, callee },
             Types = new IBirTypeDeclaration[] { type } };
         var parameters = method.Params.Value;
-        Require(ReferenceEquals(Apply(root, references, new HashSet<string> { "localText" }, out var noReturns), root)
+        Require(ReferenceEquals(Apply(root, references, out var noReturns, slots), root)
             && ReferenceEquals(root.Methods.Value[0], method) && ReferenceEquals(method.Params.Value, parameters)
             && ReferenceEquals(parameters[0], declarationParameter) && ReferenceEquals(type.Fields.Value[0], field),
             "file/declaration/parameter/field ownership must survive in place");
@@ -79,6 +82,8 @@ static partial class CharSeqStringLowering
             && StringType(shadowedRead.Sty.Value) && ReferenceEquals(nullableAlias.Init.Value, nullableRead)
             && NullableString(nullableRead.Sty.Value),
             "lexical String evidence, smart-cast refinement and valueBlock scope must remain distinct");
+        MemberSlots.Bind(slots, references, localCall, new Dictionary<string, TypeNode>());
+        MemberSlots.Bind(slots, references, externalCall, new Dictionary<string, TypeNode>());
         Require(NullableString(localCall.Sig.Value[0]) && NullableString(localCall.Sty.Value)
             && NullableString(localCall.Ret.Value) && NullableString(localCall.DynRet.Value)
             && NullableString(localCall.MemberReturnType.Value) && NullableString(nullValue.Type.Value)
@@ -98,7 +103,7 @@ static partial class CharSeqStringLowering
         var end = Unknown("end", integer);
         var slicing = new BirCallInstance { Target = BirInstanceTarget.Lowered(cs), Method = "subSequence", Recv = receiver,
             Args = new IBirExpression[] { start, end } };
-        var sliced = (BirValueBlock)Apply((BirGraphValue)slicing, references, null);
+        var sliced = (BirValueBlock)Apply((BirGraphValue)slicing, references);
         var receiverSpill = (BirVariable)sliced.Stmts.Value[0];
         var startSpill = (BirVariable)sliced.Stmts.Value[1];
         var substring = (BirNativeInstance)sliced.Result.Value;
@@ -112,7 +117,7 @@ static partial class CharSeqStringLowering
         var secondSlice = (BirValueBlock)Apply((BirGraphValue)new BirCallInstance {
             Target = BirInstanceTarget.Lowered(cs), Method = "subSequence", Recv = Unknown("receiver", text),
             Args = new IBirExpression[] { Unknown("start", integer), Unknown("end", integer) },
-        }, references, null);
+        }, references);
         Require(((BirVariable)secondSlice.Stmts.Value[0]).Name.Value != receiverSpill.Name.Value,
             "subSequence counter must remain monotonic between applications");
 
@@ -156,7 +161,7 @@ static partial class CharSeqStringLowering
                 } }, cs) } } } };
         var exemptBefore = exempt.DeepClone();
         var exemptStatement = exempt.Body.Value[0];
-        Apply(delegateRoot, references, null, out var returnedTargets);
+        Apply(delegateRoot, references, out var returnedTargets);
         Require(exempt.StructurallyEquals(exemptBefore) && ReferenceEquals(exempt.Body.Value[0], exemptStatement)
             && ReferenceEquals(((BirExpressionStatement)exempt.Body.Value[0]).Expr.Value, exemptBody),
             "a CharSequence-parameter delegate target must retain its entire original subtree");
@@ -187,7 +192,7 @@ static partial class CharSeqStringLowering
             new BirParameter { Name = "holder", Type = containerType },
             new BirParameter { Name = "suspended", Type = suspendType }, frozenParameter,
         });
-        Apply(leafMethod, references, null);
+        Apply(leafMethod, references);
         var container = (TypeNode.Fqn)leafCall.Sig.Value[0];
         var loweredFn = (TypeNode.Fn)container.Args[1];
         var loweredPointer = (TypeNode.FnPtr)loweredFn.Ctx[0];
@@ -207,7 +212,7 @@ static partial class CharSeqStringLowering
         var payload = new BirInlinePayload { Params = new[] { new BirParameter { Name = "payload", Type = cs } },
             Ret = cs, Body = new IBirStatement[] { new BirReturn { Value = ReadSource("payload") } } };
         var payloadBefore = payload.DeepClone();
-        Require(ReferenceEquals(Apply(payload, references, null), payload) && payload.StructurallyEquals(payloadBefore),
+        Require(ReferenceEquals(Apply(payload, references), payload) && payload.StructurallyEquals(payloadBefore),
             "saved executable metadata must remain opaque");
         Console.WriteLine("[owning CharSequence string] self-test OK (lexical slots, null/order, delegate contracts, structural function returns, opaque facts)");
     }

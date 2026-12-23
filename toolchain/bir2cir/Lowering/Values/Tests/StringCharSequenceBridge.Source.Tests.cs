@@ -274,7 +274,7 @@ static partial class StringCharSequenceBridge
             new BirExpressionStatement { Expr = foreignWrite }, new BirExpressionStatement { Expr = localWrite },
         } } } };
 
-        CharSeqStringLowering.Apply(file, refs, null, out _, slots);
+        CharSeqStringLowering.Apply(file, refs, out _, slots);
         if (field.Type.Value != stringType || local.Sty.Value != stringType)
             throw new InvalidOperationException("The selected local CharSequence field should use the String view");
         if (earlyForeign.Sty.Value != charSeq)
@@ -299,7 +299,7 @@ static partial class StringCharSequenceBridge
         var genericUse = new BirFunctionDeclaration { Name = "read", Params = new[] { new BirParameter { Name = "box", Type = boxUse } },
             Ret = useType, Body = new IBirStatement[] { get } };
         CharSeqStringLowering.Apply(new BirFileDeclaration { FileClass = "FieldViewBoxKt",
-            Types = new IBirTypeDeclaration[] { box }, Methods = new[] { genericUse } }, refs, null, out _, new CharSeqStringLowering.MemberSlots());
+            Types = new IBirTypeDeclaration[] { box }, Methods = new[] { genericUse } }, refs, out _, new CharSeqStringLowering.MemberSlots());
         if (genericRead.Sty.Value != useType || ReferenceEquals(genericRead, get.Value.Value))
             throw new InvalidOperationException("CharSequence read from a generic field skipped the String snapshot");
     }

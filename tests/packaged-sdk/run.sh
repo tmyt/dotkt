@@ -434,6 +434,7 @@ case_exe() {
 EOF
 	cat > "$d/App;Response.kt" <<'EOF'
 fun nullableCharSequence(): CharSequence? = null
+val CharSequence.textSize: Int get() = length
 fun nullableBuilder(value: StringBuilder?): CharSequence? = value
 var producerCalls = 0
 fun nextBuilder(): StringBuilder? {
@@ -451,6 +452,7 @@ fun main() {
     check(packagedEntries<CharCategory>()[0] == CharCategory.UNASSIGNED)
     val value: Any? = nullableCharSequence()
     check(value == null)
+    check("abc".textSize == 3)
     check(nullableBuilder(null) == null)
     val builder = StringBuilder()
     builder.append("snapshot")
