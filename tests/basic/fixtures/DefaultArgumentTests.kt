@@ -318,6 +318,7 @@ class DefaultArgFrameOwnerCall<T>(val v: T) { fun tag(): String = "t$v"; fun one
 class DefaultArgFrameOwnerCtor<T>(val v: T, val w: T = v, val x: T = w)
 class DefaultArgFrameOwnerChain<T>(val v: T) { fun pair(a: T = v, b: T = a): String = "$a$b" }
 fun <T> T.defaultArgFrameExt(a: T = this): String = "$a"
+private fun <T> defaultArgProjected(key: T, items: MutableMap<T, *>, value: Any? = items[key]) = value
 class DefaultArgFrameOwnAndOwner<T>(val v: T) { fun <U> two(u: U, a: T = v): String = "$u$a" }
 class DefaultArgFrameControls<T>(val v: T) {
     fun konst(a: Int = 5): String = "$v$a"
@@ -905,6 +906,7 @@ class DefaultArgumentTests {
         assertEquals("77", DefaultArgFrameOwnerChain(7).pair())                 // ...chained into a later default
         assertEquals("7", 7.defaultArgFrameExt())                               // an EXTENSION receiver
         assertEquals("k", "k".defaultArgFrameExt())
+        assertEquals(9, defaultArgProjected("key", mutableMapOf("key" to 9)))
         assertEquals("u7", DefaultArgFrameOwnAndOwner(7).two("u"))              // the callee's own type param beside the owner's
         assertEquals("75", DefaultArgFrameControls(7).konst())                  // CONTROL: a const default
         assertEquals("736", DefaultArgFrameControls(7).prior(3))                // CONTROL: a prior-param default

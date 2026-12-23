@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Generic default arguments can again read from star-projected receivers such
+as `MutableList<*>` and `MutableMap<K, *>`.
+
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return
 expressions and suspend function values also honor the target representation.
