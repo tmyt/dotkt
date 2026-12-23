@@ -21,7 +21,7 @@ static partial class NullableTvErasureCallRealign
     // at the original per-file point, not eagerly for all module files.
     internal static SyntheticTypesSnapshot CaptureNewSyntheticTypes(BirFileDeclaration file, DeclIndex index)
         => new(file.Types.OrEmpty().Where(type => type.Name.HasValue && !index.Ctors.ContainsKey(type.Name.Value))
-                .Select(CaptureRecipe).ToArray(),
+                .Select(type => CaptureRecipe(type, index)).ToArray(),
             InnerApplicationOrder.Capture(file));
 
     internal static void ApplyNewSyntheticTypes(SyntheticTypesSnapshot snapshot, DeclIndex index)
@@ -31,12 +31,12 @@ static partial class NullableTvErasureCallRealign
         foreach (var recipe in snapshot.Types) AdmitNewType(index, recipe.Name, () => CloneRecipe(recipe));
     }
 
-    static SyntheticTypeRecipe CaptureRecipe(IBirTypeDeclaration type)
+    static SyntheticTypeRecipe CaptureRecipe(IBirTypeDeclaration type, DeclIndex index)
     {
         return new(type.Name.Value,
-            type.Methods.OrEmpty().Select(method => ReadMethodSnapshot(method)).Where(method => method != null).ToArray(),
+            type.Methods.OrEmpty().Select(method => ReadMethodSnapshot(method, index)).Where(method => method != null).ToArray(),
             type.Ctors.OrEmpty().Select(ctor => new ConstructorSnapshot(ctor.DeclarationId.OrDefault(),
-                ReadParams(ctor.Params.OrEmpty(), preferCarrier: false))).ToArray(), CaptureFieldSlots(type.Fields.OrEmpty()).ToArray());
+                ReadParams(ctor.Params.OrEmpty(), preferCarrier: false, index))).ToArray(), CaptureFieldSlots(type.Fields.OrEmpty(), index).ToArray());
     }
 
 

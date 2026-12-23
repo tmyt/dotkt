@@ -4,8 +4,48 @@ using DotKt.Cir;
 
 static partial class NullableTvErasureCallRealign
 {
+    // An erased function value enters every kind of declared slot in the carrier of the lowered bodies.
+    // A suspend function has its own representation and keeps its type.
+    static void FunctionSlotsStateTheirCarrier()
+    {
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var erased = new TypeNode.Fqn("object");
+        TypeNode carrier = new TypeNode.Nullable(new TypeNode.Fn(false, erased, [erased]));
+        foreach (var (declared, expected) in new (TypeNode, TypeNode)[] {
+            (new TypeNode.Nullable(new TypeNode.Fn(false, integer, [integer])), carrier),
+            (new TypeNode.Nullable(new TypeNode.Fn(true, integer, [integer])), null) })
+        {
+            var target = expected ?? declared;
+            BirLocal Value() => new() { Name = "value", Sty = erased };
+            var accept = new BirFunctionDeclaration { Name = "accept", DeclarationId = "accept-id", Static = true,
+                Ret = new TypeNode.Fqn("void"), Params = new[] { new BirParameter { Name = "callback", Type = declared } } };
+            var holder = new BirClassDefinition { Name = "Holder", Kind = "class",
+                Fields = new[] { new BirFieldDeclaration { Name = "callback", Type = declared } },
+                Ctors = new[] { new BirConstructor { DeclarationId = "holder-ctor",
+                    Params = new[] { new BirParameter { Name = "callback", Type = declared } } } } };
+            var call = new BirCallStatic { Method = "accept", Args = new IBirExpression[] { Value() },
+                Target = BirStaticTarget.Kotlin("accept-id", ownerType: new TypeNode.Fqn("Facade")) };
+            var construction = new BirNew { Type = new TypeNode.Fqn("Holder"), ConstructorDeclarationId = "holder-ctor", Args = new IBirExpression[] { Value() } };
+            var store = new BirSetField { OwnerType = new TypeNode.Fqn("Holder"), Name = "callback",
+                Recv = new BirLocal { Name = "holder" }, Value = Value() };
+            LocalFieldDefinitions.Select(store, holder.Fields.Value[0]);
+            var caller = new BirFunctionDeclaration { Name = "use", DeclarationId = "use-id", Static = true, Ret = new TypeNode.Fqn("void"),
+                Params = new[] { new BirParameter { Name = "value", Type = erased } },
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = construction }, store } };
+            var file = new BirFileDeclaration { FileClass = "Facade", Methods = new[] { accept, caller },
+                Types = new IBirTypeDeclaration[] { holder } };
+            var index = CollectDeclaredMemberRets([file]);
+            ApplySourceUses(file, index, type => type == integer, null);
+            foreach (var (slot, value) in new[] { ("parameter", call.Args.Value[0]), ("constructor", construction.Args.Value[0]),
+                ("field", store.Value.Value) })
+                if (value is not BirCast { Type.Value: var actual } || actual != target)
+                    throw new InvalidOperationException("Typed nullable source-use flow: a function-typed " + slot + " lost its carrier");
+        }
+    }
+
     internal static void SelfTestSourceUses()
     {
+        FunctionSlotsStateTheirCarrier();
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
         var erased = new TypeNode.Fqn("object");
@@ -380,18 +420,23 @@ static partial class NullableTvErasureCallRealign
         var nullable = new TypeNode.Nullable(integer);
         var erased = new TypeNode.Fqn("object");
         var text = new TypeNode.Fqn("kotlin.String");
-        var natural = new TypeNode.Fn(false, text, new TypeNode[] { nullable });
-        var expected = new TypeNode.Fn(false, text, new TypeNode[] { erased });
+        // A lambda of type (Int?) -> String for a parameter of type (T) -> String. Both already state their
+        // carrier here, and they differ in the nullability of the parameter only.
+        var natural = (TypeNode.Fn)FunctionValueRepresentation.RepresentType(
+            new TypeNode.Fn(false, text, new TypeNode[] { nullable }), _ => false);
+        var expected = new TypeNode.Fn(false, erased, new TypeNode[] { erased });
+        if (natural != new TypeNode.Fn(false, erased, new TypeNode[] { new TypeNode.Nullable(erased) }))
+            throw new InvalidOperationException("The carrier of a function type with a nullable parameter changed");
         var declaration = new BirFunctionDeclaration { Name = "accept", DeclarationId = "accept-id", Static = true,
             Ret = new TypeNode.Fqn("void"), TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Params = new[] { new BirParameter { Name = "action", Type = new TypeNode.Fn(false, text,
-                new TypeNode[] { new TypeNode.Nullable(new TypeNode.Tv("method", 0)) }) } } };
+                new TypeNode[] { new TypeNode.Tv("method", 0) }) } } };
         var selected = new BirNewDelegate { Method = "target", FuncType = natural, Sig = new TypeNode[] { nullable } };
         var generated = new BirNewDelegate { Method = "generated", FuncType = natural };
         var closure = new BirNewClosure { Method = "invoke", FuncType = natural };
         BirVariable Use(string name, IBirExpression construction) => new() { Name = name, Type = new TypeNode.Fqn("void"),
             Init = new BirCallStatic { Method = "accept", Target = BirStaticTarget.Kotlin("accept-id", ownerType: new TypeNode.Fqn("Facade")),
-                TypeArgs = new TypeNode[] { integer }, Args = new[] { construction } } };
+                TypeArgs = new TypeNode[] { nullable }, Args = new[] { construction } } };
         var caller = new BirFunctionDeclaration { Name = "caller", Body = new IBirStatement[] {
             Use("selected", selected), Use("generated", generated), Use("closure", closure) } };
         var file = new BirFileDeclaration { FileClass = "Facade", Methods = new[] { declaration, caller } };

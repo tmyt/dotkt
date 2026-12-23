@@ -80,7 +80,7 @@ static partial class NullableTvErasureCallRealign
         // An unscoped row that is not visible locally may be a not-yet-admitted
         // generated declaration. Its ID alone does not authorize a PE lookup.
         var slots = owner.DeclarationAssembly != null && declaration != null
-            ? _refs?.SelectedNullableGenericConstructorSlots(owner, declaration) : null;
+            ? _refs?.SelectedNullableGenericConstructorSlots(owner, declaration)?.Select(ReferencedSlot).ToArray() : null;
         return (slots, OwnerArguments(owner));
     }
 
