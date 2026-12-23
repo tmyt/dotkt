@@ -106,7 +106,8 @@ static partial class SuspendLambdaLowering
                             ? outerSelf != null ? (IBirExpression)new BirLocal { Name = outerSelf } : new BirThis()
                             : new BirLocal { Name = capture.Name.OrDefault() };
                     if (capture.Outer.OrDefault()) MarkOuter(argument);
-                    arguments.Add(argument);
+                    // Construction operands run in the enclosing frame, not the lambda's body frame.
+                    arguments.Add((IBirExpression)Walk((BirGraphValue)argument, context, owner, ownerName, outerSelf, methodParameters));
                     var parameter = TypedExecutableFrames.RewriteType(capture.Type.Value, variable => variable.Scope == "method"
                         ? new TypeNode.Tv("type", prefix + variable.I) : null);
                     if (application.Args is { } applied) parameter = SupertypeGraph.SubstOwnerTvs(parameter, applied);
