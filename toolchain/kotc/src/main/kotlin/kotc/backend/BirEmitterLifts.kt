@@ -314,23 +314,27 @@ private fun BirEmitter.localFunctionTypeOperands(
  * the enclosing frame's vocabulary. typeArgs are the BARE enclosing type-param names (bir2cir prepends `gp:` when it
  * instantiates the open SM), NOT the `gp:`-prefixed form newClosure emits for ilemit.
  */
-private fun BirEmitter.suspendLambda(node: IrFunctionExpression): BirNewSuspendLambda {
-	val fn = node.function
+private fun BirEmitter.suspendLambda(
+	fn: IrSimpleFunction, functionType: TypeNode.Fn = funcTypeOf(fn),
+	bound: Map<IrValueParameter, IrExpression> = emptyMap(),
+): BirNewSuspendLambda {
 	// Own params in delegate order (contexts, extension receiver, then regulars) — matches lambdaParameters + bir2cir's
 	// create() views (arity 0/1 = fixed create() slots, arity >= 2 = create(args, completion)). arity = the count.
-	val ownParams = orderedLambdaParams(fn)
+	val ownParams = orderedLambdaParams(fn).filterNot { it in bound }
 	// Restricted-suspension builders (`sequence { }`/`iterator { }`'s @RestrictsSuspension SequenceScope receiver)
 	// now flow through this SAME suspend-lambda path: bir2cir gives the lambda the `RestrictedSuspendLambda` base
 	// (not the plain SuspendLambda), so the cold-core builder runs. No exclusion here — kotc emits the pure suspend
 	// facts and bir2cir picks the restricted base from the receiver scope's @RestrictsSuspension annotation.
-	val captures = capturedVars(fn, includeThis = true)
+	// A callable adapter's bound receivers are construction operands, not invoke
+	// parameters. Its body may also use captures of the referenced local function.
+	val captures = bound.keys.toList() + capturedVars(fn, includeThis = true)
 	// Every capture, including the enclosing receiver, gets a compiler-prefixed descriptor. `$` is not legal in a
 	// Kotlin source identifier, so these names are disjoint from source-declared lambda params/locals. The allocator is
 	// still seeded with the complete parameter frame because generated IR names are compiler input too. Body locals use
 	// file-unique `dotkt$localN` slots. The receiver ROLE is an explicit `outer:true` fact; downstream must not infer it
 	// from `__outer`.
 	val outerCapture = captures.firstOrNull {
-		(it as? IrValueParameter)?.kind == IrParameterKind.DispatchReceiver
+		it is IrValueParameter && it !in bound && it.kind == IrParameterKind.DispatchReceiver
 	}
 	val capturePairsByIdentity = java.util.IdentityHashMap<IrValueDeclaration, String>()
 	uniqueCaptureNames(captures, ownParams.mapTo(HashSet()) { it.name.asString() }, alwaysPrefix = true)
@@ -347,7 +351,7 @@ private fun BirEmitter.suspendLambda(node: IrFunctionExpression): BirNewSuspendL
 	// from the descriptor's generated name. Consumers: hot uses the value verbatim at construction; cold resolves it
 	// through RewriteNoSpill into the constructing cold SM's field vocabulary.
 	val capValueSlots = captures.map { d ->
-		capValueExpr(d)   // enclosing-frame vocabulary — MUST precede the (B) body shadow below
+		(d as? IrValueParameter)?.let { bound[it] }?.let(::expr) ?: capValueExpr(d)
 	}
 	val parameters = lambdaParameters(ownParams)
 	val resultType = birType(fn.returnType)
@@ -362,7 +366,7 @@ private fun BirEmitter.suspendLambda(node: IrFunctionExpression): BirNewSuspendL
 	// The construction's typeArgs below belongs to the enclosing use-site frame.
 	val typeParameters = typeParameterDeclarations(freeTps)
 	val typeArguments = liftedTypeArguments(freeTps)
-	val extensionReceiver = extensionReceiverParam(fn)
+	val extensionReceiver = extensionReceiverParam(fn)?.takeUnless { it in bound }
 	// (B) body shadow: emit the SM body with each captured decl bound to its DESCRIPTOR name `{k:local,name:D}` in
 	// `captureSubst` by declaration identity, so the body names the capture EXACTLY as the descriptor declares it (the
 	// name bir2cir's spill rewrite keys on). Capture bindings take precedence over subject substitutions for that
@@ -407,7 +411,7 @@ private fun BirEmitter.suspendLambda(node: IrFunctionExpression): BirNewSuspendL
 	shadowCapLocalName.forEach { (d, prev) -> if (prev != null) captureLocalName[d] = prev else captureLocalName.remove(d) }
 	return BirNewSuspendLambda(arity = ownParams.size, captures = captureDescriptors,
 		capValues = capValueSlots.takeIf { it.isNotEmpty() }, params = parameters, suspendRet = resultType,
-		typeParams = typeParameters, typeArgs = typeArguments, body = body, funcType = funcTypeOf(fn))
+		typeParams = typeParameters, typeArgs = typeArguments, body = body, funcType = functionType)
 }
 
 /** Every emitted lambda/adapter body is a distinct BIR declaration projection, even when the frontend reuses the
@@ -423,10 +427,7 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 	// (captures/params/body-with-suspendCall-tags); the SM lowering is downstream. Any arity N flows through
 	// suspendLambda now; restricted-suspension builders (sequence{}/iterator{}) go through it too — bir2cir gives
 	// them the RestrictedSuspendLambda base.
-	if (fn.isSuspend) return suspendLambda(node)
-	// kotc does NO coroutine lowering: a `suspend () -> T` lambda emits as a PLAIN lambda (its suspend calls carry
-	// `"suspendCall":true`); the Task-ABI / state-machine lowering is a deferred downstream layer. So the declared
-	// return / delegate type stay the plain Kotlin shapes here.
+	if (fn.isSuspend) return suspendLambda(fn)
 	val ret = birType(fn.returnType)
 	val ftype = funcTypeOf(fn)
 	// A lambda has no `this` of its own, so a referenced `<this>` is the enclosing instance -> capture it.
@@ -1378,6 +1379,9 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
 	// The call-site-resolved delegate type (`node.type` = the adapted `(E) -> Unit`), NOT `funcTypeOf(fn)` which would
 	// carry the adapter's own receiver param.
 	val fnType = (birType(node.type) as? TypeNode.Fn) ?: funcTypeOf(fn)
+	// The frontend adapter, not its possibly non-suspending target, supplies
+	// the body and function kind required at the use site.
+	if (fnType.suspend) return suspendLambda(fn, fnType, boundCaps.toMap())
 	val invokeParams = invokeDecls.map { p ->
 		val ty = if (p.type.isUnit()) TypeNode.Fqn("kotlin.Unit") else birTypeDeleg(p.type)
 		BirLambdaParameter(p.name.asString(), ty)

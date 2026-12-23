@@ -36,6 +36,7 @@ suspend fun suspendFunctionValueReferenceWork(x: Int): Int = x + 1
 
 class SuspendFunctionValueReferenceDoubler(val base: Int) {
     suspend fun apply(x: Int): Int = base * x
+    fun multiply(x: Int): Int = base * x
 }
 
 suspend fun String.suspendFunctionValueReferenceAddLength(x: Int): Int = length + x
@@ -105,6 +106,17 @@ class SuspendFunctionValueTests {
         assertEquals(42, suspendFunctionValueReferenceRunRef(bound, 39))
         assertEquals(1, receiverReads)                        // a bound extension receiver is captured exactly once
         assertEquals(42, suspendFunctionValueLocalReferenceCaptureCollision())
+
+        // An ordinary callable adapted to a suspend type keeps the selected
+        // body, the bound receiver and the local function's shared capture.
+        val factory: suspend (Int) -> SuspendFunctionValueReferenceDoubler = ::SuspendFunctionValueReferenceDoubler
+        val instance = blockOn { factory(6) }
+        assertEquals(42, suspendFunctionValueReferenceRunRef(instance::multiply, 7))
+        var count = 0
+        fun add(n: Int) { count += n }
+        val action: suspend (Int) -> Unit = ::add
+        blockOn { action(40); action(2) }
+        assertEquals(42, count)
     }
 
     @TestAttribute
