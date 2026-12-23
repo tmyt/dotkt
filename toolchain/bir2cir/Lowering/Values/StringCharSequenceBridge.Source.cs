@@ -203,7 +203,7 @@ static partial class StringCharSequenceBridge
                 && node is BirValueBlock block)
                 collapsedResult = CharSeqStringLowering.MemberSlots.BindResultBlock(block);
         });
-        if (returnsOnly && node is not BirReturn) return false;
+        if (returnsOnly && node is not (BirReturn or BirReturnExpression)) return false;
         if (results != null) {
             var slotType = node switch {
                 BirFieldGet or BirStaticFieldGet or BirLateinitGet => results.Field(node),
@@ -324,6 +324,9 @@ static partial class StringCharSequenceBridge
                 break;
             case BirReturn statement when IsCharSeqT(env.RetType) && statement.Value.HasValue:
                 statement.Value = OptionalField<IBirExpression>.Of(SourceCoerceCharSeqArg(statement.Value.Value, env, env.RetType));
+                break;
+            case BirReturnExpression expression when IsCharSeqT(env.RetType) && expression.Value.HasValue:
+                expression.Value = OptionalField<IBirExpression>.Of(SourceCoerceCharSeqArg(expression.Value.Value, env, env.RetType));
                 break;
             case BirCast cast:
                 return SourceWrapCast(cast, env);
@@ -571,7 +574,7 @@ static partial class StringCharSequenceBridge
 
     static CharSequenceConversion SlotReturnConversion(TypeNode source, TypeNode target) =>
         IsScalarCharSequence(target)
-            ? SelectCharSequenceConversion(source is TypeNode.Oblivious platform ? new TypeNode.Nullable(platform.Of) : source,
+            ? SelectCharSequenceConversion(source,
                 nonNullSlot: false, notNullAssertion: false, conditional: false)
             : CharSequenceConversion.None;
 

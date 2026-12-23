@@ -108,7 +108,9 @@ static partial class SuspendColdLowering
             void Store(SourceParameter parameter, IBirExpression value)
             {
                 var parameterType = RequiredParamType(parameter);
-                if (!IsAnyTn(parameterType)) value = new BirCast { Type = BirGraphValue.CopyType(parameterType), E = OptionalField<IBirExpression>.Of(value) };
+                // create receives erased values. Restore the selected parameter
+                // view here, independent of the invoking module's storage policy.
+                value = ProjectColdResult(value, BirGraphValue.CopyType(parameterType), _refs);
                 body.Add(LocalFieldDefinitions.Select(new BirSetField {
                     OwnerType = _smTypeInst, Recv = Local(StateMachineLocal), Name = parameter.Name,
                     Value = OptionalField<IBirExpression>.Of(value),

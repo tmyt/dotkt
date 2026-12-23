@@ -292,6 +292,8 @@ class SuspendResultTypePrecedenceTests {
 
     @TestAttribute
     fun nullableCharSequenceTaskUsesTheSelectedStringResult() {
+        val length: suspend (CharSequence) -> Int = { it.length }
+        assertEquals(3, blockOn { length(StringBuilder("abc")) })
         // Calling from Kotlin normally selects the cold continuation entry.
         val bridge = Type.GetType("SuspendResultTypePrecedenceTestsKt")!!.GetMethod("suspendResultTypeText")!!
         for (immediate in listOf(true, false)) {

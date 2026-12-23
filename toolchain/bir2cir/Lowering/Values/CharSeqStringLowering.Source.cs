@@ -252,6 +252,10 @@ static partial class CharSeqStringLowering
         // the same is not that function.
         if (node is BirFunctionDeclaration { DeclarationId.HasValue: true } function && exempt.Contains(function.DeclarationId.Value))
             return node;
+        // A suspend lambda owns its implementation inline. Like a delegate target,
+        // it must retain the input contract even in a string-only calling module.
+        if (node is BirNewSuspendLambda lambda && FuncTypeHasCharSeqParam(lambda.FuncType.OrDefault()))
+            return node;
         var childEnv = env.WithDecl(node);
         node.VisitSourceChildren(slot => slot.Replace(WalkSource(slot.Value, childEnv, exempt)), region => {
             // The original valueBlock rule snapshots all source var types for
@@ -374,6 +378,10 @@ static partial class CharSeqStringLowering
             case BirReturn statement when env.RetCharSeq != null && statement.Value.HasValue:
                 if (SnapshotAtSlot(statement.Value.Value, env, env.RetCharSeq) is { } returned)
                     statement.Value = ExpressionField(returned);
+                break;
+            case BirReturnExpression expression when env.RetCharSeq != null && expression.Value.HasValue:
+                if (SnapshotAtSlot(expression.Value.Value, env, env.RetCharSeq) is { } result)
+                    expression.Value = ExpressionField(result);
                 break;
             case BirCast cast when IsScalarSequence(cast.Type.OrDefault()) && cast.E.HasValue:
                 return (BirGraphValue)(CoerceOrNull(cast.E.Value, env, cast.Type.Value is TypeNode.Nullable) ?? cast.E.Value);
