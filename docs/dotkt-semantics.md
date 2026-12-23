@@ -2041,8 +2041,11 @@ Kotlin-owned `HashMap` and `LinkedHashMap` constructors retain both arguments an
 - A projected .NET static holder still has no instance. There is no value to evaluate and the emitted static call has
   no receiver, so nothing is emitted at the qualifier's position at all.
 
-The carrier's constructor preserves the full companion initializer order, and loading `$INSTANCE` observes it at the
-qualifier evaluation point.
+The type initializer passes the singleton field by reference to the private constructor. After the
+base constructor returns, the instance publishes itself to that field before its own property initializers
+and `init` blocks run in source order. Reentrant reads on the initializing thread therefore see the
+same object and its already-initialized state, including through other functions or default arguments.
+The companion field remains CLR `initonly`; its address is taken by the declaring type initializer.
 
 ## 7b. A slot whose type cannot be derived is a REFUSAL, not `kotlin.Any`
 

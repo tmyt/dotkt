@@ -68,6 +68,9 @@ static partial class CompanionRepresentationLowering
             placing.Remove(semanticName);
         }
         foreach (var name in unplaced.Keys.ToArray()) ResolveOwner(name);
+        foreach (var type in types)
+            foreach (var field in type.Fields.OrEmpty())
+                if (field.ObjectSingleton.OrDefault()) PublishInConstructor(type, field);
         // A bound stdlib declaration cannot stamp the actual type in a framework assembly.
         // Publish its exact native token and the very same carrier in the trusted stdlib instead.
         if (publishRuntimeAliases)
@@ -92,6 +95,30 @@ static partial class CompanionRepresentationLowering
             }
         foreach (var root in roots) RewriteUses(root, associations);
         return new LocalIndex(associations);
+    }
+
+    // A Kotlin object is visible to reentrant reads from its own initializers. Pass the
+    // selected slot from the type initializer, which may take the address of an initonly
+    // field. The instance constructor publishes this after base construction, before
+    // user code. Both ordinary objects and placed companions have the same contract.
+    static void PublishInConstructor(IBirTypeDeclaration owner, BirFieldDeclaration field)
+    {
+        var create = (BirNew)field.Init.Value;
+        var index = ClrMemberResolution.SelectedLocalConstructorIndex(owner,
+            create.ConstructorDeclarationId.OrDefault(), create.LocalCtorIndex).Value;
+        var ctor = owner.Ctors.Value[index];
+        var type = field.Type.Value;
+        var slot = new TypeNode.ByRef(type);
+        var storage = LocalFieldDefinitions.Select(new BirStaticFieldGet {
+            OwnerType = type, Name = field.Name, Sty = type,
+        }, field);
+        create.Args = new IBirExpression[] { storage };
+        create.ArgTypes = new TypeNode[] { slot };
+        const string parameter = "dotkt$singleton";
+        ctor.Params = new[] { new BirParameter { Name = parameter, Type = slot } };
+        ctor.Body = ctor.Body.OrEmpty().Prepend<IBirStatement>(new BirExpressionStatement {
+            Expr = new BirByRefStore { Ptr = new BirLocal { Name = parameter }, Elem = type, Value = new BirThis() },
+        }).ToArray();
     }
 
     static string Required(string value, string key) => value

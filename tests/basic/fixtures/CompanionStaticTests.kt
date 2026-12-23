@@ -26,7 +26,12 @@ private const val COMPOSED_TEXT: String = "$COMPOSED_SUM-$COMPOSED_FLAG"
 
 object CompanionNamedConstants {
     const val NAME: String = "named-object-const"
+    val value = 42
+    val snapshot = initialValue()
 }
+
+private fun initialValue(value: Int = CompanionNamedConstants.value) = value
+private fun companionAtInitialization() = CompanionCounter.Companion
 
 private var companionConstReceiverEvaluations: Int = 0
 private fun evaluatedCompanionNamedConstants(): CompanionNamedConstants {
@@ -52,6 +57,7 @@ class CompanionCounter(val n: Int) {
     // A real companion object declared alongside the block: a separate singleton with INSTANCE members.
     companion object {
         val label: String = "real-companion"
+        val original = companionAtInitialization()
         const val OBJECT_TAG: String = "real-companion-const"
         fun describe(): String = "obj:" + label
     }
@@ -344,6 +350,8 @@ class CompanionStaticTests {
         assertEquals(42, CompanionLambdaEnum.Factory.add(41)())
         assertEquals("generic", CompanionBox.Factory.capture("generic")())
         assertEquals("obj:real-companion", CompanionCounter.describe())
+        assertTrue(CompanionCounter.Companion === CompanionCounter.original)
+        assertEquals(42, CompanionNamedConstants.snapshot)
         assertEquals("real-companion", CompanionCounter.label)
         // A companion object is a singleton VALUE; the block's members have no instance at all.
         assertTrue(CompanionCounter.Companion === CompanionCounter.Companion)
