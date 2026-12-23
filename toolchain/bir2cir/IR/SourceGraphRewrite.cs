@@ -105,9 +105,17 @@ static partial class SourceGraphRewrite
                 StringComparer.Ordinal, ReferenceEqualityComparer.Instance), Visit, Borrowed);
         }
 
-        static bool IsReference(BirParameter parameter) => SignatureValueTypes.Of(parameter.Type.OrDefault()) is TypeNode.ByRef;
+        static bool IsReference(BirGraphValue declaration) => declaration switch {
+            BirParameter { Type.HasValue: true } parameter => SignatureValueTypes.Of(parameter.Type.Value) is TypeNode.ByRef,
+            BirVariable { Type.HasValue: true } variable => SignatureValueTypes.Of(variable.Type.Value) is TypeNode.ByRef,
+            _ => false,
+        };
 
         static bool IsBorrowed(BirParameter parameter) => IsReference(parameter) || LocalFunctionLowering.IsBorrowedCapture(parameter);
+
+        // A call plan binds an address ahead of the call, which then reads the binding by its ID. The address is that
+        // of a local, or a reference that is passed on.
+        static string BindingKey(string id) => "\0" + id;
 
         static ImmutableDictionary<string, BirGraphValue> Borrowed(BirGraphValue node, ImmutableDictionary<string, BirGraphValue> scope)
         {
@@ -115,36 +123,54 @@ static partial class SourceGraphRewrite
                 foreach (var parameter in method.Params.OrEmpty())
                     if (parameter.Name.HasValue && IsBorrowed(parameter))
                         scope = scope.SetItem(parameter.Name.Value, parameter);
+            if (node is BirCallEvaluation plan)
+                foreach (var binding in plan.Bindings.OrEmpty())
+                    if (binding.Id.HasValue)
+                        scope = Location(binding.Expr.OrDefault(), scope) is { } location
+                            && (binding.Kind.OrDefault() == "address" || binding.Expr.OrDefault() is BirLocal && IsReference(location))
+                            ? scope.SetItem(BindingKey(binding.Id.Value), location) : scope.Remove(BindingKey(binding.Id.Value));
             return scope;
         }
+
+        static BirGraphValue Location(object expression, ImmutableDictionary<string, BirGraphValue> scope) => expression switch {
+            BirLocal { Name.HasValue: true } local => scope.GetValueOrDefault(local.Name.Value),
+            BirBindingReference { Id.HasValue: true } binding => scope.GetValueOrDefault(BindingKey(binding.Id.Value)),
+            BirByRefOf reference => Location(reference.Inner.OrDefault(), scope),
+            BirByRefLoad load => Location(load.Ptr.OrDefault(), scope),
+            _ => null,
+        };
 
         ImmutableDictionary<string, BirGraphValue> Visit(BirGraphSlot slot, ImmutableDictionary<string, BirGraphValue> scope)
         {
             var node = slot.Value;
             if (node is null or IBirExecutablePayload) return scope;
             if (node is BirSetLocal { Name.HasValue: true } write) Assign(scope.GetValueOrDefault(write.Name.Value));
-            if (node is BirByRefStore store) { followed.Add(store.Ptr.OrDefault()); Assign(Location(store.Ptr.OrDefault())); }
+            if (node is BirByRefStore store) { followed.Add(store.Ptr.OrDefault()); Assign(Location(store.Ptr.OrDefault(), scope)); }
             if (node is BirByRefLoad read) followed.Add(read.Ptr.OrDefault());
-            // Any other use of the reference itself can keep it, so something else can assign through it.
-            if (node is BirLocal && Location(node) is BirParameter kept && IsReference(kept) && !followed.Contains(node)) Assign(kept);
-            if (node is BirByRefOf address) Assign(Location(address));
-            if (node is BirCallBinding binding && binding.Kind.OrDefault() == "address") Assign(Location(binding.Expr.OrDefault()));
-            VisitArguments(node, Location);
+            // The readers of a bound address decide. Without a plan that tracks them, something can assign through it.
+            if (node is BirCallBinding { Id.HasValue: true } binding)
+            {
+                if (scope.ContainsKey(BindingKey(binding.Id.Value))) followed.Add(binding.Expr.OrDefault());
+                else if (binding.Kind.OrDefault() == "address") Assign(Location(binding.Expr.OrDefault(), scope));
+            }
+            // A local that holds a reference stands for the location like a borrowed parameter.
+            if (node is BirVariable { Init.HasValue: true } holder && IsReference(holder))
+            {
+                followed.Add(holder.Init.Value);
+                Lend(Location(holder.Init.Value, scope), holder);
+            }
+            // Any use of an address that is not followed can keep it, so something else can assign through it.
+            if (!followed.Contains(node) && (node is BirByRefOf or BirBindingReference
+                || node is BirLocal && IsReference(Location(node, scope)))) Assign(Location(node, scope));
+            VisitArguments(node, scope);
             VisitChildren(node, scope, Visit, Borrowed);
             if (node is not BirVariable { Name.HasValue: true } variable) return scope;
             declared.Add(variable);
             return scope.SetItem(variable.Name.Value, variable);
-
-            BirGraphValue Location(object expression) => expression switch {
-                BirLocal { Name.HasValue: true } local => scope.GetValueOrDefault(local.Name.Value),
-                BirByRefOf reference => Location(reference.Inner.OrDefault()),
-                BirByRefLoad load => Location(load.Ptr.OrDefault()),
-                _ => null,
-            };
         }
 
         // A callee can assign a local that it receives by reference. One that `root` declares tells whether it does.
-        void VisitArguments(BirGraphValue node, Func<object, BirGraphValue> location)
+        void VisitArguments(BirGraphValue node, ImmutableDictionary<string, BirGraphValue> scope)
         {
             var lexical = node is BirCallLocal;
             var id = node switch {
@@ -157,19 +183,19 @@ static partial class SourceGraphRewrite
             node.VisitOwnChildSlots((field, _, child) => {
                 if (field != "args") return;
                 var parameter = parameters != null && index < parameters.Length ? parameters[index] : null;
-                if (parameter != null && IsBorrowed(parameter)) { followed.Add(child.Value); Lend(location(child.Value), parameter); }
+                if (parameter != null && IsBorrowed(parameter)) { followed.Add(child.Value); Lend(Location(child.Value, scope), parameter); }
                 else if (parameters == null && lexical || signature != null && index < signature.Length
-                    && SignatureValueTypes.Of(signature[index]) is TypeNode.ByRef) Assign(location(child.Value));
+                    && SignatureValueTypes.Of(signature[index]) is TypeNode.ByRef) Assign(Location(child.Value, scope));
                 index++;
             });
         }
 
-        void Lend(BirGraphValue location, BirParameter parameter)
+        void Lend(BirGraphValue location, BirGraphValue borrower)
         {
             if (location == null) return;
-            if (!lenders.TryGetValue(parameter, out var locations)) lenders[parameter] = locations = new();
+            if (!lenders.TryGetValue(borrower, out var locations)) lenders[borrower] = locations = new();
             locations.Add(location);
-            if (assigned.Contains(parameter)) Assign(location);
+            if (assigned.Contains(borrower)) Assign(location);
         }
 
         void Assign(BirGraphValue location)

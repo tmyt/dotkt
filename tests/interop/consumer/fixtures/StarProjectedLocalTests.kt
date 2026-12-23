@@ -125,6 +125,39 @@ private fun readAfterReadingFunction(source: IRead<String>): Any? {
     return if (isSource()) view.ReadView() else null
 }
 
+// An omitted argument binds the reference ahead of the call, and a reordered one stores it in a local first.
+private fun peek(target: ClrRef<MutableList<*>>, skipped: Int = 0, last: Int): MutableList<*> = target.value
+private fun peekThrough(target: ClrRef<MutableList<*>>, skipped: Int = 0, last: Int) = peek(target, last = last)
+private fun replace(target: ClrRef<MutableList<*>>, skipped: Int = 0, value: MutableList<*>) { target.value = value }
+private fun replaceThrough(target: ClrRef<MutableList<*>>, skipped: Int = 0, value: MutableList<*>) = replace(target, value = value)
+private fun <T> read(target: ClrRef<IRead<*>>, skipped: Int = 0, result: T): T { target.value; return result }
+
+private fun removedAfterReadingByReference(first: MutableList<Int>, way: Int): Any? {
+    var items: MutableList<*> = first
+    fun read() = when (way) {
+        0 -> peek(byref<MutableList<*>>(items), last = 1)
+        1 -> peek(last = 1, target = byref<MutableList<*>>(items))
+        else -> peekThrough(byref<MutableList<*>>(items), last = 1)
+    }
+    return if (read() === first) items.removeAt(0) else null
+}
+
+private fun removedAfterWritingByReference(first: MutableList<Int>, other: MutableList<*>, way: Int): Any? {
+    var items: MutableList<*> = first
+    fun write() = when (way) {
+        0 -> replace(byref<MutableList<*>>(items), value = other)
+        1 -> replace(value = other, target = byref<MutableList<*>>(items))
+        else -> replaceThrough(byref<MutableList<*>>(items), value = other)
+    }
+    write()
+    return items.removeAt(0)
+}
+
+private fun readAfterReadingByReference(source: IRead<String>): Any? {
+    var view: IRead<*> = source
+    return if (read(byref<IRead<*>>(view), result = true)) view.ReadView() else null
+}
+
 private fun assignedInObject(first: MutableList<Int>, other: MutableList<*>): Any? {
     var items: MutableList<*> = first
     val change = object : () -> Unit { override fun invoke() { items = other } }
@@ -201,6 +234,7 @@ class StarProjectedLocalTests {
         assertAmbiguous { removedAfterNestedFunction(mutableListOf(8), it) }
         assertAmbiguous { removedAfterTwoFunctions(mutableListOf(8), it) }
         assertAmbiguous { removedInsideLambda(mutableListOf(8), it) }
+        for (way in 0..2) assertAmbiguous { removedAfterWritingByReference(mutableListOf(8), it, way) }
     }
 
     private fun assertAmbiguous(remove: (MutableList<*>) -> Any?) {
@@ -219,6 +253,8 @@ class StarProjectedLocalTests {
         assertEquals(7, removedAfterOtherLocal(integers(), mutableListOf("a")))
         assertEquals(7, removedAfterReadingFunction(integers(), mutableListOf("a")))
         assertEquals("string-view", readAfterReadingFunction(Factory.DualRead().StringView()))
+        for (way in 0..2) assertEquals(7, removedAfterReadingByReference(integers(), way))
+        assertEquals("string-view", readAfterReadingByReference(Factory.DualRead().StringView()))
     }
 
     @TestAttribute

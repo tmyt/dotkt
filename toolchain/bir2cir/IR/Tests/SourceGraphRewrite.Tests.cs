@@ -195,7 +195,26 @@ static partial class SourceGraphRewrite
         }
         CheckLowered("stores", true, Use(new BirByRefStore { Ptr = Capture(), Elem = integer, Value = Read() }));
         CheckLowered("loads", false, Use(new BirByRefLoad { Ptr = Capture(), Elem = integer }));
-        CheckLowered("keeps the reference", true, new BirVariable { Name = "kept", Type = new TypeNode.ByRef(integer), Init = Capture() });
+        CheckLowered("returns the reference", true, new BirReturn { Value = Capture() });
+
+        // The reference can reach the call through a binding of its plan or through a local that holds it.
+        BirVariable Hold(IBirExpression reference) => new() { Name = "held", Type = new TypeNode.ByRef(integer), Init = OptionalField<IBirExpression>.Of(reference) };
+        BirLocal Held() => new() { Name = "held", Sty = new TypeNode.ByRef(integer) };
+        IBirStatement Plan(string kind, IBirExpression bound, IBirExpression call) => Use(new BirCallEvaluation {
+            Bindings = new[] { new BirCallBinding { Id = "b0", Kind = kind, Expr = OptionalField<IBirExpression>.Of(bound) } }, Expr = OptionalField<IBirExpression>.Of(call) });
+        BirBindingReference Bound() => new() { Id = "b0" };
+        IBirExpression CallBound(string id) => new BirCallLocal { Id = id, Sig = new[] { integer }, Args = new IBirExpression[] { Bound() } };
+        BirLocalFunction Reader() => Local("get", Captured(), Use(Capture()));
+        BirLocalFunction Writer() => Local("set", Captured(), WriteCapture());
+        Check("bound address that is only read", false, Block(Reader(), Plan("address", Read(), CallBound("get"))));
+        Check("bound address that is assigned", true, Block(Writer(), Plan("address", Read(), CallBound("set"))));
+        Check("bound address with an unknown reader", true, Plan("address", Read(), CallBound("missing")));
+        Check("bound address that is kept", true, Plan("address", Read(), Bound()));
+        Check("bound value", false, Plan("value", Read(), CallBound("missing")));
+        Check("held address that is only read", false, Block(Hold(new BirByRefOf { Inner = Read() }), Use(new BirByRefLoad { Ptr = Held(), Elem = integer })));
+        Check("held address that is assigned", true, Block(Hold(new BirByRefOf { Inner = Read() }), Use(new BirByRefStore { Ptr = Held(), Elem = integer, Value = Read() })));
+        Check("held address that is kept", true, Block(Hold(new BirByRefOf { Inner = Read() }), Use(Held())));
+        Check("held address bound for a call", true, Block(Writer(), Hold(new BirByRefOf { Inner = Read() }), Plan("value", Held(), CallBound("set"))));
 
         // A copy made after the first question gets an answer of its own, and equal declarations stay apart.
         var original = Declare();
