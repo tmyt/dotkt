@@ -266,6 +266,9 @@ class StoredDelegateConversionTests {
         val objects = System.Collections.Generic.Queue<Successor>()
         objects.Enqueue(successor)
         check(ArrayList<(Int) -> Int>(objects as Collection<Successor>)[0](1) == 2)
+        val raw = System.Collections.ArrayList()
+        raw.Add(successor as Any)
+        check(ArrayList<(Int) -> Int>((raw as Any) as Collection<Successor>)[0](1) == 2)
     }
 
     @TestAttribute
