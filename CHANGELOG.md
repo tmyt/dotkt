@@ -3,7 +3,7 @@
 All notable changes to DotKt (Kotlin → .NET/CLR). Package versions carry the embedded
 Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
-## Unreleased
+## 0.9.42-beta1 (2026-12-23)
 
 Rebuild Kotlin libraries and consumers together. The internal metadata format now
 separates FIR declarations, CLR binding deltas and executable BIR.
@@ -13,6 +13,8 @@ This name is reserved; user resources remain implementation-only.
 
 Classes implementing `ComparableTimeMark` can inherit the default comparison
 without an unrelated virtual `CompareTo` taking over the CLR interface slot.
+This preview also fixes skipped suspend calls when re-entering a `try` block
+and preserves assembly identity for imported CLR iterator type arguments.
 
 ## 0.9.41 (2026-12-21)
 
