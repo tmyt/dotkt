@@ -53,6 +53,7 @@ static partial class ValueElementIterableCoercion
         TypeArgs = new[] { target },
         MemberRef = selected.Reference, ResolvedMemberReturn = selected.Reference.ReturnType,
         _resolvedMethodTypeParams = selected.Parameters,
-        Args = new[] { source }, Sty = CastResultType(target),
+        Args = new[] { source },
+        Sty = FBoundStarProjectionErasure.SubstituteMethodTypeArguments(selected.Reference.ReturnType.Value, [target]),
     };
 }

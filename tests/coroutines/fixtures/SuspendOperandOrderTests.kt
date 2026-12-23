@@ -333,7 +333,7 @@ suspend fun suspendOperandSpreadConcatSlots(): Int {
     return suspendOperandVarargSum(
         suspendOperandMark("P1", 1),
         *suspendOperandPause("P2", middle),
-        suspendOperandMark("P3", 3),
+        suspendOperandPause("P3", 3),
     )
 }
 

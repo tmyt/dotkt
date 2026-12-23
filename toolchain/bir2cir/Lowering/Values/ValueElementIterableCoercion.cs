@@ -32,15 +32,6 @@ static partial class ValueElementIterableCoercion
     // The one Kotlin collection head whose CLR form is `IEnumerable<E>` — the type the wrap produces.
     const string IterableFqn = "kotlin.collections.Iterable";
 
-    // What `System.Linq.Enumerable.Cast<object>(IEnumerable)` produces — the STATIC TYPE the wrap below stamps on
-    // itself. Spelled in the CLR vocabulary the wrap is already written in (its `resolvedMemberParams` names the non-generic
-    // `System.Collections.IEnumerable` the same way); BirTypeLowering passes a resolved BCL FQN through unchanged.
-    static readonly TypeNode CastResultTn =
-        new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { new TypeNode.Fqn("object") });
-
-    static TypeNode CastResultType(TypeNode target) => target is TypeNode.Fqn { Args: null, Name: "object" }
-        ? CastResultTn : new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new[] { target });
-
     // Shared selected-slot decision, independent of the owning executable representation.
     static TypeNode CastTarget(TypeNode signature, TypeNode[] methodArguments, TypeNode.Fqn source,
         IReadOnlyDictionary<string, SupertypeGraph.Def> definitions, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
