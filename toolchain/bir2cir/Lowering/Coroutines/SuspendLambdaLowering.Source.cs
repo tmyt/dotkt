@@ -23,8 +23,8 @@ static partial class SuspendLambdaLowering
                 var name = owner.Name.Value;
                 foreach (var method in owner.Methods.OrEmpty()) WalkMethod(method, name, owner);
                 foreach (var constructor in owner.Ctors.OrEmpty())
-                    if (constructor.Body.HasValue)
-                        WalkStatements(constructor.Body.Value, name + "_ctor", owner, name, ExtensionReceiver(constructor), null);
+                    // Delegation arguments and pre-statements share the constructor's lexical frame.
+                    Walk(constructor, name + "_ctor", owner, name, ExtensionReceiver(constructor), null);
                 foreach (var field in owner.Fields.OrEmpty()) WalkField(field, name, owner);
             }
             if (appended.Count != 0)
