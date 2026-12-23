@@ -161,10 +161,41 @@ static partial class SourceGraphRewrite
         BirCallStatic Call(TypeNode parameter) => new() { Method = "swap", Sig = new[] { parameter }, Args = new IBirExpression[] { Read() } };
         Check("argument by reference", true, Use(Call(new TypeNode.ByRef(integer))));
         Check("argument by value", false, Use(Call(integer)));
-        BirLocalFunction Local(OptionalField<TypeNode> cell) => new() { Decl = new BirFunctionDeclaration { Name = "swap",
-            Params = new[] { new BirParameter { Name = "x", Type = integer, SharedCellType = cell } }, Body = new IBirStatement[] { Write() } } };
-        Check("borrowed by a local function", true, Local(new TypeNode.Fqn("probe.Cell")));
-        Check("parameter of a local function", false, Local(default));
+        // A local function names a captured variable `cap$x`. The call passes `x` for that parameter.
+        BirParameter Captured() => new() { Name = "cap$x", Type = integer, SharedCellType = new TypeNode.Fqn("probe.Cell") };
+        BirLocal Capture() => new() { Name = "cap$x", Sty = integer };
+        BirSetLocal WriteCapture() => new() { Name = "cap$x", Value = Read() };
+        BirLocalFunction Local(string id, BirParameter parameter, params IBirStatement[] body) =>
+            new() { Id = id, Decl = new BirFunctionDeclaration { Params = new[] { parameter }, Body = body } };
+        IBirStatement CallLocal(string id, IBirExpression argument) =>
+            Use(new BirCallLocal { Id = id, Sig = new[] { integer }, Args = new[] { argument } });
+        Check("assigned by a local function", true, Block(Local("set", Captured(), WriteCapture()), CallLocal("set", Read())));
+        Check("local function that is not called", false, Local("set", Captured(), WriteCapture()));
+        Check("local function that only reads", false, Block(Local("get", Captured(), Use(Capture())), CallLocal("get", Read())));
+        Check("value argument of a local function", false, Block(Local("set", new BirParameter { Name = "cap$x", Type = integer }, WriteCapture()), CallLocal("set", Read())));
+        Check("through two local functions", true, Block(Local("outer", Captured(), CallLocal("inner", Capture())),
+            Local("inner", Captured(), WriteCapture()), CallLocal("outer", Read())));
+        Check("through a nested local function", true, Block(Local("outer", Captured(),
+            Local("inner", Captured(), WriteCapture()), CallLocal("inner", Capture())), CallLocal("outer", Read())));
+        Check("recursive local function that only reads", false, Block(Local("get", Captured(), CallLocal("get", Capture())), CallLocal("get", Read())));
+        Check("other local with the same name", false, Block(Local("set", Captured(), WriteCapture()), Block(Declare(), CallLocal("set", Read()))));
+        Check("local function declared elsewhere", true, CallLocal("missing", Read()));
+
+        // The same function after lowering: its parameter is a reference, and only its body tells what it does with it.
+        void CheckLowered(string name, bool expected, IBirStatement body)
+        {
+            var reference = new TypeNode.ByRef(integer);
+            var declaration = Declare();
+            var file = new BirFileDeclaration { Methods = new[] {
+                new BirFunctionDeclaration { DeclarationId = "lowered", Params = new[] { new BirParameter { Name = "cap$x", Type = reference } }, Body = new[] { body } },
+                new BirFunctionDeclaration { DeclarationId = "caller", Body = new IBirStatement[] { declaration, Use(new BirCallStatic {
+                    Target = BirStaticTarget.Kotlin("lowered"), Method = "lowered", Sig = new TypeNode[] { reference }, Args = new IBirExpression[] { Read() } }) } } } };
+            if (new LocalWrites(file).Assigns(declaration, file) != expected)
+                throw new InvalidOperationException("Local writes disagree with the lowered function: " + name);
+        }
+        CheckLowered("stores", true, Use(new BirByRefStore { Ptr = Capture(), Elem = integer, Value = Read() }));
+        CheckLowered("loads", false, Use(new BirByRefLoad { Ptr = Capture(), Elem = integer }));
+        CheckLowered("keeps the reference", true, new BirVariable { Name = "kept", Type = new TypeNode.ByRef(integer), Init = Capture() });
 
         // A copy made after the first question gets an answer of its own, and equal declarations stay apart.
         var original = Declare();

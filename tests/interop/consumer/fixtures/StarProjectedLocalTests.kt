@@ -68,6 +68,63 @@ private fun removedAfterLocalFunction(first: MutableList<Int>, other: MutableLis
     return items.removeAt(0)
 }
 
+private fun removedAfterNestedFunction(first: MutableList<Int>, other: MutableList<*>): Any? {
+    var items: MutableList<*> = first
+    fun outer() {
+        fun inner() { items = other }
+        inner()
+    }
+    outer()
+    return items.removeAt(0)
+}
+
+private fun removedAfterTwoFunctions(first: MutableList<Int>, other: MutableList<*>): Any? {
+    var items: MutableList<*> = first
+    fun inner(depth: Int) { if (depth == 0) items = other else inner(depth - 1) }
+    fun outer() { inner(1) }
+    outer()
+    return items.removeAt(0)
+}
+
+private fun removedInsideLambda(first: MutableList<Int>, other: MutableList<*>): Any? {
+    val body = {
+        var items: MutableList<*> = first
+        fun change() { items = other }
+        change()
+        items.removeAt(0)
+    }
+    return body()
+}
+
+// Nothing assigns the `items` that these read, so they keep the view of `first`.
+private fun removedAfterOtherParameter(first: MutableList<Int>, other: MutableList<*>): Any? {
+    var items: MutableList<*> = first
+    fun change(items: MutableList<*>): Boolean { var copy = items; copy = other; return copy === items }
+    return if (change(other)) items.removeAt(0) else null
+}
+
+private fun removedAfterOtherLocal(first: MutableList<Int>, other: MutableList<*>): Any? {
+    var items: MutableList<*> = first
+    run {
+        var items: MutableList<*> = mutableListOf(1)
+        fun change() { items = other }
+        change()
+    }
+    return items.removeAt(0)
+}
+
+private fun removedAfterReadingFunction(first: MutableList<Int>, other: MutableList<*>): Any? {
+    var items: MutableList<*> = first
+    fun isOther() = items === other
+    return if (isOther()) null else items.removeAt(0)
+}
+
+private fun readAfterReadingFunction(source: IRead<String>): Any? {
+    var view: IRead<*> = source
+    fun isSource() = view === source
+    return if (isSource()) view.ReadView() else null
+}
+
 private fun assignedInObject(first: MutableList<Int>, other: MutableList<*>): Any? {
     var items: MutableList<*> = first
     val change = object : () -> Unit { override fun invoke() { items = other } }
@@ -138,6 +195,30 @@ class StarProjectedLocalTests {
         assertEquals(7, assignedInLocalFunction(mutableListOf(8), rawList()))
         assertEquals("a", removedAfterLocalFunction(mutableListOf(8), mutableListOf("a", "b")))
         assertEquals(7, assignedByReference(mutableListOf(8), rawList()))
+        // Only the list that was assigned has several views, so a call through the view of `first` would succeed.
+        assertAmbiguous { it.removeAt(0) }
+        assertAmbiguous { removedAfterLocalFunction(mutableListOf(8), it) }
+        assertAmbiguous { removedAfterNestedFunction(mutableListOf(8), it) }
+        assertAmbiguous { removedAfterTwoFunctions(mutableListOf(8), it) }
+        assertAmbiguous { removedInsideLambda(mutableListOf(8), it) }
+    }
+
+    private fun assertAmbiguous(remove: (MutableList<*>) -> Any?) {
+        val native = DualMutableList()
+        var rejected = false
+        try { remove((native as Any) as MutableList<*>) } catch (expected: IllegalStateException) { rejected = true }
+        assertEquals(true, rejected)
+        assertEquals(2, native.Count)
+    }
+
+    @TestAttribute
+    @Suppress("UNCHECKED_CAST")
+    fun localThatNoCalleeAssignsKeepsItsView() {
+        fun integers() = (DualMutableList() as Any) as MutableList<Int>
+        assertEquals(7, removedAfterOtherParameter(integers(), mutableListOf("a")))
+        assertEquals(7, removedAfterOtherLocal(integers(), mutableListOf("a")))
+        assertEquals(7, removedAfterReadingFunction(integers(), mutableListOf("a")))
+        assertEquals("string-view", readAfterReadingFunction(Factory.DualRead().StringView()))
     }
 
     @TestAttribute
