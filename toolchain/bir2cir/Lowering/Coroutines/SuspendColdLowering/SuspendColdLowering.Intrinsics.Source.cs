@@ -11,7 +11,7 @@ static partial class SuspendColdLowering
             var call = (BirCallStatic)source;
             var wrapper = method == "suspendCoroutine";
             var argument = call.Args.OrEmpty().FirstOrDefault();
-            var (body, parameter, captures) = ResolveBlockLambda(argument);
+            var (body, parameter, captures) = ResolveBlockLambda(argument, output);
             var blockType = TypedCallEvalLowering.StaticTypeOf(argument as BirGraphValue) as TypeNode.Fn
                 ?? (argument as BirGraphValue)?.FunctionTypeStamp as TypeNode.Fn
                 ?? call.Sig.OrDefault()?.FirstOrDefault() as TypeNode.Fn;
@@ -95,7 +95,7 @@ static partial class SuspendColdLowering
         };
 
         (IBirStatement[] Body, string Parameter, Dictionary<FieldDefinitionIdentity, IBirExpression> Captures)
-            ResolveBlockLambda(IBirExpression argument)
+            ResolveBlockLambda(IBirExpression argument, List<IBirStatement> output)
         {
             var captures = new Dictionary<FieldDefinitionIdentity, IBirExpression>();
             // Suspend-lambda bodies use the ordinary stored-block invocation.
@@ -111,8 +111,26 @@ static partial class SuspendColdLowering
                 _module.ConsumedIntrinsicClosures.Add(declaration);
                 var fields = declaration.Fields.OrEmpty();
                 var values = closure.Captures.OrEmpty();
+                // Inlining removes the closure object, not the evaluation of its captures.
+                // After publishing the continuation even this same state can already be
+                // running again. Keep the captured value (or shared mutable cell) locally.
                 for (var index = 0; index < fields.Length && index < values.Length; index++)
-                    captures.Add(LocalFieldDefinitions.IdentityOf(fields[index]), values[index]);
+                {
+                    var field = fields[index];
+                    // The enclosing receiver already has stable storage and its own
+                    // constructed type, which need not be the erased closure field type.
+                    if (values[index] is BirThis)
+                    {
+                        captures.Add(LocalFieldDefinitions.IdentityOf(field), values[index]);
+                        continue;
+                    }
+                    var type = values[index] is BirLocal local ? RequiredSlotType(local.Name.Value)
+                        : TypedExecutableFrames.SubstituteType(field.Type.Value, [], 0, closure.TypeArgs.OrEmpty(), typeScope: true);
+                    var name = CallEvalLowering.FreshBindingId();
+                    var value = (IBirExpression)_module.Transitions.CloneIndependent((BirGraphValue)values[index]);
+                    output.Add(Var(name, type, Rewrite(value, output, type)));
+                    captures.Add(LocalFieldDefinitions.IdentityOf(field), Local(name));
+                }
             }
             // Each copied executable occurrence is born through the shared
             // declaration/proof observer before any in-place instantiation.

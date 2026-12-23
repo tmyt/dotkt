@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Early coroutine resumption no longer changes values captured by an inlined
+suspension block. As in C#, a struct awaiter's `OnCompleted` now runs on a copy:
+changes to the struct itself no longer affect `GetResult` or the next await.
+
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
 
