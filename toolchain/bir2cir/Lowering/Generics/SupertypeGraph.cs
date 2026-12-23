@@ -177,21 +177,23 @@ static class SupertypeGraph
     internal static Func<TypeNode, TypeNode, bool> SelectedNullableInterfaceProjection(string name,
         IReadOnlyDictionary<string, Def> hierarchy, ReferenceMetadataIndex references, NullableEdgeProjections projections,
         Func<TypeNode, TypeNode> key, IReadOnlyDictionary<string, Def> physicalHierarchy = null,
-        bool includeBaseClasses = false, InnerApplicationOrder physicalOwnFirstOrder = null)
+        bool includeBaseClasses = false, InnerApplicationOrder physicalOwnFirstOrder = null,
+        Func<TypeNode, TypeNode> sourceKey = null)
     {
         if (projections is not { IsEmpty: false } || hierarchy?.GetValueOrDefault(name) is not { } authored) return null;
         HashSet<(TypeNode Source, TypeNode Physical)> projected = null;
+        sourceKey ??= key;
         return (source, physical) =>
         {
             projected ??= NullableProjectedSupertypes(authored, hierarchy, references, projections, physicalHierarchy,
                     includeBaseClasses, physicalOwnFirstOrder)
-                .Select(pair => (key(pair.Source), key(pair.Physical))).ToHashSet();
-            return projected.Contains((key(source), key(physical)));
+                .Select(pair => (sourceKey(pair.Source), key(pair.Physical))).ToHashSet();
+            return projected.Contains((sourceKey(source), key(physical)));
         };
     }
 
-    // The two closures follow the same path. A referenced CLR edge can itself
-    // introduce an exact Nullable<V>; only authored edges have erasure facts.
+    // Follow the same path through both graphs. Referenced Kotlin edges
+    // carry their own declaration-relative source and physical frames.
     static IEnumerable<(TypeNode.Fqn Source, TypeNode.Fqn Physical)> NullableProjectedSupertypes(
         Def owner, IReadOnlyDictionary<string, Def> authored, ReferenceMetadataIndex refs, NullableEdgeProjections projections,
         IReadOnlyDictionary<string, Def> physicalHierarchy, bool includeBaseClasses, InnerApplicationOrder physicalOwnFirstOrder)
@@ -231,6 +233,13 @@ static class SupertypeGraph
                 if (fromSource != null && fromPhysical != null) Local(local, fromSource, fromPhysical);
                 continue;
             }
+            // A referenced Kotlin declaration can have additional physical slots.
+            // Substitute each side of the same declared edge in its own frame.
+            if (physicalHierarchy != null && source.KotlinAssembly != null &&
+                refs.TryReferenceSourceTypeShape(source, out _, out _, out _, (from, to, parentIsInterface) =>
+                    queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(from, sourceFrame.Args ?? []),
+                        (TypeNode.Fqn)SubstOwnerTvs(to, physicalFrame.Args ?? []), parentIsInterface))))
+                continue;
             foreach (var (parent, parentIsInterface) in refs.ReferencedSupertypes(source))
                 Follow(parent, parentIsInterface, sourceFrame.Args ?? [], physicalFrame.Args ?? []);
         }

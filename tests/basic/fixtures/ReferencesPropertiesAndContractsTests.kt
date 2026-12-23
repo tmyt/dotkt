@@ -105,6 +105,7 @@ var referencePropertyPrefX: Int = 1
 class ReferencePropertyPrefObj(var p: Int)
 fun referencePropertyPrefReadK(kp: KProperty0<Int>): Int = kp.get()
 class ReferencePropertyPrefBox<T>(val value: T)
+class ReferencePropertyNullableBox<T>(val value: T?, var other: T?)
 fun <T> referencePropertyPrefRefOf(b: ReferencePropertyPrefBox<T>): KProperty0<T> = b::value   // generic context: vType is a `tv`
 class ReferencePropertyPrefMutableBox<T>(var value: T)
 class ReferencePropertyPrefPrivateSetter {
@@ -347,6 +348,13 @@ class PropertyReferenceAndAccessorTests {
         referencePropertyPrefCheckGeneric("before", "after")
         referencePropertyPrefCheckGeneric(1, 2)
         referencePropertyPrefCheckGeneric<String?>("before", null)
+        val nullable = ReferencePropertyNullableBox(3, 4)
+        assertEquals(3, listOf(nullable).map(ReferencePropertyNullableBox<Int>::value).single())
+        val mutable = ReferencePropertyNullableBox<Int>::other
+        val inherited: kotlin.reflect.KProperty1<ReferencePropertyNullableBox<Int>, Int?> = mutable
+        assertEquals(4, inherited(nullable))
+        mutable.set(nullable, null)
+        assertEquals(null, mutable(nullable))
         val readOnly = ReferencePropertyPrefPrivateSetter()
         readOnly.increment()
         assertEquals(1, readOnly::value.get())

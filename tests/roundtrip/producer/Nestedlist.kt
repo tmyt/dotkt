@@ -58,6 +58,7 @@ interface NullableEdge<T>
 // T? adds a physical witness to the middle interface. Its second source
 // argument is itself erased; neither rewrite creates another source edge.
 interface NullableMiddle<T, B> : NullableEdge<T?>
+interface NullablePropertyView<T> : kotlin.reflect.KProperty1<Any, T?>
 interface ReadonlyEdge<T>
 class MixedInterfaceEdges<T> : NullableMiddle<T, Int?>, ReadonlyEdge<List<T>>
 

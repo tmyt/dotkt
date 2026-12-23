@@ -38,7 +38,8 @@ sealed partial class ReferenceMetadataIndex
     // uses TryReferenceTypeShape's physical graph. Frame roles and source edge carriers
     // are declaration facts, not hints to infer from generated names or argument counts.
     public bool TryReferenceSourceTypeShape(TypeNode.Fqn owner, out int typeParamCount,
-        out TypeNode.Fqn baseType, out TypeNode.Fqn[] interfaces)
+        out TypeNode.Fqn baseType, out TypeNode.Fqn[] interfaces,
+        Action<TypeNode.Fqn, TypeNode.Fqn, bool> linkedEdge = null)
     {
         typeParamCount = 0;
         baseType = null;
@@ -81,17 +82,24 @@ sealed partial class ReferenceMetadataIndex
         baseType = physical.SourceFacts?.Base is { } sourceBase
             ? Restore(sourceBase, source: true) as TypeNode.Fqn
             : Restore(physical.Base, source: false) as TypeNode.Fqn;
+        if (baseType != null && physical.Base != null) linkedEdge?.Invoke(baseType, physical.Base, false);
         var edges = physical.SourceFacts is { InterfaceRows.IsDefaultOrEmpty: false } || lookup.KotlinAssembly != null
-            ? SourceInterfaceEdges(DefinitionOf(lookup), physical.SourceFacts)
-            : physical.Interfaces.Select(edge => (edge, false));
-        interfaces = edges.Select(pair => (TypeNode.Fqn)Restore(pair.Item1, pair.Item2)).Distinct().ToArray();
+            ? SourceInterfaceEdges(DefinitionOf(lookup), physical.SourceFacts, linkedEdge != null)
+            : physical.Interfaces.Select(edge => (Source: (TypeNode.Fqn)null, Physical: edge));
+        interfaces = edges.Select(pair =>
+        {
+            var source = (TypeNode.Fqn)Restore(pair.Source ?? pair.Physical, pair.Source != null);
+            if (pair.Physical != null) linkedEdge?.Invoke(source, pair.Physical, true);
+            return source;
+        }).Distinct().ToArray();
         return true;
     }
 
     // Reflection's GetInterfaces() includes ancestors. A source correction
     // belongs only to the direct edges of this exact TypeDef. The caller's
     // hierarchy walk visits the remaining ancestors in their own frames.
-    IEnumerable<(TypeNode.Fqn Edge, bool Source)> SourceInterfaceEdges(Type owner, TypeHierarchyMetadata facts)
+    IEnumerable<(TypeNode.Fqn Source, TypeNode.Fqn Physical)> SourceInterfaceEdges(
+        Type owner, TypeHierarchyMetadata facts, bool linkPhysical)
     {
         var reader = _universe.ModuleMetadata(owner.Module);
         var definition = reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(owner.MetadataToken));
@@ -107,11 +115,10 @@ sealed partial class ReferenceMetadataIndex
         }
         foreach (var (row, source) in MetadataAttributes.DeclaredInterfaces(definition, facts))
         {
-            if (source is TypeNode.Fqn declared) yield return (declared, true);
             // A function supertype is not a nominal CLR interface.
-            else if (source == null)
-                yield return ((TypeNode.Fqn)NativeSignatureReader.Type(reader,
-                    reader.GetInterfaceImplementation(row).Interface, nominal: Nominal), false);
+            if (source != null && source is not TypeNode.Fqn) continue;
+            yield return (source as TypeNode.Fqn, row.IsNil || (source != null && !linkPhysical) ? null : (TypeNode.Fqn)NativeSignatureReader.Type(reader,
+                reader.GetInterfaceImplementation(row).Interface, nominal: Nominal));
         }
     }
 

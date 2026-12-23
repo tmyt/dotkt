@@ -16,6 +16,9 @@ Safe casts (`as?`) to Kotlin and CLR enums now return a nullable value instead
 of producing invalid IL. Numeric inputs, including nullable values, are boxed
 for the runtime type check, so a mismatched type returns null.
 
+Unbound references to nullable generic properties, such as `Box<Int>::value`
+where `value` has type `T?`, now load and dispatch through inherited function slots.
+
 Identity comparisons (`===` and `!==`) between two nullable primitives or
 enums of the same type now distinguish different non-null values.
 
