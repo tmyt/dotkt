@@ -16,6 +16,9 @@ Local functions that update a captured variable and calls with `byref`
 arguments now preserve the original storage and evaluation order when
 a later argument suspends.
 
+A Kotlin implementation of `CharSequence` can now return `String` from
+`subSequence` without failing to load the class at runtime.
+
 Referencing a CLR library no longer fails when a property setter omits the
 optional parameter metadata row. Setter-only properties and named attribute
 arguments now honor the setter's nullable context when the parameter has no

@@ -95,24 +95,28 @@ static partial class SharedSyntheticSynthesis
         var localSlots = definition.Methods.Value.ToDictionary(method => RuntimeMethodDefinitions.IdentityOf(method).CompilerOverrideKey,
             StringComparer.Ordinal);
         var referencedOwner = publishSharedDefinitions ? null : references?.SelectSharedRuntimeType(CharSeq);
-        var bound = new Dictionary<string, MemberRefNode>(StringComparer.Ordinal);
+        var bound = new Dictionary<string, (string Id, MemberRefNode Reference)>(StringComparer.Ordinal);
+        (string Id, MemberRefNode Reference) Bind(string id, BirFunctionDeclaration slot)
+        {
+            if (bound.TryGetValue(id, out var selected)) return selected;
+            var operation = slot.PropertyAccessor.OrDefault() is { } accessor
+                ? KotlinPropertyAccessors.PhysicalName(slot.PropertyName.Value, accessor)
+                : slot.Name.Value;
+            var method = references.SelectStdlibExport(CharSeq, operation, isStatic: false)
+                ?? throw new InvalidOperationException($"bir2cir: no selected shared interface slot for '{id}'");
+            return bound[id] = (ReferenceMetadataReader.ReadMethodDefinitionId(method),
+                ClrMemberReferences.MethodOnPhysicalOwner(references, null, method, method.DeclaringType, []));
+        }
         foreach (var file in files) file.Visit(node => {
+            // The canonical key belongs to the local template. In a consumer
+            // the override and the call must select the same exported MethodDef.
+            if (referencedOwner != null && node is BirOverride edge
+                && edge.PhysicalDeclarationId.OrDefault() is { } key && localSlots.TryGetValue(key, out var target))
+                edge.PhysicalDeclarationId = Bind(key, target).Id;
             if (node is not BirCallInstance call || call.DeclarationId.OrDefault() is not { } id
                 || !localSlots.TryGetValue(id, out var slot)) return;
             if (referencedOwner != null)
-            {
-                if (!bound.TryGetValue(id, out var reference))
-                {
-                    var operation = slot.PropertyAccessor.OrDefault() is { } accessor
-                        ? KotlinPropertyAccessors.PhysicalName(slot.PropertyName.Value, accessor)
-                        : slot.Name.Value;
-                    var method = references.SelectStdlibExport(CharSeq, operation, isStatic: false)
-                        ?? throw new InvalidOperationException($"bir2cir: no selected shared interface slot for '{id}'");
-                    reference = ClrMemberReferences.MethodOnPhysicalOwner(references, null, method, method.DeclaringType, []);
-                    bound.Add(id, reference);
-                }
-                call.MemberRef = BirMemberReference.FromPhysical(reference);
-            }
+                call.MemberRef = BirMemberReference.FromPhysical(Bind(id, slot).Reference);
             else call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
             // The source spelling is still used by String-specific rewriting.
             // The retained interface path is already selected by the token.

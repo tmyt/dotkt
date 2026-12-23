@@ -59,13 +59,15 @@ class CharSequenceBoundaryTests {
             var equalities = 0
             override val length: Int get() = text.length
             override fun get(index: Int): Char = text[index]
-            override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
-                text.subSequence(startIndex, endIndex)
+            override fun subSequence(startIndex: Int, endIndex: Int): String =
+                text.substring(startIndex, endIndex)
             override fun toString(): String { strings++; return "custom:" + text }
             override fun hashCode(): Int { hashes++; return 1000 + text.length }
             override fun equals(other: Any?): Boolean { equalities++; return other == "key:" + text }
         }
         val sequence = MutableSequence("before")
+        val view: CharSequence = sequence
+        check(view.subSequence(1, 4).toString() == "efo" && sequence.subSequence(1, 4) == "efo")
         var evaluations = 0
         fun receiver(): CharSequence { evaluations++; return sequence }
         val text = receiver()::toString
