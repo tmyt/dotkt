@@ -67,11 +67,11 @@ namespace HidingAwaitable
         public void OnCompleted(Action continuation) => continuation();
     }
 
-    public sealed class ExplicitCompletionAwaitable
+    public sealed class ExplicitCompletionAwaitable(int id)
     {
-        public Awaiter GetAwaiter() => new();
+        public Awaiter GetAwaiter() => new(id);
 
-        public struct Awaiter : INotifyCompletion
+        public struct Awaiter(int registration) : INotifyCompletion
         {
             private int _result;
             public bool IsCompleted => false;
@@ -82,8 +82,11 @@ namespace HidingAwaitable
 
             void INotifyCompletion.OnCompleted(Action continuation)
             {
+                int original = registration;
                 _result = 42;
                 continuation();
+                if (registration != original)
+                    throw new InvalidOperationException("A later await overwrote the active registration");
             }
         }
     }

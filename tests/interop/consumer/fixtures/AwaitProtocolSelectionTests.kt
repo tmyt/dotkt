@@ -35,7 +35,9 @@ class AwaitProtocolSelectionTests {
     fun completionDispatchUsesTheInterfaceSlotOnARegistrationCopy() {
         // The public lookalike throws. The explicit implementation writes 42
         // into its own struct, not the spill used for GetResult.
-        assertEquals(0, blockOn { ExplicitCompletionAwaitable().await() })
+        blockOn {
+            for (i in 0..1) assertEquals(0, ExplicitCompletionAwaitable(i).await())
+        }
     }
 
     @TestAttribute

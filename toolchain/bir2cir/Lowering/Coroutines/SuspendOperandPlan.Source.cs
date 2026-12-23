@@ -97,6 +97,7 @@ static partial class SuspendColdLowering
                     ? SourceOperand(() => value.Recv.OrDefault(), x => value.Recv = SourceOperandField(x), address) : null);
             case BirNew value: return SourceOperandList(value.Args.OrEmpty());
             case BirNewClr value: return SourceOperandList(value.Args.OrEmpty());
+            case BirNewClosure value: return SourceOperandList(value.Captures.OrEmpty());
             case BirArrayGet value:
                 return SourceOperands(false,
                     SourceOperand(() => value.Array.OrDefault(), x => value.Array = SourceOperandField(x)),
@@ -252,7 +253,9 @@ static partial class SuspendColdLowering
         return last;
     }
 
-    static bool SourceOperandSuspendCall(BirGraphValue node) => node switch {
+    static bool RequiresSettledOperands(BirGraphValue node) => node switch {
+        // Captures are evaluated in the enclosing frame, before inlining a block or constructing it.
+        BirNewClosure => true,
         BirFunctionInvoke value => value.InvokedType.OrDefault() is TypeNode.Fn { Suspend: true },
         BirCallStatic value => value.SuspendCall.OrDefault(), BirCallInstance value => value.SuspendCall.OrDefault(),
         BirNativeStatic value => value.SuspendCall.OrDefault(), BirNativeInstance value => value.SuspendCall.OrDefault(),
@@ -279,7 +282,7 @@ static partial class SuspendColdLowering
         var count = terminal >= 0 ? terminal : operands.Length;
         for (var index = 0; index < count; index++) if (operands[index] == null) return node;
         var force = Enumerable.Range(0, count).Select(index => index < last
-            || index == last && SourceOperandSuspendCall(node)).ToArray();
+            || index == last && RequiresSettledOperands(node)).ToArray();
         if (terminal < 0 && !force.Any(value => value)) return node;
         var originalType = node is IBirExpression expression ? typer.Of(expression, locals) : null;
         if (terminal >= 0)
@@ -383,8 +386,8 @@ static partial class SuspendColdLowering
             {
                 var operands = order.Operands;
                 var last = LastSourceSuspending(operands);
-                if (last >= 0 && SourceOperandSuspendCall(node))
-                    throw new InvalidOperationException("A suspending source call retained a suspending operand after Stage0");
+                if (last >= 0 && RequiresSettledOperands(node))
+                    throw new InvalidOperationException("A suspension boundary retained a suspending operand after Stage0");
                 var parameters = last > 0 ? ErasedElementValues.SourceAddressParameters(node) : null;
                 for (var index = 0; index < last; index++)
                     if (operands[index] != null && !(order.PreservesLocation(index, parameters)

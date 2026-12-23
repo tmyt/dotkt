@@ -119,7 +119,7 @@ static partial class SuspendColdLowering
                     var field = fields[index];
                     // The enclosing receiver already has stable storage and its own
                     // constructed type, which need not be the erased closure field type.
-                    if (values[index] is BirThis)
+                    if (field.Outer.OrDefault() || values[index] is BirThis)
                     {
                         captures.Add(LocalFieldDefinitions.IdentityOf(field), values[index]);
                         continue;
