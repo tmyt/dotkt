@@ -133,15 +133,6 @@ static partial class NullableRepresentationDemand
             for (var cursor = owner; cursor != null; cursor = cursor.CapturedOwner)
                 if (!seen.Add(cursor.Declaration)) throw new InvalidOperationException("Cyclic semantic owner capture");
         }
-        // A future implementation can narrow a nominal result to a class
-        // storing any method argument, even if the base result mentions none.
-        static bool CanNarrowResult(TypeNode result) => result switch {
-            TypeNode.Nullable n => CanNarrowResult(n.Of),
-            TypeNode.Oblivious o => CanNarrowResult(o.Of),
-            TypeNode.Fqn f => !BirTypeLowering.UsesCompilerVocabulary(f) || f.Name == "kotlin.Any"
-                || !BirTypeLowering.IsKotlinBuiltinValueVocabulary(f.Name),
-            _ => false,
-        };
         foreach (var owner in owners)
         foreach (var method in owner.Methods.Where(method => !method.IsLocal))
         {
@@ -150,9 +141,8 @@ static partial class NullableRepresentationDemand
                     // A final inherited instance method can fill an interface slot introduced by a subclass.
                     // Publish the owner-dependent argument in the same shape on both declarations.
                     if ((method.View.Function?.Static.OrDefault() != true && method.TypeParameters[index].Constraints.OrEmpty().Any(c => c is TypeNode.Tv { Scope: "type" }))
-                        || (!method.View.CanExtendBodyFrame && (CanNarrowResult(method.View.SourceReturn ?? method.View.Return)
-                            || policy.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
-                                method.TypeParameters, index, "method", null, owner.View.Parameters.OrEmpty(), null)))))
+                        || (!method.View.CanExtendBodyFrame && policy.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
+                            method.TypeParameters, index, "method", null, owner.View.Parameters.OrEmpty(), null))))
                         method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.Storage);
             if (method.View.Id is string id && declaredMethods?.GetValueOrDefault(id) is { } declared)
             {

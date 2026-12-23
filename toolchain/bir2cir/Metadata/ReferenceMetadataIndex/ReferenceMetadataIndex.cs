@@ -3578,7 +3578,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool TrySelectedOverrideDeclaration(TypeNode.Fqn owner, string sourceMember, string accessorKind,
         int methodArity, TypeNode[] ownerTypeArguments, string selectedShape,
         bool selectedSuspend, out ReferencedMethodDeclaration declaration, bool semanticConstraints,
-        string selectedDeclarationId, bool physicalValueSignature = false)
+        string selectedDeclarationId, bool physicalValueSignature = false, bool useSourceArity = false)
     {
         declaration = null;
         ArgumentNullException.ThrowIfNull(selectedDeclarationId);
@@ -3588,7 +3588,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     ? member.SourcePropertyName == null
                         && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceMember
                     : member.SourcePropertyName == sourceMember && member.AccessorKind == accessorKind)
-                && (semanticConstraints ? member.NullableFrame?.SourceArity ?? member.MethodArity
+                && (semanticConstraints || useSourceArity ? member.NullableFrame?.SourceArity ?? member.MethodArity
                     : member.MethodArity) == methodArity
                 && member.Suspend == selectedSuspend
                 // An explicit override identity selects the declaration even when its value slots were projected.
