@@ -79,20 +79,22 @@ for ns in packaging/DotKt.Toolchain/DotKt.Toolchain.nuspec packaging/DotKt.Stdli
 	grep -q 'kotlin-\$kotlinVersion\$' "$ROOT/$ns" || die "$ns: kotlin tag must be 'kotlin-\$kotlinVersion\$' (nuspec-substituted from DotKtKotlinVersion), not a hardcoded version"
 	if grep -qE 'kotlin-[0-9]' "$ROOT/$ns"; then die "$ns: hardcoded 'kotlin-<ver>' tag — use 'kotlin-\$kotlinVersion\$'"; fi
 done
-# (c) The doc `DotKt.Sdk/<ver>` examples cannot be substituted (docs are not packed) — they must match VERCORE.
-for doc in README.md docs/user/getting-started.md; do
-	grep -q "DotKt\.Sdk/$VERCORE" "$ROOT/$doc" || die "$doc: no 'DotKt.Sdk/$VERCORE' example — its SDK-version fragment drifted from the release core ($VERCORE); bump it"
-	stale="$(grep -oE "DotKt\.Sdk/[0-9][^\"< )]*" "$ROOT/$doc" | grep -vFx "DotKt.Sdk/$VERCORE" || true)"
-	[[ -z "$stale" ]] || die "$doc: stale SDK-version fragment(s) [$stale] — expected DotKt.Sdk/$VERCORE"
-done
+# (c) Getting-started examples follow stable releases, never preview builds.
+if [[ -z "$VERSUFFIX" ]]; then
+	for doc in README.md docs/user/getting-started.md; do
+		grep -q "DotKt\.Sdk/$VERCORE" "$ROOT/$doc" || die "$doc: no 'DotKt.Sdk/$VERCORE' example — its SDK-version fragment drifted from the release core ($VERCORE); bump it"
+		stale="$(grep -oE "DotKt\.Sdk/[0-9][^\"< )]*" "$ROOT/$doc" | grep -vFx "DotKt.Sdk/$VERCORE" || true)"
+		[[ -z "$stale" ]] || die "$doc: stale SDK-version fragment(s) [$stale] — expected DotKt.Sdk/$VERCORE"
+	done
 
-# The current Templates install command is a versioned example too; historical
-# changelogs and the template substitution placeholders are not current examples.
-doc="docs/user/getting-started.md"
-template_versions="$(grep -oE 'dotnet[[:space:]]+new[[:space:]]+install[[:space:]]+DotKt\.Templates@[0-9][^"<>[:space:]`]*' "$ROOT/$doc" | sed 's/^.*DotKt\.Templates@/DotKt.Templates@/' || true)"
-grep -qFx "DotKt.Templates@$VERCORE" <<< "$template_versions" || die "$doc: no 'dotnet new install DotKt.Templates@$VERCORE' example — bump it to the release core ($VERCORE)"
-stale="$(grep -vFx "DotKt.Templates@$VERCORE" <<< "$template_versions" || true)"
-[[ -z "$stale" ]] || die "$doc: stale Templates install version(s) [$stale] — expected DotKt.Templates@$VERCORE"
+	# The current Templates install command is a versioned example too; historical
+	# changelogs and the template substitution placeholders are not current examples.
+	doc="docs/user/getting-started.md"
+	template_versions="$(grep -oE 'dotnet[[:space:]]+new[[:space:]]+install[[:space:]]+DotKt\.Templates@[0-9][^"<>[:space:]`]*' "$ROOT/$doc" | sed 's/^.*DotKt\.Templates@/DotKt.Templates@/' || true)"
+	grep -qFx "DotKt.Templates@$VERCORE" <<< "$template_versions" || die "$doc: no 'dotnet new install DotKt.Templates@$VERCORE' example — bump it to the release core ($VERCORE)"
+	stale="$(grep -vFx "DotKt.Templates@$VERCORE" <<< "$template_versions" || true)"
+	[[ -z "$stale" ]] || die "$doc: stale Templates install version(s) [$stale] — expected DotKt.Templates@$VERCORE"
+fi
 
 info "build compiler (installDist) + tools"
 ( cd "$ROOT" && ./gradlew -q :kotc:installDist )

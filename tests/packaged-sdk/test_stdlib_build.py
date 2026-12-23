@@ -3,6 +3,7 @@
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -264,14 +265,41 @@ class StdlibBuildTests(unittest.TestCase):
         self.assertEqual(package.stat().st_mtime_ns, timestamp)
         self.assertFalse([c for c in self.calls() if c == "pack" or ":" in c], self.calls())
 
+    def set_package_version(self, suffix):
+        # Exercise both release modes regardless of which one the checkout is preparing.
+        props = self.root / "packaging/DotKt.Versions.props"
+        text = props.read_text()
+        prefix = re.search(r"<DotKtVersionPrefix>([^<]+)", text)[1]
+        current = re.search(r"<DotKtVersionSuffix>([^<]*)", text)[1]
+        props.write_text(text.replace(f"<DotKtVersionSuffix>{current}</DotKtVersionSuffix>",
+                                      f"<DotKtVersionSuffix>{suffix}</DotKtVersionSuffix>"))
+        old = prefix + ("-" + current if current else "")
+        new = prefix + ("-" + suffix if suffix else "")
+        for name in ("global.json", "packaging/DotKt.Sdk/Sdk/Sdk.props", "packaging/DotKt.Sdk.Mpp/Sdk/Sdk.props"):
+            path = self.root / name
+            path.write_text(path.read_text().replace(old, new))
+        return new
+
+    def test_preview_skips_only_documentation_versions(self):
+        version = self.set_package_version("preview")
+        self.write("README.md", "DotKt.Sdk/0.0.1\n")
+        self.write("docs/user/getting-started.md", "dotnet new install DotKt.Templates@0.0.1\n")
+        result = self.run_bash("bash scripts/pack-nuget.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        pins = self.root / "global.json"
+        pins.write_text(pins.read_text().replace(version, "0.0.1"))
+        result = self.run_bash("bash scripts/pack-nuget.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("global.json DotKt.Sdk version", result.stderr)
+
     def test_template_install_example_tracks_release_version(self):
+        version = self.set_package_version("")
+        self.write("README.md", f"DotKt.Sdk/{version}\n")
         self.write("gradlew", '#!/bin/sh\nprintf "gradle\\n" >> "$TRACE"\n', executable=True)
         guide = self.root / "docs/user/getting-started.md"
-        original = guide.read_text()
-        command = next(line for line in original.splitlines()
-                       if line.startswith("dotnet new install DotKt.Templates@"))
-        package = command.split()[3]
-        stale_command = command.replace(package, package + "-stale")
+        command = f"dotnet new install DotKt.Templates@{version}"
+        original = f"DotKt.Sdk/{version}\n{command}\n"
+        stale_command = command + "-stale"
         for name, content in (
             ("stale", original.replace(command, stale_command)),
             ("mixed", original + "\n" + stale_command + "\n"),
