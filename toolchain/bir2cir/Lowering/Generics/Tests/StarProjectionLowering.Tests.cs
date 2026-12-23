@@ -62,7 +62,7 @@ static partial class StarProjectionLowering
         var method = new BirFunctionDeclaration { Name = "probe", Params = Array.Empty<BirParameter>(), Body = body };
         var methods = new[] { method };
         var file = new BirFileDeclaration { Methods = methods };
-        Apply(file, refs, id => id switch {
+        Apply(file, refs, new(file), id => id switch {
             "count-slot" => new(collection.Name, "size", 0, false),
             "iterator-slot" => new(mutableIterable.Name, "iterator", 0, false),
             _ => null,

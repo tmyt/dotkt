@@ -73,10 +73,9 @@ static partial class StarProjectionLowering
         return type is TypeNode.Fqn { Name: "kotlin.collections.MutableIterable" };
     }
 
-    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
+    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, SourceGraphRewrite.LocalWrites writes,
         Func<string, SourceModuleIndex.Declaration?> selectedDeclaration)
     {
-        var writes = new SourceGraphRewrite.LocalWrites(root);
         Children(root, new CollectionHelperBinding.CollectionSourceContext(selectedDeclaration),
             ImmutableDictionary.Create<string, TypeNode.Fqn>(StringComparer.Ordinal));
 

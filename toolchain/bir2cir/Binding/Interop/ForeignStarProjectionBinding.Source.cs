@@ -68,10 +68,10 @@ static partial class ForeignStarProjectionBinding
         }
         foreach (var root in roots) Names(root);
         var result = new List<SourceMaterialization>();
+        var writes = new SourceGraphRewrite.LocalWrites(roots);
         foreach (var file in roots)
         {
             var synthesized = new HashSet<BirClosureDefinition>(ReferenceEqualityComparer.Instance);
-            var writes = new SourceGraphRewrite.LocalWrites(file);
             Walk(new BirGraphSlot(() => file, _ => throw new InvalidOperationException("A file is not an expression")), null,
                 ImmutableDictionary.Create<string, LocalFacts>(StringComparer.Ordinal));
             result.Add(MaterializeSourceAdapters(file, synthesized, refs, admitMaterialized, projectMaterialized));

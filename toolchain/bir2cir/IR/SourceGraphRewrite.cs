@@ -70,15 +70,19 @@ static partial class SourceGraphRewrite
         }
     }
 
-    // Which locals something assigns, for one pass over `root`. The first question reads all of `root` once. A
+    // Which locals something assigns, for one pass over the module. The first question reads all files once. A
     // declaration that was not there belongs to code the pass has copied or created since, so its `owner`, the node
     // that holds it, is read then. The original of a copy never answers for the copy.
     //
     // A local function borrows the variables it captures as parameters with names of their own. An assignment to such
     // a parameter assigns the location that each call passes for it, through any number of functions. Once it is
     // lowered, the parameter is an ordinary one by reference.
-    internal sealed class LocalWrites(BirGraphValue root)
+    internal sealed class LocalWrites(IReadOnlyList<BirGraphValue> roots)
     {
+        internal LocalWrites(BirGraphValue root) : this([root]) { }
+
+        bool initialized;
+        Dictionary<string, BirFunctionDeclaration> locals;
         readonly HashSet<BirVariable> declared = new(ReferenceEqualityComparer.Instance);
         readonly HashSet<BirGraphValue> assigned = new(ReferenceEqualityComparer.Instance);
         readonly Dictionary<string, BirFunctionDeclaration> borrowers = new(StringComparer.Ordinal);
@@ -87,20 +91,33 @@ static partial class SourceGraphRewrite
 
         internal bool Assigns(BirVariable declaration, BirGraphValue owner)
         {
-            if (declared.Count == 0) Read(root);
-            if (!declared.Contains(declaration)) Read(owner);
+            if (!initialized)
+            {
+                // Declaration IDs cross files; lexical call IDs do not. Index all bodies before following calls.
+                var lexical = new Dictionary<string, BirFunctionDeclaration>[roots.Count];
+                for (var i = 0; i < roots.Count; i++) lexical[i] = Index(roots[i]);
+                for (var i = 0; i < roots.Count; i++) Read(roots[i], lexical[i]);
+                initialized = true;
+            }
+            if (!declared.Contains(declaration)) Read(owner, Index(owner));
             return assigned.Contains(declaration);
         }
 
         // Declarations with the same contents are still different locals, so the scope compares them by reference.
-        void Read(BirGraphValue node)
+        Dictionary<string, BirFunctionDeclaration> Index(BirGraphValue node)
         {
+            var lexical = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
             node.Visit(part => {
-                // A call names a lexical declaration by its ID, and a lowered one by its declaration ID.
-                if (part is BirLocalFunction { Id.HasValue: true, Decl.HasValue: true } local) borrowers[local.Id.Value] = local.Decl.Value;
+                if (part is BirLocalFunction { Id.HasValue: true, Decl.HasValue: true } local) lexical[local.Id.Value] = local.Decl.Value;
                 if (part is BirFunctionDeclaration { DeclarationId.HasValue: true, Body.HasValue: true } method
                     && Array.Exists(method.Params.OrEmpty(), IsBorrowed)) borrowers[method.DeclarationId.Value] = method;
             });
+            return lexical;
+        }
+
+        void Read(BirGraphValue node, Dictionary<string, BirFunctionDeclaration> lexical)
+        {
+            locals = lexical;
             VisitChildren(node, ImmutableDictionary.Create<string, BirGraphValue>(
                 StringComparer.Ordinal, ReferenceEqualityComparer.Instance), Visit, Borrowed);
         }
@@ -148,6 +165,7 @@ static partial class SourceGraphRewrite
             if (node is BirSetLocal { Name.HasValue: true } write) Assign(scope.GetValueOrDefault(write.Name.Value));
             if (node is BirByRefStore store) { followed.Add(store.Ptr.OrDefault()); Assign(Location(store.Ptr.OrDefault(), scope)); }
             if (node is BirByRefLoad read) followed.Add(read.Ptr.OrDefault());
+            if (node is BirByRefOf address && followed.Contains(address)) followed.Add(address.Inner.OrDefault());
             // The readers of a bound address decide. Without a plan that tracks them, something can assign through it.
             if (node is BirCallBinding { Id.HasValue: true } binding)
             {
@@ -170,16 +188,19 @@ static partial class SourceGraphRewrite
             return scope.SetItem(variable.Name.Value, variable);
         }
 
-        // A callee can assign a local that it receives by reference. One that `root` declares tells whether it does.
+        // A callee can assign a local that it receives by reference. Use its body when the module defines it.
         void VisitArguments(BirGraphValue node, ImmutableDictionary<string, BirGraphValue> scope)
         {
             var lexical = node is BirCallLocal;
             var id = node switch {
-                BirCallLocal call => call.Id.OrDefault(), BirCallStatic call => call.Target?.DeclarationId.OrDefault(), _ => null,
+                BirCallLocal call => call.Id.OrDefault(),
+                BirCallStatic call => call.Target?.DeclarationId.OrDefault(),
+                BirCallInline call => call.DeclarationId.OrDefault(),
+                _ => null,
             };
-            var parameters = id != null && borrowers.TryGetValue(id, out var borrower) ? borrower.Params.OrEmpty() : null;
+            var parameters = id != null && (lexical ? locals : borrowers).TryGetValue(id, out var borrower) ? borrower.Params.OrEmpty() : null;
             var signature = ErasedElementValues.SourceAddressParameters(node);
-            if (signature == null && !lexical) return;
+            if (signature == null && !lexical && parameters == null) return;
             var index = 0;
             node.VisitOwnChildSlots((field, _, child) => {
                 if (field != "args") return;

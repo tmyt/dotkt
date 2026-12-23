@@ -140,7 +140,9 @@ private fun removedAfterReadingByReference(first: MutableList<Int>, way: Int): A
         0 -> peek(byref<MutableList<*>>(items), last = 1)
         1 -> peek(last = 1, target = byref<MutableList<*>>(items))
         2 -> peekThrough(byref<MutableList<*>>(items), last = 1)
-        else -> peekInDefault(byref<MutableList<*>>(items))
+        3 -> peekInDefault(byref<MutableList<*>>(items))
+        4 -> peekAcrossFiles(byref<MutableList<*>>(items), last = 1)
+        else -> peekInline(byref<MutableList<*>>(items)) {}
     }
     return if (read() === first) items.removeAt(0) else null
 }
@@ -174,8 +176,12 @@ private fun removedAfterDefaultArgument(first: MutableList<Int>, other: MutableL
     return items.removeAt(0)
 }
 
+private fun readDefault(slot: ClrRef<IRead<*>>, seen: IRead<*> = slot.value) = seen
+private fun forwardRead(slot: ClrRef<IRead<*>>) = readDefault(slot)
+
 private fun readAfterReadingByReference(source: IRead<String>): Any? {
     var view: IRead<*> = source
+    forwardRead(byref<IRead<*>>(view))
     return if (read(byref<IRead<*>>(view), result = true)) view.ReadView() else null
 }
 
@@ -277,7 +283,7 @@ class StarProjectedLocalTests {
         assertEquals(7, removedAfterOtherLocal(integers(), mutableListOf("a")))
         assertEquals(7, removedAfterReadingFunction(integers(), mutableListOf("a")))
         assertEquals("string-view", readAfterReadingFunction(Factory.DualRead().StringView()))
-        for (way in 0..3) assertEquals(7, removedAfterReadingByReference(integers(), way))
+        for (way in 0..5) assertEquals(7, removedAfterReadingByReference(integers(), way))
         assertEquals("string-view", readAfterReadingByReference(Factory.DualRead().StringView()))
     }
 

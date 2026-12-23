@@ -1,5 +1,13 @@
 import ForeignStar.IRead
 import System.Collections.Generic.List as NetList
+import kotlin.clr.ClrRef
+
+fun peekAcrossFiles(target: ClrRef<MutableList<*>>, skipped: Int = 0, last: Int) = target.value
+
+inline fun peekInline(target: ClrRef<MutableList<*>>, run: () -> Unit): MutableList<*> {
+    run()
+    return target.value
+}
 
 // Sorted after its callers: every call copies these closures, and each copy keeps the names of their locals.
 inline fun <T> inlinedReader(source: IRead<T>, crossinline prefix: () -> String): () -> String = {

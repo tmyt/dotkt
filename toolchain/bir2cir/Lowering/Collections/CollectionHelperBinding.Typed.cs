@@ -142,7 +142,8 @@ static partial class CollectionHelperBinding
             call.Sty = result;
             return call;
         }
-        foreach (var root in roots) Walk(root, new CollectionSourceContext(selectedDeclaration), new(root),
+        var writes = new SourceGraphRewrite.LocalWrites(roots);
+        foreach (var root in roots) Walk(root, new CollectionSourceContext(selectedDeclaration), writes,
             ImmutableDictionary.Create<string, TypeNode.Fqn>(StringComparer.Ordinal));
     }
 
