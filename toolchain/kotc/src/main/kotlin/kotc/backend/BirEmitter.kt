@@ -1019,7 +1019,9 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal val localFunctionIds = java.util.IdentityHashMap<IrSimpleFunction, String>()
 
 	/**
-	 * The cell class for a var, registered once per file.
+	 * A variable keeps its selected cell class across projections, including a
+	 * default argument rendered in multiple files. Only the defining file
+	 * publishes the class. Distinct variables may still share a file-local shape.
 	 *
 	 * The element type ALONE does not identify a cell: a type variable prints as its positional `tv`, so `T` of one
 	 * class and `T` of another in the same file print identically while carrying DIFFERENT bounds. Sharing one cell
@@ -1206,7 +1208,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		// file class (e.g. App.kt's `dotkt:lambda:<n>` reappearing in ControlsKt/DslKt/…). The `dotkt$*` types are
 		// de-duplicated by ilemit, but lifted generated methods are file-class methods that are NOT — so the duplication is
 		// real metadata bloat and a correctness hazard.
-		liftedMethods.clear(); liftedTypes.clear(); refTypes.clear(); refTypeByVariable.clear()
+		liftedMethods.clear(); liftedTypes.clear(); refTypes.clear()
 		refTypeParameterIds.clear()
 		localFunctionOwnerByVariable.clear(); localFunctionIds.clear(); localDelegates.clear()
 		functionCapturesWithThis.clear()
@@ -1386,11 +1388,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		// closure class from the `synthClass` fact on its `newClosure` node. The CLR-bound (@ClrTypeAlias) classes are
 		// already in `typeDefs` (they flow through `classes` like any other type — kotc no longer strips them); bir2cir's
 		// AliasHelperHoist drops each alias type def and, for a class, hoists its rule-3 members into the helper.
-		// One source declaration can be visited through two serialized value roots (notably a default expression is
-		// emitted both into its carrier and at an in-module call site). The lift table then contains the same authored
-		// declaration twice. Declaration identity is still its generated name; remove only structurally identical
-		// declaration graphs, while deliberately retaining same-name/different-body entries for a loud
-		// downstream collision.
+		// Anonymous classes are lifted once by IR declaration. Other generated
+		// definitions can still repeat; only collapse structurally identical graphs.
 		val types = (typeDefs + liftedTypes).distinct()
 		return kotc.bir.BirFileDeclaration(className, statFields, methods, topPropRecords, types,
 			refTypeDeclarations(), declarationAssembly = declarationModule)

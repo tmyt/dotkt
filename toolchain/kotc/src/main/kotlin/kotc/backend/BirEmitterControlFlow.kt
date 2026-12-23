@@ -342,7 +342,7 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 			// A member call can ask for the anonymous receiver's owner before it renders the receiver expression.
 			// typeName therefore owns the one-time allocation; reuse it here instead of minting a second identity.
 			val cname = typeName(anon)
-			val captured = capturedVarsForObject(anon)
+			val captured = localClassCaptures[anon] ?: capturedVarsForObject(anon)
 			// Writing an outer local through the object goes through its heap ref-cell: the module-wide scan
 			// (BirEmitter.initRefCells) already promoted every captured-and-mutated `var`, so `isRefCell(it)` holds
 			// here — the shape is SUPPORTED. Reaching the branch below means an assigned capture was not a mutable local,
@@ -355,16 +355,18 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 			// the params its members reference (reified CLR generics), recording them in `liftedTypeArgNames`. The `new`
 			// site must then INSTANTIATE it with the enclosing args — bracket those `gp:` tokens onto the constructed type
 			// (they resolve at THIS site, i.e. the enclosing method/type scope). Mirrors newClosure/newSam's `typeArgs`.
-			val capPairs = captureFieldPairs(anon, captured)
-			localClassCaptures[anon] = captured
-			liftedTypes.add(sourceClassDefinition(anon, capPairs, captureEnclosingGenerics = true, generated = true))
+			// Multiple projections (e.g. a for-loop and its iterator protocol) share
+			// the IR declaration, not the capture expressions at each construction.
+			if (localClassCaptures.putIfAbsent(anon, captured) == null)
+				liftedTypes.add(sourceClassDefinition(anon, captureFieldPairs(anon, captured),
+					captureEnclosingGenerics = true, generated = true))
 			// Instantiate the flattened generic anon with the captured params rendered in THIS (enclosing) scope
 			// (`liftedCaptureArgs` honors any active inline `typeArgSubst`, else the enclosing `tv`) — shared with the
 			// var-slot birType / member-access ownerSpec so all three name the SAME `dotkt$objN<T>`.
 			val liftedCaps = liftedCaptureArgs(anon)
 			// Capture values are evaluated in the OUTER context (this frame's captureSubst restored above).
 			val capArgs = captured.map { capValueExpr(it) }
-			val capArgTypes = capPairs.map { (decl, _) -> captureFieldType(decl) }
+			val capArgTypes = captured.map { captureFieldType(it) }
 			val newType = if (liftedCaps.isEmpty()) TypeNode.Fqn(cname) else TypeNode.Fqn(cname, liftedCaps)
 			val construction = block.statements.lastOrNull() as? IrConstructorCall
 				?: return invariantBroken(block, "an object literal has no selected constructor call")

@@ -468,10 +468,10 @@ sealed class Pipeline
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
         // Bind the live source before introducing physical carrier signatures.
         localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
+        SharedSyntheticSynthesis.SelectCellConstructions(inputsWithSources.Select(input => input.Source));
         for (var input = 0; input < inputsWithSources.Count; input++)
         {
             var (path, inputSource, _) = inputsWithSources[input];
-            SharedSyntheticSynthesis.SelectCellConstructions(inputSource);
             var source = DefaultBirCarrier.FreezeSourceDefaults(inputSource);
             if (!appBuild)
                 foreach (var declaration in source.Types.OrEmpty())

@@ -15,6 +15,9 @@ adapts them to a suspend function type.
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
 
+Object expressions in `for` loops now compile when their methods contain
+branches or loops, and keep the values captured in each iteration.
+
 Function values and callable references now implement Kotlin fun interfaces
 at SAM conversion sites, including interfaces imported from another assembly.
 Nullable function values also preserve null when converted to Kotlin fun
