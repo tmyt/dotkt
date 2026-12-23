@@ -12,6 +12,10 @@ changes to the struct itself no longer affect `GetResult` or the next await.
 References to ordinary functions and constructors now work when Kotlin
 adapts them to a suspend function type.
 
+Generic suspend overrides, open methods and interface defaults now preserve
+suspension when the body needs additional type representations for nullable
+results or collection elements.
+
 Constructor delegation through `this(...)` or `super(...)` now accepts
 suspend lambdas and suspend function references.
 

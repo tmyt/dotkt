@@ -93,6 +93,21 @@ private fun ownerSuspendRun(expected: String, body: suspend (suspend () -> Unit)
     assertEquals(expected, actual)
 }
 
+private suspend fun <T> ownerSuspendWithin(block: suspend () -> T): T = block()
+
+private interface OwnerSuspendStore {
+    suspend fun <T : Any> find(read: () -> T, pause: suspend () -> Unit): T?
+    suspend fun <T : Any> all(read: () -> T, pause: suspend () -> Unit): List<T> {
+        pause()
+        return listOf(read())
+    }
+}
+
+private class OwnerSuspendMemory : OwnerSuspendStore {
+    override suspend fun <T : Any> find(read: () -> T, pause: suspend () -> Unit): T? =
+        ownerSuspendWithin { pause(); read() }
+}
+
 class OwnerConstrainedSuspendTests {
     @TestAttribute
     fun ownerAndMethodFramesSurviveSuspensionAndOverrides() {
@@ -118,5 +133,8 @@ class OwnerConstrainedSuspendTests {
         ownerSuspendRun("2") { pause -> projected.size(mutableListOf<Any>(1, 2), pause) }
         val projectedStrings: OwnerSuspendProjectedValue<String> = OwnerSuspendProjectedValue<Nothing>()
         ownerSuspendRun("1") { pause -> projectedStrings.size(mutableListOf("text"), pause) }
+        val store: OwnerSuspendStore = OwnerSuspendMemory()
+        ownerSuspendRun("text") { pause -> store.find({ "text" }, pause)!! }
+        ownerSuspendRun("42") { pause -> store.all({ 42 }, pause).single().toString() }
     }
 }

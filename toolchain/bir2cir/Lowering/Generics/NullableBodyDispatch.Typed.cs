@@ -19,6 +19,9 @@ static partial class NullableBodyDispatch
         var missing = roles.SelectMany(role => bodyDemand.For("method", role).Except(Declared(role))
             .OrderBy(index => index).Select(index => (Index: index, Role: role))).ToArray();
         if (missing.Length == 0) return;
+        // The body moves through a chain of private helpers. Suspension belongs
+        // to that body and must cross every generated forwarding edge.
+        var suspend = source.Mods.OrDefault()?.Suspend.OrDefault() == true;
         var ownerType = new TypeNode.Fqn(owner.Name, ownerFrame.PhysicalArity == 0 ? null
             : Enumerable.Range(0, ownerFrame.PhysicalArity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         var methods = owner.Methods.Value.ToList();
@@ -46,6 +49,11 @@ static partial class NullableBodyDispatch
                 DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(source.DeclarationId.OrDefault() ?? "nullable-body:" + owner.Name, name),
                 SuspendRet = source.SuspendRet, SuspendResult = source.SuspendResult,
             };
+            if (suspend)
+            {
+                helper.Mods = new BirModifiers { Suspend = true };
+                helper.DeclarationSourceName = source.DeclarationSourceName;
+            }
             prepare(helper, frame);
             helper.LocalBodyEntry = (helper.DeclarationId.Value, frame);
             methods.Add(helper);
@@ -69,10 +77,12 @@ static partial class NullableBodyDispatch
                     type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NullableElement));
                 TypeNode Argument(TypeNode.Tv variable, NullableRepresentationFrame.Role requested) => variable.I == index && requested == role
                     ? chosen : currentFrame.Variable(variable, requested);
-                return new SelectedKotlinInstance(ownerType, target.DeclarationId.Value, target.Name.Value)
+                var call = new SelectedKotlinInstance(ownerType, target.DeclarationId.Value, target.Name.Value)
                     .Call(new BirThis(), target.Params.Value.Select(parameter => parameter.Type.Value).ToArray(),
                         current.Params.Value.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
                         virtualDispatch: false) with { TypeArgs = arguments, DynRet = current.Ret };
+                if (suspend) call.SuspendCall = true;
+                return call;
             }
             if (role is NullableRepresentationFrame.Role.Storage or NullableRepresentationFrame.Role.NullableStorage)
             {
