@@ -22,6 +22,9 @@ enums of the same type now distinguish different non-null values.
 Kotlin type tests and casts no longer treat an enum array as an array of
 its underlying primitive type.
 
+Generic default arguments can again read from star-projected receivers such
+as `MutableList<*>` and `MutableMap<K, *>`.
+
 Reading a write-only CLR property now reports a Kotlin source error instead
 of failing during BIR emission. Assignments still call the selected setter.
 
