@@ -4,16 +4,25 @@ using DotKt.Cir;
 
 static partial class KotlinRuntimeTypeWitness
 {
-    internal static void LowerOperations(BirFileDeclaration root, ReferenceMetadataIndex refs)
+    internal static void LowerOperations(BirFileDeclaration root, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
     {
+        // Open components use the existing erased-bound check. Only concrete
+        // value components and reified components can alias enum storage.
+        bool CheckArray(TypeNode type, bool reified) => type switch {
+            TypeNode.Fqn primitive => BirTypeLowering.PrimitiveArrayElement(primitive) != null,
+            TypeNode.Array { Elem: TypeNode.Tv } => reified,
+            TypeNode.Array { Elem: TypeNode.Fqn leaf } => isValue(leaf) || CheckArray(leaf, reified),
+            TypeNode.Array { Elem: TypeNode.Array nested } => CheckArray(nested, reified),
+            _ => false,
+        };
         var names = ClassifierNames(root);
         var next = 0;
         RewriteClassifierOperations(root, operation => {
             var target = operation.Type.OrDefault();
             while (target is TypeNode.Nullable or TypeNode.Oblivious)
                 target = target is TypeNode.Nullable n ? n.Of : ((TypeNode.Oblivious)target).Of;
-            if (!operation.Classifier.HasValue && !(target is TypeNode.Fqn named
-                    && BirTypeLowering.PrimitiveArrayElement(named) != null)) return operation.Node;
+            if (!operation.Classifier.HasValue && !CheckArray(target, operation.IsTest || operation.Reified.OrDefault()))
+                return operation.Node;
             string name;
             do name = "dotkt$runtimeClassifier$value$" + next++; while (!names.Add(name));
             BirLocal Local() => new() { Name = name, Sty = BirGraphValue.CopyType(NullableAny) };
@@ -21,15 +30,10 @@ static partial class KotlinRuntimeTypeWitness
                 string[] parameters, params IBirExpression[] arguments)
                 => ClrMemberResolution.PlanArrayStorageCall(null, refs, method, parameters, owner, false)
                     .Instance(CopyExpression(receiver), arguments) with { Dispatch = "callvirt", Sty = default };
-            // The CLR lets E[] pass an isinst for its underlying primitive array.
-            // Kotlin keeps enum elements distinct. Signed/unsigned storage views
-            // still use the physical operation to decide their compatibility.
-            IBirExpression PrimitiveElements(IBirExpression type) =>
-                NativeCall("System.Type", "get_IsPrimitive",
-                    NativeCall("System.Type", "GetElementType", type, []), []);
-            BirConditional AcceptPrimitiveArray() => Choose(
-                new BirIsInstance { Type = refs.ArrayStorageType, E = Local() },
-                PrimitiveElements(NativeCall("System.Object", "GetType", Local(), [])), BoolValue(true), Boolean);
+            var typeType = refs.PlatformTypeNode("System.Type");
+            IBirExpression ComponentsAgree(IBirExpression expected) =>
+                ForeignStarProjectionBinding.SourceCall("arrayEnumComponentsAgree", [typeType, typeType], Boolean,
+                    NativeCall("System.Object", "GetType", Local(), []), CopyExpression(expected));
             var dynamicTarget = operation.Classifier.HasValue;
             var predicate = dynamicTarget ? CopyExpression(operation.Predicate.Value) : null;
             BirConditional RuntimeMatches()
@@ -38,11 +42,9 @@ static partial class KotlinRuntimeTypeWitness
                 var flags = CopyExpression(operation.Flags.Value);
                 operation.Classifier = default;
                 operation.Predicate = default;
-                var typeType = refs.PlatformTypeNode("System.Type");
-                var primitiveTarget = Choose(NativeCall("System.Type", "get_IsArray", classifier, []),
-                    PrimitiveElements(classifier), BoolValue(false), Boolean);
                 var instance = Choose(NativeCall("System.Type", "IsInstanceOfType", classifier, ["System.Object"], Local()),
-                    Choose(primitiveTarget, AcceptPrimitiveArray(), BoolValue(true), Boolean), BoolValue(false), Boolean);
+                    Choose(NativeCall("System.Type", "get_IsArray", classifier, []),
+                        ComponentsAgree(classifier), BoolValue(true), Boolean), BoolValue(false), Boolean);
                 // An opaque foreign construction uses its open definition, not
                 // Object or G<Object>. Raw membership owns that token's view test.
                 var test = Choose(NativeCall("System.Type", "get_IsGenericTypeDefinition", classifier, []),
@@ -58,7 +60,9 @@ static partial class KotlinRuntimeTypeWitness
                                     Recv = OptionalField<IBirExpression>.Of(CopyExpression(predicate)), Args = new IBirExpression[] { Local() } } },
                                 (IBirExpression)test.DeepClone(), BoolValue(false), Boolean), Boolean)));
             }
-            var matches = dynamicTarget ? RuntimeMatches() : AcceptPrimitiveArray();
+            var matches = dynamicTarget ? RuntimeMatches() : Choose(
+                new BirIsInstance { Type = refs.ArrayStorageType, E = Local() },
+                ComponentsAgree(new BirClassReference { Type = BirGraphValue.CopyType(target), KotlinClassifierRef = true }), BoolValue(true), Boolean);
             var statements = new List<IBirStatement> { new BirVariable { Name = name, Type = NullableAny,
                 Init = operation.Operand.HasValue ? OptionalField<IBirExpression>.Of(CopyExpression(operation.Operand.Value)) : OptionalField<IBirExpression>.Null } };
             var physical = operation.CopyWithOperand(Local());

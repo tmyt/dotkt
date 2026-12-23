@@ -213,8 +213,12 @@ class ArrayTests {
         check(seasons !is IntArray && seasons as? IntArray == null)
         check(seasons is Array<*> && seasons.contentToString() == "[SPRING, SUMMER, AUTUMN]")
         check(arrCastTarget<IntArray>(seasons) == null)
+        check(arrReifiedSafeCast<Int>(seasons) == null)
+        check(arrCastTarget<Array<IntArray>>(arrayOf(ArraySeason.values())) == null)
         val ints = intArrayOf(1)
         check(arrCastTarget<IntArray>(ints) === ints)
+        check(arrReifiedSafeCast<ArraySeason>(ints) == null)
+        check(arrReifiedSafeCast<ArraySeason>(seasons) === seasons)
         try {
             seasons as IntArray
             error("enum array cast as IntArray")

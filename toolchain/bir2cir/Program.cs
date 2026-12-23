@@ -870,7 +870,7 @@ sealed class Pipeline
             // membership and star-collection faces before call substitution.
             if (!referenceBuild)
             {
-                KotlinRuntimeTypeWitness.LowerOperations(source, refs);
+                KotlinRuntimeTypeWitness.LowerOperations(source, refs, isValueFqn);
                 KotlinCollectionClassifierLowering.Apply(source, refs,
                     externalRuntime: !refs.OwnsStdlibRuntimeDeclaration(KotlinCollectionClassifierLowering.RuntimeOwner));
             }

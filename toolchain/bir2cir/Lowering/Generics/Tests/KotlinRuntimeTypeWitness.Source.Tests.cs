@@ -23,7 +23,7 @@ static partial class KotlinRuntimeTypeWitness
             new BirParameter { Name = "dotkt$runtimeClassifier$value$0", Type = NullableAny } }, Body = body };
         var methods = new[] { method };
         var root = new BirFileDeclaration { Methods = methods };
-        LowerOperations(root, refs);
+        LowerOperations(root, refs, refs.IsValueType);
         var outer = (BirValueBlock)((BirReturn)body[0]).Value.Value;
         var first = (BirVariable)outer.Stmts.Value[0];
         var nested = (BirValueBlock)first.Init.Value;
