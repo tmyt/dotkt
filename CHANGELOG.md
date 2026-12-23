@@ -12,6 +12,10 @@ for the runtime type check, so a mismatched type returns null.
 Reading a write-only CLR property now reports a Kotlin source error instead
 of failing during BIR emission. Assignments still call the selected setter.
 
+Local functions that update a captured variable and calls with `byref`
+arguments now preserve the original storage and evaluation order when
+a later argument suspends.
+
 Referencing a CLR library no longer fails when a property setter omits the
 optional parameter metadata row. Setter-only properties and named attribute
 arguments now honor the setter's nullable context when the parameter has no

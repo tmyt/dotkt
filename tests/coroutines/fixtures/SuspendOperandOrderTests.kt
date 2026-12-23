@@ -58,6 +58,8 @@ import dotkt.support.blockOn
 import dotkt.support.SuspendOperandCrossModuleBox
 import dotkt.support.suspendOperandCrossModuleAdd
 import dotkt.support.suspendOperandCrossModuleFirst
+import kotlin.clr.ClrRef
+import kotlin.clr.byref
 
 val suspendOperandLog = mutableListOf<String>()
 
@@ -387,6 +389,11 @@ suspend fun suspendOperandTerminalBeforeSuspension(): Int =
 suspend fun suspendOperandSideBeforeTerminal(): Int =
     suspendOperandSum3(suspendOperandSide(), run<Int> { suspendOperandLog.add("L"); throw IllegalStateException("boom") }, suspendOperandRelay())
 
+private fun suspendOperandBorrow(before: ClrRef<Int>, delta: Int, after: ClrRef<Int>) {
+    before.value += delta
+    after.value -= delta
+}
+
 class SuspendOperandOrderTests {
     private fun order(): String = suspendOperandLog.joinToString(",")
 
@@ -396,6 +403,24 @@ class SuspendOperandOrderTests {
         suspendOperandLog.clear()
         assertEquals(6, blockOn { suspendOperandNestedInArgument() })    // 4 + (1 + 1)
         assertEquals("T,A", order())                            // the argument's suspension, then the outer call
+
+        // The lifted function borrows total before its next argument suspends.
+        assertEquals(7, blockOn {
+            var total = 1
+            fun add(n: Int) { total += n }
+            add(suspendOperandTick(1))
+            add(suspendOperandTick(3))
+            total
+        })
+
+        val slots = intArrayOf(0, 0)
+        blockOn {
+            var index = 0
+            suspendOperandBorrow(byref(slots[index]),
+                if (suspendOperandTick(1) == 2) { index = 1; 3 } else 0,
+                byref(slots[index]))
+        }
+        assertEquals("3,-3", slots.joinToString(","))
     }
 
     @TestAttribute

@@ -99,12 +99,12 @@ static class TypedCallEvalLowering
     // must not clone a registered declaration nested inside that operand.
     internal static (IBirStatement[] Stmts, Dictionary<string, IBirExpression> Repl) MaterialiseOwned(
         BirCallBinding[] bindings, IReadOnlyList<BirGraphValue> readers, string site,
-        bool[] force, ValueTypeOracle isValue)
-        => MaterialiseCore(bindings, readers, site, isValue, force, owned: true);
+        bool[] force, ValueTypeOracle isValue, Func<IBirExpression, TypeNode> operandType = null)
+        => MaterialiseCore(bindings, readers, site, isValue, force, owned: true, operandType);
 
     static (IBirStatement[] Stmts, Dictionary<string, IBirExpression> Repl) MaterialiseCore(
         BirCallBinding[] bindings, IReadOnlyList<BirGraphValue> readers, string site,
-        ValueTypeOracle isValue, bool[] force, bool owned)
+        ValueTypeOracle isValue, bool[] force, bool owned, Func<IBirExpression, TypeNode> operandType = null)
     {
         isValue ??= _ => false;
         var ids = bindings.Select(binding => binding.Id.Value).ToArray();
@@ -138,7 +138,14 @@ static class TypedCallEvalLowering
             {
                 if (IsLvalueFormer(value))
                 {
-                    PinLocationOperands(value, statements, isValue);
+                    var acrossSuspension = force?[index] == true;
+                    PinLocationOperands(value, statements, isValue, acrossSuspension ? operandType : null);
+                    // A managed pointer cannot span suspension. Take and discard
+                    // the address now for its checks, then reuse the pinned path.
+                    if (acrossSuspension && binding.Phase.OrDefault() == "arg"
+                        && StoragePath(value) is not (BirLocal or BirThis))
+                        statements.Add(new BirExpressionStatement { Expr = Field(new BirByRefOf {
+                            Inner = Field(Expr(Graph(value).DeepClone())) }) });
                     replacements[ids[index]] = value;
                 }
                 else
@@ -267,9 +274,19 @@ static class TypedCallEvalLowering
         return false;
     }
 
+    // *(&slot) annotates a narrowed pointee; keep the annotation on the
+    // original operand but pin the storage path, never the managed pointer.
+    static IBirExpression StoragePath(IBirExpression location)
+    {
+        while (location is BirByRefLoad { Ptr.Value: BirByRefOf { Inner.Value: { } inner } })
+            location = inner;
+        return location;
+    }
+
     internal static bool IsPinnedLocation(IBirExpression location, Func<IBirExpression, bool> settled,
         ValueTypeOracle isValue)
     {
+        location = StoragePath(location);
         if (!IsLvalueFormer(location)) return settled(location);
         foreach (var slot in LocationOperands(location))
             if (IsStoragePathOperand(location, slot, isValue)
@@ -278,19 +295,23 @@ static class TypedCallEvalLowering
         return true;
     }
 
-    static void PinLocationOperands(IBirExpression location, List<IBirStatement> statements, ValueTypeOracle isValue)
+    static void PinLocationOperands(IBirExpression location, List<IBirStatement> statements, ValueTypeOracle isValue,
+        Func<IBirExpression, TypeNode> suspendedType)
     {
+        if (suspendedType != null) location = StoragePath(location);
         foreach (var slot in LocationOperands(location))
         {
-            if (IsStoragePathOperand(location, slot, isValue)) PinLocationOperands(Expr(slot.Value), statements, isValue);
-            else if (!StaysWithoutPin(Expr(slot.Value)))
+            if (IsStoragePathOperand(location, slot, isValue))
+                PinLocationOperands(Expr(slot.Value), statements, isValue, suspendedType);
+            else if (!StaysWithoutPin(Expr(slot.Value)) || suspendedType != null && slot.Value is BirLocal)
             {
                 var value = slot.Value;
                 // Pin a dereference's pointer with its requested element. Deriving its type from
                 // the underlying location loses the byref contract if an inline body drops the read.
                 var type = location is BirByRefLoad load && ReferenceEquals(value, load.Ptr.OrDefault())
                     ? new TypeNode.ByRef(load.Elem.Value)
-                    : StaticTypeOf(value) ?? throw new InvalidOperationException("Cannot type an address-location operand");
+                    : (suspendedType == null ? StaticTypeOf(value) : suspendedType(Expr(value)))
+                        ?? throw new InvalidOperationException("Cannot type an address-location operand");
                 var name = CallEvalLowering.FreshBindingId();
                 statements.Add(new BirVariable { Name = name, Type = type, Init = Field(Expr(value)) });
                 slot.Replace(new BirLocal { Name = name, Sty = type });

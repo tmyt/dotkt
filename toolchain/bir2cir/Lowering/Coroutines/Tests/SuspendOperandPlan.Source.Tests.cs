@@ -150,8 +150,12 @@ static partial class SuspendColdLowering
         file = File(new BirVariable { Name = "a", Type = new TypeNode.Array(valueType) },
             new BirVariable { Name = "i", Type = integer }, write);
         Plan(file);
-        Require(ReferenceEquals(file.Methods.Value[0].Body.Value[2], write) && ReferenceEquals(write.Recv.Value, localLocation),
-            "a storage path whose operands already stay pinned acquired a redundant snapshot");
+        var pinned = (file.Methods.Value[0].Body.Value[2] as BirBlock)?.Body.Value;
+        Require(pinned is [BirVariable a, BirVariable i, _] && a.Type.Value == new TypeNode.Array(valueType)
+            && i.Type.Value == integer && ReferenceEquals(pinned[2], write) && ReferenceEquals(write.Recv.Value, localLocation)
+            && ((BirLocal)localLocation.Array.Value).Name.Value == a.Name.Value
+            && ((BirLocal)localLocation.Index.Value).Name.Value == i.Name.Value,
+            "the array and index must be captured at their declared types without copying the element");
 
         // Declaration parameters type constructor delegation operands as well
         // as ordinary method operands.

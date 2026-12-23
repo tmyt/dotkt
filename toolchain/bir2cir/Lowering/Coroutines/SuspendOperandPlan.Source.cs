@@ -19,6 +19,15 @@ static partial class SuspendColdLowering
     {
         internal int ArgumentStart => HasReceiver ? 1 : 0;
         internal IBirExpression[] Operands => Slots.Select(slot => slot.Value).ToArray();
+
+        // A selected byref parameter borrows the argument's location. Pin its
+        // inputs before suspension, not a snapshot of the value in that location.
+        internal bool PreservesLocation(int index, TypeNode[] parameters)
+        {
+            var argument = index - ArgumentStart;
+            return Slots[index].PreserveLocation || parameters != null && (uint)argument < (uint)parameters.Length
+                && SignatureValueTypes.Of(parameters[argument]) is TypeNode.ByRef;
+        }
     }
 
     static SourceEvalSlot SourceOperand(Func<IBirExpression> read, Action<IBirExpression> write,
@@ -277,6 +286,7 @@ static partial class SuspendColdLowering
             for (var index = terminal + 1; index < operands.Length; index++)
                 if (operands[index] is BirGraphValue discarded) retireDiscardedSubtree(discarded);
         var role = SourceOperandRole(node);
+        var parameters = ErasedElementValues.SourceAddressParameters(node);
         var bindings = new BirCallBinding[count];
         for (var index = 0; index < count; index++)
         {
@@ -292,7 +302,7 @@ static partial class SuspendColdLowering
                 ? declaration.Role : null;
             var binding = new BirCallBinding {
                 Id = id, Phase = order.HasReceiver && index == 0 ? "recv" : "arg",
-                Kind = order.Slots[index].PreserveLocation ? "address" : "value",
+                Kind = force[index] && order.PreservesLocation(index, parameters) ? "address" : "value",
                 Stable = stable, Role = inherited ?? role, Expr = SourceOperandField(operand),
             };
             var read = new BirBindingReference { Id = id };
@@ -302,7 +312,7 @@ static partial class SuspendColdLowering
         }
         var reader = terminal >= 0 ? (BirGraphValue)operands[terminal] : node;
         var (statements, replacements) = TypedCallEvalLowering.MaterialiseOwned(bindings,
-            new[] { reader }, role, force, isValue);
+            new[] { reader }, role, force, isValue, value => typer.Of(value, locals));
         var lowered = TypedCallEvalLowering.SubstituteOwned(reader, replacements);
         foreach (var statement in statements)
             if (statement is BirVariable { Name.HasValue: true } variable) materialized.Add(variable.Name.Value);
@@ -368,8 +378,9 @@ static partial class SuspendColdLowering
                 var last = LastSourceSuspending(operands);
                 if (last >= 0 && SourceOperandSuspendCall(node))
                     throw new InvalidOperationException("A suspending source call retained a suspending operand after Stage0");
+                var parameters = last > 0 ? ErasedElementValues.SourceAddressParameters(node) : null;
                 for (var index = 0; index < last; index++)
-                    if (operands[index] != null && !(order.Slots[index].PreserveLocation
+                    if (operands[index] != null && !(order.PreservesLocation(index, parameters)
                         ? TypedCallEvalLowering.IsPinnedLocation(operands[index], Settled, isValue) : Settled(operands[index])))
                         throw new InvalidOperationException("An operand before a suspension was not materialized by Stage0");
             }

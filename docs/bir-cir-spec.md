@@ -1475,9 +1475,10 @@ and is the ONLY consumer of the vocabulary:
   taking the address of an rvalue means. The decision is by declared type, never by node shape: storing a `T` into a
   `T&` slot is unverifiable IL, and the frontend accepts `byref(<rvalue call>)`. Every pinned local is TYPED — an
   untyped local is unverifiable IL, so a node the shared deriver (`bir-common/NodeType.cs`) cannot type is a hole in
-  the deriver and says so, never a `kotlin.Any` fallback. Stage 0 uses this same form for a value-type member receiver
-  or constrained generic receiver left of a suspension: preserving only the receiver value would redirect the later
-  setter/call to a temporary struct copy instead of the source location. Operand role, rather than node kind alone,
+  the deriver and says so, never a `kotlin.Any` fallback. Stage 0 uses this same form for value-type and constrained
+  receivers and for selected byref parameters (including lifted captures) left of a suspension. Evaluate location
+  inputs and byref argument checks at their source position, then retake the address after resumption without
+  spilling a managed pointer or copying the pointee. Operand role, rather than node kind alone,
   determines the surviving path: the receiver of a field owned by a value type remains an addressable link, while
   an array, index, stack-buffer bound, call root, or reference-type receiver is a computed value fixed at its plan
   position. Thus an `arrayGet` may be a surviving receiver in `array[i].field` but a pinned value when used as another
