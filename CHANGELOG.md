@@ -25,6 +25,10 @@ capture the declaring function's type parameters, regardless of call order.
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
 
+NativeAOT builds now support comparator-based sorting, set membership,
+backward list iteration and removal through mutable map views without
+extra linker roots.
+
 Object expressions in `for` loops now compile when their methods contain
 branches or loops, and keep the values captured in each iteration.
 

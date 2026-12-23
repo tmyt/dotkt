@@ -8,6 +8,7 @@ if (!ReferenceEquals(key, FixedNativePairKt.readSelf(ordinary, key)) || ordinary
 FixedNativePairKt.checkRelatedCalls();
 ListGetDispatchChecks.Run();
 ListGetDispatchChecks.CheckInsert();
+NativeCollectionMembershipKt.checkAotCollectionOperations();
 
 sealed class MoreSpecificKey : SelfKey {}
 sealed class DerivedReader : KotlinSelfReader
