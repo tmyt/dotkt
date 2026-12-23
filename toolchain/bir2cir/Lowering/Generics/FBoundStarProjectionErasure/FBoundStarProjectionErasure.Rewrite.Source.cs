@@ -492,7 +492,6 @@ static partial class FBoundStarProjectionErasure
     {
         var (target, _, exact) = SourceRuntimeOperation(node);
         var classifier = node is BirClassReference reference && reference.KotlinClassifierRef.OrDefault();
-        if (node is BirClassReference classReference) classReference.KotlinClassifierRef = default;
         TypeNode physical = null;
         if (classifier && StripSourceNullability(target) is TypeNode.Fqn foreign
             && ForeignStarProjectionBinding.OpenClassifierType(foreign, state.References) is { } open)

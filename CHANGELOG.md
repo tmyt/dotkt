@@ -22,6 +22,9 @@ where `value` has type `T?`, now load and dispatch through inherited function sl
 Identity comparisons (`===` and `!==`) between two nullable primitives or
 enums of the same type now distinguish different non-null values.
 
+Kotlin type tests and casts no longer treat an enum array as an array of
+its underlying primitive type.
+
 Generic default arguments can again read from star-projected receivers such
 as `MutableList<*>` and `MutableMap<K, *>`.
 

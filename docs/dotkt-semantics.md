@@ -3074,6 +3074,9 @@ What this is observable as, beyond the boxing already listed above:
   `ArrayTypeMismatchException`. Nested open components accept their selected `System.Array` storage as well as
   native vector components. Reads of Kotlin generic elements use their declaration's projected storage;
   reading back an unchecked element does not cast it to a closed CLR instantiation.
+- **Enum arrays retain their element identity.** A Kotlin type test or cast cannot reinterpret an enum vector as
+  its underlying primitive vector or a different enum vector, or vice versa. This also applies inside jagged
+  arrays. It does not change signed/unsigned primitive storage views or the erased bounds of open components.
 - **An unchecked generic array cast checks the erased component bound, not the caller's concrete `T`.**
   `arrayOfNulls<Node>(n) as Array<T?>` inside `fun <T : Node>` is valid internal storage. The cast checks vector
   shape and Kotlin's representative upper bound (class bound, otherwise first interface bound), including nested
