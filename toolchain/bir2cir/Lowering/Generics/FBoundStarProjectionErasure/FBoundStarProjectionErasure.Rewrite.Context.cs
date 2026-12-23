@@ -251,7 +251,11 @@ static partial class FBoundStarProjectionErasure
             ExactBridgeOwnerCall = node is BirCallInstance call && call._exactExistentialBridgeOwnerCall.OrDefault(),
             ClrBound = ClrBoundNode.IsAny(kind), ArrayFactory = attrs.Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrArrayFactory" }),
             Witness = KotlinTypeWitness.NeedsWitness(kind, reified)
-                || node is BirClassReference literal && literal.KotlinClassifierRef.OrDefault() && literal.Type.OrDefault() is TypeNode.Array,
+                // A witnessed variable can name its component; a projection's
+                // bound still cannot name the actual array storage.
+                || node is BirClassReference literal && literal.KotlinClassifierRef.OrDefault()
+                    && literal.Type.OrDefault() is TypeNode.Array array
+                    && !GenericArrayStorageLowering.NeedsStorage(array, hasVariableWitness: true),
             NativeConstruction = node switch { BirNew value => value.Type.OrDefault() is TypeNode.Fqn named && context.UsesNativeOwner(named, aliases),
                 BirNewClr value => value.Type.OrDefault() is TypeNode.Fqn named && context.UsesNativeOwner(named, aliases), _ => false },
             AttributeClass = node is IBirTypeDeclaration type && (type.Mods.OrDefault()?.Annotation.OrDefault() == true
