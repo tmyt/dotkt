@@ -12,6 +12,9 @@ changes to the struct itself no longer affect `GetResult` or the next await.
 References to ordinary functions and constructors now work when Kotlin
 adapts them to a suspend function type.
 
+Constructor delegation through `this(...)` or `super(...)` now accepts
+suspend lambdas and suspend function references.
+
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
 
