@@ -90,27 +90,30 @@ static partial class SuspendColdLowering
                 new BirVariable { Name = StateMachineLocal, Type = _smTypeInst, Init = NewSm() },
             };
             var parameters = new List<BirParameter>();
+            var inputs = (_lambda.FuncType.OrDefault() as TypeNode.Fn)?.DelegateParams;
             if (_arity >= 2)
             {
                 parameters.Add(new BirParameter { Name = "args", Type = new TypeNode.Array(new TypeNode.Nullable(AnyTn)) });
                 for (var index = 0; index < _params.Length; index++)
-                    Store(_params[index], new BirArrayGet { Elem = AnyTn, Array = Local("args"), Index = IntConst(index) });
+                    Store(index, new BirArrayGet { Elem = AnyTn, Array = Local("args"), Index = IntConst(index) });
             }
             else
             {
                 parameters.Add(new BirParameter { Name = "value", Type = AnyTn });
-                Store(_params[0], Local("value"));
+                Store(0, Local("value"));
             }
             parameters.Add(new BirParameter { Name = CompletionParameter, Type = ContStar() });
             body.Add(Ret(Local(StateMachineLocal)));
             yield return CreateMethod(parameters.ToArray(), body.ToArray());
 
-            void Store(SourceParameter parameter, IBirExpression value)
+            void Store(int index, IBirExpression value)
             {
+                var parameter = _params[index];
                 var parameterType = RequiredParamType(parameter);
                 // create receives erased values. Restore the selected parameter
                 // view here, independent of the invoking module's storage policy.
-                value = ProjectColdResult(value, BirGraphValue.CopyType(parameterType), _refs);
+                value = CharSeqStringLowering.SnapshotErasedArgument(value, inputs?[index], parameterType)
+                    ?? ProjectColdResult(value, BirGraphValue.CopyType(parameterType), _refs);
                 body.Add(LocalFieldDefinitions.Select(new BirSetField {
                     OwnerType = _smTypeInst, Recv = Local(StateMachineLocal), Name = parameter.Name,
                     Value = OptionalField<IBirExpression>.Of(value),

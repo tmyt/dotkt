@@ -186,7 +186,7 @@ static partial class CharSeqStringLowering
             if (!HasSourceParameterArray(node)) return this;
             var vars = new Dictionary<string, TypeNode>(Vars, StringComparer.Ordinal);
             node.VisitSourceParameters((name, type) => vars[name] = IsCharSeqT(type) ? LowerTokT(type) : type);
-            var returnType = OwnType(node, "ret");
+            var returnType = node is BirNewSuspendLambda lambda ? lambda.SuspendRet.OrDefault() : OwnType(node, "ret");
             var ret = returnType == null ? RetCharSeq : IsCharSeqT(returnType) && !HasOpenSuspendResult(node) ? returnType : null;
             return new SourceEnv(vars, ret, References, Slots);
         }
@@ -251,10 +251,6 @@ static partial class CharSeqStringLowering
         // Only the referenced declaration itself is exempt; a parameter, field, type or overload spelled
         // the same is not that function.
         if (node is BirFunctionDeclaration { DeclarationId.HasValue: true } function && exempt.Contains(function.DeclarationId.Value))
-            return node;
-        // A suspend lambda owns its implementation inline. Like a delegate target,
-        // it must retain the input contract even in a string-only calling module.
-        if (node is BirNewSuspendLambda lambda && FuncTypeHasCharSeqParam(lambda.FuncType.OrDefault()))
             return node;
         var childEnv = env.WithDecl(node);
         node.VisitSourceChildren(slot => slot.Replace(WalkSource(slot.Value, childEnv, exempt)), region => {
@@ -361,6 +357,9 @@ static partial class CharSeqStringLowering
         }
         switch (node)
         {
+            case BirNewSuspendLambda lambda when IsScalarSequence(lambda.SuspendRet.OrDefault()):
+                lambda.SuspendRet = LowerTokT(lambda.SuspendRet.Value);
+                break;
             case BirVariable variable when IsCharSeqT(variable.Type.OrDefault()):
                 var slot = variable.Type.Value;
                 variable.Type = LowerTokT(variable.Type.Value);
@@ -549,6 +548,11 @@ static partial class CharSeqStringLowering
         LocalRuntimeStaticCalls.KotlinCall("kotlin.LibraryKt", "toString",
             new TypeNode.Fn(false, StringTn, [SourceType("kotlin.Any")]),
             SourceType("System.String"), [SourceType("System.Object")], value);
+
+    internal static IBirExpression SnapshotErasedArgument(IBirExpression value, TypeNode input, TypeNode storage) =>
+        IsScalarSequence(input) && IsStringDeclT(storage)
+            ? storage is TypeNode.Nullable ? SnapshotNullable(value) : Snapshot(value)
+            : null;
 
     static IBirExpression SnapshotNullable(IBirExpression value)
     {

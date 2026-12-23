@@ -147,7 +147,7 @@ static partial class StringCharSequenceBridge
             if (!parametersPresent) return new(Vars, RetType, Owner, context, References, ConstructorSlots);
             var vars = new Dictionary<string, TypeNode>(Vars, StringComparer.Ordinal);
             node.VisitSourceParameters((name, type) => vars[name] = type);
-            var ret = SourceBridgeOwnType(node, "ret");
+            var ret = node is BirNewSuspendLambda lambda ? lambda.SuspendRet.OrDefault() : SourceBridgeOwnType(node, "ret");
             return new(vars, ret ?? RetType, Owner, context, References, ConstructorSlots);
         }
 
