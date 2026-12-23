@@ -131,6 +131,14 @@ fun <T> ogProduce(v: T): OgProducer<T> = OgProducer { v }
 class GfacState<T>(val value: T)
 fun <T> gfacState(i: T): GfacState<T> = GfacState(i)
 private fun interface StateHandler<T> { fun handle(value: T) }
+private class StateRecorder : () -> Unit, (Int) -> Unit {
+    var sum = 0
+    override fun invoke() = error("wrong function view")
+    override fun invoke(value: Int) { sum += value }
+}
+private fun <T> stateHandler(action: (T) -> Unit): StateHandler<T> = StateHandler(action)
+private fun optionalHandler(handler: StateHandler<Int>?) = handler
+private fun optionalAction(action: ((Int) -> Unit)?) = optionalHandler(action)
 private class StateHandlers<A, B>(val seed: A) {
     fun second(consume: (B?) -> Unit): StateHandler<GfacState<B?>> =
         StateHandler { consume(it.value) }
@@ -245,6 +253,13 @@ class GenericTypesTests {
 
     @TestAttribute
     fun samConsumesConstructedClass() {
+        val recorder = StateRecorder()
+        stateHandler<Int>(recorder).handle(1)
+        StateHandler<Int>(recorder).handle(2)
+        StateHandler<Int>(recorder::invoke).handle(4)
+        assertEquals(null, optionalAction(null))
+        optionalAction(recorder)!!.handle(8)
+        assertEquals(15, recorder.sum)
         val seen = mutableListOf<Int>()
         StateHandler<GfacState<Int>> { seen.add(it.value) }.handle(gfacState(42))
         val handlers = StateHandlers<String, Int>("seed")

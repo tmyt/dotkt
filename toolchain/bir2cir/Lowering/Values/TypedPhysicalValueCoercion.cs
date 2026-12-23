@@ -226,11 +226,11 @@ static partial class TypedPhysicalValueCoercion
                 referenceNarrowing[(source, target)] = result = SupertypeGraph.Reaches(to, from, types, References);
             return result;
         }
-        internal TypeNode[] ClosureParameters(BirNewClosure expression)
+        internal TypeNode[] ClosureParameters(TypeNode type, TypeNode[] typeArguments)
         {
-            if (expression.ClosureType.OrDefault() is not TypeNode.Fqn owner
+            if (type is not TypeNode.Fqn owner
                 || !closureConstructors.TryGetValue(owner.Name, out var parameters)) return null;
-            var arguments = expression.TypeArgs.OrDefault() ?? owner.Args;
+            var arguments = typeArguments ?? owner.Args;
             return parameters.Select(p => Close(p, arguments, null)).ToArray();
         }
         internal TypeNode MethodReturn(BirGraphValue use) => use.LocalMethodDefinition is { } selected
@@ -1459,7 +1459,10 @@ static partial class TypedPhysicalValueCoercion
             case BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance:
                 CoerceVector(Arguments(node), ParameterTypes(node), scope, index, Signature(node), node); break;
             case BirNew or BirNewClr: CoerceConstructorArguments(node, scope, index); break;
-            case BirNewClosure value: CoerceVector(value.Captures.OrDefault(), index.ClosureParameters(value), scope, index); break;
+            case BirNewClosure value:
+                CoerceVector(value.Captures.OrDefault(), index.ClosureParameters(value.ClosureType.OrDefault(), value.TypeArgs.OrDefault()), scope, index); break;
+            case BirNewSam value:
+                CoerceVector(value.Captures.OrDefault(), index.ClosureParameters(value.SamType.OrDefault(), value.TypeArgs.OrDefault()), scope, index); break;
             case BirDelegateInvoke value: CoerceDelegateArguments(value, scope, index); break;
             case BirPropertySet value: value.Value = FieldWrite(value.Value); break;
             case BirArraySet value:

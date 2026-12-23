@@ -12,6 +12,11 @@ changes to the struct itself no longer affect `GetResult` or the next await.
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
 
+Function values and callable references now implement Kotlin fun interfaces
+at SAM conversion sites, including interfaces imported from another assembly.
+Nullable function values also preserve null when converted to Kotlin fun
+interfaces or projected CLR delegates.
+
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return
 expressions and suspend function values also honor the target representation.
