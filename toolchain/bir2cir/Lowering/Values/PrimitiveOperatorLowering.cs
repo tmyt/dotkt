@@ -57,7 +57,8 @@ static partial class PrimitiveOperatorLowering
     // DECLARES: Byte/Short arith -> Int; UByte/UShort arith -> UInt; Char.plus/minus(Int) -> Char, Char.minus(Char) ->
     // Int; inc/dec -> the receiver's own narrow type (but the `+1` desugaring runs at int width). For these owners the
     // bare op truncates on box / narrow store, so wrap it in a `conv` to the frontend-resolved return type (`dynRet`).
-    // The full-width owners (Int/Long/Double/Float/UInt/ULong) are left bare — their result already matches ilemit.
+    // The full-width owners (Int/Long/Double/Float/UInt/ULong) need no result `conv`: when the declared result is wider
+    // than the owner (Int + Long), TypedOperator converts the receiver instead, so the bare op already has that type.
     static readonly HashSet<string> NarrowResultFq = new(StringComparer.Ordinal)
     {
         "kotlin.Char", "kotlin.Byte", "kotlin.Short", "kotlin.UByte", "kotlin.UShort",

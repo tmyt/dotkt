@@ -896,10 +896,16 @@ not choose boxing or infer identity semantics from operand types. Homogeneous
 comparisons retain the documented physical comparison contract (§5a-bis in
 `dotkt-semantics.md`).
 
-Mixed numeric `binOp` operands receive explicit `conv` nodes in bir2cir once their
-physical types are final; ilemit does not select or widen operand types. Small
-integer storage types use the CLR Int32 evaluation-stack category. Shift operands
-retain their value width and Int32 distance rather than a shared arithmetic width.
+A `binOp` has no result slot; an arithmetic result has its left operand's type.
+Lowering a `primitiveOperation` therefore states its declared `ret` immediately.
+An Int, Long, Float or UInt receiver narrower than `ret` (`Int + Long`) is
+converted to it. For a Byte, Short, Char, UByte or UShort receiver the operands
+stay unconverted and a `conv` to `ret` wraps the whole `binOp`. The remaining
+mixed numeric `binOp` operands receive explicit `conv` nodes in bir2cir once
+their physical types are final; ilemit does not select or widen operand types.
+Small integer storage types use the CLR Int32 evaluation-stack category. Shift
+operands retain their value width and Int32 distance rather than a shared
+arithmetic width.
 
 Node kinds are `{k}`-tagged objects but their FIELD names drifted (each wave's agent named fields ad-hoc).
 Audit-confirmed drift: the "a type" concept is spelled `type`/`retType`/`ret`/`elem`/`of`/`keyType`
