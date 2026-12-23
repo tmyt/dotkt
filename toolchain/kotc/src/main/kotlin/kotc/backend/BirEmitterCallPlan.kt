@@ -138,7 +138,10 @@ internal fun <T> BirEmitter.withCallPlan(call: IrExpression, emit: () -> T): Pai
 // Kotlin's substitutor walks the entire type, asking each simple type for its classifier.
 // A capture has none. Expose the original projection before substituting inside it,
 // just as birTypeProjection does when rendering a type outside a default.
-private fun IrType.withSourceProjections(): IrType {
+internal fun IrType.withSourceProjections(): IrType {
+	// A standalone capture is read through its upper bound. A dependent
+	// bound can itself be captured, or contain further projected arguments.
+	if (this is IrCapturedType) return constructor.superTypes.first().withSourceProjections()
 	if (this !is IrSimpleType || arguments.isEmpty()) return this
 	fun project(arg: IrTypeArgument): IrTypeArgument {
 		if (arg !is IrTypeProjection) return arg

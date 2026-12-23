@@ -5,9 +5,6 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
-Generic default arguments can again read from star-projected receivers such
-as `MutableList<*>` and `MutableMap<K, *>`.
-
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return
 expressions and suspend function values also honor the target representation.
@@ -18,6 +15,9 @@ for the runtime type check, so a mismatched type returns null.
 
 Identity comparisons (`===` and `!==`) between two nullable primitives or
 enums of the same type now distinguish different non-null values.
+
+Generic default arguments can again read from star-projected receivers such
+as `MutableList<*>` and `MutableMap<K, *>`.
 
 Reading a write-only CLR property now reports a Kotlin source error instead
 of failing during BIR emission. Assignments still call the selected setter.

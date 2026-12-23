@@ -475,15 +475,7 @@ internal fun BirEmitter.callSiteSubstitutor(
 			} } as? IrSimpleType
 			enclosingType?.arguments?.takeIf { it.size == enclosingTps.size }?.let { enclosingArgs ->
 				enclosingTps.forEach { params.add(it.symbol) }
-				args.addAll(enclosingArgs.mapIndexed { index, argument ->
-					val captured = (argument as? IrTypeProjection)?.type as? IrCapturedType
-					if (captured == null) argument else {
-						val parameter = enclosingTps[index].symbol
-						capturedTypeParameters?.add(parameter)
-						if (preserveCapturedArguments) parameter.classifierDefaultType
-						else captured.constructor.superTypes.firstOrNull() ?: parameter.classifierDefaultType
-					}
-				})
+				args.addAll(enclosingArgs)
 			}
 		}
 	} else {
@@ -506,17 +498,7 @@ internal fun BirEmitter.callSiteSubstitutor(
 			(ownerType as? IrSimpleType)
 				?.arguments?.takeIf { it.size == semanticOwnerTps.size }?.let { a ->
 					semanticOwnerTps.forEach { params.add(it.symbol) }
-					// A capture has no denotable IrType. Its value view closes to the upper bound, while the separate
-					// type-argument view retains the source slot so birType can render `star` in constructed identities.
-					args.addAll(a.mapIndexed { index, argument ->
-						val captured = (argument as? IrTypeProjection)?.type as? IrCapturedType
-						if (captured == null) argument else {
-							val parameter = semanticOwnerTps[index].symbol
-							capturedTypeParameters?.add(parameter)
-							if (preserveCapturedArguments) parameter.classifierDefaultType
-							else captured.constructor.superTypes.firstOrNull() ?: parameter.classifierDefaultType
-						}
-					})
+					args.addAll(a)
 				}
 		}
 		val fnTps = callee.typeParameters
@@ -529,6 +511,22 @@ internal fun BirEmitter.callSiteSubstitutor(
 		}
 	}
 	if (params.isEmpty()) return null
+	// Normalize substitutions as well as the types they act on. Keep the
+	// parameter itself in the argument view so birType can render a star.
+	for ((index, argument) in args.withIndex()) {
+		if (argument !is IrTypeProjection) continue
+		val type = argument.type
+		if (type is IrCapturedType) {
+			val parameter = params[index]
+			capturedTypeParameters?.add(parameter)
+			if (preserveCapturedArguments) {
+				args[index] = parameter.classifierDefaultType
+				continue
+			}
+		}
+		val closed = type.withSourceProjections()
+		if (closed !== type) args[index] = makeTypeProjection(closed, argument.variance)
+	}
 	return org.jetbrains.kotlin.ir.types.IrTypeSubstitutor(params, args, true)
 }
 
