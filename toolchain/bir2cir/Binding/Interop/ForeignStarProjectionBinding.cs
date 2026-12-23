@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
@@ -37,8 +38,6 @@ static partial class ForeignStarProjectionBinding
     static readonly TypeNode String = new TypeNode.Fqn("kotlin.String");
     const string InvocationOutcome = "DotKt.Runtime.CompilerServices.StarProjectionInvocationOutcome";
     static HashSet<string> _reservedNames = new(StringComparer.Ordinal);
-    static Dictionary<string, TypeNode.Fqn> _closedViewHints = new(StringComparer.Ordinal);
-    static Dictionary<string, TypeNode> _dependentLocalTypes = new(StringComparer.Ordinal);
     static IReadOnlyDictionary<string, string> _localExistentialOwners =
         new Dictionary<string, string>(StringComparer.Ordinal);
     static IReadOnlyDictionary<string, string> _localClrAliases =
@@ -142,7 +141,7 @@ static partial class ForeignStarProjectionBinding
         return type.IsGenericTypeDefinition ? ReferenceMetadataIndex.ClrDefinitionType(type) : null;
     }
 
-    static TypeNode ClosedViewHintType(string receiverLocal, TypeNode.Fqn owner, TypeNode declaringView,
+    static TypeNode ClosedViewHintType(TypeNode.Fqn receiverView, TypeNode.Fqn owner, TypeNode declaringView,
         ReferenceMetadataIndex refs, bool preferExplicit = false)
     {
         // An ordinary variant alias states a readable preference, not a guaranteed physical closure. The runtime
@@ -152,10 +151,9 @@ static partial class ForeignStarProjectionBinding
         var variantValue = AliasVarianceRepresentation.RequiresErasure(owner, refs)
             && AliasVarianceRepresentation.HasSourceVariance(owner, refs);
         if (!variantValue && (!preferExplicit || selectedHint == null)
-            && receiverLocal != null && _closedViewHints.TryGetValue(receiverLocal, out var hint)
-            && SameForeignProjectionOwner(hint, owner, refs)
-            && hint.Args?.Length == owner.Args?.Length)
-            selectedHint = hint;
+            && receiverView != null && SameForeignProjectionOwner(receiverView, owner, refs)
+            && receiverView.Args?.Length == owner.Args?.Length)
+            selectedHint = receiverView;
         if (selectedHint is { } view)
         {
             var arguments = refs.OwnerRepresentationFrame(view)?.OrdinaryArguments(view.Args) ?? view.Args;
@@ -234,101 +232,41 @@ static partial class ForeignStarProjectionBinding
         _ => type,
     };
 
+    static TypeNode.Fqn ExactClosedView(TypeNode.Fqn starOwner, TypeNode initialType, TypeNode.Fqn inherited,
+        ReferenceMetadataIndex refs)
+    {
+        TypeNode candidate = initialType;
+        while (candidate is TypeNode.Nullable nullable) candidate = nullable.Of;
+        while (candidate is TypeNode.Oblivious oblivious) candidate = oblivious.Of;
+        var exact = candidate as TypeNode.Fqn;
+        if ((exact == null || exact.Args?.Any(ContainsExistential) == true) && inherited != null) exact = inherited;
+        return exact?.Args is { Length: > 0 } args && exact.Name == starOwner.Name
+            && args.Length == starOwner.Args.Length && !args.Any(ContainsExistential)
+            && refs.ResolveForeignProjectionType(exact, args) != null ? exact : null;
+    }
+
     // A foreign star value remains the original object to preserve Kotlin reference identity. When an immutable local
     // is initialized from a concrete source view, carry that preferred view separately to reflection dispatch;
     // this distinguishes `I<X>` and `I<Y>` implemented by the same CLR object without wrapping the value. Mutable
     // locals are deliberately excluded: a compile-time hint would become stale after an assignment.
-    internal static Dictionary<string, TypeNode.Fqn> CollectClosedViewHints(IReadOnlyList<JsonNode> roots,
-        ReferenceMetadataIndex refs)
-    {
-        var assigned = new HashSet<string>(StringComparer.Ordinal);
-        void CollectWrites(JsonNode node)
-        {
-            if (node is JsonObject obj)
-            {
-                if (Str(obj["k"]) == "setLocal" && Str(obj["name"]) is string name) assigned.Add(name);
-                foreach (var child in obj.Select(p => p.Value).Where(v => v != null)) CollectWrites(child);
-            }
-            else if (node is JsonArray array)
-                foreach (var child in array.Where(v => v != null)) CollectWrites(child);
-        }
-        foreach (var root in roots) CollectWrites(root);
+    //
+    // The view belongs to the declaration, not to its name: one source declaration can be emitted several times
+    // with different types, lowering numbers its temporaries per file or per function, and inlined bodies bring
+    // the names of the module that produced them. `owner` is the node whose statements include the declaration;
+    // `inherited` is the view of the local that initializes this one, if a local does.
+    internal static TypeNode.Fqn DeclaredClosedView(BirVariable variable, BirGraphValue owner, SourceGraphRewrite.LocalWrites writes,
+        Func<string, TypeNode.Fqn> inherited, ReferenceMetadataIndex refs)
+        => refs != null && variable.Init.HasValue && TryForeignStarOwner(variable.Type.OrDefault(), refs, out var star, out _)
+            && ExactClosedView(star, BirNodeType.Of(variable.Init.Value as BirGraphNode),
+                variable.Init.Value is BirLocal { Name.HasValue: true } local ? inherited(local.Name.Value) : null, refs) is { } exact
+            && !writes.Assigns(variable, owner) ? exact : null;
 
-        var pending = new List<ClosedViewVariable>();
-        void CollectVars(JsonNode node)
-        {
-            if (node is JsonObject obj)
-            {
-                if (Str(obj["k"]) == "var" && Str(obj["name"]) is string name && !assigned.Contains(name)
-                    && obj["init"] is JsonNode init
-                    && TryForeignStarOwner(TypeJson.Read(obj["type"]), refs, out var starOwner, out _))
-                    pending.Add(new(name, starOwner, NodeType.Of(init),
-                        init is JsonObject local && Str(local["k"]) == "local" ? Str(local["name"]) : null));
-                foreach (var child in obj.Select(p => p.Value).Where(v => v != null)) CollectVars(child);
-            }
-            else if (node is JsonArray array)
-                foreach (var child in array.Where(v => v != null)) CollectVars(child);
-        }
-        foreach (var root in roots) CollectVars(root);
-
-        return ResolveClosedViewHints(pending, refs);
-    }
-
-    internal static Dictionary<string, TypeNode.Fqn> CollectClosedViewHints(IReadOnlyList<BirFileDeclaration> roots,
-        ReferenceMetadataIndex refs)
-    {
-        void Visit(BirGraphValue node, Action<BirGraphValue> inspect)
-        {
-            if (node is IBirExecutablePayload) return;
-            inspect(node);
-            node.VisitChildren(child => Visit(child, inspect));
-        }
-        var assigned = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var root in roots) Visit(root, node => {
-            if (node is BirSetLocal { Name.HasValue: true } write) assigned.Add(write.Name.Value);
-        });
-        var pending = new List<ClosedViewVariable>();
-        foreach (var root in roots) Visit(root, node => {
-            if (node is BirVariable { Name.HasValue: true, Init.HasValue: true } variable
-                && !assigned.Contains(variable.Name.Value)
-                && TryForeignStarOwner(variable.Type.OrDefault(), refs, out var owner, out _))
-                pending.Add(new(variable.Name.Value, owner,
-                    BirNodeType.Of(variable.Init.Value as BirGraphNode),
-                    variable.Init.Value is BirLocal local ? local.Name.OrDefault() : null));
-        });
-        return ResolveClosedViewHints(pending, refs);
-    }
-
-    sealed record ClosedViewVariable(string Name, TypeNode.Fqn Owner, TypeNode InitialType, string Alias);
-
-    static Dictionary<string, TypeNode.Fqn> ResolveClosedViewHints(IReadOnlyList<ClosedViewVariable> pending,
-        ReferenceMetadataIndex refs)
-    {
-        var result = new Dictionary<string, TypeNode.Fqn>(StringComparer.Ordinal);
-
-        var changed = true;
-        while (changed)
-        {
-            changed = false;
-            foreach (var (name, starOwner, initialType, source) in pending)
-            {
-                if (result.ContainsKey(name)) continue;
-                TypeNode candidate = initialType;
-                while (candidate is TypeNode.Nullable nullable) candidate = nullable.Of;
-                while (candidate is TypeNode.Oblivious oblivious) candidate = oblivious.Of;
-                TypeNode.Fqn exact = candidate as TypeNode.Fqn;
-                if ((exact == null || exact.Args?.Any(ContainsExistential) == true)
-                    && source != null && result.TryGetValue(source, out var inherited))
-                    exact = inherited;
-                if (exact?.Args is not { Length: > 0 } args || exact.Name != starOwner.Name
-                    || args.Length != starOwner.Args.Length || args.Any(ContainsExistential)
-                    || refs.ResolveForeignProjectionType(exact, args) == null) continue;
-                result[name] = exact;
-                changed = true;
-            }
-        }
-        return result;
-    }
+    // The closed views that the statement after `node` can read. Ask before rewriting the authored initializer.
+    internal static ImmutableDictionary<string, TypeNode.Fqn> ClosedViewsAfter(BirGraphValue node, BirGraphValue owner,
+        SourceGraphRewrite.LocalWrites writes, ImmutableDictionary<string, TypeNode.Fqn> views, ReferenceMetadataIndex refs)
+        => node is not BirVariable { Name.HasValue: true } variable ? views
+            : DeclaredClosedView(variable, owner, writes, name => views.GetValueOrDefault(name), refs) is { } view
+                ? views.SetItem(variable.Name.Value, view) : views.Remove(variable.Name.Value);
 
     // Substitute only a DIRECT readable owner slot. If a projected slot occurs inside another reified construction,
     // replacing it recursively with object would manufacture the same invalid CLR fiction this lowering exists to

@@ -78,12 +78,27 @@ private fun operandLoop(): Int {
     }
     return sum
 }
+private fun operandCountedLoop(): Int {
+    var sum = 0
+    for (i in 1..3) sum += operandPair(operandMark("a", i), run { if (i == 2) continue; i })
+    return sum
+}
 private fun operandLoopCondition(stop: Boolean): Int {
     var iterations = 0
     while (operandPair(operandMark("a", 0), if (stop) return 9 else if (++iterations < 3) 1 else 0) == 1) {}
     return iterations
 }
 private fun operandExceptionValue(error: Exception, value: Int): Int = value
+private fun operandClassPair(first: Any, second: Int): Int = if (first == OperandReceiver::class) second else 0
+private fun operandClassReference(stop: Boolean): Int = operandClassPair(OperandReceiver::class, if (stop) return 9 else 2) * 10 +
+    operandClassPair(run { val receiver: Any = OperandReceiver(); receiver::class }, if (stop) return 9 else 3)
+// A member call on a read-only List passes the element type before the argument, so that operand is stored as well.
+private fun operandListItems(): List<Int> { operandTrace += "l"; return listOf(4, 5, 6) }
+private fun operandListIndexLoop(): Int = operandListItems()[operandListItems().count { it == 4 }]
+private fun operandListIndexBlock(second: Boolean): Int = operandListItems()[run { var index = 0; if (second) index = 1; index }]
+private fun operandListIndexReturn(text: String): Int = operandListItems()[text.toIntOrNull() ?: return 9]
+private fun operandListIndexTry(text: String): Int = operandListItems()[try { text.toInt() } catch (error: Exception) { 0 }]
+private fun operandListContains(text: String): Boolean = operandListItems().contains(try { text.toInt() } catch (error: Exception) { 0 })
 private fun operandCatch(stop: Boolean): Int {
     try { throw Exception() }
     catch (error: Exception) { operandExceptionValue(error, if (stop) return 9 else 1) }
@@ -208,6 +223,7 @@ class OperandControlTransferTests {
         while (operandPair(operandMark("x", 0), if (++i < 3) 1 else 0) == 1) {}
         assertEquals(3, i)
         assertEquals("aabcaxcxcxc", operandTrace)
+        operandTrace = ""; assertEquals(44, operandCountedLoop()); assertEquals("acaac", operandTrace)
         operandTrace = ""; assertEquals(9, operandLoopCondition(true)); assertEquals("a", operandTrace)
         operandTrace = ""; assertEquals(3, operandLoopCondition(false)); assertEquals("acacac", operandTrace)
         assertEquals(9, operandCatch(true)); assertEquals(0, operandCatch(false))
@@ -244,6 +260,14 @@ class OperandControlTransferTests {
         assertEquals("i", operandTrace)
     }
     @TestAttribute fun implicitEmitterOperandsAndSeparatelyStoredConstructorOperandsAreOrdered() {
+        assertEquals(9, operandClassReference(true))
+        assertEquals(23, operandClassReference(false))
+        operandTrace = ""; assertEquals(5, operandListIndexLoop()); assertEquals("ll", operandTrace)
+        assertEquals(5, operandListIndexBlock(true)); assertEquals(4, operandListIndexBlock(false))
+        operandTrace = ""; assertEquals(6, operandListIndexReturn("2")); assertEquals("l", operandTrace)
+        operandTrace = ""; assertEquals(9, operandListIndexReturn("x")); assertEquals("l", operandTrace)
+        assertEquals(6, operandListIndexTry("2")); assertEquals(4, operandListIndexTry("x"))
+        assertEquals(true, operandListContains("5")); assertEquals(false, operandListContains("x"))
         assertEquals(9, operandEnum(true))
         assertEquals(1, operandEnum(false))
         assertEquals(9, operandPlainEnum(true))

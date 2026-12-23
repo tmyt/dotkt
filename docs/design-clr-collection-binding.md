@@ -51,6 +51,13 @@ directly when it exists. The same runtime selector verifies eligibility, includi
 its immutable type/view decisions use weak keys, not collection-instance history. A missing exact view keeps the
 existing erased path. Value-returning Kotlin mutation slots take precedence over native old-value emulation.
 
+`size`, `isEmpty` and `[i]`, and iteration through a read-only view, remember their selected view and CLR members
+per runtime type, static view and family, with weak keys as well. Iteration through a mutable type has its own path
+and does not. An ambiguous selection is not remembered: it fails again on each read. COM objects and
+`IDynamicInterfaceCastable` types are selected anew each time, because their interfaces can depend on the instance.
+So are collectible types: a remembered selection references the runtime type, and a longer-lived static view would
+keep both alive.
+
 Authored Kotlin `MutableCollection.add` results use a dedicated Boolean-returning capability, including inherited
 and projected calls. It does not share the bulk-mutation capability: an unrelated override must not acquire a new
 implementation obligation. Only native void `Add` needs before/after Count emulation.

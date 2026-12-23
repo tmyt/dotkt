@@ -189,6 +189,7 @@ static partial class TypedPhysicalOperandNormalization
             {
                 BirCatch value => (value.Var.OrDefault(), value.ExcType.OrDefault()),
                 BirForArray value => (value.Var.OrDefault(), value.Elem.OrDefault()),
+                BirFor value => (value.Var.OrDefault(), new TypeNode.Fqn("System.Int32")),
                 BirForRange value => (value.Var.OrDefault(), new TypeNode.Fqn("System.Int32")),
                 _ => ((string)null, (TypeNode)null),
             };
@@ -456,10 +457,14 @@ static partial class TypedPhysicalOperandNormalization
             return children?.ToArray() ?? [];
         }
 
+        // CIL enters a protected region, returns, leaves the expression and runs localloc
+        // only with an empty stack. A throw discards the stack, and a conditional branch
+        // stays inside its own expression.
         static bool RunsStackBoundary(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return false;
-            if (node is BirTry or BirReturn or BirReturnExpression or BirBreak or BirContinue or BirGoto) return true;
+            if (node is BirTry or BirReturn or BirReturnExpression or BirBreak or BirContinue or BirGoto
+                or BirStackAllocation) return true;
             var boundary = false;
             node.VisitCurrentFrameSlots(child => { if (!boundary) boundary = RunsStackBoundary(child.Value); });
             return boundary;

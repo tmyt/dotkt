@@ -13,6 +13,8 @@ private fun nullableDispatch(relay: pluginprobe.api.Relay<String>?): String {
     val bound = relay!!::echo
     return bound(relay!!.echo(relay!![7]))
 }
+private enum class Density { LOW, MEDIUM, HIGH }
+private fun nullableOrdinal(density: Density?): Int = if (density == null) -1 else density.ordinal
 private fun compositeDiscard(value: Int): Any = value
 private fun observe(value: Int) { check(value == 0) }
 private fun withCompositeLocal() {
@@ -27,6 +29,7 @@ fun main() {
     check(pluginprobe.api.publishedAnswer() == 42)
     check(pluginprobe.api.publishedValue == 41)
     check(nullableDispatch(pluginprobe.api.TextRelay()) == "nullable receiver 7")
+    check(nullableOrdinal(Density.HIGH) == 2 && nullableOrdinal(Density.LOW) == 0 && nullableOrdinal(null) == -1)
     check(FixtureNative.CompositeRef.InternalTypesKeepClrVisibility())
     val match: MatchResult = Regex("source").find("source")!!
     check(FixtureNative.CompositeRef.EchoMatch(match) === match)

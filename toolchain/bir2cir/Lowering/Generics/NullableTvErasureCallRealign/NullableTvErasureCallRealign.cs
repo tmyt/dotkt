@@ -97,6 +97,7 @@ static partial class NullableTvErasureCallRealign
             _admittedOwners = _canonical._admittedOwners;
             _visibleThrough = index._visibleThrough ?? _canonical._admission;
             SourceApplicationOrder = index.SourceApplicationOrder?.CaptureView();
+            IsByRefLike = index.IsByRefLike;
             ByDeclarationOwner = index.ByDeclarationOwner;
             FileClasses = index.FileClasses;
             Ctors = index.Ctors;
@@ -118,6 +119,11 @@ static partial class NullableTvErasureCallRealign
         internal void RecordOwnerAdmission(string owner) => _canonical._admittedOwners.Add(owner, _canonical._admission);
 
         internal InnerApplicationOrder SourceApplicationOrder;
+        // Bodies hold Kotlin function values in their ordinary carrier. A captured slot states the same
+        // carrier; its source function type would become a cast that no stored function value satisfies.
+        internal ValueTypeOracle IsByRefLike = _ => false;
+        internal TypeNode CaptureSlot(TypeNode type)
+            => BirGraphValue.CopyType(FunctionValueRepresentation.RepresentType(type, IsByRefLike));
         public readonly Dictionary<string, Dictionary<string, DeclSig>> ByDeclarationOwner;
         // File facades are local owners but have no constructor rows.
         public readonly HashSet<string> FileClasses;
@@ -376,7 +382,14 @@ static partial class NullableTvErasureCallRealign
         => _refs != null && owner != null && _refs.TryNullableSlotsOfSelectedDeclaration(owner,
             selection.Identity, selection.AccessorKind, isStatic, argCount, methodArity,
             out var ret, out var parameters, out var refused)
-                ? new DeclSig { Ret = ret, Params = parameters, ParamsRefused = refused } : null;
+                ? ReferencedSignature(ret, parameters, refused) : null;
+
+    // A producer's metadata states source function types; uses need the carrier of the current bodies.
+    static DeclSig ReferencedSignature(TypeNode ret, TypeNode[] parameters, bool[] refused) => new() {
+        Ret = ReferencedSlot(ret), Params = parameters?.Select(ReferencedSlot).ToArray(), ParamsRefused = refused };
+
+    static TypeNode ReferencedSlot(TypeNode type)
+        => type == null ? null : FunctionValueRepresentation.RepresentType(type, _refs.IsByRefLikeFqn);
 
     // Fake override edges and native MethodDef keys are exact selections, too.
     static SelectedUse SelectReachedUse(UseSelection selection, TypeNode.Fqn owner, bool isStatic, int argCount,
@@ -397,7 +410,7 @@ static partial class NullableTvErasureCallRealign
                     argCount, methodArity, includeClosedPropertyReturn: false, includeUnchanged: false,
                     out ret, out ps, out refused, out declaring)
                 : false;
-        return found ? new(new DeclSig { Ret = ret, Params = ps, ParamsRefused = refused }, selection.Property, ownerArguments,
+        return found ? new(ReferencedSignature(ret, ps, refused), selection.Property, ownerArguments,
             DeclaringArguments: declaring.AppliedArguments(ownerArguments)) : new(null, false, ownerArguments);
     }
 

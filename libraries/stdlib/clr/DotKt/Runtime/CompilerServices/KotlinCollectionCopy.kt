@@ -23,16 +23,18 @@ private class CollectionCopySource(private val source: Any, private val preferre
             throw (failure.innerException ?: failure)
         }
         return CollectionCopyEnumerator(enumerator as ClrRawEnumerator,
-            projectedEnumeratorCurrent(enumerator, selected)) as ClrRawEnumerator
+            projectedEnumeratorCurrent(enumerator, selected), preferred.getGenericArguments()[0]) as ClrRawEnumerator
     }
 }
 
 // This is deliberately the native Current publication boundary: Cast<E> will
 // consume the exact construction element, not the source collection's ordinary T.
+// An object that implements a function type enters a delegate element as its callable view.
 private class CollectionCopyEnumerator(
-    private val enumerator: ClrRawEnumerator, private val value: ProjectedEnumeratorCurrent
+    private val enumerator: ClrRawEnumerator, private val value: ProjectedEnumeratorCurrent,
+    private val element: StarProjectionType
 ) : System.Collections.IEnumerator, System.IDisposable {
-    override val Current: Any? get() = value.current()
+    override val Current: Any? get() = kotlinFunctionSlot(value.current(), element)
     override fun MoveNext(): Boolean = enumerator.MoveNext()
     override fun Reset() = (enumerator as System.Collections.IEnumerator).Reset()
     override fun Dispose() {

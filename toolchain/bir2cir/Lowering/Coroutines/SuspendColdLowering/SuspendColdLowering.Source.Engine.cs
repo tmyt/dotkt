@@ -73,7 +73,6 @@ static partial class SuspendColdLowering
             body = mutableBody.ToArray();
             var live = SuspendLiveness.Analyze(body);
             FieldStorage(StateLabelField, IntTn, RoleMachinery, true, null);
-            if (_needSuspendGuard) FieldStorage(SuspendingField, BoolTn, RoleMachinery, true, null);
             if (_isMember) FieldStorage(ThisField, _selfType, RoleMachinery, true, null);
             if (_isLambda) foreach (var (name, type) in _captures) FieldStorage(name, type, RoleCapture, true, null);
             foreach (var parameter in _params) FieldStorage(parameter.Name, RequiredParamType(parameter), RoleParam, true, null);
@@ -86,7 +85,7 @@ static partial class SuspendColdLowering
             foreach (var statement in body) EmitStmt(statement, lowered);
             if (IsUnitTn(_resultType)) lowered.Add(Ret(UnitValue()));
             var invoke = new List<IBirStatement>();
-            if (_needSuspendGuard) invoke.Add(SetField(SuspendingField, BoolConst(false)));
+            if (_needSuspendGuard) invoke.Add(Var(SuspendingLocal, BoolTn, BoolConst(false)));
             if (_dispatch.Count > 0)
             {
                 // Suspension points arm the field for the next invocation. This invocation
@@ -229,7 +228,7 @@ static partial class SuspendColdLowering
                 foreach (var statement in region.Finally.Value) EmitStmt(statement, statements);
                 if (_needSuspendGuard)
                 {
-                    var skip = NextLabel(); statements.Insert(0, BrIf(FieldOf(SuspendingField, BoolTn), true, skip)); statements.Add(Label(skip));
+                    var skip = NextLabel(); statements.Insert(0, BrIf(Local(SuspendingLocal), true, skip)); statements.Add(Label(skip));
                 }
                 region.Finally = statements.ToArray();
             }
@@ -276,7 +275,10 @@ static partial class SuspendColdLowering
             if (node is BirNewSuspendLambda lambda) return RewriteSuspendLambdaNew(lambda);
             if (IsContextRead(node)) return CoroutineContextValue(true);
             if (SuspendIntrinsic(node) is { } intrinsic) return (BirGraphValue)EmitSuspendCoroutineCall(node, intrinsic, output);
-            if (node is BirValueBlock block && (HasOwnSuspensionSource(block) || EscapesExpression(block)))
+            // Only a suspension moves statements out of an expression. A return, throw
+            // or jump stays at its evaluation site: TypedPhysicalOperandNormalization
+            // gives it an empty stack after the operands before it have run.
+            if (node is BirValueBlock block && HasOwnSuspensionSource(block))
             {
                 SourceScopeBinding.BeginLifted(block, output);
                 foreach (var statement in block.Stmts.OrEmpty()) EmitStmt(statement, output);
@@ -286,7 +288,7 @@ static partial class SuspendColdLowering
             if (IsAwaitMarkerSource(node)) return (BirGraphValue)EmitAwaitPoint(node, output);
             if (node is BirCallStatic or BirCallInstance or BirFunctionInvoke or BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance
                 && TrySourceSuspension(node, out _)) return (BirGraphValue)EmitSuspensionPoint(node, output, expectedType);
-            if (node is BirConditional conditional && (HasOwnSuspensionSource(conditional) || EscapesExpression(conditional)))
+            if (node is BirConditional conditional && HasOwnSuspensionSource(conditional))
                 return (BirGraphValue)EmitCondValue(conditional, output, expectedType);
             var slots = new List<(string Field, BirGraphSlot Slot)>();
             node.VisitOwnChildSlots((field, _, slot) => slots.Add((field, slot)));
@@ -306,14 +308,13 @@ static partial class SuspendColdLowering
                 + $"and neither branch yields one (`then` = {Kind((BirGraphValue)conditional.Then.OrDefault())}, `else` = {Kind((BirGraphValue)conditional.Else.OrDefault())}), "
                 + "so the temporary that carries its value through the lowering would be untyped. An earlier lowering dropped a branch's type, or a branch's node kind needs an arm in bir-common/NodeType.cs.");
             if (StringCharSequenceBridge.CanRestoreMaterializedValue(destination, type)) type = AnyTn;
-            var spans = HasOwnSuspensionSource(conditional); var name = "__cond$" + ++_condCounter;
-            if (spans) FieldStorage(name, type, RoleCondResult, true, SuspendedCalleeInSource(conditional));
-            else output.Add(new BirVariable { Name = name, Type = type, Init = DefaultOf(type) });
+            var name = "__cond$" + ++_condCounter;
+            FieldStorage(name, type, RoleCondResult, true, SuspendedCalleeInSource(conditional));
             var otherwise = NextLabel(); var end = NextLabel();
             output.Add(BrIf(Rewrite(conditional.Cond.OrDefault(), output, BoolTn), false, otherwise));
             EmitCondBranch(conditional.Then.OrDefault(), output, name, type); output.Add(Goto(end)); output.Add(Label(otherwise));
             EmitCondBranch(conditional.Else.OrDefault(), output, name, type); output.Add(Label(end));
-            return spans ? FieldOf(name, type) : Local(name);
+            return FieldOf(name, type);
         }
 
         void EmitCondBranch(IBirExpression branch, List<IBirStatement> output, string name, TypeNode type)
@@ -333,14 +334,7 @@ static partial class SuspendColdLowering
                 case BirReturnExpression result: output.Add(new BirReturn { Value = OptionalField<IBirExpression>.Of(SourceScopeBinding.FinishLifted(scope, result.Value.OrDefault() ?? UnitValue())) }); return;
             }
             value = SourceScopeBinding.FinishLifted(scope, value);
-            output.Add(HasFieldStorage(name) ? SetField(name, value) : new BirSetLocal { Name = name, Value = OptionalField<IBirExpression>.Of(value) });
-        }
-
-        static bool EscapesExpression(BirGraphValue node)
-        {
-            if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node)) return false;
-            if (node is BirReturn or BirReturnExpression or BirThrow or BirThrowExpression or BirGoto or BirBreak or BirContinue) return true;
-            var found = false; node.VisitChildren(child => { if (!found) found = EscapesExpression(child); }); return found;
+            output.Add(SetField(name, value));
         }
 
         bool IsSuspendedRead(BirGraphValue node) => node is BirCallStatic call

@@ -104,6 +104,16 @@ class ImportedEnumLiteralTests {
     }
 
     @TestAttribute
+    fun nullableNativeEnumsReadTheirValue() {
+        fun order(value: OrderedU64?) = listOf<Any>(value!!.ordinal, value!! > OrderedU64.Zero, OrderedU64.Zero > value!!)
+        assertEquals(listOf<Any>(0, false, true), order(OrderedU64.High))
+        assertEquals(listOf<Any>(2, true, false), order(OrderedU64.Sparse))
+        fun unknown(value: TopCode?) = value!!.ordinal
+        assertEquals(0, unknown(TopCode.Sparse))
+        assertEquals(-1, unknown(EnumOrderApi.Unknown()))
+    }
+
+    @TestAttribute
     fun nativeOrderRetainsSignedAndUnsignedHighBits() {
         val u32 = EnumOrderApi.U32High()
         val u64 = EnumOrderApi.U64High()

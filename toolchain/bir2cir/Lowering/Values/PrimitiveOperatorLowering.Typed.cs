@@ -125,10 +125,15 @@ static partial class PrimitiveOperatorLowering
         var (symbol, form) = operation;
         if (form == OperatorForm.Binary)
         {
+            var left = TypedOperand(receiver, owner);
             var right = TypedOperand(args[0], memberCall.Sig.OrEmpty().ElementAtOrDefault(0));
             if (symbol is "<<" or ">>" or ">>>")
                 right = Binary("&", right, Integer(ShiftMask(ownerName)));
-            return TypedDeclaredReturn(memberCall, ownerName, Binary(symbol, TypedOperand(receiver, owner), right));
+            // A binOp has no result slot: its type is its left operand's. A receiver narrower than the declared
+            // result (Int + Long) widens here, while the selected operation still states that result.
+            else if (!NarrowResultFq.Contains(ownerName) && memberCall.Ret.OrDefault() is TypeNode.Fqn result)
+                left = ComparisonOperand(left, owner, result.Name);
+            return TypedDeclaredReturn(memberCall, ownerName, Binary(symbol, left, right));
         }
         return TypedDeclaredReturn(memberCall, ownerName, form == OperatorForm.Unary
             ? new BirUnaryOperation { Op = symbol, E = OptionalField<IBirExpression>.Of(TypedOperand(receiver, owner)) }

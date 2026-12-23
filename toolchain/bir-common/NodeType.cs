@@ -137,8 +137,8 @@ public static class NodeType
             case "cond":
             {
                 // An expression-level ternary (`if`-expr / elvis / when-expr): its unified branch type when the
-                // producer stamped one — and kotc's `!!`, elvis and safe-call desugars stamp NONE — else a BRANCH's.
-                // A branch that never yields a value (`x!!`'s `throw`, an elvis `return`) says nothing about the type
+                // producer stamped one — kotc's `!!` desugar, with its one value branch, stamps NONE — else a BRANCH's.
+                // A branch that never yields a value (`x!!`'s `throw`) says nothing about the type
                 // of the value the OTHER branch produces, so it may not answer while the other one can: the value of
                 // `{ var __nn = x; __nn != null ? __nn : throw }` is an `x`, not a `Nothing`.
                 if (TypeJson.Read(o["type"]) is TypeNode ct) return ct;
@@ -249,9 +249,9 @@ public static class NodeType
 
     /// <summary>
     /// The type a `valueBlock` produces: its `result`, derived with the block's OWN `var` declarations in scope. The
-    /// block IS their declaration site, so reading them keeps this node-local — and it is the only way the `!!`,
-    /// elvis and safe-call desugars can be typed at all, since kotc stamps neither the block, nor the `cond` it
-    /// results in, nor the `local` read of the temp the block declares: `{ var __nn = e; __nn != null ? __nn : throw }`
+    /// block IS their declaration site, so reading them keeps this node-local — and it is the only way the `!!`
+    /// desugar can be typed at all, since kotc stamps neither the block, nor the `cond` it results in, nor the
+    /// `local` read of the temp the block declares: `{ var __nn = e; __nn != null ? __nn : throw }`
     /// is typed only by `__nn`'s own declaration, one level below the result. A node the block does not declare falls
     /// back to the caller's FULL deriver, so an index-only kind (a call carrying no `sty`) still resolves there.
     /// </summary>
