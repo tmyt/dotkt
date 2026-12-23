@@ -391,6 +391,18 @@ class LocalClassTests {
         var total = 0
         for (i in 1..3) { class Row(val v: Int); total += Row(i * 10).v }  // local class in a loop
         assertEquals(60, total)                    // 60
+
+        val greeters = mutableListOf<DispatchCaptureGreeter>()
+        for (i in 0..1) {
+            greeters.add(object : DispatchCaptureGreeter {
+                override fun greet(): String {
+                    if (i == 0) return "first"
+                    return "next"
+                }
+            })
+        }
+        assertEquals("first", greeters[0].greet())
+        assertEquals("next", greeters[1].greet())
     }
 
 }

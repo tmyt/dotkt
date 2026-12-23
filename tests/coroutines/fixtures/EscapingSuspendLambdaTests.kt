@@ -36,6 +36,12 @@ class EscapingSuspendCarrierMemberExtension(private val base: Int) {
     fun run(): Int = "1234567".runCarrier()
 }
 
+open class EscapingSuspendLoader(val load: suspend () -> Int) {
+    constructor(value: Int) : this({ escapingSuspendCarrierAdd(value, 1) })
+}
+
+class EscapingSuspendServer(value: Int) : EscapingSuspendLoader({ escapingSuspendCarrierAdd(value, 2) })
+
 class EscapingSuspendLambdaTests {
     @TestAttribute
     fun escapingCapturingSuspendLambda() {
@@ -46,5 +52,7 @@ class EscapingSuspendLambdaTests {
         assertEquals(42, EscapingSuspendCarrierOuterCaptureCollision(10).run(27))
         assertEquals(42, escapingSuspendCarrierMachineryNames(10, 12, 20))
         assertEquals(42, EscapingSuspendCarrierMemberExtension(30).run())
+        assertEquals(41, blockOn(EscapingSuspendLoader(40).load))
+        assertEquals(42, blockOn(EscapingSuspendServer(40).load))
     }
 }

@@ -61,7 +61,7 @@ private fun <T: Comparable<T>> mergeSort(array: Array<T>, buffer: Array<T>, star
 }
 
 // Sort with comparator.
-private fun <T> mergeSort(array: Array<T>, start: Int, endInclusive: Int, comparator: Comparator<T>) {
+private fun <T> mergeSort(array: Array<T>, start: Int, endInclusive: Int, comparator: Comparator<in T>) {
     @Suppress("UNCHECKED_CAST")
     val buffer = arrayOfNulls<Any?>(array.size) as Array<T>
     val result = mergeSort(array, buffer, start, endInclusive, comparator)
@@ -71,7 +71,7 @@ private fun <T> mergeSort(array: Array<T>, start: Int, endInclusive: Int, compar
 }
 
 // Both start and end are inclusive indices.
-private fun <T> mergeSort(array: Array<T>, buffer: Array<T>, start: Int, end: Int, comparator: Comparator<T>): Array<T> {
+private fun <T> mergeSort(array: Array<T>, buffer: Array<T>, start: Int, end: Int, comparator: Comparator<in T>): Array<T> {
     if (start == end) {
         return array
     }
@@ -335,7 +335,7 @@ private fun quickSort(
  * Sorts the subarray specified by [fromIndex] (inclusive) and [toIndex] (exclusive) parameters
  * using the merge sort algorithm with the given [comparator].
  */
-internal fun <T> sortArrayWith(array: Array<out T>, fromIndex: Int, toIndex: Int, comparator: Comparator<T>) {
+internal fun <T> sortArrayWith(array: Array<out T>, fromIndex: Int, toIndex: Int, comparator: Comparator<in T>) {
     if (fromIndex < toIndex - 1) {
         @Suppress("UNCHECKED_CAST")
         mergeSort(array as Array<T>, fromIndex, toIndex - 1, comparator)

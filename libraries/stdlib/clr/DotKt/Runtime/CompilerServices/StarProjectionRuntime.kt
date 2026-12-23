@@ -1212,6 +1212,8 @@ private fun projectedOperationFamily(receiver: Any, sourceWitness: Any?, family:
         else projectedViewSelection(receiver, sourceWitness as StarProjectionType?, family).view
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("Contains(`0)", System.Collections.Generic.IReadOnlySet::class)
+@kotlin.clr.ClrRetainMethodMetadata("Contains(`0)", System.Collections.Generic.ICollection::class)
 internal fun projectedMembershipContainsErased(receiver: Any, sourceWitness: Any?, family: Int, element: Any?): Boolean? {
     // Authored default bodies may call the collection helpers themselves. They
     // retain Kotlin dispatch/iteration, rather than recursing through their slots.
@@ -1428,6 +1430,7 @@ internal fun projectedMutableCollectionCountErased(receiver: Any): Int {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
 internal fun mutableCollectionCountErased(receiver: Any): Int = try {
     erasedMutableCollectionMethod(receiver, "get_Count", 0)
         .invoke(receiver, arrayOfNulls<Any?>(0)) as Int
@@ -1453,6 +1456,7 @@ internal fun mutableCollectionAddErased(receiver: Any, element: Any?): Boolean {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("Remove(`0)", System.Collections.Generic.ICollection::class)
 internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolean = try {
     erasedMutableCollectionMethod(receiver, "Remove", 1).invoke(receiver, arrayOf(element)) as Boolean
 } catch (failure: StarProjectionInvocationException) {
@@ -1460,6 +1464,8 @@ internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolea
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("Clear()", System.Collections.Generic.ICollection::class)
+@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
 internal fun mutableCollectionReplaceErased(receiver: Any, elements: Array<Any?>) {
     val clear = erasedMutableCollectionMethod(receiver, "Clear", 0)
     val add = erasedMutableCollectionMethod(receiver, "Add", 1)
@@ -1482,6 +1488,7 @@ internal fun mutableListGetErased(receiver: Any, index: Int, sourceWitness: Any?
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("set_Item(System.Int32,`0)", System.Collections.Generic.IList::class)
 internal fun mutableListSetErased(receiver: Any, index: Int, element: Any?, sourceWitness: Any? = null) {
     val selection = mutableListSelection(receiver, sourceWitness)
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) {
@@ -1497,6 +1504,8 @@ internal fun mutableListSetErased(receiver: Any, index: Int, element: Any?, sour
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
+@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
 internal fun mutableListAddErased(receiver: Any, element: Any?, sourceWitness: Any?): Boolean {
     val slots = receiver as? KotlinMutableCollectionAddSlot
     if (slots != null) return slots.dotktAdd(element)
@@ -1605,10 +1614,12 @@ private fun invokeIteratorErased(receiver: Any, openInterface: String, name: Str
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("hasNext()", Iterator::class)
 internal fun listIteratorHasNextErased(receiver: Any): Boolean =
     invokeIteratorErased(receiver, "kotlin.collections.Iterator`1", "hasNext", arrayOfNulls<Any?>(0)) as Boolean
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("next()", Iterator::class)
 internal fun listIteratorNextErased(receiver: Any): Any? {
     val values = receiver as? KotlinIteratorValueSlot
     if (values != null) return values.dotktNextValue()
@@ -1616,10 +1627,12 @@ internal fun listIteratorNextErased(receiver: Any): Any? {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("hasPrevious()", ListIterator::class)
 internal fun listIteratorHasPreviousErased(receiver: Any): Boolean =
     invokeIteratorErased(receiver, "kotlin.collections.ListIterator`1", "hasPrevious", arrayOfNulls<Any?>(0)) as Boolean
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("previous()", ListIterator::class)
 internal fun listIteratorPreviousErased(receiver: Any): Any? {
     val values = receiver as? KotlinListIteratorValueSlot
     if (values != null) return values.dotktPreviousValue()
@@ -1627,19 +1640,23 @@ internal fun listIteratorPreviousErased(receiver: Any): Any? {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("nextIndex()", ListIterator::class)
 internal fun listIteratorNextIndexErased(receiver: Any): Int =
     invokeIteratorErased(receiver, "kotlin.collections.ListIterator`1", "nextIndex", arrayOfNulls<Any?>(0)) as Int
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("previousIndex()", ListIterator::class)
 internal fun listIteratorPreviousIndexErased(receiver: Any): Int =
     invokeIteratorErased(receiver, "kotlin.collections.ListIterator`1", "previousIndex", arrayOfNulls<Any?>(0)) as Int
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("set(System.Object)", MutableListIterator::class)
 internal fun mutableListIteratorSetErased(receiver: Any, element: Any?) {
     invokeIteratorErased(receiver, "kotlin.collections.MutableListIterator`1", "set", arrayOf(element))
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("add(System.Object)", MutableListIterator::class)
 internal fun mutableListIteratorAddErased(receiver: Any, element: Any?) {
     invokeIteratorErased(receiver, "kotlin.collections.MutableListIterator`1", "add", arrayOf(element))
 }
@@ -1665,6 +1682,7 @@ internal fun mutableIteratorNextErased(receiver: Any): Any? {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("remove()", MutableIterator::class)
 internal fun mutableIteratorRemoveErased(receiver: Any) {
     try {
         erasedMutableIteratorMethod(receiver, "remove").invoke(receiver, arrayOfNulls<Any?>(0))

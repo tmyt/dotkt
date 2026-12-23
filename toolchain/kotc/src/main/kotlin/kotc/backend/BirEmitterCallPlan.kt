@@ -26,9 +26,12 @@ internal class DefaultTypeFrame(
 	val values: ((IrType) -> IrType)? = null,
 	val arguments: ((IrType) -> IrType?)? = null,
 	val callerBounds: Map<IrTypeParameter, DefaultTypeFrame> = emptyMap(),
+	// Only the explicit IR tree is closed. A lifted classifier's implicit arguments
+	// come from its declaration and still need the original use-site substitution.
+	val implicitArguments: DefaultTypeFrame? = null,
 ) {
 	fun boundsFrame(parameter: IrTypeParameter): DefaultTypeFrame = callerBounds[parameter] ?: this
-	val closed: DefaultTypeFrame = if (values == null) this else DefaultTypeFrame(callerBounds = callerBounds)
+	val closed: DefaultTypeFrame = if (values == null) this else DefaultTypeFrame(callerBounds = callerBounds, implicitArguments = this)
 }
 
 internal inline fun <T> BirEmitter.withDefaultTypeFrame(frame: DefaultTypeFrame, emit: () -> T): T {

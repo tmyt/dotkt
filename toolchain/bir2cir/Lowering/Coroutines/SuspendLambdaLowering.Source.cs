@@ -23,8 +23,8 @@ static partial class SuspendLambdaLowering
                 var name = owner.Name.Value;
                 foreach (var method in owner.Methods.OrEmpty()) WalkMethod(method, name, owner);
                 foreach (var constructor in owner.Ctors.OrEmpty())
-                    if (constructor.Body.HasValue)
-                        WalkStatements(constructor.Body.Value, name + "_ctor", owner, name, ExtensionReceiver(constructor), null);
+                    // Delegation arguments and pre-statements share the constructor's lexical frame.
+                    Walk(constructor, name + "_ctor", owner, name, ExtensionReceiver(constructor), null);
                 foreach (var field in owner.Fields.OrEmpty()) WalkField(field, name, owner);
             }
             if (appended.Count != 0)
@@ -106,7 +106,8 @@ static partial class SuspendLambdaLowering
                             ? outerSelf != null ? (IBirExpression)new BirLocal { Name = outerSelf } : new BirThis()
                             : new BirLocal { Name = capture.Name.OrDefault() };
                     if (capture.Outer.OrDefault()) MarkOuter(argument);
-                    arguments.Add(argument);
+                    // Construction operands run in the enclosing frame, not the lambda's body frame.
+                    arguments.Add((IBirExpression)Walk((BirGraphValue)argument, context, owner, ownerName, outerSelf, methodParameters));
                     var parameter = TypedExecutableFrames.RewriteType(capture.Type.Value, variable => variable.Scope == "method"
                         ? new TypeNode.Tv("type", prefix + variable.I) : null);
                     if (application.Args is { } applied) parameter = SupertypeGraph.SubstOwnerTvs(parameter, applied);

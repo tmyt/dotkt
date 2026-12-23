@@ -12,8 +12,28 @@ Early coroutine resumption no longer changes values captured by an inlined
 suspension block. As in C#, a struct awaiter's `OnCompleted` now runs on a copy:
 changes to the struct itself no longer affect `GetResult` or the next await.
 
+References to ordinary functions and constructors now work when Kotlin
+adapts them to a suspend function type.
+
+Generic suspend overrides, open methods and interface defaults now preserve
+suspension when the body needs additional type representations for nullable
+results or collection elements.
+
+Constructor delegation through `this(...)` or `super(...)` now accepts
+suspend lambdas and suspend function references.
+
+Generic default arguments can now construct anonymous implementations that
+capture the declaring function's type parameters, regardless of call order.
+
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
+
+NativeAOT builds now support comparator-based sorting, set membership,
+backward list iteration and removal through mutable map views without
+extra linker roots.
+
+Object expressions in `for` loops now compile when their methods contain
+branches or loops, and keep the values captured in each iteration.
 
 Function values and callable references now implement Kotlin fun interfaces
 at SAM conversion sites, including interfaces imported from another assembly.

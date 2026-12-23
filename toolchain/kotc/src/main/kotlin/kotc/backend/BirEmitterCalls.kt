@@ -380,13 +380,13 @@ private fun BirEmitter.fillOmitted(
 				// non-generic caller left `G`'s `!0` as the owner of the `v` read (InvalidProgramException at load).
 				val savedCopyDefault = activeDataClassCopyDefault
 				activeDataClassCopyDefault = callee is IrSimpleFunction && isDataClassCopy(callee)
-				try { withDefaultExpressionSource(callee) { expr(def) } }
+				try { withDefaultExpressionSource(callee, def) { expr(def) } }
 				finally {
 					activeDataClassCopyDefault = savedCopyDefault
 					saved.forEach { (d, prev) -> if (prev != null) captureSubst[d] = prev else captureSubst.remove(d) }
 				}
 			}
-			else -> { stableFill = isStableValue(def); withDefaultExpressionSource(callee) { argExpr(def, p) } }
+			else -> { stableFill = isStableValue(def); withDefaultExpressionSource(callee, def) { argExpr(def, p) } }
 		}
 		if (emitted == null) return null
 		// A filled default is a call-site VALUE like any other: under a plan it becomes a default-phase binding, so a
@@ -397,12 +397,12 @@ private fun BirEmitter.fillOmitted(
 }
 
 /** Defaults retain their originating source facts even when rendered into a different caller file. */
-private inline fun <T> BirEmitter.withDefaultExpressionSource(callee: IrFunction, render: () -> T): T {
+private inline fun <T> BirEmitter.withDefaultExpressionSource(callee: IrFunction, def: IrExpression, render: () -> T): T {
 	var owner = callee.parent
 	while (owner is IrDeclaration) owner = owner.parent
 	val saved = fileEntry
 	fileEntry = (owner as? IrFile)?.fileEntry ?: saved
-	return try { render() } finally { fileEntry = saved }
+	return try { withClonedLocalFunctionIds(def, render) } finally { fileEntry = saved }
 }
 
 /** How a plan binding's ROLE names this callee to a reader: a constructor by its class, anything else by its name. */

@@ -23,7 +23,8 @@ open class OwnerSuspendSink<in T> {
 }
 
 open class OwnerSuspendAnimal
-class OwnerSuspendDog : OwnerSuspendAnimal() {
+interface OwnerSuspendPet
+class OwnerSuspendDog : OwnerSuspendAnimal(), OwnerSuspendPet {
     override fun toString(): String = "dog"
 }
 
@@ -93,6 +94,27 @@ private fun ownerSuspendRun(expected: String, body: suspend (suspend () -> Unit)
     assertEquals(expected, actual)
 }
 
+private suspend fun <T> ownerSuspendWithin(block: suspend () -> T): T = block()
+
+private interface OwnerSuspendStore {
+    suspend fun <T : Any> find(read: () -> T, pause: suspend () -> Unit): T?
+    suspend fun <T : Any> all(read: () -> T, pause: suspend () -> Unit): List<T> {
+        pause()
+        return listOf(read())
+    }
+}
+
+private open class OwnerSuspendMemory(private val empty: Boolean = false) : OwnerSuspendStore {
+    override suspend fun <T : Any> find(read: () -> T, pause: suspend () -> Unit): T? =
+        ownerSuspendWithin { pause(); if (empty) null else read() }
+
+    open suspend fun <T> pets(read: () -> T, pause: suspend () -> Unit): Any
+        where T : OwnerSuspendAnimal, T : OwnerSuspendPet {
+        pause()
+        return listOf(read())
+    }
+}
+
 class OwnerConstrainedSuspendTests {
     @TestAttribute
     fun ownerAndMethodFramesSurviveSuspensionAndOverrides() {
@@ -118,5 +140,10 @@ class OwnerConstrainedSuspendTests {
         ownerSuspendRun("2") { pause -> projected.size(mutableListOf<Any>(1, 2), pause) }
         val projectedStrings: OwnerSuspendProjectedValue<String> = OwnerSuspendProjectedValue<Nothing>()
         ownerSuspendRun("1") { pause -> projectedStrings.size(mutableListOf("text"), pause) }
+        val store: OwnerSuspendStore = OwnerSuspendMemory()
+        ownerSuspendRun("text") { pause -> store.find({ "text" }, pause)!! }
+        ownerSuspendRun("empty") { pause -> OwnerSuspendMemory(true).find({ 42 }, pause)?.toString() ?: "empty" }
+        ownerSuspendRun("42") { pause -> store.all({ 42 }, pause).single().toString() }
+        ownerSuspendRun("dog") { pause -> (OwnerSuspendMemory().pets({ OwnerSuspendDog() }, pause) as List<*>).single().toString() }
     }
 }

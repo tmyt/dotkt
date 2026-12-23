@@ -541,6 +541,21 @@ private fun <T, U> defaultArgLocalFrame(again: Boolean, block: () -> Int = {
     withDefault()
 }): Int = if (again) defaultArgLocalFrame<U, T>(false) else block()
 
+// Reach the default from a different generic frame before emitting its declaration.
+private fun <A, B> defaultArgForwardReader(a: A, b: B): B = defaultArgRead(b)
+private interface DefaultArgReader<T> { fun get(): T }
+private fun <T> defaultArgRead(x: T, reader: DefaultArgReader<T> = run {
+    var current = x
+    val result = object : DefaultArgReader<T> {
+        override fun get(): T {
+            val value = current
+            current = x
+            return value
+        }
+    }
+    result
+}): T = reader.get()
+
 class DefaultArgumentTests {
     @TestAttribute
     fun defaultArguments() {
@@ -560,6 +575,8 @@ class DefaultArgumentTests {
         assertEquals("Hello, Kotlin?", defaultArgGreet("Kotlin", punct = "?"))                     // Hello, Kotlin?
         assertEquals(17, defaultArgLocalFunction())
         assertEquals(41, defaultArgLocalFrame<String, Int>(true))
+        assertEquals("ok", defaultArgForwardReader(1, "ok"))
+        assertEquals(42, defaultArgRead(42))
     }
 
     @TestAttribute
