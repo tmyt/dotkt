@@ -6,6 +6,8 @@ import roundtrip.basicenum.BasicEnumHolder
 import roundtrip.basicenum.GenericBasicEnumHolder
 import roundtrip.basicenum.producerBasicOrdinal
 import roundtrip.basicenum.producerGenericOrdinal
+import roundtrip.basicenum.producerNullableOrder
+import roundtrip.clrenum.OrderedCode
 import roundtrip.entries.BasicEntry
 
 private fun <E : Enum<E>> consumerGenericOrdinal(value: E): Int = value.ordinal
@@ -54,5 +56,17 @@ class BasicEnumOrdinalRoundtripTests {
         assertEquals(1, consumerGenericOrdinal(GenericBasicEnumHolder.Nested.LAST))
         assertEquals(1, producerGenericOrdinal(GenericBasicEnumHolder.Nested.LAST))
         assertEquals(1, consumerReifiedOrdinal(GenericBasicEnumHolder.Nested.LAST))
+    }
+
+    @TestAttribute
+    fun nullableImportedEnumsReadTheirValue() {
+        fun nested(value: BasicEnumHolder.Nested?) = listOf<Any>(value!!.ordinal, value!! > BasicEnumHolder.Nested.SECOND)
+        assertEquals(listOf<Any>(0, false), nested(BasicEnumHolder.Nested.FIRST))
+        assertEquals(listOf<Any>(2, true), nested(BasicEnumHolder.Nested.LAST))
+        assertEquals(listOf<Any>(0, false), producerNullableOrder(BasicEnumHolder.Nested.FIRST))
+        assertEquals(listOf<Any>(2, true), producerNullableOrder(BasicEnumHolder.Nested.LAST))
+        fun explicit(value: OrderedCode?) = listOf<Any>(value!!.ordinal, OrderedCode.NEGATIVE < value!!)
+        assertEquals(listOf<Any>(0, false), explicit(OrderedCode.FIRST))
+        assertEquals(listOf<Any>(2, true), explicit(OrderedCode.ZERO))
     }
 }

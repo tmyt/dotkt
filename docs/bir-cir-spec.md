@@ -939,6 +939,10 @@ node-format stability is achieved DECLARATIVELY, in three parts:
    node model, the validator is node-format's ONLY structural safety net (contrast `Type`, which is drift-proof
    by construction). Therefore the validator is NOT deferred to last; it lands early enough to guard the flip.
 
+`enumOrdinal` names its enum in `type`. In BIR its operand `e` can still have the type `E?`, when the source has
+established that it is not null. bir2cir converts the operand explicitly to `type` unless the enum is a rich one, whose
+ordinal is a field read. In CIR the operand is therefore always a value of the enum.
+
 `enumBits` is a CIR-only physical reinterpretation node with the exact shape
 `{"k":"enumBits","type":<enum Type>,"underlying":<integral Type>,"e":<expression>}`. bir2cir authors it only
 after resolving a typed Kotlin enum operation against the selected CLR reference universe. Its `e` is already an
