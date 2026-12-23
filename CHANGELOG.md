@@ -8,8 +8,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 Reading a write-only CLR property now reports a Kotlin source error instead
 of failing during BIR emission. Assignments still call the selected setter.
 
-Local functions that update a captured variable now write to its original
-location even when a later argument suspends.
+Local functions that update a captured variable and calls with `byref`
+arguments now preserve the original storage and evaluation order when
+a later argument suspends.
 
 Referencing a CLR library no longer fails when a property setter omits the
 optional parameter metadata row. Setter-only properties and named attribute

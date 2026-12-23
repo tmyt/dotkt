@@ -138,7 +138,14 @@ static class TypedCallEvalLowering
             {
                 if (IsLvalueFormer(value))
                 {
-                    PinLocationOperands(value, statements, isValue);
+                    var acrossSuspension = force?[index] == true;
+                    PinLocationOperands(value, statements, isValue, acrossSuspension);
+                    // A managed pointer cannot span suspension. Take and discard
+                    // the address now for its checks, then reuse the pinned path.
+                    if (acrossSuspension && binding.Phase.OrDefault() == "arg"
+                        && StoragePath(value) is not (BirLocal or BirThis))
+                        statements.Add(new BirExpressionStatement { Expr = Field(new BirByRefOf {
+                            Inner = Field(Expr(Graph(value).DeepClone())) }) });
                     replacements[ids[index]] = value;
                 }
                 else
@@ -267,9 +274,19 @@ static class TypedCallEvalLowering
         return false;
     }
 
+    // *(&slot) annotates a narrowed pointee; keep the annotation on the
+    // original operand but pin the storage path, never the managed pointer.
+    static IBirExpression StoragePath(IBirExpression location)
+    {
+        while (location is BirByRefLoad { Ptr.Value: BirByRefOf { Inner.Value: { } inner } })
+            location = inner;
+        return location;
+    }
+
     internal static bool IsPinnedLocation(IBirExpression location, Func<IBirExpression, bool> settled,
         ValueTypeOracle isValue)
     {
+        location = StoragePath(location);
         if (!IsLvalueFormer(location)) return settled(location);
         foreach (var slot in LocationOperands(location))
             if (IsStoragePathOperand(location, slot, isValue)
@@ -278,12 +295,15 @@ static class TypedCallEvalLowering
         return true;
     }
 
-    static void PinLocationOperands(IBirExpression location, List<IBirStatement> statements, ValueTypeOracle isValue)
+    static void PinLocationOperands(IBirExpression location, List<IBirStatement> statements, ValueTypeOracle isValue,
+        bool acrossSuspension)
     {
+        if (acrossSuspension) location = StoragePath(location);
         foreach (var slot in LocationOperands(location))
         {
-            if (IsStoragePathOperand(location, slot, isValue)) PinLocationOperands(Expr(slot.Value), statements, isValue);
-            else if (!StaysWithoutPin(Expr(slot.Value)))
+            if (IsStoragePathOperand(location, slot, isValue))
+                PinLocationOperands(Expr(slot.Value), statements, isValue, acrossSuspension);
+            else if (!StaysWithoutPin(Expr(slot.Value)) || acrossSuspension && slot.Value is BirLocal)
             {
                 var value = slot.Value;
                 // Pin a dereference's pointer with its requested element. Deriving its type from

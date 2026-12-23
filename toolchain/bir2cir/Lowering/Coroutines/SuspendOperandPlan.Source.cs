@@ -302,7 +302,7 @@ static partial class SuspendColdLowering
                 ? declaration.Role : null;
             var binding = new BirCallBinding {
                 Id = id, Phase = order.HasReceiver && index == 0 ? "recv" : "arg",
-                Kind = order.PreservesLocation(index, parameters) ? "address" : "value",
+                Kind = force[index] && order.PreservesLocation(index, parameters) ? "address" : "value",
                 Stable = stable, Role = inherited ?? role, Expr = SourceOperandField(operand),
             };
             var read = new BirBindingReference { Id = id };
