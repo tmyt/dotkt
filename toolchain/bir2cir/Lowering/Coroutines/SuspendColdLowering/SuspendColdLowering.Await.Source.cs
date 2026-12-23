@@ -106,7 +106,7 @@ static partial class SuspendColdLowering
                     OwnerType = _smTypeInst, CalleeOwner = _smTypeInst, Method = callback.Name.Value, Virtual = false, Recv = new BirThis(),
                     LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(callback),
                 } }, VoidTn)) });
-            if (_needSuspendGuard) output.Add(SetField(SuspendingField, BoolConst(true)));
+            if (_needSuspendGuard) output.Add(SetLocal(SuspendingLocal, BoolConst(true)));
             output.Add(Ret(Suspended()));
             EmitResumeLabel(output, after);
             var result = AwaiterCall(chain.GetResult, awaiterType, FieldOf(awaiterField, awaiterType),

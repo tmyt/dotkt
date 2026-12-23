@@ -41,7 +41,9 @@ static partial class SuspendColdLowering
         const string RootContinuationLocal = "dotkt$sm$root";
         const string BridgeResultLocal = "dotkt$sm$bridgeResult";
         const string BridgeExceptionLocal = "dotkt$sm$exception";
-        const string SuspendingField = "$suspending";
+        // Set when this invocation leaves because it suspends, so that a finally does not run.
+        // Another thread can already be resuming the machine then, so this must stay a local.
+        const string SuspendingLocal = "dotkt$sm$suspending";
         const string ActionFqn = "System.Action";
 
         readonly SuspendModuleContext _module;
