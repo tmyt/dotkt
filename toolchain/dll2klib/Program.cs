@@ -2061,9 +2061,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             var propertyType = getter is not null
                 ? ProjectReturn(accessors.Getter, getter.Value, signature.ReturnType, names, signatures, context)
                 : ProjectType(
-                    PhysicalParameters(setter!.Value).Last().Handle,
+                    ParameterSlot(_md, representative, 1),
                     signature.ReturnType,
-                    representative.GetDeclaringType(),
+                    accessors.Setter,
                     names,
                     signatures,
                     context);
@@ -2519,8 +2519,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var signature = method.DecodeProjectedSignature(setter.Signatures, context);
                 propertyType = ProjectInheritedType(
                     setter.Reader,
-                    method.GetParameters().FirstOrDefault(handle =>
-                        setter.Reader.GetParameter(handle).SequenceNumber == signature.ParameterTypes.Length),
+                    ParameterSlot(setter.Reader, method, signature.ParameterTypes.Length),
                     SubstituteTypeParameters(signature.ParameterTypes[^1], setter.InterfaceArguments),
                     setter.Declaration,
                     setter.Signatures, ownerArguments: setter.InterfaceArguments);
@@ -3285,8 +3284,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var propertyType = !accessors.Getter.IsNil
                     ? ProjectInheritedReturn(reader, representativeHandle, representative, signature.ReturnType, decoder)
                     : ProjectInheritedType(reader,
-                        representative.GetParameters().FirstOrDefault(parameter =>
-                            reader.GetParameter(parameter).SequenceNumber == 1),
+                        ParameterSlot(reader, representative, 1),
                         signature.ReturnType, representativeHandle, decoder);
                 // Carriers and NRT describe the declaration's type tree, before owner arguments expand it.
                 propertyType = SubstituteTypeParameters(propertyType, arguments);
@@ -5009,7 +5007,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var signature = marker.DecodeProjectedSignature(signatures, context);
         // Roslyn omits the Param row when the synthetic receiver parameter has an empty metadata name. Its type is
         // still present in the method signature; a nil slot correctly falls back to the marker method's NRT context.
-        var parameterHandle = PhysicalParameters(marker).Select(parameter => parameter.Handle).FirstOrDefault();
+        var parameterHandle = ParameterSlot(_md, marker, 1);
         var receiver = ProjectType(
             parameterHandle,
             signature.ParameterTypes.Single(),
@@ -5284,9 +5282,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             var type = !accessors.Getter.IsNil
                 ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
                 : ProjectType(
-                    PhysicalParameters(method).Last().Handle,
+                    ParameterSlot(_md, method, sig.ParameterTypes.Length + 1),
                     sig.ReturnType,
-                    handle,
+                    methodHandle,
                     names,
                     signatures,
                     context);
@@ -5317,10 +5315,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             else if (!_attrs.IsDotKtAssembly && sig.ParameterTypes.Length != 0)
             {
-                var receiverHandle = method.GetParameters()
-                    .Select(h => (Handle: h, Row: _md.GetParameter(h)))
-                    .First(x => x.Row.SequenceNumber == 1).Handle;
-                projected.ReceiverType = ProjectType(receiverHandle, sig.ParameterTypes[0], handle, names, signatures, context);
+                var receiverHandle = ParameterSlot(_md, method, 1);
+                projected.ReceiverType = ProjectType(receiverHandle, sig.ParameterTypes[0], methodHandle, names, signatures, context);
             }
             ApplyAccessorFlags(projected, accessors.Getter, accessors.Setter);
             var getterIdentity = accessors.Getter.IsNil
@@ -5937,6 +5933,11 @@ internal sealed partial class AssemblyScanner : IDisposable
         return property;
     }
 
+    // Param rows are optional (ECMA-335 II.22.33). Look up annotations by signature
+    // position, never by row order: a missing row leaves a nil slot for ProjectType.
+    private static ParameterHandle ParameterSlot(MetadataReader reader, MethodDefinition method, int sequence) =>
+        method.GetParameters().FirstOrDefault(handle => reader.GetParameter(handle).SequenceNumber == sequence);
+
     private List<(ParameterHandle Handle, Parameter Row)> PhysicalParameters(MethodDefinition method) =>
         method.GetParameters()
             .Select(h => (Handle: h, Row: _md.GetParameter(h)))
@@ -6363,13 +6364,10 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (!seen.Add(name))
                 throw new InvalidDataException(
                     $"CLR attribute '{MetadataTypeName(owner)}' declares duplicate named argument '{name}'");
-            var valueParameter = setter.GetParameters()
-                .Select(parameterHandle => (Handle: parameterHandle, Row: _md.GetParameter(parameterHandle)))
-                .Single(parameter => parameter.Row.SequenceNumber == 1).Handle;
             var type = ProjectType(
-                valueParameter,
+                ParameterSlot(_md, setter, 1),
                 signature.ReturnType,
-                owner,
+                accessors.Setter,
                 names,
                 signatures,
                 context);

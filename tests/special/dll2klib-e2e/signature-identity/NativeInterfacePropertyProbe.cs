@@ -32,11 +32,34 @@ internal static class NativeInterfacePropertyProbe
         owner.DefineProperty("Physical", PropertyAttributes.None, typeof(int), Type.EmptyTypes).SetGetMethod(getter);
         owner.DefineMethodOverride(getter, slot);
         owner.CreateType();
+
+        // DefineMethod supplies the signature; omit DefineParameter for the setter value.
+        void AddProperty(string name, Type parent, bool readable)
+        {
+            var type = module.DefineType("Fixture." + name, TypeAttributes.Public, parent);
+            type.DefineDefaultConstructor(MethodAttributes.Public);
+            var property = type.DefineProperty("Text", PropertyAttributes.None, typeof(string), Type.EmptyTypes);
+            const MethodAttributes flags = MethodAttributes.Public | MethodAttributes.SpecialName;
+            var setter = type.DefineMethod("set_Text", flags, typeof(void), [typeof(string)]);
+            setter.GetILGenerator().Emit(OpCodes.Ret);
+            property.SetSetMethod(setter);
+            if (readable)
+            {
+                var reader = type.DefineMethod("get_Text", flags, typeof(string), Type.EmptyTypes);
+                var body = reader.GetILGenerator();
+                body.Emit(OpCodes.Ldnull);
+                body.Emit(OpCodes.Ret);
+                property.SetGetMethod(reader);
+            }
+            type.CreateType();
+        }
+        AddProperty("LabelAttribute", typeof(Attribute), readable: true);
+        AddProperty("SetterOnly", typeof(object), readable: false);
         var dll = Path.Combine(root, "PropertyDeltaProjection.dll");
         assembly.Save(dll);
         var output = Path.Combine(root, "property-projection");
         var response = Path.Combine(root, "properties.rsp");
-        File.WriteAllLines(response, [dll]);
+        File.WriteAllLines(response, [dll, typeof(object).Assembly.Location]);
         var result = (Task<int>)main.Invoke(null, [new[] { "--out", output, "@" + response }])!;
         if (result.GetAwaiter().GetResult() != 0) throw new Exception("interface property fixture failed projection");
         using var library = ZipFile.OpenRead(Path.Combine(output, "PropertyDeltaProjection.klib"));
@@ -52,5 +75,15 @@ internal static class NativeInterfacePropertyProbe
         if (!Properties("NativeOnly").Contains("Value"))
             throw new Exception("a differently named physical getter suppressed the native interface property");
         Console.WriteLine("Native interface property with a differently named explicit implementation: PASS");
+        var argument = Items(classes["LabelAttribute"], "Constructor")
+            .SelectMany(ctor => Items(ctor, "ValueParameter")).Single();
+        var writeOnly = Items(classes["SetterOnly"], "Property").Single();
+        var value = Get(writeOnly, "SetterValueParameter");
+        string TypeName(object parameter) =>
+            names[(int)Get(qualified[(int)Get(Get(parameter, "Type"), "ClassName")], "ShortName")];
+        if (names[(int)Get(argument, "Name")] != "Text" || TypeName(argument) != "String" ||
+            names[(int)Get(writeOnly, "Name")] != "Text" || TypeName(value) != "String")
+            throw new Exception("missing setter Param row changed the projected property or named argument");
+        Console.WriteLine("Setter value types without Param rows: PASS");
     }
 }
