@@ -24,6 +24,10 @@ optional parameter metadata row. Setter-only properties and named attribute
 arguments now honor the setter's nullable context when the parameter has no
 explicit nullability annotation.
 
+Generic Kotlin virtual slots now reserve storage arguments for covariant
+overrides, including default implementations in another assembly. Rebuild
+the declaring library and its consumers together.
+
 Calling a top-level `CharSequence` extension property on a string now uses
 the getter's actual parameter type, avoiding invalid IL and incorrect results.
 

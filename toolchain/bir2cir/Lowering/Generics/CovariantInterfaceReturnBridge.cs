@@ -45,7 +45,7 @@ static partial class CovariantInterfaceReturnBridge
             if (implementation != slots[index] && !BirTypeLowering.SamePhysicalSlotType(slots[index],
                 implementation,
                 SlotProjection(refs, isValue),
-                returnPosition: false)) return false;
+                returnPosition: false, compareSlotOwners: true)) return false;
         }
         return true;
     }

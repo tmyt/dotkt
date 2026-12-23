@@ -3,6 +3,13 @@ import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 
 private open class CovariantBase(val value: Int)
 private class CovariantDerived(value: Int) : CovariantBase(value)
+private interface CovariantFactory {
+    fun <V : Any> make(values: List<V>): CovariantBase
+}
+private class StoredResult<V : Any>(val item: V) : CovariantBase(7)
+private class CovariantFactoryImpl : CovariantFactory {
+    override fun <V : Any> make(values: List<V>): StoredResult<V> = StoredResult(values[0])
+}
 private interface CovariantBox<out T> {
     val item: T
 }
@@ -102,6 +109,9 @@ private class CovariantNothingMaker : CovariantMaker {
 class CovariantInterfaceReturnTests {
     @TestAttribute
     fun nestedCovariantReturnUsesExactClrSlotBridge() {
+        val factory: CovariantFactory = CovariantFactoryImpl()
+        assertEquals(7, factory.make(listOf("a")).value)
+
         val concrete: CovariantBox<CovariantDerived> = CovariantSlotImpl().boxed
         assertEquals(42, concrete.item.value)
 

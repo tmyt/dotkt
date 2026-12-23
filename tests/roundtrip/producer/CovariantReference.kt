@@ -30,6 +30,11 @@ interface ReferencedCovariantRoot<T> {
 
 interface ReferencedCovariantSlot : ReferencedCovariantRoot<ReferencedCovariantValue>
 
+interface FactoryResult<V> { fun read(): Any }
+interface ReferencedFactory {
+    fun <V : Any> create(value: (Int) -> V): FactoryResult<V>
+}
+
 abstract class EntrySource {
     abstract fun entry(): MutableMap.MutableEntry<String, Int>
 }
