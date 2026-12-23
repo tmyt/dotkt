@@ -103,7 +103,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 		val (librariesScope, incrementalCompilationContext) = prepareIncrementalCompilationContextAndLibrariesScope(
 			configuration, projectEnvironment, incrementalExcludesScope = null,
 		)
-		val extensionRegistrars = configuration.getCompilerExtensions(FirExtensionRegistrar) + ClrStaticStatusRegistrar + ClrAttributeArguments.Registrar
+		val extensionRegistrars = configuration.getCompilerExtensions(FirExtensionRegistrar) + ClrStaticStatusRegistrar + ClrInteropCheckers.Registrar
 		val ktFiles = environment.getSourceFiles()
 		classifierIds.reserveSourceClassifiers(ktFiles)
 		val sourceFiles = ktFiles.map { KtPsiSourceFile(it) }

@@ -634,6 +634,7 @@ public class Widget : WidgetBase, IAdder
     }
 
     public int Value { get; set; }
+    public int WriteOnly { set => Value = value; }
 
     public int Field;
 

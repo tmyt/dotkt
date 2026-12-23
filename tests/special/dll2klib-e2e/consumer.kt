@@ -122,6 +122,8 @@ fun consume(): Int {
     val maybe: String? = "x"
     val widget = Widget(3)
     val definitely: String = widget.Echo("x")
+    widget.WriteOnly = 42
+    check(widget.Value == 42)
     widget.Value = 5
     widget.Inherited = 11
     widget.Field = 7

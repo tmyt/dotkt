@@ -2074,7 +2074,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Flags = Flags.Property(
                     explicitInterfaceProperty ? MethodAttributes.Public : representative.Attributes,
                     canWrite,
-                    isStatic),
+                    isStatic, canRead: getter is not null),
                 SetterValueParameter = canWrite
                     ? new ValueParameter { Name = names.String("value"), Type = propertyType.Clone() }
                     : null,
@@ -2565,7 +2565,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         (propertyIsAbstract ? MethodAttributes.Abstract : 0) |
                         (hiddenCompletion && !propertyIsAbstract ? MethodAttributes.Virtual : 0),
                     pair.Setter is not null,
-                    isStatic: false),
+                    isStatic: false, canRead: pair.Getter is not null),
                 SetterValueParameter = pair.Setter is null
                     ? null
                     : new ValueParameter { Name = names.String("value"), Type = propertyType.Clone() },
@@ -3295,7 +3295,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     Name = names.String(name),
                     ReturnType = propertyType,
                     Flags = CallableVisibility(decoder.Attributes, representativeHandle,
-                        Flags.Property(representative.Attributes, canWrite, isStatic: false)),
+                        Flags.Property(representative.Attributes, canWrite, isStatic: false, canRead: !accessors.Getter.IsNil)),
                     SetterValueParameter = canWrite
                         ? new ValueParameter { Name = names.String("value"), Type = propertyType.Clone() }
                         : null,
@@ -5306,7 +5306,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 Name = names.String(propCompanion?.Name ?? KotlinPropertySourceName(property, accessors)),
                 ReturnType = type,
-                Flags = Flags.Property(method.Attributes, canWrite, isStatic: propCompanion is not null),
+                Flags = Flags.Property(method.Attributes, canWrite, isStatic: propCompanion is not null,
+                    canRead: !accessors.Getter.IsNil),
                 SetterValueParameter = canWrite ? new ValueParameter { Name = names.String("value"), Type = type.Clone() } : null,
             };
             if (propCompanion is not null)
@@ -7205,10 +7206,10 @@ internal static class Flags
     public static int AsOpen(int flags) => (flags & ~(3 << 4)) | (1 << 4);
 
     public static bool IsStaticFunction(int flags) => (flags & (1 << 18)) != 0;
-    public static int Property(MethodAttributes attrs, bool canWrite, bool isStatic) =>
+    public static int Property(MethodAttributes attrs, bool canWrite, bool isStatic, bool canRead = true) =>
         Visibility(attrs) | (((attrs & MethodAttributes.Abstract) != 0 ? 2
             : (attrs & MethodAttributes.Virtual) != 0 && (attrs & MethodAttributes.Final) == 0 ? 1 : 0) << 4)
-        | (canWrite ? 1 << 8 : 0) | 1 << 9 | (canWrite ? 1 << 10 : 0)
+        | (canWrite ? 1 << 8 : 0) | (canRead ? 1 << 9 : 0) | (canWrite ? 1 << 10 : 0)
         | (isStatic ? 1 << 19 : 0);
     public static int Property(FieldAttributes attrs, bool canWrite) =>
         ((attrs & FieldAttributes.FieldAccessMask) == FieldAttributes.Public ? 6 : 4)
