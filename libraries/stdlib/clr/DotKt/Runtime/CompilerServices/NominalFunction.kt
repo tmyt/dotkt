@@ -12,9 +12,11 @@ private class FunctionViewTable<K : Any, V : Any> {
     @kotlin.clr.ClrIntrinsic("GetOrCreateValue") fun cell(key: K): V = error("CLR binding")
 }
 
-private class PublishedFunctionView(val delegate: FunctionDelegate)
+// An object has one view per implemented arity, nearly always a single one. Converting a function
+// value to Any searches this chain, so it must not allocate.
+private class PublishedFunctionView(val arity: Int, val delegate: FunctionDelegate, val next: PublishedFunctionView?)
 private class FunctionViews public constructor() {
-    var byArity: MutableMap<Int, PublishedFunctionView>? = null
+    var first: PublishedFunctionView? = null
 }
 private val functionViews = FunctionViewTable<KotlinFunctionSource, FunctionViews>()
 
@@ -29,11 +31,13 @@ internal fun kotlinFunctionView(value: Any?, arity: Int): Any? {
     val cell = functionViews.cell(value)
     enterFunctionViews(cell)
     try {
-        val views = cell.byArity ?: mutableMapOf<Int, PublishedFunctionView>().also { cell.byArity = it }
-        val cached = views[arity]
-        if (cached != null) return cached.delegate
+        var cached = cell.first
+        while (cached != null) {
+            if (cached.arity == arity) return cached.delegate
+            cached = cached.next
+        }
         val view = value.dotktCreateFunctionView(arity) ?: return value
-        views[arity] = PublishedFunctionView(view)
+        cell.first = PublishedFunctionView(arity, view, cell.first)
         return view
     } finally { exitFunctionViews(cell) }
 }
@@ -85,8 +89,11 @@ internal fun kotlinFunctionObject(value: Any?): Any? {
     val cell = functionViews.cell(target)
     enterFunctionViews(cell)
     try {
-        val views = cell.byArity ?: return value
-        for (view in views.values) if (view.delegate === value) return target
+        var view = cell.first
+        while (view != null) {
+            if (view.delegate === value) return target
+            view = view.next
+        }
         return value
     } finally { exitFunctionViews(cell) }
 }

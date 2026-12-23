@@ -14,6 +14,7 @@ static partial class ClrMemberResolution
         QuotedGetterRetainsSelectedDeclaration();
         AuthoredNullableSignatureSelectsValueOverload();
         AliasFactoryUsesCurrentArgumentFrame();
+        ImportedFunctionParametersAreMarked();
         static void Need(bool condition, string reason)
         { if (!condition) throw new InvalidOperationException("Typed native calls: " + reason); }
         static BirExpressionStatement Evaluate(IBirExpression expression)
@@ -320,6 +321,25 @@ static partial class ClrMemberResolution
         if (AliasConstructorKey(refs, owner, [new TypeNode.Fqn(alias, arguments)], currentFrames: true) != expected
             || AliasConstructorKey(refs, owner, [new TypeNode.Fqn(alias, [text])]) != expected)
             throw new InvalidOperationException("Alias constructors changed the selected declaration across application frames");
+    }
+
+    static void ImportedFunctionParametersAreMarked()
+    {
+        TypeNode value = new TypeNode.Fqn("System.Object");
+        var function = new TypeNode.Fn(false, value, [value]);
+        var identity = new TypeNode.Fqn("System.Func", [new TypeNode.Fqn("System.Int32"), new TypeNode.Fqn("System.Int32")]);
+        foreach (TypeNode slot in new TypeNode[] { function, new TypeNode.Nullable(function), new TypeNode.Mod(false, identity, function),
+            new TypeNode.Mod(false, identity, new TypeNode.Nullable(function)) })
+        {
+            var call = new BirCallInstance();
+            MarkFunctionParameters(call, [value, slot]);
+            if (call.SelectedFunctionParameters is not [null, { } selected] || selected != function)
+                throw new InvalidOperationException("An imported function parameter lost its function type: " + slot);
+        }
+        var plain = new BirCallInstance();
+        MarkFunctionParameters(plain, [value]);
+        if (plain.SelectedFunctionParameters != null)
+            throw new InvalidOperationException("A parameter without a function type was marked as a function");
     }
 
     static void QuotedGetterRetainsSelectedDeclaration()

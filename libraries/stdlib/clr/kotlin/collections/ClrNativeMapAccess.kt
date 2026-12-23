@@ -7,7 +7,9 @@ import DotKt.Runtime.CompilerServices.StarProjectionMethod
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 import DotKt.Runtime.CompilerServices.starProjectionTypeAcceptsNull
+import DotKt.Runtime.CompilerServices.KotlinFunctionSource
 import DotKt.Runtime.CompilerServices.erasedProjectedMethod
+import DotKt.Runtime.CompilerServices.kotlinFunctionSlot
 import DotKt.Runtime.CompilerServices.projectedFamilyEnumerator
 import DotKt.Runtime.CompilerServices.projectedParentCollectionCount
 
@@ -88,18 +90,29 @@ internal class ClrNativeMapAccess(private val source: Any, preferred: Any?) {
         if (value == null) starProjectionTypeAcceptsNull(type)
         else type.isAssignableFrom(value.starProjectionRuntimeType())
 
+    // The dictionary stores the callable view of an object that implements a function type.
+    private fun stored(value: Any?, position: Int): Any? {
+        if (value !is KotlinFunctionSource) return value
+        val dictionary = view ?: nativeMapView(source, null, failOnAmbiguity = false) ?: return value
+        return kotlinFunctionSlot(value, dictionary.getGenericArguments()[position])
+    }
+
     fun Contains(key: Any?): Boolean {
+        val key = stored(key, 0)
         if (view == null) return raw!!.Contains(key)
         if (!accepts(view.getGenericArguments()[0], key)) return false
         return invokeMap(erasedProjectedMethod(view, "ContainsKey", 1), source, arrayOf(key)) as Boolean
     }
 
     fun rawGet(key: Any?): Any? {
+        val key = stored(key, 0)
         if (view == null) return raw!!.rawGet(key)
         return invokeMap(erasedProjectedMethod(view, "get_Item", 1), source, arrayOf(key))
     }
 
     fun rawSet(key: Any?, value: Any?) {
+        val key = stored(key, 0)
+        val value = stored(value, 1)
         if (view == null) { raw!!.rawSet(key, value); return }
         val arguments = view.getGenericArguments()
         if (!accepts(arguments[0], key) || !accepts(arguments[1], value))
@@ -108,6 +121,7 @@ internal class ClrNativeMapAccess(private val source: Any, preferred: Any?) {
     }
 
     fun rawRemove(key: Any?) {
+        val key = stored(key, 0)
         if (view == null) { raw!!.rawRemove(key); return }
         if (accepts(view.getGenericArguments()[0], key))
             invokeMap(erasedProjectedMethod(view, "Remove", 1), source, arrayOf(key))

@@ -88,6 +88,9 @@ internal interface StarProjectionField : StarProjectionMember {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "DeclaringType")
     val declaringType: StarProjectionType?
 
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "FieldType")
+    val fieldType: StarProjectionType
+
     @kotlin.clr.ClrIntrinsic("GetValue")
     fun getValue(receiver: Any?): Any?
 
@@ -441,6 +444,19 @@ internal fun starProjectionCloneValue(value: Any): Any = starProjectionCloneValu
 @kotlin.clr.ClrIntrinsic("System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue")
 private fun starProjectionCloneValueIntrinsic(value: Any): Any = TODO("clr binding should be implemented")
 
+// A reflected argument vector holds Kotlin values as Any, where an object that implements a function type
+// is that object itself. A delegate parameter of the selected member takes its callable view instead.
+private fun functionOperands(arguments: Array<Any?>, parameters: Array<StarProjectionParameter>): Array<Any?> =
+    Array(arguments.size) { kotlinFunctionSlot(arguments[it], parameters[it].parameterType) }
+
+private fun hasFunctionOperand(arguments: Array<Any?>): Boolean {
+    for (argument in arguments) if (argument is KotlinFunctionSource) return true
+    return false
+}
+
+internal fun StarProjectionMethod.invokeOperands(receiver: Any?, arguments: Array<Any?>): Any? =
+    invoke(receiver, if (hasFunctionOperand(arguments)) functionOperands(arguments, getParameters()) else arguments)
+
 @PublishedApi
 internal fun starProjectionInvoke(
     receiver: Any,
@@ -459,7 +475,7 @@ internal fun starProjectionInvoke(
     } else definition
     if (methodTypeArguments.size != 0) method = method.makeGenericMethod(methodTypeArguments)
     try {
-        return method.invoke(receiver, arguments)
+        return method.invokeOperands(receiver, arguments)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -487,7 +503,7 @@ internal fun starProjectionInvokeStaticHelper(
     }
     val target = if (closedArguments.isEmpty()) method else method.makeGenericMethod(closedArguments)
     try {
-        return target.invoke(null, arguments)
+        return target.invokeOperands(null, arguments)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -521,7 +537,7 @@ internal fun starProjectionInvokeIntersection(
             if (arguments[index] == null) requireClosedNullParameter(parameters[index].parameterType)
     }
     try {
-        return target.invoke(receiver, arguments)
+        return target.invokeOperands(receiver, arguments)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -719,7 +735,7 @@ internal fun starProjectionInvokeCapturedHelper(
     }
     val target = if (closedArguments.isEmpty()) method else method.makeGenericMethod(closedArguments)
     try {
-        return target.invoke(null, arguments)
+        return target.invokeOperands(null, arguments)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -787,7 +803,9 @@ internal fun starProjectionInvokeUnit(
 // bir2cir wraps it in a statically typed Kotlin-facing closure; only this boundary sees the opaque CLR delegate.
 @PublishedApi
 internal fun starProjectionInvokeDelegate(receiver: Any?, arguments: Array<Any?>): Any? = try {
-    (receiver as StarProjectionDelegate).dynamicInvoke(arguments)
+    val operands = if (!hasFunctionOperand(arguments)) arguments
+        else functionOperands(arguments, receiver!!.starProjectionRuntimeType().functionInvoke("Invoke")!!.getParameters())
+    (receiver as StarProjectionDelegate).dynamicInvoke(operands)
 } catch (failure: StarProjectionInvocationException) {
     throw (failure.innerException ?: failure)
 }
@@ -823,7 +841,7 @@ internal fun starProjectionConstruct(
     val closedOwner = openGenericType.makeGenericType(closedArguments)
     val target = closedOwner.closeMember(openConstructor) as StarProjectionConstructor
     try {
-        return target.invoke(arguments)
+        return target.invoke(if (hasFunctionOperand(arguments)) functionOperands(arguments, target.getParameters()) else arguments)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -883,7 +901,8 @@ internal fun starProjectionSetField(
     closedViewHint: StarProjectionType?,
     value: Any?,
 ) {
-    starProjectionCloseField(receiver, definition, closedViewHint).setValue(receiver, value)
+    val field = starProjectionCloseField(receiver, definition, closedViewHint)
+    field.setValue(receiver, kotlinFunctionSlot(value, field.fieldType))
 }
 
 private fun starProjectionCloseField(
@@ -1427,7 +1446,7 @@ internal fun mutableCollectionAddErased(receiver: Any, element: Any?): Boolean {
         val count = erasedMutableCollectionMethod(receiver, "get_Count", 0)
         val add = erasedMutableCollectionMethod(receiver, "Add", 1)
         val before = count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int
-        add.invoke(receiver, arrayOf(kotlinFunctionSlot(element, add.getParameters()[0].parameterType)))
+        add.invokeOperands(receiver, arrayOf(element))
         (count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int) != before
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
@@ -1436,7 +1455,7 @@ internal fun mutableCollectionAddErased(receiver: Any, element: Any?): Boolean {
 
 @PublishedApi
 internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolean = try {
-    erasedMutableCollectionMethod(receiver, "Remove", 1).invoke(receiver, arrayOf(element)) as Boolean
+    erasedMutableCollectionMethod(receiver, "Remove", 1).invokeOperands(receiver, arrayOf(element)) as Boolean
 } catch (failure: StarProjectionInvocationException) {
     throw (failure.innerException ?: failure)
 }
@@ -1447,7 +1466,7 @@ internal fun mutableCollectionReplaceErased(receiver: Any, elements: Array<Any?>
     val add = erasedMutableCollectionMethod(receiver, "Add", 1)
     try {
         clear.invoke(receiver, arrayOfNulls<Any?>(0))
-        for (element in elements) add.invoke(receiver, arrayOf(element))
+        for (element in elements) add.invokeOperands(receiver, arrayOf(element))
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -1476,7 +1495,7 @@ internal fun mutableListSetErased(receiver: Any, index: Int, element: Any?, sour
     }
     val list = view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     try {
-        erasedProjectedMethod(list, "set_Item", 2).invoke(receiver, arrayOf(index, element))
+        erasedProjectedMethod(list, "set_Item", 2).invokeOperands(receiver, arrayOf(index, element))
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -1505,7 +1524,7 @@ internal fun mutableListAddErased(receiver: Any, element: Any?, sourceWitness: A
         val count = erasedProjectedMethod(selected, "get_Count", 0)
         val add = erasedProjectedMethod(selected, "Add", 1)
         val before = count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int
-        add.invoke(receiver, arrayOf(element))
+        add.invokeOperands(receiver, arrayOf(element))
         return (count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int) != before
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
@@ -1527,7 +1546,7 @@ internal fun mutableListInsertErased(receiver: Any, index: Int, element: Any?, s
     val list = view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     if (trySourceListInsert(receiver, list, index, element)) return
     try {
-        erasedProjectedMethod(list, "Insert", 2).invoke(receiver, arrayOf(index, element))
+        erasedProjectedMethod(list, "Insert", 2).invokeOperands(receiver, arrayOf(index, element))
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -1585,7 +1604,7 @@ private fun erasedIteratorMethod(receiver: Any, openInterface: String, name: Str
 }
 
 private fun invokeIteratorErased(receiver: Any, openInterface: String, name: String, arguments: Array<Any?>): Any? = try {
-    erasedIteratorMethod(receiver, openInterface, name, arguments.size).invoke(receiver, arguments)
+    erasedIteratorMethod(receiver, openInterface, name, arguments.size).invokeOperands(receiver, arguments)
 } catch (failure: StarProjectionInvocationException) {
     throw (failure.innerException ?: failure)
 }

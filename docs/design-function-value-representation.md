@@ -64,6 +64,9 @@ and resolution preserve the exact CLR declaration separately.
   equality, and hash behavior.
 - `tests/roundtrip/producer/FunctionVariance.kt` and `tests/roundtrip/consumer/FunctionVarianceTests.kt`
   cover source signatures, identity, and inline/default behavior across a DLL boundary.
+- `tests/roundtrip/producer/FunctionObjectSlots.kt` and `tests/roundtrip/consumer/FunctionObjectSlotTests.kt`
+  cover objects of classes that implement function types in slots reached through star projections and
+  generic code.
 - `tests/interop/consumer/fixtures/NominalFunctionDelegateTests.kt` and
   `tests/interop/consumer/fixtures/StoredDelegateConversionTests.kt` cover native SAMs and conversions.
 - `tests/interop/consumer/fixtures/UnitDelegateAdapterTests.kt` covers exact callback signatures,
