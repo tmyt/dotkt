@@ -167,7 +167,7 @@ class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
 			Fir2IrExtensions.Default,
 			Fir2IrConfiguration.forKlibCompilation(input.configuration, input.configuration.diagnosticsCollector),
 			irGeneratorExtensions = if (extensions.isEmpty()) emptyList()
-			else listOfNotNull(sourceCapture) + kotc.frontend.PluginCallSites.guard(extensions),
+			else listOfNotNull(sourceCapture) + kotc.frontend.PluginCallSites.guard(extensions) + kotc.frontend.PluginFactoryBounds,
 			irMangler = JsManglerIr,
 			visibilityConverter = ClrFir2IrVisibilityConverter,
 			kotlinBuiltIns = DefaultBuiltIns.Instance,
