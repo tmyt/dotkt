@@ -296,7 +296,7 @@ private fun BirEmitter.localFunctionTypeOperands(
 ): List<IrType> = captures.map { it.type } + localFunctionOwnParams(fn).map { it.type } + fn.returnType + body
 
 /**
- * A `suspend` lambda literal -> the `newSuspendLambda` BIR node (the dormant bir2cir SuspendLambdaLowering consumer).
+ * A suspend lambda literal or FIR callable-reference adapter -> `newSuspendLambda`.
  * Emits ONLY pure Kotlin facts — captures, own params, result type, enclosing type-param names, and the body EXACTLY
  * as a suspend-fun body (its suspend calls already carry `"suspendCall":true`). bir2cir builds the `ContinuationImpl`
  * state machine (create/invokeSuspend/resume) from these; kotc bakes no coroutine ABI. Emits the pure facts for
@@ -612,7 +612,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
  * DO get real rt.dll bodies; @ClrIntrinsic is the body-removing discriminator.) Bound extension references capture
  * their eagerly evaluated receiver in an adapter rather than closing a static delegate. Suspend references do not
  * take any of these delegate paths:
- * [suspendFunctionRef] uniformly adapts top-level/member/extension references to `newSuspendLambda`.
+ * [suspendFunctionRef] handles direct suspend targets; [adapterRef] emits FIR's adapter body via [suspendLambda].
  */
 internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	if (node.symbol.owner.isExpressionQuoteIntrinsic())
@@ -1362,7 +1362,7 @@ private fun BirEmitter.boundExtFnRef(node: IrFunctionReference, fn: IrSimpleFunc
  * The adapter presents its bound instance as a receiver param: a BOUND receiver (its `node.arguments[idx]` is present)
  * is captured into a field; an UNBOUND receiver becomes a leading `invoke` param. Regular params are the remaining
  * `invoke` params. This subsumes bound/unbound member/extension adapters uniformly (the frontend already resolved the
- * inner call shape in the body).
+ * inner call shape in the body). Suspend adapters pass the same bound operands to [suspendLambda].
  */
 internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFunction): BirExpression {
 	val recvParams = fn.parameters.withIndex()
@@ -1995,7 +1995,20 @@ private fun BirEmitter.captureScan(
 				is IrSetValue -> referenced.add(element.symbol.owner)
 				// Ask a reached local declaration for `<this>` too: an enclosing-instance capture propagates the same
 				// way, and this frame's own `includeThis` decides whether it survives the filter below.
-				is IrCall -> (element.symbol.owner as? IrSimpleFunction)?.let(::reachLocalFunction)
+				is IrCall -> {
+					val callee = element.symbol.owner
+					reachLocalFunction(callee)
+					// Omitted local defaults are evaluated by the caller. Their free
+					// values belong to this frame; earlier parameters do not.
+					if (isLocalDeclaration(callee)) callee.parameters.forEachIndexed { index, parameter ->
+						if (element.arguments.getOrNull(index) != null) return@forEachIndexed
+						val default = parameter.defaultValue?.expression ?: return@forEachIndexed
+						if (guard.add(default)) {
+							referenced.addAll(captureScan(default, callee.parameters, true, guard))
+							guard.remove(default)
+						}
+					}
+				}
 				// A callable reference reaches the same declaration as a direct call/construction. The adapter
 				// object emitted for `::localFun` / `::LocalClass` must receive the target's transitive captures,
 				// so capture reachability is defined by the referenced declaration edge, not by invocation syntax.

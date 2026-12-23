@@ -98,6 +98,7 @@ static partial class SuspendColdLowering
             case BirNew value: return SourceOperandList(value.Args.OrEmpty());
             case BirNewClr value: return SourceOperandList(value.Args.OrEmpty());
             case BirNewClosure value: return SourceOperandList(value.Captures.OrEmpty());
+            case BirNewSuspendLambda value: return SourceOperandList(value.CapValues.OrEmpty());
             case BirArrayGet value:
                 return SourceOperands(false,
                     SourceOperand(() => value.Array.OrDefault(), x => value.Array = SourceOperandField(x)),
@@ -223,7 +224,7 @@ static partial class SuspendColdLowering
                     typer, isValue, materialized, scope, site, retireDiscardedSubtree);
             if (region.Result is { } result) result.Replace(PlanSourceNode(result.Value, typer, isValue, materialized, scope, site, retireDiscardedSubtree));
         });
-        return PlanSourceOperandsOf(node, typer, isValue, materialized, scope, site, retireDiscardedSubtree);
+        return PlanSourceOperandsOf(node, typer, isValue, materialized, callerOperands == null ? scope : locals, site, retireDiscardedSubtree);
     }
 
     static bool SourceOperandForeign(BirGenericFrameRole role) => role is BirGenericFrameRole.ReferencedDeclaration
@@ -255,7 +256,7 @@ static partial class SuspendColdLowering
 
     static bool RequiresSettledOperands(BirGraphValue node) => node switch {
         // Captures are evaluated in the enclosing frame, before inlining a block or constructing it.
-        BirNewClosure => true,
+        BirNewClosure or BirNewSuspendLambda => true,
         BirFunctionInvoke value => value.InvokedType.OrDefault() is TypeNode.Fn { Suspend: true },
         BirCallStatic value => value.SuspendCall.OrDefault(), BirCallInstance value => value.SuspendCall.OrDefault(),
         BirNativeStatic value => value.SuspendCall.OrDefault(), BirNativeInstance value => value.SuspendCall.OrDefault(),

@@ -101,8 +101,10 @@ static partial class SuspendColdLowering
             Params = new[] { new BirLambdaParameter { Name = "x", Type = text } },
             FuncType = new TypeNode.Fn(true, integer, new TypeNode[] { text }),
             Body = new IBirStatement[] { ownBody } };
-        Plan(File(new BirVariable { Name = "x", Type = integer }, Statement(lambda)));
-        Require(lambda.CapValues.Value[0] is BirValueBlock captureBlock
+        statement = Statement(lambda);
+        Plan(File(new BirVariable { Name = "x", Type = integer }, statement));
+        Require(lambda.CapValues.Value[0] is BirLocal
+            && ((BirVariable)Result(statement).Stmts.Value[0]).Init.Value is BirValueBlock captureBlock
             && ((BirVariable)captureBlock.Stmts.Value[0]).Type.Value == integer
             && ((BirVariable)Result(ownBody).Stmts.Value[0]).Type.Value == text,
             "construction operands used the lambda parameter frame instead of the caller frame");
