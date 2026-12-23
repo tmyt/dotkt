@@ -68,9 +68,24 @@ private suspend fun handoffDirect(handoff: Handoff) {
     } finally { handoff.trace.add("finally") }
 }
 
+private suspend fun handoffLoop(handoff: Handoff) {
+    for (i in 0..1) {
+        if (i == 1) {
+            handoff.passSuspension("next")
+            break
+        }
+        suspendCoroutineUninterceptedOrReturn<Unit> { c ->
+            handoff.resumeElsewhere { c.resume(Unit) }
+            handoff.trace.add("captured:$i")
+            COROUTINE_SUSPENDED
+        }
+    }
+}
+
 class SuspendFinallyHandoffTests {
     @TestAttribute
-    fun finallyRunsOnceForEverySuspensionForm() {
+    fun handoffPreservesCapturedValuesAndRunsFinallyOnce() {
+        assertEquals("captured:0,next", handoffTrace { handoffLoop(it) })
         assertEquals("body,finally", handoffTrace { handoffDirect(it) })
         assertEquals("body,finally", handoffTrace {
             try { it.suspendHere(); it.passSuspension("body") } finally { it.trace.add("finally") }

@@ -666,6 +666,9 @@ embed no dialect.
   GetAwaiter emits `MyExt.GetAwaiter<TResult>(x)` (`clrGenericStatic`), the method type arg unified from the concrete
   receiver (`X<Int>` binds `TResult=Int`). The one compiler-authored await, the `suspend fun main` drain of `Task<T>`,
   selects its members from the configured core assembly.
+  For struct awaiters, `OnCompleted` runs on a local copy. The saved awaiter used for `GetResult`
+  is independent of registration, which can still be running when the next await begins.
+  To share completion state, use a referenced object rather than mutating the struct.
 - **We bind `OnCompleted` (INotifyCompletion), not `UnsafeOnCompleted` (ICriticalNotifyCompletion):** the cold core carries
   no ExecutionContext-flowing state-machine box, so `OnCompleted` (which flows EC) is correct; `UnsafeOnCompleted` would drop
   `AsyncLocal` flow across every await. UnsafeOnCompleted is a future optimization gated on SM-level EC capture.

@@ -88,7 +88,7 @@ static partial class SuspendColdLowering
             output.Add(SetField(StateLabelField, IntConst(state)));
             var callback = AwaitResumeMethod("$awaitOnDone$" + state);
             _awaitResumeMethods.Add(callback);
-            output.Add(new BirExpressionStatement { Expr = SourceOperandField(AwaiterCompletionCall(chain.OnCompleted, awaiterType, FieldOf(awaiterField, awaiterType),
+            output.Add(new BirExpressionStatement { Expr = SourceOperandField(AwaiterCompletionCall(output, chain.OnCompleted, awaiterType, FieldOf(awaiterField, awaiterType),
                 new TypeNode[] { ClrMemberResolution.CoreOwner(_refs, ActionFqn) }, new IBirExpression[] { new BirNewBoundDelegate {
                     FuncType = new TypeNode.Fn(false, VoidTn, Array.Empty<TypeNode>()),
                     OwnerType = _smTypeInst, CalleeOwner = _smTypeInst, Method = callback.Name.Value, Virtual = false, Recv = new BirThis(),
@@ -169,17 +169,21 @@ static partial class SuspendColdLowering
                 ArgTypes = argumentTypes, Args = arguments, Ret = result,
             };
 
-        IBirExpression AwaiterCompletionCall(AwaitSlot slot, TypeNode awaiterType, IBirExpression receiver,
+        IBirExpression AwaiterCompletionCall(List<IBirStatement> output, AwaitSlot slot, TypeNode awaiterType, IBirExpression receiver,
             TypeNode[] argumentTypes, IBirExpression[] arguments, TypeNode result)
         {
-            // The state owns the concrete awaiter. For a value-type awaiter,
-            // dispatch the interface slot on its stored address, not a box.
+            // Registration may outlive this suspension. Do not lend OnCompleted
+            // the address of the spill that a resumed loop can already reuse.
             if (awaiterType is TypeNode.Fqn concrete && _refs.IsValueType(concrete))
+            {
+                var registration = CallEvalLowering.FreshBindingId();
+                output.Add(Var(registration, concrete, receiver));
                 return new BirConstrainedCall {
                     Target = BirConstrainedTarget.Native(slot.Owner, slot.MethodKey),
                     RecvType = concrete, Method = AwaitMethodName(slot),
-                    Recv = SourceOperandField(receiver), ArgTypes = argumentTypes, Args = arguments, Ret = result,
+                    Recv = SourceOperandField(Local(registration)), ArgTypes = argumentTypes, Args = arguments, Ret = result,
                 };
+            }
             return AwaiterCall(slot, slot.Owner, receiver, argumentTypes, arguments, result);
         }
 
