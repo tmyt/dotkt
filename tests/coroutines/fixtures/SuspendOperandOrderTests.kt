@@ -396,6 +396,15 @@ class SuspendOperandOrderTests {
         suspendOperandLog.clear()
         assertEquals(6, blockOn { suspendOperandNestedInArgument() })    // 4 + (1 + 1)
         assertEquals("T,A", order())                            // the argument's suspension, then the outer call
+
+        // The lifted function borrows total before its next argument suspends.
+        assertEquals(7, blockOn {
+            var total = 1
+            fun add(n: Int) { total += n }
+            add(suspendOperandTick(1))
+            add(suspendOperandTick(3))
+            total
+        })
     }
 
     @TestAttribute
