@@ -15,6 +15,8 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import dotkt.support.blockOn
 import kotlin.coroutines.*
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 // ---- il-coevalorder: `side() + g()` must evaluate the left side effect BEFORE g() runs ----------------------
 val suspendEvaluationSideEffectLog = mutableListOf<String>()
@@ -163,7 +165,21 @@ suspend fun suspendEvaluationLocalHoistedCompanion(): Int =
 suspend fun suspendEvaluationLocalValueClassCompanion(): Int =
     SuspendEvaluationCompanionOperandValue.accept(suspendEvaluationCompanionOperandOne())
 
+// ---- a nullable enum operand is read at its place, before a later suspension ---------------------------------
+private enum class SuspendEvaluationLevel { LOW, MIDDLE, HIGH }
+private suspend fun suspendEvaluationRank(level: SuspendEvaluationLevel?): Int = suspendCoroutine { it.resume(level!!.ordinal) }
+private suspend fun suspendEvaluationNullableOrdinal(level: SuspendEvaluationLevel?): Int {
+    val before = level!!.ordinal * 10 + suspendEvaluationRank(level)
+    return level!!.ordinal * 100 + before
+}
+
 class SuspendEvaluationOrderTests {
+    @TestAttribute
+    fun nullableEnumOrdinalAcrossSuspension() {
+        assertEquals(222, blockOn { suspendEvaluationNullableOrdinal(SuspendEvaluationLevel.HIGH) })
+        assertEquals(0, blockOn { suspendEvaluationNullableOrdinal(SuspendEvaluationLevel.LOW) })
+    }
+
     @TestAttribute
     fun sideEffectBeforeSuspend() {
         suspendEvaluationSideEffectLog.clear()

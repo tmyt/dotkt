@@ -62,10 +62,24 @@ static partial class EnumValueLowering
             if (!ReferenceEquals(homonymField.Init.Value, homonym))
                 throw new InvalidOperationException("A property spelled like an Enum getter was classified as one");
         }
+        OrdinalOperandSelfTest(refs, fields);
         ExplicitValuesSelfTest(refs, fields);
         MissingEntrySelfTest(fields, Selects);
         NativeEntryVisibilitySelfTest();
         Console.WriteLine("[enum instance fields] self-test OK (actual slots, selected inherited property, exact ordered constants/parse and both codecs)");
+    }
+
+    // `if (e == null) -1 else e.ordinal` from a compiler plugin has no cast on `e`: the operand keeps the type `E?`.
+    static void OrdinalOperandSelfTest(ReferenceMetadataIndex refs, IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> rich)
+    {
+        var type = new TypeNode.Fqn("Basic");
+        var ordinal = new BirEnumOrdinal { Type = type, E = new BirLocal { Name = "value", Sty = new TypeNode.Nullable(type) } };
+        var none = new Dictionary<string, BasicEnumMetadata>();
+        Apply(new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "read", Init = ordinal } } },
+            refs, rich, new HashSet<string> { "Basic" }, none, none, (_, _, _, _, _) => false);
+        if (ordinal.Type.IsPresent || ordinal.E.Value is not BirCast { E.Value: BirLocal { Name.Value: "value" } } operand
+            || operand.Type.Value != type)
+            throw new InvalidOperationException("A basic enum ordinal lost the conversion of its nullable operand");
     }
 
     static void NativeEntryVisibilitySelfTest()
@@ -146,6 +160,7 @@ static partial class EnumValueLowering
         if (!Apply(file, refs, rich, new HashSet<string>(), maps, maps, (_, _, _, _, _) => false)
             || !ReferenceEquals(((BirExpressionStatement)statements[0]).Expr.Value, entry)
             || entry.Underlying.Value != "System.UInt64" || entry.PhysicalValue.Value != "18446744073709551615"
+            || ordinal.E.Value is not BirCast { Type.Value: TypeNode.Fqn { Name: "Sparse" }, E.Value: BirLocal { Name.Value: "entry" } }
             || !ordinal.Values.Value.Select(value => value.PhysicalValue.Value).SequenceEqual(new[] { "18446744073709551615", "18446744073709551615", "0" })
             || !values.Values.Value.Select(value => value.Ordinal.Value).SequenceEqual(new[] { 0, 1, 2 })
             || ReferenceEquals(ordinal.Values.Value[0], values.Values.Value[0]))

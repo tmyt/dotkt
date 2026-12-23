@@ -82,6 +82,7 @@ static partial class EnumValueLowering
                     return field;
                 if (nameOperation) return new BirObjectMethod { Method = "ToString", Recv = OptionalField<IBirExpression>.Of(Copy(receiver)) };
                 var ordinalNode = (BirEnumOrdinal)node;
+                ordinalNode.E = OrdinalOperand(receiver, enumOwner);
                 if ((enumOwner.DeclarationAssembly == null && localExplicitEnums.TryGetValue(enumOwner.Name, out var metadata))
                     || refs.TryKotlinBasicEnum(enumOwner, out metadata))
                     ordinalNode.Values = ValuesValue(metadata);

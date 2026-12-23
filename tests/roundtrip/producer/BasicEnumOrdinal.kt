@@ -11,4 +11,6 @@ class GenericBasicEnumHolder<T> {
 }
 
 fun producerBasicOrdinal(value: BasicEntry): Int = value.ordinal
+inline fun producerNullableOrder(value: BasicEnumHolder.Nested?): List<Any> =
+    listOf(value!!.ordinal, value!! > BasicEnumHolder.Nested.SECOND)
 fun <E : Enum<E>> producerGenericOrdinal(value: E): Int = value.ordinal

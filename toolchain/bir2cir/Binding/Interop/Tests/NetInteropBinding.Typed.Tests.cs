@@ -143,7 +143,7 @@ static partial class NetInteropBinding
             || indexed.NativeMethodKey.Value != charsKey
             || At(4) is not BirNativeInstance { Method.Value: "Invoke", ArgTypes.Value.Length: 0, NativeMethodKey.HasValue: true } reference
             || !ReferenceEquals(reference.Recv.Value, boundReceiver) || reference.Ret.Value != text || reference.Sty.Value != text
-            || At(5) is not BirEnumOrdinal { Values.Value.Length: 7 } ordinal || ordinal.Values.Value[0].Ordinal.Value != 0
+            || At(5) is not BirEnumOrdinal { Values.Value.Length: 7, E.Value: BirCast } ordinal || ordinal.Values.Value[0].Ordinal.Value != 0
             || method.Body.Value[6] is not BirSetField { MemberRef.Value.Name.Value: "X" } store
             || !ReferenceEquals(store.Value.Value, assigned)
             || At(7) is not BirNativeStatic { Method.Value: "op_Addition", ArgTypes.Value.Length: 2, Args.Value.Length: 2 } operation
