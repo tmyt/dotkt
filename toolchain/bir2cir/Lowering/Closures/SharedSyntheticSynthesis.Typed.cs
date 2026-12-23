@@ -58,12 +58,13 @@ static partial class SharedSyntheticSynthesis
     // that may have to allocate one later names the same entry. Select the cell's
     // constructor at the input boundary, before a default or inline body is
     // captured, so a consumer of either never derives it from a cell's name.
-    internal static void SelectCellConstructions(BirFileDeclaration file)
+    internal static void SelectCellConstructions(IEnumerable<BirFileDeclaration> files)
     {
-        var cells = file.RefTypes.OrEmpty().Where(cell => cell.Name.HasValue)
+        // An in-module default can construct a cell registered in a different file.
+        var cells = files.SelectMany(file => file.RefTypes.OrEmpty()).Where(cell => cell.Name.HasValue)
             .Select(cell => cell.Name.Value).ToHashSet(StringComparer.Ordinal);
         if (cells.Count == 0) return;
-        file.Visit(node => {
+        foreach (var file in files) file.Visit(node => {
             if (node is BirNew { Type.Value: TypeNode.Fqn { DeclarationAssembly: null } owner } construction
                 && cells.Contains(owner.Name))
             {
