@@ -50,6 +50,8 @@ public sealed class WriteAssemblyOptions : Microsoft.Build.Utilities.Task
             // CoreResGen uses the SDK's resolved name as the stem of the compiled resource.
             if (resx && !precompiled) name += ".resources";
         }
+        if (name == DotKt.Bir.CompilerResources.KotlinMetadata)
+            throw new InvalidDataException($"DotKt: managed resource name '{name}' is reserved by the compiler.");
         var access = item.GetMetadata("Access");
         var isPublic = access.Length == 0 || access.Equals("public", StringComparison.OrdinalIgnoreCase);
         if (!isPublic && !access.Equals("private", StringComparison.OrdinalIgnoreCase))

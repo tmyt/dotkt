@@ -11,7 +11,7 @@ internal static class ProjectedCollectionReturnInspector
     internal static void Verify(string dllPath, string klibPath, bool withJoinedReturn = false)
     {
         using var pe = new PEReader(File.OpenRead(dllPath));
-        var metadata = pe.GetMetadataReader();
+        var metadata = MetadataAttributes.ReadImage(pe);
         if (withJoinedReturn) VerifyJoinedReturnAssociation(metadata);
         MethodDefinitionHandle Method(string name) => metadata.MethodDefinitions
             .Single(h => metadata.StringComparer.Equals(metadata.GetMethodDefinition(h).Name, name));

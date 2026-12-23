@@ -47,7 +47,7 @@ internal static class SourceMetadataTests
             };
             var probe = Directory.CreateTempSubdirectory("dotkt-source-metadata-");
             var inputPath = Path.Combine(probe.FullName, "SourceMetadataProbe.bir.json");
-            AttributeApplication carrier;
+            CirLinkedResource carrier;
             try
             {
                 File.WriteAllBytes(inputPath, Encoding.UTF8.GetBytes(input.ToJsonString()));
@@ -55,17 +55,12 @@ internal static class SourceMetadataTests
                 if (typeof(SourceTypeAlias).Assembly.EntryPoint!.Invoke(null, [args]) is not 0)
                     throw new Exception("Source metadata probe failed to lower");
                 carrier = Directory.EnumerateFiles(probe.FullName, "*.cir.msgpack")
-                    .Select(path => CirFileCodec.Decode(File.ReadAllBytes(path))).Where(file => file.AssemblyAttrs.HasValue)
-                    .SelectMany(file => file.AssemblyAttrs.Value)
-                    .Single(attribute => attribute.Attr is TypeNode.Fqn {
-                        Name: "DotKt.Runtime.CompilerServices.KotlinMetadataAttribute",
-                    });
+                    .Select(path => CirFileCodec.Decode(File.ReadAllBytes(path)))
+                    .SelectMany(file => file.LinkedResources.OrDefault() ?? [])
+                    .Single(resource => resource.Name == "DotKt.KotlinMetadata");
             }
             finally { probe.Delete(recursive: true); }
-            if (carrier.Args is not [AttributeArgument.TextValue codec, AttributeArgument.BytesValue bytes]
-                || codec.Value is not (BirCarrier.KlibV1 or BirCarrier.KlibDeflateV1))
-                throw new Exception("FIR module carrier is not binary");
-            if (!BirCarrier.LogicalMessagePack(codec.Value, bytes.Bytes, BirCarrier.KlibV1).ToArray().SequenceEqual((byte[])[0x92, .. module, 0xc4, 0x00]))
+            if (!carrier.Bytes.SequenceEqual((byte[])[0x92, .. module, 0xc4, 0x00]))
                 throw new Exception("FIR module changed during lowering");
             var binary = BirCarrier.EncodeBody(BirCarrier.MessagePackV1, source,
                 SourceMetadataJson.Write, SourceMetadataMessagePack.Write);

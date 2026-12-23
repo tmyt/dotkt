@@ -25,7 +25,7 @@ const string HoistedMarker = "$companion$";
 if (args is ["--fixture-method", var fixtureImage, var typeName, var methodName])
 {
     using var image = new PEReader(File.OpenRead(fixtureImage));
-    var metadata = image.GetMetadataReader();
+    var metadata = MetadataAttributes.ReadImage(image);
     var owner = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
         .Single(t => metadata.GetString(t.Namespace) + "." + metadata.GetString(t.Name) == typeName);
     var row = owner.GetMethods().Single(h => metadata.StringComparer.Equals(metadata.GetMethodDefinition(h).Name, methodName));
@@ -38,7 +38,7 @@ if (args is ["--fixture-method", var fixtureImage, var typeName, var methodName]
 if (args is ["--fixture-contracts", var contractsImage, .. var owners])
 {
     using var image = new PEReader(File.OpenRead(contractsImage));
-    var md = image.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(image);
     var attributes = new MetadataAttributes(md);
     var records = new JsonObject();
     foreach (var handle in md.TypeDefinitions)
@@ -80,7 +80,7 @@ if (args is ["--fixture-contracts", var contractsImage, .. var owners])
 if (args is ["--fixture-signatures", var signaturesImage])
 {
     using var image = new PEReader(File.OpenRead(signaturesImage));
-    var attributes = new MetadataAttributes(image.GetMetadataReader());
+    var attributes = new MetadataAttributes(MetadataAttributes.ReadImage(image));
     Console.WriteLine(JsonSerializer.Serialize(attributes.ReadIdentityTable().Values
         .Where(x => x.Signature != null).ToDictionary(x => x.Id, x => x.Signature!.Parameters.Length)));
     return;
@@ -110,24 +110,22 @@ if (args is ["--bind-intrinsic-fixture", var library, var template, var destinat
         keys.Add(blob.ReadSerializedString()!, $"{mvid:N}:{MetadataTokens.GetToken(handle):X8}");
         entries.WriteInt32(MetadataTokens.GetToken(handle));
     }
-    // The sole assembly attribute defined in the fixture is KotlinMetadata.
-    // Fill its reserved payload with the same actual rows used for the BIR.
-    var attribute = metadata.GetAssemblyDefinition().GetCustomAttributes().Select(metadata.GetCustomAttribute)
-        .Single(row => row.Constructor.Kind == HandleKind.MethodDefinition);
-    var heap = metadata.GetHeapMetadataOffset(HeapIndex.Blob) + MetadataTokens.GetHeapOffset(attribute.Value);
-    var reader = image.GetMetadata().GetReader(heap, image.GetMetadata().Length - heap);
-    reader.ReadCompressedInteger();
-    reader.ReadUInt16();
-    var codec = reader.ReadSerializedString();
-    var size = reader.ReadInt32();
+    var resource = metadata.GetManifestResource(metadata.ManifestResources.Single());
+    Require(image.PEHeaders.TryGetDirectoryOffset(image.PEHeaders.CorHeader!.ResourcesDirectory, out var start),
+        "missing fixture resource directory");
+    var offset = start + (int)resource.Offset;
     var payload = BirCarrier.EncodeMetadata(entries, (ref MessagePack.MessagePackWriter writer, BlobBuilder rows) => {
         writer.WriteArrayHeader(2);
         writer.WriteArrayHeader(1);
         writer.Write(Array.Empty<byte>());
         writer.Write(rows.ToArray());
     });
-    Require(codec == BirCarrier.KlibV1 && size == payload.Length, "unexpected intrinsic fixture envelope");
-    payload.CopyTo(bytes, image.PEHeaders.MetadataStartOffset + heap + reader.Offset);
+    var slot = bytes.AsSpan(offset, sizeof(int));
+    Require(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(slot) >= payload.Length + 1,
+        "not enough space for the intrinsic fixture envelope");
+    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(slot, payload.Length + 1);
+    bytes[offset + 4] = 0;
+    payload.CopyTo(bytes, offset + 5);
     File.WriteAllBytes(library, bytes);
     void Bind(JsonNode? node)
     {
@@ -144,7 +142,7 @@ if (args is ["--bind-intrinsic-fixture", var library, var template, var destinat
 if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inheritedKlib])
 {
     using var pe = new PEReader(File.OpenRead(rolesDll));
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var attributes = new MetadataAttributes(md);
     // Read independently: a prior direct lookup would prime the slot cache.
     var importedSlots = new MetadataAttributes(md).ReadSlotTable();
@@ -233,7 +231,7 @@ if (args.Length == 2 && args[0] == "--data-consumer-accessors")
 if (args is ["--value-storage-identity", var storageDll])
 {
     using var pe = new PEReader(File.OpenRead(storageDll));
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var attributes = new MetadataAttributes(md);
     var owner = md.TypeDefinitions.Single(handle =>
         md.StringComparer.Equals(md.GetTypeDefinition(handle).Namespace, "roundtrip.valueclass")
@@ -346,7 +344,7 @@ if (args is ["--class-only-carriers", var implementation, var reference])
 static void VerifyClassOnlyCarriers(string assembly)
 {
     using var pe = new PEReader(File.OpenRead(assembly));
-    var metadata = pe.GetMetadataReader();
+    var metadata = MetadataAttributes.ReadImage(pe);
     var applications = new HashSet<TypeDefinitionHandle>();
     foreach (var handle in metadata.CustomAttributes)
     {
@@ -507,7 +505,7 @@ if (args is ["--decode-slot-carriers"])
     string Definition(int operand) => keys.GetProperty($"{Guid.Empty:N}:{operand:X8}").GetString()!;
     foreach (var module in input.RootElement.GetProperty("modules").EnumerateArray())
     {
-        var fragment = MetadataAttributes.DecodeDeclarations(module[0].GetString()!, module[1].GetBytesFromBase64());
+        var fragment = MetadataAttributes.DecodeDeclarations([0, ..module.GetBytesFromBase64()]);
         foreach (var link in fragment.Links)
             fir.Add(Definition(link.Operand), link.Types);
         foreach (var (token, field) in fragment.Fields)
@@ -615,7 +613,7 @@ if (args.Length == 6 && args[0] == "--imported-enum-literals")
 if (args is ["--foreign-carrier", var foreignDll])
 {
     using var foreign = new PEReader(File.OpenRead(foreignDll));
-    var fm = foreign.GetMetadataReader();
+    var fm = MetadataAttributes.ReadImage(foreign);
     var edge = fm.TypeDefinitions.SelectMany(t => fm.GetTypeDefinition(t).GetInterfaceImplementations()).Single();
     Require(new MetadataAttributes(fm).CarrierPayloads(edge, TypeMetadataCodec.AttributeName).Count == 0,
         "foreign attribute mistaken for a local compiler carrier");
@@ -949,7 +947,7 @@ static void VerifySourceVariance(string implementation, string reference, string
     foreach (var path in new[] { implementation, reference })
     {
         using var pe = new PEReader(File.OpenRead(path));
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var facts = new MetadataAttributes(md);
         foreach (var (name, parameter, id, flags, variance) in declarations)
         {
@@ -1005,7 +1003,7 @@ static void VerifyDefaultWitnessContract(string producerPath, string consumerPat
     {
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var type = md.TypeDefinitions.Single(handle => DefinitionName(md, handle) == facade);
         foreach (var (name, parameters) in expected)
         {
@@ -1046,7 +1044,7 @@ static void VerifyReifiedWitnessContract(string dllPath, string klibPath, string
     using (var stream = File.OpenRead(dllPath))
     using (var pe = new PEReader(stream))
     {
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var facade = md.TypeDefinitions.Single(handle =>
             DefinitionName(md, handle) == packageName + ".ReifiedNullabilityKt");
         int ParameterCount(string name)
@@ -1122,7 +1120,7 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
 {
     using var referenceStream = File.OpenRead(referencePath);
     using var referencePe = new PEReader(referenceStream);
-    var reference = referencePe.GetMetadataReader();
+    var reference = MetadataAttributes.ReadImage(referencePe);
     var referenceAttributes = new MetadataAttributes(reference);
     var sourceIds = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
     var queryMethods = new[] { "contains", "containsAll", "isEmpty" };
@@ -1157,7 +1155,7 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
 
     using var runtimeStream = File.OpenRead(runtimePath);
     using var runtimePe = new PEReader(runtimeStream);
-    var runtime = runtimePe.GetMetadataReader();
+    var runtime = MetadataAttributes.ReadImage(runtimePe);
     var links = StdlibLinkMap.Load(StdlibLinkMap.PathFor(referencePath), reference, runtime);
     var helpers = helperDeclarations.Select(method => links.Lookup(MetadataTokens.GetToken(method))).ToHashSet();
     Require(helpers.Count == 28 && helpers.All(token => token != 0 &&
@@ -1196,7 +1194,7 @@ static void VerifySourceSlotBindings(string dllPath)
 {
     using var dll = File.OpenRead(dllPath);
     using var pe = new PEReader(dll);
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var attributes = new MetadataAttributes(md);
     MethodDefinitionHandle Method(string owner, string name)
     {
@@ -1303,7 +1301,7 @@ static void VerifySuspendInlineDeclarations(string dllPath, string path)
     const string inlineAttribute = "DotKt.Runtime.CompilerServices.KotlinBodyAttribute";
     using var dll = File.OpenRead(dllPath);
     using var pe = new PEReader(dll);
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     foreach (var (owner, name, parameterCount) in new[] {
         ("SuspendInlineActionsKt", "withGuard", 3), ("MemberActions", "guardedAction", 1),
     })
@@ -1353,7 +1351,7 @@ static void VerifyContinuationSourceSupertypes(string dllPath, string path)
 {
     using var dll = File.OpenRead(dllPath);
     using var pe = new PEReader(dll);
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var facts = new MetadataAttributes(md);
     foreach (var (name, physicalArity) in new[] { ("NullableCompletionBody", 2), ("FrameCompletionBody", 3) })
     {
@@ -1572,7 +1570,7 @@ static void VerifyKlibEventProperties(string assembly, string klib, string class
 {
     VerifyKlibClassProperties(klib, className, expectedNames);
     using var pe = new PEReader(File.OpenRead(assembly));
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var type = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(candidate =>
         md.GetString(candidate.Namespace) + "." + md.GetString(candidate.Name) == className);
     var methods = type.GetMethods().ToLookup(handle => md.GetString(md.GetMethodDefinition(handle).Name));
@@ -1599,7 +1597,7 @@ static void VerifyKlibEventProperties(string assembly, string klib, string class
 static void VerifyKlibInheritedEvent(string klib, string className, string name, string assembly, string owner)
 {
     using var pe = new PEReader(File.OpenRead(assembly));
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var accessors = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(candidate =>
             md.GetString(candidate.Namespace) + "." + md.GetString(candidate.Name) == owner)
         .GetEvents().Select(md.GetEventDefinition).Single(row => md.GetString(row.Name) == name).GetAccessors();
@@ -2035,7 +2033,7 @@ static void VerifyKlibCSharpExtensionShape(
 static void VerifyExtensionMemberDeltas(string producerPath)
 {
     using var pe = new PEReader(File.OpenRead(producerPath));
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var attributes = new MetadataAttributes(md);
     // Follow the source property to its actual getter, never the C# extension wrapper.
     var fragments = attributes.ReadDeclarations().Parts.Select(part => part.Message);
@@ -2059,7 +2057,7 @@ static void VerifyCovariantPropertyBridge(string producerPath)
 {
     using var stream = File.OpenRead(producerPath);
     using var pe = new PEReader(stream);
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var attributes = new MetadataAttributes(md);
     Verify("CovariantPropertyImplementation", "covariantValue");
     Verify("CovariantExtensionPropertyImplementation", "covariantExtensionValue");
@@ -2111,7 +2109,7 @@ static void VerifyReverseEnumeratorBridge(string producerPath)
     const string erasedEnumerator = "DotKt.Runtime.CompilerServices.KotlinErasedEnumerator";
     using var stream = File.OpenRead(producerPath);
     using var pe = new PEReader(stream);
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
 
     // ONE module-private adapter. Its CLR identity appears in no signature, so the assembly must not export it, and
     // a second copy would mean the synthesis fired per file instead of per module.
@@ -2352,7 +2350,7 @@ static void VerifyOwnershipDll(string path)
     // Keep the backing stream available because the volatile-prefix assertion below reads a method body as well as
     // metadata. A metadata-only prefetch intentionally makes PE section data unavailable.
     using var pe = new PEReader(stream);
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var richEnumAttributeDefinition = md.TypeDefinitions.Single(h => DefinitionName(md, h) == EnumRuntimeApi);
     Require(HasAttribute(md, richEnumAttributeDefinition,
             "System.Runtime.CompilerServices.CompilerGeneratedAttribute"),
@@ -2498,7 +2496,7 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
 {
     using var stream = File.OpenRead(path);
     using var pe = new PEReader(stream);
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var accessors = md.TypeDefinitions.SelectMany(typeHandle => md.GetTypeDefinition(typeHandle).GetMethods()
         .Select(methodHandle => (TypeHandle: typeHandle, Handle: methodHandle,
             Definition: md.GetMethodDefinition(methodHandle))))
@@ -2543,7 +2541,7 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
     // Select that slot from trusted source metadata rather than assuming its compiler-generated physical name.
     using var producerStream = File.OpenRead(producerPath);
     using var producerPe = new PEReader(producerStream);
-    var producerMd = producerPe.GetMetadataReader();
+    var producerMd = MetadataAttributes.ReadImage(producerPe);
     var producerAttributes = new MetadataAttributes(producerMd);
     var innerCarrier = producerMd.TypeDefinitions.Single(handle =>
     {
@@ -2737,7 +2735,7 @@ static void VerifyDll(string path)
 {
     // The volatile-prefix assertion below needs PE section data as well as metadata.
     using var pe = new PEReader(ImmutableArray.Create(File.ReadAllBytes(path)));
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var typeFacts = new MetadataAttributes(md);
     Require(typeFacts.DefinesTrustedCarrier(TypeMetadataCodec.AttributeName),
         "KotlinDotKtAbiAttribute is not a compiler-generated trusted carrier definition");
@@ -3481,7 +3479,7 @@ static void VerifyVolatileMethod(string path, string typeSuffix, string methodNa
 {
     using var stream = File.OpenRead(path);
     using var pe = new PEReader(stream);
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     var type = md.TypeDefinitions.Single(handle =>
         DefinitionName(md, handle).EndsWith(typeSuffix, StringComparison.Ordinal));
     var method = md.GetTypeDefinition(type).GetMethods().Single(handle =>
@@ -3496,7 +3494,7 @@ static void VerifyThrowableSourceIdentity(string dllPath, string klibPath)
 {
     using (var pe = new PEReader(File.OpenRead(dllPath)))
     {
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var method = md.MethodDefinitions.Select(md.GetMethodDefinition)
             .Single(method => md.GetString(method.Name) == "acceptThrowable");
         var signature = md.GetBlobReader(method.Signature);
@@ -3596,7 +3594,7 @@ static void VerifyNestedTypeCarriers(string path)
 {
     using var stream = File.OpenRead(path);
     using var pe = new PEReader(stream);
-    var md = pe.GetMetadataReader();
+    var md = MetadataAttributes.ReadImage(pe);
     foreach (var (name, classifier, arguments) in new[]
     {
         ("forwardedNestedMetadataItem", "nestedmetadata.Outer+Item", new[] { "kotlin.String", "*" }),

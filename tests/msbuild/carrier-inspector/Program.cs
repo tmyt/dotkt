@@ -7,6 +7,16 @@ using var input = File.OpenRead(args[0]);
 using var pe = new PEReader(input);
 var metadata = pe.GetMetadataReader();
 var carriers = new List<object>();
+if (metadata.TypeDefinitions.Any(h => metadata.StringComparer.Equals(metadata.GetTypeDefinition(h).Name, "KotlinMetadataAttribute")))
+    throw new Exception("Obsolete metadata attribute defined");
+var module = metadata.ManifestResources.Select(metadata.GetManifestResource)
+    .Single(r => metadata.StringComparer.Equals(r.Name, "DotKt.KotlinMetadata"));
+if (!module.Implementation.IsNil || module.Attributes != System.Reflection.ManifestResourceAttributes.Private)
+    throw new Exception("Expected a private embedded module");
+var directory = pe.PEHeaders.CorHeader!.ResourcesDirectory;
+var resource = pe.GetSectionData(directory.RelativeVirtualAddress + (int)module.Offset).GetReader();
+var size = resource.ReadInt32();
+var encoding = resource.ReadByte() switch { 0 => "plain", 1 => "deflate", _ => throw new Exception("Unknown encoding") };
 var methods = metadata.MethodDefinitions.SelectMany(m => metadata.GetMethodDefinition(m).GetParameters()
     .Select(p => (Parameter: (EntityHandle)p, Method: m))).ToDictionary(pair => pair.Parameter, pair => pair.Method);
 foreach (var handle in metadata.CustomAttributes)
@@ -45,4 +55,4 @@ foreach (var handle in metadata.CustomAttributes)
         ? metadata.GetString(metadata.GetTypeDefinition((TypeDefinitionHandle)parent).Name) : null;
     carriers.Add(new { name, type, method, slotOwner, target, index, codec, content });
 }
-Console.WriteLine(JsonSerializer.Serialize(carriers));
+Console.WriteLine(JsonSerializer.Serialize(new { carriers, encoding, module = resource.ReadBytes(size - 1) }));

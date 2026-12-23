@@ -604,10 +604,10 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         internal LoadedAssembly(string path)
         {
             _file = File.OpenRead(path);
-            _pe = new PEReader(_file, PEStreamOptions.PrefetchMetadata);
+            _pe = new PEReader(_file);
             if (!_pe.HasMetadata)
                 throw new InvalidDataException($"not a managed PE: {path}");
-            Reader = _pe.GetMetadataReader();
+            Reader = MetadataAttributes.ReadImage(_pe);
             Definitions = Reader.TypeDefinitions.ToDictionary(
                 handle => DefinitionName(Reader, handle),
                 handle => handle,

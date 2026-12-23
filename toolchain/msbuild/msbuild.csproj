@@ -14,6 +14,7 @@
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(RoslynTargetsPath)/bincore/Microsoft.CodeAnalysis.dll" Private="false" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(RoslynTargetsPath)/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="false" />
     <Compile Include="../ilemit/SdkAssemblyOptions.cs" Link="SdkAssemblyOptions.cs" />
+    <Compile Include="../bir-common/CompilerResources.cs" Link="CompilerResources.cs" />
     <Compile Include="../ilemit/AssemblyVersions.cs" Link="AssemblyVersions.cs" />
   </ItemGroup>
 </Project>

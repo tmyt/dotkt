@@ -150,11 +150,16 @@ retain the producing assembly when they refer to its facade across DLLs.
 
 ### Kotlin declarations, annotations and aliases
 
-The assembly's `KotlinMetadata` envelope carries the serialized FIR KLIB header and
+The private embedded `DotKt.KotlinMetadata` resource carries the serialized FIR KLIB header and
 package fragments, including aliases in files with no executable declarations. The second
 element of the envelope is the list of supplemental callable MethodDef operands.
-Reference-body stripping retains this metadata. There is no separate callable, alias
-or source-annotation attribute.
+This is a DotKt MessagePack envelope, not a standalone KLIB. `bir2cir` supplies a
+CIR `linkedResources` entry with its bytes, definition keys and byte offsets.
+`ilemit` patches the little-endian CLI tokens independently for each output image
+before applying the Release compression policy below. A single leading byte
+identifies plain bytes (0) or raw DEFLATE (1). The name is reserved. Reference
+assemblies retain this resource but not user resources. There is no separate
+callable, alias or source-annotation attribute.
 
 KLIB declaration sites distinguish properties, accessors, parameters and enum entries.
 The source signature and its annotations belong to FIR even when a plugin rewrites the
@@ -229,14 +234,14 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   the same MethodDef's original return fact only when its occurrence and binder are preserved; it is distinct
   from both the Task return and a slot whose value is itself a suspend function.
 - **STATUS (#37 m6): LANDED.** The carrier attributes stamp `(string version, byte[] content)`. `version` is a
-  codec identifier: `klib-metadata/1` for the FIR envelope, `dotkt-abi/1` for CLR binding deltas,
+  codec identifier: `dotkt-abi/1` for CLR binding deltas,
   and `bir-msgpack/1` for executable BIR. Each uses MessagePack. In an embedded graph, type snapshots, bounds and
   frames are MessagePack maps or arrays, not strings containing JSON. Kotlin string literals keep
   their original contents even when they look like JSON. This does not change the inter-stage BIR
   file codec. Scalar CLR markers and external attributes are not BIR.
   Runtime generic enum reflection uses the exact member names from a scalar `KotlinEnumRuntimeApi`
   attribute and ordinal-marked enum literals; it does not load a compiler codec.
-- `klib-metadata+deflate/1`, `dotkt-abi+deflate/1` and `bir-msgpack+deflate/1` each carry one complete raw RFC 1951 DEFLATE stream of the same MessagePack bytes,
+- `dotkt-abi+deflate/1` and `bir-msgpack+deflate/1` each carry one complete raw RFC 1951 DEFLATE stream of the same MessagePack bytes,
   without a zlib/gzip wrapper, dictionary or shared assembly table. It is an explicitly registered codec;
   readers require stream completion, no trailing compressed data and no trailing decoded MessagePack value.
   Compression quality is an encoder policy, not a logical schema or codec version. Compressed JSON codecs
@@ -1252,9 +1257,9 @@ Every identifier in the serialization vocabulary is **lowerCamelCase**, uniforml
   multiword flattenings; they stay lowercase. (If one ever appears mid-identifier it becomes `Fqn`/`Tv`/`Fn`.)
 - **Documented EXCEPTIONS (different domain, intentionally not lowerCamel):**
   - **.NET attribute TYPE names** are UpperCamel — `KotlinBodyAttribute`, `KotlinDotKtAbiAttribute`,
-    `KotlinMetadataAttribute` — because they are CLR types and MUST follow the CLR/BCL convention. Their
+    `KotlinStdlibCallableAttribute` — because they are CLR types and MUST follow the CLR/BCL convention. Their
     *constructor-arg / field* names still follow the lowerCamel rule.
-  - **carrier codec tags** use the `type/version` shape — `"bir-json/1"`, `"bir-msgpack/1"`, `"klib-metadata/1"` and `"dotkt-abi/1"` — and are not vocabulary
+  - **carrier codec tags** use the `type/version` shape — `"bir-json/1"`, `"bir-msgpack/1"` and `"dotkt-abi/1"` — and are not vocabulary
     identifiers; the `/` separates codec from schema-major.
 - **SCOPE — vocabulary, NOT payload data.** This policy governs the format's OWN identifiers (the
   meta-language: `k`/`t` tags, field names, `mods` keys, decl kinds). It does **NOT** govern the DATA those

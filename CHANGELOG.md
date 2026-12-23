@@ -7,6 +7,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 Rebuild Kotlin libraries and consumers together. The internal metadata format now
 separates FIR declarations, CLR binding deltas and executable BIR.
+Ordinary Kotlin libraries embed their FIR declaration envelope in a private
+`DotKt.KotlinMetadata` resource in both reference and implementation DLLs.
+This name is reserved; user resources remain implementation-only.
 
 Classes implementing `ComparableTimeMark` can inherit the default comparison
 without an unrelated virtual `CompareTo` taking over the CLR interface slot.

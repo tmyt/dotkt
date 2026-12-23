@@ -12,7 +12,7 @@ internal static class TypeVisibilityMetadataInspector
     {
         const string scope = "roundtrip.nativetypeaccess";
         using var pe = new PEReader(File.OpenRead(dllPath));
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var metadata = new MetadataAttributes(md);
         using var archive = ZipFile.OpenRead(klibPath);
         var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
@@ -49,7 +49,7 @@ internal static class TypeVisibilityMetadataInspector
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var metadata = new MetadataAttributes(md);
         using var archive = ZipFile.OpenRead(klibPath);
         var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))

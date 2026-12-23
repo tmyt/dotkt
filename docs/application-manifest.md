@@ -85,6 +85,8 @@ the default name ends in `.resources`. With `GenerateResource="false"`, a Resx i
 a precompiled `OutputResource` to be embedded; the source XML is not used instead.
 Entries are public by default; use `Access="private"` for a private resource.
 Duplicate names and culture-specific items (`WithCulture=true`) fail the build.
+The name `DotKt.KotlinMetadata` is reserved for the compiler's private declaration
+resource, embedded in both the reference and implementation DLLs.
 
-These resources are in the implementation DLL before post-compilation targets run, not in the
+User resources are in the implementation DLL before post-compilation targets run, not in the
 reference assembly or the native Windows resource section. Changing a payload only requires re-emission.

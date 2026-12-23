@@ -15,7 +15,7 @@ static class DataIdentityMetadataInspector
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         bool IsUnsafeAccessor(CustomAttributeHandle handle)
         {
             var attribute = md.GetCustomAttribute(handle);
@@ -36,7 +36,7 @@ static class DataIdentityMetadataInspector
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var metadata = new MetadataAttributes(md);
         string TypeName(TypeDefinitionHandle handle)
         {

@@ -25,7 +25,7 @@ EOF
 	if [[ "$project" == consumer ]]; then
 		cat >> "$work/$project/$project.ktproj" <<'EOF'
   <ItemGroup>
-    <Reference Include="producer"><HintPath>../producer/bin/Release/net10.0/producer.dll</HintPath></Reference>
+    <Reference Include="producer"><HintPath>$(ProducerImage)</HintPath></Reference>
   </ItemGroup>
 EOF
 	fi
@@ -149,9 +149,15 @@ done
 python3 - "$work" <<'PY'
 import base64,collections,json,pathlib,sys,zlib
 p=pathlib.Path(sys.argv[1])
-formats={'KotlinMetadataAttribute':'klib-metadata','KotlinDotKtAbiAttribute':'dotkt-abi','KotlinBodyAttribute':'bir-msgpack'}
+formats={'KotlinDotKtAbiAttribute':'dotkt-abi','KotlinBodyAttribute':'bir-msgpack'}
+modules=[]
 def read(configuration):
-    records=json.loads((p/('carriers-'+configuration+'.json')).read_text())
+    image=json.loads((p/('carriers-'+configuration+'.json')).read_text())
+    expected='deflate' if configuration.startswith('Release') else 'plain'
+    assert image['encoding']==expected
+    module=base64.b64decode(image['module'])
+    modules.append(zlib.decompress(module,-15) if expected=='deflate' else module)
+    records=image['carriers']
     assert records, 'no real DLL carriers inspected'
     for record in records:
         raw=base64.b64decode(record['content'])
@@ -184,7 +190,6 @@ for name in ('onlyBound', 'mixedBounds', 'schedule', 'relay', 'captured', 'get_t
     assert not any(name in (r['method'], r['slotOwner']) for r in bindings), name+' repeated its FIR signature or bounds'
 assert all(b'array' not in r['raw'] for r in bindings if r['slotOwner']=='arrayIdentity'), 'array type graph copied from FIR'
 assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
-assert any(r['codec']=='klib-metadata+deflate/1' for r in release), 'missing FIR compression'
 # CarrierTransportTests checks large ABI records. These are real, small lowering deltas.
 assert any(r['name']=='KotlinDotKtAbiAttribute' and len(r['raw'])<128 and r['codec']=='dotkt-abi/1' for r in release), 'small ABI record should stay raw'
 for index in (-1, 0):
@@ -196,6 +201,7 @@ for configuration,implementation in (('Debug',debug),('Release',release)):
     reference=read(configuration+'-ref')
     assert identity(reference)==identity(implementation), 'reference body stripping changed carrier payloads'
     assert [r['codec'] for r in reference]==[r['codec'] for r in implementation], 'reference body stripping changed codecs'
+assert len(set(modules))==1, 'transport changed FIR declarations or selected rows'
 for configuration in ('Debug','Release'):
     response=(p/'producer/obj'/configuration/'net10.0/dotkt-bir2cir.rsp').read_text().splitlines()
     assert response[response.index('--configuration')+1]==configuration, 'target configuration was not forwarded'
@@ -209,12 +215,45 @@ for configuration in Release Debug Release; do
 	dotnet "$work/inspector/Inspector.dll" "$work/producer/bin/$configuration/net10.0/producer.dll" > "$work/shared.json"
 	python3 - "$work/shared.json" "$configuration" <<'PY'
 import json,sys
-records=json.load(open(sys.argv[1]))
+records=json.load(open(sys.argv[1]))['carriers']
 if sys.argv[2]=='Release':
     assert any(r['codec']=='bir-msgpack+deflate/1' for r in records), 'shared CIR reused Debug transport'
 else:
     assert records and all('+deflate' not in r['codec'] for r in records), 'shared CIR reused Release transport'
 PY
 done
-dotnet run --project "$work/consumer/consumer.ktproj" -c Debug -v q --nologo > "$work/consumer.log" 2>&1
-grep -Fx 'PASS compressed Release dependency consumed by Debug' "$work/consumer.log"
+# Make the two TypeDef tables differ even when this fixture needs no body-only carrier.
+# Re-emit the Release CIR, prepending one implementation-only type before the linked declarations.
+ilemit="$(dotnet msbuild "$producer" -getProperty:DotKtIlEmit -nologo)"
+python3 - "$work" "$ilemit" <<'PY'
+import base64,json,pathlib,struct,subprocess,sys,zlib
+p=pathlib.Path(sys.argv[1]).resolve()
+out=p/'shifted'
+out.mkdir(exist_ok=True)
+shift=out/'shift.cir.json'
+shift.write_text(json.dumps(dict(fileClass='Shift',fields=[],methods=[],types=[
+    dict(kind='interface',name='Shift.Only',abstract=True,implementationOnly=True,fields=[],methods=[])])))
+inputs=sorted((p/'shared-cir').glob('*.cir.json'))
+args=(p/'producer/obj/Release/net10.0/dotkt-ilemit.rsp').read_text().splitlines()
+def option(key): return args[args.index(key)+1].strip('"')
+subprocess.run(['dotnet',sys.argv[2],out,'producer','--reference-assembly',out/'ref.dll',
+                '--compile-refs',option('--compile-refs'),'--runtime-refs',option('--runtime-refs'),
+                '--assembly-options',option('--assembly-options'),shift,*inputs],check=True)
+def read(name):
+    data=json.loads(subprocess.check_output(['dotnet',p/'inspector/Inspector.dll',out/name]))
+    return zlib.decompress(base64.b64decode(data['module']),-15)
+ref=read('ref.dll')
+expected=bytearray(ref)
+resource,=[r for f in inputs for r in json.loads(f.read_text()).get('linkedResources',[]) if r['name']=='DotKt.KotlinMetadata']
+for offset in resource['tokenOffsets']:
+    token,=struct.unpack_from('<I',ref,offset)
+    if token>>24==2: struct.pack_into('<I',expected,offset,token+1)
+assert ref!=expected and read('producer.dll')==expected, 'resource did not use each image’s TypeDef rows'
+PY
+for image in bin/Release/net10.0 obj/Debug/net10.0/ref; do
+    dotnet build "$work/consumer/consumer.ktproj" -c Debug -t:Rebuild -v q --nologo \
+        -p:ProducerImage="../producer/$image/producer.dll" > "$work/consumer.log" 2>&1
+    out="$work/consumer/bin/Debug/net10.0"
+    cp "$work/producer/bin/Release/net10.0/producer.dll" "$out/producer.dll"
+    dotnet "$out/consumer.dll" | grep -Fx 'PASS compressed Release dependency consumed by Debug'
+done

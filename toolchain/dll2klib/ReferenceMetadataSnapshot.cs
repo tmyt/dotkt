@@ -14,12 +14,12 @@ internal sealed class ReferenceMetadataSnapshot : IDisposable
     private ReferenceMetadataSnapshot(
         string path,
         DateTime lastWriteTimeUtc,
-        MetadataReaderProvider provider)
+        MetadataReaderProvider provider, PEReader pe)
     {
         Path = path;
         LastWriteTimeUtc = lastWriteTimeUtc;
         _provider = provider;
-        Reader = provider.GetMetadataReader();
+        Reader = MetadataAttributes.ReadImage(pe, provider.GetMetadataReader());
         TypeReferences = DiscoverTypeReferences(Reader);
     }
 
@@ -32,17 +32,17 @@ internal sealed class ReferenceMetadataSnapshot : IDisposable
     {
         var path = System.IO.Path.GetFullPath(input);
         using var file = File.OpenRead(path);
-        using var pe = new PEReader(file, PEStreamOptions.PrefetchMetadata);
+        using var pe = new PEReader(file);
         if (!pe.HasMetadata || pe.PEHeaders.CorHeader is null)
             throw new InvalidDataException($"not a managed PE: {path}");
 
-        // Copy only the metadata block. The input stream and PE image are released immediately; the compact immutable
+        // Copy only the metadata block and linked declaration resource. The input stream and PE image are released immediately; the compact immutable
         // snapshot remains valid while all batch catalogs derive their independent facts from the same reader.
         ImmutableArray<byte> metadata = pe.GetMetadata().GetContent();
         var provider = MetadataReaderProvider.FromMetadataImage(metadata);
         try
         {
-            return new ReferenceMetadataSnapshot(path, File.GetLastWriteTimeUtc(path), provider);
+            return new ReferenceMetadataSnapshot(path, File.GetLastWriteTimeUtc(path), provider, pe);
         }
         catch
         {

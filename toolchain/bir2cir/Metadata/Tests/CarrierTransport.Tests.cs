@@ -86,7 +86,7 @@ static class CarrierTransportTests
             "DotKtAbi",
             "ClassifierIdentity", "CompanionInstance", "BasicEnum", "BasicEnumOrdinal", "EnumRuntimeApi",
         };
-        var ordinary = new[] { "Metadata", "Body" };
+        var ordinary = new[] { "Body" };
         foreach (var mode in Enum.GetValues<BuildStdlibMode>())
         {
             var definitions = RoundtripMetadata.SynthDefsFile(refs, mode).Types;
@@ -116,7 +116,6 @@ static class CarrierTransportTests
             if (slot == 1) args.Add(new A.Int32Value(3));
             var codec = definition.Name switch {
                 CompilerCarrierCatalog.DotKtAbi => BirCarrier.DotKtAbiV1,
-                CompilerCarrierCatalog.KotlinMetadata => BirCarrier.KlibV1,
                 _ => BirCarrier.MessagePackV1,
             };
             args.Add(new A.TextValue(codec)); args.Add(new A.BytesValue(raw));

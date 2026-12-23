@@ -156,7 +156,7 @@ foreach (var handle in md.MethodDefinitions)
 
 using var implementation = File.OpenRead(args[1]);
 using var implementationPe = new PEReader(implementation);
-if (SourceMetadata(md) != SourceMetadata(implementationPe.GetMetadataReader()))
+if (SourceMetadata(pe) != SourceMetadata(implementationPe))
     throw new Exception("Kotlin source metadata changed across reference stripping.");
 var refPlacement = Placement(md);
 var implPlacement = Placement(implementationPe.GetMetadataReader());
@@ -165,17 +165,18 @@ if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribut
     !refPlacement.SequenceEqual(implPlacement))
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
 
-static string SourceMetadata(MetadataReader reader)
+static string SourceMetadata(PEReader image)
 {
+    var reader = image.GetMetadataReader();
     var field = reader.FieldDefinitions.Select(reader.GetFieldDefinition)
         .Single(row => reader.GetString(row.Name) == "readOnlyField");
     if ((field.Attributes & (System.Reflection.FieldAttributes.InitOnly | System.Reflection.FieldAttributes.Literal)) != 0)
         throw new Exception("The field lost its CLR addressable storage.");
-    var carrier = reader.GetAssemblyDefinition().GetCustomAttributes().Select(reader.GetCustomAttribute).Single(row =>
-        row.Constructor.Kind == HandleKind.MethodDefinition &&
-        reader.GetString(reader.GetTypeDefinition(reader.GetMethodDefinition(
-            (MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name) == "KotlinMetadataAttribute");
-    return Convert.ToHexString(reader.GetBlobBytes(carrier.Value));
+    var row = reader.ManifestResources.Select(reader.GetManifestResource)
+        .Single(r => reader.StringComparer.Equals(r.Name, "DotKt.KotlinMetadata"));
+    var directory = image.PEHeaders.CorHeader!.ResourcesDirectory;
+    var data = image.GetSectionData(directory.RelativeVirtualAddress + (int)row.Offset).GetReader();
+    return Convert.ToHexString(data.ReadBytes(data.ReadInt32()));
 }
 
 static (string Type, string Attribute, string Blob)[] Placement(MetadataReader reader)

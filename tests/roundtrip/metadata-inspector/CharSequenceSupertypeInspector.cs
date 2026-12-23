@@ -13,7 +13,7 @@ internal static class CharSequenceSupertypeInspector
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var facts = new MetadataAttributes(md);
         using var archive = ZipFile.OpenRead(klibPath);
         var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))

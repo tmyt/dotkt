@@ -37,6 +37,7 @@ cat > "$ws/Resources.targets" <<'EOF'
     <EmbeddedResource Include="blob" LogicalName="Late.Name" Condition="'$(RemoveBlob)' != 'true' and '$(MSBuildProjectExtension)' == '.csproj'" />
     <EmbeddedResource Include="extra" LogicalName="Invalid" Access="privte" Condition="'$(BadAccess)' == 'true'" />
     <EmbeddedResource Include="extra" LogicalName="!Custom" Condition="'$(Duplicate)' == 'true'" />
+    <EmbeddedResource Include="extra" LogicalName="DotKt.KotlinMetadata" Condition="'$(Reserved)' == 'true'" />
     <EmbeddedResource Include="extra.fr.txt" Condition="'$(Localized)' == 'true'" />
   </ItemGroup>
 </Project>
@@ -99,3 +100,7 @@ if build --no-restore -p:Localized=true; then exit 1; fi
 grep -q 'culture-specific EmbeddedResource.*extra.fr.txt' "$ws/result.log"
 if build --no-restore -p:BadAccess=true; then exit 1; fi
 grep -q 'Access must be public or private' "$ws/result.log"
+# The SDK must reserve the name even before the first Kotlin file is added.
+mv "$ws/lib/Sample.kt" "$ws/lib/Sample.disabled"
+if build --no-restore -p:Reserved=true; then exit 1; fi
+grep -q "'DotKt.KotlinMetadata' is reserved by the compiler" "$ws/result.log"

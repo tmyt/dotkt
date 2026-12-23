@@ -19,7 +19,7 @@ sealed partial class ReferenceMetadataIndex
 
     // Synthetic PE fixtures have no source fragments. Publish their selected
     // MethodDefs in the ordinary module's explicit supplemental entry list.
-    static void AddKotlinEntries(MetadataBuilder metadata, int ctor, params int[] methods)
+    static BlobBuilder AddKotlinEntries(MetadataBuilder metadata, params int[] methods)
     {
         var content = BirCarrier.EncodeMetadata(methods, (ref MessagePackWriter writer, int[] entries) => {
             writer.WriteArrayHeader(2);
@@ -30,13 +30,12 @@ sealed partial class ReferenceMetadataIndex
             writer.Write(tokens.ToArray());
         });
         var blob = new BlobBuilder();
-        blob.WriteUInt16(1);
-        blob.WriteSerializedString(BirCarrier.KlibV1);
-        blob.WriteInt32(content.Length);
+        blob.WriteInt32(content.Length + 1);
+        blob.WriteByte(0);
         blob.WriteBytes(content);
-        blob.WriteUInt16(0);
-        metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),
-            MetadataTokens.EntityHandle(ctor), metadata.GetOrAddBlob(blob));
+        metadata.AddManifestResource(ManifestResourceAttributes.Private,
+            metadata.GetOrAddString(CompilerResources.KotlinMetadata), default, 0);
+        return blob;
     }
 
     // Exercise the actual Build -> per-type scan -> carrier reader -> outer scan
@@ -662,17 +661,6 @@ sealed partial class ReferenceMetadataIndex
                 var path = Path.Combine(directory.FullName, name + ".dll");
                 if (missingInMethod)
                 {
-                    var carrier = module.DefineType(CompilerCarrierCatalog.KotlinMetadata,
-                        TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
-                    carrier.SetCustomAttribute(new CustomAttributeBuilder(
-                        typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute).GetConstructor([])!, []));
-                    var ctor = carrier.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard,
-                        [typeof(string), typeof(byte[])]);
-                    var il = ctor.GetILGenerator();
-                    il.Emit(OpCodes.Ldarg_0);
-                    il.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, null, [], null)!);
-                    il.Emit(OpCodes.Ret);
-                    carrier.CreateType();
                     var methods = new List<MethodBuilder>();
                     foreach (var (methodName, parameters) in new[] { ("Missing", new[] { missing }), ("Available", Type.EmptyTypes) })
                     {
@@ -682,10 +670,10 @@ sealed partial class ReferenceMetadataIndex
                     }
                     owner.CreateType();
                     var metadata = assembly.GenerateMetadata(out var codeStream, out var fields);
-                    AddKotlinEntries(metadata, ctor.MetadataToken, methods.Select(m => m.MetadataToken).ToArray());
+                    var resources = AddKotlinEntries(metadata, methods.Select(m => m.MetadataToken).ToArray());
                     var image = new BlobBuilder();
                     new ManagedPEBuilder(PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata),
-                        codeStream, mappedFieldData: fields).Serialize(image);
+                        codeStream, mappedFieldData: fields, managedResources: resources).Serialize(image);
                     File.WriteAllBytes(path, image.ToArray());
                     return path;
                 }
@@ -1453,9 +1441,11 @@ sealed partial class ReferenceMetadataIndex
                     SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return), true, true,
                     foreignMarker: foreignMarker, foreignFacade: true));
                 using var pe = new PEReader(File.OpenRead(path));
-                var attrs = new MetadataAttributes(pe.GetMetadataReader());
+                var attrs = new MetadataAttributes(MetadataAttributes.ReadImage(pe));
                 if (attrs.IsDotKtAssembly == foreignMarker)
                     failures.Add($"{stem}: PE assembly provenance");
+                if (foreignMarker && attrs.ReadIdentityTable().Count != 0)
+                    failures.Add($"{stem}: same-named resource acquired Kotlin authority");
                 if (attrs.TypeFacts(MetadataTokens.TypeDefinitionHandle(3))?.Role == KotlinTypeRole.FileFacade)
                     failures.Add($"{stem}: external facade attribute");
                 using var index = Build([typeof(object).Assembly.Location, foreign, path]);
@@ -1745,12 +1735,12 @@ sealed partial class ReferenceMetadataIndex
             return metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
                 Signature(signature), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
         }
+        BlobBuilder resources = null;
         if (authoredVirtualMethod && name == "DotKt.Private.Stdlib")
             metadata.AddCustomAttribute(read, MarkerAttribute("KotlinStdlibCallableAttribute", 3, 0x20, 0, 1), generatedBody);
-        else if (authoredVirtualMethod && name != "DotKt.Stdlib")
+        else if (foreignMarker || (authoredVirtualMethod && name != "DotKt.Stdlib"))
         {
-            var ctor = MarkerAttribute("KotlinMetadataAttribute", 3, 0x20, 2, 1, 0x0e, 0x1d, 0x05);
-            AddKotlinEntries(metadata, MetadataTokens.GetToken(ctor), MetadataTokens.GetToken(read));
+            resources = AddKotlinEntries(metadata, MetadataTokens.GetToken(read));
         }
         if (truncateOrdinal is { } truncate)
         {
@@ -1791,7 +1781,7 @@ sealed partial class ReferenceMetadataIndex
         }
         var image = new BlobBuilder();
         new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
-            new MetadataRootBuilder(metadata), il, flags: CorFlags.ILOnly).Serialize(image);
+            new MetadataRootBuilder(metadata), il, managedResources: resources, flags: CorFlags.ILOnly).Serialize(image);
         var bytesOfImage = image.ToArray();
         if (linkedPath != null)
         {

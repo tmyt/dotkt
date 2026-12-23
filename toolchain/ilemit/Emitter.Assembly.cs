@@ -420,7 +420,7 @@ sealed partial class Emitter
                     else ab.SetCustomAttribute(encoded.Constructor, encoded.Blob);
                 }
         T("save: writing PE");
-        Save(ab, entry, localAssemblyAttrs);
+        Save(ab, entry, localAssemblyAttrs, files.SelectMany(file => file.LinkedResources.OrEmpty()).ToArray());
         T("save: done");
     }
 
@@ -826,12 +826,28 @@ sealed partial class Emitter
         return (f.Name, ConstructedType(UnscopedType(f.Name, args.Length), args));
     }
 
-    BlobBuilder WriteManagedResources(MetadataBuilder metadata)
+    BlobBuilder WriteManagedResources(MetadataBuilder metadata, CirLinkedResource[] linked, IReadOnlyDictionary<string, int> rows)
     {
-        if (_managedResources is not { Count: > 0 }) return null;
+        if (linked.Length == 0 && _managedResources is not { Count: > 0 }) return null;
         var data = new BlobBuilder();
-        foreach (var resource in _managedResources)
+        var reserved = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var resource in linked)
         {
+            if (!reserved.Add(resource.Name))
+                throw new InvalidOperationException($"Duplicate compiler resource '{resource.Name}'");
+            var bytes = LinkTokens(resource.Bytes, resource.TokenKeys, resource.TokenOffsets, rows);
+            var compressed = resource.TryDeflate ? IrMessagePack.TryDeflate(bytes, 0) : null;
+            metadata.AddManifestResource(ManifestResourceAttributes.Private,
+                metadata.GetOrAddString(resource.Name), default, (uint)data.Count);
+            data.WriteInt32(checked((compressed ?? bytes).Length + 1));
+            data.WriteByte(compressed == null ? (byte)0 : (byte)1);
+            data.WriteBytes(compressed ?? bytes);
+            data.Align(8);
+        }
+        foreach (var resource in _managedResources ?? [])
+        {
+            if (reserved.Contains(resource.Name))
+                throw new InvalidOperationException($"Managed resource name '{resource.Name}' is reserved by the compiler");
             // An embedded ManifestResource points to the length prefix in the CLR resources directory.
             metadata.AddManifestResource(resource.IsPublic ? ManifestResourceAttributes.Public : ManifestResourceAttributes.Private,
                 metadata.GetOrAddString(resource.Name), default, (uint)data.Count);
@@ -844,17 +860,20 @@ sealed partial class Emitter
         return data;
     }
 
-    void Save(PersistedAssemblyBuilder ab, MethodBuilder entry, IReadOnlyList<EncodedAttribute> localAssemblyAttrs)
+    void Save(PersistedAssemblyBuilder ab, MethodBuilder entry, IReadOnlyList<EncodedAttribute> localAssemblyAttrs,
+        CirLinkedResource[] linked)
     {
         // How much of what these documents carry this build put through the parity check. A measurement, not
         // the gate — the enforcement is at the call sites, which compare before every legacy resolution.
         MetadataBuilder metadata = ab.GenerateMetadata(out BlobBuilder ilStream, out BlobBuilder fieldData);
         WriteExactMethodImpls(metadata);
-        WriteLinkedAttributes(metadata);
+        var rows = linked.Length != 0 || _linkedAttributes.Count != 0
+            ? EmittedRows().ToDictionary(row => row.Key, row => row.Token, StringComparer.Ordinal) : null;
+        WriteLinkedAttributes(metadata, rows);
         foreach (var attribute in localAssemblyAttrs)
             metadata.AddCustomAttribute(MetadataTokens.EntityHandle(0x20000001),
                 MetadataTokens.EntityHandle(attribute.Constructor.MetadataToken), metadata.GetOrAddBlob(attribute.Blob));
-        var managedResources = WriteManagedResources(metadata);
+        var managedResources = WriteManagedResources(metadata, linked, rows);
         var applyOrderedSignatures = PrepareOrderedSignatures(metadata);
         var peHeader = new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll);
         var entryPoint = entry != null && _referenceAssemblyPath == null

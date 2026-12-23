@@ -113,6 +113,22 @@ public sealed partial record CirFileDeclaration : ICirContainer
     public OptionalField<CirSourcePosition> Pos { get; init; }
     [JsonPropertyName("definitionKey"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<string> DefinitionKey { get; init; }
+    [JsonPropertyName("linkedResources"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<CirLinkedResource[]> LinkedResources { get; init; }
+}
+
+public sealed partial record CirLinkedResource
+{
+    [JsonPropertyName("name"), JsonRequired]
+    public required string Name { get; init; }
+    [JsonPropertyName("bytes"), JsonRequired]
+    public required byte[] Bytes { get; init; }
+    [JsonPropertyName("tokenOffsets"), JsonRequired]
+    public required int[] TokenOffsets { get; init; }
+    [JsonPropertyName("tokenKeys"), JsonRequired]
+    public required string[] TokenKeys { get; init; }
+    [JsonPropertyName("tryDeflate"), JsonRequired]
+    public required bool TryDeflate { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<CirTypeKind>))]
@@ -453,7 +469,8 @@ internal static class DeclarationWireContract
     [
         ("CirPInvoke", ["module", "entryPoint", "callingConvention", "callingConventionType", "charSet", "charSetType", "exactSpelling", "setLastError", "preserveSig", "bestFitMapping", "throwOnUnmappableChar", "pseudoFields", "attributeCtorRef"]),
         ("CirModifiers", ["inline", "infix", "operator", "tailrec", "external", "ext", "extensionReceiver", "override", "abstract", "open", "suspend", "data", "sealed", "inner", "enum", "fun", "annotation", "value", "object", "const", "lateinit", "vararg", "noinline", "crossinline", "inlineOnly", "context"]),
-        ("CirFileDeclaration", ["fileClass", "methods", "fields", "types", "properties", "assemblyAttrs", "attrs", "wellKnownRefs", "pos", "definitionKey"]),
+        ("CirFileDeclaration", ["fileClass", "methods", "fields", "types", "properties", "assemblyAttrs", "attrs", "wellKnownRefs", "pos", "definitionKey", "linkedResources"]),
+        ("CirLinkedResource", ["name", "bytes", "tokenOffsets", "tokenKeys", "tryDeflate"]),
         ("CirTypeDeclaration", ["name", "kind", "vis", "generated", "abstract", "final", "specialName", "beforeFieldInit", "nestedIn", "base", "interfaces", "typeParams", "capturedTypeParams", "fields", "ctors", "methods", "properties", "attrs", "mods", "pos", "clrEvents", "underlying", "entries", "implementationOnly", "definitionKey"]),
         ("CirTypeParameter", ["name", "variance", "constraints", "specialConstraints", "attrs"]),
         ("CirParameter", ["name", "type", "mods", "default", "attrs", "nullableFlags", "suspendFnType", "ctxFnType"]),
@@ -471,6 +488,7 @@ internal static class DeclarationWireContract
         ("CirPInvoke", []),
         ("CirModifiers", []),
         ("CirFileDeclaration", []),
+        ("CirLinkedResource", []),
         ("CirTypeDeclaration", ["base"]),
         ("CirTypeParameter", []),
         ("CirParameter", []),

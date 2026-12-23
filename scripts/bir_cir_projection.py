@@ -11,7 +11,7 @@ from bir_lowering_models import PHYSICAL_ALIASES, PHYSICAL_DECLARATIONS, compose
 def outputs(root, definitions, model_type, non_null_field, allows_null):
     shapes = compose_shapes(definitions)
     selected = {key: shape for key, shape in definitions.items() if isinstance(shape, dict)
-                and shape.get("x-dotkt-model", {}).get("domain") in
+                and not shape.get("x-dotkt-cir-only") and shape.get("x-dotkt-model", {}).get("domain") in
                 {"cirDeclarations", "cirExecutable", "cirExecutableValues"}}
     by_tag = {shape["properties"]["k"]["const"]: key for key, shape in shapes.items()
               if shape["x-dotkt-model"].get("domain") == "birCore"}

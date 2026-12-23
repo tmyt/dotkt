@@ -13,10 +13,8 @@ internal static class TypeAliasMetadataInspector
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var declarations = new MetadataAttributes(md).ReadDeclarations().Parts;
-        VerifyCarrierDefinition(md, md.TypeDefinitions.Select(md.GetTypeDefinition).Single(type =>
-            md.GetString(type.Namespace) + "." + md.GetString(type.Name) == CompilerCarrierCatalog.KotlinMetadata));
         {
             using var archive = ZipFile.OpenRead(klibPath);
             var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
@@ -97,7 +95,7 @@ internal static class TypeAliasMetadataInspector
                 {
                     using var consumerStream = File.OpenRead(consumerPath);
                     using var consumer = new PEReader(consumerStream);
-                    var imported = new MetadataAttributes(consumer.GetMetadataReader()).ReadDeclarations().Parts
+                    var imported = new MetadataAttributes(MetadataAttributes.ReadImage(consumer)).ReadDeclarations().Parts
                         .Select(part => KlibFixture.Expand(part.Message)).Single(part => part.FqName == "roundtriptests.aliases"
                             && part.Package.TypeAlias.Any(alias => part.Strings.String[alias.Name] == "ImportedUtf16Text"));
                     var row = imported.Package.TypeAlias.Single(alias => imported.Strings.String[alias.Name] == "ImportedUtf16Text");
@@ -127,32 +125,6 @@ internal static class TypeAliasMetadataInspector
             }
         }
     }
-
-    static void VerifyCarrierDefinition(MetadataReader md, TypeDefinition carrier)
-    {
-        Require((carrier.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NotPublic &&
-            (carrier.Attributes & TypeAttributes.Sealed) != 0, "carrier must be internal and sealed");
-        var attributes = carrier.GetCustomAttributes().Select(md.GetCustomAttribute).ToArray();
-        Require(attributes.Any(attribute => AttributeName(md, attribute) == "System.Runtime.CompilerServices.CompilerGeneratedAttribute"),
-            "carrier lost CompilerGenerated provenance");
-        var usage = attributes.Single(attribute => AttributeName(md, attribute) == "System.AttributeUsageAttribute");
-        var blob = md.GetBlobReader(usage.Value);
-        Require(blob.ReadUInt16() == 1 && blob.ReadInt32() == (int)AttributeTargets.Assembly && blob.ReadUInt16() == 2,
-            "carrier AttributeUsage must target Assembly with two named properties");
-        var values = new Dictionary<string, bool>();
-        for (var index = 0; index < 2; index++)
-        {
-            Require(blob.ReadByte() == 0x54 && blob.ReadByte() == 0x02, "AttributeUsage named property must be Boolean");
-            values.Add(blob.ReadSerializedString()!, blob.ReadByte() != 0);
-        }
-        Require(!values.GetValueOrDefault("AllowMultiple") && values.TryGetValue("Inherited", out var inherited) && !inherited &&
-            blob.RemainingBytes == 0, "carrier AttributeUsage must not allow repetition or inheritance");
-    }
-
-    static string AttributeName(MetadataReader md, CustomAttribute attribute) => TypeName(md,
-        attribute.Constructor.Kind == HandleKind.MethodDefinition
-            ? md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType()
-            : md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent);
 
     static string TypeName(MetadataReader md, EntityHandle handle)
     {

@@ -27,10 +27,18 @@ sealed partial class Emitter
         return true;
     }
 
-    void WriteLinkedAttributes(MetadataBuilder metadata)
+    // Never patch the shared CIR buffer: the reference and implementation images assign their own tokens.
+    static byte[] LinkTokens(byte[] source, string[] keys, int[] offsets, IReadOnlyDictionary<string, int> rows)
+    {
+        var bytes = source.ToArray();
+        for (var i = 0; i < keys.Length; i++)
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offsets[i]), rows[keys[i]]);
+        return bytes;
+    }
+
+    void WriteLinkedAttributes(MetadataBuilder metadata, IReadOnlyDictionary<string, int> rows)
     {
         if (_linkedAttributes.Count == 0) return;
-        var rows = EmittedRows().ToDictionary(row => row.Key, row => row.Token, StringComparer.Ordinal);
         // ParameterBuilder does not expose a token. PersistedAssemblyBuilder emits
         // only the parameters we defined, in MethodDef and then sequence order.
         // Include explicit return rows (0) and omit unnamed, unannotated gaps.
@@ -50,10 +58,7 @@ sealed partial class Emitter
             {
                 if (args[index] is not AttributeArgument.BytesValue { TokenKeys: { } keys, TokenOffsets: { } offsets } value)
                     continue;
-                // Each output image assigns its own tokens, even when both share the same CIR.
-                var bytes = value.Bytes.ToArray();
-                for (var i = 0; i < keys.Length; i++)
-                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offsets[i]), rows[keys[i]]);
+                var bytes = LinkTokens(value.Bytes, keys, offsets, rows);
                 if (value.DeflateCodec is { } label && args[index - 1] is AttributeArgument.TextValue codec &&
                     IrMessagePack.TryDeflate(bytes, label.Length - codec.Value.Length) is { } compressed)
                 {

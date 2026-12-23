@@ -8,7 +8,8 @@ using System.Reflection.PortableExecutable;
 var oracle = Assembly.GetExecutingAssembly();
 var actual = Assembly.LoadFile(Path.GetFullPath(args[0]));
 var names = oracle.GetManifestResourceNames().Order(StringComparer.Ordinal).ToArray();
-if (!names.SequenceEqual(actual.GetManifestResourceNames()))
+const string module = "DotKt.KotlinMetadata";
+if (!names.SequenceEqual(actual.GetManifestResourceNames().Where(n => n != module)))
     throw new Exception("Resource names or order: " + string.Join(", ", actual.GetManifestResourceNames()));
 foreach (var name in names)
 {
@@ -17,9 +18,10 @@ foreach (var name in names)
     if (!Bytes(oracle, name).SequenceEqual(Bytes(actual, name)))
         throw new Exception("Resource bytes: " + name);
 }
-if (!Flags(oracle.Location).OrderBy(r => r.Name, StringComparer.Ordinal).SequenceEqual(Flags(args[0])))
+if (!Flags(oracle.Location).OrderBy(r => r.Name, StringComparer.Ordinal).SequenceEqual(Flags(args[0]).Where(r => r.Name != module)))
     throw new Exception("Resource visibility differs");
-if (Flags(args[1]).Length != 0) throw new Exception("Embedded payload in reference assembly");
+if (Flags(args[1]) is not [(module, ManifestResourceAttributes.Private)])
+    throw new Exception("Expected only compiler metadata in reference assembly");
 Console.WriteLine($"Compared {names.Length} resources");
 
 static byte[] Bytes(Assembly assembly, string name)

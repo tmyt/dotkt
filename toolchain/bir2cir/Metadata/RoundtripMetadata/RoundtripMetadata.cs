@@ -196,30 +196,23 @@ static partial class RoundtripMetadata
 
     // Record actual callable entries, not a prediction made before their
     // final physical links and signature deltas have been selected.
-    internal static void PublishSourceDeclarations(FirLinks linked)
+    internal static CirLinkedResource PublishSourceDeclarations(FirLinks linked, bool release)
     {
+        if (linked.Modules.Count == 0) return null;
+        var (_, payload, references) = linked.Modules.Single();
         var entries = linked.Supplemental;
-        foreach (var (file, payload, references) in linked.Modules)
-        {
-            var envelope = BirCarrier.EncodeMetadata(payload, (ref MessagePack.MessagePackWriter writer, byte[] module) => {
-                writer.WriteArrayHeader(2);
-                writer.WriteRaw(module);
-                writer.Write(new byte[sizeof(int) * entries.Count]);
-            });
-            var carrier = PlacementCarrier(CompilerCarrierCatalog.KotlinMetadata, envelope, BirCarrier.KlibV1);
-            if (references.Count != 0 || entries.Count != 0)
-            {
-                // The original module immediately follows the fixarray(2) header.
-                for (int i = 0; i < references.Count; i++)
-                    references[i] = (references[i].Offset + 1, references[i].Key);
-                for (int i = 0; i < entries.Count; i++)
-                    references.Add((envelope.Length - sizeof(int) * (entries.Count - i), entries[i]));
-                var bytes = (BirOpaqueBytes)carrier.Args.Value[1];
-                bytes.TokenOffsets = references.Select(r => r.Offset).ToArray();
-                bytes.TokenKeys = references.Select(r => r.Key).ToArray();
-            }
-            file.AssemblyAttrs = Add(file.AssemblyAttrs, carrier);
-        }
+        var envelope = BirCarrier.EncodeMetadata(payload, (ref MessagePack.MessagePackWriter writer, byte[] module) => {
+            writer.WriteArrayHeader(2);
+            writer.WriteRaw(module);
+            writer.Write(new byte[sizeof(int) * entries.Count]);
+        });
+        // The module follows the fixarray(2) header. Supplemental tokens occupy the final binary field.
+        return new CirLinkedResource {
+            Name = CompilerResources.KotlinMetadata, Bytes = envelope, TryDeflate = release,
+            TokenOffsets = [..references.Select(r => r.Offset + 1),
+                ..Enumerable.Range(0, entries.Count).Select(i => envelope.Length - sizeof(int) * (entries.Count - i))],
+            TokenKeys = [..references.Select(r => r.Key), ..entries],
+        };
     }
 
     const string ANullable      = ClrNs + "NullableAttribute";
