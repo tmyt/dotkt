@@ -1,6 +1,17 @@
 fun opaqueEquals(left: Any?, right: Any?): Boolean = left == right
 fun opaqueHash(value: Any?): Int = value.hashCode()
 fun emptyKotlinHashMapEquals(): Boolean = HashMap<Int, Int>() == HashMap<Int, Int>()
+
+private class StoredFunction : (Int) -> Int { override fun invoke(p1: Int): Int = p1 + 1 }
+
+@Suppress("UNCHECKED_CAST")
+fun storesFunctionKey(native: Any): Boolean {
+    val function = StoredFunction()
+    val map = native as MutableMap<(Int) -> Int, Int>
+    map[function] = 1
+    return map[function] == 1 && map.containsKey(function) && map.remove(function) == 1 && !map.containsKey(function)
+}
+
 fun projectedSize(value: Any): Int = (value as List<*>).size
 fun projectedFirst(value: Any): Any? = (value as List<*>)[0]
 fun projectedMutableSize(value: Any): Int = (value as MutableList<*>).size

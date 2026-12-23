@@ -228,7 +228,7 @@ class StoredDelegateConversionTests {
         val lookup = SplitLookup<(Int) -> Int>()
         (lookup as MutableMap<(Int) -> Int, Int>)[successor] = 1
         check(lookup.Count == 1 && !(lookup as Map<(Int) -> Int, Int>).containsKey(successor))
-        check(lookup.Asked[lookup.Asked.Count - 1] === successor)
+        check(lookup.LastAsked() === successor)
         for (native in listOf(DerivedKeys<(Int) -> Int>(), Swapped<Int, (Int) -> Int>(),
             System.Collections.Concurrent.ConcurrentDictionary<(Int) -> Int, Int>())) {
             val map = native as MutableMap<(Int) -> Int, Int>

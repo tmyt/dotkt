@@ -18,8 +18,9 @@ public class SplitValues<T> : Dictionary<int, T>, IDictionary
 // Only the lookup is implemented again. The other members are still those of Dictionary.
 public class SplitLookup<T> : Dictionary<T, int>, IDictionary
 {
-    public readonly ArrayList Asked = new();
-    bool IDictionary.Contains(object key) { Asked.Add(key); return false; }
+    private object asked;
+    public object LastAsked() => asked;
+    bool IDictionary.Contains(object key) { asked = key; return false; }
 }
 
 public class DerivedKeys<T> : Dictionary<T, int> { }

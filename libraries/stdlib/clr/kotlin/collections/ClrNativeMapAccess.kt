@@ -93,22 +93,25 @@ private fun forwardsToMapSlots(type: System.Type): Boolean = type.IsGenericType 
     else -> false
 }
 
+// Binding the interface method selects its actual implementation without calling it. A class derived from Dictionary
+// can inherit any subset of its explicit methods. Retain them, so NativeAOT can tell them from an implementation of
+// the class itself, which it may keep without a MethodInfo. An implementation without one gets the object unchanged;
+// that includes classes derived from the other types above, whose metadata would grow every program that uses a map.
+@ClrRetainMethodMetadata("System#Collections#IDictionary#Contains(System.Object)", System.Collections.Generic.Dictionary::class)
+@ClrRetainMethodMetadata("System#Collections#IDictionary#get_Item(System.Object)", System.Collections.Generic.Dictionary::class)
+@ClrRetainMethodMetadata("System#Collections#IDictionary#set_Item(System.Object,System.Object)", System.Collections.Generic.Dictionary::class)
+@ClrRetainMethodMetadata("System#Collections#IDictionary#Remove(System.Object)", System.Collections.Generic.Dictionary::class)
+private fun rawMapImplementation(method: System.Reflection.MethodInfo, delegateType: System.Type, source: Any): System.Type? =
+    try { method.CreateDelegate(delegateType, source).Method.DeclaringType }
+    catch (_: UnsupportedOperationException) { null }
+
 private class RawMapOperation(private val method: System.Reflection.MethodInfo, delegate: Any) {
     private val delegateType = (delegate as System.Object).GetType()
 
-    // A derived Dictionary can inherit any subset of these explicit interface methods. Retain the targets so
-    // NativeAOT can distinguish them from a subclass's own implementation even when that has no metadata.
-    @ClrRetainMethodMetadata("System#Collections#IDictionary#Contains(System.Object)", System.Collections.Generic.Dictionary::class)
-    @ClrRetainMethodMetadata("System#Collections#IDictionary#get_Item(System.Object)", System.Collections.Generic.Dictionary::class)
-    @ClrRetainMethodMetadata("System#Collections#IDictionary#set_Item(System.Object,System.Object)", System.Collections.Generic.Dictionary::class)
-    @ClrRetainMethodMetadata("System#Collections#IDictionary#Remove(System.Object)", System.Collections.Generic.Dictionary::class)
+    /** The type of the key or value slot, or null for an implementation that takes the object itself. */
     fun slot(source: Any, position: Int): StarProjectionType? {
         val type = (source as System.Object).GetType()
-        if (forwardsToMapSlots(type)) return (type as StarProjectionType).getGenericArguments()[position]
-        // Binding the interface method selects its actual implementation without calling it. NativeAOT can keep
-        // a callable implementation without its MethodInfo. Without a known forwarding contract the slot is object.
-        val owner = try { method.CreateDelegate(delegateType, source).Method.DeclaringType!! }
-            catch (_: UnsupportedOperationException) { return null }
+        val owner = if (forwardsToMapSlots(type)) type else rawMapImplementation(method, delegateType, source) ?: return null
         return if (forwardsToMapSlots(owner)) (owner as StarProjectionType).getGenericArguments()[position] else null
     }
 }
