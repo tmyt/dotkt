@@ -54,7 +54,7 @@ static partial class SuspendColdLowering
         void EmitSuspensionMerge(List<IBirStatement> output, int resume)
         {
             output.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(ResumeResultParameter), Rhs = Suspended() }, false, resume));
-            if (_needSuspendGuard) output.Add(SetField(SuspendingField, BoolConst(true)));
+            if (_needSuspendGuard) output.Add(SetLocal(SuspendingLocal, BoolConst(true)));
             output.Add(Ret(Suspended()));
             EmitResumeLabel(output, resume);
         }

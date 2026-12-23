@@ -79,7 +79,7 @@ esac
 # the same change, making otherwise-silent test proliferation or accidental deletion an explicit review event.
 declare -A EXPECTED_DISCOVERED=(
 	["tests/basic"]=1111
-	["tests/coroutines"]=291
+	["tests/coroutines"]=295
 	["tests/roundtrip/consumer"]=867
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
 	["tests/roundtrip/bidirectional/consumer"]=70
