@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -8,24 +9,25 @@ static partial class ForeignStarProjectionBinding
     internal sealed record SourceMaterialization(BirFileDeclaration File,
         IReadOnlyList<BirClassDefinition> AppendedTypes);
 
+    // What a declaration proves about its local: the type its initializer has after binding, and the closed
+    // view a star-typed immutable local was initialized from.
+    sealed record LocalFacts(TypeNode DependentType, TypeNode.Fqn ClosedView);
+
     internal static void ResetModule()
     {
         ContinueWithProjection(null, null);
         _localClrAliases = new Dictionary<string, string>(StringComparer.Ordinal);
-        BeginBinding(null, new(StringComparer.Ordinal), resetUsage: true);
+        BeginBinding(null, resetUsage: true);
     }
 
     // The initial owner resets usage/adapter numbering once for the module.
     // ApplyLate deliberately retains that usage and continues the same names.
-    static void BeginBinding(IReadOnlyDictionary<string, string> owners,
-        Dictionary<string, TypeNode.Fqn> hints, bool resetUsage)
+    static void BeginBinding(IReadOnlyDictionary<string, string> owners, bool resetUsage)
     {
         _bindProjectedHelpers = !resetUsage;
         if (resetUsage) { UsedRuntimeFallback = false; _nextDelegateAdapter = 0; }
         _localExistentialOwners = owners ?? new Dictionary<string, string>(StringComparer.Ordinal);
         _reservedNames = new HashSet<string>(StringComparer.Ordinal);
-        _closedViewHints = hints;
-        _dependentLocalTypes = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
         _nextTemp = 0;
     }
 
@@ -57,7 +59,7 @@ static partial class ForeignStarProjectionBinding
         Action<IReadOnlyList<BirClassDefinition>> projectMaterialized, Func<string, bool> localNativeOwner,
         SourceHelperBinder sourceHelpers = null)
     {
-        BeginBinding(localExistentialOwners, CollectClosedViewHints(roots, refs), resetUsage);
+        BeginBinding(localExistentialOwners, resetUsage);
         void Names(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
@@ -69,34 +71,45 @@ static partial class ForeignStarProjectionBinding
         foreach (var file in roots)
         {
             var synthesized = new HashSet<BirClosureDefinition>(ReferenceEqualityComparer.Instance);
-            Walk(new BirGraphSlot(() => file, _ => throw new InvalidOperationException("A file is not an expression")));
+            var writes = new SourceGraphRewrite.LocalWrites(file);
+            Walk(new BirGraphSlot(() => file, _ => throw new InvalidOperationException("A file is not an expression")), null,
+                ImmutableDictionary.Create<string, LocalFacts>(StringComparer.Ordinal));
             result.Add(MaterializeSourceAdapters(file, synthesized, refs, admitMaterialized, projectMaterialized));
 
-            void Walk(BirGraphSlot slot)
+            ImmutableDictionary<string, LocalFacts> Walk(BirGraphSlot slot, BirGraphValue owner,
+                ImmutableDictionary<string, LocalFacts> locals)
             {
                 var node = slot.Value;
-                if (node is null or IBirExecutablePayload) return;
-                if (node is BirLocal local && local.Name.HasValue
-                    && _dependentLocalTypes.TryGetValue(local.Name.Value, out var localType))
+                if (node is null or IBirExecutablePayload) return locals;
+                if (node is BirLocal { Name.HasValue: true } local
+                    && locals.GetValueOrDefault(local.Name.Value)?.DependentType is { } localType)
                     local.Sty = BirGraphValue.CopyType(localType);
-                node.VisitChildSlots(Walk);
-                if (node is BirVariable variable && variable.Name.HasValue && variable.Init.HasValue
-                    && BirNodeType.Of(variable.Init.Value as BirGraphNode) is { } initial
-                    && IsForeignStarType(initial, refs))
+                // The view is a fact of the authored initializer; binding below may replace that expression.
+                var variable = node as BirVariable;
+                var view = variable == null ? null : DeclaredClosedView(variable, owner, writes,
+                    name => locals.GetValueOrDefault(name)?.ClosedView, refs);
+                SourceGraphRewrite.VisitChildren(node, locals, (child, scope) => Walk(child, node, scope));
+                if (variable is { Name.HasValue: true })
                 {
-                    variable.Type = BirGraphValue.CopyType(initial);
-                    _dependentLocalTypes[variable.Name.Value] = initial;
+                    TypeNode dependent = null;
+                    if (variable.Init.HasValue && BirNodeType.Of(variable.Init.Value as BirGraphNode) is { } initial
+                        && IsForeignStarType(initial, refs))
+                        variable.Type = BirGraphValue.CopyType(dependent = initial);
+                    // A declaration without facts still hides an outer one of the same name.
+                    locals = dependent == null && view == null ? locals.Remove(variable.Name.Value)
+                        : locals.SetItem(variable.Name.Value, new(dependent, view));
                 }
                 if (localNativeOwner != null && ReadSourceCall(node) is { Receiver: not null } access
                     && TryLocalNativeStarOwner(access.Owner, localNativeOwner, out _, out _))
                     throw new NotSupportedException(
                         $"bir2cir: a member on projected local CLR owner '{TypeNode.ToJson(access.Owner)}' requires a concrete construction");
                 var replacement = (_bindProjectedHelpers ? RewriteSourceStaticHelper(node, refs, sourceHelpers) : null)
-                    ?? RewriteSourceClassifier(node, refs, localNativeOwner)
-                    ?? RewriteSourceCall(node, refs, synthesized);
-                if (replacement == null) return;
+                    ?? RewriteSourceClassifier(node, refs, localNativeOwner, locals)
+                    ?? RewriteSourceCall(node, refs, synthesized, locals);
+                if (replacement == null) return locals;
                 UsedRuntimeFallback = true;
                 slot.Replace(node is BirSetField ? SourceStatement(replacement) : (BirGraphValue)replacement);
+                return locals;
             }
 
         }
@@ -246,7 +259,7 @@ static partial class ForeignStarProjectionBinding
     }
 
     static IBirExpression RewriteSourceClassifier(BirGraphValue node, ReferenceMetadataIndex refs,
-        Func<string, bool> localNativeOwner = null)
+        Func<string, bool> localNativeOwner = null, ImmutableDictionary<string, LocalFacts> locals = null)
     {
         var (kind, target, operand) = node switch {
             BirIsInstance value => ("isInst", value.Type.OrDefault(), value.E.OrDefault()),
@@ -259,7 +272,7 @@ static partial class ForeignStarProjectionBinding
         var typeToken = refs.PlatformTypeNode("System.Type");
         var nullableTypeToken = new TypeNode.Nullable(typeToken);
         var hint = local ? SourceConstant(nullableTypeToken, new BirLiteral.NullLiteral())
-            : SourceClosedViewHint(operand, owner, open, refs, preferExplicit: true);
+            : SourceClosedViewHint(operand, owner, open, refs, locals, preferExplicit: true);
         IBirExpression Invoke(IBirExpression value) => SourceCall(method, new[] { AnyN, typeToken, nullableTypeToken }, result,
             value, SourceClassRef(open), hint);
         if (!nullable || kind == "isInstRef") return Invoke(operand);
@@ -329,7 +342,7 @@ static partial class ForeignStarProjectionBinding
     };
 
     static IBirExpression RewriteSourceCall(BirGraphValue node, ReferenceMetadataIndex refs,
-        HashSet<BirClosureDefinition> synthesized)
+        HashSet<BirClosureDefinition> synthesized, ImmutableDictionary<string, LocalFacts> locals = null)
     {
         var input = ReadSourceCall(node);
         if (input == null || input.Static || input.Receiver == null || input.Owner is not TypeNode.Fqn authored) return null;
@@ -356,7 +369,7 @@ static partial class ForeignStarProjectionBinding
         var typeToken = refs.PlatformTypeNode("System.Type");
         var nullableTypeToken = new TypeNode.Nullable(typeToken);
         var hint = applied ? SourceConstant(nullableTypeToken, new BirLiteral.NullLiteral())
-            : SourceClosedViewHint(receiver, owner, member.DeclaringView, refs);
+            : SourceClosedViewHint(receiver, owner, member.DeclaringView, refs, locals);
         if (member is ForeignField field)
         {
             var fieldDefinition = RuntimeMethodDefinitions.SelectExternalField(field.Reference, applied, refs);
@@ -427,8 +440,9 @@ static partial class ForeignStarProjectionBinding
     }
 
     static IBirExpression SourceClosedViewHint(IBirExpression receiver, TypeNode.Fqn owner, TypeNode declaringView,
-        ReferenceMetadataIndex refs, bool preferExplicit = false)
-        => ClosedViewHintType(receiver is BirLocal local ? local.Name.OrDefault() : null,
+        ReferenceMetadataIndex refs, ImmutableDictionary<string, LocalFacts> locals, bool preferExplicit = false)
+        => ClosedViewHintType(receiver is BirLocal { Name.HasValue: true } local
+                ? locals?.GetValueOrDefault(local.Name.Value)?.ClosedView : null,
             owner, declaringView, refs, preferExplicit) is { } hint ? SourceClassRef(hint)
             : SourceConstant(new TypeNode.Nullable(refs.PlatformTypeNode("System.Type")), new BirLiteral.NullLiteral());
 

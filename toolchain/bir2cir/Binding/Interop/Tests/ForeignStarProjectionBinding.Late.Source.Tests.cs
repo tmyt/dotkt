@@ -18,7 +18,7 @@ static partial class ForeignStarProjectionBinding
             typeof(object).Assembly.Location, typeof(Enumerable).Assembly.Location,
             Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location), "System.Runtime.dll"),
         });
-        BeginBinding(null, new(), resetUsage: true);
+        BeginBinding(null, resetUsage: true);
         ContinueWithProjection((type, _) => type, type => type);
         var projectedList = new TypeNode.Fqn("System.Collections.Generic.IList`1", new TypeNode[] { new TypeNode.Star() });
         var projectedAccessors = new List<(BirExpressionStatement Statement, MemberRefNode Reference)>();
@@ -207,7 +207,7 @@ static partial class ForeignStarProjectionBinding
             && ReferenceEquals(holder.Expr.Value, adapter) && !adapter.SynthClass.IsPresent
             && ReferenceEquals(adapter.Captures.Value.Single(), delegateValue),
             "late adapter handoff replaced its original capture or lost its attached declaration");
-        BeginBinding(null, new(), resetUsage: true);
+        BeginBinding(null, resetUsage: true);
         Console.WriteLine("[owning foreign late binding] self-test OK (continued counters, exact Count/static selection, receiver move and attached adapter admission-before-projection)");
     }
 
@@ -315,12 +315,10 @@ static partial class ForeignStarProjectionBinding
             catch (InvalidOperationException error) when (error.Message.Contains("no selected MethodDef")) { rejected = true; }
             need(rejected, "a projected helper was accepted without its selected MethodDef");
             var receiverOwner = new TypeNode.Fqn(receiverName, [new TypeNode.Star()]) { Assembly = helpers };
-            const string receiverLocal = "scopedProjectedReceiver";
-            _closedViewHints[receiverLocal] = receiverOwner with { Args = [String] };
             var viewDefinition = refs.ResolveSelectedType(new TypeNode.Fqn(viewName) { Assembly = right });
             var viewMethod = viewDefinition.GetMethod("Read")!;
             var inherited = SelectForeignMember(receiverOwner, "Read", null, 0, [], refs, nativeKey: refs.NativeMethodKeyOf(viewMethod));
-            var hint = ClosedViewHintType(receiverLocal, receiverOwner, inherited.DeclaringView, refs);
+            var hint = ClosedViewHintType(receiverOwner with { Args = [String] }, receiverOwner, inherited.DeclaringView, refs);
             need(hint is TypeNode.Fqn {
                     Assembly: right, Args: [TypeNode.Fqn { Assembly: right, Args: [var preferred] }],
                 } && preferred == String,
@@ -356,7 +354,7 @@ static partial class ForeignStarProjectionBinding
             var fieldType = refs.ResolveSelectedType(fieldOwner);
             var field = fieldType.GetField("Value", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!;
             var fieldRef = BirMemberReference.FromPhysical(ClrMemberReferences.FieldRefOf(refs, null, field, fieldType, fieldOwner.Args));
-            var target = new BirLocal { Name = receiverLocal, Sty = receiverOwner };
+            var target = new BirLocal { Name = "scopedProjectedReceiver", Sty = receiverOwner };
             foreach (var operation in new BirGraphValue[] {
                 new BirPropertyGet { Type = receiverOwner, Name = "Value", Member = "field", MemberRef = fieldRef, Recv = target, Ret = Int },
                 new BirPropertySet { Type = receiverOwner, Name = "Value", Member = "field", MemberRef = fieldRef, Recv = target,
