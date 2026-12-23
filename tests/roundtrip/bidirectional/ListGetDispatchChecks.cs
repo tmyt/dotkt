@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using roundtrip.inheritedabstractcollections;
 
 // Shared by the JIT test and the existing NativeAOT dispatch acceptance executable.
@@ -77,11 +79,37 @@ static class ListGetDispatchChecks
         Equal(1, mutable.reads);
         Equal("foreign", NativeListGetKt.listGetStar(new List<string> { "foreign" }, 0));
 
+        // The first read of a type selects its view and members, and the later ones reuse them.
+        for (var read = 0; read < 3; read++)
+        {
+            NativeListGetKt.checkListReads(new List<int> { 7, 9 }, new object[] { 7, 9 });
+            NativeListGetKt.checkListReads(new List<string> { null, "a" }, new object[] { null, "a" });
+            NativeListGetKt.checkListReads(new List<long>(), new object[0]);
+            NativeListGetKt.checkListReads(new ArrayList { 7, null }, new object[] { 7, null });
+        }
+
         CheckNativeClassSlot(42);
         var original = new object();
         Same(original, CheckNativeClassSlot(original));
         CheckKotlinAliasClassSlot(37);
         CheckKotlinAliasClassSlot<object>(37);
+        if (!RuntimeFeature.IsDynamicCodeSupported) CheckDynamicViews();
+    }
+
+    // Two objects of one type implement the raw list differently. The read-only view reads only the first one and the
+    // mutable view only the second one, because NativeAOT can reuse the first target within one calling method.
+    // NativeAOT only: on the JIT both views share one reflection invoke stub, which reuses a target in the same way.
+    static void CheckDynamicViews()
+    {
+        var first = new DynamicList(typeof(DynamicList.IFirst));
+        var second = new DynamicList(typeof(DynamicList.ISecond));
+        for (var read = 0; read < 2; read++)
+        {
+            Equal("first", NativeListGetKt.listGetStar(first, 0));
+            Equal("second", NativeListGetKt.mutableListGetStar(second, 0));
+            Equal("second", NativeListGetKt.mutableListSetStar(second, 0));
+            Equal("second", NativeListGetKt.mutableListRemoveStar(second, 0));
+        }
     }
 
     static void CheckKotlinAliasClassSlot<T>(T value)
@@ -120,6 +148,44 @@ static class ListGetDispatchChecks
         try { action(); }
         catch (InvalidOperationException) { return; }
         throw new Exception("An unqualified mixed CLR face was not ambiguous");
+    }
+
+    sealed class DynamicList : IDynamicInterfaceCastable
+    {
+        readonly Type implementation;
+        public DynamicList(Type implementation) => this.implementation = implementation;
+        bool IDynamicInterfaceCastable.IsInterfaceImplemented(RuntimeTypeHandle handle, bool throwIfNotImplemented)
+        {
+            var type = Type.GetTypeFromHandle(handle);
+            return type == typeof(IList) || type == typeof(ICollection) || type == typeof(IEnumerable);
+        }
+        RuntimeTypeHandle IDynamicInterfaceCastable.GetInterfaceImplementation(RuntimeTypeHandle handle) => implementation.TypeHandle;
+
+        [DynamicInterfaceCastableImplementation]
+        internal interface IFirst : IList
+        {
+            int ICollection.Count => 1;
+            object IList.this[int index] { get => "first"; set { } }
+            void IList.RemoveAt(int index) { }
+            bool ICollection.IsSynchronized => false;
+            object ICollection.SyncRoot => this;
+            void ICollection.CopyTo(Array array, int index) => throw new NotSupportedException();
+            bool IList.IsFixedSize => false;
+            bool IList.IsReadOnly => false;
+            int IList.Add(object value) => throw new NotSupportedException();
+            void IList.Clear() => throw new NotSupportedException();
+            bool IList.Contains(object value) => throw new NotSupportedException();
+            int IList.IndexOf(object value) => throw new NotSupportedException();
+            void IList.Insert(int index, object value) => throw new NotSupportedException();
+            void IList.Remove(object value) => throw new NotSupportedException();
+            IEnumerator IEnumerable.GetEnumerator() => throw new NotSupportedException();
+        }
+
+        [DynamicInterfaceCastableImplementation]
+        internal interface ISecond : IFirst
+        {
+            object IList.this[int index] { get => "second"; set { } }
+        }
     }
 
     sealed class Inherited : NativeGetList { }

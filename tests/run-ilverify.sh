@@ -37,6 +37,8 @@ declare -A ILVERIFY_XFAIL=(
 # StackUnexpected, DelegateCtor, or any other verification failure.
 declare -A ILVERIFY_UNVERIFIABLE=(
 	["StackBufferTests::stackAllocationAndSpanInterop()"]="by design: stackalloc emits localloc and transient unmanaged-pointer operations; runtime assertions validate the resulting buffer and Span behavior"
+	["StackBufferTestsKt::stackOperandsOrdinary("]="by design: stack buffers as later operands use the same localloc-backed unmanaged pointer; runtime assertions validate operand order and values"
+	['StackBufferTestsKt_stackOperandsSuspend$sm::invokeSuspend(']="by design: the same stack buffers inside a suspend state machine; runtime assertions validate operand order and values"
 	["ByRefParameterTests::byrefOfAStackSlotEvaluatesItsIndexOnce()"]="by design: taking a stack-buffer slot by reference uses the same localloc-backed unmanaged pointer; runtime assertions validate aliasing and single evaluation"
 )
 declare -A ALLOWED_UNMANAGED_POINTER=()

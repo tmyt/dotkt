@@ -37,7 +37,7 @@ static class BirNodeType
             BirNullableNull value => Nullable(value.Elem.OrDefault()),
             BirConditional value => value.Type.OrDefault() ?? Branch(Value(value.Then.OrDefault()), value.Else.OrDefault(), Value),
             BirCallEvaluation value => value.Type.OrDefault() ?? Value(value.Expr.OrDefault()),
-            BirValueBlock value => value.Type.OrDefault() ?? Block(value, recurse, primitiveArrayElement),
+            BirValueBlock value => value.Type.OrDefault() ?? Block(value, recurse, primitiveArrayElement, references),
             BirStackGet value => value.Elem.OrDefault(),
             BirByRefLoad value => value.Elem.OrDefault(),
             BirByRefOf value => NodeType.AddressOf(Value(value.Inner.OrDefault())),
@@ -61,7 +61,8 @@ static class BirNodeType
             BirFieldInfo value => value.FromHandleRef.OrDefault()?.ReturnType,
             BirExpressionQuote value => value.Type.OrDefault(),
             BirStackAsSpan value => value.Elem.OrDefault() is { } element
-                ? new TypeNode.Fqn("System.Span", new[] { element }) : null,
+                ? references?.PlatformTypeNode("System.Span`1", new[] { element })
+                    ?? new TypeNode.Fqn("System.Span", new[] { element }) : null,
             BirStackAllocation => new TypeNode.Fqn("dotkt$stackptr"),
             BirNewClosure value => value.FuncType.OrDefault() ?? ClosureHead(value.ClosureType.OrDefault()),
             BirNewDelegate value => value.FuncType.OrDefault(),
@@ -87,7 +88,8 @@ static class BirNodeType
     static TypeNode Branch(TypeNode first, IBirExpression second, Func<IBirExpression, TypeNode> value) =>
         first != null && !NodeType.IsNothing(first) ? first : value(second) ?? first;
 
-    static TypeNode Block(BirValueBlock block, Func<BirGraphNode, TypeNode> recurse, Func<TypeNode.Fqn, string> primitiveArrayElement)
+    static TypeNode Block(BirValueBlock block, Func<BirGraphNode, TypeNode> recurse, Func<TypeNode.Fqn, string> primitiveArrayElement,
+        ReferenceMetadataIndex references)
     {
         Dictionary<string, TypeNode> variables = null;
         foreach (var statement in block.Stmts.OrEmpty())
@@ -96,7 +98,7 @@ static class BirNodeType
         if (variables == null) return recurse(block.Result.OrDefault() as BirGraphNode);
         TypeNode InBlock(BirGraphNode node) => node is BirLocal local && local.Name.HasValue
             && variables.TryGetValue(local.Name.Value, out var type) ? type
-            : Of(node, InBlock, primitiveArrayElement) ?? recurse(node);
+            : Of(node, InBlock, primitiveArrayElement, references) ?? recurse(node);
         return InBlock(block.Result.OrDefault() as BirGraphNode);
     }
 

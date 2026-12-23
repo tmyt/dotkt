@@ -3,6 +3,16 @@
 All notable changes to DotKt (Kotlin → .NET/CLR). Package versions carry the embedded
 Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
+## Unreleased
+
+Reading a write-only CLR property now reports a Kotlin source error instead
+of failing during BIR emission. Assignments still call the selected setter.
+
+Referencing a CLR library no longer fails when a property setter omits the
+optional parameter metadata row. Setter-only properties and named attribute
+arguments now honor the setter's nullable context when the parameter has no
+explicit nullability annotation.
+
 ## 0.9.42-beta1 (2026-12-23)
 
 Rebuild Kotlin libraries and consumers together. The internal metadata format now

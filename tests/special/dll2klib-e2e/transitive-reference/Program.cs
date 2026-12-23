@@ -267,6 +267,30 @@ static void WritePropertySlots(string path, string refPack)
     var defaultMember = context.CoreAssembly.GetType("System.Reflection.DefaultMemberAttribute", throwOnError: true)!;
     var text = context.CoreAssembly.GetType("System.String", throwOnError: true)!;
     var voidType = context.CoreAssembly.GetType("System.Void", throwOnError: true)!;
+
+    // A hidden provider supplies only the setter. The public interface still owns a default getter.
+    var splitContract = mod.DefineType("PropertySlots.ISplit",
+        TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+    var split = splitContract.DefineProperty("Split", PropertyAttributes.None, integer, Type.EmptyTypes);
+    var readSplit = splitContract.DefineMethod("ReadSplit", slot, integer, Type.EmptyTypes);
+    readSplit.GetILGenerator().Emit(OpCodes.Ldc_I4, 42);
+    readSplit.GetILGenerator().Emit(OpCodes.Ret);
+    split.SetGetMethod(readSplit);
+    var writeSplit = splitContract.DefineMethod("WriteSplit", slot | MethodAttributes.Abstract, voidType, [integer]);
+    split.SetSetMethod(writeSplit);
+    var contractType = splitContract.CreateType();
+    var provider = mod.DefineType("PropertySlots.ISetterProvider",
+        TypeAttributes.NotPublic | TypeAttributes.Interface | TypeAttributes.Abstract);
+    provider.AddInterfaceImplementation(contractType);
+    var supply = provider.DefineMethod("Supply", MethodAttributes.Private | MethodAttributes.Virtual |
+        MethodAttributes.Final | MethodAttributes.NewSlot, voidType, [integer]);
+    supply.GetILGenerator().Emit(OpCodes.Ret);
+    provider.DefineMethodOverride(supply, contractType.GetMethod("WriteSplit")!);
+    var splitCarrier = mod.DefineType("PropertySlots.SplitCarrier", TypeAttributes.Public);
+    splitCarrier.AddInterfaceImplementation(provider.CreateType());
+    splitCarrier.DefineDefaultConstructor(MethodAttributes.Public);
+    splitCarrier.CreateType();
+
     // Identical signatures but different virtual slots. C# cannot declare
     // an independent non-final virtual instance method on a struct.
     foreach (var fresh in new[] { true, false })

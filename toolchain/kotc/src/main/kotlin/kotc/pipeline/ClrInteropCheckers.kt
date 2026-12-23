@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirExpressionChecker
+import org.jetbrains.kotlin.fir.analysis.checkers.isLhsOfAssignment
 import org.jetbrains.kotlin.fir.analysis.diagnostics.FirErrors
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
 import org.jetbrains.kotlin.fir.declarations.findArgumentByName
@@ -22,20 +23,34 @@ import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 
-internal class ClrAttributeArguments(session: FirSession) : FirAdditionalCheckersExtension(session) {
+internal class ClrInteropCheckers(session: FirSession) : FirAdditionalCheckersExtension(session) {
     object Registrar : FirExtensionRegistrar() {
         override fun ExtensionRegistrarContext.configurePlugin() {
-            +FirAdditionalCheckersExtension.Factory(::ClrAttributeArguments)
+            +FirAdditionalCheckersExtension.Factory(::ClrInteropCheckers)
         }
     }
 
     override val expressionCheckers = object : ExpressionCheckers() {
         override val annotationCallCheckers = setOf(NamedMemberChecker)
-        override val qualifiedAccessExpressionCheckers = setOf(AnnotationOnlyConstructorChecker)
+        override val qualifiedAccessExpressionCheckers = setOf(AnnotationOnlyConstructorChecker, WriteOnlyPropertyChecker)
+    }
+
+    private object WriteOnlyPropertyChecker : FirExpressionChecker<FirQualifiedAccessExpression>(MppCheckerKind.Common) {
+        context(context: CheckerContext, reporter: DiagnosticReporter)
+        override fun check(expression: FirQualifiedAccessExpression) {
+            val property = (expression.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirPropertySymbol
+                ?: return
+            // A property reference promises a getter too. Only the assignment target needs just the setter.
+            if (property.getterSymbol == null && property.setterSymbol != null && !expression.isLhsOfAssignment()) {
+                reporter.reportOn(expression.source, FirErrors.UNSUPPORTED,
+                    "Cannot read write-only CLR property '${property.name}'")
+            }
+        }
     }
 
     private object AnnotationOnlyConstructorChecker : FirExpressionChecker<FirQualifiedAccessExpression>(MppCheckerKind.Common) {

@@ -118,8 +118,13 @@ static partial class NullableTvErasureCallRealign
             // remaining declared-use capability, flow their executable regions
             // as well as construction operands; later synthesis does not
             // replace this source-use analysis.
+            // A suspend lambda returns an object to the coroutine, not the
+            // result of the enclosing function.
+            var enclosing = context.Ret;
+            if (node is BirNewSuspendLambda) context.Ret = null;
             SourceUseStatements(region.Statements, context);
             if (region.Result is { } result) result.Replace(SourceUseEval(result.Value, context, out _));
+            context.Ret = enclosing;
         });
     }
 

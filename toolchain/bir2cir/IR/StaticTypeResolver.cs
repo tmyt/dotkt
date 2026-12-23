@@ -118,10 +118,8 @@ static class StaticType
             // conversion here and nothing else — the derivation itself is the core's.
             //
             // (The safe-call wrap's ABSENT arm, `nullableNull`, is node-local and answered entirely by the core: it
-            // carries no value, so only its `elem` says the type is `Nullable<elem>`. It matters to this reader
-            // because a BARE-LOCAL-receiver safe call returns the raw `cond` with no `type` stamp, so the surface is
-            // recovered from the two arms — else a `b?.d == y` float `==` misses the value-nullable classification
-            // and keeps the raw `ceq` over `Nullable<T>`, which is unverifiable IL (#181).)
+            // carries no value, so only its `elem` says the type is `Nullable<elem>`. The safe call's `cond`
+            // states that same type itself.)
             case "newArray" or "newArrayInit" or "newArraySized" or "spreadConcat" or "enumValues":
                 return ArrayAsFqn(Core());
             // Everything else — the call/member/field family and its `clr*` reshapes, a plan's `bindRef` read,
