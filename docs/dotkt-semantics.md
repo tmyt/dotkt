@@ -981,6 +981,10 @@ to object references before comparison. This includes generic/object, distinct g
 slots, generic/reference, and nullable-value/object pairs. It does not unbox an object
 to the other operand's type or call `Equals`; reference-valued instantiations retain
 their identity. Homogeneous generic/value comparisons keep the raw comparison below.
+For two nullable operands of the same primitive or CLR enum type, both expressions
+are evaluated once, in order. Two absent values compare identical, one absent
+value compares different, and two present values use `ceq` on their contents,
+not on the `Nullable<T>` containers.
 
 Here, homogeneous means that both physical operands retain the same unboxed generic
 slot, such as an exact native location. Ordinary Kotlin generic scalar parameters and

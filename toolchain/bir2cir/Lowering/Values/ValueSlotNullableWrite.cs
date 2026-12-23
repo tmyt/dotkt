@@ -25,9 +25,7 @@ static partial class ValueSlotNullableWrite
         var slot = ClrMemberResolution.SelectedStorageValueType(selected, write);
         while (slot is TypeNode.Oblivious oblivious) slot = oblivious.Of;
         slot = BirTypeLowering.CanonicalPhysicalSlotType(slot);
-        if (slot is TypeNode.Fqn { Name: "System.Nullable`1", Args: [var element], DeclarationAssembly: not null } nominal
-            && refs.ResolveSelectedType(nominal) == ClrDeclarationMatching.NullableDef(refs))
-            slot = new TypeNode.Nullable(element);
+        slot = ClrDeclarationMatching.StructuralNullable(slot, refs);
         return slot switch {
             TypeNode.Nullable { Of: TypeNode.Fqn elementType } when isValue(elementType) => slot,
             TypeNode.Fqn type when isValue(type) => slot,

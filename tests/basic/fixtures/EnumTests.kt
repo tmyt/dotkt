@@ -682,6 +682,14 @@ class EnumTests {
         assertEquals("C", "" + EnumBasic.C)                      // C  (string concat)
         assertFalse(EnumBasic.A == EnumBasic.B)                 // False
         assertTrue(EnumBasic.A.equals(EnumBasic.A))            // True
+        fun same(a: EnumBasic?, b: EnumBasic?) = a === b
+        fun different(a: Int?, b: Int?) = a !== b
+        assertTrue(same(EnumBasic.A, EnumBasic.A))
+        assertFalse(same(EnumBasic.A, EnumBasic.B))
+        assertFalse(same(null, EnumBasic.A))
+        assertTrue(same(null, null))
+        assertTrue(different(5, 6))
+        assertFalse(different(5, 5))
         assertEquals(-2, EnumBasic.A.compareTo(EnumBasic.C))    // -2
         assertEquals("super:ITEM", EnumSuperRendered.ITEM.toString())
         assertEquals("entry:super:ENTRY", EnumSuperRendered.ENTRY.toString())

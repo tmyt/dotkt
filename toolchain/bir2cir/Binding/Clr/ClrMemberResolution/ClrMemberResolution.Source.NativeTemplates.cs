@@ -14,11 +14,8 @@ static partial class ClrMemberResolution
             case BirNullableNull value:
                 if (!value.CtorRef.IsPresent) value.CtorRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableNull");
                 break;
-            case BirNullableWrap or BirNullableValue:
+            case BirNullableWrap or BirNullableValue or BirNullableHasValue:
                 BindNullableValueConversion(bindingLocalTypes, bindingReferences, node);
-                break;
-            case BirNullableHasValue value:
-                if (!value.HasValueRef.IsPresent) value.HasValueRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableHasValue");
                 break;
             case BirDelegateInvoke value:
                 if (!value.InvokeRef.IsPresent)
@@ -74,6 +71,9 @@ static partial class ClrMemberResolution
                 break;
             case BirNullableValue value:
                 if (!value.ValueRef.IsPresent) value.ValueRef = NativeNullableReference(localTypes, refs, value.Elem.OrDefault(), "nullableValue");
+                break;
+            case BirNullableHasValue value:
+                if (!value.HasValueRef.IsPresent) value.HasValueRef = NativeNullableReference(localTypes, refs, value.Elem.OrDefault(), "nullableHasValue");
                 break;
             default: throw new ArgumentException("Expected a CLR Nullable<T> value conversion", nameof(node));
         }

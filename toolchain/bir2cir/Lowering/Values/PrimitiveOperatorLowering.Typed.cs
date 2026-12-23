@@ -202,28 +202,40 @@ static partial class PrimitiveOperatorLowering
         return CloneOperand(operand);
     }
 
-    // Both variants hoist each operand once. Only the both-present comparison
-    // differs: structural equality uses total order; direct equality uses IEEE.
     static BirValueBlock TypedNullableFloatEquality(IBirExpression left, bool leftNullable,
         IBirExpression right, bool rightNullable, string elementName, bool totalOrder)
+        => LiftNullableEquality(CloneOperand(left), leftNullable, CloneOperand(right), rightNullable,
+            new TypeNode.Fqn(elementName), new TypeNode.Fqn("kotlin.Boolean"), totalOrder);
+
+    // Evaluate both sides exactly once. Physical identity uses the same lifted
+    // primitive comparison, but binds new Nullable accesses at creation time.
+    internal static BirValueBlock LiftNullableEquality(IBirExpression left, bool leftNullable,
+        IBirExpression right, bool rightNullable, TypeNode.Fqn element, TypeNode flag,
+        bool totalOrder, Action<BirGraphValue> bind = null)
     {
         var leftName = FreshNullableEqualityTemporary();
         var rightName = FreshNullableEqualityTemporary();
-        TypeNode element = new TypeNode.Fqn(elementName);
+        BirConstant Boolean(bool value) => new() { Type = flag, Value = new BirLiteral.BooleanLiteral(value) };
+        IBirExpression Access(BirGraphValue node)
+        {
+            bind?.Invoke(node);
+            return (IBirExpression)node;
+        }
         BirLocal Local(string name) => new() { Name = name };
         BirVariable Variable(string name, IBirExpression init, bool nullable) => new() {
             Name = name, Type = nullable ? new TypeNode.Nullable(element) : element,
-            Init = OptionalField<IBirExpression>.Of(CloneOperand(init)),
+            Init = OptionalField<IBirExpression>.Of(init),
         };
         IBirExpression HasValue(string name, bool nullable) => nullable
-            ? new BirNullableHasValue { Elem = element, E = Local(name) } : Boolean(true);
+            ? Access(new BirNullableHasValue { Elem = element, E = Local(name) }) : Boolean(true);
         IBirExpression Value(string name, bool nullable) => nullable
-            ? new BirNullableValue { Elem = element, E = Local(name) } : Local(name);
+            ? Access(new BirNullableValue { Elem = element, E = Local(name) }) : Local(name);
         var present = totalOrder
-            ? (IBirExpression)FaithfulHints.FloatCall(elementName == "kotlin.Double" ? "clrDoubleEquals" : "clrFloatEquals",
+            ? (IBirExpression)FaithfulHints.FloatCall(element.Name == "kotlin.Double" ? "clrDoubleEquals" : "clrFloatEquals",
                 Value(leftName, leftNullable), Value(rightName, rightNullable))
             : Binary("==", Value(leftName, leftNullable), Value(rightName, rightNullable));
         return new BirValueBlock {
+            Type = flag,
             Stmts = new IBirStatement[] { Variable(leftName, left, leftNullable), Variable(rightName, right, rightNullable) },
             Result = new BirConditional {
                 Cond = Binary("==", HasValue(leftName, leftNullable), HasValue(rightName, rightNullable)),
@@ -252,6 +264,4 @@ static partial class PrimitiveOperatorLowering
         => new() { Op = op, Lhs = OptionalField<IBirExpression>.Of(left), Rhs = OptionalField<IBirExpression>.Of(right) };
     static BirConstant Integer(int value)
         => new() { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(value) };
-    static BirConstant Boolean(bool value)
-        => new() { Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(value) };
 }

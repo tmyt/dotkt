@@ -9,6 +9,9 @@ Safe casts (`as?`) to Kotlin and CLR enums now return a nullable value instead
 of producing invalid IL. Numeric inputs, including nullable values, are boxed
 for the runtime type check, so a mismatched type returns null.
 
+Identity comparisons (`===` and `!==`) between two nullable primitives or
+enums of the same type now distinguish different non-null values.
+
 Reading a write-only CLR property now reports a Kotlin source error instead
 of failing during BIR emission. Assignments still call the selected setter.
 

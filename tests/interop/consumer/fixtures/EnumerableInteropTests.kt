@@ -206,5 +206,8 @@ class EnumerableInteropTests {
         assertEquals(7, p.OrZero(7))                  // 7
         assertEquals(0, p.OrZero(null))               // 0
         assertEquals(1.5, p.Half(3.0))                // 1.5
+        val expected: Int? = 42
+        assertEquals(true, p.MaybeVal(true) === expected)
+        assertEquals(false, p.Half(2.0) === p.Half(4.0))
     }
 }

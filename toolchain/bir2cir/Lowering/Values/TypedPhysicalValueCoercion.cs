@@ -157,6 +157,18 @@ static partial class TypedPhysicalValueCoercion
             || owner.DeclarationAssembly == null && nonGenericClasses.Contains(owner.Name) && !IsValue(owner);
         internal bool PlainLocalClass(TypeNode component) => component is TypeNode.Fqn { Args: null } owner
             && nonGenericClasses.Contains(owner.Name) && !IsValue(owner);
+        internal bool ScalarIdentity(TypeNode.Fqn element)
+        {
+            if (element.DeclarationAssembly != null)
+            {
+                var selected = References.ResolveSelectedType(element);
+                return selected.IsEnum || selected.IsValueType && References.IsCoreSignaturePrimitive(selected);
+            }
+            if (types.TryGetValue(element.Name, out var local) && local.Arity == (element.Args?.Length ?? 0))
+                return local.Kind == "enum";
+            return ReferenceMetadataIndex.IsFoundationalValuePrimitive(element.Name)
+                || NumericRank(element) >= 0 || element.Name is "System.Boolean" or "System.IntPtr" or "System.UIntPtr";
+        }
         internal readonly Dictionary<string, string> CarrierClasses = new(StringComparer.Ordinal);
         internal PhysicalDelegateDeclarations Declarations;
         readonly Dictionary<(TypeNode, TypeNode), bool> classBases = new();
@@ -1586,6 +1598,13 @@ static partial class TypedPhysicalValueCoercion
             return operand is BirLocal ? result : new BirValueBlock { Type = flag,
                 Stmts = new IBirStatement[] { new BirExpressionStatement { Expr = Field(operand) } }, Result = result };
         }
+        if (!nullLeft && !nullRight
+            && ClrDeclarationMatching.StructuralNullable(left, index.References) is TypeNode.Nullable { Of: TypeNode.Fqn element } nullable
+            && nullable == ClrDeclarationMatching.StructuralNullable(right, index.References)
+            && index.ScalarIdentity(element))
+            return PrimitiveOperatorLowering.LiftNullableEquality(lhs, true, rhs, true, element,
+                new TypeNode.Fqn("System.Boolean"), totalOrder: false,
+                node => ClrMemberResolution.BindNullableValueConversion(index.LocalTypes, index.References, node));
         if (nullLeft || nullRight || left != right)
         {
             ValidateNativePointerConversion(left, Object); ValidateNativePointerConversion(right, Object);
