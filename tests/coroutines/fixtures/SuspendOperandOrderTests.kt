@@ -328,12 +328,18 @@ suspend fun suspendOperandNewMapSlots(): Int {
 
 fun suspendOperandVarargSum(vararg values: Int): Int = values.sum()
 
+private suspend fun mutateAfterSpread(values: IntArray): Int {
+    val last = suspendOperandPause("P3", 3)
+    values[0] = 100
+    return last
+}
+
 suspend fun suspendOperandSpreadConcatSlots(): Int {
     val middle = intArrayOf(2)
     return suspendOperandVarargSum(
         suspendOperandMark("P1", 1),
         *suspendOperandPause("P2", middle),
-        suspendOperandPause("P3", 3),
+        mutateAfterSpread(middle),
     )
 }
 

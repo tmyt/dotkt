@@ -5,8 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
-Spread arguments that precede a suspending argument now retain the selected
-CLR enumerable type when evaluation resumes.
+Vararg calls with a spread before a suspending argument now compile and
+preserve the spread elements even if the later argument changes the array.
 
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return

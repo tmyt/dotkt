@@ -291,6 +291,13 @@ static partial class SuspendColdLowering
         for (var index = 0; index < count; index++)
         {
             var operand = operands[index];
+            // A spread consumes its elements here. Spilling the array or its
+            // lazy Cast view would let a later argument mutate that prefix.
+            if (force[index] && node is BirSpreadConcat spread && spread.Parts.Value[index].Spread.OrDefault())
+                operand = new BirSpreadConcat {
+                    Elem = spread.Elem, LogicalSpreadOperands = spread.LogicalSpreadOperands,
+                    Parts = new[] { new BirSpreadPart { Spread = true, E = SourceOperandField(operand) } },
+                };
             var id = CallEvalLowering.FreshBindingId();
             var stable = SourceOperandStable(operand);
             var type = typer.Of(operand, locals);
