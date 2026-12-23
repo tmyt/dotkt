@@ -1526,7 +1526,7 @@ which is every construction whose mapped-away argument is a literal, so the `Has
 Because this producer runs after `TypedCallEvalLowering.Apply`, the block it mints is not folded by that earlier
 source-plan normalization and may nest inside another block's `result`. Consumers recurse, so nesting is tolerated rather
 than normalized here. At final CIR admission, after suspend lowering and physical value coercions,
-`TypedPhysicalOperandNormalization` gives returns, loop transfers and protected-region entries
+`TypedPhysicalOperandNormalization` gives returns, loop transfers, stack allocations and protected-region entries
 inside ordered operands an empty physical evaluation stack. It materializes each hazardous operand as a whole,
 snapshots preceding values in order, and keeps conditional/loop prefixes at their guarded or repeated evaluation
 site. Managed-reference argument locations and native value receivers retain storage identity rather than becoming
@@ -1536,6 +1536,9 @@ Catch/structured-loop declarations scope spill typing to their bodies, and const
 `preStmts` before the implicit `this` stack prefix. Nested declarations own a separate evaluation stack.
 Spill slots use the current authored CLR call/constructor contracts and lexical declarations, not earlier Kotlin
 result stamps. Compiler-created address temporaries therefore never enter semantic suspension hoisting.
+Suspend lowering relies on this pass for the same transfers: it moves the statements of a `valueBlock` or `cond` out of
+their expression only when they contain a suspension. A `return`, `throw` or jump without one keeps its evaluation
+site, including inside a structured loop that suspend lowering leaves in place.
 
 **Phase.** `callEval`, `bindRef` and `delegationBindings` are BIR-only; `preStmts` is CIR-only. `CallEvalLowering`
 asserts the split at its own exit, and `scripts/verify-schema.py` enforces it structurally on both documents. Stage 0's

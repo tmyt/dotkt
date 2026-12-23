@@ -46,9 +46,10 @@ static partial class TypedPhysicalValueCoercion
     }
 
     internal static Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> ResultTypeOracle(
-        IReadOnlyList<BirFileDeclaration> roots)
+        IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex platformTypes = null)
     {
-        var index = new Index(roots, () => throw new InvalidOperationException("Type lookup cannot materialize Unit"));
+        var index = new Index(roots, () => throw new InvalidOperationException("Type lookup cannot materialize Unit"))
+            { PlatformTypes = platformTypes };
         var fields = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
         return (node, locals) => {
             if (node is BirNewSam { SamType.HasValue: true } construction
@@ -89,6 +90,8 @@ static partial class TypedPhysicalValueCoercion
         internal bool ReferenceBuild;
         internal bool LocalFunctionRuntime;
         internal ReferenceMetadataIndex References;
+        // Set when inferred types declare CIR locals, which name a platform type in its assembly.
+        internal ReferenceMetadataIndex PlatformTypes;
         TypeNode.Fqn reflectionType;
         internal TypeNode.Fqn NativeVector => References.ArrayStorageType;
         internal TypeNode.Fqn ReflectionType => reflectionType ??= References.PlatformTypeNode("System.Type");
@@ -1619,7 +1622,7 @@ static partial class TypedPhysicalValueCoercion
             return SignatureValueTypes.Of(slot);
         }
         var inferred = BirNodeType.Of(node as BirGraphNode, child => ExprType(child, scope, index),
-            BirTypeLowering.PrimitiveArrayElement);
+            BirTypeLowering.PrimitiveArrayElement, index.PlatformTypes);
         return SignatureValueTypes.Of(index.ReferenceBuild ? inferred : BirTypeLowering.CanonicalExpressionResult(inferred));
     }
 

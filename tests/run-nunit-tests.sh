@@ -79,11 +79,11 @@ esac
 # the same change, making otherwise-silent test proliferation or accidental deletion an explicit review event.
 declare -A EXPECTED_DISCOVERED=(
 	["tests/basic"]=1091
-	["tests/coroutines"]=280
+	["tests/coroutines"]=288
 	["tests/roundtrip/consumer"]=854
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
 	["tests/roundtrip/bidirectional/consumer"]=70
-	["tests/interop/consumer"]=570
+	["tests/interop/consumer"]=571
 )
 
 # Validate the baseline map before doing any expensive work. A new/renamed suite without a reviewed count is a

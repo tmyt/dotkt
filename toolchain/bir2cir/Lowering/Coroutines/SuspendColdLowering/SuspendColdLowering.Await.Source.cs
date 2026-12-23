@@ -6,18 +6,14 @@ static partial class SuspendColdLowering
 {
     internal sealed partial class SourceFunGen
     {
-        static bool LowersToStatements(BirGraphValue node) => SourceOperandLowering(node, false);
-        static bool LowersToSuspension(BirGraphValue node) => SourceOperandLowering(node, true);
-        static bool SourceOperandLowering(BirGraphValue node, bool suspensionOnly)
+        static bool LowersToSuspension(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload or BirNewSuspendLambda) return false;
             if (TrySourceSuspension(node, out _)) return true;
-            if (!suspensionOnly && node is BirGoto or BirBranchIf or BirReturn or BirReturnExpression or BirThrow or BirThrowExpression)
-                return true;
             var found = false;
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (!found && role != BirGenericFrameRole.SyntheticDeclaration && !SourceOperandForeign(role))
-                    found = SourceOperandLowering(slot.Value, suspensionOnly);
+                    found = LowersToSuspension(slot.Value);
             });
             return found;
         }
@@ -69,22 +65,14 @@ static partial class SuspendColdLowering
             IBirExpression captureValue = null;
             if (configured)
             {
-                // One query of the same operand decides both ordering and
-                // whether its receiver must survive a resume rather than a local.
-                if (LowersToStatements((BirGraphValue)captureArgument))
+                // A suspension in the argument splits the marker's operands, so the
+                // awaitable must survive the resume.
+                if (LowersToSuspension((BirGraphValue)captureArgument))
                 {
                     var bound = "__awaitable$" + ++_awaitTarget;
-                    if (LowersToSuspension((BirGraphValue)captureArgument))
-                    {
-                        FieldStorage(bound, awaitableType, RoleMachinery, lives: true, across: "await");
-                        output.Add(SetField(bound, awaitable));
-                        awaitable = FieldOf(bound, awaitableType);
-                    }
-                    else
-                    {
-                        output.Add(new BirVariable { Name = bound, Type = awaitableType, Init = SourceOperandField(awaitable) });
-                        awaitable = new BirLocal { Name = bound, Sty = awaitableType };
-                    }
+                    FieldStorage(bound, awaitableType, RoleMachinery, lives: true, across: "await");
+                    output.Add(SetField(bound, awaitable));
+                    awaitable = FieldOf(bound, awaitableType);
                 }
                 captureValue = Rewrite(captureArgument, output, BoolTn);
             }
