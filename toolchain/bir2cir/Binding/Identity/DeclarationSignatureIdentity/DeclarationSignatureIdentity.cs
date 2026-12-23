@@ -181,26 +181,48 @@ static partial class DeclarationSignatureIdentity
         _ => Enumerable.Empty<int>(),
     };
 
-    // A custom modifier on a generic dispatch stub must not require a constructed
-    // TypeSpec. Give the entire open source shape (including nullable arguments,
-    // assembly scope and !n vs !!n) one simple TypeDef. Selected overrides and
-    // call sites carry that marker; they never recompute it from closed types.
-    static TypeNode Encode(TypeNode type)
+    static TypeNode Encode(TypeNode type) => FunctionValueRepresentation.ContainsOrdinaryFunction(type)
+        // Never put a constructed callback TypeSpec on a generic dispatch stub. The
+        // marker describes the open callback independently of the implementing class.
+        ? Marker("function:" + SupertypeGraph.TypeKey(type), Array.Empty<TypeNode>(), "callback")
+        : type switch
     {
-        // An inherited implementation and a newly introduced interface can
-        // share a callback signature without sharing a declaration owner.
-        var domain = FunctionValueRepresentation.ContainsOrdinaryFunction(type) ? "function" : MarkerOwner;
+        TypeNode.Nullable nullable => Encode(nullable.Of),
+        TypeNode.Oblivious oblivious => Encode(oblivious.Of),
+        TypeNode.Tv variable => Marker("variable", new TypeNode[] { variable }),
+        TypeNode.Fqn named => Marker("nominal:" + named.Name,
+            named.Args?.Select(Encode).ToArray() ?? Array.Empty<TypeNode>()),
+        TypeNode.Projection projection => Marker("projection:" + projection.Variance, new[] { Encode(projection.Of) }),
+        TypeNode.Star => Marker("star", Array.Empty<TypeNode>()),
+        TypeNode.Array array => Marker("array:" + array.Rank + ":" + array.SzArray, new[] { Encode(array.Elem) }),
+        TypeNode.ByRef reference => Marker("byref", new[] { Encode(reference.Of) }),
+        TypeNode.Ptr pointer => Marker("pointer", new[] { Encode(pointer.Of) }),
+        TypeNode.Mod modifier => Marker("modifier:" + modifier.Req, new[] { Encode(modifier.M), Encode(modifier.Of) }),
+        TypeNode.Fn function => Marker("function:" + function.Suspend + ":" + (function.Recv != null)
+            + ":" + (function.Ctx?.Length ?? 0), new[] { Encode(function.Ret) }
+                .Concat(function.Params.Select(Encode))
+                .Concat(function.Recv == null ? Array.Empty<TypeNode>() : new[] { Encode(function.Recv) })
+                .Concat(function.Ctx?.Select(Encode) ?? Enumerable.Empty<TypeNode>()).ToArray()),
+        _ => throw new InvalidOperationException("Unknown logical signature type"),
+    };
+
+    static TypeNode Marker(string meaning, TypeNode[] arguments, string domain = null)
+    {
+        // These are local TypeDefs, not a shared ABI vocabulary. Their authoritative
+        // source owner scopes the naming domain so unrelated libraries do not define
+        // the same private type name. Every member of one collision family shares it.
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            domain + "|" + SupertypeGraph.TypeKey(type))));
+            (domain ?? MarkerOwner) + "|" + meaning + ":" + arguments.Length)));
         var name = "DotKt.Runtime.CompilerServices.$Signature$" + digest;
         if (!Markers.ContainsKey(name))
             Markers[name] = new BirClassDefinition {
                 Kind = "class", Name = name, Vis = "private", Generated = true,
                 Base = new TypeNode.Fqn("System.Object"), Mods = new BirModifiers { Sealed = true },
-                TypeParams = Array.Empty<BirTypeParameter>(),
+                TypeParams = Enumerable.Range(0, arguments.Length).Select(index =>
+                    new BirTypeParameter { Name = "T" + index, SpecialConstraints = new[] { "allowsRefStruct" } }).ToArray(),
                 Methods = Array.Empty<BirFunctionDeclaration>(), Fields = Array.Empty<BirFieldDeclaration>(),
             };
-        return new TypeNode.Fqn(name);
+        return new TypeNode.Fqn(name, arguments.Length == 0 ? null : arguments);
     }
 
 
@@ -262,9 +284,8 @@ static partial class DeclarationSignatureIdentity
         var ownedType = (BirClassDefinition)captured.Types.Value[0];
         var capturedMethod = ownedType.Methods.Value[0];
         var slot = capturedMethod.Params.Value[0];
-        if (slot.NominalParameterSignatureIdentity.Value is not TypeNode.Fqn { Args: null } methodSlot
-            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: null } ownerSlot
-            || methodSlot == ownerSlot
+        if (slot.NominalParameterSignatureIdentity.Value is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
+            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
             || capturedMethod.OwnerDependentSourceSlots[0] is not [0] || capturedMethod.OwnerDependentSourceSlots[1] is not [0]
             || capturedMethod.OwnerDependentSourceSlots[2] is not []
             || capturedMethod.DeclarationId.Value != "selected"
@@ -288,7 +309,7 @@ static partial class DeclarationSignatureIdentity
             || !((BirOpaqueBytes)slot.Attrs.Value[0].Args.Value[0]).Bytes.Value.SequenceEqual(bytes)
             || captured.Types.Value.Skip(3).OfType<BirClassDefinition>().Any(marker =>
                 marker.Vis.Value != "private" || !marker.Generated.Value || !marker.Mods.Value.Sealed.Value
-                || marker.TypeParams.Value.Length != 0))
+                || marker.TypeParams.Value.Any(variable => !variable.SpecialConstraints.Value.SequenceEqual(new[] { "allowsRefStruct" }))))
             throw new InvalidOperationException("Typed signature capture lost a lambda/constructor edge, source ownership or frozen metadata");
         if (!ownedType.InheritedClassMethods.Value[0].SignatureOverrideDeclarations.Value.SequenceEqual(new[] { "first", "second" })
             || !ownedType.InheritedClassMethods.Value[0].Params.Value[0].GenericParameterSignatureBounds.HasValue

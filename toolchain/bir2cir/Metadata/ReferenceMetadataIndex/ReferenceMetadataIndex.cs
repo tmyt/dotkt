@@ -229,18 +229,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? (binding.KotlinParameterTypes, binding.KotlinReturnType) : default;
 
     internal TypeNode DeclarationSignatureSlot(ParameterInfo parameter) =>
-        ReadDeclarationSignatureSlot(parameter, _nativeSignatures, type => SelectedRowTypeNode(type, this));
+        ReadDeclarationSignatureSlot(parameter, _nativeSignatures, type => SelectedRowTypeNode(type, this),
+            type => SelectedDeclarationTypeNode(type, this, nominalDelegates: true));
 
     static TypeNode ReadDeclarationSignatureSlot(ParameterInfo parameter, NativeSignatureReader signatures,
-        Func<System.Type, TypeNode> declare)
+        Func<System.Type, TypeNode> declare, Func<System.Type, TypeNode> modifierType)
     {
         if (parameter.Member is MethodBase method && signatures.Method(method) is { } native)
             return parameter.Position < 0 ? native.Return : native.Parameters[parameter.Position];
         TypeNode type = declare(parameter.ParameterType);
+        // A modifier identifies a CLR type, not a Kotlin value. Even a stdlib
+        // modifier must retain its defining assembly and nominal delegate shape.
         foreach (var modifier in parameter.GetOptionalCustomModifiers().Reverse())
-            type = new TypeNode.Mod(false, declare(modifier), type);
+            type = new TypeNode.Mod(false, modifierType(modifier), type);
         foreach (var modifier in parameter.GetRequiredCustomModifiers().Reverse())
-            type = new TypeNode.Mod(true, declare(modifier), type);
+            type = new TypeNode.Mod(true, modifierType(modifier), type);
         return type;
     }
 
@@ -4687,7 +4690,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     identity.Name ?? Path.GetFileNameWithoutExtension(reference),
                     identity.Version?.ToString() ?? "",
                     ReferenceMetadataReader.Read(reference, mlc, nativeSignatures, metadataBuild, scan,
-                        parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures, type => ScanTypeNode(type, scan)),
+                        parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures, type => ScanTypeNode(type, scan),
+                            type => SelectedHierarchyView(type, scan, nominalDelegates: true)),
                         bindSourceRows: runtimeStdlibBuild && catalog.PhysicalStdlibPath == null
                             && identity.Name == catalog.CompileStdlibName)));
             }
