@@ -199,9 +199,6 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall, callee: IrSimpleFun
 	// Count the extension receiver and positional parameters in the selected declaration frame.
 	val pc = params.size + (if (extParam != null) 1 else 0)
 	val ga = callee.typeParameters.size
-	val typeArgs = callee.typeParameters.indices.map { i ->
-		call.typeArguments.getOrNull(i)?.let(::birType) ?: OBJ
-	}
 	// §2.7 trigger (d): the values THIS call site evaluates are bound, in Kotlin evaluation order — dispatch receiver,
 	// extension receiver, then the positional arguments — so a body that reads one of them N times (or zero times, or
 	// inside a loop) still evaluates it exactly once, here, and an omitted default that bir2cir fills inside the splice
@@ -221,6 +218,7 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall, callee: IrSimpleFun
 	// One entry per POSITIONAL param, in order: a spliced lambda -> an `inlineLambda` carrier (or the forwarded
 	// carrier's own name); any other supplied arg -> a plan binding; an omitted default -> null.
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
+	val typeArgs = inlineTypeArguments(call, callee)
 	val retType = birType(callee.returnType)
 	return BirCallInline(callableIdentity(callee, name), owner, pc, ga,
 		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(callee),
@@ -349,10 +347,6 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, callee: IrSimpleFunction,
 	// Count the extension receiver and positional parameters in the selected declaration frame.
 	val pc = params.size + (if (extParam != null) 1 else 0)
 	val ga = callee.typeParameters.size
-	// One type-arg entry per callee type param (a null/star projection -> object; bir2cir's SubstTv resolves it).
-	val typeArgs = callee.typeParameters.indices.map { i ->
-		call.typeArguments.getOrNull(i)?.let(::birType) ?: OBJ
-	}
 	// §2.7 trigger (d) — see [inlineArgument]. The extension receiver is bound FIRST (Kotlin evaluates a receiver
 	// before every argument), then the supplied arguments in positional order.
 	val label = calleeLabel(callee)
@@ -363,6 +357,7 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, callee: IrSimpleFunction,
 	// One entry per POSITIONAL param, in order: a spliced lambda -> an `inlineLambda` carrier (or the forwarded
 	// carrier's own name); any other supplied arg -> a plan binding; an omitted default -> null.
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
+	val typeArgs = inlineTypeArguments(call, callee)
 	val retType = birType(callee.returnType)
 	return BirCallInline(callableIdentity(callee, name), fileClass, pc, ga,
 		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(callee),
@@ -483,6 +478,11 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 			sourceValueBlock(stmts = body.toList(), result = result).copy(sourceScope = sourceScope))
 }
 
+// A lambda may declare the class inferred as an inline type argument. Render
+// after the values so the class and its captured type parameters have been lifted.
+private fun BirEmitter.inlineTypeArguments(call: IrCall, callee: IrSimpleFunction) =
+	callee.typeParameters.indices.map { i -> call.typeArguments.getOrNull(i)?.let(::birType) ?: OBJ }
+
 /** The stdlib frontend KLIB carries Kotlin identities without naming physical file facades. */
 internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, callee: IrSimpleFunction, extRecv: IrExpression?): BirCallInline {
 	val name = callee.name.asString()
@@ -495,9 +495,6 @@ internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, callee: IrSimple
 	// The .NET method param count = positional params (contexts + regulars) + the receiver-as-__self; generic arity = the fn's type params.
 	val pc = params.size + (if (extRecv != null) 1 else 0)
 	val ga = callee.typeParameters.size
-	val typeArgs = callee.typeParameters.indices.map { i ->
-		call.typeArguments.getOrNull(i)?.let(::birType) ?: OBJ
-	}
 	// §2.7 trigger (d) — see [inlineArgument]. The extension receiver is bound FIRST (Kotlin evaluates a receiver
 	// before every argument), then the supplied arguments in positional order (for `with`, the receiver is regular
 	// param[0] and rides as an ordinary bound argument; the lambda is param[1]).
@@ -507,6 +504,7 @@ internal fun BirEmitter.inlineSpliceCallOwnerless(call: IrCall, callee: IrSimple
 	}
 	val recvs = BirInlineReceivers(extension = extRecvJson)
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
+	val typeArgs = inlineTypeArguments(call, callee)
 	val retType = birType(callee.returnType)
 	return BirCallInline(callee.fqNameWhenAvailable?.asString() ?: name, null, pc, ga,
 		typeArgs, recvs, arguments, retType, declarationId = selectedInlineDeclarationId(callee),

@@ -15,6 +15,9 @@ adapts them to a suspend function type.
 Constructor delegation through `this(...)` or `super(...)` now accepts
 suspend lambdas and suspend function references.
 
+Generic default arguments can now construct anonymous implementations that
+capture the declaring function's type parameters, regardless of call order.
+
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
 

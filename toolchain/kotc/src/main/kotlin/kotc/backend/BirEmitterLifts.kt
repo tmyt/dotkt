@@ -231,6 +231,16 @@ private fun BirEmitter.bodyTypeOperands(
 				return
 			}
 			// Named functions have separate declaration and call-site operand frames.
+			// Constructing a local class uses its captured type parameters even
+			// when the enclosing lambda's signature and value captures do not.
+			if (element is IrClass) {
+				if (!scan.active.add(element)) { scan.cutEdges++; return }
+				try {
+					val frame = liftedClassFrame(element, capturedVarsForObject(element)) { bodyTypeOperands(it, scan) }
+					frame.parameters.mapTo(out) { it.symbol.defaultType }
+				} finally { scan.active.remove(element) }
+				return
+			}
 			if (element is org.jetbrains.kotlin.ir.declarations.IrFunction) return
 			when (element) {
 				is IrTypeOperatorCall -> out.add(element.typeOperand)
@@ -2358,6 +2368,14 @@ internal fun BirEmitter.localFunctionDecl(fn: IrSimpleFunction): BirLocalFunctio
 	return BirLocalFunction(localId, decl)
 }
 
+// A class lifted on first use belongs to its declaration, even when first encountered
+// in a caller filling a default. Apply the caller's substitution only at construction.
+internal fun BirEmitter.emitLiftedClass(klass: IrClass, captured: List<IrValueDeclaration>) {
+	liftedTypes.add(withDefaultTypeFrame(DefaultTypeFrame()) {
+		sourceClassDefinition(klass, captureFieldPairs(klass, captured), captureEnclosingGenerics = true, generated = true)
+	})
+}
+
 /**
  * Lift a function-local class to a top-level synthetic type. Referenced outer locals (incl. the enclosing
  * `this`) become leading ctor params / capture fields; construction sites prepend those values (see the
@@ -2377,7 +2395,6 @@ internal fun BirEmitter.liftLocalClass(klass: IrClass): kotc.bir.BirStatement {
 	if (captured.any { it in mutatedIn(klass) && !isRefCell(it) })
 		return kotc.bir.BirExpressionStatement(invariantBroken(klass,
 			"a local class writes a captured outer variable that was not promoted to a heap ref-cell"))
-	val capPairs = captureFieldPairs(klass, captured)
 	// A local class that references an enclosing type parameter (in a capture field, its supertype/bounds, or a member
 	// signature/body operand) is lifted GENERICALLY over those params — reified CLR generics, exactly as the lifted
 	// object-literal path (blockExpr) does. `captureEnclosingGenerics` runs sourceClassDefinition's structural scan, which records
@@ -2386,7 +2403,7 @@ internal fun BirEmitter.liftLocalClass(klass: IrClass): kotc.bir.BirStatement {
 	// Register BEFORE emitting the class: a member of this class may CONSTRUCT it (or a subclass may delegate to its
 	// ctor) while `sourceClassDefinition` is running, and that construction site reads this record to prepend the capture arguments.
 	localClassCaptures[klass] = captured
-	liftedTypes.add(sourceClassDefinition(klass, capPairs, captureEnclosingGenerics = true, generated = true))
+	emitLiftedClass(klass, captured)
 	return kotc.bir.BirBlock(emptyList())
 }
 
