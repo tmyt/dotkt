@@ -27,6 +27,8 @@ its underlying primitive type.
 
 Generic default arguments can again read from star-projected receivers such
 as `MutableList<*>` and `MutableMap<K, *>`.
+Recursive calls can also omit defaults when a type argument contains a
+caller type parameter, such as `T` inside `List<T>`.
 
 Reading a write-only CLR property now reports a Kotlin source error instead
 of failing during BIR emission. Assignments still call the selected setter.

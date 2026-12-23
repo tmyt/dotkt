@@ -250,7 +250,7 @@ class DeclarationIdentityTest {
                 if (mode == 2 || mode == 3) {
                     emitter.defaultTypeFrame = DefaultTypeFrame(
                         values = { if (it.classifierOrNull in parameters.map { p -> p.symbol }) replacement else it },
-                        arguments = { replacement }, stars = setOf(v.symbol),
+                        arguments = { if (it.classifierOrNull == v.symbol) null else replacement },
                     )
                     emitter.defaultTypeArgumentDepth = 1
                 }
