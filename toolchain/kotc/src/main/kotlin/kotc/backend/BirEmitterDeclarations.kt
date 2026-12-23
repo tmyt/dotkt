@@ -62,8 +62,6 @@ import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrValueParameter
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.types.IrSimpleType
-import org.jetbrains.kotlin.ir.types.IrTypeSubstitutor
-import org.jetbrains.kotlin.ir.types.classOrNull
 import org.jetbrains.kotlin.ir.types.IrTypeProjection
 import org.jetbrains.kotlin.ir.expressions.IrWhileLoop
 import org.jetbrains.kotlin.ir.expressions.IrBreak
@@ -2857,32 +2855,6 @@ internal fun BirEmitter.isInlineWithLambda(fn: IrSimpleFunction): Boolean =
 // bakes NO coroutine ABI. Platform await declarations arrive from reference KLIBs and therefore are never emitted as
 // source declarations; their selected `ClrAwaitBridge` protocol is copied onto the suspend call for bir2cir.
 
-// Plugins can introduce a fresh, unconstrained P but publish a result such as
-// Wrapper<Bounded<P>>. The invariant application itself requires Bounded's
-// Kotlin bounds. Substitute the actual argument list, not the method's order.
-private fun IrTypeParameter.signatureBounds(): List<IrType> {
-	val fn = parent as? IrSimpleFunction ?: return superTypes
-	if (fn.origin !is IrDeclarationOrigin.GeneratedByPlugin ||
-		superTypes.any { it.classFqName?.asString() != "kotlin.Any" || !it.isMarkedNullable() }) return superTypes
-	val implied = linkedSetOf<IrType>()
-	fun visit(type: IrType) {
-		val application = type as? IrSimpleType ?: return
-		if (application.arguments.isEmpty()) return
-		val owner = application.classOrNull?.owner ?: return
-		val parameters = extractTypeParameters(owner)
-		for ((index, projection) in application.arguments.withIndex()) {
-			val argument = (projection as? IrTypeProjection)?.type ?: continue
-			visit(argument)
-			if (argument.classifierOrNull != symbol || argument.isMarkedNullable() ||
-				projection.variance != org.jetbrains.kotlin.types.Variance.INVARIANT) continue
-			val substitution = IrTypeSubstitutor(parameters.map { it.symbol }, application.arguments, true)
-			parameters[index].superTypes.mapTo(implied, substitution::substitute)
-		}
-	}
-	visit(fn.returnType)
-	return implied.toList().ifEmpty { superTypes }
-}
-
 /**
  * The source declaration's generic frame. Every slot is a declaration record;
  * references use positional TypeNode.Tv values rather than declaration names.
@@ -2898,7 +2870,7 @@ internal fun BirEmitter.typeParameterDeclarations(
 		// bir2cir (StdlibSubstituteTypeParams, rt-build only), NOT here. Non-null Any is a real source
 		// restriction; only nullable Any is the implicit unconstrained upper bound.
 		val bounds = withDefaultTypeFrame(defaultTypeFrame.boundsFrame(tp)) {
-			tp.signatureBounds().filterNot {
+			tp.superTypes.filterNot {
 				it.classFqName?.asString() == "kotlin.Any" && it.isMarkedNullable()
 			}.map { birType(it) }
 		}
