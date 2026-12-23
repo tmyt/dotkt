@@ -6,6 +6,10 @@ import Delegobj.ArityCb1
 import Cbk.Transform
 import Cbk.GenericResult
 import CbkUnit.NullaryResult
+import RawDictionaryStores.DerivedKeys
+import RawDictionaryStores.DerivedSplit
+import RawDictionaryStores.SplitKeys
+import RawDictionaryStores.SplitValues
 import StoredCallbacks.Legacy
 import kotlin.coroutines.*
 
@@ -141,5 +145,136 @@ class StoredDelegateConversionTests {
         assertEquals("value", text)
         ArityCb1<String>(append)("!")
         assertEquals("value!", text)
+    }
+
+    private class Successor : (Int) -> Int { override fun invoke(p1: Int): Int = p1 + 1 }
+    private fun <T> append(list: MutableList<T>, value: T) { list.add(value) }
+    private fun <K, V> put(map: MutableMap<K, V>, key: K, value: V) { map[key] = value }
+
+    @TestAttribute
+    fun nativeCollectionsAcceptFunctionObjectsThroughKotlinInterfaces() {
+        val successor = Successor()
+        val function: (Int) -> Int = successor
+        val lambda: (Int) -> Int = { it + 2 }
+        val list = System.Collections.Generic.List<(Int) -> Int>()
+        list.Add(function)
+        list.Add(lambda)
+        append(list as MutableList<(Int) -> Int>, successor)
+        check(list[0](1) == 2 && list[1](1) == 3 && list[2](1) == 2)
+        check((list[0] as Any) === successor && list[1] === lambda)
+        val kotlin = list as MutableList<(Int) -> Int>
+        kotlin[1] = successor
+        check(list[1](1) == 2 && kotlin.remove(successor) && list.Count == 2)
+        val values = System.Collections.Generic.Dictionary<String, (Int) -> Int>()
+        put(values as MutableMap<String, (Int) -> Int>, "a", successor)
+        check(values["a"](1) == 2)
+        val keys = System.Collections.Generic.Dictionary<(Int) -> Int, Int>()
+        val map = keys as MutableMap<(Int) -> Int, Int>
+        map[successor] = 1
+        map[function] = 2
+        check(map.size == 1 && map[successor] == 2 && map.containsKey(function))
+        check(map.remove(successor) == 2 && map.isEmpty())
+    }
+
+    // The raw members of this dictionary have object slots, so they get the object and not its delegate view.
+    @TestAttribute
+    @Suppress("UNCHECKED_CAST")
+    fun rawDictionaryStoresKeepTheIdentityOfFunctionObjects() {
+        val successor = Successor()
+        checkRawKeys(SplitKeys(), successor)
+        checkRawKeys(DerivedSplit(), successor)
+
+        val values = SplitValues<(Int) -> Int>()
+        val functions = values as MutableMap<Int, (Int) -> Int>
+        functions[1] = successor
+        check(values.Raw(1) === successor && functions.containsValue(successor) && functions[1]!!(1) == 2)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun checkRawKeys(keys: SplitKeys<(Int) -> Int>, successor: Successor) {
+        keys.Seed(successor as Any)
+        val erased = (keys as Any) as MutableMap<*, *>
+        check(erased.containsKey(successor as Any) && successor as Any in (erased as Map<Any?, *>).keys)
+        check((erased as Map<Any?, *>)[successor as Any] == 12 && erased.entries.single().value == 12)
+        val map = keys as MutableMap<(Int) -> Int, Int>
+        map[successor] = 7
+        check(map.size == 1 && map[successor] == 7 && keys.Has(successor as Any))
+        for (entry in map.entries) entry.setValue(8)
+        check(map.size == 1 && map[successor] == 8)
+        map.putAll(mapOf<(Int) -> Int, Int>(successor to 9))
+        check(map.size == 1 && map.remove(successor) == 9 && map.isEmpty() && !keys.Has(successor as Any))
+    }
+
+    @TestAttribute
+    @Suppress("UNCHECKED_CAST")
+    fun nativeDictionariesFindFunctionObjectsByTheirDelegate() {
+        val successor = Successor()
+        for (native in listOf(System.Collections.Concurrent.ConcurrentDictionary<(Int) -> Int, Int>(),
+            System.Collections.Generic.OrderedDictionary<(Int) -> Int, Int>())) {
+            val map = native as MutableMap<(Int) -> Int, Int>
+            map[successor] = 1
+            check(map.size == 1 && map[successor] == 1 && map.containsKey(successor))
+            check(map.remove(successor) == 1 && map.isEmpty())
+        }
+    }
+
+    // Even when a subclass inherits every raw method, pass the object through as for any other subclass.
+    @TestAttribute
+    @Suppress("UNCHECKED_CAST")
+    fun derivedDictionariesGetTheFunctionObjectItself() {
+        val successor = Successor()
+        val function: (Int) -> Int = successor
+        val keys = DerivedKeys<(Int) -> Int>()
+        keys.Add(function, 1)
+        val map = keys as MutableMap<(Int) -> Int, Int>
+        check(!map.containsKey(successor) && map[successor] == null)
+        val rejected = try { map[successor] = 2; false } catch (_: IllegalArgumentException) { true }
+        check(rejected && keys.Count == 1 && keys[function] == 1)
+    }
+
+    private fun <T> copy(source: Collection<T>): MutableList<T> = ArrayList(source)
+
+    // These .NET classes have no ICollection<T>, so a copy reads them element by element.
+    @TestAttribute
+    fun nativeCollectionsCopyFunctionObjectsIntoTypedSlots() {
+        val successor = Successor()
+        val function: (Int) -> Int = successor
+        val queue = System.Collections.Generic.Queue<(Int) -> Int>()
+        val stack = System.Collections.Generic.Stack<(Int) -> Int>()
+        val concurrent = System.Collections.Concurrent.ConcurrentQueue<(Int) -> Int>()
+        queue.Enqueue(function)
+        stack.Push(function)
+        concurrent.Enqueue(function)
+        for (source in listOf(queue as Collection<(Int) -> Int>, stack as Collection<(Int) -> Int>, concurrent as Collection<(Int) -> Int>)) {
+            check(ArrayList(source)[0](1) == 2 && copy(source)[0](1) == 2)
+            check(source.toMutableList()[0](1) == 2 && source.shuffled()[0](1) == 2)
+            check(HashSet(source).contains(function) && LinkedHashSet(source).single()(1) == 2)
+            check(source.toTypedArray()[0](1) == 2)
+        }
+        val lambda: (Int) -> Int = { it + 2 }
+        val mixed = System.Collections.Generic.Queue<((Int) -> Int)?>()
+        mixed.Enqueue(null)
+        mixed.Enqueue(lambda)
+        mixed.Enqueue(function)
+        val copied = ArrayList(mixed as Collection<((Int) -> Int)?>)
+        check(copied[0] == null && copied[1] === lambda && copied[2]!!(1) == 2)
+        // Delegates of a nominal type, or of System.Delegate itself, stay what they are.
+        val nominal = System.Collections.Generic.Queue<System.Delegate>(
+            System.Linq.Enumerable.Cast<System.Delegate>((queue as Any) as System.Collections.IEnumerable))
+        check(ArrayList(nominal as Collection<System.Delegate>)[0] === nominal.Peek())
+        for (element in nominal as Collection<System.Delegate>) check(element === nominal.Peek())
+        val objects = System.Collections.Generic.Queue<Successor>()
+        objects.Enqueue(successor)
+        check(ArrayList<(Int) -> Int>(objects as Collection<Successor>)[0](1) == 2)
+        val raw = System.Collections.ArrayList()
+        raw.Add(successor as Any)
+        check(ArrayList<(Int) -> Int>((raw as Any) as Collection<Successor>)[0](1) == 2)
+    }
+
+    @TestAttribute
+    fun explicitDelegateCastDoesNotConvertAFunctionObject() {
+        val value: Any = Successor()
+        val failed = try { value as System.Func2<Int, Int>; false } catch (_: ClassCastException) { true }
+        check(failed)
     }
 }

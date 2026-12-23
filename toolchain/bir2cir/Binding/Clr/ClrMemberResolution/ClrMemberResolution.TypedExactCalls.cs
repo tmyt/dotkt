@@ -152,7 +152,7 @@ static partial class ClrMemberResolution
             Method = plan.Name, Virtual = false,
             Sig = plan.Reference.ParameterTypes.Select(BirGraphValue.CopyType).ToArray(),
             Ret = BirGraphValue.CopyType(plan.Result), Sty = BirGraphValue.CopyType(plan.Result),
-            Args = ExactArguments(plan, arguments, operands),
+            Args = ExactArguments(plan, arguments, operands, refs),
         };
         if (plan.Visibility != null)
         {
@@ -175,7 +175,7 @@ static partial class ClrMemberResolution
                 : new BirCast { Type = ExactDeclaringOwner(plan.Reference), E = OptionalField<IBirExpression>.Of(receiver) }),
             Sig = plan.Reference.ParameterTypes.Select(BirGraphValue.CopyType).ToArray(),
             Ret = BirGraphValue.CopyType(plan.Result), Sty = BirGraphValue.CopyType(plan.Result),
-            Args = ExactArguments(plan, arguments, operands), MemberRef = BirMemberReference.FromPhysical(plan.Reference),
+            Args = ExactArguments(plan, arguments, operands, refs), MemberRef = BirMemberReference.FromPhysical(plan.Reference),
         };
         if (plan.Visibility != null)
         {
@@ -196,10 +196,19 @@ static partial class ClrMemberResolution
             ? ((TypeNode.Fqn)BirGraphValue.CopyType(head)) with { Assembly = reference.Assembly.Value }
             : null;
 
-    static IBirExpression[] ExactArguments(ExactDispatchPlan plan, IReadOnlyList<IBirExpression> arguments, OperandBinding operands)
-        => operands == OperandBinding.FinalSlot ? arguments.ToArray() : arguments.Select((argument, index) => (IBirExpression)new BirCast {
-            Type = BirGraphValue.CopyType(plan.Arguments[index]),
-            E = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)argument).DeepClone()),
+    // A cast states the closed slot of each argument. An object that implements a function type is not itself
+    // the delegate of its slot, so a delegate slot takes the callable view first. A delegate is its own view.
+    static IBirExpression[] ExactArguments(ExactDispatchPlan plan, IReadOnlyList<IBirExpression> arguments, OperandBinding operands,
+        ReferenceMetadataIndex refs)
+        => operands == OperandBinding.FinalSlot ? arguments.ToArray() : arguments.Select((argument, index) => {
+            var operand = (IBirExpression)((BirGraphValue)argument).DeepClone();
+            if (plan.Arguments[index] is TypeNode.Fqn slot && refs.IsClrDelegate(slot)
+                && PhysicalFunctionShape(refs, slot) is { } function)
+                operand = FunctionValueRepresentation.RuntimeViewCall(
+                    new BirCast { Type = new TypeNode.Fqn("System.Object"), E = OptionalField<IBirExpression>.Of(operand) },
+                    function.DelegateParams.Length,
+                    bindExternal: !refs.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime));
+            return (IBirExpression)new BirCast { Type = BirGraphValue.CopyType(plan.Arguments[index]), E = OptionalField<IBirExpression>.Of(operand) };
         }).ToArray();
 
     static OptionalField<BirTypeParameter[]> ExactOwnerParameters(ExactDispatchPlan plan)

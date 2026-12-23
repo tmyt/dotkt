@@ -72,23 +72,6 @@ sealed partial class SourceCollectionInputs
                 || !ReferenceEquals(lowered.Args.Value[0], operand))
                 throw new InvalidOperationException("Owning array content helper lost source variance or operand ownership");
         }
-        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
-        var starList = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { new TypeNode.Star() });
-        var exactList = new TypeNode.Fqn(starList.Name, new TypeNode[] { text });
-        var locals = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
-            Name = "closedViews", Body = new IBirStatement[] {
-                // A forward alias forces the common fixed point to run again.
-                new BirVariable { Name = "alias", Type = starList, Init = new BirLocal { Name = "exact" } },
-                new BirVariable { Name = "exact", Type = starList,
-                    Init = new BirCast { Type = exactList, E = new BirLocal { Name = "input" } } },
-            },
-        } } };
-        var typedHints = ForeignStarProjectionBinding.CollectClosedViewHints(new[] { locals }, refs);
-        var domHints = ForeignStarProjectionBinding.CollectClosedViewHints(new JsonNode[] { locals.ToDom() }, refs);
-        if (typedHints.Count != 2 || domHints.Count != 2 || typedHints["alias"] != exactList
-            || typedHints.Any(pair => !domHints.TryGetValue(pair.Key, out var value) || value != pair.Value))
-            throw new InvalidOperationException("Owning closed-view capture lost an exact native view or alias fixed point");
-
         var edge = new BirOverride { Owner = new TypeNode.Fqn("kotlin.collections.MutableCollection", [text]),
             Member = "add", Kind = "method", Arity = 1, DeclarationId = "collection-add" };
         var original = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("probe.List"), "list-add", overrides: new[] { edge, edge with { } }), Method = "add",
@@ -127,6 +110,6 @@ sealed partial class SourceCollectionInputs
             throw new InvalidOperationException("Multiple collection obligations displaced the selected authored call");
         original.Target = original.Target.WithOverrides(new[] { edge with { Owner = collection with { Args = null } } });
         Reject();
-        Console.WriteLine("[source collection inputs] self-test OK (fact parity, capture clock, source array projections, native closed views)");
+        Console.WriteLine("[source collection inputs] self-test OK (fact parity, capture clock, source array projections)");
     }
 }

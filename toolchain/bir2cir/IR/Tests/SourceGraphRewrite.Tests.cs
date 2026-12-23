@@ -131,6 +131,109 @@ static partial class SourceGraphRewrite
             || BirGraphStaticType.Value(block, locals) != wide
             || BirGraphStaticType.Value(block with { Type = text }, locals) != text)
             throw new InvalidOperationException("Cast stripping changed single-layer Any or underlying-value policy");
-        Console.WriteLine("[source lexical rewrite] self-test OK (parameters/defaults, preceding locals, independent regions, opaque payloads, value recognition)");
+        LocalWritesSelfTest(integer);
+        Console.WriteLine("[source lexical rewrite] self-test OK (parameters/defaults, preceding locals, independent regions, opaque payloads, value recognition, local writes)");
+    }
+
+    static void LocalWritesSelfTest(TypeNode integer)
+    {
+        BirLocal Read() => new() { Name = "x", Sty = integer };
+        BirVariable Declare() => new() { Name = "x", Type = integer, Init = Read() };
+        BirSetLocal Write() => new() { Name = "x", Value = Read() };
+        BirBlock Block(params IBirStatement[] body) => new() { Body = body };
+        IBirStatement Use(IBirExpression expression) => new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) };
+        void Check(string name, bool expected, IBirStatement following)
+        {
+            var declaration = Declare();
+            var root = Block(declaration, following);
+            if (new LocalWrites(root).Assigns(declaration, root) != expected)
+                throw new InvalidOperationException("Local writes disagree with the scope of the declaration: " + name);
+        }
+        Check("nested block", true, Block(Block(Write())));
+        Check("hidden by a declaration", false, Block(Declare(), Write()));
+        Check("after a hiding block", true, Block(Block(Declare(), Write()), Write()));
+        Check("lambda", true, Use(new BirInlineLambda { Body = new IBirStatement[] { Write() }, Result = Read() }));
+        Check("lambda parameter", false, Use(new BirInlineLambda { Params = new[] { new BirLambdaParameter { Name = "x", Type = integer } },
+            Body = new IBirStatement[] { Write() }, Result = Read() }));
+        Check("loop variable", false, new BirForRange { Var = "x", Range = Read(), Body = new IBirStatement[] { Write() } });
+        Check("finally", true, new BirTry { Body = new IBirStatement[] { Declare() }, Finally = new IBirStatement[] { Write() } });
+        Check("address", true, Use(new BirByRefOf { Inner = Read() }));
+        BirCallStatic Call(TypeNode parameter) => new() { Method = "swap", Sig = new[] { parameter }, Args = new IBirExpression[] { Read() } };
+        Check("argument by reference", true, Use(Call(new TypeNode.ByRef(integer))));
+        Check("argument by value", false, Use(Call(integer)));
+        // A local function names a captured variable `cap$x`. The call passes `x` for that parameter.
+        BirParameter Captured() => new() { Name = "cap$x", Type = integer, SharedCellType = new TypeNode.Fqn("probe.Cell") };
+        BirLocal Capture() => new() { Name = "cap$x", Sty = integer };
+        BirSetLocal WriteCapture() => new() { Name = "cap$x", Value = Read() };
+        BirLocalFunction Local(string id, BirParameter parameter, params IBirStatement[] body) =>
+            new() { Id = id, Decl = new BirFunctionDeclaration { Params = new[] { parameter }, Body = body } };
+        IBirStatement CallLocal(string id, IBirExpression argument) =>
+            Use(new BirCallLocal { Id = id, Sig = new[] { integer }, Args = new[] { argument } });
+        Check("assigned by a local function", true, Block(Local("set", Captured(), WriteCapture()), CallLocal("set", Read())));
+        Check("local function that is not called", false, Local("set", Captured(), WriteCapture()));
+        Check("local function that only reads", false, Block(Local("get", Captured(), Use(Capture())), CallLocal("get", Read())));
+        Check("value argument of a local function", false, Block(Local("set", new BirParameter { Name = "cap$x", Type = integer }, WriteCapture()), CallLocal("set", Read())));
+        Check("through two local functions", true, Block(Local("outer", Captured(), CallLocal("inner", Capture())),
+            Local("inner", Captured(), WriteCapture()), CallLocal("outer", Read())));
+        Check("through a nested local function", true, Block(Local("outer", Captured(),
+            Local("inner", Captured(), WriteCapture()), CallLocal("inner", Capture())), CallLocal("outer", Read())));
+        Check("recursive local function that only reads", false, Block(Local("get", Captured(), CallLocal("get", Capture())), CallLocal("get", Read())));
+        Check("other local with the same name", false, Block(Local("set", Captured(), WriteCapture()), Block(Declare(), CallLocal("set", Read()))));
+        Check("local function declared elsewhere", true, CallLocal("missing", Read()));
+
+        // The same function after lowering: its parameter is a reference, and only its body tells what it does with it.
+        void CheckLowered(string name, bool expected, IBirStatement body)
+        {
+            var reference = new TypeNode.ByRef(integer);
+            var declaration = Declare();
+            var file = new BirFileDeclaration { Methods = new[] {
+                new BirFunctionDeclaration { DeclarationId = "lowered", Params = new[] { new BirParameter { Name = "cap$x", Type = reference } }, Body = new[] { body } },
+                new BirFunctionDeclaration { DeclarationId = "caller", Body = new IBirStatement[] { declaration, Use(new BirCallStatic {
+                    Target = BirStaticTarget.Kotlin("lowered"), Method = "lowered", Sig = new TypeNode[] { reference }, Args = new IBirExpression[] { Read() } }) } } } };
+            if (new LocalWrites(file).Assigns(declaration, file) != expected)
+                throw new InvalidOperationException("Local writes disagree with the lowered function: " + name);
+        }
+        CheckLowered("stores", true, Use(new BirByRefStore { Ptr = Capture(), Elem = integer, Value = Read() }));
+        CheckLowered("loads", false, Use(new BirByRefLoad { Ptr = Capture(), Elem = integer }));
+        CheckLowered("returns the reference", true, new BirReturn { Value = Capture() });
+
+        // The reference can reach the call through a binding of its plan or through a local that holds it.
+        BirVariable Hold(IBirExpression reference) => new() { Name = "held", Type = new TypeNode.ByRef(integer), Init = OptionalField<IBirExpression>.Of(reference) };
+        BirLocal Held() => new() { Name = "held", Sty = new TypeNode.ByRef(integer) };
+        IBirStatement Plan(string kind, IBirExpression bound, IBirExpression call) => Use(new BirCallEvaluation {
+            Bindings = new[] { new BirCallBinding { Id = "b0", Kind = kind, Expr = OptionalField<IBirExpression>.Of(bound) } }, Expr = OptionalField<IBirExpression>.Of(call) });
+        BirBindingReference Bound() => new() { Id = "b0" };
+        IBirExpression CallBound(string id) => new BirCallLocal { Id = id, Sig = new[] { integer }, Args = new IBirExpression[] { Bound() } };
+        BirLocalFunction Reader() => Local("get", Captured(), Use(Capture()));
+        BirLocalFunction Writer() => Local("set", Captured(), WriteCapture());
+        Check("bound address that is only read", false, Block(Reader(), Plan("address", Read(), CallBound("get"))));
+        Check("bound address that is assigned", true, Block(Writer(), Plan("address", Read(), CallBound("set"))));
+        Check("bound address with an unknown reader", true, Plan("address", Read(), CallBound("missing")));
+        Check("bound address that is kept", true, Plan("address", Read(), Bound()));
+        Check("bound value", false, Plan("value", Read(), CallBound("missing")));
+        // A default argument passes the bound reference on, so its call binds that binding again.
+        IBirStatement PlanTwice(string id) => Use(new BirCallEvaluation {
+            Bindings = new[] { new BirCallBinding { Id = "outer", Kind = "address", Expr = OptionalField<IBirExpression>.Of(Read()) } },
+            Expr = OptionalField<IBirExpression>.Of(new BirCallEvaluation {
+                Bindings = new[] { new BirCallBinding { Id = "b0", Kind = "value", Expr = OptionalField<IBirExpression>.Of(new BirBindingReference { Id = "outer" }) } },
+                Expr = OptionalField<IBirExpression>.Of(CallBound(id)) }) });
+        Check("address bound twice that is only read", false, Block(Reader(), PlanTwice("get")));
+        Check("address bound twice that is assigned", true, Block(Writer(), PlanTwice("set")));
+        Check("address bound twice with an unknown reader", true, PlanTwice("missing"));
+        Check("held address that is only read", false, Block(Hold(new BirByRefOf { Inner = Read() }), Use(new BirByRefLoad { Ptr = Held(), Elem = integer })));
+        Check("held address that is assigned", true, Block(Hold(new BirByRefOf { Inner = Read() }), Use(new BirByRefStore { Ptr = Held(), Elem = integer, Value = Read() })));
+        Check("held address that is kept", true, Block(Hold(new BirByRefOf { Inner = Read() }), Use(Held())));
+        Check("held address bound for a call", true, Block(Writer(), Hold(new BirByRefOf { Inner = Read() }), Plan("value", Held(), CallBound("set"))));
+
+        // A copy made after the first question gets an answer of its own, and equal declarations stay apart.
+        var original = Declare();
+        var body = Block(original, Block(Declare(), Write()));
+        var writes = new LocalWrites(body);
+        var before = writes.Assigns(original, body);
+        var copy = (BirBlock)body.DeepClone();
+        copy.Body.Value[1] = Write();
+        if (before || !writes.Assigns((BirVariable)copy.Body.Value[0], copy) || writes.Assigns(original, body)
+            || !writes.Assigns((BirVariable)((BirBlock)body.Body.Value[1]).Body.Value[0], body))
+            throw new InvalidOperationException("Local writes confused a copy or an equal declaration with the original");
     }
 }

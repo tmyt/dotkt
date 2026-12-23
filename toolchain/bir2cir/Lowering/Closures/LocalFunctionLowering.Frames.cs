@@ -84,7 +84,7 @@ static partial class LocalFunctionLowering
         finally { if (method != null) method._syntheticTypeArgs = origins; }
     }
 
-    static bool IsBorrowedCapture(BirParameter parameter) => parameter.SharedCellType.HasValue
+    internal static bool IsBorrowedCapture(BirParameter parameter) => parameter.SharedCellType.HasValue
         && !TypeNodeDataEquality.Equal(parameter.Type.OrDefault(), parameter.SharedCellType.Value);
 
     static int[] PrepareCaptureLocations(BirFunctionDeclaration declaration,
