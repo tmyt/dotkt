@@ -186,6 +186,8 @@ static partial class CharSeqStringLowering
             if (!HasSourceParameterArray(node)) return this;
             var vars = new Dictionary<string, TypeNode>(Vars, StringComparer.Ordinal);
             node.VisitSourceParameters((name, type) => vars[name] = IsCharSeqT(type) ? LowerTokT(type) : type);
+            // A suspend lambda delivers an erased value, not a write to the enclosing result slot.
+            if (node is BirNewSuspendLambda) return new SourceEnv(vars, null, References, Slots);
             var returnType = OwnType(node, "ret");
             var ret = returnType == null ? RetCharSeq : IsCharSeqT(returnType) && !HasOpenSuspendResult(node) ? returnType : null;
             return new SourceEnv(vars, ret, References, Slots);
@@ -375,6 +377,10 @@ static partial class CharSeqStringLowering
                 if (SnapshotAtSlot(statement.Value.Value, env, env.RetCharSeq) is { } returned)
                     statement.Value = ExpressionField(returned);
                 break;
+            case BirReturnExpression expression when env.RetCharSeq != null && expression.Value.HasValue:
+                if (SnapshotAtSlot(expression.Value.Value, env, env.RetCharSeq) is { } result)
+                    expression.Value = ExpressionField(result);
+                break;
             case BirCast cast when IsScalarSequence(cast.Type.OrDefault()) && cast.E.HasValue:
                 return (BirGraphValue)(CoerceOrNull(cast.E.Value, env, cast.Type.Value is TypeNode.Nullable) ?? cast.E.Value);
             case BirCast cast when IsCharSeqT(cast.Type.OrDefault()):
@@ -541,6 +547,11 @@ static partial class CharSeqStringLowering
         LocalRuntimeStaticCalls.KotlinCall("kotlin.LibraryKt", "toString",
             new TypeNode.Fn(false, StringTn, [SourceType("kotlin.Any")]),
             SourceType("System.String"), [SourceType("System.Object")], value);
+
+    internal static IBirExpression SnapshotErasedArgument(IBirExpression value, TypeNode input, TypeNode storage) =>
+        IsScalarSequence(input) && IsStringDeclT(storage)
+            ? storage is TypeNode.Nullable ? SnapshotNullable(value) : Snapshot(value)
+            : null;
 
     static IBirExpression SnapshotNullable(IBirExpression value)
     {

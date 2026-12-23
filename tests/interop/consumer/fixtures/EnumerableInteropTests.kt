@@ -195,6 +195,7 @@ class EnumerableInteropTests {
         val p = Probe()
         val c = p.First()
         assertEquals("Green", p.NameOf(c))            // Green
+        check(!p.NameOf(c).isBlank())
         assertEquals(4, p.Code(Color.Blue))           // 4
         assertEquals(true, c == Color.Green)          // True
         assertEquals("fresh", netInteropDescribe(c))  // fresh

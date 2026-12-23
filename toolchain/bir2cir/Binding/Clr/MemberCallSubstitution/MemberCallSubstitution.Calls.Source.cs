@@ -692,7 +692,7 @@ static partial class MemberCallSubstitution
             receiverType = projected;
         receiverType ??= first != null ? CopyCallType(first) : InferArgType(arguments[0]);
         var call = new BirNativeInstance {
-            Type = CopyCallType(receiverType), Method = intrinsic,
+            Type = CopyCallType(receiverType), Method = intrinsic, Sty = CopyCallType(node.Sty),
             ArgTypes = signature.Skip(1).Select(CopyCallType).ToArray(),
             Recv = CopyCallExpression(arguments[0]), Args = CloneCallExpressions(arguments.Skip(1)),
         };

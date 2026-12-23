@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+String results from intrinsic extensions and CLR libraries without nullable
+annotations now cross `CharSequence` boundaries correctly. Labelled return
+expressions and suspend function values also honor the target representation.
+
 Safe casts (`as?`) to Kotlin and CLR enums now return a nullable value instead
 of producing invalid IL. Numeric inputs, including nullable values, are boxed
 for the runtime type check, so a mismatched type returns null.

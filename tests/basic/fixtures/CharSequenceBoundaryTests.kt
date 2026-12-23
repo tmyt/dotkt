@@ -34,6 +34,9 @@ class CharSequenceBoundaryTests {
     fun genericWitnessAcceptsStringsAndPreservesCustomValues() {
         val text = "four"
         val custom = BoundaryText("three")
+        check(!"ab cd".substring(3).isBlank())
+        val absent: String? = null
+        check(boundaryLength<CharSequence> { absent ?: return@boundaryLength "abc" } == 3)
         var calls = 0
         check(boundaryLength { calls++; text } == 4 && calls == 1)
         check(boundaryLength { calls++; custom } == 5 && calls == 2)

@@ -95,11 +95,12 @@ static partial class StringCharSequenceBridge
     static CharSequenceConversion SelectCharSequenceConversion(TypeNode type, bool nonNullSlot,
         bool notNullAssertion, bool conditional)
     {
+        if (type is TypeNode.Oblivious platform) type = new TypeNode.Nullable(platform.Of);
         var stringType = (nonNullSlot || notNullAssertion) && type is TypeNode.Nullable nullable ? nullable.Of : type;
         if (IsStringTokT(stringType)) return CharSequenceConversion.String;
-        var builderType = type switch { TypeNode.Nullable n => n.Of, TypeNode.Oblivious o => o.Of, _ => type };
+        var builderType = type is TypeNode.Nullable n ? n.Of : type;
         if (builderType is TypeNode.Fqn { Args: null } builder && StringBuilderTokens.Contains(builder.Name))
-            return (type is TypeNode.Nullable or TypeNode.Oblivious) && !notNullAssertion
+            return type is TypeNode.Nullable && !notNullAssertion
                 ? CharSequenceConversion.NullableStringBuilder : CharSequenceConversion.StringBuilder;
         if (!nonNullSlot && type is TypeNode.Nullable optional && IsStringTokT(optional.Of))
             return CharSequenceConversion.NullableString;
