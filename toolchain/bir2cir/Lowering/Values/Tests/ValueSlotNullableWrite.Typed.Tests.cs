@@ -63,6 +63,7 @@ static partial class ValueSlotNullableWrite
             || call.Args.Value[1] is not BirGenericStatic { Method.Value: "Cast" } adapter
             || !ReferenceEquals(adapter.Args.Value[0], operand)
             || adapter.TypeArgs.Value[0] != new TypeNode.Fqn("object")
+            || adapter.Sty.Value is not TypeNode.Fqn { Assembly: not null, Args: [TypeNode.Fqn { Name: "object" }] }
             || adapter.MemberRef.Value.Assembly.Value != "System.Linq" || adapter.ResolvedMemberParams.IsPresent
             || adapter.MemberRef.Value.ParameterTypes.Value.Single() != ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType("System.Collections.IEnumerable"))
             || !definitions.ContainsKey(numbers.Name))

@@ -253,8 +253,6 @@ static partial class MemberCallSubstitution
             var source = BirGraphStaticType.Surface(operand, context.Variables);
             if (part.Spread.OrDefault())
             {
-                if (source is TypeNode.Fqn { Name: "System.Collections.Generic.IEnumerable", Args.Length: 1 } enumerable
-                    && enumerable.Args[0].Equals(target)) continue;
                 part.E = ValueElementIterableCoercion.CastElements(operand, target, ValueElementIterableCoercion.BindEnumerableCast(refs));
             }
             else
