@@ -497,8 +497,10 @@ if "$KOTC" "$ROOT/tests/special/dll2klib-e2e/no-synthetic-companion.kt" \
 fi
 grep -q "unresolved reference.*Companion" "$widget_log" \
 	|| die "Widget.Companion was rejected for an unexpected reason"
-[[ $(grep -c "invalid-write-only.kt.*error .*cannot read write-only CLR property 'WriteOnly'" "$widget_log") == 3 ]] \
-	|| die "expected a write-only property diagnostic for read, increment and reference"
+for line in 5 6 7; do
+	grep -q "invalid-write-only\.kt($line,.*error .*cannot read write-only CLR property 'WriteOnly'" "$widget_log" \
+		|| die "missing write-only property diagnostic on line $line"
+done
 
 reabstract_log="$OUT/reabstract-interface.log"
 if "$KOTC" "$ROOT/tests/special/dll2klib-e2e/reabstract-interface-consumer.kt" \

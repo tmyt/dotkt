@@ -124,6 +124,9 @@ fun consume(): Int {
     val definitely: String = widget.Echo("x")
     widget.WriteOnly = 42
     check(widget.Value == 42)
+    widget.Partial = 41
+    widget.Partial++
+    check(widget.Partial == 42)
     widget.Value = 5
     widget.Inherited = 11
     widget.Field = 7
@@ -238,6 +241,9 @@ private class InheritedCovariantOverride : InheritingReturnBase() {
 }
 
 private fun checkSelectedBaseSlots() {
+    val split = PropertySlots.SplitCarrier()
+    split.Split = 1
+    check(split.Split == 42)
     val implementation = ProjectedEventOverride()
     val eventBase: ConstrainedEventBase<StreamChunk<*>> = implementation
     var count = 0
