@@ -11,3 +11,9 @@ fun <T> constructLocal(t: T): String {
 }
 fun <T> constructInBody(): () -> Boolean = { Box<T?>(null).empty() }
 fun answer() = Receiver().generatedAnswer()
+
+interface Marker
+class Marked : Marker
+class Bounded<A : Marker, B>(val first: A, val second: B)
+fun <U, T : Marker> makeBounded(first: T, second: U): Box<Bounded<T, U>> =
+    Box(Bounded(first, second))

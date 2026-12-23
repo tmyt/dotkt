@@ -24,6 +24,8 @@ private fun withCompositeLocal() {
     check(slot.value == "updated")
 }
 fun main() {
+    val marked = Marked()
+    check(makeBounded(marked, "unconstrained").value.first === marked)
     var ran = false
     check(pluginprobe.api.reordered({ ran = true }, 39) == 39 && ran)
     check(pluginprobe.api.publishedAnswer() == 42)

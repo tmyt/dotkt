@@ -91,6 +91,12 @@ class Registrar : CompilerPluginRegistrar() {
                     }
                 })
                 val top = moduleFragment.files.flatMap { it.declarations.filterIsInstance<IrSimpleFunction>() }
+                // Model a plugin factory that emits a fresh unbounded T even
+                // though its result still contains the constrained Bounded<T, U>.
+                top.singleOrNull { it.name.asString() == "makeBounded" }?.let { factory ->
+                    factory.origin = IrDeclarationOrigin.GeneratedByPlugin(Key)
+                    factory.typeParameters.last().superTypes = listOf(pluginContext.irBuiltIns.anyNType)
+                }
                 val original = top.singleOrNull { it.name.asString() == "original" } ?: return
                 fun checkConstant(id: ClassId, expected: Int, internal: Boolean = true) {
                     val codes = checkNotNull(pluginContext.referenceClass(id)) { "Missing $id" }.owner

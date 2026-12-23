@@ -18,6 +18,10 @@ suspend lambdas and suspend function references.
 Generic default arguments can now construct anonymous implementations that
 capture the declaring function's type parameters, regardless of call order.
 
+Plugin-generated factories now carry Kotlin bounds required by their
+constructed result types, fixing type-load failures when calling generated
+serializers for bounded generic classes.
+
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
 
