@@ -23,7 +23,8 @@ open class OwnerSuspendSink<in T> {
 }
 
 open class OwnerSuspendAnimal
-class OwnerSuspendDog : OwnerSuspendAnimal() {
+interface OwnerSuspendPet
+class OwnerSuspendDog : OwnerSuspendAnimal(), OwnerSuspendPet {
     override fun toString(): String = "dog"
 }
 
@@ -103,9 +104,15 @@ private interface OwnerSuspendStore {
     }
 }
 
-private class OwnerSuspendMemory : OwnerSuspendStore {
+private open class OwnerSuspendMemory(private val empty: Boolean = false) : OwnerSuspendStore {
     override suspend fun <T : Any> find(read: () -> T, pause: suspend () -> Unit): T? =
-        ownerSuspendWithin { pause(); read() }
+        ownerSuspendWithin { pause(); if (empty) null else read() }
+
+    open suspend fun <T> pets(read: () -> T, pause: suspend () -> Unit): Any
+        where T : OwnerSuspendAnimal, T : OwnerSuspendPet {
+        pause()
+        return listOf(read())
+    }
 }
 
 class OwnerConstrainedSuspendTests {
@@ -135,6 +142,8 @@ class OwnerConstrainedSuspendTests {
         ownerSuspendRun("1") { pause -> projectedStrings.size(mutableListOf("text"), pause) }
         val store: OwnerSuspendStore = OwnerSuspendMemory()
         ownerSuspendRun("text") { pause -> store.find({ "text" }, pause)!! }
+        ownerSuspendRun("empty") { pause -> OwnerSuspendMemory(true).find({ 42 }, pause)?.toString() ?: "empty" }
         ownerSuspendRun("42") { pause -> store.all({ 42 }, pause).single().toString() }
+        ownerSuspendRun("dog") { pause -> (OwnerSuspendMemory().pets({ OwnerSuspendDog() }, pause) as List<*>).single().toString() }
     }
 }

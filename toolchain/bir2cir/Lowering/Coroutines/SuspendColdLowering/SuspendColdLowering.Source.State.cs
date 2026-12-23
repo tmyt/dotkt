@@ -173,7 +173,10 @@ static partial class SuspendColdLowering
         int NextLabel() => ++_label;
         bool IsExactOuterStorage(string name) => _isMember && name == ThisField || _isLambda && name == _capturedOuterName;
         bool IsEntryPoint => !_isLambda && _m.EntryPoint.OrDefault();
-        bool WantsBridge => !_isLambda && !IsEntryPoint && !_baseIsLocal;
+        // A private body entry is only called from the suspend forwarding chain.
+        // It is not a second Kotlin declaration with a public Task surface.
+        bool PrivateBodyEntry => _m.LocalBodyEntry.HasValue && _m.Vis.OrDefault() == "private";
+        bool WantsBridge => !_isLambda && !IsEntryPoint && !_baseIsLocal && !PrivateBodyEntry;
         internal bool NeedsRootContinuation => !_memberAbstract && (IsEntryPoint || WantsBridge);
         BirThis StateMachineSelf()
         {
