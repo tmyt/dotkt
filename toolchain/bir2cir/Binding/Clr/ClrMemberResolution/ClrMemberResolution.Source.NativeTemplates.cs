@@ -20,9 +20,6 @@ static partial class ClrMemberResolution
             case BirNullableHasValue value:
                 if (!value.HasValueRef.IsPresent) value.HasValueRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableHasValue");
                 break;
-            case BirSafeValueCast value:
-                if (!value.CtorRef.IsPresent) value.CtorRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableWrap");
-                break;
             case BirDelegateInvoke value:
                 if (!value.InvokeRef.IsPresent)
                     value.InvokeRef = NativeInvokeReference(bindingLocalTypes, bindingReferences, value.FuncType.OrDefault(), "funcType");
@@ -71,6 +68,9 @@ static partial class ClrMemberResolution
         {
             case BirNullableWrap wrap:
                 if (!wrap.CtorRef.IsPresent) wrap.CtorRef = NativeNullableReference(localTypes, refs, wrap.Elem.OrDefault(), "nullableWrap");
+                break;
+            case BirSafeValueCast cast:
+                cast.CtorRef = NativeNullableReference(localTypes, refs, cast.Elem.Value, "nullableWrap");
                 break;
             case BirNullableValue value:
                 if (!value.ValueRef.IsPresent) value.ValueRef = NativeNullableReference(localTypes, refs, value.Elem.OrDefault(), "nullableValue");

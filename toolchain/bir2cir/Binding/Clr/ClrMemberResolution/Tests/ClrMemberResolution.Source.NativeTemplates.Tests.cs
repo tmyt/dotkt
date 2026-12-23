@@ -37,7 +37,8 @@ static partial class ClrMemberResolution
             var has = new BirNullableHasValue { Elem = integer, E = OptionalField<IBirExpression>.Of(local) };
             var read = new BirNullableValue { Elem = integer, E = OptionalField<IBirExpression>.Of(local) };
             var safe = new BirSafeValueCast { Elem = integer, E = OptionalField<IBirExpression>.Of(local) };
-            foreach (var node in new BirGraphValue[] { wrapped, empty, has, read, safe }) Bind(node);
+            foreach (var node in new BirGraphValue[] { wrapped, empty, has, read }) Bind(node);
+            BindNullableValueConversion(localTypes, references, safe);
             Need(wrapped.CtorRef.Value.Name.Value == ".ctor" && empty.CtorRef.HasValue && safe.CtorRef.HasValue
                 && has.HasValueRef.Value.Name.Value == "get_HasValue" && read.ValueRef.Value.Name.Value == "get_Value"
                 && wrapped.CtorRef.Value.ParameterTypes.Value.Single() is TypeNode.Tv { Scope: "type", I: 0 }

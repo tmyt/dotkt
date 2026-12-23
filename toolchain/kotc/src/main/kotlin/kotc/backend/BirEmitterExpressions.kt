@@ -628,15 +628,10 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		// miscompile when FIR carries the smart-cast as an explicit IMPLICIT_CAST node instead of narrowing the
 		// IrGetValue directly). The twin of the IrGetValue narrowing path above.
 		IrTypeOperator.CAST, IrTypeOperator.IMPLICIT_CAST -> castExpression(node)
-		// `x as? T` -> null on mismatch. Reference T: `isinst T` (null or ref). Value T: `T?` (Nullable<T>).
-		IrTypeOperator.SAFE_CAST -> {
-			// A value primitive OR an unsigned inline-class (`UInt`/…, #126) `T` -> the value-type nullable path
-			// (`safeCastValue` = `Nullable<T>`): unsigned is a value type on the CLR, so `x as? UInt` must yield
-			// `Nullable<uint>`, not a boxed reference via `isInstRef` (same #118 class as `!!`/smart-cast).
-			val velem = node.typeOperand.takeIf { it.isPrimitiveOrUnsigned() }?.classFqName?.asString()?.let { TypeNode.Fqn(it) }
-			if (velem != null) kotc.bir.BirSafeValueCast(elem = velem, e = expr(node.argument))
-			else kotc.bir.BirInstanceOrNull(type = birType(node.typeOperand), reifiedTypeOperand = node.typeOperand.hasReifiedRuntimeOperand(), erasedTypeOperand = erasedTypeOperand(node.typeOperand), e = expr(node.argument))
-		}
+		// The result is T?; bir2cir selects its storage once the target has a physical representation.
+		IrTypeOperator.SAFE_CAST -> kotc.bir.BirInstanceOrNull(
+			type = birType(node.typeOperand), reifiedTypeOperand = node.typeOperand.hasReifiedRuntimeOperand(),
+			erasedTypeOperand = erasedTypeOperand(node.typeOperand), e = expr(node.argument))
 		// A fun-interface SAM conversion (`Comparator { a, b -> … }`) -> a synthetic class implementing the interface
 		// (the SAM method = the lambda body), NOT a Func delegate -- a delegate has no `compare` so a call site that
 		// uses the value by interface (`comparator.compare(...)`) throws EntryPointNotFound. See samConversion.
