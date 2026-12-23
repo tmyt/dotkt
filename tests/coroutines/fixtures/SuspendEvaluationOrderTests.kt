@@ -83,6 +83,17 @@ suspend fun suspendEvaluationUntypedOperandFieldBang(): String = suspendEvaluati
 suspend fun suspendEvaluationUntypedOperandElvis(): String = suspendEvaluationUntypedOperandHi(suspendEvaluationUntypedOperandSideVal() ?: 0, suspendEvaluationUntypedOperandSusp())
 suspend fun suspendEvaluationUntypedOperandSafeCall(b: SuspendEvaluationUntypedOperandBox?): String = suspendEvaluationUntypedOperandHq(b?.size(), suspendEvaluationUntypedOperandSusp())
 
+// ---- mixed-width arithmetic spilled left of a suspension ---------------------------------------------------
+// `Int + Long` is a Long although its receiver is an Int: the spill field must hold the declared result.
+suspend fun suspendEvaluationMixedWidthRelay(): Long = 1L
+fun suspendEvaluationMixedWidthPair(a: Long, b: Long): String = "$a/$b"
+suspend fun suspendEvaluationMixedWidthArgument(a: Int, b: Long): String = suspendEvaluationMixedWidthPair(a + b, suspendEvaluationMixedWidthRelay())
+suspend fun suspendEvaluationMixedWidthComparison(a: Int, b: Long): Boolean = a + b > suspendEvaluationMixedWidthRelay()
+fun suspendEvaluationMixedWidthUnsignedPair(a: ULong, b: Long): String = "$a/$b"
+suspend fun suspendEvaluationMixedWidthUnsigned(a: UInt, b: ULong): String = suspendEvaluationMixedWidthUnsignedPair(a + b, suspendEvaluationMixedWidthRelay())
+suspend fun suspendEvaluationMixedWidthNarrow(a: Byte, b: Short, c: Char): String =
+    "${a + suspendEvaluationMixedWidthRelay()}/${b + suspendEvaluationMixedWidthRelay()}/${c + suspendEvaluationMixedWidthRelay().toInt()}"
+
 // ---- a companion/object singleton receiver evaluated before a suspending argument ------------------------
 // External companion values have already been replaced with their physical `$INSTANCE` field read when the
 // suspend operand planner binds the receiver. That compiler-authored read must carry the carrier's exact static
@@ -153,6 +164,14 @@ class SuspendEvaluationOrderTests {
     @TestAttribute
     fun arrayElemReadBeforeSuspend() {
         assertEquals(15, blockOn { suspendEvaluationArrayOrderCompute() })   // 10 + 5 = 15 (a miscompile prints 105)
+    }
+
+    @TestAttribute
+    fun mixedWidthOperandBeforeSuspend() {
+        assertEquals("4294967297/1", blockOn { suspendEvaluationMixedWidthArgument(1, 4294967296L) }) // an Int spill keeps only 1
+        assertEquals(true, blockOn { suspendEvaluationMixedWidthComparison(1, 4294967296L) })
+        assertEquals("4294967296/1", blockOn { suspendEvaluationMixedWidthUnsigned(1u, 4294967295uL) }) // a UInt spill keeps only 0
+        assertEquals("-127/-32767/b", blockOn { suspendEvaluationMixedWidthNarrow(-128, -32768, 'a') })
     }
 
     // A cross-module data-class `copy` with an omitted field, on a SUSPENDING receiver.

@@ -2,6 +2,7 @@ import NUnit.Framework.TestAttribute
 import roundtrip.inlineoperators.InlineOperator
 import roundtrip.inlineoperators.InlineDefaultOperator
 import roundtrip.inlineoperators.InlineCrossOperator
+import roundtrip.inlineoperators.inlineMixedWidthSumExceeds
 import kotlin.coroutines.*
 
 private class InheritedInlineOperator<T>(value: T) : InlineOperator<T>(value)
@@ -72,6 +73,12 @@ class InlineOperatorRoundtripTests {
         check(InlineDefaultOperator()[{ calls++; 5 }] == 22)
         check(InlineCrossOperator()[{ calls++; 29 }] == 29)
         check(calls == 5)
+    }
+
+    @TestAttribute
+    fun importedMixedWidthSumComparesInItsResultType() {
+        check(inlineMixedWidthSumExceeds(1, 4294967296L, 4294967296L))
+        check(!inlineMixedWidthSumExceeds(1, 4294967295L, 4294967296L))
     }
 
     @TestAttribute
