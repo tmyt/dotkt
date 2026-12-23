@@ -255,6 +255,12 @@ private fun requireNullableSuspendType(
 ): (suspend () -> Int)? = probe.value
 
 private class LocalReadonlyCollectionEdge : CollectionEdge<List<String>>(listOf("bound edge"))
+private class NumberPropertyView : nestedlist.NullablePropertyView<Int> {
+    override val name: String = "view"
+    override val annotations: List<Annotation> get() = emptyList()
+    override fun get(receiver: Any): Int? = 42
+    override fun invoke(receiver: Any): Int? = 7
+}
 
 private fun <T> fuseReferencedExistential(
     flow: ReferencedExistentialFlow<T>
@@ -573,6 +579,10 @@ class GenericMetadataRoundtripTests {
         val readonlyInterface: ReadonlyEdge<List<Int>> = mixedInterfaces
         ClassicAssert.IsNotNull(nullableInterface)
         ClassicAssert.IsNotNull(readonlyInterface)
+
+        val view: kotlin.reflect.KProperty1<Any, Int?> = NumberPropertyView()
+        ClassicAssert.AreEqual(42, view.get("x"))
+        ClassicAssert.AreEqual(7, view("x"))
 
         val outer = CollectionOuter<String>()
         val innerBound = outer.BoundInner(LocalReadonlyCollectionEdge())

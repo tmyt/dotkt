@@ -77,7 +77,15 @@ static partial class KotlinOverrideSlotBridge
         // projection, using the linked TypeDef keys for referenced ancestors.
         internal Func<TypeNode, TypeNode, bool> SelectedReferencedViewProjection(Def definition) =>
             SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy, References, localViewEdges,
-                InterfaceApplicationKey, Index.Definitions);
+                InterfaceApplicationKey, Index.Definitions, sourceKey: AuthoredApplicationKey);
+        // Identify a referenced classifier by its selected TypeDef, retaining the
+        // authored arguments. They do not include physical companion slots.
+        TypeNode AuthoredApplicationKey(TypeNode type) =>
+            SourceDeclarationSignature.RewriteType(type, named => named with {
+                Name = named.KotlinAssembly == null ? named.Name : References.SelectedKotlinType(named).MetadataName,
+                KotlinAssembly = named.KotlinAssembly is { } scope ? References.LinkAssemblyName(scope) : null,
+                Classifier = null,
+            });
         internal Func<TypeNode, TypeNode, bool> SelectedLocalViewProjection(Def definition) =>
             SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy, References, localViewEdges,
                 OverrideLineageType, Index.Definitions, includeBaseClasses: true);
