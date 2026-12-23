@@ -8,13 +8,9 @@ import Cbk.GenericResult
 import CbkUnit.NullaryResult
 import RawDictionaryStores.DerivedKeys
 import RawDictionaryStores.DerivedSplit
-import RawDictionaryStores.SplitLookup
+import RawDictionaryStores.SplitKeys
 import RawDictionaryStores.SplitValues
 import StoredCallbacks.Legacy
-import System.Collections.Specialized.Callbacks
-import System.Collections.Specialized.ObjectTable
-import System.Collections.Specialized.SplitKeys
-import System.Collections.Specialized.Swapped
 import kotlin.coroutines.*
 
 private fun storedThreadStart(callback: () -> Unit): ThreadStart = ThreadStart(callback)
@@ -211,31 +207,29 @@ class StoredDelegateConversionTests {
 
     @TestAttribute
     @Suppress("UNCHECKED_CAST")
-    fun aDictionarySubclassDoesNotDefineTheInheritedSlots() {
+    fun nativeDictionariesFindFunctionObjectsByTheirDelegate() {
         val successor = Successor()
-        val callbacks = Callbacks<(Int) -> Int>() as MutableMap<Int, (Int) -> Int>
-        callbacks[1] = successor
-        check(callbacks[1]!!(1) == 2)
-        val table = ObjectTable<(Int) -> Int>()
-        (table as MutableMap<Int, (Int) -> Int>)[1] = successor
-        check(table[1] === successor)
-    }
-
-    @TestAttribute
-    @Suppress("UNCHECKED_CAST")
-    fun eachRawDictionaryOperationUsesItsOwnSlots() {
-        val successor = Successor()
-        val lookup = SplitLookup<(Int) -> Int>()
-        (lookup as MutableMap<(Int) -> Int, Int>)[successor] = 1
-        check(lookup.Count == 1 && !(lookup as Map<(Int) -> Int, Int>).containsKey(successor))
-        check(lookup.LastAsked() === successor)
-        for (native in listOf(DerivedKeys<(Int) -> Int>(), Swapped<Int, (Int) -> Int>(),
-            System.Collections.Concurrent.ConcurrentDictionary<(Int) -> Int, Int>())) {
+        for (native in listOf(System.Collections.Concurrent.ConcurrentDictionary<(Int) -> Int, Int>(),
+            System.Collections.Generic.OrderedDictionary<(Int) -> Int, Int>())) {
             val map = native as MutableMap<(Int) -> Int, Int>
             map[successor] = 1
             check(map.size == 1 && map[successor] == 1 && map.containsKey(successor))
             check(map.remove(successor) == 1 && map.isEmpty())
         }
+    }
+
+    // Even when a subclass inherits every raw method, pass the object through as for any other subclass.
+    @TestAttribute
+    @Suppress("UNCHECKED_CAST")
+    fun derivedDictionariesGetTheFunctionObjectItself() {
+        val successor = Successor()
+        val function: (Int) -> Int = successor
+        val keys = DerivedKeys<(Int) -> Int>()
+        keys.Add(function, 1)
+        val map = keys as MutableMap<(Int) -> Int, Int>
+        check(!map.containsKey(successor) && map[successor] == null)
+        val rejected = try { map[successor] = 2; false } catch (_: IllegalArgumentException) { true }
+        check(rejected && keys.Count == 1 && keys[function] == 1)
     }
 
     private fun <T> copy(source: Collection<T>): MutableList<T> = ArrayList(source)

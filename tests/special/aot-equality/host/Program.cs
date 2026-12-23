@@ -21,7 +21,6 @@ if (EqualityKt.cyclicDefaultDescriptions() != "[[(this Collection)]]|{right={lef
     || EqualityKt.opaqueDescription(description) != "authored" || description.Calls != 1)
     throw new Exception("Kotlin description lost its default or authored target under NativeAOT");
 MapLookupMetadata.Check();
-FunctionKeyLookup.Check();
 SourceListEquality.Check();
 
 if (EqualityKt.projectedSize(new List<int> { 11, 12 }) != 2 ||

@@ -2,7 +2,6 @@
 
 package kotlin.collections
 
-import kotlin.clr.ClrRetainMethodMetadata
 import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.StarProjectionMethod
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
@@ -76,56 +75,20 @@ private fun invokeMap(method: StarProjectionMethod, source: Any, arguments: Arra
     try { method.invoke(source, arguments) }
     catch (failure: StarProjectionInvocationException) { throw (failure.innerException ?: failure) }
 
-// These implementations of IDictionary forward to the key and value slots of their own <K, V>.
-// A subclass can put its type arguments in any order, or implement individual raw methods independently.
-private fun forwardsToMapSlots(type: System.Type): Boolean = type.IsGenericType && when (type.GetGenericTypeDefinition()) {
+// These exact types forward raw IDictionary calls to their own <K, V> slots. A subclass can reorder
+// the type arguments or reimplement any raw operation over a separate store.
+private fun forwardsToMapSlots(type: StarProjectionType): Boolean = type.isGenericType && when ((type as System.Type).GetGenericTypeDefinition()) {
     System.Collections.Generic.Dictionary::class as System.Type,
     System.Collections.Generic.OrderedDictionary::class as System.Type,
     System.Collections.Generic.SortedDictionary::class as System.Type,
     System.Collections.Generic.SortedList::class as System.Type,
     System.Collections.Concurrent.ConcurrentDictionary::class as System.Type,
     System.Collections.ObjectModel.ReadOnlyDictionary::class as System.Type,
-    System.Collections.Frozen.FrozenDictionary2::class as System.Type,
     System.Collections.Immutable.ImmutableDictionary2::class as System.Type,
     System.Collections.Immutable.ImmutableDictionary2.Builder::class as System.Type,
     System.Collections.Immutable.ImmutableSortedDictionary2::class as System.Type,
     System.Collections.Immutable.ImmutableSortedDictionary2.Builder::class as System.Type -> true
     else -> false
-}
-
-// Binding the interface method selects its actual implementation without calling it. A class derived from Dictionary
-// can inherit any subset of its explicit methods. Retain them, so NativeAOT can tell them from an implementation of
-// the class itself, which it may keep without a MethodInfo. An implementation without one gets the object unchanged;
-// that includes classes derived from the other types above, whose metadata would grow every program that uses a map.
-@ClrRetainMethodMetadata("System#Collections#IDictionary#Contains(System.Object)", System.Collections.Generic.Dictionary::class)
-@ClrRetainMethodMetadata("System#Collections#IDictionary#get_Item(System.Object)", System.Collections.Generic.Dictionary::class)
-@ClrRetainMethodMetadata("System#Collections#IDictionary#set_Item(System.Object,System.Object)", System.Collections.Generic.Dictionary::class)
-@ClrRetainMethodMetadata("System#Collections#IDictionary#Remove(System.Object)", System.Collections.Generic.Dictionary::class)
-private fun rawMapImplementation(method: System.Reflection.MethodInfo, delegateType: System.Type, source: Any): System.Type? =
-    try { method.CreateDelegate(delegateType, source).Method.DeclaringType }
-    catch (_: UnsupportedOperationException) { null }
-
-private class RawMapOperation(private val method: System.Reflection.MethodInfo, delegate: Any) {
-    private val delegateType = (delegate as System.Object).GetType()
-
-    /** The type of the key or value slot, or null for an implementation that takes the object itself. */
-    fun slot(source: Any, position: Int): StarProjectionType? {
-        val type = (source as System.Object).GetType()
-        val owner = if (forwardsToMapSlots(type)) type else rawMapImplementation(method, delegateType, source) ?: return null
-        return if (forwardsToMapSlots(owner)) (owner as StarProjectionType).getGenericArguments()[position] else null
-    }
-}
-
-// Only a function object asks for these, so other maps don't initialize them.
-private object RawMapOperations {
-    val contains = RawMapOperation((System.Collections.IDictionary::class as System.Type).GetMethod("Contains")!!,
-        System.Func2<Any?, Boolean> { false })
-    val get = RawMapOperation((System.Collections.IDictionary::class as System.Type).GetMethod("get_Item")!!,
-        System.Func2<Any?, Any?> { null })
-    val set = RawMapOperation((System.Collections.IDictionary::class as System.Type).GetMethod("set_Item")!!,
-        System.Action2<Any?, Any?> { _, _ -> })
-    val remove = RawMapOperation((System.Collections.IDictionary::class as System.Type).GetMethod("Remove")!!,
-        System.Action1<Any?> { })
 }
 
 /** Selected dictionary contract, also retained by its views. The map value itself is never wrapped. */
@@ -143,29 +106,31 @@ internal class ClrNativeMapAccess(private val source: Any, preferred: Any?) {
         if (value == null) starProjectionTypeAcceptsNull(type)
         else type.isAssignableFrom(value.starProjectionRuntimeType())
 
-    // An object that implements a function type enters a delegate slot of the selected operation as its callable view.
-    private inline fun stored(value: Any?, position: Int, operation: () -> RawMapOperation): Any? {
+    // An object that implements a function type enters a delegate slot as its callable view. A raw dictionary that is
+    // not known to have such slots gets the object itself.
+    private fun stored(value: Any?, position: Int): Any? {
         if (value !is KotlinFunctionSource) return value
-        val slot = if (view != null) view.getGenericArguments()[position] else operation().slot(source, position)
-        return if (slot == null) value else kotlinFunctionSlot(value, slot)
+        val dictionary = view ?: source.starProjectionRuntimeType()
+        return if (view == null && !forwardsToMapSlots(dictionary)) value
+            else kotlinFunctionSlot(value, dictionary.getGenericArguments()[position])
     }
 
     fun Contains(key: Any?): Boolean {
-        val key = stored(key, 0) { RawMapOperations.contains }
+        val key = stored(key, 0)
         if (view == null) return raw!!.Contains(key)
         if (!accepts(view.getGenericArguments()[0], key)) return false
         return invokeMap(erasedProjectedMethod(view, "ContainsKey", 1), source, arrayOf(key)) as Boolean
     }
 
     fun rawGet(key: Any?): Any? {
-        val key = stored(key, 0) { RawMapOperations.get }
+        val key = stored(key, 0)
         if (view == null) return raw!!.rawGet(key)
         return invokeMap(erasedProjectedMethod(view, "get_Item", 1), source, arrayOf(key))
     }
 
     fun rawSet(key: Any?, value: Any?) {
-        val key = stored(key, 0) { RawMapOperations.set }
-        val value = stored(value, 1) { RawMapOperations.set }
+        val key = stored(key, 0)
+        val value = stored(value, 1)
         if (view == null) { raw!!.rawSet(key, value); return }
         val arguments = view.getGenericArguments()
         if (!accepts(arguments[0], key) || !accepts(arguments[1], value))
@@ -174,7 +139,7 @@ internal class ClrNativeMapAccess(private val source: Any, preferred: Any?) {
     }
 
     fun rawRemove(key: Any?) {
-        val key = stored(key, 0) { RawMapOperations.remove }
+        val key = stored(key, 0)
         if (view == null) { raw!!.rawRemove(key); return }
         if (accepts(view.getGenericArguments()[0], key))
             invokeMap(erasedProjectedMethod(view, "Remove", 1), source, arrayOf(key))
