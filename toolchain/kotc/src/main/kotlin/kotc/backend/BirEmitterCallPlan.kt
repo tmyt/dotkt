@@ -24,11 +24,11 @@ import org.jetbrains.kotlin.ir.types.impl.makeTypeProjection
 // A declaration authored inside the default instead has bounds in the current source frame.
 internal class DefaultTypeFrame(
 	val values: ((IrType) -> IrType)? = null,
-	val arguments: ((IrType) -> IrType)? = null,
-	val stars: Set<IrTypeParameterSymbol> = emptySet(),
+	val arguments: ((IrType) -> IrType?)? = null,
 	val callerBounds: Map<IrTypeParameter, DefaultTypeFrame> = emptyMap(),
 ) {
 	fun boundsFrame(parameter: IrTypeParameter): DefaultTypeFrame = callerBounds[parameter] ?: this
+	val closed: DefaultTypeFrame = if (values == null) this else DefaultTypeFrame(callerBounds = callerBounds)
 }
 
 internal inline fun <T> BirEmitter.withDefaultTypeFrame(frame: DefaultTypeFrame, emit: () -> T): T {
@@ -200,11 +200,15 @@ internal fun <T> BirEmitter.withDefaultTypeScope(
 		val closed = here.substitute(type.withSourceProjections())
 		saved.values?.invoke(closed) ?: closed
 	}
-	val arguments: (IrType) -> IrType = { type ->
-		val closed = hereArgs?.substitute(type.withSourceProjections()) ?: type
-		saved.arguments?.invoke(closed) ?: closed
+	val arguments: (IrType) -> IrType? = { type ->
+		// A standalone star is an argument, not an IrType. Decide it in
+		// the owning frame before replacing a parameter with caller IR.
+		if (type.classifierOrNull in captured) null else {
+			val closed = hereArgs?.substitute(type.withSourceProjections()) ?: type
+			if (saved.arguments == null) closed else saved.arguments.invoke(closed)
+		}
 	}
-	return withDefaultTypeFrame(DefaultTypeFrame(values, arguments, saved.stars + captured, callerBounds), emit)
+	return withDefaultTypeFrame(DefaultTypeFrame(values, arguments, callerBounds), emit)
 }
 
 /** The plan of the call currently being emitted. Every path that fills arguments runs inside a plan scope, so a

@@ -32,8 +32,12 @@ private suspend fun invokeAwait(action: suspend () -> String): String = action()
 
 class AwaitProtocolSelectionTests {
     @TestAttribute
-    fun completionDispatchUsesTheInterfaceSlotOnTheStoredAwaiter() {
-        assertEquals(42, blockOn { ExplicitCompletionAwaitable().await() })
+    fun completionDispatchUsesTheInterfaceSlotOnARegistrationCopy() {
+        // The public lookalike throws. The explicit implementation writes 42
+        // into its own struct, not the spill used for GetResult.
+        blockOn {
+            for (i in 0..1) assertEquals(0, ExplicitCompletionAwaitable(i).await())
+        }
     }
 
     @TestAttribute

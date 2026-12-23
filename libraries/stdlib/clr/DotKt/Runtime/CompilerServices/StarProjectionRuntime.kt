@@ -104,6 +104,9 @@ internal interface StarProjectionType {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsValueType")
     val isValueType: Boolean
 
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsEnum")
+    val isEnum: Boolean
+
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsGenericType")
     val isGenericType: Boolean
 
@@ -945,6 +948,20 @@ private fun starProjectionClosedView(
 @PublishedApi
 internal fun starProjectionHasView(runtimeType: StarProjectionType, openGenericType: StarProjectionType): Boolean =
     starProjectionFirstView(runtimeType, openGenericType) != null
+
+// CLR array casts compare reduced element types, including inside jagged arrays.
+// Preserve Kotlin enum identity without changing primitive storage views or
+// the separate Kotlin rules for erased and star-projected reference components.
+@PublishedApi
+internal fun arrayEnumComponentsAgree(actual: StarProjectionType, target: StarProjectionType): Boolean {
+    var from = actual
+    var to = target
+    while (from != to && from.isArray && to.isArray) {
+        from = from.getElementType()!!
+        to = to.getElementType()!!
+    }
+    return from == to || !from.isValueType || !to.isValueType || (!from.isEnum && !to.isEnum)
+}
 
 // MutableIterable is covariant while its mutable BCL collection face is invariant. A widened or star-projected
 // receiver therefore cannot name ICollection<T> statically even though the runtime object has one exact closed view.

@@ -2,7 +2,7 @@ using DotKt.Bir.Lowering;
 
 static partial class FBoundStarProjectionErasure
 {
-    // These nine transport facts have finished their source consumers. Consume
+    // These transport facts have finished their source consumers. Consume
     // each fact on its owning kind; no field-name walk or type inference occurs.
     internal static void RemoveTransientFacts(IEnumerable<BirFileDeclaration> roots)
     {
@@ -20,6 +20,7 @@ static partial class FBoundStarProjectionErasure
                 value._exactBridgeCast = default;
                 break;
             case BirInstanceOrNull value: value.ReifiedTypeOperand = default; break;
+            case BirClassReference value: value.KotlinClassifierRef = default; break;
             case BirNullableWrap value: value._physicalDeclarationSignature = default; break;
             case BirCallStatic value: value._innerFactoryArguments = default; break;
             case BirCallInstance value:

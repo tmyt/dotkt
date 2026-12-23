@@ -27,6 +27,7 @@ import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.startCoroutine
 import System.Threading.Tasks.Task
 import dotkt.support.blockOn
 
@@ -76,6 +77,11 @@ suspend fun makeStoredUninterceptedBlock(): (Continuation<Int>) -> Any? {
 
 suspend fun suspendingBlockExpressionResume(): Int =
     suspendCoroutineUninterceptedOrReturn(makeStoredUninterceptedBlock())
+
+private suspend fun suspendingBoundBlock(prefix: Int, choose: suspend () -> String): Int {
+    fun String.finish(c: Continuation<Int>): Any? = prefix + length
+    return suspendCoroutineUninterceptedOrReturn<Int>(choose()::finish)
+}
 
 class ContinuationBlockHolder(private val value: Int) {
     private val block: (Continuation<Int>) -> Unit = { continuation -> continuation.resume(value) }
@@ -196,6 +202,12 @@ class ContinuationBridgeTests {
     @TestAttribute
     fun suspendingBlockExpression() {
         assertEquals(48, blockOn { suspendingBlockExpressionResume() })
+        var pending: Continuation<String>? = null
+        var result = 0
+        val work: suspend () -> Int = { suspendingBoundBlock(40) { suspendCoroutine { pending = it } } }
+        work.startCoroutine(Continuation(EmptyCoroutineContext) { result = it.getOrThrow() })
+        pending!!.resume("ab")
+        assertEquals(42, result)
     }
 
     @TestAttribute
