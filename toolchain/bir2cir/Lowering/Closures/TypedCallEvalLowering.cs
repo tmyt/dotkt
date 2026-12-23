@@ -99,12 +99,12 @@ static class TypedCallEvalLowering
     // must not clone a registered declaration nested inside that operand.
     internal static (IBirStatement[] Stmts, Dictionary<string, IBirExpression> Repl) MaterialiseOwned(
         BirCallBinding[] bindings, IReadOnlyList<BirGraphValue> readers, string site,
-        bool[] force, ValueTypeOracle isValue)
-        => MaterialiseCore(bindings, readers, site, isValue, force, owned: true);
+        bool[] force, ValueTypeOracle isValue, Func<IBirExpression, TypeNode> operandType = null)
+        => MaterialiseCore(bindings, readers, site, isValue, force, owned: true, operandType);
 
     static (IBirStatement[] Stmts, Dictionary<string, IBirExpression> Repl) MaterialiseCore(
         BirCallBinding[] bindings, IReadOnlyList<BirGraphValue> readers, string site,
-        ValueTypeOracle isValue, bool[] force, bool owned)
+        ValueTypeOracle isValue, bool[] force, bool owned, Func<IBirExpression, TypeNode> operandType = null)
     {
         isValue ??= _ => false;
         var ids = bindings.Select(binding => binding.Id.Value).ToArray();
@@ -139,7 +139,7 @@ static class TypedCallEvalLowering
                 if (IsLvalueFormer(value))
                 {
                     var acrossSuspension = force?[index] == true;
-                    PinLocationOperands(value, statements, isValue, acrossSuspension);
+                    PinLocationOperands(value, statements, isValue, acrossSuspension ? operandType : null);
                     // A managed pointer cannot span suspension. Take and discard
                     // the address now for its checks, then reuse the pinned path.
                     if (acrossSuspension && binding.Phase.OrDefault() == "arg"
@@ -296,21 +296,22 @@ static class TypedCallEvalLowering
     }
 
     static void PinLocationOperands(IBirExpression location, List<IBirStatement> statements, ValueTypeOracle isValue,
-        bool acrossSuspension)
+        Func<IBirExpression, TypeNode> suspendedType)
     {
-        if (acrossSuspension) location = StoragePath(location);
+        if (suspendedType != null) location = StoragePath(location);
         foreach (var slot in LocationOperands(location))
         {
             if (IsStoragePathOperand(location, slot, isValue))
-                PinLocationOperands(Expr(slot.Value), statements, isValue, acrossSuspension);
-            else if (!StaysWithoutPin(Expr(slot.Value)) || acrossSuspension && slot.Value is BirLocal)
+                PinLocationOperands(Expr(slot.Value), statements, isValue, suspendedType);
+            else if (!StaysWithoutPin(Expr(slot.Value)) || suspendedType != null && slot.Value is BirLocal)
             {
                 var value = slot.Value;
                 // Pin a dereference's pointer with its requested element. Deriving its type from
                 // the underlying location loses the byref contract if an inline body drops the read.
                 var type = location is BirByRefLoad load && ReferenceEquals(value, load.Ptr.OrDefault())
                     ? new TypeNode.ByRef(load.Elem.Value)
-                    : StaticTypeOf(value) ?? throw new InvalidOperationException("Cannot type an address-location operand");
+                    : (suspendedType == null ? StaticTypeOf(value) : suspendedType(Expr(value)))
+                        ?? throw new InvalidOperationException("Cannot type an address-location operand");
                 var name = CallEvalLowering.FreshBindingId();
                 statements.Add(new BirVariable { Name = name, Type = type, Init = Field(Expr(value)) });
                 slot.Replace(new BirLocal { Name = name, Sty = type });

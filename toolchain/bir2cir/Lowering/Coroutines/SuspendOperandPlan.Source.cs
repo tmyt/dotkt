@@ -312,7 +312,7 @@ static partial class SuspendColdLowering
         }
         var reader = terminal >= 0 ? (BirGraphValue)operands[terminal] : node;
         var (statements, replacements) = TypedCallEvalLowering.MaterialiseOwned(bindings,
-            new[] { reader }, role, force, isValue);
+            new[] { reader }, role, force, isValue, value => typer.Of(value, locals));
         var lowered = TypedCallEvalLowering.SubstituteOwned(reader, replacements);
         foreach (var statement in statements)
             if (statement is BirVariable { Name.HasValue: true } variable) materialized.Add(variable.Name.Value);
