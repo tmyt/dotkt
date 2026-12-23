@@ -12,6 +12,9 @@ changes to the struct itself no longer affect `GetResult` or the next await.
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
 
+Object expressions in `for` loops now compile when their methods contain
+branches or loops, and keep the values captured in each iteration.
+
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return
 expressions and suspend function values also honor the target representation.
