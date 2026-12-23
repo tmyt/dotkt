@@ -129,6 +129,14 @@ static partial class SuspendColdLowering
                 && finallyOutput.OfType<BirGoto>().Any(jump => jump.Id.Value == 900),
                 "finally routing duplicated a return/cleanup operand or lost an outgoing completion");
 
+            // Once the call has returned COROUTINE_SUSPENDED, another thread may own the machine.
+            var suspended = new List<IBirStatement>();
+            var guarded = Generator(); guarded._needSuspendGuard = true;
+            guarded.EmitSuspensionMerge(suspended, 1);
+            Check(suspended.OfType<BirSetLocal>().Any(store => store.Name.Value == SuspendingLocal)
+                && !suspended.Any(statement => SourceAny((BirGraphValue)statement, node => node is BirSetField)),
+                "a suspending invocation changed the machine it had already handed over");
+
             var namedMachine = generator.SmType(Array.Empty<IBirStatement>(), out var invokeSuspend);
             var entry = generator.ColdEntrySm(invokeSuspend);
             var firstAllocation = ((BirVariable)entry.Body.Value[0]).Init.Value;

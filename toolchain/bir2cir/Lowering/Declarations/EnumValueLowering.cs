@@ -32,9 +32,14 @@ static partial class EnumValueLowering
         return metadata;
     }
 
+    // An ordinal reads a value of its enum, but Kotlin can select it on an operand still typed `E?`
+    // (`e!!.ordinal`). That operand is a Nullable<E> on the CLR, so state the conversion to E.
+    static BirCast OrdinalOperand(IBirExpression operand, TypeNode enumType)
+        => new() { Type = BirGraphValue.CopyType(enumType), E = OptionalField<IBirExpression>.Of(Copy(operand)) };
+
     internal static BirEnumOrdinal ReferencedOrdinal(IBirExpression receiver, TypeNode enumType, ReferenceMetadataIndex refs)
         => new() {
-            E = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)receiver).DeepClone()),
+            E = OrdinalOperand(receiver, enumType),
             Type = BirGraphValue.CopyType(enumType), Values = ValuesValue(ReferencedOrdinalMetadata(enumType, refs)),
         };
 

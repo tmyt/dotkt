@@ -22,3 +22,6 @@ class InlineCrossOperator {
         return invoke()
     }
 }
+
+// Int + Long is a Long. Its comparison must keep that type when the body is spliced into another assembly.
+inline fun inlineMixedWidthSumExceeds(a: Int, b: Long, limit: Long): Boolean = a + b > limit

@@ -186,8 +186,8 @@ class FloatTests {
     }
 
     // #181: a safe-call nullable-float operand (`c?.d == y`) with a BARE-LOCAL nullable receiver — kotc emits the
-    // safe-call as a raw `cond` (nullableWrap/nullableNull arms) with NO valueBlock `type` stamp, so bir2cir's
-    // StaticType.Surface must recover the value-nullable `Double?`/`Float?` surface from those arms to route the
+    // safe-call as a bare `cond` with no value block around it, so bir2cir's StaticType.Surface must read the
+    // value-nullable `Double?`/`Float?` surface from that `cond` to route the
     // ieee754equals to the #180 null-safe path (else a raw `ceq` over `Nullable<T>` — unverifiable IL). A null
     // receiver makes `c?.d` null -> exactly-one-null -> FALSE; a present receiver compares by IEEE (NaN != NaN,
     // -0.0 == 0.0).
