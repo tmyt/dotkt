@@ -19,6 +19,9 @@ for the runtime type check, so a mismatched type returns null.
 Unbound references to nullable generic properties, such as `Box<Int>::value`
 where `value` has type `T?`, now load and dispatch through inherited function slots.
 
+An object or companion can now read its already-initialized properties
+through another function during its own initialization.
+
 Identity comparisons (`===` and `!==`) between two nullable primitives or
 enums of the same type now distinguish different non-null values.
 
