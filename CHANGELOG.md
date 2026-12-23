@@ -19,6 +19,9 @@ for the runtime type check, so a mismatched type returns null.
 Identity comparisons (`===` and `!==`) between two nullable primitives or
 enums of the same type now distinguish different non-null values.
 
+Generic default arguments can again read from star-projected receivers such
+as `MutableList<*>` and `MutableMap<K, *>`.
+
 Reading a write-only CLR property now reports a Kotlin source error instead
 of failing during BIR emission. Assignments still call the selected setter.
 

@@ -12,8 +12,12 @@ import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol
 import org.jetbrains.kotlin.ir.types.IrSimpleType
 import org.jetbrains.kotlin.ir.types.IrType
+import org.jetbrains.kotlin.ir.types.IrTypeArgument
 import org.jetbrains.kotlin.ir.types.IrTypeProjection
 import org.jetbrains.kotlin.ir.types.classifierOrNull
+import org.jetbrains.kotlin.ir.types.impl.IrCapturedType
+import org.jetbrains.kotlin.ir.types.impl.buildSimpleType
+import org.jetbrains.kotlin.ir.types.impl.makeTypeProjection
 
 // A default's source types close into its caller's frame. Parameters obtained from that caller retain the
 // frame of their own bounds; the callee substitution must not be applied to those bounds a second time.
@@ -131,6 +135,26 @@ internal fun <T> BirEmitter.withCallPlan(call: IrExpression, emit: () -> T): Pai
 	return plan to out
 }
 
+// Kotlin's substitutor walks the entire type, asking each simple type for its classifier.
+// A capture has none. Expose the original projection before substituting inside it,
+// just as birTypeProjection does when rendering a type outside a default.
+internal fun IrType.withSourceProjections(): IrType {
+	// A standalone capture is read through its upper bound. A dependent
+	// bound can itself be captured, or contain further projected arguments.
+	if (this is IrCapturedType) return constructor.superTypes.first().withSourceProjections()
+	if (this !is IrSimpleType || arguments.isEmpty()) return this
+	fun project(arg: IrTypeArgument): IrTypeArgument {
+		if (arg !is IrTypeProjection) return arg
+		val type = arg.type
+		if (type is IrCapturedType) return project(type.constructor.argument)
+		val nested = type.withSourceProjections()
+		return if (nested === type) arg else makeTypeProjection(nested, arg.variance)
+	}
+	val projected = arguments.map(::project)
+	if (projected.indices.all { projected[it] === arguments[it] }) return this
+	return buildSimpleType { arguments = projected }
+}
+
 /** Run `emit` with `callee`'s type frame closed against this call site — the type-level half of the `$default` scope.
  *
  *  EVERY rendering of a callee type into the caller's frame goes through here, because a type written in the callee's
@@ -173,11 +197,11 @@ internal fun <T> BirEmitter.withDefaultTypeScope(
 	listOfNotNull(dispatchReceiver(call)?.type, extensionReceiver(call)?.type, call.type)
 		.forEach { rememberCallerType(it, saved) }
 	val values: (IrType) -> IrType = { type ->
-		val closed = here.substitute(type)
+		val closed = here.substitute(type.withSourceProjections())
 		saved.values?.invoke(closed) ?: closed
 	}
 	val arguments: (IrType) -> IrType = { type ->
-		val closed = hereArgs?.substitute(type) ?: type
+		val closed = hereArgs?.substitute(type.withSourceProjections()) ?: type
 		saved.arguments?.invoke(closed) ?: closed
 	}
 	return withDefaultTypeFrame(DefaultTypeFrame(values, arguments, saved.stars + captured, callerBounds), emit)
