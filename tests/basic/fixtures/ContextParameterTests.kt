@@ -11,6 +11,7 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 
 class CtxScale(val factor: Int)
+private fun interface CtxOperation { context(s: CtxScale) fun Int.calculate(): Int }
 class CtxTag(val label: String)
 class CtxBox<T>(val v: T)
 
@@ -281,6 +282,8 @@ class ContextParameterTests {
         // ...and RETURN position, where the lambda is produced as a value and invoked later.
         val made = ctxMakeFnType()
         with(CtxScale(10)) { assertEquals(13, 3.made()) }        // 13
+        val operation = CtxOperation(made)
+        with(CtxScale(10)) { with(operation) { assertEquals(13, 3.calculate()) } }
         // The context-free sibling of the same lift, both shapes.
         val plain: Int.(Int) -> Int = { d -> this + d }
         assertEquals(12, 7.plain(5))                             // 12  non-capturing static lift

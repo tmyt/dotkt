@@ -13,6 +13,10 @@ private fun unitDelegateFactory(): (Boolean) -> Unit {
     return ::localPlainUnitArgument
 }
 private fun widenedUnitDelegate(): (Boolean) -> Unit? = unitDelegateFactory()
+private fun advanceBarrier(action: ((System.Threading.Barrier) -> Unit)?) {
+    val barrier = System.Threading.Barrier(1, action)
+    try { barrier.SignalAndWait() } finally { barrier.Dispose() }
+}
 private fun <T> localUnitIdentity(value: T): T = value
 private var nullableUnitFinally = 0
 private fun localTryUnit(present: Boolean): Unit? = try {
@@ -70,6 +74,10 @@ class NullableUnitReturnTests {
 
     @TestAttribute
     fun clrConstructorsAcceptValueReturningUnitDelegates() {
+        var phases = 0
+        advanceBarrier(null)
+        advanceBarrier { phases++ }
+        assertEquals(1, phases)
         val absent = System.Threading.ThreadLocal<Unit?>({ null })
         val present = System.Threading.ThreadLocal<Unit?>({ Unit })
         try {

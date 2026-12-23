@@ -99,13 +99,7 @@ static partial class ClosureSynthesis
             {
                 var source = closure.SynthClass.Value;
                 provenance?.Add(new ClosureProvenance(source.Name.OrDefault(), closure, source.DeepClone()));
-                if (closure.Captures.HasValue)
-                    for (var index = 0; index < closure.Captures.Value.Length; index++)
-                    {
-                        var at = index;
-                        Walk(new BirGraphSlot(() => (BirGraphValue)closure.Captures.Value[at],
-                            value => closure.Captures.Value[at] = (IBirExpression)value), context);
-                    }
+                WalkCaptures(closure.Captures.OrEmpty(), context);
                 WalkBody(source.Body, context);
                 Record(source.Name.OrDefault(), source.Fields.OrEmpty().Where(field => field.Type.HasValue)
                     .Select(field => (field.Name.OrDefault(), field.Type.Value)), context);
@@ -126,8 +120,7 @@ static partial class ClosureSynthesis
             {
                 var source = sam.SynthClass.Value;
                 provenance?.Add(new ClosureProvenance(source.Name.OrDefault(), sam, source.DeepClone()));
-                // Preserve the existing ordinary-SAM branch's body-only traversal. It does not use the
-                // generic child walk (or the closure branch's separate capture-expression traversal).
+                WalkCaptures(sam.Captures.OrEmpty(), context);
                 foreach (var method in source.Methods.OrEmpty()) WalkBody(method.Body, context);
                 Record(source.Name.OrDefault(), source.Fields.OrEmpty().Where(field => field.Type.HasValue)
                     .Select(field => (field.Name.OrDefault(), field.Type.Value)), context);
@@ -149,6 +142,17 @@ static partial class ClosureSynthesis
                 return;
             }
             Children(node, ContextFor(node, context));
+        }
+
+        // Captures are executable expressions in the enclosing frame. A bound
+        // reference, for example, owns its own closure and selected invoke.
+        void WalkCaptures(IBirExpression[] values, CaptureContext context)
+        {
+            for (var index = 0; index < values.Length; index++)
+            {
+                var at = index;
+                Walk(new BirGraphSlot(() => (BirGraphValue)values[at], value => values[at] = (IBirExpression)value), context);
+            }
         }
 
         void WalkBody(OptionalField<IBirStatement[]> body, CaptureContext context)

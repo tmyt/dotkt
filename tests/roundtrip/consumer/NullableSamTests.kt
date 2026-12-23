@@ -7,10 +7,14 @@ import roundtrip.nullablesam.*
 
 private fun <T> importedSam(): Slot<T?> = Slot { it == null }
 private fun <T> importedSupplier(value: T?): Supplier<T?> = Supplier { value }
+private fun <T> importedPredicate(test: (T?) -> Boolean): Slot<T?> = Slot(test)
 
 class NullableSamTests {
     @TestAttribute
     fun nullableSamSlotsPreserveDeclarationSubstitution() {
+        val matches = importedPredicate<Int> { it == 42 }
+        assertTrue(matches.inspect(42))
+        assertTrue(!matches.inspect(null))
         assertTrue(nullableSam<Int>().inspect(null))
         assertTrue(!nullableSam<Int>().inspect(42))
         assertTrue(nullableSam<String>().inspect(null))
