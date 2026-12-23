@@ -1032,6 +1032,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	 */
 	internal fun refTypeName(d: IrValueDeclaration): String {
 		refTypeByVariable[d]?.let { return it.name }
+		return withDefaultTypeFrame(DefaultTypeFrame()) { declareRefType(d) }
+	}
+
+	private fun declareRefType(d: IrValueDeclaration): String {
 		val elem = birType(d.type)
 		val elemJson = elem.toJson()
 		// The declaration parent, not the frame that happens to request the type, owns this fact. localFns is registered
@@ -1081,7 +1085,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal fun refType(d: IrValueDeclaration): TypeNode {
 		val name = refTypeName(d)
 		val parameters = refTypeByVariable.getValue(d).capturedParameters
-		return TypeNode.Fqn(name, parameters.takeIf { it.isNotEmpty() }?.map { typeArgSubst[it] ?: tvOf(it) })
+		return TypeNode.Fqn(name, parameters.takeIf { it.isNotEmpty() }?.map(::implicitTypeArgument))
 	}
 
 	internal fun refTypeParameters(d: IrValueDeclaration): List<kotc.bir.TypeParameterDeclaration> {

@@ -2192,27 +2192,16 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 	}
 }
 
-internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pair<IrValueDeclaration, String>> = emptyList(), isObject: Boolean = false, captureEnclosingGenerics: Boolean = false, generated: Boolean = false): BirClassDefinition {
-	rejectClrEnumOnNonEnum(klass)
-	val baseType = klass.superTypes
-		.firstOrNull { val k = it.classifierOrNull?.owner as? IrClass; k != null && k.kind == ClassKind.CLASS && k.fqNameWhenAvailable?.asString() != "kotlin.Any" }
-	val base = baseType?.classifierOrNull?.owner as? IrClass
-	// A LIFTED anonymous/local class that CAPTURES enclosing generic type parameters (reified CLR generics —
-	// `object : Box<T>`, an inlined `object` whose supertype/captures resolve to the enclosing `T`, or a function-local
-	// `class L { val x: T = t }`) must be GENERIC over them itself: on the CLR a `tv` referenced by its members is
-	// unresolved unless the flattened class DECLARES the param and the construction site instantiates it with the
-	// enclosing arg (mirrors newClosure/newSam). This runs ONLY for the LIFTED object-literal / local-class paths
-	// (`captureEnclosingGenerics`) — a normal top-level/nested named declaration owns all of its params — and derives the
-	// captured set STRUCTURALLY from the class's real type positions (supertypes, own type-param bounds, captured-var
-	// field types, ctor/member parameter + return + body-operand types). It deliberately does NOT scan a member's CALL
-	// nodes: a `tv` inside a call's `sig` metadata is the CALLEE's own param (e.g. `clrCollAddAll<T>`), NOT an enclosing
-	// capture — that over-captured, giving a normal `ArrayList<E>` a spurious `T` (arity-2, rt break).
-	//
-	// CRITICAL (the flip): the captured param `T` is declared on the ENCLOSING function/type, so birType renders every
-	// member use of it as a scope="method"/"type" `tv` of that ENCLOSING owner — which is unresolvable once the class is
-	// flattened to a standalone generic type. So the scan+install runs BEFORE the members are rendered, and installs a
-	// typeArgSubst remapping each captured param onto THIS class's own generic space (scope="type", the flattened index
-	// AFTER the class's own params). Rendering members then honors the remap → resolvable `{tv,type,i}`; restored at end.
+internal data class LiftedClassFrame(
+	val parameters: Set<IrTypeParameter>, val staticOwner: String?, val ownerCount: Int,
+)
+
+internal fun BirEmitter.liftedClassFrame(
+	klass: IrClass, captures: List<IrValueDeclaration>, operands: (IrFunction) -> List<IrType>,
+): LiftedClassFrame {
+	// The class and every enclosing lift need the same lexical parameters.
+	// Inspect declaration types and executable operands, never a selected callee's
+	// own signature (its type variables belong to the callee).
 	val ownTps = innerEnclosingTypeParams(klass) + klass.typeParameters
 	val ownParameterSet = ownTps.toSet()
 	val capturedTpParams = LinkedHashSet<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>()
@@ -2232,16 +2221,16 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		}
 		return null
 	}
-	val staticSemanticOwner = if (captureEnclosingGenerics) staticSemanticTypeOwner(klass) else null
-	val lexicalOwner = if (captureEnclosingGenerics) lexicalClassOwner() else null
+	val staticSemanticOwner = staticSemanticTypeOwner(klass)
+	val lexicalOwner = lexicalClassOwner()
 	val staticOwnerTps = if (staticSemanticOwner != null && lexicalOwner != null)
 		(innerEnclosingTypeParams(lexicalOwner) + lexicalOwner.typeParameters +
 			liftedTypeArgParams[lexicalOwner].orEmpty()).toSet()
 	else emptySet()
-	val liftedOwnerTps = if (captureEnclosingGenerics && staticSemanticOwner == null) lexicalOwner?.let { owner ->
+	val liftedOwnerTps = if (staticSemanticOwner == null) lexicalOwner?.let { owner ->
 		(innerEnclosingTypeParams(owner) + owner.typeParameters + liftedTypeArgParams[owner].orEmpty()).distinct()
 	}.orEmpty() else emptyList()
-	if (captureEnclosingGenerics) {
+	run {
 		capturedTpParams.addAll(liftedOwnerTps)
 		fun scan(t: IrType, excluded: Set<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>) {
 			val cls = t.classifierOrNull
@@ -2264,7 +2253,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		// Supertypes, own type-param bounds, and captured-var field types can only reference ENCLOSING params.
 		klass.superTypes.forEach { scan(it, ownParameterSet) }
 		klass.typeParameters.forEach { tp -> tp.superTypes.forEach { scan(it, ownParameterSet) } }
-		captures.forEach { scan(it.first.type, ownParameterSet) }
+		captures.forEach { scan(it.type, ownParameterSet) }
 		fun scanDeclaration(d: IrDeclaration, excluded: Set<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>) {
 			when (d) {
 				// A member/ctor may ALSO reference an enclosing param in its signature or a reified body operand (`is R`);
@@ -2273,11 +2262,11 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 					val excl = excluded + d.typeParameters
 					d.parameters.forEach { scan(it.type, excl) }
 					scan(d.returnType, excl)
-					bodyTypeOperands(d).forEach { scan(it, excl) }
+					operands(d).forEach { scan(it, excl) }
 				}
 				is IrConstructor -> {
 					d.parameters.forEach { scan(it.type, excluded) }
-					bodyTypeOperands(d).forEach { scan(it, excluded) }
+					operands(d).forEach { scan(it, excluded) }
 				}
 				is IrProperty -> {
 					d.backingField?.let { scan(it.type, excluded) }
@@ -2304,6 +2293,18 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 			if (capturedTpParams.size != before) pending.addAll(capturedTpParams.drop(before))
 		}
 	}
+	return LiftedClassFrame(capturedTpParams, staticSemanticOwner, liftedOwnerTps.size)
+}
+
+internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pair<IrValueDeclaration, String>> = emptyList(), isObject: Boolean = false, captureEnclosingGenerics: Boolean = false, generated: Boolean = false): BirClassDefinition {
+	rejectClrEnumOnNonEnum(klass)
+	val baseType = klass.superTypes
+		.firstOrNull { val k = it.classifierOrNull?.owner as? IrClass; k != null && k.kind == ClassKind.CLASS && k.fqNameWhenAvailable?.asString() != "kotlin.Any" }
+	val base = baseType?.classifierOrNull?.owner as? IrClass
+	val ownTps = innerEnclosingTypeParams(klass) + klass.typeParameters
+	val frame = if (captureEnclosingGenerics) liftedClassFrame(klass, captures.map { it.first }, ::bodyTypeOperands) else null
+	val capturedTpParams = frame?.parameters.orEmpty()
+	val staticSemanticOwner = frame?.staticOwner
 	// Install the enclosing→own-generic-space remap for the captured params BEFORE any member is rendered.
 	val savedCaptureSubst = HashMap<org.jetbrains.kotlin.ir.declarations.IrTypeParameter, TypeNode?>()
 	capturedTpParams.forEachIndexed { i, tp ->
@@ -2441,7 +2442,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	val isAbstract = klass.modality == Modality.ABSTRACT || klass.modality == Modality.SEALED
 	// Preserve Kotlin ownership only. bir2cir decides how this semantic child is represented in CLR metadata.
 	val semanticOwner = semanticTypeOwner(klass)
-	val outerTypeParamCount = if (captureEnclosingGenerics) liftedOwnerTps.size else innerEnclosingTypeParams(klass).size
+	val outerTypeParamCount = frame?.ownerCount ?: innerEnclosingTypeParams(klass).size
 	// Round-trip: a Kotlin `sealed` class lowers to a CLR abstract class (loses the sealed modality) — carry the fact
 	// so a re-consuming Kotlin module restores `sealed`. `value` (inline class) is
 	// likewise carried as a mod — the 2.4.0 frontend no longer surfaces its `@JvmInline` annotation, so this modifier

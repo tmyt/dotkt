@@ -360,7 +360,7 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 			if (localClassCaptures.putIfAbsent(anon, captured) == null)
 				emitLiftedClass(anon, captured)
 			// Instantiate the flattened generic anon with the captured params rendered in THIS (enclosing) scope
-			// (`liftedCaptureArgs` honors any active inline `typeArgSubst`, else the enclosing `tv`) — shared with the
+			// (including default arguments and inline substitutions) — shared with the
 			// var-slot birType / member-access ownerSpec so all three name the SAME `dotkt$objN<T>`.
 			val liftedCaps = liftedCaptureArgs(anon)
 			// Capture values are evaluated in the OUTER context (this frame's captureSubst restored above).

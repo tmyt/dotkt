@@ -544,8 +544,16 @@ private fun <T, U> defaultArgLocalFrame(again: Boolean, block: () -> Int = {
 // Reach the default from a different generic frame before emitting its declaration.
 private fun <A, B> defaultArgForwardReader(a: A, b: B): B = defaultArgRead(b)
 private interface DefaultArgReader<T> { fun get(): T }
-private fun <T> defaultArgRead(x: T, reader: DefaultArgReader<T> = object : DefaultArgReader<T> {
-    override fun get(): T = x
+private fun <T> defaultArgRead(x: T, reader: DefaultArgReader<T> = run {
+    var current = x
+    val result = object : DefaultArgReader<T> {
+        override fun get(): T {
+            val value = current
+            current = x
+            return value
+        }
+    }
+    result
 }): T = reader.get()
 
 class DefaultArgumentTests {

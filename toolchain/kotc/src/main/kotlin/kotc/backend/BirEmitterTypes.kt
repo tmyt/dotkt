@@ -572,7 +572,10 @@ internal fun BirEmitter.sourceVisOf(d: IrDeclarationWithVisibility): String = wh
  *  is an EMPTY list for a non-generic lift). Centralizes the "a local class
  *  is DENOTABLE" append so the var-slot birType, member-access ownerSpec, and the `new` site all name the SAME `L<T>`. */
 internal fun BirEmitter.liftedCaptureArgs(klass: IrClass): List<TypeNode> =
-	liftedTypeArgParams[klass]?.map { birTypeArgument(it.symbol.defaultType) }.orEmpty()
+	liftedTypeArgParams[klass]?.map(::implicitTypeArgument).orEmpty()
+
+internal fun BirEmitter.implicitTypeArgument(parameter: IrTypeParameter): TypeNode =
+	withDefaultTypeFrame(defaultTypeFrame.implicitArguments ?: defaultTypeFrame) { birTypeArgument(parameter.symbol.defaultType) }
 
 internal fun BirEmitter.ownerSpec(klass: IrClass?, recvType: IrType?): TypeNode {
 	klass ?: return TypeNode.Fqn("?")

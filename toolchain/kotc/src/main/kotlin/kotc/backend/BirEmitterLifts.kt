@@ -231,6 +231,16 @@ private fun BirEmitter.bodyTypeOperands(
 				return
 			}
 			// Named functions have separate declaration and call-site operand frames.
+			// Constructing a local class uses its captured type parameters even
+			// when the enclosing lambda's signature and value captures do not.
+			if (element is IrClass) {
+				if (!scan.active.add(element)) { scan.cutEdges++; return }
+				try {
+					val frame = liftedClassFrame(element, capturedVarsForObject(element)) { bodyTypeOperands(it, scan) }
+					frame.parameters.mapTo(out) { it.symbol.defaultType }
+				} finally { scan.active.remove(element) }
+				return
+			}
 			if (element is org.jetbrains.kotlin.ir.declarations.IrFunction) return
 			when (element) {
 				is IrTypeOperatorCall -> out.add(element.typeOperand)
