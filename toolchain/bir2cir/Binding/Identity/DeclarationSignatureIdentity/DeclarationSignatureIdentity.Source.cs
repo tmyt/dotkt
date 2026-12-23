@@ -8,6 +8,7 @@ static partial class DeclarationSignatureIdentity
         Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> retireTypes)
     {
         ArgumentNullException.ThrowIfNull(retireTypes);
+        var usedMarkers = new HashSet<string>(StringComparer.Ordinal);
         void Parameters(BirParameter[] parameters, TypeNode[] selected)
         {
             if (parameters.Length != selected.Length)
@@ -52,6 +53,12 @@ static partial class DeclarationSignatureIdentity
             switch (node)
             {
                 case BirParameter parameter:
+                    // Function modifiers are selected before collision planning. Both
+                    // the completed witness and the pending source use this TypeDef.
+                    if (parameter.NominalParameterSignatureIdentity.OrDefault() is TypeNode.Fqn nominal
+                        && (parameter.FunctionSignatureType.OrDefault() == nominal
+                            || parameter.Type.OrDefault() is TypeNode.Mod { Req: false } mod && mod.M == nominal))
+                        usedMarkers.Add(nominal.Name);
                     parameter.GenericParameterSignatureBounds = default; parameter.NominalParameterSignatureIdentity = default; break;
                 case BirLambdaParameter parameter:
                     parameter.GenericParameterSignatureBounds = default; parameter.NominalParameterSignatureIdentity = default; break;
@@ -61,7 +68,6 @@ static partial class DeclarationSignatureIdentity
             });
         }
         foreach (var root in roots) Walk(root);
-        var usedMarkers = new HashSet<string>(StringComparer.Ordinal);
         foreach (var type in plan.Parameters.Values.SelectMany(value => value))
             BirGraphNameFields.VisitTypeStrings(type, name => { if (Markers.ContainsKey(name)) usedMarkers.Add(name); });
         foreach (var root in roots)

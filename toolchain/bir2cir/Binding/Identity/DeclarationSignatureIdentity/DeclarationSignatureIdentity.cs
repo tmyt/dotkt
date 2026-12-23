@@ -181,7 +181,11 @@ static partial class DeclarationSignatureIdentity
         _ => Enumerable.Empty<int>(),
     };
 
-    static TypeNode Encode(TypeNode type) => type switch
+    static TypeNode Encode(TypeNode type) => FunctionValueRepresentation.ContainsOrdinaryFunction(type)
+        // Never put a constructed callback TypeSpec on a generic dispatch stub. The
+        // marker describes the open callback independently of the implementing class.
+        ? Marker("function:" + SupertypeGraph.TypeKey(type), Array.Empty<TypeNode>(), "callback")
+        : type switch
     {
         TypeNode.Nullable nullable => Encode(nullable.Of),
         TypeNode.Oblivious oblivious => Encode(oblivious.Of),
@@ -202,13 +206,13 @@ static partial class DeclarationSignatureIdentity
         _ => throw new InvalidOperationException("Unknown logical signature type"),
     };
 
-    static TypeNode Marker(string meaning, TypeNode[] arguments)
+    static TypeNode Marker(string meaning, TypeNode[] arguments, string domain = null)
     {
         // These are local TypeDefs, not a shared ABI vocabulary. Their authoritative
         // source owner scopes the naming domain so unrelated libraries do not define
         // the same private type name. Every member of one collision family shares it.
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            MarkerOwner + "|" + meaning + ":" + arguments.Length)));
+            (domain ?? MarkerOwner) + "|" + meaning + ":" + arguments.Length)));
         var name = "DotKt.Runtime.CompilerServices.$Signature$" + digest;
         if (!Markers.ContainsKey(name))
             Markers[name] = new BirClassDefinition {

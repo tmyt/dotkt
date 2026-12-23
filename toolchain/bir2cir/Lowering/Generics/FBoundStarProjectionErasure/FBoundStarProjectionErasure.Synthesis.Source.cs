@@ -209,7 +209,8 @@ static partial class FBoundStarProjectionErasure
     static bool ContainsOwnerTvInSourceSignature(BirFunctionDeclaration method) =>
         ContainsOwnerTv(method.NullableGenericRet.OrDefault()) || ContainsOwnerTv(method.NullableGenericSuspendRet.OrDefault())
         || ContainsOwnerTv(method.Ret.OrDefault()) || method.Params.OrEmpty().Any(parameter =>
-            ContainsOwnerTv(parameter.NullableGeneric.OrDefault()) || ContainsOwnerTv(parameter.FunctionSignatureType.OrDefault())
+            ContainsOwnerTv(parameter.NullableGeneric.OrDefault())
+            || ContainsOwnerTv(FunctionSignatureIdentity.SelectionType(parameter.KotlinType.OrDefault(), parameter.FunctionSignatureType.OrDefault()))
             || ContainsOwnerTv(parameter.Type.OrDefault()))
         || method.TypeParams.OrEmpty().Any(parameter => parameter.Constraints.OrEmpty().Any(ContainsOwnerTv));
 }

@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Generic interface calls with function parameters no longer fail to load
+their signature on x64. Overloads still dispatch to distinct implementations.
+
 Early coroutine resumption no longer changes values captured by an inlined
 suspension block. As in C#, a struct awaiter's `OnCompleted` now runs on a copy:
 changes to the struct itself no longer affect `GetResult` or the next await.

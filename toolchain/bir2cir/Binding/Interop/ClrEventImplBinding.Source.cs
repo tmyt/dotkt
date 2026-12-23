@@ -218,9 +218,10 @@ static partial class ClrEventImplBinding
             return (delegateType, invokeParameters, null, SupertypeGraph.SubstOwnerTvs(
                 refs.DeclarationSignatureSlot(baseEvent.Add.GetParameters().Single()), baseEvent.Declaring.Args ?? []));
         var parameter = add.Params.OrEmpty().FirstOrDefault();
-        var sourceType = parameter?.FunctionSignatureType.OrDefault() ?? parameter?.Type.OrDefault();
-        var discriminator = FunctionValueRepresentation.ContainsOrdinaryFunction(sourceType)
-            ? FunctionSignatureIdentity.DeclarationType(sourceType) : null;
+        var discriminator = parameter?.FunctionSignatureType.OrDefault();
+        if (discriminator == null && FunctionValueRepresentation.ContainsOrdinaryFunction(parameter?.Type.OrDefault()))
+            discriminator = parameter.Type.Value;
+        if (discriminator != null) discriminator = FunctionSignatureIdentity.DeclarationType(discriminator);
         return (delegateType, invokeParameters, discriminator, null);
     }
 
