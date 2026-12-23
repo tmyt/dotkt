@@ -127,7 +127,8 @@ static partial class SourceGraphRewrite
                 foreach (var binding in plan.Bindings.OrEmpty())
                     if (binding.Id.HasValue)
                         scope = Location(binding.Expr.OrDefault(), scope) is { } location
-                            && (binding.Kind.OrDefault() == "address" || binding.Expr.OrDefault() is BirLocal && IsReference(location))
+                            && (binding.Kind.OrDefault() == "address" || binding.Expr.OrDefault() is BirBindingReference
+                                || binding.Expr.OrDefault() is BirLocal && IsReference(location))
                             ? scope.SetItem(BindingKey(binding.Id.Value), location) : scope.Remove(BindingKey(binding.Id.Value));
             return scope;
         }

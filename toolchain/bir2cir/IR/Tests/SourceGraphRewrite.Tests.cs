@@ -211,6 +211,15 @@ static partial class SourceGraphRewrite
         Check("bound address with an unknown reader", true, Plan("address", Read(), CallBound("missing")));
         Check("bound address that is kept", true, Plan("address", Read(), Bound()));
         Check("bound value", false, Plan("value", Read(), CallBound("missing")));
+        // A default argument passes the bound reference on, so its call binds that binding again.
+        IBirStatement PlanTwice(string id) => Use(new BirCallEvaluation {
+            Bindings = new[] { new BirCallBinding { Id = "outer", Kind = "address", Expr = OptionalField<IBirExpression>.Of(Read()) } },
+            Expr = OptionalField<IBirExpression>.Of(new BirCallEvaluation {
+                Bindings = new[] { new BirCallBinding { Id = "b0", Kind = "value", Expr = OptionalField<IBirExpression>.Of(new BirBindingReference { Id = "outer" }) } },
+                Expr = OptionalField<IBirExpression>.Of(CallBound(id)) }) });
+        Check("address bound twice that is only read", false, Block(Reader(), PlanTwice("get")));
+        Check("address bound twice that is assigned", true, Block(Writer(), PlanTwice("set")));
+        Check("address bound twice with an unknown reader", true, PlanTwice("missing"));
         Check("held address that is only read", false, Block(Hold(new BirByRefOf { Inner = Read() }), Use(new BirByRefLoad { Ptr = Held(), Elem = integer })));
         Check("held address that is assigned", true, Block(Hold(new BirByRefOf { Inner = Read() }), Use(new BirByRefStore { Ptr = Held(), Elem = integer, Value = Read() })));
         Check("held address that is kept", true, Block(Hold(new BirByRefOf { Inner = Read() }), Use(Held())));

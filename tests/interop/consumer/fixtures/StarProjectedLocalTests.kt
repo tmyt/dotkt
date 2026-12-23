@@ -128,8 +128,10 @@ private fun readAfterReadingFunction(source: IRead<String>): Any? {
 // An omitted argument binds the reference ahead of the call, and a reordered one stores it in a local first.
 private fun peek(target: ClrRef<MutableList<*>>, skipped: Int = 0, last: Int): MutableList<*> = target.value
 private fun peekThrough(target: ClrRef<MutableList<*>>, skipped: Int = 0, last: Int) = peek(target, last = last)
+private fun peekInDefault(target: ClrRef<MutableList<*>>, value: MutableList<*> = peek(target, last = 1)) = value
 private fun replace(target: ClrRef<MutableList<*>>, skipped: Int = 0, value: MutableList<*>) { target.value = value }
 private fun replaceThrough(target: ClrRef<MutableList<*>>, skipped: Int = 0, value: MutableList<*>) = replace(target, value = value)
+private fun replaceInDefault(target: ClrRef<MutableList<*>>, value: MutableList<*>, done: Unit = replace(target, value = value)) = done
 private fun <T> read(target: ClrRef<IRead<*>>, skipped: Int = 0, result: T): T { target.value; return result }
 
 private fun removedAfterReadingByReference(first: MutableList<Int>, way: Int): Any? {
@@ -137,18 +139,37 @@ private fun removedAfterReadingByReference(first: MutableList<Int>, way: Int): A
     fun read() = when (way) {
         0 -> peek(byref<MutableList<*>>(items), last = 1)
         1 -> peek(last = 1, target = byref<MutableList<*>>(items))
-        else -> peekThrough(byref<MutableList<*>>(items), last = 1)
+        2 -> peekThrough(byref<MutableList<*>>(items), last = 1)
+        else -> peekInDefault(byref<MutableList<*>>(items))
     }
     return if (read() === first) items.removeAt(0) else null
 }
 
-private fun removedAfterWritingByReference(first: MutableList<Int>, other: MutableList<*>, way: Int): Any? {
+// Each write has a local of its own, so that no other write can make up for a missed one.
+private fun removedAfterOmittedArgument(first: MutableList<Int>, other: MutableList<*>): Any? {
     var items: MutableList<*> = first
-    fun write() = when (way) {
-        0 -> replace(byref<MutableList<*>>(items), value = other)
-        1 -> replace(value = other, target = byref<MutableList<*>>(items))
-        else -> replaceThrough(byref<MutableList<*>>(items), value = other)
-    }
+    fun write() = replace(byref<MutableList<*>>(items), value = other)
+    write()
+    return items.removeAt(0)
+}
+
+private fun removedAfterReorderedArgument(first: MutableList<Int>, other: MutableList<*>): Any? {
+    var items: MutableList<*> = first
+    fun write() = replace(value = other, target = byref<MutableList<*>>(items))
+    write()
+    return items.removeAt(0)
+}
+
+private fun removedAfterPassedOnReference(first: MutableList<Int>, other: MutableList<*>): Any? {
+    var items: MutableList<*> = first
+    fun write() = replaceThrough(byref<MutableList<*>>(items), value = other)
+    write()
+    return items.removeAt(0)
+}
+
+private fun removedAfterDefaultArgument(first: MutableList<Int>, other: MutableList<*>): Any? {
+    var items: MutableList<*> = first
+    fun write() = replaceInDefault(byref<MutableList<*>>(items), other)
     write()
     return items.removeAt(0)
 }
@@ -234,7 +255,10 @@ class StarProjectedLocalTests {
         assertAmbiguous { removedAfterNestedFunction(mutableListOf(8), it) }
         assertAmbiguous { removedAfterTwoFunctions(mutableListOf(8), it) }
         assertAmbiguous { removedInsideLambda(mutableListOf(8), it) }
-        for (way in 0..2) assertAmbiguous { removedAfterWritingByReference(mutableListOf(8), it, way) }
+        assertAmbiguous { removedAfterOmittedArgument(mutableListOf(8), it) }
+        assertAmbiguous { removedAfterReorderedArgument(mutableListOf(8), it) }
+        assertAmbiguous { removedAfterPassedOnReference(mutableListOf(8), it) }
+        assertAmbiguous { removedAfterDefaultArgument(mutableListOf(8), it) }
     }
 
     private fun assertAmbiguous(remove: (MutableList<*>) -> Any?) {
@@ -253,7 +277,7 @@ class StarProjectedLocalTests {
         assertEquals(7, removedAfterOtherLocal(integers(), mutableListOf("a")))
         assertEquals(7, removedAfterReadingFunction(integers(), mutableListOf("a")))
         assertEquals("string-view", readAfterReadingFunction(Factory.DualRead().StringView()))
-        for (way in 0..2) assertEquals(7, removedAfterReadingByReference(integers(), way))
+        for (way in 0..3) assertEquals(7, removedAfterReadingByReference(integers(), way))
         assertEquals("string-view", readAfterReadingByReference(Factory.DualRead().StringView()))
     }
 
