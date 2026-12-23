@@ -144,8 +144,7 @@ static partial class ClrMemberResolution
     {
         if (element == null) return default;
         var arguments = new[] { element };
-        var open = ResolveOwnerType(new TypeNode.Fqn(NullableFqn, arguments), refs: bindingReferences) ?? throw new InvalidOperationException(
-            $"bir2cir: {kind} wraps '{NullableFqn}', which does not resolve to a .NET type");
+        var open = ConfiguredCoreType(bindingReferences, NullableFqn);
         if (kind is "nullableNull" or "nullableWrap")
         {
             var constructors = open.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
