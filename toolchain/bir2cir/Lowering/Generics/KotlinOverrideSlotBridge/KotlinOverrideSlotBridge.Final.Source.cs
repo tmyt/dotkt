@@ -73,6 +73,11 @@ static partial class KotlinOverrideSlotBridge
         internal TypeNode InterfaceApplicationKey(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
         internal Func<TypeNode, TypeNode, bool> SelectedInterfaceProjection(Def definition) =>
             SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, AuthoredHierarchy, References, NullableEdges, InterfaceApplicationKey);
+        // Override edges retain the original application. Match it through every recorded
+        // projection, using the linked TypeDef keys for referenced ancestors.
+        internal Func<TypeNode, TypeNode, bool> SelectedReferencedViewProjection(Def definition) =>
+            SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy, References, localViewEdges,
+                InterfaceApplicationKey, Index.Definitions);
         internal Func<TypeNode, TypeNode, bool> SelectedLocalViewProjection(Def definition) =>
             SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, originalHierarchy, References, localViewEdges,
                 OverrideLineageType, Index.Definitions, includeBaseClasses: true);
@@ -156,7 +161,7 @@ static partial class KotlinOverrideSlotBridge
         var ownArguments = ClassOwnArgs(definition);
         var mapping = context.Mapping(definition);
         var refs = context.References; var isValue = context.IsValue; var defs = context.Index.Definitions;
-        var selectedInterfaceApplication = context.SelectedInterfaceProjection(definition);
+        var selectedInterfaceApplication = context.SelectedReferencedViewProjection(definition);
         var inheritedInterfaceApplication = context.SelectedInheritedInterfaceApplication(definition);
         var inherited = new Dictionary<OverrideMethod, SelectedInheritedSourceMethod>();
         foreach (var selected in SelectInheritedMethods(owner, defs, context.Views, refs, isValue,

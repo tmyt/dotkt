@@ -393,7 +393,7 @@ static partial class KotlinOverrideSlotBridge
                     // ID for the selected lineage on precisely this TypeDef.
                     var app = sourceMapping.Slot(owner);
                     if (ApplicationKey(app) != ApplicationKey(spec)
-                        && selectedInterfaceApplication?.Invoke(app, spec) != true) continue;
+                        && selectedInterfaceApplication?.Invoke(AuthoredOverrideOwner(o), spec) != true) continue;
                     owner = inheritedViewOwner;
                 }
                 // A view only contributes a MethodImpl if it publishes a MethodDef of its own. Its reached
@@ -413,7 +413,7 @@ static partial class KotlinOverrideSlotBridge
                     // but only the selected application can authorize its interface slot.
                     var selectedApplication = sourceMapping.Slot(owner);
                     if (ApplicationKey(selectedApplication) != ApplicationKey(spec)
-                        && selectedInterfaceApplication?.Invoke(selectedApplication, spec) != true) continue;
+                        && selectedInterfaceApplication?.Invoke(AuthoredOverrideOwner(o), spec) != true) continue;
                 }
                 // Resolve the declaration before two distinct Kotlin applications can become
                 // the same carrier. A fake override on an intermediate type is not a MethodDef.
