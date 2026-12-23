@@ -7,7 +7,6 @@ using DotKt.Cir;
 // and methods. Later consumers retain only its selected scalar/type facts.
 sealed partial class TypedModuleInventory
 {
-    internal HashSet<string> LocalTopLevelFunctions { get; } = new(StringComparer.Ordinal);
     internal HashSet<string> EmittedTypeFqns { get; } = new(StringComparer.Ordinal);
     internal bool HasUserCharSeqImplementation { get; }
     internal Dictionary<string, TypeNode[]> CalleeTypeParameters { get; }
@@ -16,10 +15,6 @@ sealed partial class TypedModuleInventory
     {
         foreach (var file in roots)
         {
-            // Only file-scope methods participate in ownerless top-level lookup.
-            foreach (var method in file.Methods.OrEmpty())
-                if (method.Name.HasValue) LocalTopLevelFunctions.Add(method.Name.Value);
-
             // A file facade is an emitted type even though it has no Types row.
             if (file.FileClass.OrDefault() is { Length: > 0 } fileClass)
                 EmittedTypeFqns.Add(fileClass);

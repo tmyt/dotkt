@@ -54,12 +54,12 @@ static partial class StringCharSequenceBridge
             Recv = new BirCallInstance { Target = BirInstanceTarget.Lowered(T("ImportedSlot")), Method = "read",
                 Args = Array.Empty<IBirExpression>(), Ret = T(CharSeq) } };
         var stringReferences = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
-        var stringMember = CharSeqStringLowering.Apply(member, stringReferences, null);
+        var stringMember = CharSeqStringLowering.Apply(member, stringReferences);
         Require(stringMember is BirPropertyGet { Recv.Value: BirCallStatic {
                 Method.Value: "toString", Args.Value: [BirCallInstance { Method.Value: "read" }] } },
             "a String member must normalize an imported generic result before native consumption");
         member.Recv = new BirConstant { Type = T("kotlin.String"), Value = new BirLiteral.TextLiteral("ok") };
-        Require(CharSeqStringLowering.Apply(member, stringReferences, null) is BirPropertyGet,
+        Require(CharSeqStringLowering.Apply(member, stringReferences) is BirPropertyGet,
             "a proven String receiver must retain its direct native member lowering");
 
         // The materialized capability consumes the actual attached method,

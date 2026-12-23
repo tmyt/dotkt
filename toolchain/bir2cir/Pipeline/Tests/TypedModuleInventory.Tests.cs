@@ -51,8 +51,6 @@ sealed partial class TypedModuleInventory
         };
         var before = files.Select(file => file.DeepClone()).ToArray();
         var inventory = new TypedModuleInventory(files);
-        Assert(inventory.LocalTopLevelFunctions.SetEquals(new[] { "sameName", "top", "", "nongeneric", "anonymous-generic" }),
-            "file-only names or empty-name presence changed");
         Assert(inventory.EmittedTypeFqns.SetEquals(new[] { "demo.File", "demo.Other", "Nested", "Contract", "Enum", "Replaced", "" }),
             "file facade, flattened nested declaration or referenced-only ownership changed");
         Assert(!inventory.HasUserCharSeqImplementation, "unrelated interfaces retained CharSequence");
@@ -96,7 +94,7 @@ sealed partial class TypedModuleInventory
         }, new BirFileDeclaration { Methods = Array.Empty<BirFunctionDeclaration>(), Types = Array.Empty<IBirTypeDeclaration>() } };
         var sparseBefore = sparse.Select(file => file.DeepClone()).ToArray();
         var empty = new TypedModuleInventory(sparse);
-        Assert(empty.LocalTopLevelFunctions.Count == 0 && empty.EmittedTypeFqns.Count == 0
+        Assert(empty.EmittedTypeFqns.Count == 0
             && empty.CalleeTypeParameters.Count == 0, "sparse roots invented entries");
         for (var index = 0; index < sparse.Length; index++)
             Assert(sparse[index].StructurallyEquals(sparseBefore[index]), "array presence changed");
