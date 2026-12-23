@@ -8,12 +8,15 @@ internal sealed partial class StdlibLinkMap
     static readonly TableIndex[] Tables = [TableIndex.TypeDef, TableIndex.MethodDef, TableIndex.Field];
     readonly int[][] _rows;
     readonly int[] _referenceFields, _referenceMethods;
-    StdlibLinkMap(int[][] rows, int[] fields, int[] methods) =>
-        (_rows, _referenceFields, _referenceMethods) = (rows, fields, methods);
+    readonly Dictionary<int, int> _bridgeSources;
+    StdlibLinkMap(int[][] rows, int[] fields, int[] methods, Dictionary<int, int> bridges) =>
+        (_rows, _referenceFields, _referenceMethods, _bridgeSources) = (rows, fields, methods, bridges);
+    internal int BridgeSource(int runtimeBody) => _bridgeSources.GetValueOrDefault(runtimeBody);
     internal static string PathFor(string reference) => reference + ".links";
     static Guid Mvid(MetadataReader reader) => reader.GetGuid(reader.GetModuleDefinition().Mvid);
 
-    internal static void Write(string path, MetadataReader from, MetadataReader to, int[][] rows)
+    internal static void Write(string path, MetadataReader from, MetadataReader to, int[][] rows,
+        Dictionary<int, int> bridges)
     {
         using var writer = new BinaryWriter(File.Create(path));
         writer.Write(Mvid(from).ToByteArray());
@@ -21,6 +24,12 @@ internal sealed partial class StdlibLinkMap
         foreach (var table in rows) writer.Write(table.Length);
         foreach (var table in rows)
             foreach (var token in table) writer.Write(token);
+        writer.Write(bridges.Count);
+        foreach (var (body, source) in bridges)
+        {
+            writer.Write(body);
+            writer.Write(source);
+        }
     }
 
     static int Slot(HandleKind kind) => kind switch {
@@ -52,11 +61,14 @@ internal sealed partial class StdlibLinkMap
                 rows[i][rid] = token;
             }
         }
+        var bridges = new Dictionary<int, int>();
+        for (int remaining = reader.ReadInt32(); remaining > 0; remaining--)
+            bridges.Add(reader.ReadInt32(), reader.ReadInt32());
         if (reader.BaseStream.Position != reader.BaseStream.Length)
             throw new InvalidDataException("Trailing data in stdlib link map");
         // A projected accessor or a suspend call can already be linked to the
         // runtime image. Its related declarations are described on the source side.
-        return new(rows, Reverse(HandleKind.FieldDefinition), Reverse(HandleKind.MethodDefinition));
+        return new(rows, Reverse(HandleKind.FieldDefinition), Reverse(HandleKind.MethodDefinition), bridges);
 
         int[] Reverse(HandleKind kind)
         {

@@ -270,7 +270,7 @@ static partial class ClrMemberResolution
         int[] Rows(TableIndex table) => Enumerable.Range(0, compileRows.GetTableRowCount(table) + 1)
             .Select(rid => rid == 0 ? 0 : ((int)table << 24) | rid).ToArray();
         StdlibLinkMap.Write(StdlibLinkMap.PathFor(compilePath), compileRows, shippedPe.GetMetadataReader(),
-            [Rows(TableIndex.TypeDef), Rows(TableIndex.MethodDef), Rows(TableIndex.Field)]);
+            [Rows(TableIndex.TypeDef), Rows(TableIndex.MethodDef), Rows(TableIndex.Field)], []);
         const string facade = "SequenceFacade";
         var forwardedMetadata = ScopedMetadata(facade);
         var shippedReference = ScopedAssemblyReference(forwardedMetadata, AssemblyName.GetAssemblyName(shippedPath));
