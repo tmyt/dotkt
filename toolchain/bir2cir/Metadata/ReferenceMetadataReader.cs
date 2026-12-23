@@ -709,9 +709,9 @@ static class ReferenceMetadataReader
         moduleVersion = Guid.Empty;
         trusted = false;
         using var stream = File.OpenRead(reference);
-        using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
+        using var pe = new PEReader(stream);
         if (!pe.HasMetadata) return ModuleMetadata.Empty;
-        var reader = pe.GetMetadataReader();
+        var reader = MetadataAttributes.ReadImage(pe);
         var attrs = new MetadataAttributes(reader);
         if (!(trusted = attrs.IsDotKtAssembly)) return ModuleMetadata.Empty;
         moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
@@ -1019,8 +1019,8 @@ static class ReferenceMetadataReader
     {
         if (!IsDotKtEmittedAssembly(module.Assembly)) return ModuleMetadata.Empty;
         using var stream = File.OpenRead(module.FullyQualifiedName);
-        using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
-        var md = pe.GetMetadataReader();
+        using var pe = new PEReader(stream);
+        var md = MetadataAttributes.ReadImage(pe);
         if (md.GetGuid(md.GetModuleDefinition().Mvid) != module.ModuleVersionId)
             throw new InvalidDataException("The declaring module's metadata image does not match the loaded module");
         return ReadModuleFacts(new MetadataAttributes(md), md.TypeDefinitions);

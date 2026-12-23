@@ -13,7 +13,7 @@ internal static class KotlinTypeMetadata
     internal static JsonElement Read(ParameterInfo parameter)
     {
         using var image = new PEReader(File.OpenRead(parameter.Member.Module.FullyQualifiedName));
-        var type = new MetadataAttributes(image.GetMetadataReader())
+        var type = new MetadataAttributes(MetadataAttributes.ReadImage(image))
             .Slot(MetadataTokens.EntityHandle(parameter.MetadataToken))?.Exact;
         Assert.That(type, Is.Not.Null, "slot lost its exact source type role");
         return Json(type!);
@@ -22,7 +22,7 @@ internal static class KotlinTypeMetadata
     internal static JsonElement LogicalSuspendResult(MethodInfo method)
     {
         using var image = new PEReader(File.OpenRead(method.Module.FullyQualifiedName));
-        var type = new MetadataAttributes(image.GetMetadataReader())
+        var type = new MetadataAttributes(MetadataAttributes.ReadImage(image))
             .KotlinSuspendResult(MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0xffffff));
         Assert.That(type, Is.Not.Null, "method lost its logical suspend result");
         return Json(type!);

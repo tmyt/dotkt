@@ -415,8 +415,8 @@
            Text="DotKt: Portable PDB emission requires one SDK intermediate symbol path." />
     <ItemGroup>
       <_DotKtCir Include="$(DotKtIntermediateCirPath)/*.cir.$(_DotKtCirFormat)" />
-      <!-- [KotlinMetadata] publishes FIR with direct definition links; [KotlinDotKtAbi]
-           carries lowering facts. Both use per-assembly DotKt-owned carrier definitions.
+      <!-- The private DotKt.KotlinMetadata resource publishes FIR with direct definition links;
+           [KotlinDotKtAbi] carries lowering facts on the selected rows.
            NRT System.Runtime.CompilerServices.Nullable* constructors resolve from
            the target BCL rather than being embedded. So no
            DotKt.Runtime reference is needed (that pre-stdlib runtime DLL is retired). -->

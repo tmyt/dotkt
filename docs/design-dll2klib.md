@@ -292,7 +292,7 @@ storage on the source file facade; keeping all storage there preserves its singl
 receiver-partitioned C# extension containers.
 same-module Kotlin code is rewritten through those methods too, so the Property row has one executable meaning.
 For a generic associated classifier, the C# wrapper exposes the receiver block's type parameters
-and forwards to a receiverless Kotlin core. The FIR declaration in `KotlinMetadata` links to the
+and forwards to a receiverless Kotlin core. The FIR declaration in the `DotKt.KotlinMetadata` resource links to the
 selected entry, and its field link identifies any published storage directly. The C# graph is not
 a second source of Kotlin declaration identity. A companion-extension ABI decision remains explicit
 when the receiver has no physical argument and cannot be read from the linked declaration.

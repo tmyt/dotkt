@@ -24,10 +24,10 @@ static class UnsafeCarrierInspector
     {
         using var consumerStream = File.OpenRead(consumerPath);
         using var consumerPe = new PEReader(consumerStream);
-        var consumer = consumerPe.GetMetadataReader();
+        var consumer = MetadataAttributes.ReadImage(consumerPe);
         using var producerStream = File.OpenRead(producerPath);
         using var producerPe = new PEReader(producerStream);
-        var producer = producerPe.GetMetadataReader();
+        var producer = MetadataAttributes.ReadImage(producerPe);
         var producerAttributes = new MetadataAttributes(producer);
 
         TypeDefinitionHandle Source(string name) => producer.TypeDefinitions.Single(handle =>

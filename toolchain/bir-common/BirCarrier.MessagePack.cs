@@ -15,8 +15,7 @@ public static partial class BirCarrier
     public const string MessagePackDeflateV1 = "bir-msgpack+deflate/1";
     public const string DotKtAbiV1 = "dotkt-abi/1";
     public const string DotKtAbiDeflateV1 = "dotkt-abi+deflate/1";
-    public const string KlibV1 = "klib-metadata/1";
-    public const string KlibDeflateV1 = "klib-metadata+deflate/1";
+    public const string MetadataResourceName = "DotKt.KotlinMetadata";
     public delegate T MessagePackBodyReader<T>(ref MessagePackReader reader);
     public delegate void MessagePackBodyWriter<T>(ref MessagePackWriter writer, T value);
 
@@ -104,7 +103,6 @@ public static partial class BirCarrier
     public static string? DeflateCodec(string codec) => codec switch {
         MessagePackV1 => MessagePackDeflateV1,
         DotKtAbiV1 => DotKtAbiDeflateV1,
-        KlibV1 => KlibDeflateV1,
         _ => null,
     };
 
@@ -118,7 +116,7 @@ public static partial class BirCarrier
         throw new NotSupportedException($"unexpected carrier codec `{codec}` for `{expected}`");
     }
 
-    static byte[] Inflate(byte[] content)
+    internal static byte[] Inflate(byte[] content)
     {
         using var input = new DeflateCarrierInput(content);
         using var inflater = new DeflateStream(input, CompressionMode.Decompress);

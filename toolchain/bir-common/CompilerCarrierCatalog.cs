@@ -30,7 +30,6 @@ internal static class CompilerCarrierCatalog
     // "Obtained" means following explicit links, not inferring relationships from names or signatures.
     // Document the consumer, missing fact and avoided inference in design-kotlin-metadata-attributes.md.
     internal const string DotKtAbi = Namespace + "KotlinDotKtAbiAttribute";
-    internal const string KotlinMetadata = Namespace + "KotlinMetadataAttribute";
     internal const string StdlibCallable = Namespace + "KotlinStdlibCallableAttribute";
     internal const string ClassifierIdentity = Namespace + "KotlinClassifierIdentityAttribute";
     internal const string CompanionInstance = Namespace + "KotlinCompanionInstanceAttribute";
@@ -42,7 +41,6 @@ internal static class CompilerCarrierCatalog
 
     private static readonly ImmutableArray<CarrierArgument> Payload = [CarrierArgument.String, CarrierArgument.Bytes];
     internal static readonly ImmutableArray<CompilerCarrier> Definitions = [
-        new(KotlinMetadata, Payload, CarrierSite.Assembly, CarrierMode.Ordinary, CodecSlot: 0),
         new(StdlibCallable, [], CarrierSite.Method | CarrierSite.Constructor, CarrierMode.StdlibReference),
         // The CLR row determines the schema. A field owns one member record including its slot.
         new(DotKtAbi, Payload, CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor |

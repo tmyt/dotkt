@@ -14,7 +14,7 @@ internal static class CallableVisibilityMetadataInspector
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         foreach (var (owner, methods, fields) in new[] {
             ("PublishedCallableVisibilityKt", new[] { "helper", "constrained", "get_computed",
                 "get_extension", "suspendedHelper" }, new[] { "stored", "constant" }),
@@ -83,7 +83,7 @@ internal static class CallableVisibilityMetadataInspector
         foreach (var path in new[] { implementationPath, referencePath })
         {
             using var pe = new PEReader(File.OpenRead(path));
-            var md = pe.GetMetadataReader();
+            var md = MetadataAttributes.ReadImage(pe);
             var owner = md.GetTypeDefinition(md.TypeDefinitions.Single(handle => TypeName(md, handle) == type));
             foreach (var (name, access) in new[] { (".ctor", MethodAttributes.Family),
                          ("get_property", MethodAttributes.Family), ("implementation", MethodAttributes.Private) })
@@ -206,7 +206,7 @@ internal static class CallableVisibilityMetadataInspector
             "exact referenced slot did not widen the override");
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var type = md.GetTypeDefinition(md.TypeDefinitions.Single(handle =>
             TypeName(md, handle) == "roundtrip.referenceoverride.FriendDerived"));
         var hook = type.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "hook");
@@ -219,7 +219,7 @@ internal static class CallableVisibilityMetadataInspector
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var type = md.GetTypeDefinition(md.TypeDefinitions.Single(handle =>
             TypeName(md, handle) == "roundtrip.callablemetadata.PublishedCallableMetadataKt"));
         var helper = type.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "metadataHelper");

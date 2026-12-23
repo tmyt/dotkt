@@ -19,14 +19,21 @@ attribute needs a reader that cannot use those facts, and a reason that the
 existing attribute's site, multiplicity or runtime contract cannot serve it.
 Document the reader and test the observable result across a DLL boundary.
 
+The module-wide declaration graph is not an attribute. Each ordinary Kotlin
+image embeds one private `DotKt.KotlinMetadata` manifest resource. Its MessagePack
+envelope holds the FIR KLIB header and fragments (including declaration links)
+and supplemental callable operands, not a standalone KLIB archive. Only an
+assembly with the trusted DotKt producer marker supplies Kotlin declarations.
+The shared PE reader captures the resource bytes with the metadata reader
+before releasing the image. Each projector can then decode its own fragments.
+
 The [carrier catalog](../toolchain/bir-common/CompilerCarrierCatalog.cs) is the
-wire contract. Eight kinds are available to ordinary producers. The reference
+attribute wire contract. Seven kinds are available to ordinary producers. The reference
 and runtime standard libraries each have their own additional kind.
 Names below omit the CLR `Attribute` suffix.
 
 | Carrier | Owner and reason |
 |---|---|
-| KotlinMetadata | One assembly record. The upstream FIR serializer owns Kotlin declarations, annotations, contracts, type aliases, modifiers and plugin data. These describe the source API, not the transformed IR. |
 | KotlinStdlibCallable | Bare marker on a Kotlin-callable MethodDef (including a constructor) in the reference stdlib only. Its frontend KLIB is separate. Membership is independent of ABI differences and of the reference/runtime map. |
 | KotlinDotKtAbi | The selected TypeDef, member, parameter or return row determines the record schema. Properties use their selected accessor slots. A field's slot belongs inside its member record. These describe how to use the physical representation, not a second Kotlin API. |
 | KotlinBody | The executable BIR needed across modules, not present in FIR metadata. On methods and constructors, index -1 denotes the whole body; on a parameter the index selects the source default. |
@@ -134,7 +141,7 @@ queries the selected type, member, identity and slot views. B's
 `ReferenceMetadataReader` indexes those views by module and row, including
 returns with no Param row. Neither persists this joined view. Ordinary
 Kotlin entry membership comes from FIR links plus the supplemental MethodDefs
-in `KotlinMetadata`, even if a row also has a delta. The reference stdlib
+in the `DotKt.KotlinMetadata` resource, even if a row also has a delta. The reference stdlib
 has a separately built frontend KLIB. `FinalizeDeclarationRecords` marks its
 source-callable entries with `KotlinStdlibCallable`. `IndexDeclarations`
 can therefore select those rows before the reference/runtime file exists.
@@ -161,14 +168,14 @@ Node pools, offsets and compression are encoding, not new facts.
 
 | Location and producer | Retained fact | Consumer decision | Why neither input answers it; failure if missing |
 |---|---|---|---|
-| KotlinMetadata • FIR serializer + `IndexSourceDeclarations` | FIR class → TypeDef, including its native-exposure choice | K/B select this classifier and its ABI | Placement and a plugin may change its owner. Neither ClassId nor a similarly named TypeDef establishes the pairing. |
-| KotlinMetadata • FIR serializer + `LocalDefinitions` | FIR callable, constructor, accessor or field → MethodDef or FieldDef | K projects the physical operand; B invokes it | Names, order and arity cannot disambiguate overloads, moves or renames. A field-like event uses the selected adder and the native event association, not a fictional getter. |
-| KotlinMetadata entries / T0, T1, M0 • `FinalizeDeclarationRecords`, `StampTypeHeaders`, `StampStdlibImplementations` | Supplemental callable MethodDef, unlinked role (authored, facade, or implementation in the stdlib reference image) and constructed-dispatch role | K/B distinguish an exported obligation, source owner, generated contract and private helper | A generated or retained entry can have no FIR row. Neither visibility, `CompilerGenerated` nor the existence of another binding decides Kotlin ABI membership. |
+| `DotKt.KotlinMetadata` • FIR serializer + `IndexSourceDeclarations` | FIR class → TypeDef, including its native-exposure choice | K/B select this classifier and its ABI | Placement and a plugin may change its owner. Neither ClassId nor a similarly named TypeDef establishes the pairing. |
+| `DotKt.KotlinMetadata` • FIR serializer + `LocalDefinitions` | FIR callable, constructor, accessor or field → MethodDef or FieldDef | K projects the physical operand; B invokes it | Names, order and arity cannot disambiguate overloads, moves or renames. A field-like event uses the selected adder and the native event association, not a fictional getter. |
+| `DotKt.KotlinMetadata` entries / T0, T1, M0 • `FinalizeDeclarationRecords`, `StampTypeHeaders`, `StampStdlibImplementations` | Supplemental callable MethodDef, unlinked role (authored, facade, or implementation in the stdlib reference image) and constructed-dispatch role | K/B distinguish an exported obligation, source owner, generated contract and private helper | A generated or retained entry can have no FIR row. Neither visibility, `CompilerGenerated` nor the existence of another binding decides Kotlin ABI membership. |
 | M13–19,21 • `GeneratedFrom`, `FinalizeMethodMetadata` | Generated edge kind and selected target row(s): inherited obligation, projection, continuation, factory, constraint entry/dispatch, constructed dispatch, inherited projection | B selects the implementation or view; K hides helper entries | MethodImpl describes virtual dispatch, not a cold entry, generic factory or source lineage. Losing the kind or target would require inspecting a body or reselecting a method. |
 | M2,5 • `ShortenedPropertyAccessors`, `FinalizeMethodMetadata` | Implementation origin, accessor pair and source association; event adder or inherited event edge | K/B associate generated accessors and override bodies with the logical member | A MethodImpl body need not be the ordinary accessor. FIR supplies the linked property's name and accessor role. MethodSemantics identifies a native pair, not an independent source association. |
 | M0 • `FinalizeMethodMetadata` | Name operand on a generated view: use the selected target’s logical spelling | K/B keep the spelling of a projection, continuation or constructed entry | A generated name can differ from both the underlying MethodDef and the source name. The reference selects the target's name, not its calling convention or types. A genuinely different alias remains on the view. |
 | M7, T10–11 • lateinit lowering, `FinalizeTypeMetadata` | Lateinit-state method, singleton field, value storage field and optional getter | B tests initialization, loads singletons and accesses unboxed storage | The CLI does not connect an accessor to an initialization test, a type to its unboxing endpoint or an object to its singleton. Use the selected rows; never inspect bodies or look for a generated spelling. |
-| KotlinMetadata / T9 • `StampRichEnumHeader`, `FirOwner.Delta` | Rich enum class → name/ordinal fields, values/valueOf methods and entry FieldDefs in FIR order | K/B bind generated enum operations to the exact definitions | A class-backed enum has no CLI enum table. The class's FIR extension carries the row operands. Only a source-less header (e.g. the stdlib) carries these edges and entry names in the ABI record. The runtime reflection API does not participate in compiler lookup. |
+| `DotKt.KotlinMetadata` / T9 • `StampRichEnumHeader`, `FirOwner.Delta` | Rich enum class → name/ordinal fields, values/valueOf methods and entry FieldDefs in FIR order | K/B bind generated enum operations to the exact definitions | A class-backed enum has no CLI enum table. The class's FIR extension carries the row operands. Only a source-less header (e.g. the stdlib) carries these edges and entry names in the ABI record. The runtime reflection API does not participate in compiler lookup. |
 | T4,6–7 • `StampRepresentationTypeHeader`, `FinalizeTypeMetadata` | Placement edge: companion or static host → owning type; representation → source type | K projects nesting and enum entries; B resolves static and erased views | Lifted types are ordinary CLI classes. Follow the companion or classifier identity Type operand. A static host needs its owner's TypeDef token because no CLI association identifies it. Protected nesting uses the child's own visibility, never a name list. For descendants moved to a static host, runtime `KClass` cannot read FIR. The classifier identity retains the source name; a stdlib declaration without FIR shares this fact. |
 | T8 • managed-reference lowering + `FinalizeTypeMetadata` | Managed-reference interface → owner, optional original declaration, slot map, slot and invoker methods | B invokes a captured managed-reference contract | Physical generic indices and the calling endpoint of a synthesized contract are not source parameters or virtual overrides. |
 
@@ -477,7 +484,7 @@ not trigger another allocation bridge. A direct call, including a constructor
 or static call, already selects a MethodDef with its exact modifiers. No bit
 is needed for these calls or in the runtime-only stdlib.
 
-For ordinary DLLs the FIR-derived KLIB envelope (`klib-metadata/1`) owns the source
+For ordinary DLLs the FIR-derived KLIB envelope in `DotKt.KotlinMetadata` owns the source
 declarations. Its `dotkt.binding` and `dotkt.setter` operands select MethodDefs. Both
 readers index those rows by module and token before rewriting the graph. A property
 link to an event adder selects the Event row, not a Kotlin getter. No binding is

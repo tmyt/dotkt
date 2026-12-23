@@ -38,7 +38,7 @@ internal static class DeclarationAnnotationInspector
         const string marshal = "System.Runtime.InteropServices.MarshalAsAttribute";
         const string marshaler = "RoundtripPropertyInterop.NativeAnnotationMarshaler";
         using var pe = new PEReader(File.OpenRead(dll));
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var owner = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == local);
         var definition = md.GetTypeDefinition(owner);
         MethodDefinitionHandle Method(string name) => definition.GetMethods().Single(handle =>
@@ -118,7 +118,7 @@ internal static class DeclarationAnnotationInspector
         const string name = "orderedWitnessCheck";
         const string value = "before hidden witnesses";
         using var pe = new PEReader(File.OpenRead(dll));
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var method = md.MethodDefinitions.Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name);
         var identity = new MetadataAttributes(md).DeclarationIdentity(method)!;
         Check(identity.Reified is [0, 1] && identity.NullableWitness is [0, 1] && identity.ReflectedWitness is [1], "unexpected hidden witness frame");
@@ -148,7 +148,7 @@ internal static class DeclarationAnnotationInspector
         const string consumer = "roundtrip.consumer";
         const string site = "LinkedReferenceAnnotationSite";
         using var pe = new PEReader(File.OpenRead(dll));
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var target = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == consumer + "." + site);
         var native = md.GetCustomAttributes(target).Select(md.GetCustomAttribute).Single(attribute =>
             attribute.Constructor.Kind == HandleKind.MethodDefinition &&
@@ -183,7 +183,7 @@ internal static class DeclarationAnnotationInspector
         const string owner = "explicitslotprobe.ModifiedAnnotationSite";
         const string attribute = "PropertySlots.ModifiedConstructorAttribute";
         using var pe = new PEReader(File.OpenRead(dll));
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var type = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == owner);
         var row = md.GetCustomAttributes(type).Select(md.GetCustomAttribute).Single(item =>
             item.Constructor.Kind == HandleKind.MemberReference &&
@@ -506,7 +506,7 @@ internal static class DeclarationAnnotationInspector
     {
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         string TypeName(TypeDefinitionHandle handle) => md.GetString(md.GetTypeDefinition(handle).Name);
         string AttributeName(CustomAttributeHandle handle)
         {

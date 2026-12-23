@@ -5,7 +5,7 @@
   "description": "The compiler's internal interchange contract. Source BIR (kotc→bir2cir) and physical CLR CIR (bir2cir→ilemit) have distinct phase-owned definitions maintained here. Typed records and codecs are generated from those definitions. The source-node profile is still partial during migration; it is not yet a closed reader for every BIR producer. Internal ABI compatibility across compiler versions is not promised.",
 
   "type": "object",
-  "$comment": "A BIR/CIR file is a compilation unit. KotlinMetadata uses klib-metadata/1, KotlinDotKtAbi uses dotkt-abi/1 and KotlinBody uses bir-msgpack/1. Release compression adds +deflate before /1. KotlinBody's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
+  "$comment": "A BIR/CIR file is a compilation unit. The FIR envelope uses cirLinkedResource. KotlinDotKtAbi uses dotkt-abi/1 and KotlinBody uses bir-msgpack/1. Release attribute compression adds +deflate before /1. KotlinBody's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
   "properties": {
     "kotlinMetadata": { "type": "string", "description": "Base64 of a MessagePack pair: the binary FIR module header/fragment envelope and a map of byte offsets within it to temporary declaration keys. The keys are consumed during lowering, never shipped in the FIR fragments." },
     "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" }, "description": "CIR assembly attribute applications, emitted literally after local constructors receive metadata tokens" },
@@ -2032,8 +2032,21 @@
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "wellKnownRefs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/memberRef" }, "x-dotkt-csharp-type": "System.Collections.Generic.Dictionary<string, MemberRefNode>" },
         "pos": { "$ref": "#/$defs/pos" },
-        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the materialized facade row." }
+        "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the materialized facade row." },
+        "linkedResources": { "x-dotkt-cir-only": true, "type": "array", "items": { "$ref": "#/$defs/cirLinkedResource" } }
       }, "required": ["fileClass", "methods", "fields", "types"], "additionalProperties": false
+    },
+    "cirLinkedResource": {
+      "type": "object", "x-dotkt-cir-only": true, "x-dotkt-model": { "name": "CirLinkedResource", "domain": "cirDeclarations" },
+      "description": "Private embedded resource in both images. Patch little-endian CLI tokens before optionally compressing. Prefix the result with 0 (plain) or 1 (raw DEFLATE).",
+      "properties": {
+        "name": { "type": "string" },
+        "bytes": { "type": "string", "contentEncoding": "base64", "x-dotkt-csharp-type": "byte[]" },
+        "tokenOffsets": { "type": "array", "items": { "type": "integer" } },
+        "tokenKeys": { "type": "array", "items": { "type": "string" } },
+        "tryDeflate": { "type": "boolean" }
+      },
+      "required": ["name", "bytes", "tokenOffsets", "tokenKeys", "tryDeflate"], "additionalProperties": false
     },
     "cirTypeKind": {
       "x-dotkt-model": { "name": "CirTypeKind", "domain": "cirDeclarations" },

@@ -174,7 +174,7 @@ def compose_shapes(definitions):
                     fields[name] = value
     for key, shape in definitions.items():
         info = shape.get("x-dotkt-model", {}) if isinstance(shape, dict) else {}
-        if info.get("domain") == "cirDeclarations" and key not in aliases and key not in declarations and "properties" in shape:
+        if info.get("domain") == "cirDeclarations" and not shape.get("x-dotkt-cir-only") and key not in aliases and key not in declarations and "properties" in shape:
             shapes[key] = normalize(copy.deepcopy(shape))
             shapes[key]["properties"].update(normalize(info.get("loweringProperties", {})))
             shapes[key]["x-dotkt-model"] = {"name": "Bir" + info["name"].removeprefix("Cir"), "domain": "birCoreValues"}
@@ -207,12 +207,11 @@ def compose_shapes(definitions):
 
     # Every physical field must have a declared owning lowering counterpart.
     # Lowering-only facts stay outside the Kotlin producer's source profile.
-    omitted_at_input = {}
     for physical, source in aliases.items():
         if "properties" not in definitions.get(physical, {}) or source not in shapes:
             continue
         missing = definitions[physical]["properties"].keys() - shapes[source]["properties"].keys()
-        if missing != omitted_at_input.get(physical, set()):
+        if missing != {k for k, v in definitions[physical]["properties"].items() if v.get("x-dotkt-cir-only")}:
             raise ValueError(f"Unaccounted input-profile omission: {physical}: {sorted(missing)}")
     by_tag = {shape["properties"]["k"]["const"]: shape for shape in shapes.values()
               if shape["x-dotkt-model"].get("domain") == "birCore"}

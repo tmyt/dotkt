@@ -16,7 +16,7 @@ internal static class OverloadPriorityInspector
     {
         using var input = File.OpenRead(dllPath);
         using var pe = new PEReader(input);
-        var metadata = pe.GetMetadataReader();
+        var metadata = MetadataAttributes.ReadImage(pe);
         var attributes = new MetadataAttributes(metadata);
         var carried = 0;
         foreach (var handle in metadata.MethodDefinitions)
@@ -77,7 +77,7 @@ internal static class OverloadPriorityInspector
     {
         using var input = File.OpenRead(path);
         using var pe = new PEReader(input);
-        var metadata = pe.GetMetadataReader();
+        var metadata = MetadataAttributes.ReadImage(pe);
         var count = 0;
         foreach (var handle in metadata.MethodDefinitions)
         {

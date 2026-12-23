@@ -306,11 +306,11 @@ internal static class Program
         using var file = File.OpenRead(input);
         // C# 14 extension grouping declarations are signature-only stubs whose non-callable ldnull/throw body is
         // part of the standard graph contract, so the scanner needs method bodies as well as metadata.
-        using var pe = new PEReader(file, PEStreamOptions.PrefetchEntireImage);
+        using var pe = new PEReader(file);
         if (!pe.HasMetadata || pe.PEHeaders.CorHeader is null)
             throw new InvalidDataException($"not a managed PE: {input}");
 
-        var md = pe.GetMetadataReader();
+        var md = MetadataAttributes.ReadImage(pe);
         var assemblyName = md.IsAssembly ? md.GetString(md.GetAssemblyDefinition().Name) : Path.GetFileNameWithoutExtension(input);
         var uniqueName = $"clr.{assemblyName}.{md.GetGuid(md.GetModuleDefinition().Mvid):N}";
         var arityNames = ArityNames.Create(md, inheritedArityClashes);
@@ -7501,12 +7501,12 @@ internal sealed class ExternalSignatureDecoderCache : IDisposable
             PEReader? pe = null;
             try
             {
-                pe = new PEReader(_file, PEStreamOptions.PrefetchMetadata);
+                pe = new PEReader(_file);
                 _pe = pe;
                 if (!pe.HasMetadata)
                     throw new InvalidDataException(
                         $"delegate catalog target is not a managed PE: {path}");
-                Reader = pe.GetMetadataReader();
+                Reader = MetadataAttributes.ReadImage(pe);
                 ArityNames = ArityNames.Create(Reader, inheritedArityClashes);
                 Attributes = new MetadataAttributes(Reader);
                 Seeds = SignatureDecoderSeeds.Discover(Reader, ArityNames, catalog);

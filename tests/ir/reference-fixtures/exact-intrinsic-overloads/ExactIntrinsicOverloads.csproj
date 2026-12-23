@@ -6,6 +6,8 @@
     <AssemblyName>DotKt.Tests.ExactIntrinsicOverloads</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Reserve space in the PE; the test binder replaces this after the MethodDefs are known. -->
+    <EmbeddedResource Include="ExactIntrinsicOverloads.cs" LogicalName="DotKt.KotlinMetadata" Access="Private" />
     <Reference Include="DotKt.Stdlib">
       <HintPath>$(DotKtStdlibRef)</HintPath>
       <Private>false</Private>

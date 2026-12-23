@@ -80,7 +80,10 @@ public static class DeclarationSelfTest
             Pos = position, ClrEvents = new[] { @event }, Underlying = integer,
             Entries = new[] { entry },
             ImplementationOnly = true };
+        var resource = new CirLinkedResource { Name = "linked", Bytes = [1, 0, 0, 0, 0], TokenOffsets = [1],
+            TokenKeys = ["key-Facade"], TryDeflate = true };
         var file = new CirFileDeclaration { FileClass = "Facade", DefinitionKey = "key-Facade", Methods = [method],
+            LinkedResources = new[] { resource },
             Fields = [field], Types = [type], Properties = new[] { property }, AssemblyAttrs = attributes,
             Attrs = attributes, WellKnownRefs = new Dictionary<string, MemberRefNode> { ["physical"] = reference }, Pos = position };
         var json = DeclarationJson.Write(file);
@@ -100,7 +103,7 @@ public static class DeclarationSelfTest
         }
         // Record schema coverage uses actual serialized values, not reflection over the declarations alone.
         object[] records = [import, modifiers, file, type, generic, parameter, method, ctor, field, property,
-            entry, descriptor, localDescriptor, @event, position];
+            entry, descriptor, localDescriptor, @event, position, resource];
         foreach (var (name, fields) in DeclarationWireContract.Properties)
         {
             var observed = new HashSet<string>();

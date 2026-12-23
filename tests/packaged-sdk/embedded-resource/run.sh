@@ -37,6 +37,7 @@ cat > "$ws/Resources.targets" <<'EOF'
     <EmbeddedResource Include="blob" LogicalName="Late.Name" Condition="'$(RemoveBlob)' != 'true' and '$(MSBuildProjectExtension)' == '.csproj'" />
     <EmbeddedResource Include="extra" LogicalName="Invalid" Access="privte" Condition="'$(BadAccess)' == 'true'" />
     <EmbeddedResource Include="extra" LogicalName="!Custom" Condition="'$(Duplicate)' == 'true'" />
+    <EmbeddedResource Include="extra" LogicalName="DotKt.KotlinMetadata" Condition="'$(Reserved)' == 'true'" />
     <EmbeddedResource Include="extra.fr.txt" Condition="'$(Localized)' == 'true'" />
   </ItemGroup>
 </Project>
@@ -95,6 +96,8 @@ grep -q 'Compared 4 resources' "$ws/result.log"
 touch "$ws/lib/extra" "$ws/lib/extra.fr.txt"
 if build --no-restore -p:Duplicate=true; then exit 1; fi
 grep -q "duplicate manifest resource name '!Custom'" "$ws/result.log"
+if build --no-restore -p:Reserved=true; then exit 1; fi
+grep -q "'DotKt.KotlinMetadata' is reserved by the compiler" "$ws/result.log"
 if build --no-restore -p:Localized=true; then exit 1; fi
 grep -q 'culture-specific EmbeddedResource.*extra.fr.txt' "$ws/result.log"
 if build --no-restore -p:BadAccess=true; then exit 1; fi

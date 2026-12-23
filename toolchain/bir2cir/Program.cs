@@ -1724,7 +1724,7 @@ sealed class Pipeline
                 publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
                 firLinks: linked, nativeNames: nativeNames, stdlibReference: _options.RefBuild);
         }
-        RoundtripMetadata.PublishSourceDeclarations(publication);
+        var moduleResource = RoundtripMetadata.PublishSourceDeclarations(publication, _options.Release);
         if (!_options.SubstituteStdlibBuild)
             foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions);
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
@@ -1846,6 +1846,8 @@ sealed class Pipeline
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;
+            if (moduleResource != null && ReferenceEquals(source, publication.Modules.Single().File))
+                declarations[index] = declarations[index] with { LinkedResources = new[] { moduleResource } };
             // Dispatch delegates synthesized outside the source roots use the same physical projection.
             var declaration = delegateDeclarations.IncludeDispatchDelegates(source,
                 typeVariance.Apply(source, declarations[index], _options.Release),

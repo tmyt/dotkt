@@ -21,9 +21,9 @@ def slot_payloads(sites, inspector, role="exact", *, documents=()):
     if not attributes:
         return {}
     keys = {}
-    modules = [[a["args"][0]["value"], _prelink(a["args"][1], keys)]
-               for document in documents for a in document.get("assemblyAttrs", [])
-               if a["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinMetadataAttribute"]
+    modules = [_prelink(resource, keys)
+               for document in documents for resource in document.get("linkedResources", [])
+               if resource["name"] == "DotKt.KotlinMetadata"]
     requests = []
     for attribute, target, method, owner in attributes:
         assert len(attribute["args"]) == 2, "invalid slot carrier envelope"

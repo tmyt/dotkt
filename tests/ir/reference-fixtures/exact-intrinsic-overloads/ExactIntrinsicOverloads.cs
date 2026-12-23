@@ -3,24 +3,9 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 
 [assembly: AssemblyMetadata("DotKt.Compiler", "metadata-v1")]
-// The fixture binder fills the envelope and the nine labelled MethodDef
-// operands after the C# compiler assigns their actual tokens.
-[assembly: DotKt.Runtime.CompilerServices.KotlinMetadata("klib-metadata/1", new byte[] {
-    0,0,0,0,0,0,
-    0,0,0,0, 0,0,0,0, 0,0,0,0,
-    0,0,0,0, 0,0,0,0, 0,0,0,0,
-    0,0,0,0, 0,0,0,0, 0,0,0,0,
-})]
 
 namespace DotKt.Runtime.CompilerServices
 {
-    [CompilerGenerated]
-    internal sealed class KotlinMetadataAttribute(string codec, byte[] content) : Attribute
-    {
-        public string Codec { get; } = codec;
-        public byte[] Content { get; } = content;
-    }
-
     [CompilerGenerated]
     internal sealed class KotlinDotKtAbiAttribute(string codec, byte[] content) : Attribute
     {

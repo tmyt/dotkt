@@ -6,6 +6,8 @@ using KType = DotKt.Klib.Metadata.Type;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Runtime.CompilerServices;
 using DotKt.Bir;
 using DotKt.Klib.Metadata;
 using MessagePack;
@@ -116,10 +118,35 @@ internal sealed partial class MetadataAttributes
             new FirCallableTypes(part.Message).TypeLinks());
     }
 
+    // Catalogs share the reader but each projector may edit its own decoded
+    // fragments. Retain only the wire bytes for the lifetime of that reader.
+    private static readonly ConditionalWeakTable<MetadataReader, byte[]> Resources = new();
+
+    internal static MetadataReader ReadImage(PEReader pe, MetadataReader? snapshot = null)
+    {
+        var md = snapshot ?? pe.GetMetadataReader();
+        if (md.ManifestResources.Count == 0 || !md.IsAssembly) return md;
+        foreach (var handle in md.ManifestResources)
+        {
+            var row = md.GetManifestResource(handle);
+            if (!md.StringComparer.Equals(row.Name, BirCarrier.MetadataResourceName)) continue;
+            var attributes = new MetadataAttributes(md);
+            if (!attributes.IsDotKtAssembly || attributes.IsStandardLibrary) break;
+            if (!row.Implementation.IsNil || row.Attributes != ManifestResourceAttributes.Private)
+                throw new InvalidDataException("Expected private embedded DotKt metadata");
+            var directory = pe.PEHeaders.CorHeader!.ResourcesDirectory;
+            var offset = checked((int)row.Offset);
+            var blob = pe.GetSectionData(directory.RelativeVirtualAddress).GetReader(offset, directory.Size - offset);
+            var bytes = blob.ReadBytes(blob.ReadInt32());
+            Resources.Add(md, bytes);
+            break;
+        }
+        return md;
+    }
+
     private FirModule? _module;
     private FirModule Module => LazyInitializer.EnsureInitialized(ref _module, () =>
-        !IsStandardLibrary && DefinesTrustedCarrier(CompilerCarrierCatalog.KotlinMetadata)
-            ? ParseDeclarations() : new FirModule(null, [], []));
+        Resources.TryGetValue(_md, out var bytes) ? DecodeDeclarations(bytes) : new FirModule(null, [], []));
 
     private DeclarationIndex Declarations =>
         LazyInitializer.EnsureInitialized(ref _declarations, () => IndexDeclarations(Module));
@@ -135,16 +162,14 @@ internal sealed partial class MetadataAttributes
 
     // Parse the upstream graph in place. Protobuf retains unrecognized fields, and no
     // existing row in the declaration's string, type or qualified-name tables moves.
-    private FirModule ParseDeclarations()
+    internal static FirModule DecodeDeclarations(byte[] resource)
     {
-        var payload = CarrierPayloads(MetadataTokens.EntityHandle(0x20000001),
-            CompilerCarrierCatalog.KotlinMetadata).Single();
-        return DecodeDeclarations(payload.Codec, payload.Content);
-    }
-
-    internal static FirModule DecodeDeclarations(string codec, byte[] content)
-    {
-        var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.KlibV1));
+        ReadOnlyMemory<byte> content = resource[0] switch {
+            0 => resource.AsMemory(1),
+            1 => BirCarrier.Inflate(resource[1..]),
+            _ => throw new InvalidDataException("Unknown DotKt metadata resource encoding"),
+        };
+        var reader = new MessagePackReader(content);
         reader.ReadArrayHeader();
         var count = reader.ReadArrayHeader() - 1;
         var header = Header.Parser.ParseFrom(reader.ReadBytes()!.Value.ToArray());
