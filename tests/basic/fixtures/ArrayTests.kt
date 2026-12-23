@@ -114,6 +114,7 @@ private fun <T> arrRejectMatrix(): Boolean {
 
 @Suppress("UNCHECKED_CAST")
 private inline fun <reified T> arrReifiedSafeCast(value: Any): Array<T>? = value as? Array<T>
+private inline fun <reified T> arrCastTarget(value: Any): T? = value as? T
 
 private var arrStoreOrder = ""
 private fun <T> arrOrderedStore(values: Array<T>, value: T) {
@@ -207,6 +208,17 @@ class ArrayTests {
         check(arrRejectMatrix<String>())
         check(arrReifiedSafeCast<String>(arrayOf("ok")) != null)
         check(arrReifiedSafeCast<String>(arrayOf(1)) == null)
+
+        val seasons: Any = ArraySeason.values()
+        check(seasons !is IntArray && seasons as? IntArray == null)
+        check(seasons is Array<*> && seasons.contentToString() == "[SPRING, SUMMER, AUTUMN]")
+        check(arrCastTarget<IntArray>(seasons) == null)
+        val ints = intArrayOf(1)
+        check(arrCastTarget<IntArray>(ints) === ints)
+        try {
+            seasons as IntArray
+            error("enum array cast as IntArray")
+        } catch (_: ClassCastException) {}
         @Suppress("UNCHECKED_CAST")
         fun <T : ArrBoundedNode> accepts(input: Any): Boolean = input as? Array<T> != null
         // Both vectors use a Kotlin classifier face. Only the first declaration implements the bound.

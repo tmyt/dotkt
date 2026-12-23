@@ -19,6 +19,9 @@ for the runtime type check, so a mismatched type returns null.
 Identity comparisons (`===` and `!==`) between two nullable primitives or
 enums of the same type now distinguish different non-null values.
 
+Kotlin type tests and casts no longer treat an enum array as an array of
+its underlying primitive type.
+
 Reading a write-only CLR property now reports a Kotlin source error instead
 of failing during BIR emission. Assignments still call the selected setter.
 
