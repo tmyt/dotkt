@@ -78,6 +78,16 @@ class GiGenericMethodOwnerB<T> {
     fun <U> select(left: T, right: List<U>): String = "owner:$left/${right.size}"
 }
 
+// Generic interface dispatch with stack arguments must also distinguish erased function overloads.
+interface GiQuery {
+    fun <R> query(id: Int?, text: String, map: (String) -> R, count: Int, bind: (() -> Unit)?): R
+    fun <R> query(id: Int?, text: String, map: (Int) -> R, count: Int, bind: (() -> Unit)?): R
+}
+class GiQueryImpl : GiQuery {
+    override fun <R> query(id: Int?, text: String, map: (String) -> R, count: Int, bind: (() -> Unit)?): R = map(text)
+    override fun <R> query(id: Int?, text: String, map: (Int) -> R, count: Int, bind: (() -> Unit)?): R = map(count)
+}
+
 // ---- il-gencolladd : non-inlined generic collection building (.map/.add) + a non-generic .map ------------------
 fun <T> gcaMapSelf(xs: Array<T>): List<T> = xs.map { it }
 fun <T> gcaBuildAndCount(xs: Array<T>): Int {
@@ -184,6 +194,9 @@ class GenericTypesTests {
         assertNull(b.next)               // true (b.next == null)
         assertEquals("owner:7/2", GiGenericMethodOwnerA<Int>().select<String>(7, listOf("a", "b")))
         assertEquals("list:2/7", GiGenericMethodOwnerB<Int>().select<String>(listOf("a", "b"), 7))
+        val query: GiQuery = GiQueryImpl()
+        assertEquals("x", query.query(1, "x", { s: String -> s }, 42, null))
+        assertEquals(43, query.query(1, "x", { n: Int -> n + 1 }, 42, null))
     }
 
     @TestAttribute

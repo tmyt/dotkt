@@ -166,7 +166,8 @@ static partial class KotlinOverrideSlotBridge
             implementation.Source.SuspendTaskResult = slotReturn;
         var parameters = implementation.Parameters;
         for (var index = 0; index < slotParameters.Length; index++)
-            if (fit.Parameters[index] == Fit.Rewrite) parameters[index].Move(slotParameters[index], isValue, annotationArguments);
+            if (fit.Parameters[index] == Fit.Rewrite)
+                parameters[index].Move(slotParameters[index], implementation.Arity, isValue, annotationArguments);
         if (fit.Return == Fit.Rewrite) implementation.MoveReturn(slotReturn, isValue, annotationArguments);
     }
 

@@ -204,21 +204,24 @@ static partial class DeclarationSignatureIdentity
 
     static TypeNode Marker(string meaning, TypeNode[] arguments)
     {
+        // Encode the open declaration's shape (including !n vs !!n) in the
+        // marker's identity, never as a constructed TypeSpec in the modifier.
+        // Override and call sites carry the selected marker, not a new allocation.
         // These are local TypeDefs, not a shared ABI vocabulary. Their authoritative
         // source owner scopes the naming domain so unrelated libraries do not define
         // the same private type name. Every member of one collision family shares it.
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            MarkerOwner + "|" + meaning + ":" + arguments.Length)));
+            MarkerOwner + "|" + meaning.Length + ":" + meaning + "|" +
+            string.Join(";", arguments.Select(DeclarationIdentityBinding.PhysicalTypeSignature)))));
         var name = "DotKt.Runtime.CompilerServices.$Signature$" + digest;
         if (!Markers.ContainsKey(name))
             Markers[name] = new BirClassDefinition {
                 Kind = "class", Name = name, Vis = "private", Generated = true,
                 Base = new TypeNode.Fqn("System.Object"), Mods = new BirModifiers { Sealed = true },
-                TypeParams = Enumerable.Range(0, arguments.Length).Select(index =>
-                    new BirTypeParameter { Name = "T" + index, SpecialConstraints = new[] { "allowsRefStruct" } }).ToArray(),
+                TypeParams = Array.Empty<BirTypeParameter>(),
                 Methods = Array.Empty<BirFunctionDeclaration>(), Fields = Array.Empty<BirFieldDeclaration>(),
             };
-        return new TypeNode.Fqn(name, arguments.Length == 0 ? null : arguments);
+        return new TypeNode.Fqn(name);
     }
 
 
@@ -280,8 +283,9 @@ static partial class DeclarationSignatureIdentity
         var ownedType = (BirClassDefinition)captured.Types.Value[0];
         var capturedMethod = ownedType.Methods.Value[0];
         var slot = capturedMethod.Params.Value[0];
-        if (slot.NominalParameterSignatureIdentity.Value is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
-            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
+        if (slot.NominalParameterSignatureIdentity.Value is not TypeNode.Fqn { Args: null } methodSlot
+            || slot.GenericParameterSignatureBounds.Value[0] is not TypeNode.Fqn { Args: null } ownerSlot
+            || methodSlot == ownerSlot
             || capturedMethod.OwnerDependentSourceSlots[0] is not [0] || capturedMethod.OwnerDependentSourceSlots[1] is not [0]
             || capturedMethod.OwnerDependentSourceSlots[2] is not []
             || capturedMethod.DeclarationId.Value != "selected"

@@ -13,19 +13,25 @@ static class FunctionSignatureIdentity
     internal const string Key = "functionSignatureType";
     internal const string CallKey = "functionCallSignature";
 
+    // A generic dispatch stub can fail to load a TypeSpec in modopt, even
+    // a closed Func. For generic methods leave actual overload collisions to
+    // DeclarationSignatureIdentity's nominal allocation, including on overrides.
+    internal static bool NeedsFunctionModifier(int methodArity, TypeNode type) =>
+        methodArity == 0 && FunctionValueRepresentation.ContainsOrdinaryFunction(type);
+
     internal static void Capture(BirGraphValue root)
     {
-        void Parameters(OptionalField<BirParameter[]> parameters)
+        void Parameters(OptionalField<BirParameter[]> parameters, int methodArity)
         {
             foreach (var parameter in parameters.OrEmpty())
                 if (!parameter.FunctionSignatureType.HasValue
-                    && FunctionValueRepresentation.ContainsOrdinaryFunction(parameter.Type.OrDefault()))
+                    && NeedsFunctionModifier(methodArity, parameter.Type.OrDefault()))
                     parameter.FunctionSignatureType = BirGraphValue.CopyType(parameter.Type.Value);
         }
         void Declarations(OptionalField<BirFunctionDeclaration[]> methods, OptionalField<BirConstructor[]> constructors)
         {
-            foreach (var method in methods.OrEmpty()) Parameters(method.Params);
-            foreach (var constructor in constructors.OrEmpty()) Parameters(constructor.Params);
+            foreach (var method in methods.OrEmpty()) Parameters(method.Params, method.TypeParams.OrEmpty().Length);
+            foreach (var constructor in constructors.OrEmpty()) Parameters(constructor.Params, 0);
         }
         void Owner(IBirTypeDeclaration owner) => Declarations(owner.Methods, owner.Ctors);
         if (root is BirFileDeclaration file)
