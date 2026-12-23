@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using DotKt.Bir;
 using DotKt.Klib.Metadata;
 using KType = DotKt.Klib.Metadata.Type;
 
@@ -10,7 +11,7 @@ internal sealed partial class AssemblyScanner
 {
     private sealed record OverrideBase(MetadataReader Reader, TypeDefinitionHandle Owner, string? Path,
         SignatureDecoder Decoder, RawSignatureTypeProvider Physical, ImmutableArray<KType> Arguments,
-        ILookup<string, MethodDefinitionHandle> Virtuals);
+        ILookup<string, MethodDefinitionHandle> Virtuals, TypeNode.Fqn NativeOwner);
     private readonly ConcurrentDictionary<(MetadataReader Reader, TypeDefinitionHandle Owner), ILookup<string, MethodDefinitionHandle>> _virtualIndices = new();
 
     private RawSignatureTypeProvider SlotIdentity(string? path, ImmutableArray<string> arguments = default,
@@ -23,37 +24,29 @@ internal sealed partial class AssemblyScanner
     {
         var result = new List<OverrideBase>();
         var reader = _md;
-        var path = _definitionPath;
-        var decoder = signatures;
-        var raw = SlotIdentity(path);
-        ImmutableArray<KType> arguments = [];
-        var seen = new HashSet<(Guid, TypeDefinitionHandle)>();
-        while (!definition.BaseType.IsNil && _publicTypeCatalog.TryResolveDefinition(reader, definition.BaseType, out var parent, path))
+        var raw = SlotIdentity(_definitionPath);
+        foreach (var (parent, decoder, baseContext, arguments, nativeOwner) in
+                 BaseClassApplications(definition, names, signatures, context))
         {
-            if (!seen.Add((parent.Reader.GetGuid(parent.Reader.GetModuleDefinition().Mvid), parent.Handle))) break;
             var physicalArgs = raw.BaseArguments(reader, definition.BaseType, context);
-            var constructed = SubstituteTypeParameters(decoder.DecodeEntity(definition.BaseType, context, platform: false), arguments);
             reader = parent.Reader;
-            path = parent.DefinitionPath;
-            raw = SlotIdentity(path, physicalArgs);
-            decoder = DecoderFor(reader, names, signatures, path);
-            arguments = decoder.DeclarationArguments(parent.Handle, constructed);
+            raw = SlotIdentity(parent.DefinitionPath, physicalArgs);
             definition = reader.GetTypeDefinition(parent.Handle);
-            context = new GenericContext(parent.Handle, default, definition.GetGenericParameters().ToDictionary(h => h, h => reader.GetGenericParameter(h).Index));
+            context = baseContext;
             var methods = _virtualIndices.GetOrAdd((reader, parent.Handle), static key =>
                 key.Reader.GetTypeDefinition(key.Owner).GetMethods()
                     .Where(h => (key.Reader.GetMethodDefinition(h).Attributes & MethodAttributes.Virtual) != 0)
                     .ToLookup(h => key.Reader.GetString(key.Reader.GetMethodDefinition(h).Name), StringComparer.Ordinal));
-            result.Add(new(reader, parent.Handle, path, decoder, raw, arguments, methods));
+            result.Add(new(reader, parent.Handle, parent.DefinitionPath, decoder, raw, arguments, methods, nativeOwner));
         }
         return result;
     }
 
-    private void ReconcileOverrideNullability(Function function, MethodDefinitionHandle body, GenericContext context,
-        NameTable names, SignatureDecoder signatures, List<OverrideBase> bases)
+    private void VisitClassOverrides(List<OverrideBase> bases, int start, MethodDefinitionHandle body,
+        GenericContext context, Func<OverrideBase, MethodDefinitionHandle, bool> visit)
     {
         var visited = new HashSet<(int, MethodDefinitionHandle)>();
-        Visit(-1, body, context);
+        Visit(start, body, context);
         void Visit(int level, MethodDefinitionHandle handle, GenericContext sourceContext)
         {
             var reader = level < 0 ? _md : bases[level].Reader;
@@ -111,7 +104,17 @@ internal sealed partial class AssemblyScanner
         void Apply(int i, MethodDefinitionHandle decl)
         {
             var parent = bases[i];
-            if (!visited.Add((i, decl)) || parent.Decoder.Attributes.IsDotKtAssembly) return;
+            if (!visited.Add((i, decl)) || !visit(parent, decl)) return;
+            Visit(i, decl, InheritedContext(parent.Reader, decl, parent.Reader.GetMethodDefinition(decl)));
+        }
+    }
+
+    private void ReconcileOverrideNullability(Function function, MethodDefinitionHandle body, GenericContext context,
+        NameTable names, SignatureDecoder signatures, List<OverrideBase> bases)
+    {
+        VisitClassOverrides(bases, -1, body, context, (parent, decl) =>
+        {
+            if (parent.Decoder.Attributes.IsDotKtAssembly) return false;
             var declaration = parent.Reader.GetMethodDefinition(decl);
             var ctx = InheritedContext(parent.Reader, decl, declaration);
             var surface = declaration.DecodeProjectedSignature(parent.Decoder, ctx);
@@ -123,8 +126,8 @@ internal sealed partial class AssemblyScanner
                 parameter.Type = Reconcile(parameter.Type, closed, signatures);
                 if (parameter.VarargElementType != null) parameter.VarargElementType = signatures.ArrayElement(parameter.Type);
             }
-            Visit(i, decl, ctx);
-        }
+            return true;
+        });
     }
 
     private static bool SameSignature(MethodSignature<string> a, MethodSignature<string> b) =>

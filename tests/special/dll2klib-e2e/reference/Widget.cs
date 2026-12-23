@@ -619,6 +619,8 @@ public sealed class VisibilityProbe :
 public class WidgetBase
 {
     public int Inherited { get; set; } = 4;
+    public virtual int Partial { get; set; }
+    public virtual int WriteOnly { get; set; }
 }
 
 public class Widget : WidgetBase, IAdder
@@ -634,6 +636,8 @@ public class Widget : WidgetBase, IAdder
     }
 
     public int Value { get; set; }
+    public new virtual int WriteOnly { set => Value = value; }
+    public override int Partial { set => base.Partial = value; }
 
     public int Field;
 
