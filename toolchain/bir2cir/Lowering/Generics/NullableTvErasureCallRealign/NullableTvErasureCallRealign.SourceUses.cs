@@ -301,6 +301,12 @@ static partial class NullableTvErasureCallRealign
                 if (loop.Var.HasValue && loop.Elem.HasValue) context.Env[loop.Var.Value] = loop.Elem.Value;
                 SourceUseStatements(loop.Body.OrEmpty(), context); return node;
             }
+            // The type field of a classifier operation is the tested type,
+            // not the expression result (Boolean for is, T? for as?).
+            case BirIsInstance or BirInstanceOrNull:
+                SourceUseChildren(node, context);
+                type = BirNodeType.Of((BirGraphNode)node);
+                return node;
             case BirNullableHasValue nullable:
             {
                 nullable.E = SourceNullableRead(nullable.E, nullable.Elem.OrDefault(), context);

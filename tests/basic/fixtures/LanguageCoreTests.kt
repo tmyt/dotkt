@@ -28,6 +28,8 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 import NUnit.Framework.Legacy.ClassicAssert.IsFalse as assertFalse
+import NUnit.Framework.Legacy.ClassicAssert.IsNull as assertNull
+import System.DayOfWeek
 
 // ---- il-object : `object` singleton as shared mutable state; member access routes as instance access -------------
 object ObjectFeatureCounter { var n = 0; fun inc() { n = n + 1 } }
@@ -163,6 +165,13 @@ fun whenSubjectF(): Int { whenSubjectN++; return 2 }
 // ---- il-smartcast : `as?` safe cast — value type (-> T?) and reference type (-> isinst) --------------------------
 fun smartCastDescribe(x: Any): String { val n = x as? Int; return if (n != null) "int:$n" else "other" }
 fun smartCastAsStr(x: Any): String { val s = x as? String; return s ?: "none" }
+private enum class SmartCastLevel { A, B }
+private fun smartCastLevel(x: Any?): SmartCastLevel? = x as? SmartCastLevel
+private fun smartCastDay(x: Any?): DayOfWeek? = x as? DayOfWeek
+private fun smartCastNullableDay(x: DayOfWeek?): DayOfWeek? = x as? DayOfWeek?
+private fun smartCastInteger(x: Int): Int? = x as? Int
+private fun smartCastNullable(x: Int?): Int? = x as? Int
+private fun smartCastMismatch(x: Int?): Long? = x as? Long
 
 class LanguageCoreTests {
     @TestAttribute
@@ -369,6 +378,16 @@ class LanguageCoreTests {
         assertEquals("other", smartCastDescribe("hi"))  // other
         assertEquals("yo", smartCastAsStr("yo"))        // yo
         assertEquals("none", smartCastAsStr(7))         // none
+        assertEquals(SmartCastLevel.B, smartCastLevel(SmartCastLevel.B))
+        assertNull(smartCastLevel(1))
+        assertEquals(DayOfWeek.Monday, smartCastDay(DayOfWeek.Monday))
+        assertNull(smartCastDay(SmartCastLevel.B))
+        assertEquals(DayOfWeek.Monday, smartCastNullableDay(DayOfWeek.Monday))
+        assertNull(smartCastNullableDay(null))
+        assertEquals(42, smartCastInteger(42))
+        assertEquals(42, smartCastNullable(42))
+        assertNull(smartCastNullable(null))
+        assertNull(smartCastMismatch(42))
     }
 
     @TestAttribute

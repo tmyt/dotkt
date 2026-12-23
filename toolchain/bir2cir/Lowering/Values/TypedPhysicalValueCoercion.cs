@@ -907,6 +907,14 @@ static partial class TypedPhysicalValueCoercion
             else if (node is BirInstanceOrNull safe) safe.ExactNativeCollectionTarget = default;
         }
         CoerceInputs(node, scope, index);
+        // isinst consumes an object. A concrete value target must also turn its
+        // boxed match (or null) into the physical Nullable<T> result.
+        if (node is BirInstanceOrNull test && Underlying(test.Type.Value) is TypeNode.Fqn castTarget && index.IsValue(castTarget))
+        {
+            var cast = new BirSafeValueCast { Elem = castTarget, E = Field(CoerceExpression(test.E.Value, Object, scope, index)) };
+            ClrMemberResolution.BindNullableValueConversion(index.LocalTypes, index.References, cast);
+            return cast;
+        }
         if (index.ReferenceBuild) return node;
         if (IsVoid(scope.Return))
         {
@@ -1396,8 +1404,6 @@ static partial class TypedPhysicalValueCoercion
                     value.E = Field(Expression(tested));
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
-            case BirSafeValueCast value:
-                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object); break;
             case BirRuntimeClass value:
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object); break;
             case BirInstanceOrNull value:
