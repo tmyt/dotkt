@@ -511,8 +511,8 @@ internal fun BirEmitter.callSiteSubstitutor(
 		}
 	}
 	if (params.isEmpty()) return null
-	// Normalize substitutions as well as the types they act on. Keep the
-	// parameter itself in the argument view so birType can render a star.
+	// Nested arguments retain the projection itself, not a symbol that
+	// could also occur in the caller's arguments of a recursive call.
 	for ((index, argument) in args.withIndex()) {
 		if (argument !is IrTypeProjection) continue
 		val type = argument.type
@@ -520,7 +520,7 @@ internal fun BirEmitter.callSiteSubstitutor(
 			val parameter = params[index]
 			capturedTypeParameters?.add(parameter)
 			if (preserveCapturedArguments) {
-				args[index] = parameter.classifierDefaultType
+				args[index] = org.jetbrains.kotlin.ir.types.impl.IrStarProjectionImpl
 				continue
 			}
 		}

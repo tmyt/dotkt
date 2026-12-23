@@ -164,14 +164,11 @@ internal fun BirEmitter.birType(t0: IrType): TypeNode {
 	// Substitution closes the whole tree. A recursive call can put the very
 	// same symbol in the caller's argument (T -> List<T>); it is no longer
 	// a callee variable when descending through that argument.
-	val closed = close(t0)
+	val closed = close(t0) ?: return TypeNode.Star
 	return withDefaultTypeFrame(defaultTypeFrame.closed) { renderClosedType(closed) }
 }
 
 private fun BirEmitter.renderClosedType(t: IrType): TypeNode {
-	if (defaultTypeArgumentDepth > 0 &&
-		(t.classifierOrNull as? org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol) in defaultStarTypeParams)
-		return TypeNode.Star
 	// UNIFORM nullability: any `T?` -> `{t:nullable,of:<non-null core>}`, for VALUE, REFERENCE, and type-variable
 	// types alike (spec §1). kotc stays CLR-free — it does NOT distinguish struct from ref; nullability rides the
 	// type node only, and the decl-level `nullable`/`retNullable` flags are RETIRED. bir2cir DERIVES the CLR form

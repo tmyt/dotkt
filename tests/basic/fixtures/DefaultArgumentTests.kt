@@ -320,8 +320,10 @@ class DefaultArgFrameOwnerChain<T>(val v: T) { fun pair(a: T = v, b: T = a): Str
 fun <T> T.defaultArgFrameExt(a: T = this): String = "$a"
 private fun <T> defaultArgProjected(key: T, items: MutableMap<T, *>, value: Any? = items[key]) = value
 private fun <T> defaultArgFirst(items: MutableList<out T>, value: T = items[0]) = value
-private fun <T> recursiveDefault(x: T, n: Int, xs: List<T> = listOf(x)): String =
-    if (n > 0) recursiveDefault(listOf(x), n - 1) else xs.toString()
+private fun <T> defaultArgRecursive(x: T, n: Int, xs: List<T> = listOf(x)): String =
+    if (n > 0) defaultArgRecursive(listOf(x), n - 1) else xs.toString()
+private fun <A, B> defaultArgFlip(a: A, b: B, again: Boolean, pair: Pair<A, B> = Pair(a, b)): String =
+    if (again) defaultArgFlip(b, a, false) else pair.toString()
 private class DefaultArgDependent<A, B : A>(val x: B) {
     fun read(value: B = x): Any? = value
 }
@@ -914,7 +916,8 @@ class DefaultArgumentTests {
         assertEquals("k", "k".defaultArgFrameExt())
         assertEquals(9, defaultArgProjected("key", mutableMapOf("key" to 9)))
         assertEquals(42, defaultArgFirst<Int>(mutableListOf(42)))
-        assertEquals("[[42]]", recursiveDefault(42, 1))
+        assertEquals("[[42]]", defaultArgRecursive(42, 1))
+        assertEquals("(s, 1)", defaultArgFlip(1, "s", true))
         val dependent: DefaultArgDependent<*, *> = DefaultArgDependent<Any, String>("bound")
         assertEquals("bound", dependent.read())
         assertEquals("u7", DefaultArgFrameOwnAndOwner(7).two("u"))              // the callee's own type param beside the owner's
