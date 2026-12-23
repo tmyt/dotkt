@@ -80,6 +80,7 @@ import org.jetbrains.kotlin.ir.types.isPrimitiveType
 import org.jetbrains.kotlin.ir.types.isUnsignedType
 import org.jetbrains.kotlin.ir.util.isPrimitiveArray
 import org.jetbrains.kotlin.ir.util.isUnsignedArray
+import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.util.defaultType
 import org.jetbrains.kotlin.ir.types.makeNotNull
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
@@ -566,12 +567,12 @@ internal fun BirEmitter.sourceVisOf(d: IrDeclarationWithVisibility): String = wh
  * directly (the correct `!0`-typed reference), not a self-instantiation.
  */
 /** For a LIFTED local/object class made generic over enclosing type params (liftLocalClass/blockExpr), the captured
- *  type args to append to its constructed identity — resolved in the CURRENT scope (an active inline `typeArgSubst`,
- *  else the enclosing `tv`). Empty for every other class (`liftedTypeArgParams` is populated ONLY for those lifts, and
+ *  type args to append to its constructed identity, rendered just like explicit type arguments in the current
+ *  default, inline or enclosing frame. Empty for every other class (`liftedTypeArgParams` is populated ONLY for those lifts, and
  *  is an EMPTY list for a non-generic lift). Centralizes the "a local class
  *  is DENOTABLE" append so the var-slot birType, member-access ownerSpec, and the `new` site all name the SAME `L<T>`. */
 internal fun BirEmitter.liftedCaptureArgs(klass: IrClass): List<TypeNode> =
-	liftedTypeArgParams[klass]?.map { typeArgSubst[it] ?: tvOf(it) }.orEmpty()
+	liftedTypeArgParams[klass]?.map { birTypeArgument(it.symbol.defaultType) }.orEmpty()
 
 internal fun BirEmitter.ownerSpec(klass: IrClass?, recvType: IrType?): TypeNode {
 	klass ?: return TypeNode.Fqn("?")

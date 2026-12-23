@@ -86,6 +86,8 @@ import org.jetbrains.kotlin.ir.types.isPrimitiveType
 import org.jetbrains.kotlin.ir.types.isUnsignedType
 import org.jetbrains.kotlin.ir.util.isPrimitiveArray
 import org.jetbrains.kotlin.ir.util.isUnsignedArray
+import org.jetbrains.kotlin.ir.types.extractTypeParameters
+import org.jetbrains.kotlin.ir.types.typeWithParameters
 import org.jetbrains.kotlin.ir.util.defaultType
 import org.jetbrains.kotlin.ir.types.makeNotNull
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
@@ -1699,8 +1701,12 @@ internal fun BirEmitter.sourceClrEventForwarders(klass: IrClass): Pair<List<BirC
  *  derive the BCL slot name. bir2cir consumes and strips the transient `overrides` key before the CIR boundary.
  *  `member` is the property name
  *  for an accessor (kind getter/setter) so bir2cir can resolve the external Property/MethodSemantics slot. */
-private fun IrSimpleFunction.overrideReceiver(): IrType? =
-	((parent as? IrClass) ?: (correspondingPropertySymbol?.owner?.parent as? IrClass))?.defaultType
+private fun IrSimpleFunction.overrideReceiver(): IrType? {
+	val owner = (parent as? IrClass) ?: (correspondingPropertySymbol?.owner?.parent as? IrClass) ?: return null
+	// An anonymous object's this type can omit lexical parameters. Supertype traversal
+	// expects the complete declaration frame, not the subset captured in the lifted BIR class.
+	return owner.symbol.typeWithParameters(extractTypeParameters(owner))
+}
 
 private fun BirEmitter.overrideOwnerType(fn: IrSimpleFunction, owner: IrClass): TypeNode {
 	// The constructed supertype is a frontend type-system fact. Preserve it when available so bir2cir can distinguish

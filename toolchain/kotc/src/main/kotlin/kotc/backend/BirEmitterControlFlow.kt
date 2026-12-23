@@ -358,8 +358,7 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 			// Multiple projections (e.g. a for-loop and its iterator protocol) share
 			// the IR declaration, not the capture expressions at each construction.
 			if (localClassCaptures.putIfAbsent(anon, captured) == null)
-				liftedTypes.add(sourceClassDefinition(anon, captureFieldPairs(anon, captured),
-					captureEnclosingGenerics = true, generated = true))
+				emitLiftedClass(anon, captured)
 			// Instantiate the flattened generic anon with the captured params rendered in THIS (enclosing) scope
 			// (`liftedCaptureArgs` honors any active inline `typeArgSubst`, else the enclosing `tv`) — shared with the
 			// var-slot birType / member-access ownerSpec so all three name the SAME `dotkt$objN<T>`.
