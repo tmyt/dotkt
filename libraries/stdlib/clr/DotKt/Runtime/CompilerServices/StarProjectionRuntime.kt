@@ -1430,6 +1430,7 @@ internal fun projectedMutableCollectionCountErased(receiver: Any): Int {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
 internal fun mutableCollectionCountErased(receiver: Any): Int = try {
     erasedMutableCollectionMethod(receiver, "get_Count", 0)
         .invoke(receiver, arrayOfNulls<Any?>(0)) as Int
@@ -1455,6 +1456,7 @@ internal fun mutableCollectionAddErased(receiver: Any, element: Any?): Boolean {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("Remove(`0)", System.Collections.Generic.ICollection::class)
 internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolean = try {
     erasedMutableCollectionMethod(receiver, "Remove", 1).invoke(receiver, arrayOf(element)) as Boolean
 } catch (failure: StarProjectionInvocationException) {
@@ -1462,6 +1464,8 @@ internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolea
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("Clear()", System.Collections.Generic.ICollection::class)
+@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
 internal fun mutableCollectionReplaceErased(receiver: Any, elements: Array<Any?>) {
     val clear = erasedMutableCollectionMethod(receiver, "Clear", 0)
     val add = erasedMutableCollectionMethod(receiver, "Add", 1)
@@ -1484,6 +1488,7 @@ internal fun mutableListGetErased(receiver: Any, index: Int, sourceWitness: Any?
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("set_Item(System.Int32,`0)", System.Collections.Generic.IList::class)
 internal fun mutableListSetErased(receiver: Any, index: Int, element: Any?, sourceWitness: Any? = null) {
     val selection = mutableListSelection(receiver, sourceWitness)
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) {
@@ -1499,6 +1504,8 @@ internal fun mutableListSetErased(receiver: Any, index: Int, element: Any?, sour
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
+@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
 internal fun mutableListAddErased(receiver: Any, element: Any?, sourceWitness: Any?): Boolean {
     val slots = receiver as? KotlinMutableCollectionAddSlot
     if (slots != null) return slots.dotktAdd(element)

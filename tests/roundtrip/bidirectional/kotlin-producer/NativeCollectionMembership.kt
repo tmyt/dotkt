@@ -155,6 +155,9 @@ fun checkAotCollectionOperations() {
     cursor.add(4)
     check(cursor.nextIndex() == 2 && deque == listOf(3, 4, 2))
     check("a" in hashSetOf("a", "b"))
+    val set: MutableSet<Int> = hashSetOf(1, 2)
+    check(set.removeAll { it == 1 } && 2 in set && 1 !in set)
+    check(mutableListOf("a", "b").removeAll(listOf("a")))
     val map = mutableMapOf("a" to 1, "b" to 2)
     map.keys.removeAll { it == "a" }
     check(map.size == 1 && map["b"] == 2)
