@@ -1,6 +1,6 @@
 # Scalar T? storage and ordinary Kotlin function slots erase to object. Array values
 # use System.Array and their own nullable element witness; the function signature
-# modifier retains the scalar nullable witness. The ordinary Kotlin generic class uses its $star carrier.
+# uses a non-generic marker TypeDef. The ordinary Kotlin generic class uses its $star carrier.
 -{"t":"nullable","of":{"t":"tv"
 +"name":"pick"
 +"typeParams":[{"name":"T","constraints":[{"t":"tv","scope":"method","i":1}]},{"name":"$nullable0"},{"name":"$nullableelement0"}]
@@ -9,7 +9,7 @@
 +"name":"acc","type":{"t":"fqn","name":"object"},"init":{"k":"const","type":{"t":"fqn","name":"object"},"value":{"a":"null"}}
 +"name":"cells","type":{"t":"fqn","name":"System.Array","assembly":"System.Runtime"}
 +"name":"holder","type":{"t":"fqn","name":"NullableTvProbeBox$star"}
-+"name":"map","type":{"t":"mod","req":false,"m":{"t":"fqn","name":"System.Func\u00602","args":[{"t":"tv","scope":"method","i":0},{"t":"tv","scope":"method","i":1}],"assembly":"System.Runtime"},"of":{"t":"fqn","name":"System.Func\u00602","args":[{"t":"fqn","name":"object"},{"t":"fqn","name":"object"}],"assembly":"System.Runtime"}}
+?[.[] | .types[]? | select((.typeParams // []) == []) | .name] as $defs | any(.[] | .methods[]? | select(.name == "pick") | .params[]?; .name == "map" and (.type | ir_matches({"t":"mod","req":false,"m":{"t":"fqn"},"of":{"t":"fqn","name":"System.Func`2","assembly":"System.Runtime","args":[{"t":"fqn","name":"object"},{"t":"fqn","name":"object"}]}}) and .m.args == null and (.m.name as $id | $defs | index($id) != null)))
 # The actual store receives the selected nullable element witness, boxed only after conversion.
 ?any(.[] | .. | objects; ir_matches({"method":"writeProjectedArray","args":[{"k":"local","name":"cells"},{"k":"const","value":{"a":"i32","value":0}},{"k":"cast","type":{"t":"fqn","name":"System.Object"},"e":{"k":"cast","type":{"t":"tv","scope":"method","i":2}}}]}) and any(.args[2].e.e | .. | objects; ir_matches({"method":"kotlinFunctionSlot","args":[{"e":{"k":"local","name":"acc"}},{"k":"classRef","type":{"t":"tv","scope":"method","i":2}}]})))
 -"k":"arraySet"

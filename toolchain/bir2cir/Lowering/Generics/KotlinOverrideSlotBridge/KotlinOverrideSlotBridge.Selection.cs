@@ -157,7 +157,7 @@ static partial class KotlinOverrideSlotBridge
                 var semanticName = propertyName ?? slot.KotlinSourceMember
                     ?? slot.ExistentialSourceMember ?? name;
                 var selectionParams = slotParamNodes.Select((parameter, index) =>
-                    parameter.Signature is TypeNode signature
+                    parameter.SelectionSignature is TypeNode signature
                         ? SupertypeGraph.SubstOwnerTvs(signature, supArgs)
                         : slotParams[index]).ToArray();
                 // A prior pass may already have materialized a final inherited method's forwarding declaration.
@@ -943,7 +943,7 @@ static partial class KotlinOverrideSlotBridge
             inheritedSignatures?.TryGetValue(m, out inheritedSignature);
             for (var i = 0; i < ps.Length && ok; i++)
             {
-                var t = inheritedSignature?[i] ?? ps[i].Signature ?? ps[i].Type;
+                var t = inheritedSignature?[i] ?? ps[i].SelectionSignature ?? ps[i].Type;
                 var declared = t == null ? null : SupertypeGraph.SubstOwnerTvs(t, ownArgs);
                 ok = declared != null && (ErasureAligned(slotParams[i], declared)
                     // The inherited accessor has a source selection signature. Match it

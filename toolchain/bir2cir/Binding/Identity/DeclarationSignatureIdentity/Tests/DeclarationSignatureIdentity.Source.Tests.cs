@@ -62,7 +62,7 @@ static partial class DeclarationSignatureIdentity
             && MethodVariables(new TypeNode.Fqn("Probe.Box", new TypeNode[] { methodVariable })).SequenceEqual(new[] { 0 }),
             "source signature facts mixed owner and method frames or leaked into value slots");
         var function = new TypeNode.Fn(false, nothing, new TypeNode[] { methodVariable });
-        var boundMarker = Marker("test-bound", Array.Empty<TypeNode>());
+        var boundMarker = Encode(new TypeNode.Fqn("test-bound"));
         var functionParameter = new BirParameter { Type = WithIdentityModifiers(new TypeNode.Mod(false, boundMarker,
             new TypeNode.Mod(false, function, obj)), obj), FunctionSignatureType = function };
         Require(FunctionSignatureIdentity.SignatureType(functionParameter)

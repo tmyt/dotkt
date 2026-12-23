@@ -60,7 +60,7 @@ static partial class KotlinOverrideSlotBridge
         // source signature, including null/present source metadata semantics.
         var function = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>());
         var callback = new BirParameter { Name = "callback", Type = Box(function) };
-        new OverrideParameter(callback).Move(Box(objectType), 0, _ => false, null);
+        new OverrideParameter(callback).Move(Box(objectType), _ => false, null);
         if (callback.FunctionSignatureType.Value != Box(function) || callback.NullableGeneric.Value != Box(function))
             throw new InvalidOperationException("Typed override move lost its original ordinary-function discriminator");
         Console.WriteLine("[source override declarations] self-test OK (nested moves, preserved presence/identity, suspend results, exact property slots)");

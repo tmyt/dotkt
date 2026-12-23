@@ -83,8 +83,10 @@ interface GiQuery {
     fun <R> query(id: Int?, text: String, map: (String) -> R, count: Int, bind: (() -> Unit)?): R
     fun <R> query(id: Int?, text: String, map: (Int) -> R, count: Int, bind: (() -> Unit)?): R
 }
-class GiQueryImpl : GiQuery {
-    override fun <R> query(id: Int?, text: String, map: (String) -> R, count: Int, bind: (() -> Unit)?): R = map(text)
+open class GiQueryBase {
+    fun <R> query(id: Int?, text: String, map: (String) -> R, count: Int, bind: (() -> Unit)?): R = map(text)
+}
+class GiQueryImpl : GiQueryBase(), GiQuery {
     override fun <R> query(id: Int?, text: String, map: (Int) -> R, count: Int, bind: (() -> Unit)?): R = map(count)
 }
 

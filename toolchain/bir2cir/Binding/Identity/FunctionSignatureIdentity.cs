@@ -13,27 +13,34 @@ static class FunctionSignatureIdentity
     internal const string Key = "functionSignatureType";
     internal const string CallKey = "functionCallSignature";
 
-    // A generic dispatch stub can fail to load a TypeSpec in modopt, even
-    // a closed Func. For generic methods leave actual overload collisions to
-    // DeclarationSignatureIdentity's nominal allocation, including on overrides.
-    internal static bool NeedsFunctionModifier(int methodArity, TypeNode type) =>
-        methodArity == 0 && FunctionValueRepresentation.ContainsOrdinaryFunction(type);
+    // A nominal modifier identifies a CLR signature, not its Kotlin parameter.
+    // Selection and owner-dependence must still see the pre-erasure type.
+    internal static TypeNode SelectionType(TypeNode kotlinType, TypeNode discriminator) =>
+        discriminator == null ? null : kotlinType ?? discriminator;
 
     internal static void Capture(BirGraphValue root)
     {
-        void Parameters(OptionalField<BirParameter[]> parameters, int methodArity)
+        void Parameters(OptionalField<BirParameter[]> parameters, bool generic)
         {
             foreach (var parameter in parameters.OrEmpty())
-                if (!parameter.FunctionSignatureType.HasValue
-                    && NeedsFunctionModifier(methodArity, parameter.Type.OrDefault()))
-                    parameter.FunctionSignatureType = BirGraphValue.CopyType(parameter.Type.Value);
+            {
+                var signature = parameter.FunctionSignatureType.OrDefault() ?? parameter.Type.OrDefault();
+                if (!FunctionValueRepresentation.ContainsOrdinaryFunction(signature)) continue;
+                // A generic dispatch stub can fail to load even a closed Func
+                // TypeSpec in modopt. Keep an open declaration discriminator,
+                // including for overloads introduced by a different owner.
+                parameter.FunctionSignatureType = generic && parameter.NominalParameterSignatureIdentity.HasValue
+                    ? parameter.NominalParameterSignatureIdentity.Value : BirGraphValue.CopyType(signature);
+            }
         }
-        void Declarations(OptionalField<BirFunctionDeclaration[]> methods, OptionalField<BirConstructor[]> constructors)
+        void Declarations(OptionalField<BirFunctionDeclaration[]> methods, OptionalField<BirConstructor[]> constructors,
+            bool genericOwner = false)
         {
-            foreach (var method in methods.OrEmpty()) Parameters(method.Params, method.TypeParams.OrEmpty().Length);
-            foreach (var constructor in constructors.OrEmpty()) Parameters(constructor.Params, 0);
+            foreach (var method in methods.OrEmpty())
+                Parameters(method.Params, genericOwner || method.TypeParams.OrEmpty().Length != 0);
+            foreach (var constructor in constructors.OrEmpty()) Parameters(constructor.Params, false);
         }
-        void Owner(IBirTypeDeclaration owner) => Declarations(owner.Methods, owner.Ctors);
+        void Owner(IBirTypeDeclaration owner) => Declarations(owner.Methods, owner.Ctors, owner.TypeParams.OrEmpty().Length != 0);
         if (root is BirFileDeclaration file)
         {
             Declarations(file.Methods, default);

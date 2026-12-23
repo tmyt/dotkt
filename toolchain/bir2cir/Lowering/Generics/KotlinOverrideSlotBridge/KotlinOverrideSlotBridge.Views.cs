@@ -45,11 +45,13 @@ static partial class KotlinOverrideSlotBridge
         internal OverrideParameter(SelectedParameterHeader value) => header = value;
         internal TypeNode Type => header != null ? header.Type.OrDefault() : source.Type.OrDefault();
         internal TypeNode Signature => header != null ? header.FunctionSignatureType.OrDefault() : source.FunctionSignatureType.OrDefault();
+        internal TypeNode SelectionSignature => FunctionSignatureIdentity.SelectionType(
+            header != null ? header.KotlinType.OrDefault() : source.KotlinType.OrDefault(), Signature);
         internal TypeNode NullableSource => header != null ? header.NullableGeneric.OrDefault() : source.NullableGeneric.OrDefault();
-        internal void Move(TypeNode slot, int methodArity, ValueTypeOracle isValue, Func<TypeNode.Fqn, TypeNode[]> annotationArguments)
+        internal void Move(TypeNode slot, ValueTypeOracle isValue, Func<TypeNode.Fqn, TypeNode[]> annotationArguments)
         {
             if (Type is not { } original || original.Equals(slot)) return;
-            var preserveSignature = FunctionSignatureIdentity.NeedsFunctionModifier(methodArity, original);
+            var preserveSignature = FunctionValueRepresentation.ContainsOrdinaryFunction(original);
             if (header != null)
             {
                 if (preserveSignature && !header.FunctionSignatureType.HasValue) header.FunctionSignatureType = original;
