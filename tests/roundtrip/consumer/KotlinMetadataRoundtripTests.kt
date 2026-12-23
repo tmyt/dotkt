@@ -78,6 +78,8 @@ import roundtrip.nothingret.fail as nothingretFail
 import roundtrip.covariantreference.ReferencedCovariantRoot
 import roundtrip.covariantreference.EntrySource
 import roundtrip.covariantreference.ReferencedCovariantSlot
+import roundtrip.covariantreference.FactoryResult
+import roundtrip.covariantreference.ReferencedFactory
 import roundtrip.covariantreference.ReferencedCovariantValue
 import roundtrip.covariantreference.ReferencedNarrowCovariantValue
 import roundtrip.covariantreference.ReferencedRedeclaredCovariantRoot
@@ -197,6 +199,14 @@ import roundtrip.ctxparams.relocatedContextField
 import roundtrip.ctxparams.topContextField
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert
+
+private class StoredFactoryResult<V : Any>(val item: V) : FactoryResult<V> {
+    override fun read(): Any = item
+}
+private interface FactoryDefaults : ReferencedFactory {
+    override fun <V : Any> create(value: (Int) -> V): StoredFactoryResult<V> = StoredFactoryResult(value(3))
+}
+private class DefaultFactory : FactoryDefaults
 
 private class CrossModuleCovariantImplementation : ReferencedCovariantSlot {
     override val item: ReferencedNarrowCovariantValue
@@ -660,6 +670,9 @@ class KotlinApiShapeRoundtripTests {
     private fun nothingIntoValueSlot(n: Int): Int = if (n >= 0) 7 else nothingretFail("int")
     @TestAttribute
     fun covariantOverrideOfReferencedInterfaceGetsExactBridge() {
+        val factory: ReferencedFactory = DefaultFactory()
+        ClassicAssert.AreEqual("item3", factory.create { "item$it" }.read())
+
         val implementation = CrossModuleCovariantImplementation()
         val slot: ReferencedCovariantRoot<ReferencedCovariantValue> = implementation
         ClassicAssert.AreEqual(51, slot.item.value)

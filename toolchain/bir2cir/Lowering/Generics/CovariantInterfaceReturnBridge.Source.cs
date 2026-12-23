@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using Role = DotKt.Bir.NullableRepresentationFrame.Role;
 
 static partial class CovariantInterfaceReturnBridge
 {
@@ -109,15 +110,14 @@ static partial class CovariantInterfaceReturnBridge
                     && (slotId != null && application.Args is not { Length: > 0 }
                             && method.SignatureOverrideDeclarations.OrEmpty().Contains(slotId)
                         || method.Overrides.OrEmpty().Any(SelectsSlot))
-                    && method.TypeParams.OrEmpty().Length == arity
-                    && KotlinOverrideSlotBridge.SameSourceMethodTypeParameterShape(slot.TypeParams.OrDefault(),
-                        method.TypeParams.OrDefault(), arguments, owner.OwnArguments)
+                    && SourceArity(method) == SourceArity(slot)
                     && method.Params.HasValue && ParametersEqual(SourceParameterTypes(method), slotParameters, owner.OwnArguments)).ToArray();
                 if (candidates.Length != 1) continue;
                 var implementation = candidates[0];
                 if (SourceReturn(implementation) is not { } implementationReturn) continue;
                 implementationReturn = SupertypeGraph.SubstOwnerTvs(implementationReturn, owner.OwnArguments);
-                if (implementationReturn == slotReturn || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn)) continue;
+                if (implementation.TypeParams.OrEmpty().Length == arity &&
+                    (implementationReturn == slotReturn || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn))) continue;
                 // The slot is a declaration signature, not the storage type of its arguments.
                 // Allocate any function discriminator in the declaration's open frame before closing it.
                 var signature = slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType)
@@ -130,7 +130,9 @@ static partial class CovariantInterfaceReturnBridge
                     var logicalResult = suspend ? SupertypeGraph.SubstOwnerTvs(slot.SuspendResult.OrDefault()
                         ?? throw new InvalidOperationException($"suspend declaration '{slot.Name.OrDefault()}' has no preserved logical result"), arguments) : null;
                     bridge = BuildSourceBridge(owner, implementation, slotParameters, slotReturn, logicalResult,
-                        $"dotkt$covar${SafeName(slot.Name.Value)}${ordinal++}", valueReturn, signature);
+                        $"dotkt$covar${SafeName(slot.Name.Value)}${ordinal++}", valueReturn,
+                        KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(slot.TypeParams.OrDefault(), arguments),
+                        slot.NullableRepresentationFrame.OrDefault(), refs, onMaterialized, signature);
                     bridges[key] = bridge;
                     PublishSourceBridge(owner, bridge, onMaterialized);
                     AssociateSourceProperty(owner, bridge, implementation, property, accessor, slotParameters, slotReturn);
@@ -183,7 +185,7 @@ static partial class CovariantInterfaceReturnBridge
             var parameters = sourceParameters.TryGetValue(implementation, out var captured)
                 ? captured : SourceParameterTypes(implementation);
             if (parameters.Length != implementation.Params.Value.Length || parameters.Any(type => type == null)) continue;
-            var arity = implementation.TypeParams.OrEmpty().Length;
+            var sourceArity = SourceArity(implementation);
             var suspend = SourceSuspend(implementation);
             foreach (var edge in implementation.Overrides.Value)
             {
@@ -224,12 +226,13 @@ static partial class CovariantInterfaceReturnBridge
                             SlotProjection(refs, isValue), typeArg: false) as TypeNode.Fqn)?.Args ?? [];
                     // This is the actual post-erasure selector, not the earlier
                     // semantic-constraint declaration-materialization overload.
-                    if (!refs.TrySelectedOverrideDeclaration(frame, sourceMember, accessor, arity,
+                    if (!refs.TrySelectedOverrideDeclaration(frame, sourceMember, accessor, sourceArity,
                             frame.Args ?? [], KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                                 implementation.TypeParams.OrDefault(), ownArguments, refs.PhysicalConstraintType),
                             suspend, out var declaration, semanticConstraints: false,
                             selectedDeclarationId: frameId,
-                            physicalValueSignature: true)) continue;
+                            physicalValueSignature: true, useSourceArity: true)) continue;
+                    var arity = declaration.TypeParams?.Length ?? 0;
                     // A projected Kotlin interface can expose a nonvirtual
                     // facade over its actual virtual entry. A MethodImpl cannot
                     // target that facade; the projected callable owns the slot.
@@ -305,14 +308,15 @@ static partial class CovariantInterfaceReturnBridge
                     var implementationReturn = SupertypeGraph.SubstOwnerTvs(suspend
                         ? implementation.SuspendTaskResult.OrDefault() ?? implementationReturnOriginal
                         : implementationReturnOriginal, ownArguments);
-                    if (implementationReturn == slotReturn || BirTypeLowering.SamePhysicalSlotType(slotReturn,
+                    if (implementation.TypeParams.OrEmpty().Length == arity &&
+                        (implementationReturn == slotReturn || BirTypeLowering.SamePhysicalSlotType(slotReturn,
                         implementationReturn,
                         SlotProjection(refs, isValue),
                         returnPosition: true,
                         leftReturnsValue: returnsValue,
                         compareSlotOwners: true)
                         || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn,
-                            suspend ? declaration.Return : refs.DeclarationSourceReturn(frameId) ?? declaration.Return)) continue;
+                            suspend ? declaration.Return : refs.DeclarationSourceReturn(frameId) ?? declaration.Return))) continue;
                     TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, SlotProjection(refs, isValue), typeArg: false);
                     if (owner.Kind == "class" && hierarchy.Value.TryGetValue(owner.Name, out var cls)
                         && KotlinOverrideSlotBridge.HasNativeBaseMapping(cls, hierarchy.Value, refs, Physical,
@@ -327,7 +331,9 @@ static partial class CovariantInterfaceReturnBridge
                     if (!bridges.TryGetValue(key, out var bridge))
                     {
                         bridge = BuildSourceBridge(owner, implementation, slotSignature, slotReturn, logicalResult,
-                            $"dotkt$covar${SafeName(implementation.Name.Value)}${ordinal++}", valueReturn);
+                            $"dotkt$covar${SafeName(implementation.Name.Value)}${ordinal++}", valueReturn,
+                            KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(declarationParameters, frameArguments),
+                            declaration.NullableFrame, refs, onMaterialized);
                         bridges[key] = bridge;
                         PublishSourceBridge(owner, bridge, onMaterialized);
                         AssociateSourceProperty(owner, bridge, implementation, accessor == null ? null : sourceMember, accessor, slotParameters, slotReturn);
@@ -361,8 +367,13 @@ static partial class CovariantInterfaceReturnBridge
             ReferencedPhysicalTypeKey(type, refs, isValue))) + ")->" + ReferencedPhysicalTypeKey(result, refs, isValue)
             + (valueReturn ? "[value-return]" : ""));
 
+    static int SourceArity(BirFunctionDeclaration method) =>
+        method.NullableRepresentationFrame.OrDefault()?.SourceArity ?? method.TypeParams.OrEmpty().Length;
+
     static BirFunctionDeclaration BuildSourceBridge(SourceDefinition owner, BirFunctionDeclaration implementation,
-        TypeNode[] parameters, TypeNode result, TypeNode logicalResult, string name, bool valueReturn, TypeNode[] signature = null)
+        TypeNode[] parameters, TypeNode result, TypeNode logicalResult, string name, bool valueReturn,
+        BirTypeParameter[] slotParameters, NullableRepresentationFrame slotFrame, ReferenceMetadataIndex refs,
+        Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration> onMaterialized, TypeNode[] signature = null)
     {
         var source = implementation.Params.OrEmpty();
         var bridgeParameters = parameters.Select((type, index) => {
@@ -374,18 +385,97 @@ static partial class CovariantInterfaceReturnBridge
             return parameter;
         }).ToArray();
         var ownerArguments = owner.OwnArguments;
+        var ownerType = new TypeNode.Fqn(owner.Name, ownerArguments.Length == 0 ? null : ownerArguments);
         var call = ClrMemberResolution.LocalForwardingCall(
-            new TypeNode.Fqn(owner.Name, ownerArguments.Length == 0 ? null : ownerArguments), implementation, virtualDispatch: true,
+            ownerType, implementation, virtualDispatch: true,
             bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
             source.Select(FunctionSignatureIdentity.SignatureType).ToArray(), BirGraphValue.CopyType(implementation.Ret.OrDefault())) with {
                 _exactExistentialBridgeOwnerCall = true, DynRet = BirGraphValue.CopyType(implementation.Ret.OrDefault()),
             };
         if (SourceSuspend(implementation)) call.SuspendCall = true;
-        if (implementation.TypeParams.HasValue)
-            call.TypeArgs = Enumerable.Range(0, implementation.TypeParams.Value.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
+        // The MethodImpl owns the slot's exact frame. Only the forwarding
+        // call closes the narrower implementation in that frame.
+        var target = implementation.NullableRepresentationFrame.OrDefault();
+        var arguments = new TypeNode[implementation.TypeParams.OrEmpty().Length];
+        var missing = new Dictionary<NullableRepresentationFrame.Slot, List<int>>();
+        for (var i = 0; i < arguments.Length; ++i)
+        {
+            var slot = target?.PhysicalSlot(i) ?? new NullableRepresentationFrame.Slot(i, Role.Ordinary);
+            var role = slot.Representation;
+            if (role == Role.Storage && slotFrame?.StorageIndices.Contains(slot.SourceIndex) != true) role = Role.Ordinary;
+            if (role == Role.NullableStorage && slotFrame?.NullableStorageIndices.Contains(slot.SourceIndex) != true) role = Role.Nullable;
+            var variable = new TypeNode.Tv("method", slot.SourceIndex);
+            var key = new NullableRepresentationFrame.Slot(slot.SourceIndex, role);
+            if (role == Role.Ordinary || slotFrame?.Companions.Contains(key) == true)
+                arguments[i] = slotFrame?.Variable(variable, role) ?? variable;
+            else
+            {
+                if (!missing.TryGetValue(key, out var indices)) missing[key] = indices = [];
+                indices.Add(i);
+            }
+        }
+        // Stage one dynamic choice per method. Nesting both continuations in
+        // the same body would duplicate the remaining call tree at every step.
+        var choices = missing.ToArray();
+        var arity = slotParameters?.Length ?? 0;
+        IBirExpression Forward(int step)
+        {
+            if (step == choices.Length)
+            {
+                if (!implementation.TypeParams.HasValue) return call;
+                var closed = choices.Length == 0 ? call : (BirCallInstance)call.DeepClone();
+                closed.TypeArgs = arguments.ToArray();
+                closed.DynRet = FBoundStarProjectionErasure.SubstituteMethodTypeArguments(call.DynRet.Value, arguments);
+                return closed;
+            }
+            var (slot, positions) = choices[step];
+            var ordinary = new TypeNode.Tv("method", slotFrame?.SourcePosition(slot.SourceIndex) ?? slot.SourceIndex);
+            if (step + 1 == choices.Length)
+                return NullableBodyDispatch.SelectRepresentation(refs, slot.Representation, ordinary, result, chosen => {
+                    foreach (var index in positions) arguments[index] = chosen;
+                    return Forward(step + 1);
+                });
+
+            foreach (var index in positions) arguments[index] = new TypeNode.Tv("method", arity + step);
+            var helperName = Fresh(name + "$arg" + step, owner.Methods.Select(m => m.Name.OrDefault()));
+            var helper = new BirFunctionDeclaration {
+                Name = helperName, Vis = "private", Generated = true, Static = false, Virtual = false,
+                Abstract = false, Override = false, Attrs = Array.Empty<BirAttribute>(),
+                DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(implementation.DeclarationId.Value, helperName),
+                Params = bridgeParameters.Select(p => (BirParameter)p.DeepClone()).ToArray(), Ret = result,
+                TypeParams = (slotParameters ?? []).Select(p => (BirTypeParameter)p.DeepClone())
+                    .Concat(Enumerable.Range(0, step + 1).Select(i => new BirTypeParameter { Name = "$arg" + i })).ToArray(),
+                Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(Forward(step + 1)) } },
+            };
+            // Each nullable argument is either V itself or object. Preserve
+            // the same V : nullable-V proof as the callee's generic frame.
+            for (int i = 0; i <= step; ++i)
+            {
+                var witness = choices[i].Key;
+                if (witness.Representation != Role.Nullable) continue;
+                var row = helper.TypeParams.Value[slotFrame?.SourcePosition(witness.SourceIndex) ?? witness.SourceIndex];
+                row.Constraints = row.Constraints.OrEmpty().Append(new TypeNode.Tv("method", arity + i)).ToArray();
+            }
+            if (SourceSuspend(implementation))
+            {
+                helper.Mods = new BirModifiers { Suspend = true };
+                helper.SuspendRet = result;
+                helper.SuspendResult = logicalResult;
+            }
+            helper = MaterializedExecutable.NormalizeSource(helper);
+            PublishSourceBridge(owner, helper, onMaterialized);
+            return NullableBodyDispatch.SelectRepresentation(refs, slot.Representation, ordinary, result, chosen => {
+                var next = ClrMemberResolution.LocalForwardingCall(ownerType, helper, false,
+                    bridgeParameters.Select(p => (IBirExpression)new BirLocal { Name = p.Name }).ToArray(),
+                    bridgeParameters.Select(FunctionSignatureIdentity.SignatureType).ToArray(), result);
+                next.TypeArgs = Enumerable.Range(0, arity + step).Select(i => (TypeNode)new TypeNode.Tv("method", i)).Append(chosen).ToArray();
+                if (SourceSuspend(implementation)) next.SuspendCall = true;
+                return next;
+            });
+        }
         var bridge = new BirFunctionDeclaration { Name = name, Static = false, Override = false, Virtual = true,
             Abstract = false, Vis = "private", Generated = true, Params = bridgeParameters,
-            Ret = BirGraphValue.CopyType(result), Body = new IBirStatement[] { new BirReturn { Value = call } },
+            Ret = BirGraphValue.CopyType(result), Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(Forward(0)) } },
             Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
             OverrideAdapterGroup = new KotlinOverrideSlotBridge.OverrideAdapterOrigin(implementation.DeclarationId.OrDefault()),
             ClrInterfaceImpls = Array.Empty<BirMethodImpl>() };
@@ -398,8 +488,7 @@ static partial class CovariantInterfaceReturnBridge
             bridge.SuspendResult = BirGraphValue.CopyType(logicalResult
                 ?? throw new InvalidOperationException("suspend covariant bridge has no logical slot result"));
         }
-        if (implementation.TypeParams.HasValue)
-            bridge.TypeParams = implementation.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
+        if (slotParameters != null) bridge.TypeParams = slotParameters;
         return MaterializedExecutable.NormalizeSource(bridge);
     }
 

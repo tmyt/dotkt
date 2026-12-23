@@ -31,6 +31,10 @@ optional parameter metadata row. Setter-only properties and named attribute
 arguments now honor the setter's nullable context when the parameter has no
 explicit nullability annotation.
 
+Generic interface calls now reach covariant implementations even when the
+narrower result requires additional storage arguments, including default
+implementations in another assembly.
+
 Calling a top-level `CharSequence` extension property on a string now uses
 the getter's actual parameter type, avoiding invalid IL and incorrect results.
 
