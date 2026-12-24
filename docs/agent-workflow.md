@@ -220,6 +220,11 @@ waiting, within the bounded concurrency described in section 1.
 
 ## Requested releases
 
+For an independent build JRE release, follow the
+[JRE release checklist](../packaging/DotKt.Build.Jre/MAINTAINING.md#publishing-a-jre-version)
+and the [JRE workflow](../.github/workflows/release-jre.yml).
+The following steps apply to the five DotKt packages.
+
 Release only when requested, using the existing
 [release workflow](../.github/workflows/release.yml), not a parallel publishing
 path. Preserve required PDBs, resources, references, and validation; do not save

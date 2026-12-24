@@ -41,7 +41,7 @@ jobs:
         with:
           name: test-feeds
           path: build
-      - name: Attach the tested host packages and Temurin sources, then push the host packages
+      - name: Attach the verified host packages and Temurin sources, then push the host packages
         env:
           GH_TOKEN: ${{ github.token }}
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}

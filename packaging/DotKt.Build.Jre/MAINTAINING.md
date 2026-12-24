@@ -57,8 +57,19 @@ For a local preflight, run `python3 packaging/DotKt.Build.Jre/release.py`
 (Python 3.11+) after packing the runtimes and sources at the same commit.
 This checks the manifest, package identities, commit and source hashes.
 
-If the feed push stops partway through, rerun the failed publish job while
-the verified artifacts are available. The job checks the release files
+If the feed push stops partway through, rerun the failed publish job within
+the 30-day release artifact retention window. The job checks the release files
 byte for byte and skips duplicate NuGet versions. A fresh build can change
 package bytes. Investigate any mismatch or incomplete draft before retrying.
-Do not overwrite published files.
+Keep the GitHub Release intact after any feed push. Do not overwrite published files.
+
+The JRE workflow uses the DotKt production feed directly. The main release
+workflow's `NUGET_FEED_URL` override has no effect here. Each push, including
+a duplicate, requires a byte-identical download from the public feed.
+
+Before reporting a release complete, confirm the tag commit, successful jobs,
+all GitHub Release assets and all public feed checks. Smoke-test both templates
+in empty package caches with only the public feed configured and no system Java.
+Use an SDK that selects the release, or supply `-p:_DotKtJreVersion=<version>`
+for the smoke if the SDK pin has yet to advance. Restore, build with
+`--no-restore` and run the outputs.

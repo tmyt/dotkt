@@ -44,14 +44,36 @@ def check_inputs(manifest, directory, commit):
     return packages, sources
 
 
-def publish(tag, packages, sources):
+def check_tag(tag, commit):
+    # Resolve the annotated tag again after verification and any environment approval.
+    ref = f"refs/tags/{tag}^{{}}"
+    remote = subprocess.check_output(["git", "ls-remote", "--tags", "origin", ref], text=True)
+    if remote.split() != [commit, ref]:
+        raise ValueError(f"Expected annotated tag {tag} pointing at {commit}")
+
+
+def check_feed(package, version, directory):
+    # --skip-duplicate also succeeds for conflicting bytes. Check the actual public V3 content.
+    base = "https://dotkt.utatane.dev/nuget/flat"
+    name = package.name.removesuffix(f".{version}.nupkg").lower()
+    url = f"{base}/{name}/{version}/{package.name.lower()}"
+    downloaded = directory / "feed.nupkg"
+    subprocess.run(["curl", "-fsSL", "--retry", "5", "--retry-all-errors",
+                    "--max-time", "180", "-o", downloaded, url], check=True)
+    if digest(downloaded) != digest(package):
+        raise ValueError(f"Public feed differs from the release for {package.name}")
+
+
+def publish(version, commit, packages, sources):
+    tag = f"jre-v{version}"
     if os.environ.get("GITHUB_REF") != f"refs/tags/{tag}" or not os.environ.get("NUGET_API_KEY"):
         raise ValueError(f"Publishing requires tag {tag} and NUGET_API_KEY")
+    check_tag(tag, commit)
     assets = packages + sources
     # gh creates a draft, attaches the files, then publishes. Never replace an existing release.
     if subprocess.run(["gh", "release", "view", tag], stdout=subprocess.DEVNULL).returncode:
         subprocess.run(["gh", "release", "create", tag, "--verify-tag", "--latest=false",
-                        "--title", f"DotKt.Build.Jre {tag.removeprefix('jre-v')}",
+                        "--title", f"DotKt.Build.Jre {version}",
                         "--notes", "Host JRE packages for kotc and their corresponding Eclipse Temurin sources.",
                         *assets], check=True)
 
@@ -64,12 +86,14 @@ def publish(tag, packages, sources):
         for asset in assets:
             if digest(Path(tmp) / asset.name) != digest(asset):
                 raise ValueError(f"Release asset differs from the tested file: {asset.name}")
+        check_tag(tag, commit)
         for package in packages:
             # Do not include the API key in a CalledProcessError traceback.
             result = subprocess.run(["dotnet", "nuget", "push", package, "--source", FEED,
                                      "--api-key", os.environ["NUGET_API_KEY"], "--skip-duplicate"])
             if result.returncode:
                 raise RuntimeError(f"NuGet push failed for {package.name}")
+            check_feed(package, version, Path(tmp))
 
 
 def main():
@@ -82,7 +106,7 @@ def main():
     packages, sources = check_inputs(manifest, HERE.parents[1] / "build/jre" / version, commit)
     print(f"JRE {version}: {len(packages)} host packages and {len(sources)} source archives verified")
     if args.publish:
-        publish(f"jre-v{version}", packages, sources)
+        publish(version, commit, packages, sources)
 
 
 if __name__ == "__main__":
