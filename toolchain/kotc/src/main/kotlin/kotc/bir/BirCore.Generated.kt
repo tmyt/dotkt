@@ -2473,7 +2473,8 @@ data class BirConstructor(
     val declarationSourceName: String? = null,
     val vis: String? = null,
     val attrs: List<BirAttribute>? = null,
-    val primary: Boolean? = null
+    val primary: Boolean? = null,
+    val preStmts: List<BirStatement>? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2572,6 +2573,15 @@ data class BirConstructor(
         primary?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"primary\":")
             output.append(value)
+        }
+        preStmts?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"preStmts\":")
+            output.append('[')
+            value.forEachIndexed { index0, item0 ->
+                if (index0 > 0) output.append(',')
+                item0.writeJson(output)
+            }
+            output.append(']')
         }
         output.append('}')
     }

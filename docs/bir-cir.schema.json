@@ -950,7 +950,8 @@
         "declarationId": { "type": "string" }, "declarationSourceName": { "type": "string" }, "vis": { "type": "string" },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },
-        "primary": { "type": "boolean", "$comment": "Exact IrConstructor.isPrimary source fact, including false. Absent on a purely physical synthesized constructor; bir2cir transports the source fact into trusted constructor identity metadata before CIR." }
+        "primary": { "type": "boolean", "$comment": "Exact IrConstructor.isPrimary source fact, including false. Absent on a purely physical synthesized constructor; bir2cir transports the source fact into trusted constructor identity metadata before CIR." },
+        "preStmts": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" }, "$comment": "IR statements preceding the constructor delegation, before evaluation of its arguments." }
       },
       "required": ["params", "baseArgs", "body"], "additionalProperties": false
     },
@@ -984,7 +985,7 @@
         "annotationBackingRole": { "enum": ["field", "delegate"], "$comment": "BIR-only source annotation site of a property's ordinary or delegated storage." },
         "ctxFnType": { "type": "integer", "minimum": 1, "$comment": "Source context count for the function-valued field itself; consumed into slot metadata before CIR." },
         "executableFieldId": { "type": "string", "$comment": "Stable source identity of implementation storage, published only when referenced by a persisted executable body." },
-        "valueClassStorage": { "type": "string", "$comment": "BIR-only source name of the underlying value-class property whose selected storage is this field." }
+        "valueClassStorage": { "type": "string", "$comment": "BIR-only underlying property selected by InlineClassRepresentation. Full value classes have no such role." }
       },
       "required": ["name", "type"], "additionalProperties": false
     },

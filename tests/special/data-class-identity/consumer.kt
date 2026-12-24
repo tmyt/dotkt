@@ -5,6 +5,18 @@ fun nextPoint(): Point { reads++; return Point(8) }
 fun inheritedValue(box: AccessorChild<*>): Any? = box.value
 
 fun main() {
+    val interval = Interval(2, 5)
+    (val end, val start) = interval
+    check(start == 2 && end == 5 && interval.toString() == "Interval(start=2, end=5)")
+    val same: Any = Interval(2, 5)
+    check(interval == same && interval.hashCode() == same.hashCode() && interval != Interval(2, 6))
+    val base: OrderedInterval<Int> = interval
+    check(base == same)
+    try {
+        Interval(5, 2)
+        error("base initializer was skipped")
+    } catch (_: IllegalArgumentException) {}
+    check(Scalar(3).n == 3 && missing() == Missing)
     val point = Point()
     point.bodyState = 99
     val changed = point.copy(label = "changed")

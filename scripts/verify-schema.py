@@ -1191,8 +1191,7 @@ class V:
                                      "inheritedClassMethods must contain only selected declaration facts, not executable method bodies")
             # §2.7 PHASE SPLIT. The call-evaluation plan is BIR vocabulary: `callEval`/`bindRef` and the ctor
             # declaration's `delegationBindings` are lowered by CallEvalLowering, so a survivor in CIR means a plan
-            # reached ilemit, which has no notion of one. `preStmts` is the CIR form of a delegation's plan and is
-            # authored by that same pass, so it must not appear in kotc's BIR.
+            # reached ilemit, which has no notion of one. Constructor preStmts are shared by both stages.
             if f.endswith(".cir.json"):
                 if o.get("k") == "binOp" and o.get("op") == "===":
                     self.err(f, path, "identity comparison must have physical operands and lower to == before CIR")
@@ -1237,8 +1236,6 @@ class V:
                                     "memberMethodTypeParams", "memberReturnType", "memberSignature"):
                     if member_fact in o:
                         self.err(f, path, f"{member_fact} is a BIR frontend access fact and must be consumed before CIR")
-            if f.endswith(".bir.json") and "preStmts" in o:
-                self.err(f, path, "preStmts is the bir2cir-authored lowering of a delegation plan and must not appear in BIR")
             if "leave" in o and (f.endswith(".bir.json") or o.get("k") not in ("break", "continue", "goto", "brIf")
                                  or not isinstance(o["leave"], bool)):
                 self.err(f, path, "leave must be a Boolean CIR-only physical control-transfer fact")

@@ -1559,7 +1559,9 @@ Suspend lowering relies on this pass for the same transfers: it moves the statem
 their expression only when they contain a suspension. A `return`, `throw` or jump without one keeps its evaluation
 site, including inside a structured loop that suspend lowering leaves in place.
 
-**Phase.** `callEval`, `bindRef` and `delegationBindings` are BIR-only; `preStmts` is CIR-only. `CallEvalLowering`
+**Phase.** `callEval`, `bindRef` and `delegationBindings` are BIR-only. Constructor `preStmts` preserve IR
+statements before delegation (including full value class field initialization); materialized argument
+bindings follow those statements in CIR. `CallEvalLowering`
 asserts the split at its own exit, and `scripts/verify-schema.py` enforces it structurally on both documents. Stage 0's
 plans are made and lowered within one pass, so they too never appear in a serialized document.
 

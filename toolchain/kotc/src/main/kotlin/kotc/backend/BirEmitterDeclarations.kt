@@ -3,6 +3,7 @@ package kotc.backend
 import kotc.bir.*
 import org.jetbrains.kotlin.backend.common.collectTailRecursionCalls
 import org.jetbrains.kotlin.descriptors.ClassKind
+import org.jetbrains.kotlin.descriptors.InlineClassRepresentation
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
@@ -1217,8 +1218,10 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		// This exact association distinguishes backing storage from a field
 		// next to an unrelated property with the same name.
 		val backingGetter = p.getter?.takeIf { routed }?.let { declarationIdForPhysicalAllocation(it) }
-		val valueClassStorage = klass.valueClassRepresentation?.underlyingPropertyNamesToTypes
-			?.singleOrNull()?.first?.takeIf { it == p.name }?.asString()
+		// A full value class can also have one property, but it does not declare
+		// an inline underlying property in Kotlin metadata.
+		val valueClassStorage = (klass.valueClassRepresentation as? InlineClassRepresentation)
+			?.underlyingPropertyName?.takeIf { it == p.name }?.asString()
 		val fieldDeclaration = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			sourceFieldId = sourceFieldId(bf),
@@ -2642,9 +2645,14 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	savedCapSubst.forEach { (d, prev) -> if (prev != null) captureSubst[d] = prev else captureSubst.remove(d) }
 	val stmts = ArrayList<BirStatement>()
 	stmts.addAll(capAssigns)   // store captures before instance initializers, which may read them
+	// FIR2IR can initialize fields before super (observable through virtual
+	// dispatch from the base initializer). Preserve that boundary explicitly.
+	val beforeDelegation = ArrayList<BirStatement>()
+	var beforeCall = site != null
 	body?.statements?.forEach { s ->
 		when {
-			s === site?.statement -> {}
+			s === site?.statement -> beforeCall = false
+			beforeCall -> beforeDelegation.addAll(stmt(s))
 			s is IrInstanceInitializerCall -> stmts.addAll(instanceInitializerStatements(klass))
 			else -> stmts.addAll(stmt(s))
 		}
@@ -2681,6 +2689,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	// binding annotations on an alias constructor must reach bir2cir before the alias TypeDef is hoisted away; omitting
 	// this slot makes a consumer unable to distinguish a Kotlin copy contract from the physical CLR constructor shape.
 	return BirConstructor(params = params, declarationId = declarationIdForPhysicalAllocation(ctor), declarationSourceName = ".ctor",
+		preStmts = beforeDelegation.takeIf { it.isNotEmpty() },
 		baseArgs = baseArgs, thisArgs = thisArgs?.let { BirField.Value(it) } ?: BirField.Null,
 		delegationSig = delegationSig, delegationDeclarationId = delegationIdentity, delegationOuterSlot = delegationOuterSlot,
 		delegationNativeKey = delegating?.takeIf { baseArgs != null && !isThisDelegate }?.symbol?.owner?.let { nativeConstructorKey(it) },

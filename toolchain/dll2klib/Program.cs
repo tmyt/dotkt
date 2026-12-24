@@ -1742,9 +1742,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                     signatures.DecodeEntity(constraint.Type, typeContext, platform: false));
             }
         }
-        if (isKotlinValue)
-            AddValueClassRepresentation(handle, typeFacts!.ValueStorage
-                ?? throw new InvalidDataException("Kotlin value class has no selected underlying storage"), result, names, signatures, typeContext);
+        if (typeFacts?.ValueStorage is { } inlineStorage)
+            AddValueClassRepresentation(handle, inlineStorage, result, names, signatures, typeContext);
         var accessorPairs = KotlinAccessorPairs(handle, def, typeParameterIds);
         var customFieldAccessors = CustomFieldAccessors(def);
         var kotlinPropertyAccessorMethods = accessorPairs
