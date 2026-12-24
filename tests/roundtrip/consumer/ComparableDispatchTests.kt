@@ -317,5 +317,9 @@ class ComparableDispatchTests {
         assertTrue(compareReferenceImported(left, right) == -5)
         assertTrue(compareImported(1, 2) < 0)
         assertTrue(compareImported("a", "b") < 0)
+        val ordinal = "a".compareTo("B")
+        assertTrue(compareImported("a", "B") == ordinal)
+        assertTrue(compareInlineImported("a", "B") == ordinal)
+        assertTrue(compareReferenceImported("a", "B") == ordinal)
     }
 }

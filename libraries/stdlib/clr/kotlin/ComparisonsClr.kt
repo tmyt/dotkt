@@ -47,6 +47,11 @@ internal fun clrComparableComponentMatches(component: StarProjectionType): Boole
 @PublishedApi
 internal fun clrComparableClassifier(arrayShape: String): (Any?) -> Boolean = { clrComparableMatches(it, arrayShape) }
 
+// Both native String comparison interfaces are culture-sensitive. Share the
+// Kotlin String implementation with direct calls, including the exact result.
+@PublishedApi
+internal fun clrStringCompare(a: String, b: String): Int = a.compareTo(b)
+
 @PublishedApi
 internal fun clrErasedCompareTo(a: Any, b: Any?): Int {
     // Preserve native erased dispatch, including authored bridges and its exceptions.
