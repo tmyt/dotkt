@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.42-beta2 (2026-12-24)
+
 Generic interface calls with function parameters no longer fail to load
 their signature on x64. Overloads still dispatch to distinct implementations.
 
