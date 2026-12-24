@@ -1,6 +1,7 @@
 import NUnit.Framework.TestAttribute
 import DictionaryContracts.GenericOnlyDictionary
 import DictionaryContracts.DualDictionary
+import DictionaryContracts.DualWithRaw
 import DictionaryContracts.NativeDictionaries
 import DictionaryContracts.ReverseDictionary
 
@@ -107,7 +108,11 @@ class GenericOnlyDictionaryTests {
     }
 
     @TestAttribute fun exactStaticClosureSelectsAmongMultipleDictionaryContracts() {
-        val native = DualDictionary()
+        checkDictionaryContracts(DualDictionary())
+        checkDictionaryContracts(DualWithRaw())
+    }
+
+    private fun checkDictionaryContracts(native: DualDictionary) {
         native.Add("key", "text")
         val value: Any = native
         val texts = value as Map<String, String>

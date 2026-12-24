@@ -46,7 +46,7 @@ public class GenericOnlyDictionary<K, V> : IDictionary<K, V> where K : notnull
     }
 }
 
-public sealed class DualDictionary : GenericOnlyDictionary<string, string>, IDictionary<int, int>
+public class DualDictionary : GenericOnlyDictionary<string, string>, IDictionary<int, int>
 {
     private readonly Dictionary<int, int> numbers = new() { [7] = 42, [8] = 43 };
     int IDictionary<int, int>.this[int key] { get => numbers[key]; set => numbers[key] = value; }
@@ -64,6 +64,26 @@ public sealed class DualDictionary : GenericOnlyDictionary<string, string>, IDic
     bool ICollection<KeyValuePair<int, int>>.Remove(KeyValuePair<int, int> value) => ((ICollection<KeyValuePair<int, int>>)numbers).Remove(value);
     bool IDictionary<int, int>.TryGetValue(int key, out int value) => numbers.TryGetValue(key, out value);
     IEnumerator<KeyValuePair<int, int>> IEnumerable<KeyValuePair<int, int>>.GetEnumerator() => numbers.GetEnumerator();
+}
+
+// A raw face must not disambiguate the two generic contracts, even for an erased Kotlin view.
+public sealed class DualWithRaw : DualDictionary, IDictionary
+{
+    private readonly Hashtable raw = new() { ["raw"] = 9 };
+    object IDictionary.this[object key] { get => raw[key]; set => raw[key] = value; }
+    bool IDictionary.IsFixedSize => false;
+    bool IDictionary.IsReadOnly => false;
+    ICollection IDictionary.Keys => raw.Keys;
+    ICollection IDictionary.Values => raw.Values;
+    void IDictionary.Add(object key, object value) => raw.Add(key, value);
+    void IDictionary.Clear() => raw.Clear();
+    bool IDictionary.Contains(object key) => raw.Contains(key);
+    IDictionaryEnumerator IDictionary.GetEnumerator() => raw.GetEnumerator();
+    void IDictionary.Remove(object key) => raw.Remove(key);
+    int ICollection.Count => raw.Count;
+    bool ICollection.IsSynchronized => false;
+    object ICollection.SyncRoot => raw.SyncRoot;
+    void ICollection.CopyTo(Array array, int index) => raw.CopyTo(array, index);
 }
 
 public static class NativeDictionaries

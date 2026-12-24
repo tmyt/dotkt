@@ -48,7 +48,10 @@ private class ClrAuthoredMapCollectionIterator<T>(source: Any) : Iterator<T> {
 public fun <T> clrAuthoredMapCollection(source: Any): Any = ClrAuthoredMapCollection<T>(source)
 
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.KeyValuePair")
-internal class ClrAuthoredMapPair<K, V>(key: K, value: V)
+internal class ClrAuthoredMapPair<K, V>(key: K, value: V) {
+    @kotlin.clr.ClrProperty(kotlin.clr.READ, "Key") fun key(): K = error("CLR binding")
+    @kotlin.clr.ClrProperty(kotlin.clr.READ, "Value") fun value(): V = error("CLR binding")
+}
 
 private class ClrAuthoredMapIterator<K, V>(source: Any) : Iterator<ClrAuthoredMapPair<K, V>> {
     private val iterator = clrProjectedIterator<Map.Entry<*, *>>(source)

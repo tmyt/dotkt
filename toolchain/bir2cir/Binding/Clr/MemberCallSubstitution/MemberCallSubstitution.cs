@@ -482,10 +482,8 @@ static partial class MemberCallSubstitution
         (member, propertyAccess, count, mutable) switch
     {
         ("get", _, 1, _) => "clrMapGet",
-        // size / containsKey are UNBOUND (no @ClrIntrinsic) — a direct Count/ContainsKey reads through the
-        // INVARIANT generic IDictionary<K,V> and throws EntryPointNotFound on a value-type-mismatched map (a
-        // groupBy result). Route to the covariance-safe non-generic helpers (ICollection.Count / IDictionary
-        // .Contains). This also makes mapValues' transitive `mapCapacity(this.size)` covariance-safe.
+        // A static Map type is a preference, not proof of an invariant CLR construction.
+        // Count and lookup must use the same selected dictionary as mutation and enumeration.
         ("size", "get", 0, _) => "clrMapSize",
         ("containsKey", _, 1, _) => "clrMapContainsKey",
         ("isEmpty", _, 0, _) => "clrMapIsEmpty",

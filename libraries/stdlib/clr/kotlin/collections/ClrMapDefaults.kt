@@ -13,20 +13,20 @@ import DotKt.Runtime.CompilerServices.projectedViewEnumeratorErased
 import DotKt.Runtime.CompilerServices.structuralEquals
 
 // Native access operations retain Kotlin return conventions and covariance-safe boxed values.
-internal fun <V> ClrNativeMapAccess.clrMapItem(key: Any?): V {
+internal fun <V> ClrNativeMapAccess<*, *>.clrMapItem(key: Any?): V {
     @Suppress("UNCHECKED_CAST")
     return this.rawGet(key) as V
 }
 
-internal fun ClrNativeMapAccess.clrMapSetItem(key: Any?, value: Any?): Unit = this.rawSet(key, value)
+internal fun ClrNativeMapAccess<*, *>.clrMapSetItem(key: Any?, value: Any?): Unit = this.rawSet(key, value)
 
-internal fun ClrNativeMapAccess.clrMapRemoveKey(key: Any?): Boolean {
+internal fun ClrNativeMapAccess<*, *>.clrMapRemoveKey(key: Any?): Boolean {
     val had = this.Contains(key)
     this.rawRemove(key)
     return had
 }
 
-internal fun <K> ClrNativeMapAccess.clrMapNativeKeys(): Iterable<K> {
+internal fun <K> ClrNativeMapAccess<*, *>.clrMapNativeKeys(): Iterable<K> {
     val e = this.GetEnumerator()
     val out = ArrayList<K>()
     @Suppress("UNCHECKED_CAST")
@@ -38,26 +38,26 @@ internal fun <K> ClrNativeMapAccess.clrMapNativeKeys(): Iterable<K> {
 
 public fun <K, V> clrMapGet(m: Any, key: Any?, preferredView: Any? = null): V? {
     if (m is KotlinMapDefaultSlots) return m.dotktMapGet(key) as V?
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     @Suppress("UNCHECKED_CAST")
     return if (d.Contains(key)) (d.rawGet(key) as V) else null
 }
 
 public fun <K, V> clrMapIsEmpty(m: Any, preferredView: Any? = null): Boolean =
-    if (m is KotlinMapDefaultSlots) m.dotktMapIsEmpty() else ClrNativeMapAccess(m, preferredView).count() == 0
+    if (m is KotlinMapDefaultSlots) m.dotktMapIsEmpty() else ClrNativeMapAccess<K, V>(m, preferredView).count() == 0
 
 public fun <K, V> clrMapSize(m: Any, preferredView: Any? = null): Int =
-    if (m is KotlinMapDefaultSlots) m.dotktMapSize() else ClrNativeMapAccess(m, preferredView).count()
+    if (m is KotlinMapDefaultSlots) m.dotktMapSize() else ClrNativeMapAccess<K, V>(m, preferredView).count()
 
 public fun <K, V> clrMapContainsKey(m: Any, key: Any?, preferredView: Any? = null): Boolean =
-    if (m is KotlinMapDefaultSlots) m.dotktMapContainsKey(key) else ClrNativeMapAccess(m, preferredView).Contains(key)
+    if (m is KotlinMapDefaultSlots) m.dotktMapContainsKey(key) else ClrNativeMapAccess<K, V>(m, preferredView).Contains(key)
 
 public fun <K, V> clrMapContainsValue(m: Any, value: Any?, preferredView: Any? = null): Boolean {
     if (m is KotlinMapDefaultSlots) return m.dotktMapContainsValue(value)
-    return ClrNativeMapAccess(m, preferredView).hasValue(value)
+    return ClrNativeMapAccess<K, V>(m, preferredView).hasValue(value)
 }
 
-private fun ClrNativeMapAccess.hasValue(value: Any?): Boolean {
+private fun ClrNativeMapAccess<*, *>.hasValue(value: Any?): Boolean {
     val e = GetEnumerator()
     try { while (e.MoveNext()) if (e.value() == value) return true } finally { e.close() }
     return false
@@ -65,25 +65,25 @@ private fun ClrNativeMapAccess.hasValue(value: Any?): Boolean {
 
 public fun <K, V> clrMapGetOrDefault(m: Any, key: Any?, defaultValue: V, preferredView: Any? = null): V {
     if (m is KotlinMapDefaultSlots) return m.dotktMapGetOrDefault(key, defaultValue) as V
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     @Suppress("UNCHECKED_CAST")
     return if (d.Contains(key)) (d.rawGet(key) as V) else defaultValue
 }
 
 public fun <K, V> clrMapKeys(m: Any, preferredView: Any? = null): Set<K> =
-    if (m is KotlinMapDefaultSlots) m.dotktMapKeys() as Set<K> else ClrReadOnlyMapKeys(ClrNativeMapAccess(m, preferredView))
+    if (m is KotlinMapDefaultSlots) m.dotktMapKeys() as Set<K> else ClrReadOnlyMapKeys(ClrNativeMapAccess<K, V>(m, preferredView))
 
 public fun <K, V> clrMapValues(m: Any, preferredView: Any? = null): Collection<V> =
-    if (m is KotlinMapDefaultSlots) m.dotktMapValues() as Collection<V> else ClrReadOnlyMapValues(ClrNativeMapAccess(m, preferredView))
+    if (m is KotlinMapDefaultSlots) m.dotktMapValues() as Collection<V> else ClrReadOnlyMapValues(ClrNativeMapAccess<K, V>(m, preferredView))
 
 public fun <K, V> clrMapEntries(m: Any, preferredView: Any? = null): Set<Map.Entry<K, V>> =
-    if (m is KotlinMapDefaultSlots) m.dotktMapEntries() as Set<Map.Entry<K, V>> else ClrReadOnlyMapEntries(ClrNativeMapAccess(m, preferredView))
+    if (m is KotlinMapDefaultSlots) m.dotktMapEntries() as Set<Map.Entry<K, V>> else ClrReadOnlyMapEntries(ClrNativeMapAccess<K, V>(m, preferredView))
 
 // ---- MutableMap defaults ------------------------------------------------------------------------------------------
 
 public fun <K, V> clrMapPut(m: Any, key: K, value: V, preferredView: Any? = null): V? {
     if (m is KotlinMutableMapSlots) return m.dotktMapPut(key, value) as V?
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     if (d.Contains(key)) {
         val old = d.clrMapItem<V>(key)
         d.clrMapSetItem(key, value)
@@ -95,7 +95,7 @@ public fun <K, V> clrMapPut(m: Any, key: K, value: V, preferredView: Any? = null
 
 public fun <K, V> clrMapRemove(m: Any, key: Any?, preferredView: Any? = null): V? {
     if (m is KotlinMutableMapSlots) return m.dotktMapRemove(key) as V?
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     if (d.Contains(key)) {
         val old = d.clrMapItem<V>(key)
         d.clrMapRemoveKey(key)
@@ -106,13 +106,13 @@ public fun <K, V> clrMapRemove(m: Any, key: Any?, preferredView: Any? = null): V
 
 public fun <K, V> clrMapRemoveKV(m: Any, key: Any?, value: Any?, preferredView: Any? = null): Boolean {
     if (m is KotlinMutableMapSlots) return m.dotktMapRemoveEntry(key, value)
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     return if (d.Contains(key) && d.clrMapItem<V>(key) == value) { d.clrMapRemoveKey(key); true } else false
 }
 
 public fun <K, V> clrMapPutAll(m: Any, from: Any, preferredView: Any? = null, fromView: Any? = null): Unit {
     if (m is KotlinMutableMapSlots) { m.dotktMapPutAll(from); return }
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     if (from is KotlinMapDefaultSlots) {
         val iterator = clrProjectedIterator<Map.Entry<*, *>>(from.dotktMapEntries())
         while (iterator.hasNext()) {
@@ -121,19 +121,19 @@ public fun <K, V> clrMapPutAll(m: Any, from: Any, preferredView: Any? = null, fr
         }
         return
     }
-    val s = ClrNativeMapAccess(from, fromView)
+    val s = ClrNativeMapAccess<Any?, Any?>(from, fromView, exact = false)
     for (k in s.clrMapNativeKeys<K>()) d.clrMapSetItem(k, s.clrMapItem<V>(k))
 }
 
 public fun <K, V> clrMapPutIfAbsent(m: Any, key: K, value: V, preferredView: Any? = null): V? {
     if (m is KotlinMutableMapSlots) return m.dotktMapPutIfAbsent(key, value) as V?
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     return if (d.Contains(key)) d.clrMapItem<V>(key) else { d.clrMapSetItem(key, value); null }
 }
 
 public fun <K, V> clrMapReplace(m: Any, key: Any?, value: V, preferredView: Any? = null): V? {
     if (m is KotlinMutableMapSlots) return m.dotktMapReplace(key, value) as V?
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     if (!d.Contains(key)) return null
     val previous = d.clrMapItem<V>(key)
     d.clrMapSetItem(key, value)
@@ -142,14 +142,14 @@ public fun <K, V> clrMapReplace(m: Any, key: Any?, value: V, preferredView: Any?
 
 public fun <K, V> clrMapReplaceKVV(m: Any, key: Any?, oldValue: Any?, newValue: V, preferredView: Any? = null): Boolean {
     if (m is KotlinMutableMapSlots) return m.dotktMapReplaceEntry(key, oldValue, newValue)
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     return if (d.Contains(key) && d.clrMapItem<V>(key) == oldValue) { d.clrMapSetItem(key, newValue); true } else false
 }
 
 /** A missing key inserts [value]; otherwise a null remap result removes the entry. */
 public fun <K, V> clrMapMerge(m: Any, key: K, value: V, remappingFunction: (V, V) -> V?, preferredView: Any? = null): V? {
     if (m is KotlinMutableMapSlots) return m.dotktMapMerge(key, value, remappingFunction as (Any?, Any?) -> Any?) as V?
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     if (!d.Contains(key)) {
         d.clrMapSetItem(key, value)
         return value
@@ -170,7 +170,7 @@ public fun <K, V> clrMapMerge(m: Any, key: K, value: V, remappingFunction: (V, V
  */
 public fun <K, V> clrMapMutableEntries(m: Any, preferredView: Any? = null): MutableSet<MutableMap.MutableEntry<K, V>> {
     if (m is KotlinMutableMapSlots) return m.dotktMapMutableEntries() as MutableSet<MutableMap.MutableEntry<K, V>>
-    val d = ClrNativeMapAccess(m, preferredView)
+    val d = ClrNativeMapAccess<K, V>(m, preferredView)
     val e = d.GetEnumerator()
     val out = LinkedHashSet<MutableMap.MutableEntry<K, V>>()
     @Suppress("UNCHECKED_CAST")
@@ -184,21 +184,21 @@ public fun <K, V> clrMapMutableEntries(m: Any, preferredView: Any? = null): Muta
  * Adding a key has no corresponding value and is therefore unsupported, matching Kotlin's MutableMap.keys contract.
  */
 public fun <K, V> clrMapMutableKeys(m: Any, preferredView: Any? = null): MutableSet<K> =
-    if (m is KotlinMutableMapSlots) m.dotktMapMutableKeys() as MutableSet<K> else ClrMutableMapKeySet(ClrNativeMapAccess(m, preferredView))
+    if (m is KotlinMutableMapSlots) m.dotktMapMutableKeys() as MutableSet<K> else ClrMutableMapKeySet(ClrNativeMapAccess<K, V>(m, preferredView))
 
 public fun <K, V> clrMapMutableValues(m: Any, preferredView: Any? = null): MutableCollection<V> =
     if (m is KotlinMutableMapSlots) m.dotktMapMutableValues() as MutableCollection<V>
-    else ClrNativeMapValueCollection(ClrNativeMapAccess(m, preferredView))
+    else ClrNativeMapValueCollection(ClrNativeMapAccess<K, V>(m, preferredView))
 
 public fun <K, V> clrMapClear(m: Any, preferredView: Any? = null) {
-    if (m is KotlinMutableMapSlots) m.dotktMapClear() else ClrNativeMapAccess(m, preferredView).rawClear()
+    if (m is KotlinMutableMapSlots) m.dotktMapClear() else ClrNativeMapAccess<K, V>(m, preferredView).rawClear()
 }
 
 // ---- pure-Kotlin backing types --------------------------------------------------------------------------------------
 
 /** A live entry keeps its selected dictionary access plan, including after a generic-only
  *  receiver crosses a Kotlin boundary. Key/value narrowing happens at the Kotlin view. */
-private class ClrMutableMapEntry<K, V>(private val raw: ClrNativeMapAccess, override val key: K) :
+private class ClrMutableMapEntry<K, V>(private val raw: ClrNativeMapAccess<*, *>, override val key: K) :
     MutableMap.MutableEntry<K, V> {
     @Suppress("UNCHECKED_CAST")
     override val value: V get() = raw.rawGet(key) as V
@@ -252,7 +252,7 @@ private inline fun allMapViewCandidates(view: Any, elements: Any, accepts: (Any?
     } finally { if (cursor is AutoCloseable) cursor.close() }
 }
 
-private abstract class ClrReadOnlyMapSet<E>(protected val raw: ClrNativeMapAccess) : AbstractSet<E>() {
+private abstract class ClrReadOnlyMapSet<E>(protected val raw: ClrNativeMapAccess<*, *>) : AbstractSet<E>() {
     override val size: Int get() = raw.count()
     protected abstract fun hasElement(element: Any?): Boolean
     override fun contains(element: E): Boolean = hasElement(element)
@@ -262,19 +262,19 @@ private abstract class ClrReadOnlyMapSet<E>(protected val raw: ClrNativeMapAcces
     override fun equals(other: Any?): Boolean = structuralEquals(this, other, 1)
 }
 
-private class ClrReadOnlyMapKeys<K>(raw: ClrNativeMapAccess) : ClrReadOnlyMapSet<K>(raw) {
+private class ClrReadOnlyMapKeys<K>(raw: ClrNativeMapAccess<*, *>) : ClrReadOnlyMapSet<K>(raw) {
     override fun hasElement(element: Any?): Boolean = raw.Contains(element)
     override fun iterator(): Iterator<K> = ClrReadOnlyMapIterator(raw.GetEnumerator()) { it.key() as K }
 }
 
-private class ClrReadOnlyMapValues<V>(private val raw: ClrNativeMapAccess) : AbstractCollection<V>() {
+private class ClrReadOnlyMapValues<V>(private val raw: ClrNativeMapAccess<*, *>) : AbstractCollection<V>() {
     override val size: Int get() = raw.count()
     override fun iterator(): Iterator<V> = ClrReadOnlyMapIterator(raw.GetEnumerator()) { it.value() as V }
     override fun contains(element: V): Boolean = raw.hasValue(element)
     override fun containsAll(elements: Collection<V>): Boolean = allMapViewCandidates(this, elements) { raw.hasValue(it) }
 }
 
-private class ClrReadOnlyMapEntries<K, V>(raw: ClrNativeMapAccess) : ClrReadOnlyMapSet<Map.Entry<K, V>>(raw) {
+private class ClrReadOnlyMapEntries<K, V>(raw: ClrNativeMapAccess<*, *>) : ClrReadOnlyMapSet<Map.Entry<K, V>>(raw) {
     override fun hasElement(element: Any?): Boolean {
         if (element !is Map.Entry<*, *>) return false
         val key = element.key
@@ -284,14 +284,14 @@ private class ClrReadOnlyMapEntries<K, V>(raw: ClrNativeMapAccess) : ClrReadOnly
         ClrReadOnlyMapIterator(raw.GetEnumerator()) { ClrReadOnlyMapEntry<K, V>(raw, it.key() as K) }
 }
 
-private class ClrReadOnlyMapEntry<K, V>(private val raw: ClrNativeMapAccess, override val key: K) : Map.Entry<K, V> {
+private class ClrReadOnlyMapEntry<K, V>(private val raw: ClrNativeMapAccess<*, *>, override val key: K) : Map.Entry<K, V> {
     override val value: V get() = raw.rawGet(key) as V
     override fun equals(other: Any?): Boolean = AbstractMap.entryEquals(this, other)
     override fun hashCode(): Int = AbstractMap.entryHashCode(this)
     override fun toString(): String = key.toString() + "=" + value.toString()
 }
 
-private class ClrMapNativeValueIterator<V>(private val raw: ClrNativeMapAccess) : MutableIterator<V> {
+private class ClrMapNativeValueIterator<V>(private val raw: ClrNativeMapAccess<*, *>) : MutableIterator<V> {
     private val keys = raw.clrMapNativeKeys<Any?>().iterator()
     private var lastKey: Any? = null
     private var canRemove = false
@@ -309,7 +309,7 @@ private class ClrMapNativeValueIterator<V>(private val raw: ClrNativeMapAccess) 
     }
 }
 
-private class ClrNativeMapValueCollection<V>(private val raw: ClrNativeMapAccess) : AbstractMutableCollection<V>() {
+private class ClrNativeMapValueCollection<V>(private val raw: ClrNativeMapAccess<*, *>) : AbstractMutableCollection<V>() {
     override val size: Int get() = raw.count()
     override fun isEmpty(): Boolean = size == 0
     override fun iterator(): MutableIterator<V> = ClrMapNativeValueIterator(raw)
@@ -350,7 +350,7 @@ private class ClrNativeMapValueCollection<V>(private val raw: ClrNativeMapAccess
     override fun clear() = raw.rawClear()
 }
 
-private class ClrMutableMapKeySet<K>(private val raw: ClrNativeMapAccess) : MutableSet<K> {
+private class ClrMutableMapKeySet<K>(private val raw: ClrNativeMapAccess<*, *>) : MutableSet<K> {
     override fun equals(other: Any?): Boolean = DotKt.Runtime.CompilerServices.structuralEquals(this, other, 1)
     override fun hashCode(): Int = DotKt.Runtime.CompilerServices.structuralHash(this, 1)
     override fun toString(): String = DotKt.Runtime.CompilerServices.defaultKotlinCollectionDescription(this)

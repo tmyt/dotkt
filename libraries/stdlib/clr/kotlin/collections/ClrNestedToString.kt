@@ -22,9 +22,7 @@ internal interface ClrRawEnumerator {
     @kotlin.clr.ClrProperty(kotlin.clr.READ, "Current") fun current(): Any?
 }
 
-/** Non-generic `System.Collections.IDictionary` — detection facade + its `IDictionaryEnumerator` (Key/Value: Any?).
- *  `Contains(object)` / `get_Item(object): object` are the covariance-safe key-test / value-read (every `Dictionary<K,V>`
- *  implements this base interface regardless of V, so they never hit the generic value-type invariance of IDictionary<K,V>). */
+/** The object slots of non-generic dictionaries, used only in the absence of a generic contract. */
 @kotlin.clr.ClrTypeAlias("System.Collections.IDictionary")
 internal interface ClrRawDictionary {
     fun GetEnumerator(): ClrRawDictionaryEnumerator

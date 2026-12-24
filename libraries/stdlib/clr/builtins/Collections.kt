@@ -107,18 +107,14 @@ public actual interface MutableSet<E> : Set<E>, MutableCollection<E> {
 // are a separate physical surface; they do not rename Kotlin declarations or select their view contracts.
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.IDictionary")
 public actual interface Map<K, out V> {
-    // size / containsKey are NOT bound to @ClrIntrinsic("Count") / @ClrIntrinsic("ContainsKey"): a DIRECT bind reads
-    // through the INVARIANT generic IDictionary<K,V>, which throws EntryPointNotFound on a value-type-mismatched map
-    // (a groupBy result: runtime Dictionary<K,IList<V>> read as IDictionary<K,IReadOnlyList<V>>). Instead bir2cir Rule 5m
-    // routes `get_size`/`containsKey` on a Map/MutableMap owner to the COVARIANCE-SAFE ClrMapDefaults.clrMapSize /
-    // clrMapContainsKey (non-generic ICollection.Count / IDictionary.Contains). This also makes `mapValues`' transitive
-    // `mapCapacity(this.size)` covariance-safe. (isEmpty is already routed to clrMapIsEmpty via Rule 5m.)
+    // A widened Kotlin view (e.g. groupBy's List<V>) need not match the invariant IDictionary
+    // actually implemented. ClrMapDefaults selects the real contract for size and lookup alike.
     public actual val size: Int
     public actual fun isEmpty(): Boolean
     public actual fun containsKey(key: K): Boolean
     public actual fun containsValue(value: @UnsafeVariance V): Boolean
     // Kotlin `get` returns null on a missing key; IDictionary's get_Item THROWS. NOT bound — routed to
-    // ClrMapDefaults.clrMapGet (ContainsKey + raw get_Item).
+    // ClrMapDefaults.clrMapGet (ContainsKey + get_Item on the same contract).
     public actual operator fun get(key: K): V?
     // ClrMapDefaults preserves authored getters and provides covariance-safe snapshots for BCL-backed maps.
     public actual val keys: Set<K>

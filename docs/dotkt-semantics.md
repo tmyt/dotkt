@@ -1188,9 +1188,13 @@ Consequences and remaining implementation limitations:
 - **Authored maps preserve their original views and overrides.** Kotlin map calls dispatch through compiler-owned
   read/mutation capabilities. Their native dictionary facade translates CLR-specific indexer, mutation, pair and
   enumeration contracts without replacing Kotlin entries or copying the map. Native key/value collection adapters
-  remain live over the original views. Native maps use their non-generic dictionary face where available;
-  generic-only `IDictionary<K,V>` implementations use their selected closed interface contract.
-- **Generic-only native dictionary dispatch retains partial source type information.** An exact implemented
+  remain live over the original views.
+- **Native maps prefer the selected `IDictionary<K,V>` contract.** Kotlin queries, mutations, retained views
+  and enumeration use that same dictionary, even when the non-generic `IDictionary` has separate storage.
+  Only dictionaries without a generic contract (such as `Hashtable`) use the non-generic interface.
+  Direct CLR interface calls still target the interface explicitly selected by the caller.
+  Function objects are adapted only for actual delegate slots, including on derived dictionaries.
+- **Native dictionary dispatch retains partial source type information.** An exact implemented
   construction is preferred; otherwise the known key/value bounds and their variance select a uniquely compatible
   contract. A sole native contract can still serve an erased/widened Kotlin view. A star is unknown, not `object`;
   genuinely ambiguous multiple contracts are rejected rather than selected by reflection order or argument values.
