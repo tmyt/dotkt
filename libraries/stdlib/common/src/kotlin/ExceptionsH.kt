@@ -124,7 +124,6 @@ internal class KotlinNothingValueException : RuntimeException {
     public constructor(cause: Throwable?) : super(cause)
 }
 
-
 /**
  * Returns the detailed description of this throwable with its stack trace.
  *

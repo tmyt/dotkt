@@ -54,7 +54,7 @@ internal val compilerStdlibKlibKey = CompilerConfigurationKey.create<Boolean>("C
  * expect", and emits BOTH the common session's raw `expect class String` (fake-override hashCode ->
  * kotlin.Any) AND the clr session's `actual` as separate top-level `kotlin.String` declarations; a plain
  * (non-HMPP) consumer session then picks the unactualized expect. So this phase runs Fir2Ir first and
- * feeds its actualized result into upstream's [Fir2KlibMetadataSerializer] (2.4.21's HMPP/actualization-
+ * feeds its actualized result into upstream's [Fir2KlibMetadataSerializer] (2.5.0's HMPP/actualization-
  * aware serializer — exactly what kotc used to hand-roll), which serializes against the actualized
  * session and drops the actualized `expect`s.
  *
@@ -86,7 +86,7 @@ object ClrMetadataKlibFir2IrPhase : PipelinePhase<MetadataFrontendPipelineArtifa
 			visibilityConverter = ClrFir2IrVisibilityConverter,
 			kotlinBuiltIns = DefaultBuiltIns.Instance,
 			typeSystemContextProvider = ::IrTypeSystemContextImpl,
-			specialAnnotationsProvider = null,
+			createSpecialAnnotationsProvider = null,
 			extraActualDeclarationExtractorsInitializer = { emptyList() },
 		)
 		return ClrMetadataKlibFir2IrArtifact(input, fir2IrResult)

@@ -45,7 +45,8 @@ fun main(args: Array<String>) {
 	// user spelling after parsing (including spellings expanded from @argfiles): ClrMetadataConfigurationUpdater
 	// installs this as a CLR platform capability, not as a manually selected preview language feature.
 	arguments.internalArguments = arguments.internalArguments.filterNot {
-		it.languageFeature == org.jetbrains.kotlin.config.LanguageFeature.CompanionBlocksAndExtensions
+		it.languageFeature == org.jetbrains.kotlin.config.LanguageFeature.CompanionBlocks ||
+			it.languageFeature == org.jetbrains.kotlin.config.LanguageFeature.CompanionExtensions
 	}
 	arguments.multiPlatform = true
 	val collector = MsBuildMessageCollector(arguments.verbose)

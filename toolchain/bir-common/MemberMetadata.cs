@@ -23,7 +23,7 @@ internal enum MemberFlags
 {
     None = 0, PhysicalParameterRoles = 1, NonPositionalSlots = 2, Suspend = 4,
     OmittedCompanionReceiver = 8, FacadeOpen = 16, FacadeAbstract = 32, InheritedPublicDeclaration = 64,
-    TargetName = 128, ReceiverOnHost = 256,
+    TargetName = 128,
 }
 
 // An implementation edge is not a request to publish the bridge's spelling.
@@ -100,11 +100,6 @@ internal sealed record MemberMetadata(
     MethodLink? Link = null,
     DeclarationIdentityMetadata? Callable = null)
 {
-    // The external companion marker may already have been joined to its
-    // FIR extension. Either form denotes the same logical argument layout.
-    internal bool OmitsReceiver => CompanionExtension != null ||
-        (Flags & (MemberFlags.OmittedCompanionReceiver | MemberFlags.ReceiverOnHost)) != 0;
-
     internal bool IsEmpty => Flags == MemberFlags.None && Visibility is null && Origin is null &&
         Bounds is null && SuspendResult is null && Accessor is null &&
         LateinitState is null && CompanionExtension is null &&
@@ -119,7 +114,7 @@ internal static class MemberMetadataCodec
     private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.InheritedProjection;
     private const MemberFlags SupportedFlags = MemberFlags.PhysicalParameterRoles | MemberFlags.NonPositionalSlots | MemberFlags.Suspend |
         MemberFlags.OmittedCompanionReceiver | MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
-        MemberFlags.InheritedPublicDeclaration | MemberFlags.TargetName | MemberFlags.ReceiverOnHost;
+        MemberFlags.InheritedPublicDeclaration | MemberFlags.TargetName;
 
     internal static byte[] Encode(MemberMetadata value, MemberMetadataTarget target, int sourceArity = 0,
         MemberPhysicalFrame? physicalFrame = null, DefinitionOperands? operands = null, TypeNode? firProperty = null,

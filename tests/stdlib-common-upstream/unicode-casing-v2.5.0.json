@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/JetBrains/kotlin",
+  "revision": "9e595e8c8769c928d75875e38cf9daa27f10105e",
+  "kotlinVersion": "2.5.0",
+  "unicodeVersion": "13.0.0",
+  "generator": {
+    "path": "libraries/tools/kotlin-stdlib-gen/src/generators/unicode/GenerateUnicodeData.kt",
+    "gitBlob": "a2383a3a615a4237ea6c638ed929bf4286b05d71"
+  },
+  "sourceDirectory": "libraries/stdlib/native-wasm/src/generated",
+  "targetDirectory": "libraries/stdlib/clr/kotlin/text",
+  "files": [
+    {"name": "_CharCategories.kt", "gitBlob": "ed882a5e40c2a2981fb88ba0566a3196bfdf9390", "bytes": 38382},
+    {"name": "_DigitChars.kt", "gitBlob": "8fdc6feddaa7a78980f8c015cc390a326a3677d7", "bytes": 2114},
+    {"name": "_LetterChars.kt", "gitBlob": "3dcbee4bf2ac92407db4a7c394bd43c1c034f6dc", "bytes": 11576},
+    {"name": "_LowercaseMappings.kt", "gitBlob": "78a94aebd9dfafdb9ec2678c5814fdbb33ab0bfd", "bytes": 3958},
+    {"name": "_OneToManyLowercaseMappings.kt", "gitBlob": "d2d9dea5ae7c669a407838b64db444dfad58f140", "bytes": 552},
+    {"name": "_OneToManyUppercaseMappings.kt", "gitBlob": "fe96e57b28cace909de675d48223bdadd051fe9c", "bytes": 3444},
+    {"name": "_OtherLowercaseChars.kt", "gitBlob": "8e00f521df650100ae0ef583cf728ee9af6da486", "bytes": 902},
+    {"name": "_OtherUppercaseChars.kt", "gitBlob": "12958bbf4e77fbd896155b9ab4acacfcf46b38ff", "bytes": 631},
+    {"name": "_StringLowercase.kt", "gitBlob": "cd5a2edaaeffb1a284f2d1aa9a8bf560db089203", "bytes": 5199},
+    {"name": "_TitlecaseMappings.kt", "gitBlob": "1df616422a81db590695d8330d08e228857a2e2f", "bytes": 894, "adaptation": "pinned-uppercase-fallback-and-final-newline"},
+    {"name": "_UppercaseMappings.kt", "gitBlob": "d50d11a50fde76c7b1ad481f2a71160a89b604e0", "bytes": 4665},
+    {"name": "_WhitespaceChars.kt", "gitBlob": "51ac44b38302c9dd33861e43b07b16bcefabefbb", "bytes": 913}
+  ]
+}

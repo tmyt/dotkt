@@ -5,14 +5,14 @@ import json
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-manifest = json.loads((Path(__file__).with_name("unicode-casing-v2.4.21.json")).read_text())
+manifest = json.loads((Path(__file__).with_name("unicode-casing-v2.5.0.json")).read_text())
 def require(value, message):
     if not value:
         raise SystemExit(f"Unicode casing: {message}")
 
-require(manifest["revision"] == "9180ce6a7a7d3627f88b424717583f28ddca052d", "unexpected Kotlin revision")
+require(manifest["revision"] == "9e595e8c8769c928d75875e38cf9daa27f10105e", "unexpected Kotlin revision")
 require(manifest["unicodeVersion"] == "13.0.0", "unexpected Unicode data version")
-require(len(manifest["files"]) == 11, "source membership changed")
+require(len(manifest["files"]) == 12, "source membership changed")
 names = set()
 for row in manifest["files"]:
     require(row["name"] not in names, f"duplicate {row['name']}")

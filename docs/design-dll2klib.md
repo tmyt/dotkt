@@ -6,7 +6,7 @@ This document defines the production design of the DotKt CLR reference-assembly
 projection pipeline.
 
 `dll2klib` converts each MSBuild-resolved CLR reference assembly into one
-metadata-only Kotlin library. The generated KLIBs are ordinary Kotlin 2.4.21
+metadata-only Kotlin library. The generated KLIBs are ordinary Kotlin 2.5.0
 KLIBs and are supplied to the standard `kotc` KLIB loader.
 
 The design has four primary goals:
@@ -108,7 +108,7 @@ default/linkdata/package_<fq-name>/0_<short-name>.knm
 - No IR implementation payload is emitted.
 - No JSON resource is embedded or consumed by `kotc`.
 
-The C# protobuf definitions are wire-compatible subsets of the Kotlin 2.4.0
+The C# protobuf definitions are wire-compatible subsets of the Kotlin 2.5.0
 schemas in:
 
 - `upstream/core/metadata/src/metadata.proto`
@@ -213,7 +213,7 @@ For example, `System.String` becomes `String..String?`:
 - `flexible_upper_bound` contains the nullable form of the same type; and
 - `flexible_type_capabilities_id` is `dotkt.clr.PlatformType`.
 
-The Kotlin 2.4.21 FIR KLIB loader reconstructs this as a flexible type, giving
+The Kotlin 2.5.0 FIR KLIB loader reconstructs this as a flexible type, giving
 the frontend normal platform-type behavior and presenting it as `String!` to
 frontend clients such as completion.
 
@@ -250,7 +250,7 @@ implicit receiver rules, including markers inherited from a superclass.
 ### Static members and companions
 
 CLR static members are emitted directly in the containing class with the
-standard Kotlin 2.4.0 `IS_STATIC_FUNCTION` or `IS_STATIC_PROPERTY` flag. They
+standard Kotlin 2.5.0 `IS_STATIC_FUNCTION` or `IS_STATIC_PROPERTY` flag. They
 have no dispatch receiver.
 
 A conventional C# `[Extension]` MethodDef has two source meanings, but they are
@@ -270,7 +270,7 @@ A real Kotlin companion is a different shape: it is a nested
 `companion_object_name`, and its members have a companion-instance dispatch
 receiver. `dll2klib` does not synthesize a companion to represent CLR statics.
 
-The embedded CLR compiler enables `CompanionBlocksAndExtensions` as a platform
+The embedded CLR compiler enables `CompanionBlocks` and `CompanionExtensions` as a platform
 capability so the standard KLIB loader accepts static class members. Every CLR
 analysis host, including an IDE/LSP integration, must install the same target
 language-version settings; enabling it only in a command-line wrapper would make
@@ -622,8 +622,8 @@ exists to eliminate.
 ## Compatibility and current limits
 
 The KLIB metadata wire format is a Kotlin compiler-internal format.
-`dll2klib` is therefore pinned to the Kotlin 2.4.0 ABI/metadata schema and the
-Kotlin 2.4.21 compiler version. Kotlin patch releases need not advance all
+`dll2klib` is therefore pinned to the Kotlin 2.5.0 ABI/metadata schema and the
+Kotlin 2.5.0 compiler version. Kotlin patch releases need not advance all
 three manifest versions together, so the generated manifest must match the
 frontend-produced KLIB exactly.
 A compiler upgrade must validate:

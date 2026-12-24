@@ -1,7 +1,7 @@
 /*
- * Metadata glue adapted from Kotlin 2.4.21's MetadataLibraryBasedSymbolProvider.
+ * Metadata glue adapted from Kotlin 2.5.0's MetadataLibraryBasedSymbolProvider.
  * Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors.
- * Apache-2.0: https://github.com/JetBrains/kotlin/blob/v2.4.21/license/LICENSE.txt
+ * Apache-2.0: https://github.com/JetBrains/kotlin/blob/v2.5.0/license/LICENSE.txt
  */
 @file:OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
 
@@ -142,7 +142,7 @@ internal fun clrKlibNameResolver(library: KotlinLibrary, fragment: ProtoBuf.Pack
 }
 
 /** The stock public declaration deserializers, with a codec-selected NameResolver.
- * Session/metadata glue follows Kotlin 2.4.21's MetadataLibraryBasedSymbolProvider;
+ * Session/metadata glue follows Kotlin 2.5.0's MetadataLibraryBasedSymbolProvider;
  * no overload, type, annotation or constant semantics are reimplemented here. */
 private class ClrKlibSymbolProvider(
     session: FirSession,
@@ -182,8 +182,8 @@ private class ClrKlibSymbolProvider(
         return accepted
     }
     private val librariesByPackage = buildMap<String, MutableList<KotlinLibrary>> {
-        for ((library, header) in headers)
-            for (name in header.packageFragmentNameList) getOrPut(name) { mutableListOf() }.add(library)
+        for (library in headers.keys)
+            for (name in library.metadata.getPackageNames()) getOrPut(name) { mutableListOf() }.add(library)
     }
     private val packages = packagesWithAncestors(librariesByPackage.keys)
     private inner class Part(

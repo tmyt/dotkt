@@ -166,4 +166,13 @@ public actual enum class CharCategory(public val value: Int, public actual val c
      */
     // `char in category` membership: the char belongs to this category iff its Unicode category equals this one.
     public actual operator fun contains(char: Char): Boolean = char.category == this
+
+    public companion object {
+        internal fun valueOf(category: Int): CharCategory =
+            when (category) {
+                in 0..16 -> entries[category]
+                in 18..30 -> entries[category - 1]
+                else -> throw IllegalArgumentException("Category #$category is not defined.")
+            }
+    }
 }

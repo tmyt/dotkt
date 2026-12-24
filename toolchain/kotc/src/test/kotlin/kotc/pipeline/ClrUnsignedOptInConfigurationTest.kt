@@ -37,7 +37,8 @@ class ClrUnsignedOptInConfigurationTest {
                 AnalysisFlags.optIn to listOf("example.OtherPreview", "example.OtherPreview"),
                 AnalysisFlags.skipMetadataVersionCheck to true,
             ),
-            mapOf(LanguageFeature.CompanionBlocksAndExtensions to LanguageFeature.State.DISABLED),
+            mapOf(LanguageFeature.CompanionBlocks to LanguageFeature.State.DISABLED,
+                LanguageFeature.CompanionExtensions to LanguageFeature.State.DISABLED),
         )
         val configured = configure(original)
         val twice = configure(configured)
@@ -50,7 +51,8 @@ class ClrUnsignedOptInConfigurationTest {
         assertEquals(original.apiVersion, configured.apiVersion)
         assertEquals(original.getCustomizedLanguageFeatures(), configured.getCustomizedLanguageFeatures())
         assertEquals(original.isPreRelease(), configured.isPreRelease())
-        assertTrue(configured.supportsFeature(LanguageFeature.CompanionBlocksAndExtensions))
+        assertTrue(configured.supportsFeature(LanguageFeature.CompanionBlocks))
+        assertTrue(configured.supportsFeature(LanguageFeature.CompanionExtensions))
     }
 
     @Test

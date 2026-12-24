@@ -48,7 +48,7 @@ internal fun FirSession.runClrArrayCheckers(scopes: ScopeSession, files: List<Fi
     }
 }
 
-/** Same component set as Kotlin 2.4.21's DiagnosticComponentsFactory, partitioned rather than filtered. */
+/** Same component set as Kotlin 2.5.0's DiagnosticComponentsFactory, partitioned rather than filtered. */
 private fun FirSession.arrayDiagnosticCollector(scopes: ScopeSession, kind: MppCheckerKind,
     arrayDeclarations: Boolean, original: Map<FirRegularClass, List<FirTypeRef>>): CliDiagnosticsCollector {
     val session = this

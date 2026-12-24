@@ -56,7 +56,7 @@ class EnumVisibilityOwner {
 @ClrEnum
 enum class EnumExplicitConstExpr(value: Int) {
     SUM(1 + 2),
-    REFERENCED(enumExplicitConst),
+    REFERENCED(enumExplicitConst + 1),
 }
 
 @ClrEnum

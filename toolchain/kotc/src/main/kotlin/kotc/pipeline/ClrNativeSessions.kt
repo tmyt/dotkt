@@ -1,7 +1,7 @@
 /*
- * CLI glue adapted from Kotlin 2.4.21's FirSessionConstructionUtils.
+ * CLI glue adapted from Kotlin 2.5.0's FirSessionConstructionUtils.
  * Copyright 2010-2023 JetBrains s.r.o. and Kotlin Programming Language contributors.
- * Apache-2.0: https://github.com/JetBrains/kotlin/blob/v2.4.21/license/LICENSE.txt
+ * Apache-2.0: https://github.com/JetBrains/kotlin/blob/v2.5.0/license/LICENSE.txt
  */
 package kotc.pipeline
 
@@ -22,7 +22,7 @@ import org.jetbrains.kotlin.platform.konan.NativePlatforms
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.utils.addToStdlib.shouldNotBeCalled
 
-/** Kotlin 2.4.21's prepareNativeSessions/prepareKlibSessions CLI glue, retaining
+/** Kotlin 2.5.0's prepareNativeSessions/prepareKlibSessions CLI glue, retaining
  * metadataCompilationMode=false and its native factory/source-session behavior.
  * Only the manifest-selected metadata provider is substituted. */
 internal fun prepareClrNativeSessions(
@@ -65,7 +65,7 @@ internal fun prepareClrNativeSessions(
             fragmentTables.beforeSourceSessions()
             factory.createSourceSession(moduleData, extensionRegistrars, configuration, kind, icData = null, init = configure)
         },
-        additionalProvidersForMetadataLibrarySessionsInHmppMode = { session, modules, scopes, libraries ->
+        additionalProvidersForMetadataLibrarySessionsInHmppMode = { session, modules, scopes, libraries, _, _ ->
             installClrPlatformDefaults(session)
             fragmentTables.record(session, modules, scopes, libraries)
             FirNativeSessionFactory.createAdditionalDependencyProviders(session, modules, scopes, libraries)

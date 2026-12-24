@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.declarations.impl.IrExternalPackageFragmentImpl
 import org.jetbrains.kotlin.ir.declarations.impl.IrFactoryImpl
+import org.jetbrains.kotlin.ir.declarations.impl.IrModuleFragmentImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrConstImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrAnnotationImpl
 import org.jetbrains.kotlin.ir.expressions.impl.fromSymbolOwner
@@ -34,6 +35,7 @@ import org.jetbrains.kotlin.ir.util.createThisReceiverParameter
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.types.Variance
+import org.jetbrains.kotlin.types.error.ErrorUtils
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -41,7 +43,11 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class DeclarationIdentityTest {
-    private val pkg = IrExternalPackageFragmentImpl(IrExternalPackageFragmentSymbolImpl(), FqName("identitytest"))
+    private val testModule = IrModuleFragmentImpl(ErrorUtils.errorModule)
+    private fun fragment(name: FqName) =
+        IrExternalPackageFragmentImpl(IrExternalPackageFragmentSymbolImpl(), name, testModule)
+
+    private val pkg = fragment(FqName("identitytest"))
 
     private fun owner(name: String, parent: IrDeclarationParent = pkg, inner: Boolean = false): IrClass =
         IrFactoryImpl.buildClass {
@@ -63,12 +69,12 @@ class DeclarationIdentityTest {
         val t = parameter(container, "T", 0)
         container.typeParameters = listOf(t)
         container.createThisReceiverParameter()
-        val kotlinPkg = IrExternalPackageFragmentImpl(IrExternalPackageFragmentSymbolImpl(), FqName("kotlin"))
+        val kotlinPkg = fragment(FqName("kotlin"))
         val stringType = owner("String", kotlinPkg).symbol.typeWith()
         val unitType = owner("Unit", kotlinPkg).symbol.typeWith()
         fun carrier(name: String, first: String, second: String): IrAnnotationImpl {
             val annotationOwner = owner(name,
-                IrExternalPackageFragmentImpl(IrExternalPackageFragmentSymbolImpl(), FqName("kotlin.clr")))
+                fragment(FqName("kotlin.clr")))
             annotationOwner.kind = ClassKind.ANNOTATION_CLASS
             val annotationType = annotationOwner.symbol.typeWith()
             val constructor = IrFactoryImpl.buildConstructor { returnType = annotationType }.apply {
@@ -114,7 +120,7 @@ class DeclarationIdentityTest {
             assertNotEquals(expected, own)
             assertEquals(own, source.declarationIdForPhysicalAllocation(declaration))
         }
-        val sourcePkg = IrExternalPackageFragmentImpl(IrExternalPackageFragmentSymbolImpl(), pkg.packageFqName)
+        val sourcePkg = fragment(pkg.packageFqName)
         fun generatedOverride(name: String) = IrFactoryImpl.buildFun { this.name = method.name; returnType = stringType }.apply {
             parent = owner(name, sourcePkg).apply {
                 superTypes = listOf(container.symbol.typeWith(stringType))
@@ -135,7 +141,10 @@ class DeclarationIdentityTest {
         assertNotEquals(source.declarationId(first), source.declarationId(second))
         assertEquals(source.declarationId(first), source.declarationIdForPhysicalAllocation(first))
         method.isFakeOverride = true
-        assertEquals("carried-method", emitterFor(sourceFragments = setOf(pkg)).declarationId(method))
+        // A fake override does not own the plugin data copied from its overridden declaration.
+        val inherited = emitterFor(sourceFragments = setOf(pkg))
+        assertEquals(null, inherited.carriedDeclarationId(method))
+        assertNotEquals("carried-method", inherited.declarationId(method))
         val materialized = IrFactoryImpl.buildFun {
             name = method.name; returnType = stringType; origin = IrDeclarationOrigin.FAKE_OVERRIDE
         }.apply { parent = first.parent; isFakeOverride = false }
@@ -225,7 +234,7 @@ class DeclarationIdentityTest {
         val property = IrFactoryImpl.buildProperty { name = Name.identifier("value"); isVar = true }
             .apply { parent = inner }
         val getter = property.addGetter { returnType = u.defaultType }
-        val unit = owner("Unit", IrExternalPackageFragmentImpl(IrExternalPackageFragmentSymbolImpl(), FqName("kotlin")))
+        val unit = owner("Unit", fragment(FqName("kotlin")))
             .symbol.typeWith()
         val setter = property.addSetter { returnType = unit }.apply { addValueParameter("value", u.defaultType) }
         val local = IrFactoryImpl.buildFun { name = Name.identifier("local"); returnType = v.defaultType }
