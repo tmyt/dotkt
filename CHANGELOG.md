@@ -5,6 +5,23 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.42 (2026-12-25)
+
+This stable release includes the previews below with no compiler changes
+since RC1. The compiler and standard library now use Kotlin 2.5.0.
+Use matching compiler plugins and rebuild Kotlin libraries and their
+consumers together from clean sources.
+
+**Breaking changes for CLR callers:** Kotlin `CharSequence` and `Appendable`
+slots now appear as `object` in CLR signatures. This preserves the original
+instance across assemblies, including mutable `StringBuilder` values.
+Recompile CLR callers and adjust explicit signatures where needed.
+
+**Behavior changes:** Struct awaiters now register continuations on a copy.
+Kotlin string comparisons through `Comparable` use ordinal UTF-16 order.
+Non-null Kotlin value class casts and public parameter and return contracts
+now reject null.
+
 ## 0.9.42-rc1 (2026-12-25)
 
 Kotlin `@IntroducedAt` now emits binary overloads for earlier parameter
