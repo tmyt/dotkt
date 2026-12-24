@@ -211,6 +211,7 @@ request description.
   whole worktrees, or remove other tasks' files. Report material cleanup and
   whether the removed data is reproducible or preserved.
 - A requested release is complete only after the matching tag, publication,
-  GitHub Release, and isolated public-feed smoke are confirmed. A version bump,
+  GitHub Release with the published `.nupkg` files attached as individual assets,
+  and isolated public-feed smoke are confirmed. A version bump,
   local package, or successful upload alone is not the release completion proof;
   use the runbook's release checklist.
