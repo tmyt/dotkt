@@ -106,7 +106,7 @@ static class ReferenceMetadataReader
         internal static ScanScope Defining(Assembly core, string compileStdlib = null) => new(core, name => name, compileStdlib);
 
         internal bool IsDelegate(Type type) =>
-            ReferenceMetadataReader.IsDelegate(type, definition => definition.Assembly == CoreAssembly);
+            ReferenceMetadataReader.IsDelegate(type, () => ExactReferenceTypeName.Find(CoreAssembly, "System.MulticastDelegate"));
 
         // The compile stdlib is one declaration image whichever of its twin names a scope links it through.
         internal bool IsCompileStdlib(Type definition) => CompileStdlib != null && string.Equals(
@@ -2037,13 +2037,20 @@ static class ReferenceMetadataReader
 
     // A foreign class may declare the same full name. The active scan or
     // binding universe must establish that the base belongs to its core image.
-    internal static bool IsDelegate(Type type, Func<Type, bool> isCoreDefinition)
+    internal static bool IsDelegate(Type type, Func<Type> coreBase)
     {
         for (var cur = type; cur != null; cur = cur.BaseType)
-            if (cur.FullName == "System.MulticastDelegate" && isCoreDefinition(cur))
-                return true;
+            if (cur.FullName == "System.MulticastDelegate" && coreBase() is { } selected
+                && SameCoreDefinition(cur, selected)) return true;
         return false;
     }
+
+    // A facade can forward to a different assembly. Compare resolved rows;
+    // across load contexts the assembly as well as the module and row must match.
+    internal static bool SameCoreDefinition(Type definition, Type core) =>
+        definition == core || definition.Assembly.FullName == core.Assembly.FullName
+            && definition.Module.ModuleVersionId == core.Module.ModuleVersionId
+            && definition.MetadataToken == core.MetadataToken;
 
     static string PrimitiveBirName(Type type)
     {

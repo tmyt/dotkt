@@ -2161,7 +2161,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         try
         {
             return IsDelegate(requireSubclass ? type.BaseType : type,
-                definition => IsCoreTypeDefinition(definition, "System.MulticastDelegate"));
+                () => _universe.CoreType("System.MulticastDelegate"));
         }
         catch { return false; } // A reference whose base chain cannot load supplies no delegate evidence.
     }
@@ -2369,8 +2369,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Whether a reflected definition is the configured core assembly's TypeDef `coreMetadataName`.
     internal bool IsCoreTypeDefinition(Type definition, string coreMetadataName) =>
         definition?.FullName == coreMetadataName
-        && _universe.CoreType(coreMetadataName) is { } core && (definition == core
-            || definition.Module.ModuleVersionId == core.Module.ModuleVersionId && definition.MetadataToken == core.MetadataToken);
+        && _universe.CoreType(coreMetadataName) is { } core && SameCoreDefinition(definition, core);
 
     internal bool IsCoreSignaturePrimitive(Type type) =>
         ExactReferenceTypeName.IsPrimitiveName(type.FullName) && _universe.CoreType(type.FullName) is { } core &&
