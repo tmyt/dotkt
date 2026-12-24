@@ -9,3 +9,8 @@ See `jre/NOTICE` and `jre/legal/` for the license texts and third-party notices.
 The package description identifies the Temurin release. Look up that release
 in `sources` in the included `jre.json` for its source archive and SHA-256.
 The manifest also records the upstream binary URL and SHA-256 for each host.
+
+The [DotKt GitHub Releases](https://github.com/tmyt/dotkt/releases) include
+the corresponding source archives alongside the host packages. Select the
+`jre-v<package version>` release and the archive matching your host's
+`releaseName` in `jre.json`.

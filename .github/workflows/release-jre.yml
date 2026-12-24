@@ -1,0 +1,48 @@
+name: release-jre
+on:
+  push:
+    tags: ['jre-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-jre-${{ github.ref }}
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require the independent JRE version tag
+        run: |
+          version=$(jq -er .version packaging/DotKt.Build.Jre/jre.json)
+          test "$GITHUB_REF" = "refs/tags/jre-v$version"
+
+  verify:
+    needs: tag
+    uses: ./.github/workflows/verify-jre.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-feeds
+          path: build
+      - name: Attach the tested host packages and Temurin sources, then push the host packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: python3 packaging/DotKt.Build.Jre/release.py --publish

@@ -2,9 +2,11 @@
 name: verify-jre
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - .github/workflows/verify-jre.yml
+      - .github/workflows/release-jre.yml
       - packaging/DotKt.Build.Jre/**
       - packaging/DotKt.Sdk/**
       - packaging/DotKt.Sdk.Mpp/**
@@ -13,6 +15,7 @@ on:
       - scripts/pack-nuget.sh
       - toolchain/kotc/**
       - tests/packaged-sdk/bundled-jre.py
+      - tests/packaged-sdk/jre-release.py
 
 permissions:
   contents: read
@@ -33,6 +36,8 @@ jobs:
       - run: |
           packaging/DotKt.Build.Jre/pack.sh
           packaging/DotKt.Build.Jre/pack.sh --sources
+          python3 packaging/DotKt.Build.Jre/release.py
+          python3 tests/packaged-sdk/jre-release.py
       - uses: actions/upload-artifact@v4
         with:
           name: test-feeds

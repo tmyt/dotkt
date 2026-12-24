@@ -37,3 +37,28 @@ adoption decision. Test the candidate with `make pack` and
 The smoke test checks the SDK pin before supplying the candidate version
 to MSBuild when the two versions differ.
 Publish all host packages before shipping an SDK that selects that version.
+
+## Publishing a JRE version
+
+After the checks above, use an annotated `jre-v<version>` tag on the reviewed
+commit. The version must match `jre.json`. Pushing that tag triggers
+[release-jre](../../.github/workflows/release-jre.yml). Manual dispatch also
+requires the matching tag. Configure the repository's `release` environment
+to allow these tags and provide `NUGET_API_KEY`.
+
+The workflow verifies the packages on Linux, Windows and macOS, then uses the
+same artifacts for publication. The GitHub Release includes one `.nupkg` per
+host and the original `.tar.gz` for each distinct Temurin release in use.
+It leaves the main DotKt release as Latest. After checking the attached files,
+the job pushes only the JRE packages to
+`https://dotkt.utatane.dev/nuget/index.json`.
+
+For a local preflight, run `python3 packaging/DotKt.Build.Jre/release.py`
+(Python 3.11+) after packing the runtimes and sources at the same commit.
+This checks the manifest, package identities, commit and source hashes.
+
+If the feed push stops partway through, rerun the failed publish job while
+the verified artifacts are available. The job checks the release files
+byte for byte and skips duplicate NuGet versions. A fresh build can change
+package bytes. Investigate any mismatch or incomplete draft before retrying.
+Do not overwrite published files.
