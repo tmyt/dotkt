@@ -715,7 +715,7 @@ static partial class TypedPhysicalValueCoercion
             [index.NativeVector], new BirNewArraySized { Elem = target.Elem, Size = Field(size) }), target);
         BirExpressionStatement Store(BirVariable slot, IBirExpression pos, IBirExpression value) => new() {
             Expr = ArrayRuntimeCall("writeProjectedArray", Void, [index.NativeVector, NativeIndex, Object],
-                Read(slot), pos, Cast(Graph(value), Object)) };
+                Read(slot), pos, CoerceExpression(value, Object, scope, index)) };
 
         if (allocation is BirNewArraySized sized) return Register(sized.Size.Value);
         if (allocation is BirNewArray literal)
@@ -743,7 +743,7 @@ static partial class TypedPhysicalValueCoercion
             Body = new IBirStatement[] { Store(storage, Position(), element) } } }, Result = Read(storage) };
     }
 
-    static BirGraphValue PackLogicalSpread(BirSpreadConcat spread, Index index, IBirExpression witness = null)
+    static BirGraphValue PackLogicalSpread(BirSpreadConcat spread, Scope scope, Index index, IBirExpression witness = null)
     {
         var flag = new TypeNode.Fqn("System.Boolean");
         var vector = new TypeNode.Array(spread.Elem.Value);
@@ -753,7 +753,7 @@ static partial class TypedPhysicalValueCoercion
         var statements = new List<IBirStatement> { builder };
         foreach (var part in spread.Parts.OrEmpty())
             statements.Add(new BirExpressionStatement { Expr = ArrayRuntimeCall("appendProjectedSpread", Void,
-                [Object, Object, flag], Local(), Cast(Graph(part.E.Value), Object),
+                [Object, Object, flag], Local(), CoerceExpression(part.E.Value, Object, scope, index),
                 new BirConstant { Type = flag, Value = new BirLiteral.BooleanLiteral(part.Spread.OrDefault()) }) });
         var length = ArrayRuntimeCall("projectedSpreadSize", NativeIndex, [Object], Local());
         IBirExpression allocation = witness != null ? AllocateWithWitness(witness, vector, length, index)
@@ -802,7 +802,7 @@ static partial class TypedPhysicalValueCoercion
             var allocation = Graph(request.Result.Value);
             var witness = ((BirExpressionStatement)request.Stmts.Value.Single()).Expr.Value;
             RewriteChildren(allocation, scope, index, resultUsed);
-            if (allocation is BirSpreadConcat pack) return PackLogicalSpread(pack, index, witness);
+            if (allocation is BirSpreadConcat pack) return PackLogicalSpread(pack, scope, index, witness);
             var componentType = allocation switch { BirNewArray a => a.Elem.Value, BirNewArraySized a => a.Elem.Value,
                 BirNewArrayInit a => a.Elem.Value, _ => throw new InvalidOperationException("Missing fresh array allocation") };
             return SelectNativeArray(allocation, new TypeNode.Array(componentType), scope, index, witness);
@@ -818,7 +818,7 @@ static partial class TypedPhysicalValueCoercion
         }
         if (node is BirBinaryOperation { Op.Value: "===" } identity) return LowerIdentity(identity, scope, index);
         if (node is BirSpreadConcat { LogicalSpreadOperands: true } spread)
-            return PackLogicalSpread(spread, index);
+            return PackLogicalSpread(spread, scope, index);
         if (location && node is BirArrayGet) return node;
         // Staging a native invocation must not turn its ref result into a
         // temporary value. Take the original invocation's address *after*
@@ -874,7 +874,7 @@ static partial class TypedPhysicalValueCoercion
                     case BirArraySet write: return plain
                         ? TypedGenericArrayStorageLowering.PlainClassAccess(array, write.Index.Value, write.Value.Value,
                             element, index.ArrayNames, index.References)
-                        : TypedGenericArrayStorageLowering.Store(write, index.References);
+                        : TypedGenericArrayStorageLowering.Store(write, CoerceExpression(write.Value.Value, Object, scope, index), index.References);
                     case BirForArray loop: return TypedGenericArrayStorageLowering.Loop(loop, array, index.References, index.ArrayNames, ReadAt);
                 }
             }
@@ -1644,8 +1644,8 @@ static partial class TypedPhysicalValueCoercion
         if (nullLeft || nullRight || left != right)
         {
             ValidateNativePointerConversion(left, Object); ValidateNativePointerConversion(right, Object);
-            if (left != Object) value.Lhs = Cast(RepresentationOperand(Graph(lhs), left, Object, index) ?? Graph(lhs), Object);
-            if (right != Object) value.Rhs = Cast(RepresentationOperand(Graph(rhs), right, Object, index) ?? Graph(rhs), Object);
+            if (left != Object) value.Lhs = Cast((nullRight ? null : RepresentationOperand(Graph(lhs), left, Object, index)) ?? Graph(lhs), Object);
+            if (right != Object) value.Rhs = Cast((nullLeft ? null : RepresentationOperand(Graph(rhs), right, Object, index)) ?? Graph(rhs), Object);
         }
         value.Op = "==";
         return value;

@@ -63,12 +63,25 @@ private fun <T> sameEntry(a: T, b: T) = a === b
 private fun isSecond(entry: IdentityEntry?) = entry === IdentityEntry.SECOND
 
 class EnumEntriesIdentityTests {
+    private enum class Nested { ONLY }
+
     @OptIn(ExperimentalAtomicApi::class)
     @TestAttribute
     fun boxedEntriesPreserveReferenceIdentity() {
         val first: Any = IdentityEntry.FIRST
         check(first === IdentityEntry.FIRST)
-        check(first === arrayOf(IdentityEntry.FIRST)[0])
+        val elements = arrayOf(IdentityEntry.FIRST)
+        check(first === elements[0])
+        val target = arrayOf<Any>(0)
+        elements.copyInto<Any>(target)
+        check(first === target[0])
+        val packed = arrayOf<Any>(IdentityEntry.FIRST, *elements)
+        check(first === packed[0] && first === packed[1])
+        val widened: List<Any> = mutableListOf(IdentityEntry.FIRST)
+        check(first === widened[0] && first === (widened as List<*>)[0])
+        for (value in widened) check(first === value)
+        check(first === ArrayList<Any>(widened)[0])
+        check(sameEntry(Nested.ONLY, Nested.ONLY))
         check(sameEntry(IdentityEntry.FIRST, IdentityEntry.entries[0]))
         check(!sameEntry(IdentityEntry.FIRST, IdentityEntry.SECOND))
         check(isSecond(IdentityEntry.SECOND) && !isSecond(null))

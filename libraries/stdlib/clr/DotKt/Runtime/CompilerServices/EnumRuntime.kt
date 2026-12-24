@@ -15,7 +15,7 @@ internal abstract class KotlinEnumComparable : Comparable<Any> {
 }
 
 @kotlin.clr.ClrTypeAlias("System.Enum")
-private interface NativeEnumValue {
+internal interface NativeEnumValue {
     @kotlin.clr.ClrIntrinsic("Equals")
     fun nativeEquals(other: Any?): Boolean
 

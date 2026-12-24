@@ -33,8 +33,9 @@ sealed class EnumEntryBoxes
                     Vis = "public", Type = new TypeNode.Fqn("System.Object"),
                 };
                 if (!referenceBuild)
-                    field.Init = new BirEnumValue { Type = source, Entry = entry.Name, Ordinal = entry.Ordinal,
-                        Underlying = entry.Underlying, PhysicalValue = entry.PhysicalValue };
+                    field.Init = new BirCast { Type = field.Type, E = new BirEnumValue {
+                        Type = source, Entry = entry.Name, Ordinal = entry.Ordinal,
+                        Underlying = entry.Underlying, PhysicalValue = entry.PhysicalValue } };
                 fields.Add(entry.Name.Value, field);
             }
             local.Add(source.Name, (owner, fields));
