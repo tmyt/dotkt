@@ -187,6 +187,8 @@ sealed partial class AliasConstructorDelegationExpansion
             // while they still belong to the source delegation, before that move.
             TypedCallEvalLowering.LowerDelegation(constructor, isValue);
             // Complete nested arguments before reserving names for the outer call.
+            foreach (var statement in constructor.PreStmts.OrEmpty())
+                RewriteConstructions((BirGraphValue)statement);
             for (var index = 0; index < constructor.BaseArgs.Value.Length; index++)
                 constructor.BaseArgs.Value[index] = (IBirExpression)RewriteConstructions((BirGraphValue)constructor.BaseArgs.Value[index]);
             var replacements = MaterializeArguments(constructor, constructor.BaseArgs.Value, adapter);
