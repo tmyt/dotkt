@@ -39,6 +39,10 @@ private class ComparisonAnyNullable : Comparable<Any?> {
     override fun compareTo(other: Any?): Int = if (other == null) 1 else 0
 }
 
+private class ComparisonStringReceiver : Comparable<String> {
+    override fun compareTo(other: String): Int = 73
+}
+
 // ---- il-comparator : user class implementing Kotlin's Comparator<T> -> CLR IComparer<T> -----------------------
 class ComparisonIntCmp : Comparator<Int> {
     override fun compare(a: Int, b: Int): Int = a - b
@@ -118,5 +122,41 @@ class ComparisonTests {
         assertEquals(-1, "abc".compareTo("abd"))  // -1
         assertFalse("a" < "B")                    // false (ordinal: 'a' > 'B')
         assertEquals(-7, "Z".compareTo("a"))      // -7  ('Z'=90 - 'a'=97), uppercase sorts before lowercase
+    }
+
+    @TestAttribute
+    fun stringComparableUsesOrdinalOrderAcrossViews() {
+        val typed: Comparable<String> = "a"
+        assertEquals("a".compareTo("B"), typed.compareTo("B"))
+        val bound = typed::compareTo
+        assertTrue(bound("B") > 0)
+        assertTrue(comparisonGenericCompare("B", "a") < 0)
+        assertTrue(compareValues("a\u200b", "a") > 0)
+        assertTrue(naturalOrder<String>().compare("a", "B") > 0)
+        assertEquals("a", maxOf("a", "B"))
+        val values = listOf("a", "B", "c", "D")
+        val ordered = listOf("B", "D", "a", "c")
+        assertTrue(values.sorted() == ordered)
+        assertTrue(values.sortedBy { it } == ordered)
+        assertEquals(2, ordered.binarySearch("a"))
+        assertTrue("B" in "A".."a")
+
+        val authored: Comparable<String> = ComparisonStringReceiver()
+        assertEquals(73, authored.compareTo("B"))
+        @Suppress("UNCHECKED_CAST")
+        val erased = ("a" as Any) as Comparable<Any?>
+        assertTrue(erased.compareTo("B") > 0 && erased.compareTo(null) > 0)
+        var rejected = false
+        try { erased.compareTo(1) } catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+    }
+
+    @TestAttribute
+    fun explicitClrStringComparisonRetainsNativeOrder() {
+        val raw = ("a" as Any) as System.IComparable
+        val typed = ("a" as Any) as System.IComparable1<String>
+        val expected = System.String.Compare("a", "B")
+        assertEquals(expected, raw.CompareTo("B"))
+        assertEquals(expected, typed.CompareTo("B"))
     }
 }
