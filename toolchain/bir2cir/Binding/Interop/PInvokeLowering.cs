@@ -85,8 +85,18 @@ static partial class PInvokeLowering
     static void ApplyMethod(BirFunctionDeclaration method, ReferenceMetadataIndex refs, IReadOnlySet<string> localEnums)
     {
         var external = method.Mods.OrDefault()?.External.OrDefault() == true;
+        var versionEntry = method.VersionOverload.OrDefault();
+        method.VersionOverload = default;
         var attrs = method.Attrs.OrEmpty();
         var imports = attrs.Where(attr => IsCoreDllImport(attr, refs)).ToArray();
+        // Kotlin copies modifiers and annotations. Only the original owns the
+        // native entry point; earlier versions must run their managed bodies.
+        if (versionEntry && external)
+        {
+            method.Mods.Value.External = default;
+            method.Attrs = attrs.Where(attr => !IsCoreDllImport(attr, refs)).ToArray();
+            return;
+        }
         if (!external && imports.Length == 0) return;
 
         var name = method.Name.OrDefault() ?? "<unnamed>";

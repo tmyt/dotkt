@@ -58,7 +58,6 @@ static partial class RoundtripMetadata
                 // enter the supplemental Kotlin callable list nor reappear in KLIB.
                 if (method.VersionOverload.OrDefault())
                 {
-                    method.VersionOverload = default;
                     method.Generated = true;
                     method.DeclarationSourceName = default;
                 }

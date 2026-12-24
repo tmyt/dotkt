@@ -1,4 +1,5 @@
 import NUnit.Framework.TestAttribute
+import roundtrip.versions.Mode
 import roundtrip.versions.Versioned
 import roundtrip.versions.previous
 
@@ -13,8 +14,14 @@ class VersionOverloadTests {
         val current = Versioned(2)
         check(current.total(4) == 30)
         val type = Versioned::class as System.Type
+        val oldStatic = type.GetMethods().single { it.Name == "sum" && it.GetParameters().size == 1 }
+        check(Versioned.add(3) == 3 && oldStatic.Invoke(null, arrayOf<Any?>(3)) == 4)
+        val oldEnum = (Mode::class as System.Type).GetMethods().single { it.Name == "plus" && it.GetParameters().size == 1 }
+        check(oldEnum.Invoke(Mode.Only, arrayOf<Any?>(3)) == 4)
         val facade = type.Assembly.GetType("roundtrip.versions.VersionOverloadsKt")!!
         val oldGeneric = facade.GetMethods().single { it.Name == "previous" && it.GetParameters().size == 1 }
+        val fullGeneric = facade.GetMethods().single { it.Name == "previous" && it.GetParameters().size == 2 }
+        check(oldGeneric.GetGenericArguments().size == fullGeneric.GetGenericArguments().size)
         val stringType = String::class as System.Type
         check(oldGeneric.MakeGenericMethod(*Array(oldGeneric.GetGenericArguments().size) { stringType })
             .Invoke(null, arrayOf<Any?>("old")) == "old")

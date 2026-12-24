@@ -109,11 +109,14 @@ import java.io.File
  * dispatch-receiver parameter. So [isStaticMethodOfClass] — "member of an IrClass with no dispatch receiver" — IS
  * the projected `isStatic`, read here and carried into BIR unchanged. kotc decides no CLR placement from it.
  *
- * `origin == DEFINED` keeps frontend-SYNTHESIZED receiverless class members out of this partition (a rich enum's
+ * Source functions and their version entries exclude unrelated synthesized receiverless members (a rich enum's
  * `values`/`valueOf`, a callable-reference adapter): those have their own emission paths and their own owners.
  */
+internal fun IrSimpleFunction.isSourceOrVersionEntry(): Boolean =
+	origin == IrDeclarationOrigin.DEFINED || origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER
+
 internal fun isKotlinStaticFunction(fn: IrSimpleFunction): Boolean =
-	fn.origin == IrDeclarationOrigin.DEFINED && fn.isStaticMethodOfClass
+	fn.isSourceOrVersionEntry() && fn.isStaticMethodOfClass
 
 /**
  * The property counterpart of [isKotlinStaticFunction]. FIR marks the whole property static, so fir2ir makes its
@@ -1074,7 +1077,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val declaredMethods = ec.declarations.filterIsInstance<IrSimpleFunction>()
 		// A frontend-generated class-delegation forwarder owns a real body and interface slot just like a source method.
 		// Other synthetic enum helpers remain excluded and are emitted explicitly below.
-		.filter { (it.origin.toString() == "DEFINED" || it.origin == IrDeclarationOrigin.DELEGATED_MEMBER) &&
+		.filter { (it.isSourceOrVersionEntry() || it.origin == IrDeclarationOrigin.DELEGATED_MEMBER) &&
 			it.correspondingPropertySymbol == null && (it.body != null || it.isExternal) }
 	val userMethods = declaredMethods.map { sourceMethod(it, static = isKotlinStaticFunction(it)) } +
 		absMethods.map { sourceMethod(it, static = false) }

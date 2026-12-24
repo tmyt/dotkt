@@ -18,6 +18,7 @@ import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithVisibility
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithName
 import org.jetbrains.kotlin.ir.declarations.IrDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
+import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrAnonymousInitializer
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrConstructor
@@ -187,6 +188,7 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	 * every source declaration, so kotc authors an equivalent stable fingerprint from the PRE-CLR Kotlin declaration
 	 * itself. Calls read the selected IrSymbol through this identity map; bir2cir never reconstructs it after erasure. */
 	private val declarationIds = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrFunction, String>()
+	internal val versionTargets = java.util.IdentityHashMap<IrFunction, IrFunction>()
 	private val sourceFieldIds = java.util.IdentityHashMap<IrField, String>()
 	private val enumEntryStorageIds = java.util.IdentityHashMap<IrEnumEntry, String>()
 	private val objectStorageIds = java.util.IdentityHashMap<IrClass, String>()
@@ -238,6 +240,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 
 	internal fun declarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String =
 		declarationIds.getOrPut(fn) {
+			// Each version group strictly increases arity. Tie the entry to its original
+			// declaration, not to a possibly identical, separately authored signature.
+			versionTargets[fn]?.let { return@getOrPut declarationId(it) + "|version:" + fn.parameters.size }
 			(if (ownsInheritedAbstractDeclaration(fn)) null else carriedDeclarationId(fn)) ?: inMemberDeclarationFrame(fn) {
 				// Cache the declaration's signature, never its first caller's substituted view.
 				computeDeclarationId(fn, companionReceiverType(fn)
