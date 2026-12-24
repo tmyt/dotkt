@@ -122,10 +122,11 @@ class ComparisonTests {
         assertEquals(-1, "abc".compareTo("abd"))  // -1
         assertFalse("a" < "B")                    // false (ordinal: 'a' > 'B')
         assertEquals(-7, "Z".compareTo("a"))      // -7  ('Z'=90 - 'a'=97), uppercase sorts before lowercase
+        stringComparableUsesOrdinalOrderAcrossViews()
+        explicitClrStringComparisonRetainsNativeOrder()
     }
 
-    @TestAttribute
-    fun stringComparableUsesOrdinalOrderAcrossViews() {
+    private fun stringComparableUsesOrdinalOrderAcrossViews() {
         val typed: Comparable<String> = "a"
         assertEquals("a".compareTo("B"), typed.compareTo("B"))
         val bound = typed::compareTo
@@ -153,8 +154,7 @@ class ComparisonTests {
         assertTrue(rejected)
     }
 
-    @TestAttribute
-    fun explicitClrStringComparisonRetainsNativeOrder() {
+    private fun explicitClrStringComparisonRetainsNativeOrder() {
         val raw = ("a" as Any) as System.IComparable
         val typed = ("a" as Any) as System.IComparable1<String>
         val expected = System.String.Compare("a", "B")
