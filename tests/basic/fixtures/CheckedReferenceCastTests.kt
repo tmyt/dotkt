@@ -4,11 +4,13 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 
 private class CastTarget
+private value class CastValue(val n: Int)
 private interface CastFace
 
 private fun checkedString(value: Any?): String = value as String
 private fun checkedAny(value: Any?): Any = value as Any
 private fun checkedClass(value: Any?): CastTarget = value as CastTarget
+private fun checkedValue(value: Any?): Any? = value as CastValue
 private fun checkedInterface(value: Any?): CastFace = value as CastFace
 private fun checkedNativeInterface(value: Any?): System.IDisposable = value as System.IDisposable
 private fun checkedArray(value: Any?): Array<String> = value as Array<String>
@@ -40,6 +42,11 @@ class CheckedReferenceCastTests {
     @TestAttribute
     fun explicitReferenceCastsRejectNullWithoutChangingOtherConversions() {
         expectNullCast { checkedString(null) }
+        expectNullCast { checkedValue(null) }
+        assertEquals(7, (checkedValue(CastValue(7)) as CastValue).n)
+        val missing: Any? = null
+        assertEquals(null, missing as CastValue?)
+        assertEquals(null, missing as? CastValue)
         expectNullCast { checkedAny(null) }
         expectNullCast { checkedClass(null) }
         expectNullCast { checkedInterface(null) }
