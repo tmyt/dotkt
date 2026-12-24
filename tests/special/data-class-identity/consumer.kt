@@ -6,6 +6,7 @@ fun inheritedValue(box: AccessorChild<*>): Any? = box.value
 
 fun main() {
     val interval = Interval(2, 5)
+    check(argumentOrder == "52")
     (val end, val start) = interval
     check(start == 2 && end == 5 && interval.toString() == "Interval(start=2, end=5)")
     val same: Any = Interval(2, 5)

@@ -5,7 +5,10 @@ sealed value class OrderedInterval<T : Comparable<T>> protected constructor(star
     init { check(this.start == start); require(start <= end) }
 }
 
-value class Interval(override val start: Int, val end: Int) : OrderedInterval<Int>(start, end)
+var argumentOrder = ""
+private fun observed(n: Int): Int { argumentOrder += n; return n }
+value class Interval(override val start: Int, val end: Int) :
+    OrderedInterval<Int>(end = observed(end), start = observed(start))
 value class Scalar(val n: Int)
 value object Missing
 fun missing(): Any = Missing

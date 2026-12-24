@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Support Kotlin 2.5 full value classes, including sealed bases and value
+objects, with the explicit `-Xfull-value-classes` compiler option (#2790).
+
 ## 0.9.42-beta5 (2026-12-24)
 
 Upgraded the embedded Kotlin compiler and standard library to 2.5.0
