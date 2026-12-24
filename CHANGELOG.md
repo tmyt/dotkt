@@ -54,6 +54,9 @@ Generic .NET classes now receive callable delegates for Kotlin objects that
 implement a function type. Field accesses on these classes use the same
 delegate type as the receiver.
 
+Accessing fields on generic .NET types now uses the receiver's storage
+representation even for nested type arguments such as `Comparable<Int?>`.
+
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return
 expressions and suspend function values also honor the target representation.

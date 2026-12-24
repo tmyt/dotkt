@@ -56,6 +56,12 @@ static partial class FBoundStarProjectionErasure
 
     internal static void RecordDeclarationSurfacesSource(BirFileDeclaration root, CarrierRealizationContext context)
     {
+        // Bind each selected FieldDef after storage projection becomes available
+        // but before foreign star access consumes the authored existential view.
+        // Keep the declaring head; only the receiver's arguments are storage slots.
+        Func<TypeNode.Fqn, TypeNode.Fqn> fieldOwner = owner =>
+            ForeignStarProjectionBinding.IsForeignStarType(owner, context.References) ? owner
+                : (TypeNode.Fqn)context.Projection.Rewrite(owner, preserveConstructedHead: true);
         bool Moves(TypeNode type) => ContainsUseSiteProjection(type) || !context.Projection.Rewrite(type).Equals(type);
         Dictionary<int, TypeNode[]> Bounds(IReadOnlyList<BirTypeParameter> parameters, Func<TypeNode, bool> predicate)
             => parameters.Select((parameter, index) => (parameter, index))
@@ -71,6 +77,7 @@ static partial class FBoundStarProjectionErasure
         void Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
+            NetInteropBinding.BindProjectedField(node, context.References, fieldOwner);
             if (node is IBirTypeDeclaration owner && owner.Kind.HasValue)
             {
                 var facts = NullableRepresentationViews.TypeFacts(node) ?? SourceTypeFacts.Empty;

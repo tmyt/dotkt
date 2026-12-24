@@ -91,6 +91,7 @@ static partial class ClrMemberResolution
                     Expr = OptionalField<IBirExpression>.Of((IBirExpression)node),
                 };
                 NetInteropBinding.Apply(Document(instruction), references);
+                NetInteropBinding.BindProjectedField(node, references, static owner => owner);
                 Resolve(node);
             }
             Need(directProperty.Member.Value == "field" && directProperty.MemberRef.Value.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
@@ -109,8 +110,9 @@ static partial class ClrMemberResolution
             };
             var file = Document(new BirExpressionStatement { Expr = new BirByRefOf { Inner = address } },
                 new BirExpressionStatement { Expr = store });
-            NetInteropBinding.Apply(file, references, preserveKotlinAbi: true);
             NetInteropBinding.Apply(file, references);
+            NetInteropBinding.BindProjectedField(address, references, static owner => owner);
+            NetInteropBinding.BindProjectedField(store, references, static owner => owner);
             Need(address.MemberRef.Value.Name.Value == "Item1"
                 && address.MemberRef.Value.StructurallyEquals(store.MemberRef.Value)
                 && store.MemberRef.Value.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
@@ -157,7 +159,7 @@ static partial class ClrMemberResolution
             var delegateWrite = new BirFieldSetExpression {
                 OwnerType = selectedOwner with { Args = new[] { Type("System.Threading.ThreadStart"), integer } },
                 Name = "Item1", Value = delegateValue, NativeFieldKey = key };
-            NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = delegateWrite }), references);
+            NetInteropBinding.BindProjectedField(delegateWrite, references, static owner => owner);
             Resolve(delegateWrite);
             Need(ReferenceEquals(delegateWrite.Value.Value, delegateValue)
                 && delegateValue.DotktDelegateSlot.Value is TypeNode.Fqn { Name: "System.Threading.ThreadStart" },
@@ -177,8 +179,8 @@ static partial class ClrMemberResolution
                 OwnerType = stringDeclaration, Name = "Empty", Value = fieldValue, NativeFieldKey = emptyKey,
             };
             var nullReference = new BirStaticFieldGet { OwnerType = text, Name = "Empty", FieldRef = OptionalField<BirMemberReference>.Null };
-            NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = staticRead },
-                new BirExpressionStatement { Expr = staticWrite }), references);
+            NetInteropBinding.BindProjectedField(staticRead, references, static owner => owner);
+            NetInteropBinding.BindProjectedField(staticWrite, references, static owner => owner);
             foreach (var node in new BirGraphValue[] { staticRead, staticWrite, nullReference }) Resolve(node);
             Need(staticRead.FieldRef.Value.Name.Value == "Empty"
                 && ExactDeclaringOwner(staticRead.FieldRef.Value).Name == text.Name
@@ -311,7 +313,7 @@ static partial class ClrMemberResolution
                 NativeMethodKey = RawSignatureTypeProvider<object>.MethodKey(eventPe.GetMetadataReader(), (MethodDefinitionHandle)MetadataTokens.Handle(
                     typeof(NativeStorageValueOwner).GetMethod(nameof(NativeStorageValueOwner.Read))!.MetadataToken)) };
             Apply(Authored(eventRefs, readValue), eventRefs, localTypes);
-            NetInteropBinding.Apply(Document(new BirExpressionStatement { Expr = readField }), eventRefs);
+            NetInteropBinding.BindProjectedField(readField, eventRefs, static owner => owner);
             Apply(readField, eventRefs, localTypes);
             Apply(readMethod, eventRefs, localTypes);
             Need(readValue.ResolvedMemberReturn.Value == readValue.MemberRef.Value.ReturnType.Value
