@@ -188,6 +188,9 @@ class StoredDelegateConversionTests {
         val functions = values as MutableMap<Int, (Int) -> Int>
         functions[1] = successor
         check(values.Raw(1) == null && values.Count == 1 && functions[1]!!(1) == 2)
+        val widened: Map<Int, Any> = functions
+        check(functions.containsValue(successor) && widened.containsValue(successor))
+        check(widened[1] === successor && widened.values.single() === successor)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -199,6 +202,7 @@ class StoredDelegateConversionTests {
         map[successor] = 7
         check(map.size == 1 && map[successor] == 7 && keys.Count == 1)
         check(erased.containsKey(successor as Any) && erased.entries.single().value == 7)
+        check(erased.keys.single() === successor)
         for (entry in map.entries) entry.setValue(8)
         check(map.size == 1 && map[successor] == 8)
         map.putAll(mapOf<(Int) -> Int, Int>(successor to 9))

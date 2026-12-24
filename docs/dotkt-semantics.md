@@ -1181,8 +1181,8 @@ Consequences and remaining implementation limitations:
   consumers. Concrete map classes and exact native dictionary declarations remain reified. `emptyMap()` uses the
   upstream Kotlin empty-map implementation; Kotlin map factories do not promise a native dictionary interface.
   Use `toClrDictionary()` or `toClrOrderedDictionary()` when a native API requires a concrete CLR dictionary.
-- **`Map.get` is null-on-missing** (Kotlin semantics), synthesized as `ContainsKey` + `get_Item` in
-  `kotlin.collections.ClrMapDefaults` (the generic CLR indexer throws); `put`/`remove` return the previous value.
+- **`Map.get` is null-on-missing.** Native generic dictionaries use `TryGetValue` on the selected contract;
+  `getOrDefault` distinguishes a missing key from a present null. `put`/`remove` return the previous value.
   Authored implementations dispatch to their original methods; native dictionary slots translate these conventions
   separately. `size`, `containsKey`, and `clear` also preserve authored dispatch.
 - **Authored maps preserve their original views and overrides.** Kotlin map calls dispatch through compiler-owned
@@ -1193,7 +1193,8 @@ Consequences and remaining implementation limitations:
   and enumeration use that same dictionary, even when the non-generic `IDictionary` has separate storage.
   Only dictionaries without a generic contract (such as `Hashtable`) use the non-generic interface.
   Direct CLR interface calls still target the interface explicitly selected by the caller.
-  Function objects are adapted only for actual delegate slots, including on derived dictionaries.
+  Function objects use their Kotlin delegate carrier only where that carrier fits the selected slot,
+  including on derived dictionaries. An unchecked cast does not synthesize a nominal CLR SAM conversion.
 - **Native dictionary dispatch retains partial source type information.** An exact implemented
   construction is preferred; otherwise the known key/value bounds and their variance select a uniquely compatible
   contract. A sole native contract can still serve an erased/widened Kotlin view. A star is unknown, not `object`;

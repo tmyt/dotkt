@@ -113,10 +113,10 @@ public actual interface Map<K, out V> {
     public actual fun isEmpty(): Boolean
     public actual fun containsKey(key: K): Boolean
     public actual fun containsValue(value: @UnsafeVariance V): Boolean
-    // Kotlin `get` returns null on a missing key; IDictionary's get_Item THROWS. NOT bound — routed to
-    // ClrMapDefaults.clrMapGet (ContainsKey + get_Item on the same contract).
+    // Kotlin get returns null on a missing key. ClrMapDefaults uses the selected generic
+    // dictionary's TryGetValue instead of its throwing indexer.
     public actual operator fun get(key: K): V?
-    // ClrMapDefaults preserves authored getters and provides covariance-safe snapshots for BCL-backed maps.
+    // ClrMapDefaults preserves authored getters and provides live views for BCL-backed maps.
     public actual val keys: Set<K>
     public actual val values: Collection<V>
     public actual val entries: Set<Map.Entry<K, V>>

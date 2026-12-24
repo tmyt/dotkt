@@ -14,8 +14,11 @@ import DotKt.Runtime.CompilerServices.ProjectedEnumeratorCurrent
 import DotKt.Runtime.CompilerServices.projectedEnumeratorCurrent
 import DotKt.Runtime.CompilerServices.erasedProjectedMethod
 import DotKt.Runtime.CompilerServices.kotlinFunctionSlot
+import DotKt.Runtime.CompilerServices.kotlinFunctionObject
 import DotKt.Runtime.CompilerServices.projectedFamilyEnumeratorMethod
 import DotKt.Runtime.CompilerServices.projectedParentCollectionCount
+import kotlin.clr.byref
+import kotlin.clr.ClrRef
 
 @kotlin.clr.ClrTypeAlias("System.IDisposable")
 private interface ClrMapDisposable {
@@ -84,7 +87,7 @@ private fun invokeMap(method: StarProjectionMethod, source: Any, arguments: Arra
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.IDictionary")
 private interface DictionarySlots<K, V> {
     fun ContainsKey(key: K): Boolean
-    @kotlin.clr.ClrIntrinsic("get_Item") fun get(key: K): V
+    fun TryGetValue(key: K, value: ClrRef<V>): Boolean
     @kotlin.clr.ClrIntrinsic("set_Item") fun set(key: K, value: V)
     fun Remove(key: K): Boolean
 }
@@ -126,11 +129,18 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
         return invokeMap(erasedProjectedMethod(view!!, "ContainsKey", 1), source, arrayOf(k)) as Boolean
     }
 
-    fun rawGet(key: Any?): Any? {
-        if (raw != null) return raw.rawGet(key)
+    fun rawGet(key: Any?, missing: Any? = null): Any? {
+        if (raw != null) return if (raw.Contains(key)) raw.rawGet(key) else missing
         val k = kotlinFunctionSlot(key, keyType!!)
-        if (direct != null) return direct.get(k as K)
-        return invokeMap(erasedProjectedMethod(view!!, "get_Item", 1), source, arrayOf(k))
+        if (!accepts(keyType, k)) return missing
+        if (direct != null) {
+            // Initialize an out slot with default(V), not null unboxed to a value type.
+            val slot = System.Runtime.CompilerServices.StrongBox<V>()
+            return if (direct.TryGetValue(k as K, byref(slot.Value))) slot.Value else missing
+        }
+        val args = arrayOf<Any?>(k, null)
+        return if (invokeMap(erasedProjectedMethod(view!!, "TryGetValue", 2), source, args) as Boolean)
+            kotlinFunctionObject(args[1]) else missing
     }
 
     fun rawSet(key: Any?, value: Any?) {
@@ -194,10 +204,10 @@ private class ExactMapCursor<K, V>(private val cursor: ClrEnumerator<ClrAuthored
 private class ProjectedMapCursor(cursor: ClrRawEnumerator, private val current: ProjectedEnumeratorCurrent) : ClrNativeMapCursor(cursor) {
     override fun key(): Any? {
         val entry = current.current()!!
-        return invokeMap(equalityEntryAccess(entry.starProjectionRuntimeType()).key, entry, emptyArray())
+        return kotlinFunctionObject(invokeMap(equalityEntryAccess(entry.starProjectionRuntimeType()).key, entry, emptyArray()))
     }
     override fun value(): Any? {
         val entry = current.current()!!
-        return invokeMap(equalityEntryAccess(entry.starProjectionRuntimeType()).value, entry, emptyArray())
+        return kotlinFunctionObject(invokeMap(equalityEntryAccess(entry.starProjectionRuntimeType()).value, entry, emptyArray()))
     }
 }

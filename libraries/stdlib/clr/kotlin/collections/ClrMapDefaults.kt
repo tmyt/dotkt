@@ -40,7 +40,7 @@ public fun <K, V> clrMapGet(m: Any, key: Any?, preferredView: Any? = null): V? {
     if (m is KotlinMapDefaultSlots) return m.dotktMapGet(key) as V?
     val d = ClrNativeMapAccess<K, V>(m, preferredView)
     @Suppress("UNCHECKED_CAST")
-    return if (d.Contains(key)) (d.rawGet(key) as V) else null
+    return d.rawGet(key) as V?
 }
 
 public fun <K, V> clrMapIsEmpty(m: Any, preferredView: Any? = null): Boolean =
@@ -67,7 +67,7 @@ public fun <K, V> clrMapGetOrDefault(m: Any, key: Any?, defaultValue: V, preferr
     if (m is KotlinMapDefaultSlots) return m.dotktMapGetOrDefault(key, defaultValue) as V
     val d = ClrNativeMapAccess<K, V>(m, preferredView)
     @Suppress("UNCHECKED_CAST")
-    return if (d.Contains(key)) (d.rawGet(key) as V) else defaultValue
+    return d.rawGet(key, defaultValue) as V
 }
 
 public fun <K, V> clrMapKeys(m: Any, preferredView: Any? = null): Set<K> =
