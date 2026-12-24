@@ -1,4 +1,5 @@
 import NominalFunctionSlots.CallbackHost
+import NominalFunctionSlots.CallbackBox
 import NominalFunctionSlots.Callbacks
 
 private class InheritedNativeInvoke : NominalFunctionSlots.NativeInvokeBase(), (Int) -> Int
@@ -62,4 +63,27 @@ class NominalFunctionDelegateTests {
     }
 
     fun heapView(values: IntArray) = Callbacks.ArraySpan(values)
+
+    @NUnit.Framework.TestAttribute
+    fun foreignOwnerFunctionArgumentsUseCallableViews() {
+        val box = CallbackBox<(Int) -> Int>(Add(1))
+        check(box.Accepts { it + 2 })
+        check(box.Accepts(Add(3)))
+        check(box.HoldsValue() && box.Value(41) == 42)
+        box.Value = Add(4)
+        check(box.HoldsValue() && box.Value(38) == 42)
+    }
+
+    @NUnit.Framework.TestAttribute
+    fun foreignFieldsUseTheSameFunctionArgumentAsTheirReceiver() {
+        val box = CallbackBox<(Int) -> Int> { it + 1 }
+        check(box.Label == "box")
+        check(box.Field(41) == 42)
+        box.Field = Add(5)
+        check(box.Field(37) == 42)
+    }
+}
+
+private class Add(private val delta: Int) : (Int) -> Int {
+    override fun invoke(p1: Int) = p1 + delta
 }
