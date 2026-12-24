@@ -67,6 +67,9 @@ Generic .NET classes now receive callable delegates for Kotlin objects that
 implement a function type. Field accesses on these classes use the same
 delegate type as the receiver.
 
+Accessing fields on generic .NET types now uses the receiver's storage
+representation even for nested type arguments such as `Comparable<Int?>`.
+
 A CLR class that inherits from an unrelated type named `System.MulticastDelegate`
 no longer causes a Kotlin function object to be mistaken for a CLR delegate.
 

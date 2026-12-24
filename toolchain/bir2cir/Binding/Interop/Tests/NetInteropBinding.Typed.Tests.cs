@@ -126,6 +126,8 @@ static partial class NetInteropBinding
             || method.DeclarationId.Value != "native-probe")
             throw new InvalidOperationException("Native binding replaced a continuing declaration");
         IBirExpression At(int position) => ((BirExpressionStatement)method.Body.Value[position]).Expr.Value;
+        BindProjectedField((BirGraphValue)At(1), refs, static owner => owner);
+        BindProjectedField((BirGraphValue)method.Body.Value[6], refs, static owner => owner);
         if (!ReferenceEquals(At(11), preboundRead) || !ReferenceEquals(preboundRead.MemberRef.Value, preboundRef))
             throw new InvalidOperationException("Import lowering reselected a physically bound call");
         if (At(0) is not BirGenericStatic { Method.Value: "CreateInstance", ResolvedMemberParams.Value.Length: 0 } generic

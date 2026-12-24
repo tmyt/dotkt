@@ -4,14 +4,13 @@ using DotKt.Cir;
 
 static partial class NetInteropBinding
 {
-    internal static BirFileDeclaration Apply(BirFileDeclaration file, ReferenceMetadataIndex references, bool preserveKotlinAbi = false)
+    internal static BirFileDeclaration Apply(BirFileDeclaration file, ReferenceMetadataIndex references)
     {
         int comparisonSite = 0;
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return node;
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
-            if (BindProjectedField(node, references) || preserveKotlinAbi) return node;
             var result = node switch {
                 BirCallStatic { DeclarationId.HasValue: true, NativeMethodKey.HasValue: true } call => LowerCall(new(call), references),
                 BirCallInstance { DeclarationId.HasValue: true, NativeMethodKey.HasValue: true } call => LowerCall(new(call), references),

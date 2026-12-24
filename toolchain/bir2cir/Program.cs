@@ -760,9 +760,8 @@ sealed class Pipeline
                 collectionInputs.Helpers.SelectsKotlinConsolePrint, SelectsStdlibDeclaration);
             CharCodeInvokeLowering.Apply(source, SelectedStdlibDeclaration);
         }
-        // Projected FieldDefs are already selected in both builds. Bind them
-        // even when retaining the Kotlin ABI in the reference assembly.
-        foreach (var source in captured) NetInteropBinding.Apply(source, refs, preserveKotlinAbi: referenceBuild);
+        if (!referenceBuild)
+            foreach (var source in captured) NetInteropBinding.Apply(source, refs);
         // Property-reference adaptation appends declarations. Capture the
         // consumers' original module clock before any file creates an adapter.
         // Function-typed field stores may target a sibling file's declaration.

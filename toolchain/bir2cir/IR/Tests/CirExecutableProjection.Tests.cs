@@ -237,6 +237,7 @@ static partial class CirDeclarationProjection
             };
             NetInteropBinding.Apply(new BirFileDeclaration { Methods = new[] { declaration } }, interopReferences);
             var bound = (BirGraphNode)((BirExpressionStatement)declaration.Body.Value.Single()).Expr.Value;
+            NetInteropBinding.BindProjectedField(bound, interopReferences, static owner => owner);
             if ((generic ? bound is not BirGenericStatic : bound is not BirFieldGet { MemberRef.HasValue: true })
                 || TypedCallEvalLowering.StaticTypeOf(bound) != new TypeNode.Fqn(result))
                 throw new InvalidOperationException("Interop reshaping lost the intermediate result fact before operand planning");

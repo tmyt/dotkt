@@ -75,12 +75,21 @@ class NominalFunctionDelegateTests {
     }
 
     @NUnit.Framework.TestAttribute
-    fun foreignFieldsUseTheSameFunctionArgumentAsTheirReceiver() {
+    fun foreignFieldsUseTheSameStorageArgumentsAsTheirReceiver() {
         val box = CallbackBox<(Int) -> Int> { it + 1 }
         check(box.Label == "box")
         check(box.Field(41) == 42)
         box.Field = Add(5)
         check(box.Field(37) == 42)
+
+        val item = object : Comparable<Int?> {
+            override fun compareTo(other: Int?) = other ?: 42
+        }
+        val inner = CallbackBox<Comparable<Int?>>(item)
+        val outer = CallbackBox(inner)
+        check(inner.Label == "box" && outer.Label == "box")
+        outer.Field = inner
+        check(outer.Field.Field.compareTo(null) == 42)
     }
 }
 

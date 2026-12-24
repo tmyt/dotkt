@@ -425,7 +425,7 @@ sealed partial class GenericRepresentationPolicy
         if (addressedImport.Ret.Value != new TypeNode.Tv("method", 0))
             throw new InvalidOperationException("Referenced field address result lost its native witness frame");
         importedPolicy.PrepareSourceLocations([importedAddressRoot]);
-        NetInteropBinding.Apply(importedAddressRoot, fieldReferences, preserveKotlinAbi: true);
+        NetInteropBinding.BindProjectedField(addressedImport, fieldReferences, static owner => owner);
         if (addressedImport.NativeFieldKey.IsPresent || !addressedImport.MemberRef.HasValue)
             throw new InvalidOperationException("Projected field did not hand off to its bound FieldRef");
         var lateAddress = addressedImport with { _nativeFieldAddress = default, _nativeLocation = default };
