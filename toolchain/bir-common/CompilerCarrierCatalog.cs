@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 
 namespace DotKt.Bir;
@@ -19,7 +20,8 @@ internal enum CarrierMode { Ordinary = 1, Runtime = 2, StdlibReference = 4, Both
 internal enum CarrierArgument { String, Bytes, Int32, Type, Boolean }
 
 internal sealed record CompilerCarrier(string Name, ImmutableArray<CarrierArgument> Arguments,
-    CarrierSite Sites, CarrierMode Mode, int CodecSlot = -1, bool Repeated = false, int TrimInterfacesSlot = -1);
+    CarrierSite Sites, CarrierMode Mode, int CodecSlot = -1, bool Repeated = false,
+    (int Slot, DynamicallyAccessedMemberTypes Members)? Retain = null);
 
 // The wire grammar only. Semantic payloads are interpreted by their owners;
 // a descriptor never decodes BIR or grants an assembly Kotlin ABI ownership.
@@ -46,16 +48,17 @@ internal static class CompilerCarrierCatalog
         new(DotKtAbi, Payload, CarrierSite.Type | CarrierSite.Method | CarrierSite.Constructor |
             CarrierSite.Field | CarrierSite.LiteralField | CarrierSite.Parameter | CarrierSite.Return, CarrierMode.Both, CodecSlot: 0),
         new(ClassifierIdentity, [CarrierArgument.Type, CarrierArgument.Type, CarrierArgument.String, CarrierArgument.Boolean],
-            CarrierSite.Type, CarrierMode.Both, TrimInterfacesSlot: 1),
-        new(CompanionInstance, [CarrierArgument.Type], CarrierSite.Type, CarrierMode.Both),
+            CarrierSite.Type, CarrierMode.Both, Retain: (1, DynamicallyAccessedMemberTypes.Interfaces)),
+        new(CompanionInstance, [CarrierArgument.Type], CarrierSite.Type, CarrierMode.Both,
+            Retain: (0, DynamicallyAccessedMemberTypes.PublicFields)),
         new(Body, [CarrierArgument.Int32, CarrierArgument.String, CarrierArgument.Bytes],
             CarrierSite.Method | CarrierSite.Constructor | CarrierSite.Parameter, CarrierMode.Ordinary, CodecSlot: 1),
-        new(EnumRuntimeApi, [CarrierArgument.String, CarrierArgument.String, CarrierArgument.String, CarrierArgument.String],
+        new(EnumRuntimeApi, [CarrierArgument.String, CarrierArgument.String],
             CarrierSite.Type, CarrierMode.Both),
         new(BasicEnum, [], CarrierSite.Type, CarrierMode.Both),
         new(BasicEnumOrdinal, [CarrierArgument.Int32], CarrierSite.LiteralField, CarrierMode.Both),
         new(AliasedCompanionInstance, [CarrierArgument.Type, CarrierArgument.Type],
-            CarrierSite.Assembly, CarrierMode.Runtime, Repeated: true),
+            CarrierSite.Assembly, CarrierMode.Runtime, Repeated: true, Retain: (1, DynamicallyAccessedMemberTypes.PublicFields)),
     ];
 
     private static readonly IReadOnlyDictionary<string, CompilerCarrier> ByName =

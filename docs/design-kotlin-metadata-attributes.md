@@ -42,7 +42,7 @@ Names below omit the CLR `Attribute` suffix.
 | KotlinAliasedCompanionInstance | Repeated runtime assembly registrations for types owned by another assembly. Those types cannot carry the preceding local link. |
 | KotlinBasicEnum | Runtime classification on an enum TypeDef, including enums with no literals. |
 | KotlinBasicEnumOrdinal | A literal's Kotlin ordinal is neither its CLR Constant nor a FieldDef position. |
-| KotlinEnumRuntimeApi | A class-backed enum has no native enum table. Its runtime entry points are independent of the compiler's source enum table. |
+| KotlinEnumRuntimeApi | A class-backed enum has no native enum table. Runtime reflection uses the selected static values/valueOf methods. Instance name and ordinal use interface dispatch, not a metadata lookup. |
 
 The last six records are read by the standard library using CLR reflection, not
 by a KLIB reader. They must remain usable without a compiler, protobuf or
