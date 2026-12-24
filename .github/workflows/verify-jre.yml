@@ -1,0 +1,62 @@
+# Test candidate runtime packages before adoption. This workflow has no publish step.
+name: verify-jre
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/verify-jre.yml
+      - packaging/DotKt.Build.Jre/**
+      - packaging/DotKt.Sdk/Sdk/Sdk.targets
+      - packaging/DotKt.Templates/content/**
+      - tests/packaged-sdk/bundled-jre.py
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: make pack
+      - run: |
+          packaging/DotKt.Build.Jre/pack.sh
+          packaging/DotKt.Build.Jre/pack.sh --sources
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-feeds
+          path: |
+            build/nuget-feed/*.nupkg
+            build/jre/*/packages/*.nupkg
+            build/jre/*/sources/*.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  bundled-jre:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-feeds
+          path: build
+      - run: python tests/packaged-sdk/bundled-jre.py

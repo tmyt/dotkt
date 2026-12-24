@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageId>DotKt.Build.Jre.$(HostRid)</PackageId>
+    <Authors>DotKt</Authors>
+    <RepositoryUrl>https://github.com/tmyt/dotkt.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <Description>Eclipse Temurin $(JreReleaseName) JRE for the DotKt compiler on $(HostRid) hosts.</Description>
+    <PackageLicenseExpression>GPL-2.0-only WITH Classpath-exception-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <!-- The JRE contains native Windows DLLs outside lib/. -->
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
+  </PropertyGroup>
+  <Target Name="CheckJre" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(HostRid)' == '' or !Exists('$(JreDirectory)/release')" Text="Use pack.sh to prepare the pinned JRE." />
+  </Target>
+  <ItemGroup>
+    <None Include="README.md;jre.json" Pack="true" PackagePath="/" />
+    <None Include="$(JreDirectory)/**" Condition="'$(JreDirectory)' != ''" Pack="true" PackagePath="jre/" />
+  </ItemGroup>
+</Project>

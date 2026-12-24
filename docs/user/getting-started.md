@@ -23,11 +23,41 @@ Next steps after this page:
   By default the launcher uses `JAVA_HOME`, or `java` on `PATH` if no home is set.
   To select an installed runtime for just the compiler, set the MSBuild property `DotKtJavaHome`
   to its home directory (for example, `dotnet build -p:DotKtJavaHome="/opt/java 21"`).
-  An empty property leaves the launcher's environment unchanged. The SDK does not download a runtime.
+
+### Build without installing Java (DotKt 0.9.43 and later)
+
+After [installing the matching templates](#2-install), run
+`dotnet new dotkt-cli --use-bundled-jre -o hello` or
+`dotnet new dotkt-mpp --use-bundled-jre -o hello`.
+The switch adds this setting to the project. You can also add it to an existing
+project or to `Directory.Build.props`.
+
+```xml
+<PropertyGroup>
+  <DotKtUseBundledJre>true</DotKtUseBundledJre>
+</PropertyGroup>
+```
+
+A nonempty `DotKtJavaHome` always wins and skips the JRE download.
+Otherwise, with the property enabled, NuGet restores the SDK's pinned
+`DotKt.Build.Jre.<host-rid>` package for the machine running MSBuild.
+Windows, macOS, Linux and musl Linux hosts support x64 and Arm64.
+Cross-compiling uses the same host JRE regardless of the output RID.
+Only `kotc` receives this Java home. It stays out of application output,
+published files and library dependencies.
+
+Run `dotnet restore` after changing the setting or switching hosts.
+You can then use `dotnet build --no-restore` offline with the restored cache.
+The SDK never downloads Java during compilation.
+
+Omitting the switch or passing `--use-bundled-jre false` leaves the property
+out of the project, so workspace settings still apply. With the property unset
+or false, the launcher keeps using `JAVA_HOME` or `PATH` and restore skips the
+JRE even if Java is missing.
 
 ## 2. Install
 
-DotKt ships as five NuGet packages:
+DotKt ships five packages together. The optional Temurin packages have their own release cycle.
 
 | Package | What it is |
 |---|---|
