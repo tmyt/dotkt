@@ -19,6 +19,9 @@ Generic suspend overrides, open methods and interface defaults now preserve
 suspension when the body needs additional type representations for nullable
 results or collection elements.
 
+Calls through a base class from another assembly now reach overrides that
+narrow a nullable value result, such as `Long?` to `Long`, on properties and functions.
+
 Constructor delegation through `this(...)` or `super(...)` now accepts
 suspend lambdas and suspend function references.
 
