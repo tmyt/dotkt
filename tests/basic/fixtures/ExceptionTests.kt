@@ -52,6 +52,8 @@ class ExcRtErr(m: String) : RuntimeException(m)
 // must expand its declaration-authored `(cause?.toString(), cause)` vector before resolving System.Exception::.ctor.
 class ExcCauseErr(cause: Throwable) : RuntimeException(cause)
 class ExcNestedCauseErr(message: () -> String, cause: () -> Throwable) : RuntimeException(message(), RuntimeException(cause()))
+private class ExcReorderedErr(cause: () -> Throwable, message: () -> String) :
+    Exception(cause = cause(), message = message())
 
 fun excDirectCause(cause: Throwable): RuntimeException = RuntimeException(cause)
 fun excRepeatedDirectCauses(cause: Throwable): List<RuntimeException> = listOf(
@@ -176,6 +178,14 @@ class ExceptionTests {
         assertEquals("outer", nested.message)
         assertTrue(nested.cause?.cause === cause)
         assertEquals("message|cause", evaluation.joinToString("|"))
+        evaluation.clear()
+        val reordered = ExcReorderedErr(
+            { evaluation.add("cause"); cause },
+            { evaluation.add("message"); "reordered" },
+        )
+        assertEquals("cause|message", evaluation.joinToString("|"))
+        assertEquals("reordered", reordered.message)
+        assertTrue(reordered.cause === cause)
         assertEquals(42, excCustomRisky(21))         // 42
     }
 

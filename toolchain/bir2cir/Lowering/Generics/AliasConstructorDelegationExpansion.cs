@@ -8,14 +8,17 @@ sealed partial class AliasConstructorDelegationExpansion
 {
     readonly IReadOnlyDictionary<string, BirClassDefinition> aliases;
     readonly ReferenceMetadataIndex references;
+    readonly ValueTypeOracle isValue;
     readonly Dictionary<(string Owner, int Index), BirConstructorAdapterPayload> memo = new();
     readonly HashSet<BirNew> terminalConstructions = new(ReferenceEqualityComparer.Instance);
     static int localCounter;
 
-    AliasConstructorDelegationExpansion(IReadOnlyDictionary<string, BirClassDefinition> aliases, ReferenceMetadataIndex references)
+    AliasConstructorDelegationExpansion(IReadOnlyDictionary<string, BirClassDefinition> aliases,
+        ReferenceMetadataIndex references, ValueTypeOracle isValue = null)
     {
         this.aliases = aliases;
         this.references = references;
+        this.isValue = isValue;
     }
 
     public static AliasConstructorDelegationExpansion Collect(IEnumerable<BirFileDeclaration> roots,
@@ -33,7 +36,7 @@ sealed partial class AliasConstructorDelegationExpansion
                     if (!definitions.TryAdd(owner, (BirClassDefinition)type.DeepClone()))
                         throw new InvalidOperationException($"Duplicate alias constructor owner '{owner}'");
             }
-        var expansion = new AliasConstructorDelegationExpansion(definitions, refs);
+        var expansion = new AliasConstructorDelegationExpansion(definitions, refs, isValue);
         foreach (var file in files)
             file.Visit(node => {
                 if (node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn owner && expansion.IsAlias(owner))
@@ -180,6 +183,9 @@ sealed partial class AliasConstructorDelegationExpansion
                 constructor.DelegationNativeKey = TerminalBaseConstructor(baseType, signature);
                 continue;
             }
+            // The adapter moves argument readers into its prefix. Consume their plan
+            // while they still belong to the source delegation, before that move.
+            TypedCallEvalLowering.LowerDelegation(constructor, isValue);
             // Complete nested arguments before reserving names for the outer call.
             for (var index = 0; index < constructor.BaseArgs.Value.Length; index++)
                 constructor.BaseArgs.Value[index] = (IBirExpression)RewriteConstructions((BirGraphValue)constructor.BaseArgs.Value[index]);
