@@ -172,9 +172,9 @@ static class TypedGenericArrayStorageLowering
             && ReferenceEquals(vector, get.Array.Value) && ReferenceEquals(position, get.Index.Value), "lost read operands or element cast");
         var store = (BirArraySet)source[1];
         var write = (BirCallStatic)LowerOperation(store, refs, new BirTemporaryNames(store));
-        Require(write.Method.Value == "writeProjectedArray" && write.Args.Value is [var target, var offset, BirCast boxed]
+        Require(write.Method.Value == "writeProjectedArray" && write.Args.Value is [var target, var offset, var operand]
             && ReferenceEquals(target, store.Array.Value) && ReferenceEquals(offset, store.Index.Value)
-            && ReferenceEquals(boxed.E.Value, store.Value.Value), "lost ordered store operands");
+            && ReferenceEquals(operand, store.Value.Value), "lost ordered store operands");
 
         var length = (BirArrayLength)source[2];
         var lengthCall = Instance((IBirExpression)LowerOperation(length, refs, new BirTemporaryNames(length)),
