@@ -528,7 +528,7 @@ if (args is ["--decode-slot-carriers"])
                     MemberMetadataCodec.Decode(method[0].GetString()!, method[1].GetBytesFromBase64(),
                         MemberMetadataTarget.Method, method[2].GetInt32());
                 var identity = member?.Callable;
-                FirMethodTypes Source() => MetadataAttributes.EntryTypes(fir[method[5].GetString()!], member)!;
+                FirMethodTypes Source() => fir[method[5].GetString()!];
                 if (identity is { Projection: not FirProjection.None })
                     identity = identity with { Signature = Source().Resolve(identity) };
                 return occurrence.InFir ? occurrence.In(Source()) : occurrence.In(identity!.Signature!);
@@ -3127,26 +3127,26 @@ static void VerifyKlib(string path)
         "generic-owner companion lateinit must restore IS_LATEINIT on its accessor-routed property");
     var marker = statics.Package.Property.Single(p =>
         String(statics, p.Name) == "marker" &&
-        p.ReceiverType is { HasClassName: true } receiver &&
+        p.ReceiverType is null && p.CompanionExtensionReceiverType is { HasClassName: true } receiver &&
         QualifiedName(statics, receiver.ClassName) == "roundtrip.companionstatics.Tag");
     Require((marker.Flags & (1 << 8)) == 0 && marker.SetterValueParameter is null,
         "companion extension val round-tripped as a writable property");
     var genericValue = statics.Package.Function.Single(f =>
         String(statics, f.Name) == "genericValue" &&
-        f.ReceiverType is { HasClassName: true } receiver &&
+        f.ReceiverType is null && f.CompanionExtensionReceiverType is { HasClassName: true } receiver &&
         QualifiedName(statics, receiver.ClassName) == "roundtrip.companionstatics.GenericTag");
-    Require(genericValue.TypeParameter.Count == 0 && genericValue.ReceiverType.Argument.Count == 0,
+    Require(genericValue.TypeParameter.Count == 0 && genericValue.CompanionExtensionReceiverType.Argument.Count == 0,
         "generic companion-extension wrapper parameters leaked into the Kotlin callable");
     var genericCounter = statics.Package.Property.Single(p =>
         String(statics, p.Name) == "genericCounter" &&
-        p.ReceiverType is { HasClassName: true } receiver &&
+        p.ReceiverType is null && p.CompanionExtensionReceiverType is { HasClassName: true } receiver &&
         QualifiedName(statics, receiver.ClassName) == "roundtrip.companionstatics.GenericTag");
-    Require(genericCounter.TypeParameter.Count == 0 && genericCounter.ReceiverType.Argument.Count == 0 &&
+    Require(genericCounter.TypeParameter.Count == 0 && genericCounter.CompanionExtensionReceiverType.Argument.Count == 0 &&
             (genericCounter.Flags & (1 << 10)) != 0,
         "generic companion-extension property did not retain one bare receiver and its setter");
     var contextStates = statics.Package.Property.Where(p =>
         String(statics, p.Name) == "contextState" &&
-        p.ReceiverType is { HasClassName: true } receiver &&
+        p.ReceiverType is null && p.CompanionExtensionReceiverType is { HasClassName: true } receiver &&
         QualifiedName(statics, receiver.ClassName) == "roundtrip.companionstatics.Tag").ToArray();
     Require(contextStates.Length == 2 && contextStates.All(p => p.ContextParameter.Count == 1),
         "context-overloaded companion properties did not round-trip as two declarations");

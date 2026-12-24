@@ -769,6 +769,13 @@ private fun BirEmitter.clrEnumConstant(expression: IrExpression, owner: IrDeclar
 	return expression.transform(object : IrTransformer<Nothing?>() {
 		override fun visitExpression(expression: IrExpression, data: Nothing?): IrExpression {
 			val value = super.visitExpression(expression, data)
+			// FIR represents short-circuit boolean operators as branches, not builtin calls.
+			if (value is IrWhen && (value.origin == IrStatementOrigin.ANDAND || value.origin == IrStatementOrigin.OROR)) {
+				for (branch in value.branches) {
+					val condition = (branch.condition as? IrConst)?.value as? Boolean ?: return value
+					if (condition) return branch.result
+				}
+			}
 			return evaluate(value, file, builtIns, inlineConstTracker = null, isFloatingPointOptimizationEnabled = true) ?: value
 		}
 	}, null) as? IrConst
@@ -1906,7 +1913,10 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 		// override still reports 0 and a plain `var`
 		// setter 1, exactly as the emitted accessors have.
 		val accArity = emittedParamCount(fn)
-		fun supported(target: IrProperty) = !ordinaryPropertySlots || hasOrdinaryPropertySlot(target) &&
+		// A Kotlin field-only declaration has no accessor slot. FIR can include it in a
+		// mixed property override chain even when another ancestor supplies the virtual getter.
+		fun supported(target: IrProperty) = !ordinaryPropertySlots ||
+			!target.isConst && !isClrField(target) && hasOrdinaryPropertySlot(target) &&
 			!(isClrEventProperty(target) && (target.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
 				target.getter?.let(::isInheritedSynthetic) == true)
 		val direct = ordered.filter(::supported).mapNotNull { p ->

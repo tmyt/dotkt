@@ -1168,16 +1168,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				// carry deferred capture facts; noinline is an ordinary delegate value from the outset.
 				if (element is IrCall && element.symbol.owner.isInline) {
 					val callee = element.symbol.owner
-					val companionExtension = isCompanionExtensionCallee(callee) ||
-						companionReceiverCallType(callee, element) != null
-					val phantomReceiverIndex = if (companionExtension)
-						callee.parameters.indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
-					else -1
 					callee.parameters.forEachIndexed { index, parameter ->
-						val argumentIndex = if (phantomReceiverIndex >= 0 && index > phantomReceiverIndex) index - 1 else index
 						if (parameter.kind == IrParameterKind.Regular && !parameter.isNoinline &&
 							birType(parameter.type) is TypeNode.Fn) {
-							(element.arguments.getOrNull(argumentIndex) as? IrFunctionExpression)?.function?.let(inlineArguments::add)
+							(element.arguments.getOrNull(index) as? IrFunctionExpression)?.function?.let(inlineArguments::add)
 						}
 					}
 				}

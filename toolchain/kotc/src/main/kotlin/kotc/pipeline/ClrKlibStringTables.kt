@@ -414,7 +414,7 @@ private class ClrKlibSymbolProvider(
         return ClassMetadataFindResult.NoMetadata { symbol ->
             part.scopes?.assembly?.let { assembly ->
                 // Copy the selected projection, never infer a CLR name from the ClassId.
-                val binding = proto.getExtension(KlibMetadataProtoBuf.classAnnotation).firstOrNull {
+                val binding = proto.annotationList.firstOrNull {
                     part.rawNames.getQualifiedClassName(it.id) == "kotlin/clr/ClrExternal"
                 }
                 fun argument(name: String) = binding?.argumentList?.firstOrNull {

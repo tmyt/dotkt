@@ -88,18 +88,11 @@ import java.io.File
  *  `Any` param (`inline fun <T> hold(x: T); hold({ 1 })`) is NOT function-typed, so the callee is never stashed → it
  *  must fall through to the plain call, NOT attempt a splice (which would fail-loud on the missing payload — a crash on
  *  legal Kotlin). Declaration/call slots are index-aligned — NOT `regularArgs.zip` (regularArgs drops null defaulted
- *  slots, misaligning param↔arg) — except for a projected companion extension's explicit semantic-only receiver slot,
- *  which is absent from the lazy call's argument coordinates. AXIS ① is modifier-blind (noinline/crossinline are
+ *  slots, misaligning param↔arg). AXIS ① is modifier-blind (noinline/crossinline are
  *  AXIS ② in the emitters). */
 private fun BirEmitter.hasLambdaArg(call: IrCall, callee: IrSimpleFunction): Boolean {
-	val companionExtension = isCompanionExtensionCallee(callee) ||
-		companionReceiverCallType(callee, call) != null
-	val phantomReceiverIndex = if (companionExtension)
-		callee.parameters.indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
-	else -1
 	return callee.parameters.withIndex().any { (i, p) ->
-		val ai = if (phantomReceiverIndex >= 0 && i > phantomReceiverIndex) i - 1 else i
-		val a = call.arguments.getOrNull(ai)
+		val a = call.arguments.getOrNull(i)
 		p.kind == IrParameterKind.Regular && birType(p.type) is TypeNode.Fn &&
 			(a is IrFunctionExpression || isForwardedInlineParam(a))
 	}
@@ -177,22 +170,15 @@ private fun BirEmitter.inlineArgument(
 internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall, callee: IrSimpleFunction): BirCallInline {
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
-	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
-	val extParam = extensionReceiverParam(callee).takeUnless { companionExtension }
+	val extParam = extensionReceiverParam(callee)
 	val extRecv = extensionReceiver(call).takeIf { extParam != null }
 	val dispatchArg = dispatchReceiver(call)
 	// Positional arguments match the callee's declared context and regular parameters.
 	val params = callee.parameters.filter { isValueParameter(it) }
 	// Retain the parameter slots for omitted defaults.
-	val phantomReceiverIndex = if (companionExtension)
-		callee.parameters.indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
-	else -1
 	val args: List<IrExpression?> = callee.parameters.withIndex()
 		.filter { isValueParameter(it.value) }
-		.map { (i, _) ->
-			val ai = if (phantomReceiverIndex >= 0 && i > phantomReceiverIndex) i - 1 else i
-			call.arguments.getOrNull(ai)
-		}
+		.map { (i, _) -> call.arguments.getOrNull(i) }
 	// The semantic owner is independent of the declaration ID used to retrieve the payload.
 	val owner = (callee.parent as? IrClass)?.let(::classifierHead)
 		?: clrExternalOwnerType(callee) ?: TypeNode.Fqn(fileClassOf(callee))
@@ -325,25 +311,14 @@ internal fun BirEmitter.correspondingSupertypeApplications(recvType: IrType, own
 internal fun BirEmitter.inlineSpliceCall(call: IrCall, callee: IrSimpleFunction, fileClass: TypeNode.Fqn): BirCallInline {
 	val name = callee.name.asString()
 	val companionReceiver = companionReceiverCallType(callee, call)
-	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
-	// The extension receiver travels separately from the declaration's positional arguments.
-	val extParam = extensionReceiverParam(callee).takeUnless { companionExtension }
-	// A lazy companion-extension call can retain a phantom source receiver even though its restored declaration and
-	// physical payload have no receiver parameter. Do not evaluate or count that phantom value; the companion tag is
-	// the semantic association that bir2cir binds to the trusted physical member.
+	val extParam = extensionReceiverParam(callee)
 	val extRecv = extensionReceiver(call).takeIf { extParam != null }
 	// Positional arguments match the callee's declared context and regular parameters.
 	val params = callee.parameters.filter { isValueParameter(it) }
 	// Retain the parameter slots for omitted defaults.
-	val phantomReceiverIndex = if (companionExtension)
-		callee.parameters.indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
-	else -1
 	val args: List<IrExpression?> = callee.parameters.withIndex()
 		.filter { isValueParameter(it.value) }
-		.map { (i, _) ->
-			val ai = if (phantomReceiverIndex >= 0 && i > phantomReceiverIndex) i - 1 else i
-			call.arguments.getOrNull(ai)
-		}
+		.map { (i, _) -> call.arguments.getOrNull(i) }
 	// Count the extension receiver and positional parameters in the selected declaration frame.
 	val pc = params.size + (if (extParam != null) 1 else 0)
 	val ga = callee.typeParameters.size

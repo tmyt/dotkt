@@ -6,6 +6,7 @@ import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.expressions.*
+import org.jetbrains.kotlin.ir.expressions.impl.IrBlockImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrFunctionReferenceImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrLocalDelegatedPropertyReferenceImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrPropertyReferenceImpl
@@ -24,9 +25,11 @@ internal fun IrModuleFragment.normalizeCallableReferences() = transformChildrenV
         val target = reflectionTargetSymbol
         val call = adapter.forwardedExpression() as? IrFunctionAccessExpression
         if (target == null || adapter.origin == IrDeclarationOrigin.ADAPTER_FOR_CALLABLE_REFERENCE || call?.symbol != target) {
-            return IrFunctionReferenceImpl(startOffset, endOffset, type, adapter.symbol, 0, target, origin).also {
+            val reference = IrFunctionReferenceImpl(startOffset, endOffset, type, adapter.symbol, 0, target, origin).also {
                 boundValues.forEachIndexed { i, value -> it.arguments[i] = value }
             }
+            // Keep the adapter declaration reachable by capture analysis, as for source local functions.
+            return IrBlockImpl(startOffset, endOffset, type, origin, listOf(adapter, reference))
         }
         IrFunctionReferenceImpl(startOffset, endOffset, type, target, call.typeArguments.size, target, origin).also {
             it.bindCall(call, adapter, boundValues)
@@ -45,11 +48,15 @@ internal fun IrModuleFragment.normalizeCallableReferences() = transformChildrenV
                 val call = read as? IrCall
                 val field = read as? IrGetField
                 val setter = setterFunction?.forwardedExpression() as? IrCall
-                IrPropertyReferenceImpl(startOffset, endOffset, type, target, call?.typeArguments?.size ?: 0,
+                val reference = IrPropertyReferenceImpl(startOffset, endOffset, type, target, call?.typeArguments?.size ?: 0,
                     field?.symbol, call?.symbol, setter?.symbol, origin).also {
                     if (call != null) it.bindCall(call, getterFunction, boundValues)
-                    else if (field != null && boundValues.isNotEmpty()) it.arguments[0] = boundValues.single()
+                    else if (field?.receiver != null && boundValues.isNotEmpty()) it.arguments[0] = boundValues.single()
                 }
+                // A static getter may discard the receiver, but evaluating it is still observable.
+                if (boundValues.isNotEmpty() && reference.arguments.none { it != null })
+                    IrBlockImpl(startOffset, endOffset, type, origin, boundValues + reference)
+                else reference
             }
             else -> expression
         }

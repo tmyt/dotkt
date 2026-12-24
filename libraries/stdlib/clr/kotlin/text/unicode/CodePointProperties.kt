@@ -38,12 +38,12 @@ public actual fun CodePoint.isISOControl(): Boolean =
 @SinceKotlin("2.5")
 @ExperimentalUnicodeApi
 public actual fun CodePoint.isLowerCase(): Boolean =
-    if (isBasic) code.toChar().isLowerCase() else isLowerCaseImpl(code)
+    isLowerCaseImpl(code)
 
 @SinceKotlin("2.5")
 @ExperimentalUnicodeApi
 public actual fun CodePoint.isUpperCase(): Boolean =
-    if (isBasic) code.toChar().isUpperCase() else isUpperCaseImpl(code)
+    isUpperCaseImpl(code)
 
 @SinceKotlin("2.5")
 @ExperimentalUnicodeApi

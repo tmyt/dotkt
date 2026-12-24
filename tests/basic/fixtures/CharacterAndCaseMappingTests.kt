@@ -1,13 +1,18 @@
 // Kotlin full casing uses pinned Unicode data; explicitly projected CLR calls
 // and single-character upper/lower primitives remain native operations.
 @file:Suppress("DEPRECATION", "DEPRECATION_ERROR")
+import kotlin.text.unicode.*
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 
 class CharacterAndCaseMappingTests {
     @TestAttribute
+    @OptIn(ExperimentalUnicodeApi::class)
     fun charOps() {
+        assertTrue('\u0345'.toCodePoint().isLowerCase())
+        assertTrue('\u2160'.toCodePoint().isUpperCase())
+        assertTrue("\uD801\uDC00".codePointAt(0).isUpperCase())
         val c = 'a'
         assertTrue(c.isLetter())            // true
         assertTrue('7'.isDigit())           // true

@@ -4611,7 +4611,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             return (
                 Name: _md.GetString(method.Name),
                 Static: (method.Attributes & MethodAttributes.Static) != 0,
-                GenericArity: method.GetGenericParameters().Count);
+                GenericArity: method.GetGenericParameters().Count,
+                Companion: CompanionSurfaceKey(x.Declaration));
         }))
         {
             var variadics = family.Where(x => IsParamsFunction(x.Declaration)).ToList();
@@ -4743,8 +4744,11 @@ internal sealed partial class AssemblyScanner : IDisposable
         return core.Equals(narrower);
     }
 
+    private static string CompanionSurfaceKey(Function function) =>
+        function.CompanionExtensionReceiverType is { } receiver ? TypeSurfaceKey(receiver) : "";
+
     private static string FunctionSurfaceKey(Function function) =>
-        $"{function.Name}|{function.Flags & (1 << 18)}|{function.TypeParameter.Count}|" +
+        $"{function.Name}|{function.Flags & (1 << 18)}|{function.TypeParameter.Count}|{CompanionSurfaceKey(function)}|" +
         string.Join(";", FunctionParameterTypes(function).Select(TypeSurfaceKey));
 
     private static string ConstructorSurfaceKey(Constructor constructor) =>

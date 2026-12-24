@@ -1189,9 +1189,6 @@ private fun BirEmitter.suspendFunctionRef(
 		?: return unsupported(node, "a generic suspend function reference",
 			"its FIR-resolved call-site type arguments are incomplete")
 	val boundRecv = if (dispatchIdx >= 0) node.arguments.getOrNull(dispatchIdx) else null
-	// Lazy referenced declarations may retain a phantom ExtensionReceiver parameter after companion-static
-	// normalization. Use the same semantic receiver helper as ordinary calls, so callable-reference arity follows
-	// the declaration Kotlin actually exposes rather than that stale physical slot.
 	val extParam = extensionReceiverParam(fn)
 	val extIdx = if (extParam == null) -1 else fn.parameters.indexOf(extParam)
 	val boundExt = if (extIdx >= 0) node.arguments.getOrNull(extIdx) else null

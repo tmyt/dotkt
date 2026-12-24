@@ -594,26 +594,16 @@ internal fun BirEmitter.enclosingThisSubst(
  * order and exactly-once evaluation. */
 internal fun BirEmitter.filledExternalArgs(
 	call: org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression,
-	dropPhantomExtensionReceiver: Boolean = false,
 ): List<BirExpression> {
 	val callee = (call.symbol.owner as? org.jetbrains.kotlin.ir.declarations.IrFunction) ?: return emptyList()
-	// A projected companion extension's lazy declaration retains an extension-receiver parameter that is absent from
-	// the call's argument coordinate space. Remove that one semantic-only slot when mapping declaration positions to
-	// call positions; this is selected only from the explicit companion-extension fact at the caller.
-	val phantomReceiverIndex = if (dropPhantomExtensionReceiver)
-		callee.parameters.indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
-	else -1
-	fun callIndex(declarationIndex: Int): Int =
-		if (phantomReceiverIndex >= 0 && declarationIndex > phantomReceiverIndex) declarationIndex - 1
-		else declarationIndex
 	// Every default of a reference-KLIB callee arrives without a usable dependency-IR value,
 	// so any omission this pass fills is a cross-module one — see [filledArgs]'s granularity note for why the test is
 	// taken whole rather than per fill kind.
 	val vals = callee.parameters.withIndex().filter { isValueParameter(it.value) }.map { (i, selected) ->
-		Triple(i, selected, if (call.arguments.getOrNull(callIndex(i)) != null) selected else defaultParameter(call, callee, i))
+		Triple(i, selected, if (call.arguments.getOrNull(i) != null) selected else defaultParameter(call, callee, i))
 	}
 	val planNeeded = vals.any { (i, _, parameter) ->
-		call.arguments.getOrNull(callIndex(i)) == null &&
+		call.arguments.getOrNull(i) == null &&
 			parameter.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression
 	}
 	val plan = if (planNeeded) callPlan(call) else null
@@ -625,16 +615,14 @@ internal fun BirEmitter.filledExternalArgs(
 	// evaluation whose position matters.
 	if (plan != null) {
 		dispatchReceiver(call)?.let { if (needsPlanBinding(it)) plan.bindValue(it, "recv", "receiver of '$label'") }
-		if (!dropPhantomExtensionReceiver)
-			extensionReceiver(call)?.let { if (needsPlanBinding(it)) plan.bindValue(it, "recv", "extension receiver of '$label'") }
+		extensionReceiver(call)?.let { if (needsPlanBinding(it)) plan.bindValue(it, "recv", "extension receiver of '$label'") }
 	}
 	val out = ArrayList<BirExpression>()
 	// PHASE 1 — the SUPPLIED values, positionally; PHASE 2 below fills the omissions, which Kotlin evaluates after all
 	// of them. `slots` keeps each fill in its own position while the two phases run in evaluation order.
 	val slots = arrayOfNulls<BirExpression>(vals.size)
 	vals.forEachIndexed { valIdx, (i, p, _) ->
-		val ai = callIndex(i)
-		val arg = (if (ai < call.arguments.size) call.arguments[ai] else null) ?: return@forEachIndexed
+		val arg = call.arguments.getOrNull(i) ?: return@forEachIndexed
 		// A `byref(x)` / @ClrRefArgument arg is emitted as its ADDRESSABLE lvalue (ilemit's EmitArg passes it by
 		// address); under a plan that is an `address` binding — an ordering marker, never storage. `addressSlotExpr` is
 		// null for every ordinary argument, so this is a no-op everywhere else.
@@ -648,8 +636,7 @@ internal fun BirEmitter.filledExternalArgs(
 	}
 	// PHASE 2 — the omitted defaults, in declaration order.
 	vals.forEachIndexed { valIdx, (i, _, defaultP) ->
-		val ai = callIndex(i)
-		if (ai < call.arguments.size && call.arguments[ai] != null) return@forEachIndexed
+		if (call.arguments.getOrNull(i) != null) return@forEachIndexed
 		// An omitted VARARG first, for the reason [omittedVararg] states: it carries no default expression, so the
 		// branch below would drop its slot and leave the emitted call one argument short of its own declaration. Under
 		// a plan it BINDS: every omission this pass fills is cross-module, and a carrier naming the vararg
@@ -1762,15 +1749,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				// A projected companion extension has no runtime receiver. Keep its Kotlin source identity in BIR;
 				// bir2cir binds that identity to the trusted producer carrier's exact CLR member.
 				if (isCompanionExtensionCallee(p) || companionReceiver != null) {
-					// Context parameters remain ordinary physical accessor arguments even though the companion receiver
-					// itself has no runtime value. A lazy cross-module setter can still retain its source `value` in the
-					// phantom extension-receiver slot; append that last argument only when the regular positional projection
-					// did not already include it.
-					val positional = regularArgs(call)
-					val values = if (setter) {
-						val value = call.arguments.lastOrNull { it != null }
-						if (value != null && positional.none { it === value }) positional + value else positional
-					} else positional
+					val values = regularArgs(call)
 					// A relocated companion property can retain the source @ClrField annotation while
 					// its published surface is an accessor. Only the projected field key selects storage.
 					val selectedAccessor = carriedDeclarationId(declaration) != null || nativeDeclarationKey(declaration, "methodKey") != null
@@ -2174,11 +2153,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
  */
 private fun BirEmitter.plainExternalTopLevelCall(call: IrCall, declaration: IrSimpleFunction, callee: IrSimpleFunction, fileClass: TypeNode.Fqn, name: String, extRecv: IrExpression?): BirCallStatic {
 	val companionReceiver = companionReceiverCallType(callee, call)
-	val companionExtension = isCompanionExtensionCallee(callee) || companionReceiver != null
 	val extParam = extensionReceiverParam(callee)
-	// A lazy cross-module companion extension can retain a phantom receiver expression even though its declaration
-	// has no physical receiver parameter. Argument and signature shape follow the declaration fact exclusively.
-	val physicalExtRecv = extRecv.takeIf { !companionExtension && extParam != null }
+	val physicalExtRecv = extRecv.takeIf { extParam != null }
 	// A GENERIC top-level fun (e.g. a `reified` inline restored as a generic method) -> a generic static
 	// call carrying the type args, so ilemit MakeGenericMethods it (the reified `typeof(T)`/`is T` body
 	// then sees the concrete type). CLR generics are reified, so no inlining is needed across assemblies.
@@ -2189,7 +2165,7 @@ private fun BirEmitter.plainExternalTopLevelCall(call: IrCall, declaration: IrSi
 			// Keep external args as BIR strings: a non-constant cross-module default has no honest IrExpression and is
 			// represented by a positional `defaultArg` for bir2cir to splice from `[KotlinDefault]`.
 			// FILL FIRST, then read the extension receiver (the fill binds it under an evaluation plan).
-			val externalRegArgs = filledExternalArgs(call, companionExtension)
+			val externalRegArgs = filledExternalArgs(call)
 			val a = listOfNotNull(physicalExtRecv?.let { expr(it) }) + externalRegArgs
 			val typeArgs = targs.map { birType(it!!) }
 			// `shapeTypes` must line up with `a` (= extension receiver, then regular args), so a GENERIC extension
@@ -2211,7 +2187,7 @@ private fun BirEmitter.plainExternalTopLevelCall(call: IrCall, declaration: IrSi
 	// DefaultArgSplice fills it from the callee's ref.dll @KotlinDefault). The extension receiver (arg[0] = `__self`) is
 	// prepended; each arg's type is its PARAMETER's type (a placeholder carries no expr type). `sig` (the callee's full
 	// .NET signature) drives DefaultArgSplice's arg-count match against the ref.dll @KotlinDefault key.
-	val regArgs = filledExternalArgs(call, companionExtension)
+	val regArgs = filledExternalArgs(call)
 	val extStr = physicalExtRecv?.let { expr(it) }
 	val arguments = listOfNotNull(extStr) + regArgs
 	val extParamType = extParam?.let { birType(it.type) }
