@@ -2815,8 +2815,9 @@ facts); kotc names no CLR type — `kotlin.NullPointerException` resolves to the
   returns, and wrapping would collide with that shape).
 
 Scope discriminator, and the deliberate deviations from JVM Kotlin (both directions share the same discriminator):
-- **Value types are skipped** — a primitive/unsigned (`Int`/`UInt`/…) or a Kotlin `value`/inline class is a CLR value
-  type, never null; a null-check would be ill-typed. Nullable `T?`, `Unit`, and `Nothing` are skipped too.
+- **Primitive and unsigned types are skipped** (`Int`/`UInt`/…), as are nullable `T?`, `Unit`, and `Nothing`.
+  User-defined Kotlin `value` classes are reference wrappers (§5f), subject to the same non-null contracts
+  as ordinary classes, including explicit casts.
 - **Type-parameter-typed params are skipped ENTIRELY.** On the CLR generics are REIFIED, so a bare `T` may instantiate
   to a value type; a null-check would force a box and be meaningless. Stricter than JVM (which erases `<T : Any>` to
   `Object` and DOES check it) — a `clr-all-type-args-reified` deviation.

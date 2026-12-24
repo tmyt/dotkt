@@ -25,7 +25,6 @@ import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classFqName
-import org.jetbrains.kotlin.ir.types.classOrNull
 import org.jetbrains.kotlin.ir.types.classifierOrNull
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.types.isNothing
@@ -52,10 +51,9 @@ import org.jetbrains.kotlin.ir.util.parentClassOrNull
  *  - a type parameter / non-class classifier (generics are REIFIED on the CLR — a bare `T` may instantiate to a
  *    value type, so a null-check would force a box and be semantically meaningless: `clr-all-type-args-reified`),
  *  - a primitive/unsigned (`kotlin.Int`/`kotlin.UInt`/… -> a CLR value type, never null),
- *  - a Kotlin `value`/inline class (-> a CLR value type),
  *  - the compiler's `ClrRef<T>` vocabulary (-> a CLR managed pointer, not a nullable object reference),
  *  - `Unit`/`Nothing`.
- * These exclusions are Kotlin-language facts (the value-type-ness is read from the IR, not a CLR/BCL FQN table).
+ * A Kotlin value class still has a non-null contract. Its physical representation is decided by bir2cir.
  */
 private val CLR_NON_REFERENCE_INTRINSIC_CLASSES = setOf("kotlin.clr.ClrRef", "kotlin.clr.ClrPointer", "kotlin.clr.ClrFunctionPointer")
 
@@ -65,8 +63,6 @@ internal fun BirEmitter.needsNonNullCheck(t: IrType): Boolean {
 	if (t.isPrimitiveOrUnsigned()) return false
 	if (t.isUnit() || t.isNothing()) return false
 	if (t.classFqName?.asString() in CLR_NON_REFERENCE_INTRINSIC_CLASSES) return false
-	val klass = t.classOrNull?.owner
-	if (klass != null && klass.isValue) return false                // value/inline class -> CLR value type
 	return true
 }
 
