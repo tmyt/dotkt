@@ -13,12 +13,9 @@ static partial class FBoundStarProjectionErasure
             || IsVoidResult(physicalResult) && IsVoidResult(semantic)) return call;
         var hadStamp = SourceResultStamp(node).HasValue;
         SetSourceCallResult(node, physicalResult);
-        var restored = StringCharSequenceBridge.RestoreMaterializedValue(call, physicalResult, semantic, refs);
-        if (restored != null)
-        {
-            if (hadStamp) SetSourceResultStamp((BirGraphValue)restored, semantic);
-            return restored;
-        }
+        // A generic result may continue as Any or another erased argument.
+        // TypedPhysicalValueCoercion requests a view only at an interface slot.
+        if (StringCharSequenceBridge.CanRestoreMaterializedValue(physicalResult, semantic)) return call;
         var cast = new BirCast { Type = BirGraphValue.CopyType(semantic),
             E = OptionalField<IBirExpression>.Of(call) };
         if (hadStamp) cast.Sty = BirGraphValue.CopyType(semantic);

@@ -9,6 +9,7 @@
   <ItemGroup>
     <KotlinCompile Include="../consumer/fixtures/LocalSequenceResult.kt" />
     <KotlinCompile Include="../consumer/fixtures/BuilderConstructorSnapshot.kt" />
+    <KotlinCompile Include="../consumer/fixtures/GenericSequence.kt" />
     <ProjectReference Include="../upstream-stdlib-producer/UpstreamStdlibProducer.ktproj" />
     <ProjectReference Include="../producer/RoundtripProducer.ktproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.8.1" />

@@ -181,11 +181,6 @@ static partial class StringCharSequenceBridge
             // Preserve the original valueBlock-only snapshot: its result sees
             // all declared local types, but a variable's initializer does not
             // see itself. Other regions do not acquire this sibling scope.
-            var resultEnv = childEnv;
-            if (node is BirValueBlock)
-                foreach (var statement in region.Statements)
-                    if (statement is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
-                        resultEnv = resultEnv.WithVar(variable.Name.Value, variable.Type.Value);
             var current = childEnv;
             if (results != null && node is BirForArray loop && loop.Var.HasValue) {
                 CharSeqStringLowering.BindArrayElement(loop, childEnv.Vars);
@@ -199,12 +194,21 @@ static partial class StringCharSequenceBridge
                 if (region.Statements[index] is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
                     current = current.WithVar(variable.Name.Value, variable.Type.Value);
             }
+            var resultEnv = node is BirValueBlock ? current : childEnv;
             if (region.Result is { } result && WalkSourceBridge(result, resultEnv, materialized, returnsOnly, results)
                 && node is BirValueBlock block)
                 collapsedResult = CharSeqStringLowering.MemberSlots.BindResultBlock(block);
         });
         if (returnsOnly && node is not (BirReturn or BirReturnExpression)) return false;
         if (results != null) {
+            // An existing vector (including one returned through Array<T>)
+            // keeps its actual component. Only a fresh allocation can choose
+            // the collapsed string component of the tentative local slot.
+            if (node is BirVariable { Init.HasValue: true, Type.HasValue: true } variable
+                && ArrayConstructionLowering.ArrayElementOf(variable.Type.Value) != null
+                && BirGraphStaticType.Surface(variable.Init.Value, env.Vars) is { } actual
+                && CharSeqStringLowering.MatchesCollapsedSlot(actual, variable.Type.Value))
+                variable.Type = actual;
             var slotType = node switch {
                 BirFieldGet or BirStaticFieldGet or BirLateinitGet => results.Field(node),
                 BirLocal l when l.Name.HasValue && env.Vars.TryGetValue(l.Name.Value, out var declared) => declared,
@@ -534,7 +538,7 @@ static partial class StringCharSequenceBridge
         var restored = cast.FunctionValueRestoration.IsPresent;
         cast.FunctionValueRestoration = default;
         if (!cast.E.HasValue || !IsScalarCharSequence(cast.Type.OrDefault())) return cast;
-        if (restored || SourceExprType(cast.E.Value, env) is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" })
+        if (restored || IsErasedObject(SourceExprType(cast.E.Value, env)))
             return SourceRestoreErasedCharSequence(cast.E.Value, cast.Type.Value, env.References);
         return SourceIsStaticString(cast.E.Value, env) ? SourceWrapAdapter(cast.E.Value) : cast;
     }
@@ -588,7 +592,13 @@ static partial class StringCharSequenceBridge
     // Their adapter belongs to this assembly and was bound with its classifier.
     const string PhysicalWrap = "FromNativeText";
     internal static IBirExpression AdaptPhysicalSlotReturn(IBirExpression value, TypeNode source, TypeNode target) =>
-        !CanAdaptSlotReturn(source, target) ? null : new BirCallStatic {
+        CanAdaptSlotReturn(source, target) ? PhysicalView(value, target) : null;
+
+    internal static IBirExpression RestorePhysicalValue(IBirExpression value, TypeNode source, TypeNode target) =>
+        CanRestoreMaterializedValue(source, target) ? PhysicalView(value, target) : null;
+
+    static BirCallStatic PhysicalView(IBirExpression value, TypeNode target) =>
+        new() {
             Target = BirStaticTarget.Lowered(new TypeNode.Fqn(Adapter)), Method = PhysicalWrap,
             LocalMethodDefinition = _physicalWrapDefinition ?? throw new InvalidOperationException("Missing emitted CharSequence adapter"),
             Sig = new TypeNode[] { new TypeNode.Fqn("System.Object") },

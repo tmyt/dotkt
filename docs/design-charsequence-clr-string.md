@@ -62,6 +62,14 @@ sees a weaker constraint. A value transported as `T` keeps its identity; a
 scalar interface slot obtains a view only when the value is used there.
 Other CLR constraints on the same type parameter are retained.
 
+For a concrete `CharSequence` argument, storage and collection element slots
+use `object` so they can transport both native strings and interface values.
+The ordinary witness still names the interface. A generic result stays erased
+when forwarded to another generic slot or compared by identity. At a scalar
+interface use the physical coercion pass calls the module's bound adapter.
+Generic array allocation uses the ordinary component witness for
+`CharSequence[]`; writes to that interface vector request a scalar view.
+
 `kotc` projects Kotlin CharSequence identities and operations into BIR. In `bir2cir`,
 `TypedCharSequenceIdentity` establishes the synthetic identity before
 `TypedModuleInventory` detects user implementers. `CharSeqStringLowering` selects eligible string slots, and
