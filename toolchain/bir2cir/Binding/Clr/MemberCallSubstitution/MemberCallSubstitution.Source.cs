@@ -26,17 +26,17 @@ static partial class MemberCallSubstitution
         CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics)
     {
         if (node is IBirExecutablePayload) return node;
-        var childContext = context.Extend(node);
-        node.VisitChildSlots(slot => slot.Replace(RewriteSource(slot.Value, refs, childContext, localIntrinsics)));
-        // Declaration-wide capture already consumed value-spine provenance.
+        context.VisitChildren(node, (slot, scope) =>
+            slot.Replace(RewriteSource(slot.Value, refs, scope, localIntrinsics)));
+        // The lexical walker retained initializer provenance before descending.
         // Only the chosen physical helper, not this transient marker, continues.
         if (node is BirCast cast) cast.DotktProjectedCollection = default;
         if (node is BirCallStatic call) call.DotktProjectedCollection = default;
         return node switch {
             BirNew value => TransformNew(value, refs) as BirGraphValue ?? value,
             BirSpreadConcat value => (BirGraphValue)TransformSpread(value),
-            BirCallInstance value => TransformCall(value, refs, childContext) ?? value,
-            BirCallStatic value => TransformCall(value, refs, childContext, localIntrinsics) ?? value,
+            BirCallInstance value => TransformCall(value, refs, context) ?? value,
+            BirCallStatic value => TransformCall(value, refs, context, localIntrinsics) ?? value,
             BirStaticFieldGet value => TransformStaticField(value, refs) as BirGraphValue ?? value,
             BirFieldGet value => TransformStorageField(value) as BirGraphValue ?? value,
             _ => node,

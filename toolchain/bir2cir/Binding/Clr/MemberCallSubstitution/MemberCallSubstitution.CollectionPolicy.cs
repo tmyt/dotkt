@@ -18,13 +18,13 @@ static partial class MemberCallSubstitution
         TypeNode.Oblivious value => CollectionVariableType(value.Of), _ => type,
     };
 
-    internal static TypeNode CollectionReceiverType(string kind, TypeNode stamp, string local,
-        TypeNode expressionType, IReadOnlyDictionary<string, TypeNode> variables, bool allowExpressionShapes = true)
+    internal static TypeNode CollectionReceiverType(string kind, TypeNode stamp, TypeNode localType,
+        TypeNode expressionType, bool allowExpressionShapes = true)
     {
         if (stamp != null) return stamp switch {
             TypeNode.Nullable value => value.Of, TypeNode.Oblivious value => value.Of, _ => stamp,
         };
-        if (kind == "local") return local != null && variables?.TryGetValue(local, out var type) == true ? type : null;
+        if (kind == "local") return localType;
         return allowExpressionShapes && kind is "field" or "callInstance" or "arrayGet" or "cast" ? expressionType : null;
     }
 

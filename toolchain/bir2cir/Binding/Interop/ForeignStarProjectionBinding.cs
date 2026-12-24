@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
@@ -260,13 +259,6 @@ static partial class ForeignStarProjectionBinding
             && ExactClosedView(star, BirNodeType.Of(variable.Init.Value as BirGraphNode),
                 variable.Init.Value is BirLocal { Name.HasValue: true } local ? inherited(local.Name.Value) : null, refs) is { } exact
             && !writes.Assigns(variable, owner) ? exact : null;
-
-    // The closed views that the statement after `node` can read. Ask before rewriting the authored initializer.
-    internal static ImmutableDictionary<string, TypeNode.Fqn> ClosedViewsAfter(BirGraphValue node, BirGraphValue owner,
-        SourceGraphRewrite.LocalWrites writes, ImmutableDictionary<string, TypeNode.Fqn> views, ReferenceMetadataIndex refs)
-        => node is not BirVariable { Name.HasValue: true } variable ? views
-            : DeclaredClosedView(variable, owner, writes, name => views.GetValueOrDefault(name), refs) is { } view
-                ? views.SetItem(variable.Name.Value, view) : views.Remove(variable.Name.Value);
 
     // Substitute only a DIRECT readable owner slot. If a projected slot occurs inside another reified construction,
     // replacing it recursively with object would manufacture the same invalid CLR fiction this lowering exists to

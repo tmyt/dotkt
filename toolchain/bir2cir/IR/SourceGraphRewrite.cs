@@ -37,12 +37,14 @@ static partial class SourceGraphRewrite
 
     // The same environment for an in-place walk that keeps its own fact per
     // declaration. The visitor returns the environment of the next statement. `enter` adds the facts of the
-    // parameters that `node` declares; without it they only hide outer declarations.
+    // parameters that `node` declares. A typed visitor can bind them directly via parameterFact.
     internal static void VisitChildren<T>(BirGraphValue node, ImmutableDictionary<string, T> scope,
         Func<BirGraphSlot, ImmutableDictionary<string, T>, ImmutableDictionary<string, T>> visit,
-        Func<BirGraphValue, ImmutableDictionary<string, T>, ImmutableDictionary<string, T>> enter = null)
+        Func<BirGraphValue, ImmutableDictionary<string, T>, ImmutableDictionary<string, T>> enter = null,
+        Func<TypeNode, T> parameterFact = null)
     {
-        node.VisitSourceParameters((name, _) => scope = scope.Remove(name));
+        node.VisitSourceParameters((name, type) => scope = parameterFact == null
+            ? scope.Remove(name) : scope.SetItem(name, parameterFact(type)));
         if (enter != null) scope = enter(node, scope);
         var bound = node switch {
             BirForIn loop => loop.Var.OrDefault(), BirForArray loop => loop.Var.OrDefault(),

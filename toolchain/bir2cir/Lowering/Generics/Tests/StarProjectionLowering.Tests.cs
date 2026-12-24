@@ -111,7 +111,7 @@ static partial class StarProjectionLowering
         var method = new BirFunctionDeclaration { Name = "caller", Params = Array.Empty<BirParameter>(),
             TypeParams = new[] { new BirTypeParameter { Name = "First" }, new BirTypeParameter { Name = "Second" }, new BirTypeParameter { Name = "NullableSecond" } },
             Body = Array.Empty<IBirStatement>(), NullableRepresentationFrame = callerFrame };
-        var context = new CollectionHelperBinding.CollectionSourceContext().Extend(method);
+        var context = new CollectionHelperBinding.CollectionSourceContext().ExtendFrame(method);
         var variable = callerFrame.Variable(new TypeNode.Tv("method", 1), NullableRepresentationFrame.Role.Ordinary);
         var receiver = new BirLocal { Name = "receiver" };
         var plan = MemberCallSubstitution.SelectStaticCollectionOperation("contains", null, 1, true,
@@ -136,7 +136,7 @@ static partial class StarProjectionLowering
         var owner = new BirClassDefinition { Name = "Owner", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "NullableT" } },
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(ownerFrame) };
-        var ownerContext = new CollectionHelperBinding.CollectionSourceContext().Extend(owner).Extend(
+        var ownerContext = new CollectionHelperBinding.CollectionSourceContext().ExtendFrame(owner).ExtendFrame(
             new BirFunctionDeclaration { Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() });
         physical = MemberCallSubstitution.CreatePhysicalHelper(request with {
             TypeArguments = [new TypeNode.Tv("type", 0)] }, refs, ownerContext, _ => false);

@@ -107,8 +107,7 @@ static partial class MemberCallSubstitution
             var primitive = (BirNewArray)TryFactorySubst(Factory("primitive-array", new IBirExpression[] {
                 new BirNewArray { Elem = integer, Elems = Array.Empty<IBirExpression>() } }), refs, context);
             Require(primitive.Elem.Value == integer && primitive.Elems.Value.Length == 0, "empty primitive vararg lost its element source");
-            context.Variables["integers"] = new TypeNode.Array(integer);
-            var forwarded = Factory("array", new IBirExpression[] { new BirLocal { Name = "integers" } }, new TypeNode[] { integer });
+            var forwarded = Factory("array", new IBirExpression[] { new BirLocal { Name = "integers", Sty = new TypeNode.Array(integer) } }, new TypeNode[] { integer });
             forwarded.Sty = new TypeNode.Array(any);
             var spread = (BirSpreadConcat)TryFactorySubst(forwarded, refs, context);
             BindSpreadOperands(spread, context, _isValue, refs);

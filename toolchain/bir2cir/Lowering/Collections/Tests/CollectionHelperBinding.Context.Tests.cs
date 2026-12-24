@@ -10,35 +10,52 @@ static partial class CollectionHelperBinding
         TypeNode element = new TypeNode.Tv("method", 1);
         var constraint = new TypeNode.Fqn("kotlin.collections.MutableCollection", new[] { element });
         var concrete = new TypeNode.Fqn("kotlin.collections.MutableList", new TypeNode[] { new TypeNode.Fqn("kotlin.Int") });
+        var projected = new BirCast { Type = concrete, DotktProjectedCollection = true };
+        BirExpressionStatement Read() => new() { Expr = new BirLocal { Name = "items" } };
         var method = new BirFunctionDeclaration {
-            Params = new[] { new BirParameter { Name = "receiver", Type = new TypeNode.Nullable(variable) } },
+            Params = new[] { new BirParameter { Name = "items", Type = new TypeNode.Nullable(variable) } },
             TypeParams = new[] { new BirTypeParameter { Name = "C", Constraints = new TypeNode[] { constraint } },
                 new BirTypeParameter { Name = "E" } },
             Body = new IBirStatement[] {
-                new BirExpressionStatement { Expr = new BirLocal { Name = "later" } },
-                new BirVariable { Name = "later", Type = new TypeNode.Oblivious(new TypeNode.Nullable(concrete)) },
-                new BirExpressionStatement { Expr = new BirInlineLambda {
-                    Params = new[] { new BirLambdaParameter { Name = "inner", Type = element } },
-                    Body = new IBirStatement[] { new BirVariable { Name = "lambdaLocal", Type = element } },
+                Read(),
+                new BirBlock { Body = new IBirStatement[] {
+                    new BirVariable { Name = "items", Type = new TypeNode.Oblivious(new TypeNode.Nullable(concrete)), Init = projected },
+                    Read(),
+                    new BirExpressionStatement { Expr = new BirInlineLambda {
+                        Params = new[] { new BirLambdaParameter { Name = "items", Type = element } },
+                        Body = new IBirStatement[] { Read() },
+                    } },
+                    Read(),
+                    new BirVariable { Name = "items", Type = element, Init = new BirLocal { Name = "items" } },
+                    Read(),
                 } },
+                Read(),
             },
         };
-        var context = new CollectionSourceContext().Extend(method);
-        if (context.Variables["receiver"] != variable || context.Variables["later"] != concrete
-            || context.Variables.ContainsKey("lambdaLocal") || context.Constraints["method:0"][0] != constraint)
-            throw new InvalidOperationException("Source collection context changed declaration-wide capture or nested binding ownership");
-        var nested = context.Extend(new BirFunctionDeclaration {
-            Params = new[] { new BirParameter { Name = "receiver", Type = concrete } }, Body = Array.Empty<IBirStatement>(),
-        });
-        if (nested.Variables["receiver"] != concrete || context.Variables["receiver"] != variable)
-            throw new InvalidOperationException("Source collection context leaked a nested parameter shadow");
+        var reads = new List<(TypeNode, bool)>();
+        void Walk(BirGraphSlot slot, CollectionSourceContext scope)
+        {
+            if (slot.Value is BirLocal local)
+            {
+                if (scope.Constraints["method:0"][0] != constraint)
+                    throw new InvalidOperationException("Lost collection constraint in lexical scope");
+                reads.Add((scope.Receiver(local), scope.IsProjected(local.Name.Value)));
+            }
+            if (ReferenceEquals(slot.Value, projected)) projected.DotktProjectedCollection = default;
+            scope.VisitChildren(slot.Value, Walk);
+        }
+        var context = new CollectionSourceContext();
+        context.VisitChildren(method, Walk);
+        if (!reads.SequenceEqual(new[] { (variable, false), (concrete, true), (element, false),
+                (concrete, true), (concrete, true), (element, false), (variable, false) }))
+            throw new InvalidOperationException("Collection receiver type and projected origin must follow the same lexical declaration");
 
         var unstampedCall = new BirCallStatic { Ret = concrete };
         var stampedCall = unstampedCall with { Sty = new TypeNode.Nullable(concrete) };
         var field = new BirFieldGet { Ret = concrete };
         if (context.Receiver(unstampedCall) != null || context.Receiver(stampedCall) != concrete
-            || context.Receiver(field) != concrete || context.Receiver(new BirLocal { Name = "later" }) != concrete)
+            || context.Receiver(field) != concrete || context.Receiver(new BirLocal { Name = "items" }) != null)
             throw new InvalidOperationException("Source collection receiver recognition widened beyond its authored source facts");
-        Console.WriteLine("[source collection context] self-test OK (declaration capture clock, constraints, nested scope, exact receiver facts)");
+        Console.WriteLine("[source collection context] self-test OK (lexical projection provenance, constraints, nested scope, exact receiver facts)");
     }
 }

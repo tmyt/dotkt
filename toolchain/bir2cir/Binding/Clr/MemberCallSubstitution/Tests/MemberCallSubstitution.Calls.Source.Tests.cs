@@ -239,13 +239,12 @@ static partial class MemberCallSubstitution
                 "exclusive-end adaptation must evaluate receiver/start/end once in source order");
 
             var variable = new TypeNode.Tv("method", 0);
-            context.Variables["destination"] = variable;
             context.Constraints["method:0"] = new() {
                 Probe("Probe.Comparable", new TypeNode[] { text }),
                 Probe("Probe.Collection", new TypeNode[] { integer }),
                 Probe("Probe.RawComparable"),
             };
-            var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Name = "destination" } });
+            var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Name = "destination", Sty = variable } });
             var nativeClear = new BirNativeInstance { Type = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", new TypeNode[] { integer }),
                 Method = "Clear", Recv = new BirLocal { Name = "destination" }, Args = Array.Empty<IBirExpression>() };
             Require(Constrainify(nativeClear, source, refs, context, Probe("Probe.Collection")) is BirConstrainedCall constrained
@@ -281,12 +280,8 @@ static partial class MemberCallSubstitution
 
             var projected = new BirCast { Type = new TypeNode.Fqn("kotlin.collections.List"), DotktProjectedCollection = true };
             var nestedArgument = new BirCallStatic { Args = new IBirExpression[] { (BirCast)projected.DeepClone() } };
-            var enclosing = new BirFunctionDeclaration { Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
-                new BirVariable { Name = "projected", Type = new TypeNode.Fqn("kotlin.collections.List"), Init = projected },
-                new BirVariable { Name = "ordinary", Type = new TypeNode.Fqn("kotlin.collections.List"), Init = nestedArgument },
-            } };
-            var extended = context.Extend(enclosing);
-            Require(extended.ProjectedCollectionVars.Contains("projected") && !extended.ProjectedCollectionVars.Contains("ordinary"),
+            Require(CollectionHelperBinding.CollectionSourceContext.ProducesProjectedCollection(projected)
+                && !CollectionHelperBinding.CollectionSourceContext.ProducesProjectedCollection(nestedArgument),
                 "projected provenance follows only the producing value spine, not an unrelated nested argument");
         }
         finally

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -18,16 +17,11 @@ static partial class CollectionHelperBinding
         bool IsInterface(TypeNode.Fqn owner) => owner.DeclarationAssembly == null && owner.ProducerRelative != true
             && captured.Kinds.TryGetValue(owner.Name, out var kind) ? kind == "interface"
             : references != null && references.TryResolveClrOwner(owner, out _, out var referenceKind) && referenceKind == "interface";
-        BirGraphValue Walk(BirGraphValue node, CollectionSourceContext context, SourceGraphRewrite.LocalWrites writes,
-            ImmutableDictionary<string, TypeNode.Fqn> views)
+        var writes = new SourceGraphRewrite.LocalWrites(roots);
+        BirGraphValue Walk(BirGraphValue node, CollectionSourceContext context)
         {
             if (node == null || node is IBirExecutablePayload or BirAttribute or BirOverride) return node;
-            context = context.Extend(node);
-            SourceGraphRewrite.VisitChildren(node, views, (slot, scope) => {
-                var next = ForeignStarProjectionBinding.ClosedViewsAfter(slot.Value, node, writes, scope, references);
-                slot.Replace(Walk(slot.Value, context, writes, scope));
-                return next;
-            });
+            context.VisitChildren(node, (slot, scope) => slot.Replace(Walk(slot.Value, scope)), writes, references);
             if (node is not BirCallInstance operation || operation.ClrOwnerResolved.OrDefault()
                 || operation.OwnerType.OrDefault() is not TypeNode.Fqn owner || !operation.Args.HasValue) return node;
             if (ProjectedNativeIterator.Selection(operation) != null) return operation;
@@ -111,7 +105,7 @@ static partial class CollectionHelperBinding
                 var element = MemberCallSubstitution.CollectionElement(owner, receiver, context.Constraints, references);
                 var projected = MemberCallSubstitution.ProjectedCollectionReceiver(owner, receiver, false, context.Constraints, references);
                 var preferred = operation.Recv.OrDefault() is BirLocal { Name.HasValue: true } local
-                    && views.TryGetValue(local.Name.Value, out var exact) && exact.Name == owner.Name ? exact : null;
+                    && context.ClosedView(local.Name.Value) is { } exact && exact.Name == owner.Name ? exact : null;
                 var plan = MemberCallSubstitution.SelectCollectionMutation(member, arguments.Length, owner,
                     element, projected, preferred, operation.DynRet.OrDefault() ?? operation.Ret.OrDefault())
                     ?? MemberCallSubstitution.SelectCollectionDefault(member, operation.Prop.OrDefault(), arguments.Length,
@@ -142,9 +136,7 @@ static partial class CollectionHelperBinding
             call.Sty = result;
             return call;
         }
-        var writes = new SourceGraphRewrite.LocalWrites(roots);
-        foreach (var root in roots) Walk(root, new CollectionSourceContext(selectedDeclaration), writes,
-            ImmutableDictionary.Create<string, TypeNode.Fqn>(StringComparer.Ordinal));
+        foreach (var root in roots) Walk(root, new CollectionSourceContext(selectedDeclaration));
     }
 
     static (TypeNode.Fqn Owner, BirOverride Edge)? SelectedSupplementalSlot(IEnumerable<BirOverride> overrides,
