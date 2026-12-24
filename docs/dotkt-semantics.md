@@ -1836,7 +1836,7 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   object literal that captures the same local; an inline body's cells are linked the same way.
   For a CROSS-MODULE call kotc emits a POSITIONAL `{"k":"defaultArg"}` placeholder for each omitted arg of such a
   callee (so a later provided arg keeps its slot), and `bir2cir.DefaultArgSplice` — integrated into the recursive
-  **PHASE 1** inline/default traversal (before owner attribution / the CharSequence bridge / type-lowering, so the spliced RAW
+  **PHASE 1** inline/default traversal (before owner attribution / text storage lowering / type-lowering, so the spliced RAW
   expression re-lowers in THIS app's context) — reads the default from its selected Kotlin declaration or CLR
   MethodDef. An inherited default can have a different declaring owner from the call target. It replaces each
   placeholder in place by array index (matching the `@KotlinDefault` stamp
@@ -2615,7 +2615,7 @@ that define the same type name are two types: a use that cannot tell which one i
 of borrowing facts from either. Three spellings are nevertheless unambiguous by definition:
 
 - a type this module declares (the source declaration above), including each compiler helper every module
-  synthesizes for itself (the `String`-as-`CharSequence` adapter, the suspend root continuations);
+  synthesizes for itself (the suspend root continuations);
 - a plain spelling of a .NET arity family that has a non-generic member names that member ([8d](#8d-same-name-net-arity-families-task-stays-task-tasktresult-becomes-task1tresult));
 - a spelling in the compiler runtime namespace `DotKt.Runtime.CompilerServices` names the compile stdlib's
   declaration. Another reference's type in that namespace is not reachable through an unqualified compiler spelling.

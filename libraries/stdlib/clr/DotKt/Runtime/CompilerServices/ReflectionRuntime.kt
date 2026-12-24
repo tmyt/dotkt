@@ -190,7 +190,7 @@ internal fun kClassIsInstance(value: Any, instance: Any?): Boolean {
     classifierIdentity(token).collection?.let { return it.accepts(instance) }
     if (instance != null && token.isGenericTypeDefinition && classifierIdentity(token).local)
         return starProjectionHasView(instance.starProjectionRuntimeType(), token)
-    return value.isInstance(instance)
+    return value.isInstance(instance) || (instance != null && matchesLogicalText(instance, token))
 }
 
 @PublishedApi

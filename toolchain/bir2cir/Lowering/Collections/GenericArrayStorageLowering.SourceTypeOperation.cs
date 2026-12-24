@@ -29,7 +29,7 @@ static partial class GenericArrayStorageLowering
             _ => false,
         };
         if (target is not TypeNode.Array { SzArray: true, Rank: 1 } array
-            || !(NeedsStorage(array) || HasOpaqueComponent(array.Elem))) return operation;
+            || !(NeedsStorage(array) || HasOpaqueComponent(array.Elem) || LogicalText.HasTextComponent(array))) return operation;
         var (kind, operand, reified) = operation switch {
             BirCast value => (value.Tag, value.E.OrDefault(), value.ReifiedTypeOperand.OrDefault()),
             BirInstanceOrNull value => (value.Tag, value.E.OrDefault(), value.ReifiedTypeOperand.OrDefault()),
@@ -109,6 +109,15 @@ static partial class GenericArrayStorageLowering
                         new(variables))), Else = E(Boolean(false)),
                 };
                 return NeedsStorage(nested) ? ErasedComponent(arrayType, actualType, native) : native;
+            }
+            if (LogicalText.IsLogical(expected))
+            {
+                TypeNode token = TypedCharSequenceIdentity.RewriteType(expected, refs);
+                for (TypeNode row = array; row is TypeNode.Array vector; row = vector.Elem)
+                    token = new TypeNode.Array(token);
+                return ForeignStarProjectionBinding.ReflectionCall(TypedGenericArrayStorageLowering.RuntimeOwner,
+                    "matchesLogicalText", [new TypeNode.Fqn("System.Object"), typeType],
+                    new TypeNode.Fqn("System.Boolean"), Read(arrayName, arrayType), new BirClassReference { Type = token });
             }
             if (expected is TypeNode.Fqn { Name: "kotlin.Any" or "System.Object" or "object", Args: null }) return Boolean(true);
             const string runtime = "DotKt.Runtime.CompilerServices.ReflectionRuntimeKt";

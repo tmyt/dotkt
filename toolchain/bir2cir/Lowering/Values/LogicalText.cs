@@ -20,6 +20,14 @@ static class LogicalText
         _ => false,
     };
 
+    internal static bool HasTextComponent(TypeNode type) => type switch {
+        TypeNode.Array { SzArray: true, Rank: 1 } a => HasTextComponent(a.Elem),
+        TypeNode.Projection p when p.Variance != "in" => HasTextComponent(p.Of),
+        TypeNode.Nullable n => HasTextComponent(n.Of),
+        TypeNode.Oblivious o => HasTextComponent(o.Of),
+        _ => IsLogical(type),
+    };
+
     static bool IsAppendable(TypeNode.Fqn type) => type.Name == "kotlin.text.Appendable"
         && type.Assembly == null && TypedCharSequenceIdentity.IsStdlibScope(type.KotlinAssembly);
 
@@ -33,7 +41,7 @@ static class LogicalText
             new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.String"), [new TypeNode.Fqn("kotlin.Any")]),
             new TypeNode.Fqn("System.String"), [Object], value);
 
-    static TypeNode Storage(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
+    internal static TypeNode Storage(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
         named => IsLogical(named) ? Object : named);
 
     internal static void Lower(BirFileDeclaration file, ReferenceMetadataIndex refs, SupertypeGraph.NullableEdgeProjections edges)
@@ -61,6 +69,8 @@ static class LogicalText
             };
             node.RewriteOwnTypeFieldsInPlace((field, role, type) => {
                 if (node is BirClassReference && type is TypeNode.Array) return type;
+                // The array cast pass must see the same component as a reified test.
+                if (check != null && field == "type" && HasTextComponent(check)) return type;
                 if (role is BirGenericFrameRole.FrozenSourceFact or BirGenericFrameRole.StorageSourceType)
                     return type;
                 if (IsLogical(type) && (field is "ownerType" or "interfaces" or "owner" ||
@@ -79,9 +89,9 @@ static class LogicalText
                 }
                 return storage;
             });
-            if (IsLogical(component))
+            if (HasTextComponent(component))
                 return new BirValueBlock {
-                    FreshArrayWitness = true, Type = new TypeNode.Array(Object),
+                    FreshArrayWitness = true, Type = new TypeNode.Array(Storage(component)),
                     Stmts = new IBirStatement[] { new BirExpressionStatement { Expr = new BirClassReference {
                         Type = component is TypeNode.Nullable n ? n.Of : component } } },
                     Result = E((IBirExpression)node)

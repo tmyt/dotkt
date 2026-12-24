@@ -46,6 +46,8 @@ class CharSequenceBoundaryTests {
             override fun append(value: CharSequence?, startIndex: Int, endIndex: Int) = builder
         }
         check(appendText(target, "text") === builder)
+        val append: (Char) -> Appendable = target::append
+        check(append('!') === builder && target.append("abc", 1, 2) === builder)
         val kind: (CharSequence) -> Int = ::textKind
         check(textKind(target) == 3 && kind(builder) == 2 && textKind(builder as Any) == 1)
         val original = textVector(builder)

@@ -9,6 +9,11 @@ Kotlin enum entries now retain their reference identity across boxing,
 including generic calls and atomic compare-and-set. Simple enums keep
 their native CLR enum representation.
 
+Kotlin CharSequence and Appendable slots now retain their original values
+across assemblies. In particular, storing a StringBuilder as a CharSequence
+no longer takes a snapshot. These slots surface as object in CLR signatures;
+rebuild dependent assemblies together.
+
 ## 0.9.42-beta2 (2026-12-24)
 
 Generic interface calls with function parameters no longer fail to load

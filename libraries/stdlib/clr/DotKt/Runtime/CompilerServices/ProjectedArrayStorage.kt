@@ -192,17 +192,30 @@ internal fun allocateProjectedArray(ordinary: StarProjectionType, element: StarP
         (ordinary.isGenericType && runtimeKClass(ordinary) == element ||
             ordinary.isSzArray && element == (ProjectedArrayVector::class as StarProjectionType))
     val result = allocateVector(if (exact) ordinary else element, size)
-    if (ordinary == (CharSequence::class as StarProjectionType) || ordinary == (Appendable::class as StarProjectionType))
+    if (ordinary.hasTextLeaf())
         projectedArrays.add(result, ProjectedArrayState(element, ordinary))
     else prepareKotlinArrayCopy(result)
     return result
+}
+
+private fun StarProjectionType.hasTextLeaf(): Boolean =
+    if (isSzArray) getElementType()!!.hasTextLeaf()
+    else this == (CharSequence::class as StarProjectionType) || this == (Appendable::class as StarProjectionType)
+
+private fun acceptsTextComponent(target: StarProjectionType, actual: StarProjectionType): Boolean {
+    if (target.isSzArray) return actual.isSzArray && acceptsTextComponent(target.getElementType()!!, actual.getElementType()!!)
+    return target.isAssignableFrom(actual) || actual == (StringBuilder::class as StarProjectionType) ||
+        (target == (CharSequence::class as StarProjectionType) && actual == (String::class as StarProjectionType))
 }
 
 @PublishedApi
 internal fun matchesLogicalText(value: Any, target: StarProjectionType): Boolean {
     if (target == (CharSequence::class as StarProjectionType)) return value is String || value is StringBuilder
     if (target == (Appendable::class as StarProjectionType)) return value is StringBuilder
-    return target.isSzArray && value is ProjectedArrayVector && stateOf(value)?.logicalText == target.getElementType()
+    if (!target.isSzArray || !target.hasTextLeaf() || value !is ProjectedArrayVector) return false
+    val runtime = value.starProjectionRuntimeType()
+    if (!runtime.isSzArray) return false
+    return acceptsTextComponent(target.getElementType()!!, stateOf(value)?.logicalText ?: runtime.getElementType()!!)
 }
 
 @PublishedApi
@@ -341,7 +354,8 @@ private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any
                     states.add(state)
                     enterArrayState(state)
                     acquired++
-                    if (state.overrides?.containsKey(indices[i]) == true)
+                    // A native ref to the erased slot could bypass every Kotlin store check.
+                    if (state.logicalText != null || state.overrides?.containsKey(indices[i]) == true)
                         throw ClassCastException("CLR managed reference requires a representable array element")
                 }
                 i++
