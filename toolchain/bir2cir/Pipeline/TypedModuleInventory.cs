@@ -8,7 +8,6 @@ using DotKt.Cir;
 sealed partial class TypedModuleInventory
 {
     internal HashSet<string> EmittedTypeFqns { get; } = new(StringComparer.Ordinal);
-    internal bool HasUserCharSeqImplementation { get; }
     internal Dictionary<string, TypeNode[]> CalleeTypeParameters { get; }
 
     internal TypedModuleInventory(IReadOnlyList<BirFileDeclaration> roots)
@@ -23,9 +22,6 @@ sealed partial class TypedModuleInventory
             // ownership do not change which declarations this module emits.
             foreach (var type in file.Types.OrEmpty())
             {
-                var interfaces = type.Interfaces.OrEmpty();
-                if (interfaces.Any(edge => edge is TypeNode.Fqn { Name: SharedSyntheticSynthesis.CharSeq }))
-                    HasUserCharSeqImplementation = true;
                 if (!type.Name.HasValue) continue;
                 var name = type.Name.Value;
                 EmittedTypeFqns.Add(name);

@@ -333,7 +333,7 @@ sealed partial class GenericRepresentationPolicy
         // Generic storage (including collection elements) must hold both native
         // text and real implementers. Keep the ordinary classifier witness intact.
         if (!storage) return source;
-        if (TypedCharSequenceIdentity.IsKotlinCharSequence(source) && source.ProducerRelative != true
+        if (LogicalText.IsLogical(source) && source.ProducerRelative != true
             && (source.DeclarationAssembly != null || !_localOwners.Contains(source.Name) || _references?.CompilesStdlib == true))
             return new TypeNode.Fqn("object");
         return source.Assembly == null && OwnsValueSlots(source) && source.Args is { Length: > 0 }

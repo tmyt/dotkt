@@ -42,7 +42,6 @@ static partial class SuspendColdLowering
         }
 
         BirFileDeclaration rootHost = null;
-        (BirFileDeclaration Host, TypeNode Result)? textRoot = null;
         foreach (var entry in module.NamedEntries)
         {
             var method = entry.Method;
@@ -59,8 +58,7 @@ static partial class SuspendColdLowering
             var output = generator.Build();
             foreach (var generated in output.Methods) MaterializedExecutable.NormalizeSource(generated);
             foreach (var generated in output.Types) MaterializedExecutable.NormalizeSource((BirGraphValue)generated);
-            if (generator.ProjectedRootResult is { } projected) textRoot ??= (entry.File, projected);
-            if (generator.UsesGenericTaskRoot || output.NeedsRootContinuation && generator.ProjectedRootResult == null)
+            if (generator.UsesGenericTaskRoot || output.NeedsRootContinuation)
                 rootHost ??= entry.File;
             var current = entry.Owner?.Methods.OrEmpty() ?? entry.File.Methods.OrEmpty();
             if (!module.ContinuationBaseIsLocal)
@@ -85,14 +83,13 @@ static partial class SuspendColdLowering
                 module.Transitions.PublishTypes(entry.File, output.Types);
             }
         }
-        void PublishRoot(BirFileDeclaration host, TypeNode projected)
+        void PublishRoot(BirFileDeclaration host)
         {
-            var sink = MaterializedExecutable.NormalizeSource(BuildRootContinuationSource(module, projected));
+            var sink = MaterializedExecutable.NormalizeSource(BuildRootContinuationSource(module));
             host.Types = host.Types.OrEmpty().Append(sink).ToArray();
             module.Transitions.PublishTypes(host, new IBirTypeDeclaration[] { sink });
         }
-        if (rootHost != null) PublishRoot(rootHost, null);
-        if (textRoot is { } restore) PublishRoot(restore.Host, restore.Result);
+        if (rootHost != null) PublishRoot(rootHost);
         if (!module.ContinuationBaseIsLocal && module.ConsumedIntrinsicClosures.Count > 0)
         {
             // The selected intrinsic records give the producer's exact consumed

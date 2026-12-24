@@ -2,8 +2,6 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 
-// This local implementation keeps CharSequence polymorphic in this assembly.
-// A fixture importing only a foreign implementer could instead collapse its locals to String.
 private class LocalStoreText(private val text: String) : CharSequence {
     override val length: Int get() = text.length
     override fun get(index: Int): Char = text[index]

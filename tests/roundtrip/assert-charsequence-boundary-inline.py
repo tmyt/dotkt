@@ -29,23 +29,11 @@ method_name = ("importedInlineReceiversAdaptStringsAndRetainCustomSequences" if 
 consumer_method, = [node for node in walk(cir) if node.get("name") == method_name and node.get("body")]
 assert not any(node.get("method") == "inlineSequenceIndex" and node.get("k") in {"callStatic", "callInstance"}
                for node in walk(cir)), "consumer fell back to a non-spliced wrapper call"
-if polymorphic:
-    nodes = list(walk(consumer_method["body"]))
-    locals_by_name = {node["name"]: node["type"] for node in nodes if node.get("k") == "var"}
-    calls = [node for node in nodes if node.get("k") == "callInstance"
-             and node.get("memberRef", {}).get("assembly") == "DotKt.Stdlib"
-             and node["memberRef"].get("declaringType") == {"t": "fqn", "name": "dotkt$CharSequence"}]
-    for name in ("get_length", "get"):
-        selected = [node for node in calls if node["memberRef"].get("name") == name]
-        assert any(node.get("recv", {}).get("k") == "new"
-                   and node["recv"].get("type") == {"t": "fqn", "name": "dotkt$StringCharSequence"}
-                   and node["recv"].get("argTypes") == [{"t": "fqn", "name": "System.String"}]
-                   and len(node["recv"].get("args", [])) == 1
-                   and node["recv"]["args"][0].get("k") == "local"
-                   and locals_by_name.get(node["recv"]["args"][0]["name"]) == {"t": "fqn", "name": "System.String"}
-                   for node in selected), f"spliced String {name} receiver lost its actual interface adapter"
-        assert any(node.get("recv", {}).get("k") == "local"
-                   and locals_by_name.get(node["recv"]["name"]) == {
-                       **node["memberRef"]["declaringType"], "assembly": node["memberRef"]["assembly"]}
-                   for node in selected), f"spliced custom {name} receiver stopped retaining the interface value"
+nodes = list(walk(consumer_method["body"]))
+for name, native in (("get_length", "nativeLength"), ("get", "nativeChar")):
+    assert any(node.get("method") == native for node in nodes), f"missing native {name} path"
+    assert any(node.get("memberRef", {}).get("name") == name
+               and node["memberRef"].get("declaringType", {}).get("name") == "dotkt$CharSequence"
+               and node["memberRef"].get("assembly") == "DotKt.Stdlib"
+               for node in nodes), f"missing nominal {name} dispatch"
 print("CharSequence producer payload is consumed by actual cross-DLL inline splicing")

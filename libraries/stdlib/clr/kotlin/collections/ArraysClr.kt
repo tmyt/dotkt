@@ -39,6 +39,6 @@ private fun Any.arrClrCreateArrayLike(length: Int): Any = TODO("clr binding shou
 
 internal actual fun <T> arrayOfNulls(reference: Array<T>, size: Int): Array<T> {
     val result = (reference as Any).arrClrGetType().arrClrCreateArrayLike(size) as Array<T>
-    DotKt.Runtime.CompilerServices.prepareKotlinArrayCopy(result)
+    DotKt.Runtime.CompilerServices.prepareKotlinArrayCopy(result, reference)
     return result
 }

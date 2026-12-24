@@ -6,43 +6,17 @@ static class NonReifiedCastErasure
 {
     // An erased upper bound checks membership; it does not convert the Kotlin
     // value into the interface view used for CLR CharSequence member dispatch.
-    internal static BirGraphValue ProjectOperation(BirGraphValue node, ReferenceMetadataIndex refs)
+    internal static BirGraphValue ProjectOperation(BirGraphValue node, ReferenceMetadataIndex refs, BirTemporaryNames names)
     {
-        var (bound, input, safe) = node switch {
-            BirCast cast => (cast.ErasedTypeOperand.OrDefault(), cast.E.OrDefault(), false),
-            BirInstanceOrNull test => (test.ErasedTypeOperand.OrDefault(), test.E.OrDefault(), true),
-            _ => (null, null, false),
+        var bound = node switch {
+            BirCast cast => cast.ErasedTypeOperand.OrDefault(),
+            BirInstanceOrNull test => test.ErasedTypeOperand.OrDefault(),
+            _ => null,
         };
-        if (input == null || !StringCharSequenceBridge.IsGenericCharSequenceBound(bound))
-        {
-            RewriteOperation(node);
-            return node;
-        }
-        var name = "$csBound$" + System.Threading.Interlocked.Increment(ref nextLocal);
-        var obj = new TypeNode.Fqn("object");
-        BirLocal Read() => new() { Name = name, Sty = obj };
-        BirConstant Null() => new() { Type = obj, Value = new BirLiteral.NullLiteral() };
-        BirConditional Admit(IBirExpression condition, IBirExpression otherwise) => new() {
-            Type = obj, Cond = OptionalField<IBirExpression>.Of(condition), Then = Read(),
-            Else = OptionalField<IBirExpression>.Of(otherwise),
-        };
-        IBirExpression result = Null();
-        if (!safe)
-        {
-            result = new BirThrowExpression { Value = ClrMemberResolution.Authored(refs, new BirNewClr {
-                Type = ClrMemberResolution.CoreOwner(refs, "System.InvalidCastException"),
-                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }) };
-            result = Admit(new BirBinaryOperation { Op = "===", Lhs = Read(), Rhs = Null() }, result);
-        }
-        foreach (var classifier in new[] { refs.CharSequenceRepresentation,
-            refs.PlatformTypeNode("System.Text.StringBuilder"), new TypeNode.Fqn("System.String") })
-            result = Admit(new BirIsInstance { Type = classifier, E = Read() }, result);
-        return new BirValueBlock {
-            Type = obj, Stmts = new IBirStatement[] { new BirVariable { Name = name, Type = obj,
-                Init = OptionalField<IBirExpression>.Of(input) } }, Result = OptionalField<IBirExpression>.Of(result),
-        };
+        if (LogicalText.IsLogical(bound)) return LogicalText.Check(node, bound, refs, names);
+        RewriteOperation(node);
+        return node;
     }
-    static int nextLocal;
 
     internal static void RewriteOperation(BirGraphValue node)
     {

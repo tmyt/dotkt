@@ -17,9 +17,7 @@
 // DISCRIMINATOR: a field whose owner also declares a RECEIVERLESS `properties` record of the same name. A Kotlin
 // extension/context property may legally share its source name with an independent field-backed property, so a
 // receiver-bearing Property row does not own that field. The exact accessor descriptors already allocated by bir2cir
-// distinguish those shapes without parsing either member's physical name. This covers bir2cir's synthesized adapters too
-// (StringCharSequenceBridge's
-// `dotkt$StringCharSequence` declares both a `value` field and a `value` property, and had the same clash).
+// distinguish those shapes without parsing either member's physical name.
 // (DeclarationRename, which runs earlier, rewrites a property record's `get`/`set` but never its `name`, so the
 // pairing key is stable.)
 //

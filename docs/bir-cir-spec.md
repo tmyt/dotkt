@@ -1714,10 +1714,6 @@ bare-FQN strings the wire format forbids):
   receiver-first because those descriptors supply the state-machine field names and `create` arguments. Receiver
   reads in `body` name that leading parameter explicitly; a bare `this` is therefore reserved for a captured enclosing
   dispatch receiver and bir2cir never guesses which meaning was intended.
-- The `StringCharSequenceBridge` adapter (bir2cir typed `BuildAdapterDeclaration` builder + owning wrappers) — every `type`/`ret`/
-  `elem`/`argTypes`/`interfaces`/`ownerType` slot rewritten to `{t:"fqn",…}`; the retired `@<name>` this-assembly
-  marker dropped (bir2cir/ilemit derive local-vs-referenced from the FQN via `_types`).
-
 The OWNER-FQN and SIG-KEY string islands (§2.2.1) are deliberately OUT of scope — they are not document type slots
 (owner is its own slot kind; the sig-key is a transient reflection-comparison key), so `STR_OK` allow-lists the
 narrow owner/member-name keys and the validator never flags them. As of #48, `ownerType` is NO LONGER one of those
@@ -1759,7 +1755,7 @@ four variants that preceded this paragraph came to disagree.
 > **INVARIANT — a pass that changes a node's RESULT TYPE rewrites or deletes its `sty`.** The stamp is a claim
 > about the value the node produces, not a historical note about the node it used to be. A pass that re-owns,
 > erases, substitutes or narrows a call/field result (`UncheckedGenericCastReturnErasure`,
-> `ConstructedMemberReturnSubstitution`, `CharSeqStringLowering`, `InheritedMemberOwnerBinding`, the `clr*`
+> `ConstructedMemberReturnSubstitution`, `InheritedMemberOwnerBinding`, the `clr*`
 > reshapes) must carry `sty` with the change or drop it, alongside the `ret`/`dynRet` it already updates. A stale
 > `sty` surviving on a retyped node is a bug in THAT pass — never a reason to demote the stamp below `ret`.
 

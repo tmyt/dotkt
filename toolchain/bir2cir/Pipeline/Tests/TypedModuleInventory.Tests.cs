@@ -53,7 +53,6 @@ sealed partial class TypedModuleInventory
         var inventory = new TypedModuleInventory(files);
         Assert(inventory.EmittedTypeFqns.SetEquals(new[] { "demo.File", "demo.Other", "Nested", "Contract", "Enum", "Replaced", "" }),
             "file facade, flattened nested declaration or referenced-only ownership changed");
-        Assert(!inventory.HasUserCharSeqImplementation, "unrelated interfaces retained CharSequence");
         Assert(inventory.CalleeTypeParameters.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(new[] {
             "file-generic", "nested-generic", "interface-generic", "enum-generic",
         }), "selected declaration identity/generic eligibility changed");
@@ -75,17 +74,6 @@ sealed partial class TypedModuleInventory
         Assert(captured.Args[0] == new TypeNode.Tv("method", 0) && captured.Classifier.OwnerPath[0] == "Outer",
             "parameter snapshots retained source-owned arrays");
 
-        // CharSequence retention depends only on direct interface identity, not
-        // a declaration's name/kind, inherited base, or an argument containing it.
-        TypedModuleInventory CharSeq(params IBirTypeDeclaration[] types) =>
-            new(new[] { new BirFileDeclaration { Types = types } });
-        Assert(CharSeq(new BirClassDefinition { Interfaces = new TypeNode[] { Fqn(SharedSyntheticSynthesis.CharSeq) } })
-            .HasUserCharSeqImplementation, "unnamed implementer was filtered");
-        Assert(!CharSeq(new BirInterfaceDefinition { Name = SharedSyntheticSynthesis.CharSeq },
-            new BirClassDefinition { Base = Fqn(SharedSyntheticSynthesis.CharSeq), Interfaces = new TypeNode[] {
-                new TypeNode.Fqn("Other", new TypeNode[] { Fqn(SharedSyntheticSynthesis.CharSeq) }),
-                new TypeNode.Nullable(Fqn(SharedSyntheticSynthesis.CharSeq)), Fqn("kotlin.CharSequence"),
-            } }).HasUserCharSeqImplementation, "CharSequence detection inferred an indirect interface");
 
         // Absent, null and empty arrays all contribute no entries, and collecting
         // them must not fill or otherwise normalize their presence on the root.
@@ -112,6 +100,6 @@ sealed partial class TypedModuleInventory
         catch (InvalidOperationException error) when (error.Message == "Collection realignment has conflicting selected declaration signatures")
         { conflict = true; }
         Assert(conflict, "conflicting selected declaration signatures were accepted");
-        Console.WriteLine("[typed module inventory] self-test OK (current owners, facade precedence, CharSequence, exact callee IDs, isolated snapshots)");
+        Console.WriteLine("[typed module inventory] self-test OK (current owners, facade precedence, exact callee IDs, isolated snapshots)");
     }
 }

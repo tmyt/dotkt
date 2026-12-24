@@ -261,7 +261,7 @@ sealed partial class ProjectedCallableEntries
         }
         var bridge = NewSlotForwarder(owner, method, descriptor, contract.CloneParameters(), true);
         bridge.HasProjectedAddressFrame = contract.AddressOperands.Length != 0;
-        bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : ForwardBody(owner, bridge, method, actual, adaptResult: false);
+        bridge.Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(references) : ForwardBody(owner, bridge, method, actual);
         var fallback = bridge.Body.Value[0];
         void DeferFallback()
         {
@@ -312,9 +312,8 @@ sealed partial class ProjectedCallableEntries
     {
         var implementation = target.LocalBodyEntry?.Id ?? target.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
         var completion = ((TypeNode.Fqn)bridge.Ret.Value).Args.Single();
-        bool text = StringCharSequenceBridge.CanRestoreMaterializedValue(new TypeNode.Fqn("kotlin.Any"), completion);
         var template = owner.Methods.Value.Single(m => m.ProjectedTaskView is { } view && view == (implementation, id) &&
-            m.Ret.OrDefault() is TypeNode.Fqn { Args: [var result] } && (text ? result == completion : result is TypeNode.Tv));
+            m.Ret.OrDefault() is TypeNode.Fqn { Args: [var result] } && result is TypeNode.Tv);
         var body = template.Body.Value.Select(s => (IBirStatement)((BirGraphValue)s).DeepClone()).ToArray();
         if (((TypeNode.Fqn)template.Ret.Value).Args[0] is TypeNode.Tv variable)
             foreach (var s in body) TypedExecutableFrames.RewriteDeclarationFrameInPlace((BirGraphValue)s,
@@ -825,32 +824,28 @@ sealed partial class ProjectedCallableEntries
     }
 
     static IBirStatement[] ForwardBody(IBirTypeDeclaration owner, BirFunctionDeclaration exact,
-        BirFunctionDeclaration implementation, TypeNode[] arguments, bool adaptResult = true)
+        BirFunctionDeclaration implementation, TypeNode[] arguments)
     {
         var ownerArity = TypeParameterFrame.Count(owner);
         var ownerType = new TypeNode.Fqn(owner.Name.Value, ownerArity == 0 ? null :
             Enumerable.Range(0, ownerArity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
         var call = ClrMemberResolution.SelectedPhysicalInstanceCall(ownerType, implementation, new BirThis(),
             ForwardArguments(exact), implementation.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), exact.Ret);
-        return ForwardBody(call, exact, implementation.Ret.Value, arguments, adaptResult);
+        return ForwardBody(call, exact, implementation.Ret.Value, arguments);
     }
 
     static IBirExpression[] ForwardArguments(BirFunctionDeclaration exact) =>
         exact.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Name = p.Name }).ToArray();
 
     static IBirStatement[] ForwardBody(BirCallInstance call, BirFunctionDeclaration exact,
-        TypeNode calleeResult, TypeNode[] arguments, bool adaptResult = true)
+        TypeNode calleeResult, TypeNode[] arguments)
     {
         call.CalleeRet = calleeResult;
         call.TypeArgs = arguments;
         // Sig and CalleeRet stay in the selected declaration frame for later coercion.
-        var owner = (TypeNode.Fqn)call.OwnerType.Value;
-        var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(calleeResult, owner.Args ?? [], arguments);
-        var adapted = adaptResult ? StringCharSequenceBridge.AdaptPhysicalSlotReturn(call, result, exact.Ret.Value) : null;
-        if (adapted != null) call.Ret = result;
         return SignatureValueTypes.IsVoid(exact.Ret.Value)
             ? new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }, new BirReturn() }
-            : new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(adapted ?? call) } };
+            : new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(call) } };
     }
 
     void BindRemainingApplications(BirFileDeclaration[] files)
@@ -1056,9 +1051,7 @@ sealed partial class ProjectedCallableEntries
             call.MethodWitnessFacts = deferred.Proofs;
             var invoke = invocations.FixedIntersection(new(call), owner.Name.Value, TypeParameterFrame.Declarations(owner).ToArray(),
                 references, emitted, generated, lexicalDefinition: owner, locations: locations, physicalTarget: target);
-            var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(target.Ret.Value,
-                ((TypeNode.Fqn)call.OwnerType.Value).Args ?? [], call.TypeArgs.Value);
-            slot.Replace((BirGraphValue)StringCharSequenceBridge.AdaptPhysicalSlotReturn((IBirExpression)invoke, result, method.Ret.Value) ?? invoke);
+            slot.Replace(invoke);
         });
         method.FixedSlotFallback = null;
     }

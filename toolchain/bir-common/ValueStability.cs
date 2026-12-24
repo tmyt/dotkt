@@ -54,7 +54,7 @@
 // read: a cross-module default materialized from a `KotlinBodyAttribute` carrier (DefaultArgSplice — kotc
 // reserved the binding with a placeholder and could not know what would fill it), and the operands a lowering
 // re-renders into more than one slot of the shape it builds (RangeMembershipLowering's bounds and membership
-// subject, StringCharSequenceBridge's nullable adapter wrap). Deliberately conservative — answering "no" costs
+// subject). Deliberately conservative — answering "no" costs
 // one local, answering "yes" wrongly duplicates an evaluation or moves it past a side effect.
 
 #nullable enable

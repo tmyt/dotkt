@@ -291,7 +291,7 @@ class SuspendResultTypePrecedenceTests {
     }
 
     @TestAttribute
-    fun nullableCharSequenceTaskUsesTheSelectedStringResult() {
+    fun nullableCharSequenceTaskUsesTheLiveTextSlot() {
         val prefix: CharSequence = "ab"
         val length: suspend (CharSequence) -> Int = { prefix.length + it.length }
         assertEquals(5, blockOn { length(kotlin.text.StringBuilder("abc")) })
@@ -304,7 +304,7 @@ class SuspendResultTypePrecedenceTests {
             for (text in listOf("hello", null)) {
                 val gate = TaskCompletionSource1<Int>()
                 if (immediate) gate.SetResult(1)
-                val task = bridge.Invoke(null, arrayOf<Any?>(gate.Task, text)) as Task1<String?>
+                val task = bridge.Invoke(null, arrayOf<Any?>(gate.Task, text)) as Task1<Any?>
                 assertEquals(immediate, task.IsCompleted)
                 if (!immediate) gate.SetResult(1)
                 check(task.Wait(10000))
@@ -317,7 +317,7 @@ class SuspendResultTypePrecedenceTests {
     fun virtualCharSequenceTaskPreservesTheImportedSlot() {
         val source: SuspendTextSource = SuspendStringSource()
         val bridge = Type.GetType("dotkt.support.SuspendTextSource, DotKt.Tests.CoroutineSupport")!!.GetMethod("readText")!!
-        check(bridge.ReturnType.GenericTypeArguments[0].IsInterface)
+        check(bridge.ReturnType.GenericTypeArguments[0] == Type.GetType("System.Object"))
         val gate = TaskCompletionSource1<Int>()
         val task = bridge.Invoke(source, arrayOf<Any?>(gate.Task)) as Task
         check(!task.IsCompleted)

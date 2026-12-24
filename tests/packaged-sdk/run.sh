@@ -458,9 +458,10 @@ fun main() {
     check(localText().length == 3 && read().length == 3)
     check(nullableBuilder(null) == null)
     val builder = StringBuilder()
-    builder.append("snapshot")
-    check(nullableBuilder(builder) == "snapshot")
-    check(nullableFromCall() == "once")
+    val live = nullableBuilder(builder)
+    builder.append("live")
+    check(live === builder && live?.length == 4)
+    check(nullableFromCall().toString() == "once")
     check(producerCalls == 1)
     println("packaged exe ok: " + (2 + 3))
 }

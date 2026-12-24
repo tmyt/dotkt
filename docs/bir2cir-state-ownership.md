@@ -340,7 +340,6 @@ whole-pipeline reentrancy or replace every pass's invocation state.
 | `CapturedGenericInvocation`: `_next`, `_parameterWitnesses`, `_methodWitnessFrames` | `PreserveSourceFacts` resets all three before capture; witness preparation and later physical binding consume continuing declaration facts. Source preservation, witness capture and final physical binding are separate pipeline clocks; reset order is currently process-global |
 | `ClosureSynthesis._pendingCaptureRefusals` | Owning ordinary/materialized synthesis records heap-capture verdicts; `AssertSurvivingCapturesLegal` queries actual surviving classes after suspend pruning. No module reset/release is present. This is deferred storage-legality state, not permission to reclassify captures in an unrelated consumer |
 | `NullableTvErasureCallRealign`: `_isValue`, `_refs`, `_sourceApplicationOrder` | Inherited/source-use entry points set invocation inputs, and scalar binding helpers read them. Prepared declaration views and producer transitions remain the authority; narrowing must not reintroduce a competing nullable-signature catalog |
-| `StringCharSequenceBridge`: `_adapterEmitted`, `_fired`, `_refs`, `_retLambdas`, `_delegateAdapterCounter`, `_counter` | Source entry sets per-file inputs/usage; initial and materialized adapters share assembly-level emission and numbering state. Carrier/suspend producers call the materialized-return boundary. Graph birth still owes closure/declaration admission; this state is not immutable shared vocabulary |
 | `ContinuationErasure`: `_continuationTypeNames`, `_resultTypeNames`, `_physicalTypeNames` | Source preservation and erasure set physical-name inputs through `SetTypeNames`; recursive protocol projection reads them. These are reference-universe inputs stored process-wide, not independent semantic authority |
 | `InlineBirStash.Current` / `InlineBirIndex` | Pipeline `Reset` creates an executable-publication index before per-file lowering, then `Stash` records bodies by declaration identity. Inline splicing reads frozen rows and materializes independent graphs; reference payload queries are a distinct authority. Current lifetime depends on reset, not an explicit compilation owner |
 
@@ -356,7 +355,7 @@ metadata reader or projection unit.
 
 Temporary allocators outside these families also exist: range/sequence/for-in
 lowering, unsafe accessors, alias constructor expansion, enum entries/values,
-primitive operators, CLR flags, lexical clone IDs, CharSequence string lowering,
+primitive operators, CLR flags, lexical clone IDs, logical text lowering,
 prepared suspend default frames, repeat/precondition/protected-region lowering,
 default/inline splicing, call evaluation and physical-operand normalization.
 Their naming/label scopes must be inventoried before claiming whole-pipeline

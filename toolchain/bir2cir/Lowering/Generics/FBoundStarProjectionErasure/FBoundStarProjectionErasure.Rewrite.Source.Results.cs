@@ -9,13 +9,13 @@ static partial class FBoundStarProjectionErasure
     {
         var node = (BirGraphValue)call;
         var semantic = node.ResultTypeStamp;
-        if (physicalResult == null || semantic == null || physicalResult.Equals(semantic)
+        if (physicalResult == null || semantic == null
             || IsVoidResult(physicalResult) && IsVoidResult(semantic)) return call;
         var hadStamp = SourceResultStamp(node).HasValue;
+        // A use-site stamp can already match the selected slot while Ret still
+        // belongs to its generic source owner. Only the cast is redundant.
         SetSourceCallResult(node, physicalResult);
-        // A generic result may continue as Any or another erased argument.
-        // TypedPhysicalValueCoercion requests a view only at an interface slot.
-        if (StringCharSequenceBridge.CanRestoreMaterializedValue(physicalResult, semantic)) return call;
+        if (physicalResult.Equals(semantic)) return call;
         var cast = new BirCast { Type = BirGraphValue.CopyType(semantic),
             E = OptionalField<IBirExpression>.Of(call) };
         if (hadStamp) cast.Sty = BirGraphValue.CopyType(semantic);

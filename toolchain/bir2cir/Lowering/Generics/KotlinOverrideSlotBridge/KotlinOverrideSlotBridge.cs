@@ -276,12 +276,12 @@ static partial class KotlinOverrideSlotBridge
         }
     }
 
-    // A declared type the slot's `object` reproduces as written: Any/Object, with or without nullability.
+    // Object is the declared storage of Any and logical text, not an erased type variable.
     static bool StatesObject(TypeNode declared) => declared switch
     {
         TypeNode.Nullable nullable => StatesObject(nullable.Of),
         TypeNode.Oblivious oblivious => StatesObject(oblivious.Of),
-        TypeNode.Fqn { Args: null } fqn => fqn.Name is "kotlin.Any" or "object" or "System.Object",
+        TypeNode.Fqn { Args: null } fqn => fqn.Name is "kotlin.Any" or "object" or "System.Object" || LogicalText.IsLogical(fqn),
         _ => false,
     };
 

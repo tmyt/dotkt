@@ -19,7 +19,7 @@ private class ProjectedArrayTable<K : Any, V : Any> {
     @kotlin.clr.ClrIntrinsic("TryGetValue") fun find(key: K, value: ClrRef<V?>): Boolean = error("CLR binding")
 }
 
-private class ProjectedArrayState(val element: StarProjectionType) {
+private class ProjectedArrayState(val element: StarProjectionType, val logicalText: StarProjectionType? = null) {
     var overrides: MutableMap<Int, Any>? = null
     var exported = false
     var addressed: MutableSet<Int>? = null
@@ -189,12 +189,20 @@ private fun allocateVector(element: StarProjectionType, size: Int): ProjectedArr
 @PublishedApi
 internal fun allocateProjectedArray(ordinary: StarProjectionType, element: StarProjectionType, size: Int): ProjectedArrayVector {
     val exact = ordinary != element && !ordinary.isValueType &&
-        (ordinary == (CharSequence::class as StarProjectionType) ||
-            ordinary.isGenericType && runtimeKClass(ordinary) == element ||
+        (ordinary.isGenericType && runtimeKClass(ordinary) == element ||
             ordinary.isSzArray && element == (ProjectedArrayVector::class as StarProjectionType))
     val result = allocateVector(if (exact) ordinary else element, size)
-    prepareKotlinArrayCopy(result)
+    if (ordinary == (CharSequence::class as StarProjectionType) || ordinary == (Appendable::class as StarProjectionType))
+        projectedArrays.add(result, ProjectedArrayState(element, ordinary))
+    else prepareKotlinArrayCopy(result)
     return result
+}
+
+@PublishedApi
+internal fun matchesLogicalText(value: Any, target: StarProjectionType): Boolean {
+    if (target == (CharSequence::class as StarProjectionType)) return value is String || value is StringBuilder
+    if (target == (Appendable::class as StarProjectionType)) return value is StringBuilder
+    return target.isSzArray && value is ProjectedArrayVector && stateOf(value)?.logicalText == target.getElementType()
 }
 
 @PublishedApi
@@ -205,21 +213,11 @@ internal fun readProjectedArray(array: ProjectedArrayVector, index: Int): Any? {
     finally { exitArrayState(state) }
 }
 
-// Generic storage can transport native text. An actual CharSequence[] has
-// interface slots, so request the same view as a direct scalar assignment.
-private fun sequenceSlot(value: CharSequence): Any = value
-
 @PublishedApi
 internal fun writeProjectedArray(array: ProjectedArrayVector, index: Int, value: Any?) {
     val state = stateOf(array)
     val component = state?.element ?: array.starProjectionRuntimeType().getElementType()!!
-    val value = when {
-        value is KotlinFunctionSource -> kotlinFunctionSlot(value, component)
-        component != (CharSequence::class as StarProjectionType) -> value
-        value is String -> sequenceSlot(value)
-        value is StringBuilder -> sequenceSlot(value)
-        else -> value
-    }
+    val value = if (value is KotlinFunctionSource) kotlinFunctionSlot(value, component) else value
     if (state == null) {
         // Array.SetValue performs numeric widening and defaults null to zero
         // for non-nullable value types. Neither is a Kotlin array store.
@@ -241,6 +239,9 @@ internal fun writeProjectedArray(array: ProjectedArrayVector, index: Int, value:
         enterArrayState(state)
         try {
             if (index < 0 || index >= array.length) throw IndexOutOfBoundsException()
+            val logical = state.logicalText
+            if (logical != null && value != null && !logical.acceptsArrayValue(value) && !matchesLogicalText(value, logical))
+                throw ClassCastException("Incompatible array element")
             if (value == null || state.element.isAssignableFrom(value.starProjectionRuntimeType())) {
                 if (rowStore && (state.exported || state.addressed?.contains(index) == true))
                     exposeProjectedArray(value as ProjectedArrayVector)
@@ -389,10 +390,12 @@ private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any
 
 // A fresh Kotlin allocation does not inherit a foreign source's publication
 // state. Its actual component determines whether erased writes are possible.
-internal fun prepareKotlinArrayCopy(destination: Any) {
+internal fun prepareKotlinArrayCopy(destination: Any, source: Any? = null) {
     val vector = destination as ProjectedArrayVector
     val component = vector.starProjectionRuntimeType().getElementType()!!
-    if (component.isRowComponent() || component.isGenericType && runtimeKClass(component) != component)
+    val text = if (source == null) null else stateOf(source as ProjectedArrayVector)?.logicalText
+    if (text != null) projectedArrays.add(vector, ProjectedArrayState(component, text))
+    else if (component.isRowComponent() || component.isGenericType && runtimeKClass(component) != component)
         registerProjectedArray(vector)
 }
 

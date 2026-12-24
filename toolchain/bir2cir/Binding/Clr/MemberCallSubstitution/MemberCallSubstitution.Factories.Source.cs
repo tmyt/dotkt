@@ -153,7 +153,7 @@ static partial class MemberCallSubstitution
             while (type is TypeNode.Nullable nullable) type = nullable.Of;
             if (type is not TypeNode.Fqn selected || !(TypedCharSequenceIdentity.IsPhysicalCharSequence(selected)
                 || TypedCharSequenceIdentity.IsKotlinCharSequence(selected))) continue;
-            if (arguments != null) arguments[index] = CharSeqStringLowering.Snapshot(arguments[index]);
+            if (arguments != null) arguments[index] = LogicalText.NativeString(arguments[index]);
             signature[index] = new TypeNode.Fqn("kotlin.String");
         }
     }
@@ -191,7 +191,7 @@ static partial class MemberCallSubstitution
                 TypeNode.Oblivious o => new TypeNode.Oblivious(Allocation(o.Of)),
                 // Native text needs object transport, not an object[] allocation.
                 // Keep the selected classifier for array-slot lowering.
-                TypeNode.Fqn when StringCharSequenceBridge.IsGenericCharSequenceBound(ordinary) => ordinary,
+                TypeNode.Fqn when LogicalText.IsLogical(ordinary) => ordinary,
                 TypeNode.Fqn { Args.Length: > 0 } view when ordinary is TypeNode.Fqn { Args.Length: > 0 } actual
                     && view.Name == actual.Name && view.Args.Any(arg => arg is TypeNode.Star) => actual,
                 _ => element,

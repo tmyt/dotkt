@@ -44,7 +44,10 @@ static partial class KotlinRuntimeTypeWitness
                 operation.Predicate = default;
                 var instance = Choose(NativeCall("System.Type", "IsInstanceOfType", classifier, ["System.Object"], Local()),
                     Choose(NativeCall("System.Type", "get_IsArray", classifier, []),
-                        ComponentsAgree(classifier), BoolValue(true), Boolean), BoolValue(false), Boolean);
+                        ComponentsAgree(classifier), BoolValue(true), Boolean),
+                    ForeignStarProjectionBinding.ReflectionCall(TypedGenericArrayStorageLowering.RuntimeOwner,
+                        "matchesLogicalText", [new TypeNode.Fqn("System.Object"), typeType],
+                        Boolean, Local(), CopyExpression(classifier)), Boolean);
                 // An opaque foreign construction uses its open definition, not
                 // Object or G<Object>. Raw membership owns that token's view test.
                 var test = Choose(NativeCall("System.Type", "get_IsGenericTypeDefinition", classifier, []),

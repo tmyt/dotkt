@@ -7,6 +7,9 @@ namespace DotKt.Bir.Lowering;
 // operand. Its owner may still need substitution; it is not a wire target.
 internal sealed partial record BirInstanceTarget
 {
+    // Compiler-only operation selected before the source key is consumed.
+    internal string TextSlot { get; init; }
+
     internal static BirInstanceTarget Lowered(OptionalField<TypeNode> owner = default) => new() { OwnerType = owner };
 
     internal static BirInstanceTarget Kotlin(OptionalField<TypeNode> owner, OptionalField<string> id,

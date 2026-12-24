@@ -307,7 +307,6 @@ static partial class SuspendColdLowering
                 $"bir2cir: suspend-lowering: a conditional expression in `{(_ownerClass ?? _fileClass)}.{_name}` carries no result type of its own "
                 + $"and neither branch yields one (`then` = {Kind((BirGraphValue)conditional.Then.OrDefault())}, `else` = {Kind((BirGraphValue)conditional.Else.OrDefault())}), "
                 + "so the temporary that carries its value through the lowering would be untyped. An earlier lowering dropped a branch's type, or a branch's node kind needs an arm in bir-common/NodeType.cs.");
-            if (StringCharSequenceBridge.CanRestoreMaterializedValue(destination, type)) type = AnyTn;
             var name = "__cond$" + ++_condCounter;
             FieldStorage(name, type, RoleCondResult, true, SuspendedCalleeInSource(conditional));
             var otherwise = NextLabel(); var end = NextLabel();

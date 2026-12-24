@@ -4,7 +4,7 @@ import NUnit.Framework.TestAttribute
 import roundtrip.charsequencesupertypes.PropertyReferenceValue
 import roundtrip.charsequencesupertypes.liftedPropertyReference
 import roundtrip.charsequencesupertypes.selectedSequenceOuter
-import roundtriptests.builderconstruction.checkBuilderConstructorSnapshot
+import roundtriptests.builderconstruction.checkBuilderConstructorIdentity
 
 private class ConstructorValue<T>(val source: T)
 private fun captureOffset(offset: Int): (Int) -> Int = { value -> offset + value }
@@ -26,7 +26,7 @@ private class OuterText<T>(val outer: T) {
 class CharSequenceConstructorTests {
     @TestAttribute
     fun selectedConstructorAdaptsStringsAndPreservesNullAndExistingViews() {
-        checkBuilderConstructorSnapshot()
+        checkBuilderConstructorIdentity()
         check(captureOffset(10)(32) == 42)
         check(ConstructorPriority.High.weight == 20)
         check(precedes(ConstructorPriority.Low, ConstructorPriority.High))

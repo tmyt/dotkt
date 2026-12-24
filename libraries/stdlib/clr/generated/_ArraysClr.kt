@@ -727,7 +727,7 @@ internal fun <T> Array<T>.copyOfUninitializedElements(fromIndex: Int, toIndex: I
         throw IllegalArgumentException("$fromIndex > $toIndex")
     }
     val result = (this as Any).nativeGetType().nativeCreateArrayLike(newSize) as Array<T>
-    prepareKotlinArrayCopy(result)
+    prepareKotlinArrayCopy(result, this)
     this.copyInto(result, 0, fromIndex, toIndex.coerceAtMost(size))
     return result
 }
@@ -746,7 +746,7 @@ internal fun <E> Array<E>.copyOfNulls(fromIndex: Int, toIndex: Int): Array<E?> {
     val element = (this as Any).dotktRuntimeType().getElementType()
     val nullableElement = if (element.isValueType()) dotktTypeNamed("System.Object") else element
     val result: Array<E?> = dotktNewArrayOfType(nullableElement, newSize)
-    prepareKotlinArrayCopy(result)
+    prepareKotlinArrayCopy(result, this)
     this.copyInto(result, 0, fromIndex, toIndex.coerceAtMost(size))
     return result
 }

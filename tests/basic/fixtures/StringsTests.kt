@@ -15,7 +15,7 @@
 //   il-charseqbcl    -> charseqbcl_computedReceiver   #148 computed/BCL-origin String receiver into stdlib ext
 //   il-charseqlenref -> charseqlenref_propertyRef    #57/#242 property-ref to length on user/.NET-mapped CharSequence owners
 //   il-charseqmore   -> charseqmore_polymorphic      #149-2/3/4 String branch / StringBuilder / x!!.isNullOrEmpty
-//   il-charseqs      -> charseqs_stringLowering      CharSequence lowers to System.String (no user impl)
+//   il-charseqs      -> charseqs_stringLowering      String and builder as live CharSequence values
 //   il-charseqx      -> charseqx_stdlibExt           cross-assembly stdlib CharSequence-ext (hasSurrogatePairAt)
 //   il-charseqxfile  -> charseqxfile_crossFile       #149-1 cross-file String receiver (decls in StringCrossFileSupport.kt)
 //   il-colstr / il-maptostr -> collectionStringify   collection/Map prints Kotlin-style in every stringify context
@@ -94,7 +94,7 @@ fun strBclWord(): String = "hello"
 // ---- il-charseqmore : a String branch of a polymorphic CharSequence if/else ----------------------------------
 fun strMorePick(c: Boolean, other: CharSequence): List<String> = (if (c) "a-b-c" else other).split("-")
 
-// ---- il-charseqs : CharSequence lowered to System.String (no user impl) --------------------------------------
+// ---- il-charseqs : native values passed through CharSequence slots --------------------------------------
 fun strSeqLen(cs: CharSequence): Int = cs.length
 fun strSeqAt(cs: CharSequence, i: Int): Char = cs[i]
 fun strSeqTail(cs: CharSequence, from: Int): CharSequence = cs.subSequence(from, cs.length)
@@ -110,8 +110,8 @@ fun strSubSeqStart(): Int { strSubSeqCalls++; return 1 }
 class StringsTests {
     // #287: a null `CharSequence?` renders as the four characters "null" — the KDoc contract of
     // `Appendable.append(CharSequence?)` / `insert(Int, CharSequence?)`, and the append this issue's `joinToString`
-    // path bottoms out in. .NET's Append(string)/Insert(int,string) no-op on null instead; the CharSequence->String
-    // collapse is what keeps the contract, by routing every `CharSequence` argument through `Any?.toString()`.
+    // path bottoms out in. The native Append(string)/Insert(int,string) calls would no-op on null,
+    // so rendering belongs at the append/insert boundary, not at a CharSequence store.
     @TestAttribute
     fun appendNullCharSequenceRendersNullString() {
         val c: CharSequence? = strNullSeq()
@@ -302,12 +302,12 @@ class StringsTests {
         assertEquals("llo", strSeqTail("hello", 2).toString())  // llo  subSequence -> Substring
         val sb = StringBuilder()
         sb.append("world")
-        assertEquals(5, strSeqLen(sb))                 // 5    StringBuilder -> implicit .toString() snapshot
+        assertEquals(5, strSeqLen(sb))
         val cs: CharSequence = "abc"
         assertEquals(3, strSeqLen(cs))                 // 3
         assertEquals(3, cs.length)                     // 3    member read on a now-string local
         assertTrue(strSeqHas("hello", "ell"))          // True String -> string param -> stdlib ext
-        assertTrue(strSeqHas(sb, "orl"))               // True StringBuilder -> toString snapshot -> stdlib ext
+        assertTrue(strSeqHas(sb, "orl"))
     }
 
     @TestAttribute

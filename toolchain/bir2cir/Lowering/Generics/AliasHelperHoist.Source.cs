@@ -124,6 +124,9 @@ static partial class AliasHelperHoist
             result.DeclarationSourceName = source.DeclarationSourceName.HasValue ? source.DeclarationSourceName
                 : throw new InvalidOperationException($"Hoisted declaration '{source.DeclarationId.Value}' has no preserved source name");
             result.Generated = true;
+            // This method is a static implementation with its own selected
+            // identity, not the virtual CLR slot of the original receiver.
+            result.IndependentAliasSlot = true;
         }
         return result;
     }
