@@ -81,6 +81,7 @@ class SuspendFunctionValueInterfaceFetcher42(val n: Int) : SuspendFunctionValueI
 class SuspendFunctionValueTests {
     @TestAttribute
     fun storedSuspendValueArityN() {
+        assertEquals(42, suspendFunctionValueReferenceRunExtRef({ _, _ -> 42 }, "ignored", 1))
         assertEquals(42, blockOn { suspendFunctionValueStoredInvokeTwoArguments({ p, q -> suspendFunctionValueStoredAdd(p, q) }, 37, 5) })   // 42
         assertEquals(42, blockOn { suspendFunctionValueStoredLocalTwoArguments() })                                     // 42
         val base = 0

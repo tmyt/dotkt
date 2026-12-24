@@ -331,6 +331,9 @@ private fun BirEmitter.suspendLambda(
 	// Own params in delegate order (contexts, extension receiver, then regulars) — matches lambdaParameters + bir2cir's
 	// create() views (arity 0/1 = fixed create() slots, arity >= 2 = create(args, completion)). arity = the count.
 	val ownParams = orderedLambdaParams(fn).filterNot { it in bound }
+	// Invoke slots are declarations, not source names. In particular, distinct discarded
+	// parameters can have identical IR names but require different state-machine fields.
+	ownParams.forEach { allocateLocalSlot(it) }
 	// Restricted-suspension builders (`sequence { }`/`iterator { }`'s @RestrictsSuspension SequenceScope receiver)
 	// now flow through this SAME suspend-lambda path: bir2cir gives the lambda the `RestrictedSuspendLambda` base
 	// (not the plain SuspendLambda), so the cold-core builder runs. No exclusion here — kotc emits the pure suspend
@@ -347,7 +350,7 @@ private fun BirEmitter.suspendLambda(
 		it is IrValueParameter && it !in bound && it.kind == IrParameterKind.DispatchReceiver
 	}
 	val capturePairsByIdentity = java.util.IdentityHashMap<IrValueDeclaration, String>()
-	uniqueCaptureNames(captures, ownParams.mapTo(HashSet()) { it.name.asString() }, alwaysPrefix = true)
+	uniqueCaptureNames(captures, ownParams.mapTo(HashSet(), ::localSlotName), alwaysPrefix = true)
 		.forEach { (d, name) -> capturePairsByIdentity[d] = name }
 	val capturePairs = captures.map { it to capturePairsByIdentity.getValue(it) }
 	val captureDescriptors = capturePairs.map { (d, name) ->
@@ -409,7 +412,7 @@ private fun BirEmitter.suspendLambda(
 	val hadExtensionReceiver = extensionReceiver != null && selfSubst.containsKey(extensionReceiver)
 	val savedExtensionReceiver = extensionReceiver?.let { selfSubst[it] }
 	if (extensionReceiver != null)
-		selfSubst[extensionReceiver] = BirLocal(extensionReceiver.name.asString())
+		selfSubst[extensionReceiver] = BirLocal(localSlotName(extensionReceiver))
 	val body = withFreshLambdaLocalFunctionIds(fn) {
 		sourceBodyStatements(fn.body)
 	}
@@ -2245,7 +2248,7 @@ internal fun BirEmitter.lambdaParameters(params: List<IrValueParameter>, recvNam
 		// A `Unit`-typed PARAMETER must be the real Unit VALUE identity, not `void` (invalid metadata).
 		.map { p ->
 			val ty = if (p.type.isUnit()) TypeNode.Fqn("kotlin.Unit") else birTypeDeleg(p.type)
-			val nm = if (recvName != null && p.kind == IrParameterKind.ExtensionReceiver) recvName else p.name.asString()
+			val nm = if (recvName != null && p.kind == IrParameterKind.ExtensionReceiver) recvName else localSlotName(p)
 			BirLambdaParameter(nm, ty)
 		}
 

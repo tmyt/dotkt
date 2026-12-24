@@ -770,13 +770,14 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		}
 	// A function frame is keyed by DECLARATION IDENTITY in Kotlin IR, not by the source spelling of a local. Give
 	// every IrVariable an unspellable, module-unique BIR slot name so no later phase has to reconstruct lexical
-	// binding from JSON scopes. Value parameters retain their observable metadata/ABI names. Inline-lambda capture
-	// descriptors use this same allocator, so payload materialization and ordinary bodies share one vocabulary.
-	private val localSlotNames = java.util.IdentityHashMap<IrVariable, String>()
+	// bindings. Public parameters keep their metadata names; internal lambda slots, their reads and
+	// inline capture descriptors share this allocator.
+	private val localSlotNames = java.util.IdentityHashMap<IrValueDeclaration, String>()
 	private var localSlotCounter = 0
+	internal fun allocateLocalSlot(d: IrValueDeclaration): String =
+		localSlotNames.getOrPut(d) { "dotkt\$local${localSlotCounter++}" }
 	internal fun localSlotName(d: IrValueDeclaration): String =
-		if (d is IrVariable) localSlotNames.getOrPut(d) { "dotkt\$local${localSlotCounter++}" }
-		else d.name.asString()
+		if (d is IrVariable) allocateLocalSlot(d) else localSlotNames[d] ?: d.name.asString()
 	// A Property row must identify its exact accessor declarations even when Kotlin overloads two properties by
 	// context/extension receiver. The token is file-local BIR identity only; it is neither a CLR name nor the general
 	// cross-module declaration identity deferred to #395.

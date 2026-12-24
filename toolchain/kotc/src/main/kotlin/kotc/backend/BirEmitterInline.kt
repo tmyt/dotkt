@@ -430,7 +430,7 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 	// dropping it here left the carrier one slot short of the invoke that fills it: a silently wrong value.
 	val ordered = orderedLambdaParams(fn)
 	val parameters = ordered.map { p ->
-		val nm = if (p === extParam) freshRecv!! else p.name.asString()
+		val nm = if (p === extParam) freshRecv!! else localSlotName(p)
 		BirLambdaParameter(nm, birType(p.type))
 	}
 	val body = ArrayList<BirStatement>()
