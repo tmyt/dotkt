@@ -44,6 +44,10 @@ at SAM conversion sites, including interfaces imported from another assembly.
 Nullable function values also preserve null when converted to Kotlin fun
 interfaces or projected CLR delegates.
 
+String comparisons through Kotlin `Comparable` now use ordinal UTF-16 order
+instead of the current culture. Sorting, binary search and `maxOf` now agree
+with direct `String.compareTo` calls.
+
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return
 expressions and suspend function values also honor the target representation.

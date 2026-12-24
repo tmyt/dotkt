@@ -131,6 +131,7 @@ class ComparisonTests {
         val bound = typed::compareTo
         assertTrue(bound("B") > 0)
         assertTrue(comparisonGenericCompare("B", "a") < 0)
+        assertEquals("a".compareTo("B"), compareValues("a", "B"))
         assertTrue(compareValues("a\u200b", "a") > 0)
         assertTrue(naturalOrder<String>().compare("a", "B") > 0)
         assertEquals("a", maxOf("a", "B"))
@@ -145,7 +146,8 @@ class ComparisonTests {
         assertEquals(73, authored.compareTo("B"))
         @Suppress("UNCHECKED_CAST")
         val erased = ("a" as Any) as Comparable<Any?>
-        assertTrue(erased.compareTo("B") > 0 && erased.compareTo(null) > 0)
+        assertEquals("a".compareTo("B"), erased.compareTo("B"))
+        assertTrue(erased.compareTo(null) > 0)
         var rejected = false
         try { erased.compareTo(1) } catch (_: IllegalArgumentException) { rejected = true }
         assertTrue(rejected)
