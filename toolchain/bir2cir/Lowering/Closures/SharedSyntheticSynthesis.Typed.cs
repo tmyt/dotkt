@@ -93,33 +93,39 @@ static partial class SharedSyntheticSynthesis
             throw new InvalidOperationException("bir2cir: the canonical CharSequence declaration is already present");
         var definition = BuildCharSequence(publishSharedDefinitions);
         owner.Types = owner.Types.OrEmpty().Append(definition).ToArray();
-        var localSlots = definition.Methods.Value.ToDictionary(method => RuntimeMethodDefinitions.IdentityOf(method).CompilerOverrideKey,
+        var imported = !publishSharedDefinitions && references?.SelectSharedRuntimeType(CharSeq) != null;
+        var slots = new Dictionary<string, (string Role, BirFunctionDeclaration Local, string Id, MemberRefNode Reference)>(
             StringComparer.Ordinal);
-        var referencedOwner = publishSharedDefinitions ? null : references?.SelectSharedRuntimeType(CharSeq);
-        var bound = new Dictionary<string, (string Id, MemberRefNode Reference)>(StringComparer.Ordinal);
-        (string Id, MemberRefNode Reference) Bind(string id, BirFunctionDeclaration slot)
+        foreach (var slot in definition.Methods.Value)
         {
-            if (bound.TryGetValue(id, out var selected)) return selected;
+            var role = RuntimeMethodDefinitions.IdentityOf(slot).CompilerOverrideKey;
+            if (!imported)
+            {
+                slots.Add(role, (role, slot, null, null));
+                continue;
+            }
             var operation = slot.PropertyAccessor.OrDefault() is { } accessor
                 ? KotlinPropertyAccessors.PhysicalName(slot.PropertyName.Value, accessor)
                 : slot.Name.Value;
             var method = references.SelectStdlibExport(CharSeq, operation, isStatic: false)
-                ?? throw new InvalidOperationException($"bir2cir: no selected shared interface slot for '{id}'");
-            return bound[id] = (ReferenceMetadataReader.ReadMethodDefinitionId(method),
-                ClrMemberReferences.MethodOnPhysicalOwner(references, null, method, method.DeclaringType, []));
+                ?? throw new InvalidOperationException($"bir2cir: no selected shared interface slot for '{role}'");
+            // Source calls carry the canonical role. Published inline bodies already
+            // carry its MethodDef identity. Both select the same operation and CLR link.
+            var id = ReferenceMetadataReader.ReadMethodDefinitionId(method);
+            var reference = ClrMemberReferences.MethodOnPhysicalOwner(references, null, method, method.DeclaringType, []);
+            slots.Add(role, (role, slot, id, reference));
+            slots.Add(id, slots[role]);
         }
         foreach (var file in files) file.Visit(node => {
-            // The canonical key belongs to the local template. In a consumer
-            // the override and the call must select the same exported MethodDef.
-            if (referencedOwner != null && node is BirOverride edge
-                && edge.PhysicalDeclarationId.OrDefault() is { } key && localSlots.TryGetValue(key, out var target))
-                edge.PhysicalDeclarationId = Bind(key, target).Id;
+            if (imported && node is BirOverride edge
+                && edge.PhysicalDeclarationId.OrDefault() is { } key && slots.TryGetValue(key, out var target))
+                edge.PhysicalDeclarationId = target.Id;
             if (node is not BirCallInstance call || call.DeclarationId.OrDefault() is not { } id
-                || !localSlots.TryGetValue(id, out var slot)) return;
-            if (referencedOwner != null)
-                call.MemberRef = BirMemberReference.FromPhysical(Bind(id, slot).Reference);
-            else call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
-            call.Target = call.Target.ConsumeDeclaration() with { TextSlot = id };
+                || !slots.TryGetValue(id, out var selected)) return;
+            if (imported)
+                call.MemberRef = BirMemberReference.FromPhysical(selected.Reference);
+            else call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selected.Local);
+            call.Target = call.Target.ConsumeDeclaration() with { TextSlot = selected.Role };
         });
     }
 
