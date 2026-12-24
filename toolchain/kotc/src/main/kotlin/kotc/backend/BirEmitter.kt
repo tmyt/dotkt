@@ -774,10 +774,14 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// inline capture descriptors share this allocator.
 	private val localSlotNames = java.util.IdentityHashMap<IrValueDeclaration, String>()
 	private var localSlotCounter = 0
-	internal fun allocateLocalSlot(d: IrValueDeclaration): String =
-		localSlotNames.getOrPut(d) { "dotkt\$local${localSlotCounter++}" }
+	// A suspend frame may be emitted directly, spliced from an inline carrier, or lifted
+	// as a SAM method. Keep its immutable parameters disjoint from mutable local captures.
+	internal fun bindSuspendParameters(parameters: List<IrValueParameter>) {
+		for (p in parameters) localSlotNames.getOrPut(p) { "dotkt\$arg${localSlotCounter++}" }
+	}
 	internal fun localSlotName(d: IrValueDeclaration): String =
-		if (d is IrVariable) allocateLocalSlot(d) else localSlotNames[d] ?: d.name.asString()
+		if (d is IrVariable) localSlotNames.getOrPut(d) { "dotkt\$local${localSlotCounter++}" }
+		else localSlotNames[d] ?: d.name.asString()
 	// A Property row must identify its exact accessor declarations even when Kotlin overloads two properties by
 	// context/extension receiver. The token is file-local BIR identity only; it is neither a CLR name nor the general
 	// cross-module declaration identity deferred to #395.

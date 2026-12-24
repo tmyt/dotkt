@@ -11,6 +11,9 @@ suspend fun escapingSuspendCarrierAdd(a: Int, b: Int): Int = a + b
 
 inline fun escapingSuspendCarrierWrap(x: Int, crossinline t: suspend (Int) -> Int): Int = blockOn { t(x) }
 
+inline fun escapingSuspendCarrierPair(crossinline t: suspend (String, Int) -> Int): Int =
+    blockOn { t("ignored", 1) }
+
 inline fun escapingSuspendCarrierWrapPlus(x: Int, bonus: Int, crossinline t: suspend (Int) -> Int): Int = blockOn { t(x) + bonus }
 
 class EscapingSuspendCarrierOuterParameterCollision(val base: Int) {
@@ -45,6 +48,7 @@ class EscapingSuspendServer(value: Int) : EscapingSuspendLoader({ escapingSuspen
 class EscapingSuspendLambdaTests {
     @TestAttribute
     fun escapingCapturingSuspendLambda() {
+        assertEquals(42, escapingSuspendCarrierPair { _, _ -> 42 })
         assertEquals(42, escapingSuspendCarrierWrap(20) { escapingSuspendCarrierAdd(it, 22) })          // 42
         assertEquals(42, escapingSuspendCarrierWrapPlus(10, 2, { escapingSuspendCarrierAdd(it, 30) }))  // 10+30=40, +2 = 42
         assertEquals(7, escapingSuspendCarrierWrap(0) { escapingSuspendCarrierAdd(it, 7) })             // 7

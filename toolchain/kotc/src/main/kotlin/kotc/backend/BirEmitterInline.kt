@@ -429,6 +429,7 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 	// CONTEXT function type (`inline fun h(f: context(C) (Int) -> R)`) owns a context parameter of its own, and
 	// dropping it here left the carrier one slot short of the invoke that fills it: a silently wrong value.
 	val ordered = orderedLambdaParams(fn)
+	if (fn.isSuspend) bindSuspendParameters(ordered)
 	val parameters = ordered.map { p ->
 		val nm = if (p === extParam) freshRecv!! else localSlotName(p)
 		BirLambdaParameter(nm, birType(p.type))

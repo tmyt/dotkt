@@ -22,6 +22,9 @@ results or collection elements.
 Constructor delegation through `this(...)` or `super(...)` now accepts
 suspend lambdas and suspend function references.
 
+Ignored or destructured parameters in suspend lambdas no longer share a
+slot, including through inline wrappers and suspend fun interfaces.
+
 Generic default arguments can now construct anonymous implementations that
 capture the declaring function's type parameters, regardless of call order.
 

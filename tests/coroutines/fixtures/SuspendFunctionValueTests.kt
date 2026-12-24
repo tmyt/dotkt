@@ -78,10 +78,14 @@ class SuspendFunctionValueReceiverFactory(private val delta: Int) {
 interface SuspendFunctionValueInterfaceFetcher { suspend fun fetch(): Int }
 class SuspendFunctionValueInterfaceFetcher42(val n: Int) : SuspendFunctionValueInterfaceFetcher { override suspend fun fetch(): Int = n + 1 }
 
+fun interface SuspendPairSum { suspend fun sum(a: Pair<Int, Int>, b: Pair<Int, Int>): Int }
+
 class SuspendFunctionValueTests {
     @TestAttribute
     fun storedSuspendValueArityN() {
         assertEquals(42, suspendFunctionValueReferenceRunExtRef({ _, _ -> 42 }, "ignored", 1))
+        val sum = SuspendPairSum { (x, _), (y, _) -> Task.Delay(1).await(); x + y }
+        assertEquals(42, blockOn { sum.sum(40 to 0, 2 to 0) })
         assertEquals(42, blockOn { suspendFunctionValueStoredInvokeTwoArguments({ p, q -> suspendFunctionValueStoredAdd(p, q) }, 37, 5) })   // 42
         assertEquals(42, blockOn { suspendFunctionValueStoredLocalTwoArguments() })                                     // 42
         val base = 0

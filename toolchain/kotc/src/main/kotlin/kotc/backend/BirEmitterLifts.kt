@@ -333,7 +333,7 @@ private fun BirEmitter.suspendLambda(
 	val ownParams = orderedLambdaParams(fn).filterNot { it in bound }
 	// Invoke slots are declarations, not source names. In particular, distinct discarded
 	// parameters can have identical IR names but require different state-machine fields.
-	ownParams.forEach { allocateLocalSlot(it) }
+	bindSuspendParameters(ownParams)
 	// Restricted-suspension builders (`sequence { }`/`iterator { }`'s @RestrictsSuspension SequenceScope receiver)
 	// now flow through this SAME suspend-lambda path: bir2cir gives the lambda the `RestrictedSuspendLambda` base
 	// (not the plain SuspendLambda), so the cold-core builder runs. No exclusion here — kotc emits the pure suspend
@@ -580,6 +580,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 		captureSubst[decl] = BirFieldGet(captureOwner, BirThis(), field.name, outer = field.outer,
 			sourceFieldId = field.sourceFieldId)
 	}
+	if (sam.isSuspend) bindSuspendParameters(fn.parameters)
 	val samParams = lambdaParameters(fn.parameters).map { BirParameter(it.name, it.type) }
 	val body = withFreshLambdaLocalFunctionIds(fn) {
 		sourceBodyStatements(fn.body)
