@@ -153,6 +153,8 @@ class MapsTests {
 
         val entry: MutableMap.MutableEntry<String, Int> = StringKeyEntry("fixed", 3)
         val readOnly: Map.Entry<String, Int> = entry
+        assertEquals("fixed", entry.key)
+        assertEquals(3, entry.value)
         assertEquals("fixed", readOnly.key)
         assertEquals(3, entry.setValue(4))
         assertEquals(4, readOnly.value)

@@ -95,7 +95,9 @@ sealed partial class ReferenceMetadataIndex
         var stdlibView = new DeclaringReference("Probe", viewName, Guid.Empty);
         var decoyView = new DeclaringReference("DecoyProbe", viewName, Guid.Empty);
         var namesake = new ReferenceDotKtMetadata();
-        namesake.Declare(viewName, arity: 1, kind: "interface", kotlin: true, shape: new(1, "interface", null, []));
+        const string relocated = "probe.Container.View";
+        namesake.Declare(viewName, arity: 1, kind: "interface", kotlin: true, sourceName: relocated,
+            shape: new(1, "interface", null, []));
         index.WithFixtureReference("DecoyProbe", namesake);
         var stdlibProjection = projection with { DeclaringReference = stdlibView };
         var decoyProjection = projection with { DeclaringReference = decoyView, Name = "NamesakeRead" };
@@ -108,6 +110,11 @@ sealed partial class ReferenceMetadataIndex
         if (index.InheritedProjectionsOn(vocabularyView with { KotlinAssembly = "DecoyProbe" }, ["base-read"])
                 is not [var decoySlot] || !ReferenceEquals(decoySlot, decoyProjection))
             throw new InvalidOperationException("A scoped view could not read its own published projection");
+        var kotlinView = new TypeNode.Fqn(relocated, [text]) { KotlinAssembly = "DecoyProbe" };
+        if (index.InheritedMethodIdentity(kotlinView, ["base-read"]) != projectionId
+            || index.InheritedProjectionsOn(kotlinView, ["base-read"]) is not [var relocatedSlot]
+            || !ReferenceEquals(relocatedSlot, decoyProjection))
+            throw new InvalidOperationException("A relocated Kotlin view lost its TypeDef's inherited projection");
         try
         {
             index.FindReachedDeclaration(leaf, Array.Empty<string>(), out _);
