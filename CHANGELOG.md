@@ -36,6 +36,9 @@ NativeAOT builds now support comparator-based sorting, set membership,
 backward list iteration and removal through mutable map views without
 extra linker roots.
 
+Classes that implement `MutableMap.MutableEntry<String, V>` now load and
+dispatch their inherited entry getters correctly.
+
 Object expressions in `for` loops now compile when their methods contain
 branches or loops, and keep the values captured in each iteration.
 

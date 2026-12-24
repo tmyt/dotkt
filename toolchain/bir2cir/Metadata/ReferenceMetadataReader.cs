@@ -572,8 +572,11 @@ static class ReferenceMetadataReader
                                 ? projection.Row() : null,
                             FactoryFor = member?.Link is { Role: MethodRole.ConstructorFactory } factory
                                 ? $"{method.Module.ModuleVersionId:N}:{factory.Row():X8}" : null,
-                            PublishedPhysicalId = member?.Link is { Role: MethodRole.Inherited } inherited
-                                ? DeclarationIdentityBinding.InheritedProjectionId(ownerFqn, inherited.Sources)
+                            // The projection belongs to the selected Kotlin classifier, even when
+                            // its TypeDef is nested under a different CLR owner. A physical-only
+                            // owner has no Kotlin view to publish alongside its MethodDef.
+                            PublishedPhysicalId = sourceName != null && member?.Link is { Role: MethodRole.Inherited } inherited
+                                ? DeclarationIdentityBinding.InheritedProjectionId(sourceName, inherited.Sources)
                                 : dotKtAuthored && declarationIdentity == null ? ReadMethodDefinitionId(method) : null,
                             SourceMethodDeclaration = member?.Link is { Role: MethodRole.InheritedProjection } view
                                 ? DeclarationIdentityBinding.InheritedProjectionId(
