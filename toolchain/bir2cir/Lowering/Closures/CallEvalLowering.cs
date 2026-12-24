@@ -11,7 +11,8 @@ using DotKt.Bir.Lowering;
 // the receiver, the supplied arguments and the filled defaults, in Kotlin evaluation order, each a BINDING; every
 // reader — the call's own slot or a spliced default — is a `bindRef`, a pure READ.
 //
-// TypedCallEvalLowering consumes source plans after inline/default expansion. The shared materialisation policy
+// TypedCallEvalLowering consumes plans when their readers are final (normally after inline/default
+// expansion, before relocating the arguments for an alias base adapter). The shared materialisation policy
 // also serves the two remaining DOM passes that AUTHOR a plan and lower it on the spot (spec §2.7): the
 // suspend lowering's stage-0 operand plan, and MemberCallSubstitution's mapping of a constructor parameter the CLR has
 // no slot for. The rules below are the whole answer in every case:

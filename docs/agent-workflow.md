@@ -240,8 +240,18 @@ Before reporting completion, confirm all of the following:
 - The tag's release workflow succeeded and every expected package (currently
   five) is available at the public feed with the intended version and source
   provenance. Partial upload is not completion.
-- A GitHub Release exists for that tag. The workflow's package push alone does
-  not create this release record.
+- Create the GitHub Release with each published `.nupkg` as a separate downloadable
+  asset, including for prereleases. The Actions artifact alone is not a release
+  asset. Download `nupkgs` from the successful tag run into a fresh directory
+  (`gh run download RUN_ID -n nupkgs -D DIR`). Verify the exact package set,
+  version, source commit and byte equality with the public feed. If publication
+  was retried and skipped duplicates, use the verified public bytes for any
+  already-published packages. Do not rebuild or attach an artifact ZIP.
+  Pass the verified files to `gh release create vVERSION DIR/*.nupkg --verify-tag`
+  with the release notes and, for a preview, `--prerelease`. Confirm the asset
+  names and SHA-256 digests on the published release (download to compare if
+  digests are unavailable). For an existing release, upload only missing assets;
+  stop on conflicting bytes rather than replacing a published file.
 - Fresh CLI and MPP template projects restore, build, and run using only the
   public packages in isolated package caches, with no local feed/cache masking
   missing or stale publication. Preserve the public-source configuration and

@@ -57,20 +57,23 @@ static class TypedCallEvalLowering
                 Type = plan.Type, Stmts = statements, Result = Field(Expr(value)),
             };
         }
-        else if (node is BirConstructor { DelegationBindings.HasValue: true } constructor)
-        {
-            var readers = constructor.ThisArgs.OrEmpty().Concat(constructor.BaseArgs.OrEmpty()).Select(Graph).ToArray();
-            var (statements, replacements) = Materialise(constructor.DelegationBindings.Value,
-                readers, "a constructor delegation", isValue: isValue);
-            if (constructor.ThisArgs.HasValue)
-                constructor.ThisArgs = constructor.ThisArgs.Value.Select(value => Expr(Substitute(Graph(value), replacements))).ToArray();
-            if (constructor.BaseArgs.HasValue)
-                constructor.BaseArgs = constructor.BaseArgs.Value.Select(value => Expr(Substitute(Graph(value), replacements))).ToArray();
-            constructor.DelegationBindings = default;
-            if (statements.Length != 0) constructor.PreStmts = constructor.PreStmts.OrEmpty().Concat(statements).ToArray();
-        }
+        else if (node is BirConstructor constructor) LowerDelegation(constructor, isValue);
         if (node is BirValueBlock block) MergeNestedResult(block);
         return node;
+    }
+
+    internal static void LowerDelegation(BirConstructor constructor, ValueTypeOracle isValue)
+    {
+        if (!constructor.DelegationBindings.HasValue) return;
+        var readers = constructor.ThisArgs.OrEmpty().Concat(constructor.BaseArgs.OrEmpty()).Select(Graph).ToArray();
+        var (statements, replacements) = Materialise(constructor.DelegationBindings.Value,
+            readers, "a constructor delegation", isValue: isValue);
+        if (constructor.ThisArgs.HasValue)
+            constructor.ThisArgs = constructor.ThisArgs.Value.Select(value => Expr(Substitute(Graph(value), replacements))).ToArray();
+        if (constructor.BaseArgs.HasValue)
+            constructor.BaseArgs = constructor.BaseArgs.Value.Select(value => Expr(Substitute(Graph(value), replacements))).ToArray();
+        constructor.DelegationBindings = default;
+        if (statements.Length != 0) constructor.PreStmts = constructor.PreStmts.OrEmpty().Concat(statements).ToArray();
     }
 
     static void MergeNestedResult(BirValueBlock block)

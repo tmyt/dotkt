@@ -23,10 +23,14 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.ir.builders.*
 import org.jetbrains.kotlin.ir.declarations.*
 import org.jetbrains.kotlin.ir.IrElement
+import org.jetbrains.kotlin.ir.builders.declarations.addTypeParameter
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
+import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.types.classOrNull
+import org.jetbrains.kotlin.ir.types.defaultType
+import org.jetbrains.kotlin.ir.types.typeWith
 import org.jetbrains.kotlin.ir.visitors.*
 import org.jetbrains.kotlin.name.*
 
@@ -91,6 +95,27 @@ class Registrar : CompilerPluginRegistrar() {
                     }
                 })
                 val top = moduleFragment.files.flatMap { it.declarations.filterIsInstance<IrSimpleFunction>() }
+                // A hoisted function value has a closed type, but its lambda implementation
+                // has its own T : List<String>, also used by the call in its body.
+                top.singleOrNull { it.name.asString() == "shared" }?.let { shared ->
+                    shared.acceptChildrenVoid(object : IrVisitorVoid() {
+                        override fun visitElement(element: IrElement) = element.acceptChildrenVoid(this)
+                        override fun visitFunctionExpression(expression: IrFunctionExpression) {
+                            val fn = expression.function
+                            val list = pluginContext.irBuiltIns.listClass
+                            val t = fn.addTypeParameter("T", list.typeWith(pluginContext.irBuiltIns.stringType))
+                            val input = list.typeWith(t.defaultType)
+                            fn.parameters.single().type = input
+                            fn.body!!.acceptChildrenVoid(object : IrVisitorVoid() {
+                                override fun visitElement(element: IrElement) = element.acceptChildrenVoid(this)
+                                override fun visitCall(expression: IrCall) {
+                                    expression.typeArguments[0] = t.defaultType
+                                    expression.arguments.single()!!.type = input
+                                }
+                            })
+                        }
+                    })
+                }
                 // Model a plugin factory that emits a fresh unbounded T even
                 // though its result still contains the constrained Bounded<T, U>.
                 top.singleOrNull { it.name.asString() == "makeBounded" }?.let { factory ->

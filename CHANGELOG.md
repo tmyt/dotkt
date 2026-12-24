@@ -10,11 +10,19 @@ Both project templates now accept `--use-bundled-jre`. Set
 Temurin 21 JRE for the compiler. The default Java setup is unchanged,
 and an explicit `DotKtJavaHome` takes precedence (#2800).
 
+## 0.9.42-rc1 (2026-12-25)
+
 Kotlin `@IntroducedAt` now emits binary overloads for earlier parameter
 groups without adding source-level overloads to Kotlin consumers (#2789).
 
 Support Kotlin 2.5 full value classes, including sealed bases and value
 objects, with the explicit `-Xfull-value-classes` compiler option (#2790).
+
+Fixed generic type parameters in plugin-hoisted lambdas, including Compose
+2.5.0 singleton lambdas (#2794). Non-null casts and public parameter and
+return contracts now reject null for Kotlin value classes (#2795).
+Reordered named arguments to aliased base constructors are evaluated once
+in Kotlin source order (#2796).
 
 ## 0.9.42-beta5 (2026-12-24)
 
