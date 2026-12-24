@@ -98,7 +98,7 @@ static partial class PrimitiveOperatorLowering
         Check(Intrinsic("less", Local("nullable", new TypeNode.Nullable(integer)), Integer(1)),
             node => node is BirBinaryOperation { Op.Value: "<", Lhs.Value: BirNullableValue { Elem.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal { Name.Value: "nullable" } } },
             "nullable comparison operand");
-        Check(Intrinsic("less", Local("boxed", new TypeNode.Fqn("kotlin.Any")), Integer(1)),
+        Check(Intrinsic("less", Cast(integer, Local("boxed", new TypeNode.Fqn("kotlin.Any"))), Integer(1)),
             node => node is BirBinaryOperation { Op.Value: "<", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal { Name.Value: "boxed" } } },
             "boxed comparison operand");
         Check(Intrinsic("EQEQ", Local("left", integer), Local("right", integer)),

@@ -148,7 +148,7 @@ static partial class PrimitiveOperatorLowering
         var right = args[1];
         var member = call.Op.Value;
         if (CompareOp.TryGetValue(member, out var comparison))
-            return Binary(comparison, TypedCompareOperand(left, right, locals), TypedCompareOperand(right, left, locals));
+            return Binary(comparison, TypedCompareOperand(left, locals), TypedCompareOperand(right, locals));
         if (member == "EQEQ")
         {
             if (KotlinEqualityLowering.NullComparison(left, right) is { } nullCheck) return nullCheck;
@@ -180,25 +180,18 @@ static partial class PrimitiveOperatorLowering
             if (leftFloat is { } lf && rightFloat is { } rf && (lf.nullable || rf.nullable))
                 return TypedNullableFloatEquality(left, lf.nullable, right, rf.nullable,
                     lf.nullable ? lf.elem : rf.elem, totalOrder: false);
-            return Binary("==", TypedCompareOperand(left, right, locals), TypedCompareOperand(right, left, locals));
+            return Binary("==", TypedCompareOperand(left, locals), TypedCompareOperand(right, locals));
         }
         return null;
     }
 
-    static IBirExpression TypedCompareOperand(IBirExpression operand, IBirExpression other,
-        IReadOnlyDictionary<string, TypeNode> locals)
+    static IBirExpression TypedCompareOperand(IBirExpression operand, IReadOnlyDictionary<string, TypeNode> locals)
     {
         var type = BirGraphStaticType.Surface(operand, locals);
         if (type is TypeNode.Nullable nullable && nullable.Of is TypeNode.Fqn named && ComparePrimFq.Contains(named.Name))
             return new BirNullableValue { Elem = nullable.Of, E = OptionalField<IBirExpression>.Of(CloneOperand(operand)) };
-        if (type is TypeNode.Fqn primitive && ComparePrimFq.Contains(primitive.Name))
+        if (operand is not BirCast && type is TypeNode.Fqn primitive && ComparePrimFq.Contains(primitive.Name))
             return Cast(type, CloneOperand(operand));
-        if (type is TypeNode.Fqn { Name: "kotlin.Any" })
-        {
-            var otherType = BirGraphStaticType.Surface(other, locals);
-            if (otherType != null && otherType is not TypeNode.Fqn { Name: "kotlin.Any" })
-                return Cast(otherType, CloneOperand(operand));
-        }
         return CloneOperand(operand);
     }
 

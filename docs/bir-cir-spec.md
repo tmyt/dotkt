@@ -429,7 +429,10 @@ Notes:
   BIR `irOperation` identifies a compiler operation by the Kotlin IR built-in
   symbol, not a static callable name. Its ordered `args` carry two operands
   for equality and comparison, one for data-class array content operations,
-  and none for `noWhenBranchMatchedException`. It has no declaration selector;
+  and none for `noWhenBranchMatchedException`. When IR leaves a smart-cast
+  operand at a wider declared type, kotc records the selected built-in's
+  required primitive type with a BIR cast on that operand. The other operand
+  need not reveal the comparison type. `irOperation` has no declaration selector;
   bir2cir lowers it before CIR. A same-named declaration is an ordinary call.
   BIR `primitiveOperation` carries a selected built-in Kotlin primitive
   operation (`op`, `ownerType`, parameter types `sig`, result `ret`) and its
