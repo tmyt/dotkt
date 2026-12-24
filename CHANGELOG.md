@@ -61,6 +61,9 @@ through another function during its own initialization.
 Identity comparisons (`===` and `!==`) between two nullable primitives or
 enums of the same type now distinguish different non-null values.
 
+Range membership checks such as `x in 1..9` now return false instead of
+throwing when a nullable `Int`, `Long` or `Char` is null.
+
 Kotlin type tests and casts no longer treat an enum array as an array of
 its underlying primitive type.
 
