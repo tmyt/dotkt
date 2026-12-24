@@ -328,12 +328,18 @@ sealed partial class GenericRepresentationPolicy
     // Frame expansion must retain the source owner until declaration matching is complete. Lowering only a
     // call's type arguments here would compare CLR IReadOnlyList<T> with a selected Kotlin List<T> descriptor.
     // BirTypeLowering owns the eventual alias substitution for both positions.
-    public TypeNode ProjectArgumentHead(TypeNode.Fqn source, bool storage, NullableRepresentationFrame frame) =>
-        storage && source.Assembly == null && OwnsValueSlots(source) && source.Args is { Length: > 0 }
+    public TypeNode ProjectArgumentHead(TypeNode.Fqn source, bool storage, NullableRepresentationFrame frame)
+    {
+        // Generic storage (including collection elements) must hold both native
+        // text and real implementers. Keep the ordinary classifier witness intact.
+        if (!storage) return source;
+        if (TypedCharSequenceIdentity.IsKotlinCharSequence(source)) return new TypeNode.Fqn("object");
+        return source.Assembly == null && OwnsValueSlots(source) && source.Args is { Length: > 0 }
             && (source.DeclarationAssembly == null && _localOwners.Contains(source.Name) ? _existentialOwners.Contains(source.Name)
                 : _references?.TryReferenceExistentialCarrier(source, out _) == true)
             ? source with { Args = source.Args.Select(_ => (TypeNode)new TypeNode.Star()).ToArray() }
             : source;
+    }
 
     public static void SelfTest()
     {
@@ -345,6 +351,12 @@ sealed partial class GenericRepresentationPolicy
           {"kind":"class","name":"GeneratedHead","generated":true,"typeParams":[{"name":"T"}]}]}
         """));
         var headPolicy = CreateSource(new[] { heads }, new Dictionary<string, string>(), null);
+        var sequence = new TypeNode.Fqn("kotlin.CharSequence");
+        var namesake = sequence with { Assembly = "Foreign" };
+        if (headPolicy.ProjectArgumentHead(sequence, true, null) != new TypeNode.Fqn("object")
+            || headPolicy.ProjectArgumentHead(sequence, false, null) != sequence
+            || headPolicy.ProjectArgumentHead(namesake, true, null) != namesake)
+            throw new InvalidOperationException("Only Kotlin CharSequence storage accepts native text and implementers");
         var headArguments = new TypeNode[] { new TypeNode.Tv("method", 0) };
         var sourceHead = new TypeNode.Fqn("SourceHead", headArguments);
         var generatedHead = new TypeNode.Fqn("GeneratedHead", headArguments);

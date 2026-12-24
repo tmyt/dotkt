@@ -189,6 +189,9 @@ static partial class MemberCallSubstitution
             TypeNode Allocation(TypeNode element) => element switch {
                 TypeNode.Nullable n => new TypeNode.Nullable(Allocation(n.Of)),
                 TypeNode.Oblivious o => new TypeNode.Oblivious(Allocation(o.Of)),
+                // Native text needs object transport, not an object[] allocation.
+                // Keep the selected classifier for array-slot lowering.
+                TypeNode.Fqn when StringCharSequenceBridge.IsGenericCharSequenceBound(ordinary) => ordinary,
                 TypeNode.Fqn { Args.Length: > 0 } view when ordinary is TypeNode.Fqn { Args.Length: > 0 } actual
                     && view.Name == actual.Name && view.Args.Any(arg => arg is TypeNode.Star) => actual,
                 _ => element,

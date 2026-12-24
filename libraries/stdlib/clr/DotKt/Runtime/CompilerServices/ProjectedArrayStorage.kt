@@ -189,7 +189,8 @@ private fun allocateVector(element: StarProjectionType, size: Int): ProjectedArr
 @PublishedApi
 internal fun allocateProjectedArray(ordinary: StarProjectionType, element: StarProjectionType, size: Int): ProjectedArrayVector {
     val exact = ordinary != element && !ordinary.isValueType &&
-        (ordinary.isGenericType && runtimeKClass(ordinary) == element ||
+        (ordinary == (CharSequence::class as StarProjectionType) ||
+            ordinary.isGenericType && runtimeKClass(ordinary) == element ||
             ordinary.isSzArray && element == (ProjectedArrayVector::class as StarProjectionType))
     val result = allocateVector(if (exact) ordinary else element, size)
     prepareKotlinArrayCopy(result)
@@ -204,15 +205,25 @@ internal fun readProjectedArray(array: ProjectedArrayVector, index: Int): Any? {
     finally { exitArrayState(state) }
 }
 
+// Generic storage can transport native text. An actual CharSequence[] has
+// interface slots, so request the same view as a direct scalar assignment.
+private fun sequenceSlot(value: CharSequence): Any = value
+
 @PublishedApi
 internal fun writeProjectedArray(array: ProjectedArrayVector, index: Int, value: Any?) {
     val state = stateOf(array)
-    val value = if (value is KotlinFunctionSource)
-        kotlinFunctionSlot(value, state?.element ?: array.starProjectionRuntimeType().getElementType()!!) else value
+    val component = state?.element ?: array.starProjectionRuntimeType().getElementType()!!
+    val value = when {
+        value is KotlinFunctionSource -> kotlinFunctionSlot(value, component)
+        component != (CharSequence::class as StarProjectionType) -> value
+        value is String -> sequenceSlot(value)
+        value is StringBuilder -> sequenceSlot(value)
+        else -> value
+    }
     if (state == null) {
         // Array.SetValue performs numeric widening and defaults null to zero
         // for non-nullable value types. Neither is a Kotlin array store.
-        val element = array.starProjectionRuntimeType().getElementType()!!
+        val element = component
         if (if (value == null) !starProjectionTypeAcceptsNull(element) else !element.acceptsArrayValue(value))
             throw ArrayComponentMismatch()
         if (element.isRowComponent() && value is ProjectedArrayVector) {

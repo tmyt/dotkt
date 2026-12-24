@@ -3,6 +3,7 @@ package roundtriptests.charsequencepolymorphic
 import NUnit.Framework.TestAttribute
 import roundtrip.upstreamstdlib.inlineSequenceIndex
 import roundtriptests.sequenceresults.LocalSequenceResult
+import roundtriptests.genericsequence.checkGenericSequence
 import kotlin.coroutines.*
 import roundtrip.covarianttaskresults.ProjectedTextResult
 import roundtrip.selectedbounds.Concrete
@@ -41,6 +42,8 @@ class CharSequencePolymorphicInlineTests {
 
     @TestAttribute
     fun importedInlineReceiversAdaptStringsAndRetainCustomSequences() {
+        checkGenericSequence("abc")
+        checkGenericSequence(ConsumerSequence("abc"))
         var evaluations = 0
         var callbacks = 0
         var predicates = 0

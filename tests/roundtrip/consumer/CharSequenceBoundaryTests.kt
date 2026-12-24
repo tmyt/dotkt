@@ -2,6 +2,7 @@ package roundtriptests.charsequenceboundaries
 
 import NUnit.Framework.TestAttribute
 import roundtriptests.builderconstruction.checkBuilderConstructorSnapshot
+import roundtriptests.genericsequence.checkGenericSequence
 import roundtrip.portabletext.snapshotBuilder
 import roundtrip.portabletext.textVector
 import roundtrip.portabletext.echoTextVector
@@ -65,6 +66,7 @@ class CharSequenceBoundaryTests {
 
     @TestAttribute
     fun importedReceiverBodiesAndInlineSplicesUseTheSelectedRepresentation() {
+        checkGenericSequence("abc")
         checkBuilderConstructorSnapshot()
         val builder = StringBuilder("abc")
         val frozenPresent = snapshotBuilder { builder }

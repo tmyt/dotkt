@@ -479,6 +479,8 @@ static partial class TypedPhysicalValueCoercion
             return conditional;
         }
         var got = ExprType(value, scope, index);
+        if (value is IBirExpression item && StringCharSequenceBridge.RestorePhysicalValue(item, got, target) is { } sequence)
+            return Graph(sequence);
         if (value is IBirExpression operand
             && NullableTvErasureCallRealign.CoerceForPhysicalNullableSlot(operand, got, target,
                 index.IsValue, index.References) is BirGraphValue nullable)
@@ -1583,6 +1585,10 @@ static partial class TypedPhysicalValueCoercion
         if (!genericObject && !objectGeneric && !genericSlots && !arrayStorage && !opaqueReference && !opaqueValue
             && !CollectionViewFaces.IsViewSeam(actual, declared)) return node;
         ReplaceResultStamps(node, actual);
+        // Preserve the transported object's identity until Coerce sees a
+        // consumer that actually requires the CharSequence interface.
+        if (StringCharSequenceBridge.CanRestoreMaterializedValue(actual, declared))
+            return node;
         return Cast(FunctionViewOperand(node, actual, declared, index) ?? node, declared);
     }
 
