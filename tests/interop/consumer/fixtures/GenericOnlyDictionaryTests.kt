@@ -1,6 +1,7 @@
 import NUnit.Framework.TestAttribute
 import DictionaryContracts.GenericOnlyDictionary
 import DictionaryContracts.DualDictionary
+import DictionaryContracts.DualWithRaw
 import DictionaryContracts.NativeDictionaries
 import DictionaryContracts.ReverseDictionary
 
@@ -107,7 +108,11 @@ class GenericOnlyDictionaryTests {
     }
 
     @TestAttribute fun exactStaticClosureSelectsAmongMultipleDictionaryContracts() {
-        val native = DualDictionary()
+        checkDictionaryContracts(DualDictionary())
+        checkDictionaryContracts(DualWithRaw())
+    }
+
+    private fun checkDictionaryContracts(native: DualDictionary) {
         native.Add("key", "text")
         val value: Any = native
         val texts = value as Map<String, String>
@@ -116,6 +121,7 @@ class GenericOnlyDictionaryTests {
         check((numbers.keys as Any).toString() == "[7, 8]")
         val numberEntries = (value as Map<Int, Int>).entries
         check(texts.size == 1 && texts["key"] == "text")
+        check((value as Map<String, *>).size == 1 && (value as Map<*, Int>).size == 2)
         check(numbers.size == 2 && numbers[7] == 42)
         val copy = (GenericOnlyDictionary<Int, Int>() as Any) as MutableMap<Int, Int>
         copy.putAll(numbers)
@@ -180,6 +186,7 @@ class GenericOnlyDictionaryTests {
         val map = (native as Any) as MutableMap<String, Int?>
         val frame = DictionaryGenericFrame<Int?>()
         check(map.size == 2 && map.containsKey("null") && map["null"] == null)
+        check(map.getOrDefault("null", 7) == null && map.getOrDefault("missing", 7) == 7)
         check(frame.get(map, "value") == 42 && frame.get(map, "missing") == null)
         check(map.put("value", null) == 42)
         check(map.put("value", 43) == null && frame.get(map, "value") == 43)

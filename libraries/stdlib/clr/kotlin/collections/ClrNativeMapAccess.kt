@@ -2,16 +2,23 @@
 
 package kotlin.collections
 
+import System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute
+import System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes
 import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.StarProjectionMethod
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 import DotKt.Runtime.CompilerServices.starProjectionTypeAcceptsNull
-import DotKt.Runtime.CompilerServices.KotlinFunctionSource
+import DotKt.Runtime.CompilerServices.equalityEntryAccess
+import DotKt.Runtime.CompilerServices.ProjectedEnumeratorCurrent
+import DotKt.Runtime.CompilerServices.projectedEnumeratorCurrent
 import DotKt.Runtime.CompilerServices.erasedProjectedMethod
 import DotKt.Runtime.CompilerServices.kotlinFunctionSlot
-import DotKt.Runtime.CompilerServices.projectedFamilyEnumerator
+import DotKt.Runtime.CompilerServices.kotlinFunctionObject
+import DotKt.Runtime.CompilerServices.projectedFamilyEnumeratorMethod
 import DotKt.Runtime.CompilerServices.projectedParentCollectionCount
+import kotlin.clr.byref
+import kotlin.clr.ClrRef
 
 @kotlin.clr.ClrTypeAlias("System.IDisposable")
 private interface ClrMapDisposable {
@@ -40,13 +47,14 @@ internal fun clrMapViewPreference(key: Any?, keyVariance: Int, value: Any?, valu
 // A view is a preference, not an invariant cast. Preserve partial source constraints and
 // choose an exact or uniquely compatible implemented face; a sole actual face remains usable
 // through Kotlin's erased views. Argument values and reflection order never choose a face.
+@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IDictionary`2", "System.Runtime")
 private fun nativeMapView(source: Any, preferred: ClrNativeMapViewPreference?, failOnAmbiguity: Boolean = true): StarProjectionType? {
     var match: StarProjectionType? = null
     var ambiguous = false
     var compatible: StarProjectionType? = null
     var compatibleAmbiguous = false
     for (face in source.starProjectionRuntimeType().getInterfaces()) {
-        if (!face.isGenericType || face.getGenericTypeDefinition().fullName != "System.Collections.Generic.IDictionary`2") continue
+        if (!face.isGenericType || face.getGenericTypeDefinition() != System.Collections.Generic.IDictionary::class as StarProjectionType) continue
         val arguments = face.getGenericArguments()
         if (preferred != null && preferred.exact(arguments)) return face
         if (match != null && match != face) ambiguous = true
@@ -65,7 +73,7 @@ private fun nativeMapView(source: Any, preferred: ClrNativeMapViewPreference?, f
         if (failOnAmbiguity) throw IllegalStateException("Ambiguous projected dictionary view")
         return null
     }
-    return match
+    return match ?: if (source is ClrRawDictionary) ClrRawDictionary::class as StarProjectionType else null
 }
 
 internal fun nativeMapDescriptionView(source: Any, preferred: Any?): StarProjectionType? =
@@ -75,82 +83,90 @@ private fun invokeMap(method: StarProjectionMethod, source: Any, arguments: Arra
     try { method.invoke(source, arguments) }
     catch (failure: StarProjectionInvocationException) { throw (failure.innerException ?: failure) }
 
-// These exact types forward raw IDictionary calls to their own <K, V> slots. A subclass can reorder
-// the type arguments or reimplement any raw operation over a separate store.
-private fun forwardsToMapSlots(type: StarProjectionType): Boolean = type.isGenericType && when ((type as System.Type).GetGenericTypeDefinition()) {
-    System.Collections.Generic.Dictionary::class as System.Type,
-    System.Collections.Generic.OrderedDictionary::class as System.Type,
-    System.Collections.Generic.SortedDictionary::class as System.Type,
-    System.Collections.Generic.SortedList::class as System.Type,
-    System.Collections.Concurrent.ConcurrentDictionary::class as System.Type,
-    System.Collections.ObjectModel.ReadOnlyDictionary::class as System.Type,
-    System.Collections.Immutable.ImmutableDictionary2::class as System.Type,
-    System.Collections.Immutable.ImmutableDictionary2.Builder::class as System.Type,
-    System.Collections.Immutable.ImmutableSortedDictionary2::class as System.Type,
-    System.Collections.Immutable.ImmutableSortedDictionary2.Builder::class as System.Type -> true
-    else -> false
+// Exact closed CLR calls use the actual interface, not the Kotlin Map alias (which is erased).
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.IDictionary")
+private interface DictionarySlots<K, V> {
+    fun ContainsKey(key: K): Boolean
+    fun TryGetValue(key: K, value: ClrRef<V>): Boolean
+    @kotlin.clr.ClrIntrinsic("set_Item") fun set(key: K, value: V)
+    fun Remove(key: K): Boolean
 }
 
-/** Selected dictionary contract, also retained by its views. The map value itself is never wrapped. */
-internal class ClrNativeMapAccess(private val source: Any, preferred: Any?) {
-    // Retain the existing variance-independent raw dictionary path where it exists.
-    // Only generic-only implementations need an existential interface dispatch plan.
-    private val raw: ClrRawDictionary? = source as? ClrRawDictionary
-    private val view: StarProjectionType? = if (raw != null) null
-        else nativeMapView(source, preferred as ClrNativeMapViewPreference?)
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.ICollection")
+private interface DictionaryCollection<E> {
+    @kotlin.clr.ClrProperty(kotlin.clr.READ, "Count") fun count(): Int
+    fun Clear()
+}
 
-    fun count(): Int = if (view == null) (source as ClrRawCollection).count()
-        else projectedParentCollectionCount(source, view, "System.Collections.Generic.ICollection`1")
+/** One operation and all its retained views use the same native dictionary contract. */
+internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?, exact: Boolean = true) {
+    private val preference = preferred as ClrNativeMapViewPreference?
+    // K/V are the helper's physical arguments. Never treat a star as System.Object or use
+    // the destination's K/V for the source of putAll.
+    private val direct = if (exact && preference?.key != null && preference.value != null)
+        source as? DictionarySlots<K, V> else null
+    private val view = if (direct == null) nativeMapView(source, preference) else null
+    private val raw = if (view != null && !view.isGenericType) source as ClrRawDictionary else null
+    private val arguments = if (raw == null) view?.getGenericArguments() else null
+    private val keyType = if (direct != null) preference!!.key else arguments?.get(0)
+    private val valueType = if (direct != null) preference!!.value else arguments?.get(1)
+
+    fun count(): Int = when {
+        direct != null -> (source as DictionaryCollection<ClrAuthoredMapPair<K, V>>).count()
+        raw != null -> (source as ClrRawCollection).count()
+        else -> projectedParentCollectionCount(source, view!!, "System.Collections.Generic.ICollection`1")
+    }
 
     private fun accepts(type: StarProjectionType, value: Any?): Boolean =
         if (value == null) starProjectionTypeAcceptsNull(type)
         else type.isAssignableFrom(value.starProjectionRuntimeType())
 
-    // An object that implements a function type enters a delegate slot as its callable view. A raw dictionary that is
-    // not known to have such slots gets the object itself.
-    private fun stored(value: Any?, position: Int): Any? {
-        if (value !is KotlinFunctionSource) return value
-        val dictionary = view ?: source.starProjectionRuntimeType()
-        return if (view == null && !forwardsToMapSlots(dictionary)) value
-            else kotlinFunctionSlot(value, dictionary.getGenericArguments()[position])
-    }
-
     fun Contains(key: Any?): Boolean {
-        val key = stored(key, 0)
-        if (view == null) return raw!!.Contains(key)
-        if (!accepts(view.getGenericArguments()[0], key)) return false
-        return invokeMap(erasedProjectedMethod(view, "ContainsKey", 1), source, arrayOf(key)) as Boolean
+        if (raw != null) return raw.Contains(key)
+        val k = kotlinFunctionSlot(key, keyType!!)
+        if (!accepts(keyType, k)) return false
+        if (direct != null) return direct.ContainsKey(k as K)
+        return invokeMap(erasedProjectedMethod(view!!, "ContainsKey", 1), source, arrayOf(k)) as Boolean
     }
 
-    fun rawGet(key: Any?): Any? {
-        val key = stored(key, 0)
-        if (view == null) return raw!!.rawGet(key)
-        return invokeMap(erasedProjectedMethod(view, "get_Item", 1), source, arrayOf(key))
+    fun rawGet(key: Any?, missing: Any? = null): Any? {
+        if (raw != null) return if (raw.Contains(key)) raw.rawGet(key) else missing
+        val k = kotlinFunctionSlot(key, keyType!!)
+        if (!accepts(keyType, k)) return missing
+        if (direct != null) {
+            // Initialize an out slot with default(V), not null unboxed to a value type.
+            val slot = System.Runtime.CompilerServices.StrongBox<V>()
+            return if (direct.TryGetValue(k as K, byref(slot.Value))) slot.Value else missing
+        }
+        val args = arrayOf<Any?>(k, null)
+        return if (invokeMap(erasedProjectedMethod(view!!, "TryGetValue", 2), source, args) as Boolean)
+            kotlinFunctionObject(args[1]) else missing
     }
 
     fun rawSet(key: Any?, value: Any?) {
-        val key = stored(key, 0)
-        val value = stored(value, 1)
-        if (view == null) { raw!!.rawSet(key, value); return }
-        val arguments = view.getGenericArguments()
-        if (!accepts(arguments[0], key) || !accepts(arguments[1], value))
+        if (raw != null) { raw.rawSet(key, value); return }
+        val k = kotlinFunctionSlot(key, keyType!!)
+        val v = kotlinFunctionSlot(value, valueType!!)
+        if (!accepts(keyType, k) || !accepts(valueType, v))
             throw ClassCastException("Value does not fit the native dictionary contract")
-        invokeMap(erasedProjectedMethod(view, "set_Item", 2), source, arrayOf(key, value))
+        if (direct != null) direct.set(k as K, v as V)
+        else invokeMap(erasedProjectedMethod(view!!, "set_Item", 2), source, arrayOf(k, v))
     }
 
     fun rawRemove(key: Any?) {
-        val key = stored(key, 0)
-        if (view == null) { raw!!.rawRemove(key); return }
-        if (accepts(view.getGenericArguments()[0], key))
-            invokeMap(erasedProjectedMethod(view, "Remove", 1), source, arrayOf(key))
+        if (raw != null) { raw.rawRemove(key); return }
+        val k = kotlinFunctionSlot(key, keyType!!)
+        if (!accepts(keyType, k)) return
+        if (direct != null) direct.Remove(k as K)
+        else invokeMap(erasedProjectedMethod(view!!, "Remove", 1), source, arrayOf(k))
     }
 
+    @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.ICollection`1", "System.Runtime")
     fun rawClear() {
-        if (view == null) { raw!!.rawClear(); return }
-        // Clear/Count belong to ICollection<KeyValuePair<K,V>>, not to an unrelated
-        // ICollection interface which the same receiver may also implement.
-        for (parent in view.getInterfaces()) {
-            if (parent.isGenericType && parent.getGenericTypeDefinition().fullName == "System.Collections.Generic.ICollection`1") {
+        if (raw != null) { raw.rawClear(); return }
+        if (direct != null) { (source as DictionaryCollection<ClrAuthoredMapPair<K, V>>).Clear(); return }
+        for (parent in view!!.getInterfaces()) {
+            if (parent.isGenericType && parent.getGenericTypeDefinition() == System.Collections.Generic.ICollection::class as StarProjectionType) {
                 invokeMap(erasedProjectedMethod(parent, "Clear", 0), source, emptyArray())
                 return
             }
@@ -158,23 +174,40 @@ internal class ClrNativeMapAccess(private val source: Any, preferred: Any?) {
         throw IllegalStateException("Dictionary has no collection parent")
     }
 
-    fun GetEnumerator(): ClrNativeMapCursor = if (view == null) ClrNativeMapCursor(raw!!.GetEnumerator(), false)
-        else ClrNativeMapCursor(projectedFamilyEnumerator(source, view), true)
+    fun GetEnumerator(): ClrNativeMapCursor {
+        if (raw != null) return RawMapCursor(raw.GetEnumerator())
+        if (direct != null)
+            return ExactMapCursor((source as ClrEnumerable<ClrAuthoredMapPair<K, V>>).GetEnumerator())
+        val selected = projectedFamilyEnumeratorMethod(view!!)
+        val enumerator = invokeMap(selected, source, emptyArray())!!
+        return ProjectedMapCursor(enumerator as ClrRawEnumerator, projectedEnumeratorCurrent(enumerator, selected))
+    }
 }
 
-internal class ClrNativeMapCursor(private val enumerator: Any, private val generic: Boolean) {
-    fun MoveNext(): Boolean = if (generic) (enumerator as ClrRawEnumerator).MoveNext()
-        else (enumerator as ClrRawDictionaryEnumerator).MoveNext()
-    private fun pair(): Any = (enumerator as ClrRawEnumerator).current()!!
-    fun key(): Any? {
-        if (!generic) return (enumerator as ClrRawDictionaryEnumerator).key()
-        val entry = pair()
-        return invokeMap(erasedProjectedMethod(entry.starProjectionRuntimeType(), "get_Key", 0), entry, emptyArray())
-    }
-    fun value(): Any? {
-        if (!generic) return (enumerator as ClrRawDictionaryEnumerator).value()
-        val entry = pair()
-        return invokeMap(erasedProjectedMethod(entry.starProjectionRuntimeType(), "get_Value", 0), entry, emptyArray())
-    }
+internal abstract class ClrNativeMapCursor(private val enumerator: Any) {
+    fun MoveNext(): Boolean = (enumerator as ClrRawEnumerator).MoveNext()
+    abstract fun key(): Any?
+    abstract fun value(): Any?
     fun close() { if (enumerator is ClrMapDisposable) enumerator.dispose() }
+}
+
+internal class RawMapCursor(private val cursor: ClrRawDictionaryEnumerator) : ClrNativeMapCursor(cursor) {
+    override fun key(): Any? = cursor.key()
+    override fun value(): Any? = cursor.value()
+}
+
+private class ExactMapCursor<K, V>(private val cursor: ClrEnumerator<ClrAuthoredMapPair<K, V>>) : ClrNativeMapCursor(cursor) {
+    override fun key(): Any? = cursor.current().key()
+    override fun value(): Any? = cursor.current().value()
+}
+
+private class ProjectedMapCursor(cursor: ClrRawEnumerator, private val current: ProjectedEnumeratorCurrent) : ClrNativeMapCursor(cursor) {
+    override fun key(): Any? {
+        val entry = current.current()!!
+        return kotlinFunctionObject(invokeMap(equalityEntryAccess(entry.starProjectionRuntimeType()).key, entry, emptyArray()))
+    }
+    override fun value(): Any? {
+        val entry = current.current()!!
+        return kotlinFunctionObject(invokeMap(equalityEntryAccess(entry.starProjectionRuntimeType()).value, entry, emptyArray()))
+    }
 }

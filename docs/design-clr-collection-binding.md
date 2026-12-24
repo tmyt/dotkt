@@ -147,6 +147,13 @@ return conventions, rejects mutation of read-only maps, and exposes checked live
 replacing the Kotlin views. Native enumeration constructs real CLR pairs from Kotlin entries; the two entry types
 are not interchangeable.
 
+For native dictionaries, the Kotlin key/value types are a preference, not an invariant cast. Dispatch
+directly when the receiver implements that exact closed `IDictionary<K,V>`. Otherwise select the actual
+contract by the known bounds and variance (or the sole contract for an erased view). Use that contract's
+key/value slots, parent collection and enumerator together. A non-generic `IDictionary` is eligible only
+when there is no generic contract; it cannot resolve ambiguity or override a selected generic store.
+In particular, a dictionary subclass needs no registration to accept a Kotlin function object as a delegate.
+
 Existential `MutableList` Count, indexed reads, and the default `isEmpty` use the eligible `IList<T>` family
 and its actual `ICollection<T>` parent. An unrelated readonly List is not a candidate for these mutable-view
 operations, even when it uses the same element type. Ordinary `List` operations retain their readonly preference.

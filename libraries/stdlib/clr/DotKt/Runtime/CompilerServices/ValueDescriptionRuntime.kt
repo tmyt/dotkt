@@ -6,7 +6,7 @@ import kotlin.collections.ClrRawCollection
 import kotlin.collections.ClrRawDictionary
 import kotlin.collections.ClrRawEnumerator
 import kotlin.collections.ClrRawEnumerable
-import kotlin.collections.ClrNativeMapAccess
+import kotlin.collections.RawMapCursor
 import kotlin.collections.ClrNativeMapCursor
 import kotlin.collections.nativeMapDescriptionView
 
@@ -205,17 +205,14 @@ private class DescriptionContext {
         }
         // Static operation facts are a preference at this one use, not a view
         // remembered by the object. Authored/default source slots still win.
-        if (family == 2) {
+        if (family == 2 || family < 0 && value is ClrRawDictionary) {
             val view = nativeMapDescriptionView(value, preferredView)
-            if (view != null) return expand(value, true) { descriptionCursor(value, view, true) }
-            if (value is ClrRawDictionary)
-                return expand(value, true) { NativeMapDescriptionCursor(ClrNativeMapAccess(value, null).GetEnumerator()) }
-            return (value as NativeValueDescription).description()
+                ?: return (value as NativeValueDescription).description()
+            return expand(value, true) {
+                if (view.isGenericType) descriptionCursor(value, view, true)
+                else NativeMapDescriptionCursor(RawMapCursor((value as ClrRawDictionary).GetEnumerator()))
+            }
         }
-        // Retain the existing erased facade contracts before opening a generic
-        // family. A separate generic face must not reinterpret that native view.
-        if (family < 0 && value is ClrRawDictionary)
-            return expand(value, true) { NativeMapDescriptionCursor(ClrNativeMapAccess(value, null).GetEnumerator()) }
         if (family < 0 && value is ClrRawCollection)
             return expand(value, false) { descriptionCursor(value, null, false) }
         val map = if (family in 0..1) null else nativeMapDescriptionView(value, null)

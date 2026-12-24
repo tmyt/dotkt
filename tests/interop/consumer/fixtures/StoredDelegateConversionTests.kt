@@ -176,10 +176,10 @@ class StoredDelegateConversionTests {
         check(map.remove(successor) == 2 && map.isEmpty())
     }
 
-    // The raw members of this dictionary have object slots, so they get the object and not its delegate view.
+    // The raw dictionary owns unrelated storage. Kotlin views must never read or mutate that store.
     @TestAttribute
     @Suppress("UNCHECKED_CAST")
-    fun rawDictionaryStoresKeepTheIdentityOfFunctionObjects() {
+    fun genericDictionarySlotsWinOverIndependentRawStorage() {
         val successor = Successor()
         checkRawKeys(SplitKeys(), successor)
         checkRawKeys(DerivedSplit(), successor)
@@ -187,22 +187,26 @@ class StoredDelegateConversionTests {
         val values = SplitValues<(Int) -> Int>()
         val functions = values as MutableMap<Int, (Int) -> Int>
         functions[1] = successor
-        check(values.Raw(1) === successor && functions.containsValue(successor) && functions[1]!!(1) == 2)
+        check(values.Raw(1) == null && values.Count == 1 && functions[1]!!(1) == 2)
+        val widened: Map<Int, Any> = functions
+        check(functions.containsValue(successor) && widened.containsValue(successor))
+        check(widened[1] === successor && widened.values.single() === successor)
     }
 
     @Suppress("UNCHECKED_CAST")
     private fun checkRawKeys(keys: SplitKeys<(Int) -> Int>, successor: Successor) {
         keys.Seed(successor as Any)
         val erased = (keys as Any) as MutableMap<*, *>
-        check(erased.containsKey(successor as Any) && successor as Any in (erased as Map<Any?, *>).keys)
-        check((erased as Map<Any?, *>)[successor as Any] == 12 && erased.entries.single().value == 12)
+        check(erased.isEmpty() && erased.entries.isEmpty() && (erased as Any).toString() == "{}")
         val map = keys as MutableMap<(Int) -> Int, Int>
         map[successor] = 7
-        check(map.size == 1 && map[successor] == 7 && keys.Has(successor as Any))
+        check(map.size == 1 && map[successor] == 7 && keys.Count == 1)
+        check(erased.containsKey(successor as Any) && erased.entries.single().value == 7)
+        check(erased.keys.single() === successor)
         for (entry in map.entries) entry.setValue(8)
         check(map.size == 1 && map[successor] == 8)
         map.putAll(mapOf<(Int) -> Int, Int>(successor to 9))
-        check(map.size == 1 && map.remove(successor) == 9 && map.isEmpty() && !keys.Has(successor as Any))
+        check(map.size == 1 && map.remove(successor) == 9 && map.isEmpty() && keys.Has(successor as Any))
     }
 
     @TestAttribute
@@ -218,18 +222,16 @@ class StoredDelegateConversionTests {
         }
     }
 
-    // Even when a subclass inherits every raw method, pass the object through as for any other subclass.
     @TestAttribute
     @Suppress("UNCHECKED_CAST")
-    fun derivedDictionariesGetTheFunctionObjectItself() {
+    fun inheritedDictionarySlotsAcceptFunctionObjects() {
         val successor = Successor()
         val function: (Int) -> Int = successor
         val keys = DerivedKeys<(Int) -> Int>()
-        keys.Add(function, 1)
         val map = keys as MutableMap<(Int) -> Int, Int>
-        check(!map.containsKey(successor) && map[successor] == null)
-        val rejected = try { map[successor] = 2; false } catch (_: IllegalArgumentException) { true }
-        check(rejected && keys.Count == 1 && keys[function] == 1)
+        map[successor] = 7
+        check(map.containsKey(successor) && map[successor] == 7 && keys[function] == 7)
+        check(map.put(successor, 2) == 7 && keys.Count == 1 && keys[function] == 2)
     }
 
     private fun <T> copy(source: Collection<T>): MutableList<T> = ArrayList(source)
