@@ -929,7 +929,8 @@
         "inheritedEventGetter": { "$ref": "#/$defs/birInheritedEventGetter" }, "fakeOverride": { "type": "boolean" },
         "inheritedImplementation": { "x-dotkt-representation-role": "InheritedImplementation", "$ref": "#/$defs/birInheritedImplementation" },
         "_syntheticTypeArgs": { "x-dotkt-frame-role": "SyntheticApplication", "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-kotlin-name": "syntheticTypeArgs" },
-        "payloadLift": { "type": "boolean", "$comment": "A callable lifted from an executable Kotlin body, eligible to be carried with that body's inline/default payload." }
+        "payloadLift": { "type": "boolean", "$comment": "A callable lifted from an executable Kotlin body, eligible to be carried with that body's inline/default payload." },
+        "versionOverload": { "const": true, "$comment": "Kotlin VERSION_OVERLOAD_WRAPPER: binary entry, not another source declaration." }
       },
       "required": ["params", "ret", "body"], "additionalProperties": false
     },
@@ -951,6 +952,7 @@
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },
         "primary": { "type": "boolean", "$comment": "Exact IrConstructor.isPrimary source fact, including false. Absent on a purely physical synthesized constructor; bir2cir transports the source fact into trusted constructor identity metadata before CIR." },
+        "versionOverload": { "const": true, "$comment": "Kotlin VERSION_OVERLOAD_WRAPPER: binary entry, not another source declaration." },
         "preStmts": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" }, "$comment": "IR statements preceding the constructor delegation, before evaluation of its arguments." }
       },
       "required": ["params", "baseArgs", "body"], "additionalProperties": false

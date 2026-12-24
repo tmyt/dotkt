@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Kotlin `@IntroducedAt` now emits binary overloads for earlier parameter
+groups without adding source-level overloads to Kotlin consumers (#2789).
+
 Support Kotlin 2.5 full value classes, including sealed bases and value
 objects, with the explicit `-Xfull-value-classes` compiler option (#2790).
 

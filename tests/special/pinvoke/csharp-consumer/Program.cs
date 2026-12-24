@@ -1,4 +1,4 @@
-if (NativeMethodsKt.add(20, 22) != 42)
+if (NativeMethodsKt.add(20, 22) != 42 || NativeMethodsKt.add(20) != 42)
     throw new InvalidOperationException("C# could not invoke the DotKt-declared primitive P/Invoke method");
 var value = 9;
 NativeMethodsKt.increment(ref value);

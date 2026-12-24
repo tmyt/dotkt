@@ -2286,7 +2286,8 @@ data class BirFunctionDeclaration(
     val fakeOverride: Boolean? = null,
     val inheritedImplementation: BirInheritedImplementation? = null,
     val syntheticTypeArgs: List<TypeNode>? = null,
-    val payloadLift: Boolean? = null
+    val payloadLift: Boolean? = null,
+    val versionOverload: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2455,6 +2456,10 @@ data class BirFunctionDeclaration(
             if (hasField) output.append(','); hasField = true; output.append("\"payloadLift\":")
             output.append(value)
         }
+        versionOverload?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"versionOverload\":")
+            output.append(value)
+        }
         output.append('}')
     }
 }
@@ -2474,6 +2479,7 @@ data class BirConstructor(
     val vis: String? = null,
     val attrs: List<BirAttribute>? = null,
     val primary: Boolean? = null,
+    val versionOverload: Boolean? = null,
     val preStmts: List<BirStatement>? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
@@ -2572,6 +2578,10 @@ data class BirConstructor(
         output.append(']')
         primary?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"primary\":")
+            output.append(value)
+        }
+        versionOverload?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"versionOverload\":")
             output.append(value)
         }
         preStmts?.let { value ->

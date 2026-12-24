@@ -2183,6 +2183,7 @@ internal static class BirGraphDom
                 case "inheritedImplementation": break;
                 case "_syntheticTypeArgs": break;
                 case "payloadLift": break;
+                case "versionOverload": break;
                 case "lexicalOwnerTypeParamCount": break;
                 case "retSuspendFnTypePre": break;
                 case "localMethodDefinitionSlot": break;
@@ -2288,6 +2289,7 @@ internal static class BirGraphDom
             InheritedImplementation = Field<BirInheritedImplementation>(fields, "inheritedImplementation", value => ReadBirInheritedImplementation(value!)),
             _syntheticTypeArgs = Field<TypeNode[]>(fields, "_syntheticTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             PayloadLift = Field<bool>(fields, "payloadLift", value => value!.GetValue<bool>()),
+            VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
             LexicalOwnerTypeParamCount = Field<int>(fields, "lexicalOwnerTypeParamCount", value => value!.GetValue<int>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
@@ -2377,6 +2379,7 @@ internal static class BirGraphDom
                 case "attrs": break;
                 case "body": break;
                 case "primary": break;
+                case "versionOverload": break;
                 case "preStmts": break;
                 case "roundtripMetadataPending": break;
                 case "roundtripCallableVisibility": break;
@@ -2403,6 +2406,7 @@ internal static class BirGraphDom
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             Primary = Field<bool>(fields, "primary", value => value!.GetValue<bool>()),
+            VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
             PreStmts = Field<IBirStatement[]>(fields, "preStmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),
