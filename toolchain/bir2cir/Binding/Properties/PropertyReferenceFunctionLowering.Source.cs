@@ -225,6 +225,10 @@ static partial class PropertyReferenceFunctionLowering
         {
             if (operand.LocalFieldDefinition is { } selected)
                 return fields.TryGetValue(selected, out var slot) ? CloseParameter(slot, owner, null) : memberType;
+            // The selected field's source view determines whether the value needs
+            // an adapter. Do not commit its CLR storage application at this point.
+            if (memberType == null && reference == null)
+                reference = NetInteropBinding.ProjectedFieldReference(operand, refs, static owner => owner);
             return memberType ?? (reference?.Kind.OrDefault() == MemberRefNode.Kinds.Field
                 ? CloseParameter(reference.ReturnType.OrDefault(), reference.DeclaringType.OrDefault(), null) : null);
         }

@@ -117,6 +117,20 @@ static partial class PropertyReferenceFunctionLowering
             "only the configured mutable property adapts, using the readonly interface's published invoke");
         Require(narrowed.Expr.Value is BirDelegateInvoke, "an inherited property invoke uses the selected protocol on function storage");
 
+        var tuple = typeof(ValueTuple<>);
+        var item = tuple.GetField("Item1");
+        var write = new BirSetField {
+            OwnerType = ReferenceMetadataIndex.ClrDefinitionType(tuple) with { Args = [function] },
+            NativeFieldKey = $"@{item.Module.ModuleVersionId:N}:{item.MetadataToken:X8}",
+            Recv = new BirLocal { Name = "box" }, Value = From("Library").Init,
+        };
+        var target = new BirFileDeclaration { FileClass = "NativeStore", Methods = new[] {
+            new BirFunctionDeclaration { Name = "store", Body = new IBirStatement[] { write } }
+        } };
+        Apply(target, snapshot, refs);
+        Require(write.Value.Value is BirNewClosure && write.NativeFieldKey.HasValue && !write.MemberRef.HasValue,
+            "a selected field needs property adaptation before committing its physical owner");
+
         var selected = new BirFieldDeclaration { Name = "callback", Type = new TypeNode.Fqn("kotlin.Any") };
         var namesake = new BirFieldDeclaration { Name = "callback", Type = function, Static = true };
         var selectedProperty = Property();

@@ -4,7 +4,7 @@ using DotKt.Bir.Lowering;
 
 static partial class NetInteropBinding
 {
-    internal static void BindProjectedField(BirGraphValue node, ReferenceMetadataIndex refs,
+    internal static BirMemberReference ProjectedFieldReference(BirGraphValue node, ReferenceMetadataIndex refs,
         Func<TypeNode.Fqn, TypeNode.Fqn> projectOwner)
     {
         (string key, TypeNode owner, bool isStatic) = node switch {
@@ -15,13 +15,20 @@ static partial class NetInteropBinding
             BirStaticFieldSet field => (field.NativeFieldKey.OrDefault(), field.OwnerType.OrDefault(), true),
             _ => default,
         };
-        if (key == null) return;
+        if (key == null) return null;
         var selected = SelectedProjectedField(refs, owner, key, isStatic, out var receiver, out var definition);
         if (isStatic) receiver = (TypeNode.Fqn)CloseStaticOwner(receiver, definition);
         if (receiver.Args is { Length: > 0 })
             receiver = projectOwner(receiver);
-        var reference = BirMemberReference.FromPhysical(
+        return BirMemberReference.FromPhysical(
             ClrMemberReferences.FieldRefOf(refs, null, selected, definition, receiver.Args));
+    }
+
+    internal static void BindProjectedField(BirGraphValue node, ReferenceMetadataIndex refs,
+        Func<TypeNode.Fqn, TypeNode.Fqn> projectOwner)
+    {
+        var reference = ProjectedFieldReference(node, refs, projectOwner);
+        if (reference == null) return;
         ClrMemberResolution.StampSelectedField(node, ClrMemberResolution.ExactDeclaringOwner(reference), reference);
         switch (node)
         {

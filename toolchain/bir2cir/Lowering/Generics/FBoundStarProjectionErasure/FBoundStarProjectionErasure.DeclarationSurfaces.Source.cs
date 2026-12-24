@@ -57,10 +57,10 @@ static partial class FBoundStarProjectionErasure
     internal static void RecordDeclarationSurfacesSource(BirFileDeclaration root, CarrierRealizationContext context)
     {
         // Bind each selected FieldDef after storage projection becomes available
-        // but before foreign star access consumes the authored existential view.
+        // but before field access consumes the authored existential view.
         // Keep the declaring head; only the receiver's arguments are storage slots.
         Func<TypeNode.Fqn, TypeNode.Fqn> fieldOwner = owner =>
-            ForeignStarProjectionBinding.IsForeignStarType(owner, context.References) ? owner
+            ContainsExistentialProjection(owner) || context.Projection.RequiresOpaqueVariantAlias(owner) ? owner
                 : (TypeNode.Fqn)context.Projection.Rewrite(owner, preserveConstructedHead: true);
         bool Moves(TypeNode type) => ContainsUseSiteProjection(type) || !context.Projection.Rewrite(type).Equals(type);
         Dictionary<int, TypeNode[]> Bounds(IReadOnlyList<BirTypeParameter> parameters, Func<TypeNode, bool> predicate)
