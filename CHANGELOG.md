@@ -29,6 +29,9 @@ Plugin-generated factories now carry Kotlin bounds required by their
 constructed result types, fixing type-load failures when calling generated
 serializers for bounded generic classes.
 
+Nested collection constructors such as `ArrayList<ArrayList<Int>>()` now
+compile with the correct element types.
+
 Vararg calls with a spread before a suspending argument now compile and
 preserve the spread elements even if the later argument changes the array.
 
