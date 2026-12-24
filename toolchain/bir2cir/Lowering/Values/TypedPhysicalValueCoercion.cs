@@ -920,6 +920,12 @@ static partial class TypedPhysicalValueCoercion
             if (node is BirCast cast) cast.ExactNativeCollectionTarget = default;
             else if (node is BirInstanceOrNull safe) safe.ExactNativeCollectionTarget = default;
         }
+        // Member alignment can introduce an explicit cast after the source
+        // bridge. Restore an erased member result at that interface use too.
+        if (!index.ReferenceBuild && node is BirCast { E.Value: BirGraphValue castOperand } conversion
+            && PhysicalResult(castOperand, scope, index) is { } memberResult
+            && StringCharSequenceBridge.RestorePhysicalValue(conversion.E.Value, memberResult, conversion.Type.OrDefault()) is { } sequence)
+            return Graph(sequence);
         CoerceInputs(node, scope, index);
         // isinst consumes an object. A concrete value target must also turn its
         // boxed match (or null) into the physical Nullable<T> result.

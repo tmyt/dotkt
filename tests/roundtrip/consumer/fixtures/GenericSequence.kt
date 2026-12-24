@@ -26,6 +26,7 @@ internal fun checkGenericSequence(text: CharSequence) {
     check(requireNotNull(maybe).length == 3)
     check(deferred.length == 3)
     check(same<CharSequence?>(null) == null)
+    check((Box<CharSequence?>("abc").value as CharSequence).length == 3)
     check(same(text) === text)
     check((1 to text).second === text)
 
@@ -43,4 +44,16 @@ internal fun checkGenericSequence(text: CharSequence) {
     check(complete { echo<CharSequence>("abc").length } == 3)
     check(complete<CharSequence> { "abc" }.length == 3)
     check(complete { echo(text) } === text)
+    var resume: Continuation<Unit>? = null
+    var received: Any? = null
+    val native = "abc"
+    val delayed: suspend () -> Any? = {
+        suspendCoroutine<Unit> { resume = it }
+        check(echo<CharSequence>(native).length == 3)
+        echo<CharSequence>(native)
+    }
+    delayed.startCoroutine(Continuation(EmptyCoroutineContext) { received = it.getOrThrow() })
+    check(received == null)
+    resume!!.resume(Unit)
+    check(received === native)
 }

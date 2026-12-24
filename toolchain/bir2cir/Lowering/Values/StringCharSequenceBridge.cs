@@ -42,7 +42,14 @@ static partial class StringCharSequenceBridge
             ? MaterializedExecutable.NormalizeSource(SourceRestoreErasedCharSequence(value, target, refs)) : null;
 
     internal static bool CanRestoreMaterializedValue(TypeNode source, TypeNode target) =>
-        source is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" } && IsScalarCharSequence(target);
+        IsErasedObject(source) && IsScalarCharSequence(target);
+
+    static bool IsErasedObject(TypeNode type) => type switch {
+        TypeNode.Nullable nullable => IsErasedObject(nullable.Of),
+        TypeNode.Oblivious platform => IsErasedObject(platform.Of),
+        TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" } => true,
+        _ => false,
+    };
 
     static TypeNode.Fn UnwrapFn(TypeNode t) => t switch
     {

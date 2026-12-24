@@ -333,7 +333,9 @@ sealed partial class GenericRepresentationPolicy
         // Generic storage (including collection elements) must hold both native
         // text and real implementers. Keep the ordinary classifier witness intact.
         if (!storage) return source;
-        if (TypedCharSequenceIdentity.IsKotlinCharSequence(source)) return new TypeNode.Fqn("object");
+        if (TypedCharSequenceIdentity.IsKotlinCharSequence(source) && source.ProducerRelative != true
+            && (source.DeclarationAssembly != null || !_localOwners.Contains(source.Name) || _references?.CompilesStdlib == true))
+            return new TypeNode.Fqn("object");
         return source.Assembly == null && OwnsValueSlots(source) && source.Args is { Length: > 0 }
             && (source.DeclarationAssembly == null && _localOwners.Contains(source.Name) ? _existentialOwners.Contains(source.Name)
                 : _references?.TryReferenceExistentialCarrier(source, out _) == true)
@@ -359,6 +361,9 @@ sealed partial class GenericRepresentationPolicy
             throw new InvalidOperationException("Only Kotlin CharSequence storage accepts native text and implementers");
         var headArguments = new TypeNode[] { new TypeNode.Tv("method", 0) };
         var sourceHead = new TypeNode.Fqn("SourceHead", headArguments);
+        headPolicy.RegisterCurrentPhysicalOwners([sequence.Name], new Dictionary<string, string>());
+        if (headPolicy.ProjectArgumentHead(sequence, true, null) != sequence)
+            throw new InvalidOperationException("An unrelated local namesake must keep its own storage representation");
         var generatedHead = new TypeNode.Fqn("GeneratedHead", headArguments);
         if (headPolicy.ProjectArgumentHead(sourceHead, true, null)
                 != new TypeNode.Fqn("SourceHead", new TypeNode[] { new TypeNode.Star() })

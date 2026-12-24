@@ -538,7 +538,7 @@ static partial class StringCharSequenceBridge
         var restored = cast.FunctionValueRestoration.IsPresent;
         cast.FunctionValueRestoration = default;
         if (!cast.E.HasValue || !IsScalarCharSequence(cast.Type.OrDefault())) return cast;
-        if (restored || SourceExprType(cast.E.Value, env) is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" })
+        if (restored || IsErasedObject(SourceExprType(cast.E.Value, env)))
             return SourceRestoreErasedCharSequence(cast.E.Value, cast.Type.Value, env.References);
         return SourceIsStaticString(cast.E.Value, env) ? SourceWrapAdapter(cast.E.Value) : cast;
     }
