@@ -2681,6 +2681,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	// binding annotations on an alias constructor must reach bir2cir before the alias TypeDef is hoisted away; omitting
 	// this slot makes a consumer unable to distinguish a Kotlin copy contract from the physical CLR constructor shape.
 	return BirConstructor(params = params, declarationId = declarationIdForPhysicalAllocation(ctor), declarationSourceName = ".ctor",
+		versionOverload = true.takeIf { ctor.origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER },
 		baseArgs = baseArgs, thisArgs = thisArgs?.let { BirField.Value(it) } ?: BirField.Null,
 		delegationSig = delegationSig, delegationDeclarationId = delegationIdentity, delegationOuterSlot = delegationOuterSlot,
 		delegationNativeKey = delegating?.takeIf { baseArgs != null && !isThisDelegate }?.symbol?.owner?.let { nativeConstructorKey(it) },
@@ -2784,6 +2785,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	val suspendRet = if (fn.isSuspend) birType(fn.returnType) else null
 	val companionReceiver = companionReceiverType(fn)
 	return BirFunctionDeclaration(name = emitName, declarationId = identity, explicitClrName = explicitName,
+		versionOverload = true.takeIf { fn.origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER },
 		isStatic = static, kotlinStatic = kotlinStatic, isOverride = isOvr, isVirtual = isVirtual, isAbstract = isAbstract,
 		objectOverride = isAnySlot, vis = vis, typeParams = parameters, mods = mods, suspendRet = suspendRet,
 		companionReceiver = companionReceiver, companionMemberKind = "function".takeIf { companionReceiver != null },

@@ -1220,6 +1220,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		// FIR metadata can publish a callable implemented by a plugin in this file.
 		// Its IR body or storage must travel with it; imported stubs belong to their producer.
 		fun IrDeclaration.ownsTopLevelImplementation(): Boolean = origin == IrDeclarationOrigin.DEFINED ||
+			origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER ||
 			(origin is IrDeclarationOrigin.GeneratedByPlugin && when (this) {
 				is IrSimpleFunction -> body != null
 				is IrProperty -> backingField != null || getter?.body != null || setter?.body != null
@@ -1279,6 +1280,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		refCellSource = file.packageFqName.asString() + '\u0000' + File(file.fileEntry.name).name
 		// Prefer the argv form over main() when both are present in the file.
 		val entry = functions.filter { fn ->
+			fn.origin != IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER &&
 			fn.name.asString() == "main" && fn.typeParameters.isEmpty() && fn.returnType.isUnit() &&
 				(fn.parameters.isEmpty() || fn.parameters.singleOrNull()?.let { p ->
 					val array = p.type as? IrSimpleType

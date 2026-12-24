@@ -1,3 +1,4 @@
+using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
@@ -24,6 +25,15 @@ static partial class RoundtripMetadata
             foreach (var constructor in type.Ctors.OrEmpty())
             {
                 constructor.RoundtripMetadataPending = true;
+                if (constructor.VersionOverload.OrDefault())
+                {
+                    constructor.VersionOverload = default;
+                    constructor.Attrs = Add(constructor.Attrs, new BirAttribute {
+                        Attr = new TypeNode.Fqn("System.Runtime.CompilerServices.CompilerGeneratedAttribute"),
+                        AttrExternal = true, AttrAssembly = "System.Runtime",
+                        ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirAttributeValue>(),
+                    });
+                }
                 // Constructor declarations own source kind and identity, not
                 // a method-generic frame or reified-method parameter vectors.
                 var identity = new BirRoundtripDeclarationIdentity {
@@ -44,6 +54,14 @@ static partial class RoundtripMetadata
             foreach (var method in methods)
             {
                 method.RoundtripMetadataPending = true;
+                // These wrappers need ordinary signature allocation, but must neither
+                // enter the supplemental Kotlin callable list nor reappear in KLIB.
+                if (method.VersionOverload.OrDefault())
+                {
+                    method.VersionOverload = default;
+                    method.Generated = true;
+                    method.DeclarationSourceName = default;
+                }
                 var published = method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
                 if (published != null && method.DeclarationId.HasValue && method.DeclarationId.Value != published)
                     throw new InvalidOperationException("Published physical declaration identity changed during allocation");

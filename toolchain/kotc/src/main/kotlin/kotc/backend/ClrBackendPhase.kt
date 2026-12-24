@@ -1,5 +1,6 @@
 package kotc.backend
 
+import org.jetbrains.kotlin.backend.common.lower.VersionOverloadsLowering
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.CLIConfigurationKeys
 import org.jetbrains.kotlin.cli.pipeline.CheckCompilationErrors
@@ -61,6 +62,10 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 		bir.importedBinding = result.components.annotationsFromPluginRegistrar::getCustomMetadataExtension
 		bir.classifierIds = configuration.get(kotc.pipeline.clrFirClassifierIdsKey)
 		bir.constructedOverrides = kotc.frontend.FirOverrideConstructions(result.components)
+		// Keep the FIR surface unchanged. The upstream wrappers are binary entry points;
+		// their calls already reference the original symbol and carry omitted arguments.
+		val versionOverloads = VersionOverloadsLowering(result.irBuiltIns.irFactory, result.irBuiltIns)
+		moduleFragment.files.forEach(versionOverloads::lower)
 		// Which local `var`s need a heap ref-cell is a property of the variable, not of the emission frame, and one
 		// declaration's expression can be emitted in another file's frame (an omitted default argument is inlined at
 		// the caller). Decide it ONCE over the whole module, before any file is emitted, so every emission root agrees.
