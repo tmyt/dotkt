@@ -288,13 +288,11 @@ static partial class PropertyReferenceFunctionLowering
             if (protocol.KotlinAssembly != null)
             {
                 if (call.LocalMethodDefinition != null) return false;
-                // The selected TypeDef already proves publication. Compare its ID
-                // to the source lineage without resolving the bare owner again.
+                // Compare the lineage in the selected protocol's TypeDef.
                 var published = refs.SelectedStdlibProtocolMethod(protocol, "invoke", call.Args.Value.Length);
                 if (call.DeclarationId.HasValue) return call.DeclarationId.Value == published;
                 var lineage = RoundtripMetadata.SelectedOverrideIds(call.Overrides.OrEmpty());
-                return lineage.Length != 0 && published == DeclarationIdentityBinding.InheritedProjectionId(
-                    ReflectedKotlinType.SourceName(owner), lineage);
+                return lineage.Length != 0 && published == refs.InheritedMethodIdentity(protocol, lineage);
             }
             var slot = localInvokeSlots[protocol.Name];
             if (call.LocalMethodDefinition != null) return call.LocalMethodDefinition == RuntimeMethodDefinitions.IdentityOf(slot);

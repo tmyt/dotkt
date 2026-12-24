@@ -125,11 +125,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return PublishedInheritedProjection(owner, RoundtripMetadata.InheritedKotlinTargetIds(edge), cold);
     }
 
+    // The scanner indexes the selected TypeDef and its complete lineage. A
+    // Kotlin application and a CLI hierarchy edge can spell that TypeDef
+    // differently; neither spelling is the identity of the published view.
+    internal string InheritedMethodIdentity(TypeNode.Fqn owner, IEnumerable<string> sourceIds) =>
+        ReferenceTypeOf(owner, null) is { } declaring
+            ? DeclarationIdentityBinding.InheritedProjectionId(declaring.MetadataName, sourceIds) : null;
+
     internal string PublishedInheritedProjection(TypeNode.Fqn owner, string[] selectedSourceIds, bool cold = false)
     {
         if (owner.KotlinAssembly == null || selectedSourceIds.Length == 0 || IsAliasedOwner(owner)) return null;
-        var id = DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(owner),
-            selectedSourceIds);
+        var id = InheritedMethodIdentity(owner, selectedSourceIds);
         if (!TryPublishedMethodDefinition(DefinitionOf(owner), id, out var binding)) return null;
         // The lineage identifies the inherited view. If its MethodDef is also a
         // selectable declaration, use that row for the call and its projection.
@@ -3215,9 +3221,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         TryMembersByBirOwner(sourceOwner, out var semanticMembers);
         // The complete selected lineage names the producer's view. An overlap
         // is not evidence of the same declaration, and a direct selection wins.
-        var sourceIdentity = declarationId ?? (inheritedClosure is { Count: > 0 }
-            ? DeclarationIdentityBinding.InheritedProjectionId(ReflectedKotlinType.SourceName(sourceOwner), inheritedClosure)
-            : null);
+        var sourceIdentity = declarationId ?? InheritedMethodIdentity(sourceOwner, inheritedClosure);
+        if (sourceIdentity == null) return false;
         var declarations = (semanticMembers ?? new List<MemberBinding>())
             .Where(m => !m.IsStatic && (m.DeclarationId ?? m.PublishedPhysicalId) == sourceIdentity).ToList();
         if (declarations.Count > 1)

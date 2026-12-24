@@ -37,6 +37,14 @@ private class GenericMapMerger<V> {
         map.merge(key, value, remap)
 }
 
+private class StringKeyEntry<V>(override val key: String, override var value: V) : MutableMap.MutableEntry<String, V> {
+    override fun setValue(newValue: V): V {
+        val old = value
+        value = newValue
+        return old
+    }
+}
+
 // ---- il-mapdes : spread `*array` into a vararg ----------------------------------------------------------------
 fun varargSum(vararg xs: Int): Int { var s = 0; for (x in xs) s += x; return s }
 
@@ -142,6 +150,14 @@ class MapsTests {
         assertEquals("a,b", m.entries.map { it.key }.joinToString(","))
         for (entry in m.entries) entry.setValue(entry.value + 1)
         assertEquals("2,3", m.values.joinToString(","))
+
+        val entry: MutableMap.MutableEntry<String, Int> = StringKeyEntry("fixed", 3)
+        val readOnly: Map.Entry<String, Int> = entry
+        assertEquals("fixed", entry.key)
+        assertEquals(3, entry.value)
+        assertEquals("fixed", readOnly.key)
+        assertEquals(3, entry.setValue(4))
+        assertEquals(4, readOnly.value)
     }
 
     @TestAttribute

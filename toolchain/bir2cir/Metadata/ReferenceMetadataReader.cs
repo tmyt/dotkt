@@ -575,8 +575,10 @@ static class ReferenceMetadataReader
                                 ? projection.Row() : null,
                             FactoryFor = member?.Link is { Role: MethodRole.ConstructorFactory } factory
                                 ? $"{method.Module.ModuleVersionId:N}:{factory.Row():X8}" : null,
+                            // A published view belongs to this exact TypeDef, regardless of
+                            // Kotlin nesting, CLR relocation or a separate classifier carrier.
                             PublishedPhysicalId = member?.Link is { Role: MethodRole.Inherited } inherited
-                                ? DeclarationIdentityBinding.InheritedProjectionId(ownerFqn, inherited.Sources)
+                                ? DeclarationIdentityBinding.InheritedProjectionId(exactPhysicalOwner, inherited.Sources)
                                 : dotKtAuthored && declarationIdentity == null ? ReadMethodDefinitionId(method) : null,
                             SourceMethodDeclaration = member?.Link is { Role: MethodRole.InheritedProjection } view
                                 ? DeclarationIdentityBinding.InheritedProjectionId(
