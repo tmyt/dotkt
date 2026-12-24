@@ -4,7 +4,9 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 
 private class CastTarget
-private value class CastValue(val n: Int)
+value class CastValue(val n: Int)
+fun acceptValue(value: CastValue): Any? = value
+fun returnValue(): CastValue = unchecked(null)
 private interface CastFace
 
 private fun checkedString(value: Any?): String = value as String
@@ -43,6 +45,8 @@ class CheckedReferenceCastTests {
     fun explicitReferenceCastsRejectNullWithoutChangingOtherConversions() {
         expectNullCast { checkedString(null) }
         expectNullCast { checkedValue(null) }
+        expectNullCast { acceptValue(unchecked(null)) }
+        expectNullCast { returnValue() }
         assertEquals(7, (checkedValue(CastValue(7)) as CastValue).n)
         val missing: Any? = null
         assertEquals(null, missing as CastValue?)
