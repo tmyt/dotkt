@@ -105,6 +105,9 @@ static class ReferenceMetadataReader
         // Hierarchy edges record the image that defines the TypeDef.
         internal static ScanScope Defining(Assembly core, string compileStdlib = null) => new(core, name => name, compileStdlib);
 
+        internal bool IsDelegate(Type type) =>
+            ReferenceMetadataReader.IsDelegate(type, definition => definition.Assembly == CoreAssembly);
+
         // The compile stdlib is one declaration image whichever of its twin names a scope links it through.
         internal bool IsCompileStdlib(Type definition) => CompileStdlib != null && string.Equals(
             ManagedReferenceCatalog.PhysicalAssemblyName(LinkName(definition.Assembly.GetName().Name)),
@@ -200,17 +203,17 @@ static class ReferenceMetadataReader
         _ => new TypeKey(TypeKeyKind.Object),
     };
 
-    internal static TypeKey ParamKey(Type type)
+    internal static TypeKey ParamKey(Type type, ScanScope scan)
     {
-        if (type.IsByRef) return new TypeKey(TypeKeyKind.ByRef, Element: ParamKey(type.GetElementType()!));
-        if (type.IsArray) return new TypeKey(TypeKeyKind.Array, Element: ParamKey(type.GetElementType()!));
+        if (type.IsByRef) return new TypeKey(TypeKeyKind.ByRef, Element: ParamKey(type.GetElementType()!, scan));
+        if (type.IsArray) return new TypeKey(TypeKeyKind.Array, Element: ParamKey(type.GetElementType()!, scan));
         if (type.IsGenericParameter) return new TypeKey(TypeKeyKind.GenericParameter);
-        if (IsDelegate(type)) return new TypeKey(TypeKeyKind.Function);
+        if (scan.IsDelegate(type)) return new TypeKey(TypeKeyKind.Function);
         var arity = type.IsGenericType ? type.GetGenericArguments().Length : 0;
         if (type.IsConstructedGenericType)
         {
             var def = type.GetGenericTypeDefinition();
-            if (IsNullableDefinition(def)) return new TypeKey(TypeKeyKind.Nullable, Element: ParamKey(type.GetGenericArguments()[0]));
+            if (IsNullableDefinition(def)) return new TypeKey(TypeKeyKind.Nullable, Element: ParamKey(type.GetGenericArguments()[0], scan));
             return ParamKeyFqn(StripGenericArity(def.FullName ?? def.Name), arity);
         }
         return ParamKeyFqn(PrimitiveBirName(type) ?? StripGenericArity(type.FullName ?? type.Name), arity);
@@ -477,13 +480,13 @@ static class ReferenceMetadataReader
                         var nativeSignature = signatures.Method(method);
                         var valueMember = dotKtAuthored ? method.GetCustomAttributesData().SingleOrDefault(attribute =>
                             attribute.AttributeType.FullName == ValueRepresentationLowering.MemberAttribute) : null;
-                        var countRange = CountRangeOf(method);
+                        var countRange = CountRangeOf(method, scan);
                         var arrayFactoryKind = isFileClass && method.IsStatic
                             ? AttrStringArg(method.GetCustomAttributesData(), "kotlin.clr.ClrArrayFactory")
                             : null;
                         var arrayFactoryElementHint = arrayFactoryKind == null
                             ? null
-                            : ArrayElemHint(method.ReturnType);
+                            : ArrayElemHint(method.ReturnType, scan);
                         // @ClrConv (numeric primitive conversion): the call lowers to a CIL `conv` to the callee's OWN
                         // declared return type (toLong -> the emitted `kotlin.Long` type, ...). Read the marker + capture
                         // the return-type token here (the pre-lowering Kotlin FQN, from THIS reference/metadata dll), so
@@ -522,7 +525,7 @@ static class ReferenceMetadataReader
                             suspend,
                             isConv,
                             convTo,
-                            nativeSignature?.Return ?? TypeNodeOf(method.ReturnType, Declare),
+                            nativeSignature?.Return ?? TypeNodeOf(method.ReturnType, Declare, scan.IsDelegate),
                             method.GetGenericArguments().Length,
                             method.GetParameters().Select((p, i) => nativeSignature?.Parameters[i] ?? Declare(p.ParameterType)).ToArray(),
                             method.IsVirtual,
@@ -1473,14 +1476,14 @@ static class ReferenceMetadataReader
     // is not a concrete array (the generic `arrayOf<T>` returns `Array<T>` whose element is a type variable). Used only as
     // a last-resort element source for a concrete primitive factory call that carries neither a type argument nor a
     // `newArray` vararg wrapper — i.e. one whose vararg was written as a spread.
-    static string ArrayElemHint(Type retType)
+    static string ArrayElemHint(Type retType, ScanScope scan)
     {
         try
         {
             if (retType != null && retType.IsArray)
             {
                 var el = retType.GetElementType();
-                if (el != null && !el.IsGenericParameter && !el.HasElementType && !IsDelegate(el)
+                if (el != null && !el.IsGenericParameter && !el.HasElementType && !scan.IsDelegate(el)
                     && !(el.IsConstructedGenericType && IsNullableDefinition(el.GetGenericTypeDefinition())))
                     return PrimitiveBirName(el) ?? StripGenericArity((el.IsConstructedGenericType ? el.GetGenericTypeDefinition() : el).FullName ?? el.Name);
             }
@@ -1526,7 +1529,7 @@ static class ReferenceMetadataReader
     // count slot. The marker sits on the END parameter and names the START parameter. Keep the pair on the exact
     // declaration binding; a name/arity side index would recreate the overload collapse this metadata is meant to
     // avoid. Multiple markers or an invalid/non-earlier start are malformed compiler-provided stdlib metadata.
-    static (int Start, int End)? CountRangeOf(MethodBase method)
+    static (int Start, int End)? CountRangeOf(MethodBase method, ScanScope scan)
     {
         (int Start, int End)? result = null;
         var ps = method.GetParameters();
@@ -1541,8 +1544,8 @@ static class ReferenceMetadataReader
                 // The reference build preserves Kotlin primitive declaration types (`kotlin.Int`); runtime builds
                 // later lower those to System.Int32. Validate the shared semantic/physical primitive identity rather
                 // than requiring one build phase's spelling.
-                || ParamKey(ps[start].ParameterType).Kind != TypeKeyKind.Int32
-                || ParamKey(ps[end].ParameterType).Kind != TypeKeyKind.Int32)
+                || ParamKey(ps[start].ParameterType, scan).Kind != TypeKeyKind.Int32
+                || ParamKey(ps[end].ParameterType, scan).Kind != TypeKeyKind.Int32)
                 throw new InvalidDataException(
                     $"invalid @ClrCountFromExclusiveEnd on {method.DeclaringType?.FullName}.{method.Name} parameter {end}");
             result = (start, end);
@@ -1881,9 +1884,9 @@ static class ReferenceMetadataReader
     // node lacks a `ret` (a non-generic call — kotc emits `ret` only for a generic call). Covers the shapes StaticType
     // needs (Fqn+args for collection detect, nullable, array, primitive, tv); a delegate/func return is left null.
     // `declare` names each nominal TypeDef (and maps a core primitive) with the assembly that scopes it.
-    internal static TypeNode TypeNodeOf(Type type, Func<Type, TypeNode> declare)
+    internal static TypeNode TypeNodeOf(Type type, Func<Type, TypeNode> declare, Func<Type, bool> isDelegate)
     {
-        TypeNode Project(Type t) => TypeNodeOf(t, declare);
+        TypeNode Project(Type t) => TypeNodeOf(t, declare, isDelegate);
         if (type.IsByRef) return Project(type.GetElementType()!) is TypeNode e0 ? new TypeNode.ByRef(e0) : null;
         if (type.IsPointer) return Project(type.GetElementType()!) is TypeNode ep ? new TypeNode.Ptr(ep) : null;
         if (type.IsArray)
@@ -1892,13 +1895,12 @@ static class ReferenceMetadataReader
             return type.IsSZArray ? new TypeNode.Array(e1) : TypeNode.Array.General(e1, type.GetArrayRank());
         }
         if (type.IsGenericParameter) return null;   // an unresolved fn type-param: no useful static identity
-        if (IsDelegate(type)) return null;
+        if (isDelegate(type)) return null;
         if (type.IsConstructedGenericType)
         {
             var def = type.GetGenericTypeDefinition();
             var args = type.GetGenericArguments().Select(Project).ToArray();
             if (IsNullableDefinition(def)) return args[0] is TypeNode nv ? new TypeNode.Nullable(nv) : null;
-            if (IsFunc(def) || IsAction(def)) return null;
             if (declare(def) is not TypeNode.Fqn head) return null;
             return args.Any(a => a == null) ? head : head with { Args = args };
         }
@@ -2010,16 +2012,10 @@ static class ReferenceMetadataReader
         return prim != null ? new TypeNode.Fqn(prim) : Nominal(type);
     }
 
-    static bool IsFunc(Type type) =>
-        type.Namespace == "System" && type.Name.StartsWith("Func`", StringComparison.Ordinal);
-
     // Reference types live in a MetadataLoadContext and are not reference-equal to runtime typeof(...) values.
     // Nullable is a metadata identity, so recognize its generic definition by that identity at the reflection edge.
     static bool IsNullableDefinition(Type type) =>
         type?.IsGenericTypeDefinition == true && type.FullName == "System.Nullable`1";
-
-    static bool IsAction(Type type) =>
-        type.Namespace == "System" && type.Name.StartsWith("Action`", StringComparison.Ordinal);
 
     static string DelegateFamily(Type type)
     {
@@ -2039,10 +2035,12 @@ static class ReferenceMetadataReader
         return null;
     }
 
-    internal static bool IsDelegate(Type type)
+    // A foreign class may declare the same full name. The active scan or
+    // binding universe must establish that the base belongs to its core image.
+    internal static bool IsDelegate(Type type, Func<Type, bool> isCoreDefinition)
     {
         for (var cur = type; cur != null; cur = cur.BaseType)
-            if (cur.FullName == "System.MulticastDelegate")
+            if (cur.FullName == "System.MulticastDelegate" && isCoreDefinition(cur))
                 return true;
         return false;
     }

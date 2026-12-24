@@ -126,15 +126,4 @@ static partial class ClrMemberResolution
     internal static TypeNode DeclaringTypeRef(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, MemberInfo member, Type openOwner, TypeNode[] ownerArgs,
         bool? ownerArgumentsAreMethodSlots = null)
         => ClrMemberReferences.DeclaringTypeRef(bindingReferences, bindingLocalTypes, member, openOwner, ownerArgs, ownerArgumentsAreMethodSlots);
-
-    static bool IsDelegate(Type t)
-    {
-        try
-        {
-            for (var b = t.BaseType; b != null; b = b.BaseType)
-                if (b.FullName == "System.MulticastDelegate") return true;
-        }
-        catch { /* a reference whose base chain does not load is simply not a delegate here */ }
-        return false;
-    }
 }

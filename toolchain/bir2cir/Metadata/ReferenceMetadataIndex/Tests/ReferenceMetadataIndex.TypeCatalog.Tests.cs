@@ -174,11 +174,12 @@ sealed partial class ReferenceMetadataIndex
         var generic = ReferenceMetadataReader.ParamKey(new TypeNode.Fqn("System.Action`1"));
         var constructed = ReferenceMetadataReader.ParamKey(new TypeNode.Fqn("System.Action", [new TypeNode.Fqn("System.String")]));
         // Reflected delegates key as Function; Tuple/Tuple`1 exercise the reflected nominal side.
+        var scan = ReferenceMetadataReader.ScanScope.Defining(typeof(object).Assembly);
         Require(plain != generic && generic == constructed
-            && ReferenceMetadataReader.ParamKey(new TypeNode.Fqn("System.Tuple")) == ReferenceMetadataReader.ParamKey(typeof(Tuple))
+            && ReferenceMetadataReader.ParamKey(new TypeNode.Fqn("System.Tuple")) == ReferenceMetadataReader.ParamKey(typeof(Tuple), scan)
             && ReferenceMetadataReader.ParamKey(new TypeNode.Fqn("System.Tuple", [new TypeNode.Fqn("System.String")]))
-                == ReferenceMetadataReader.ParamKey(typeof(Tuple<string>))
-            && ReferenceMetadataReader.ParamKey(typeof(Tuple)) != ReferenceMetadataReader.ParamKey(typeof(Tuple<string>)),
+                == ReferenceMetadataReader.ParamKey(typeof(Tuple<string>), scan)
+            && ReferenceMetadataReader.ParamKey(typeof(Tuple), scan) != ReferenceMetadataReader.ParamKey(typeof(Tuple<string>), scan),
             "a signature key dropped generic arity");
         Require(!DeclarationDescribesCall(new TypeNode.Fqn("System.Action"), new TypeNode.Fqn("System.Action`1")),
             "a declaration of Action described a call of Action<T>");
