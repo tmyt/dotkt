@@ -243,19 +243,16 @@ static partial class RoundtripMetadata
             RichEnum = new([.. fact.Entries.Value.Select(entry => entry.Name.Value)],
                 new byte[(4 + fact.Entries.Value.Length) * sizeof(int)]),
         };
-        // Runtime reflection needs only these four selected member names. Do not
+        // Runtime reflection needs only the two selected static methods. Do not
         // introduce a runtime dependency on the compiler's BIR codec or inflater.
         var text = new TypeNode.Fqn("System.String");
-        var storage = (BirClassDefinition)type;
-        var name = EnumValueLowering.RichInstanceField(storage, fact.Name.Value);
-        var ordinal = EnumValueLowering.RichInstanceField(storage, fact.Ordinal.Value);
         var values = EnumIntrinsicLowering.RichEnumMethod(type, fact.Values.Value);
         var parse = EnumIntrinsicLowering.RichEnumMethod(type, fact.ValueOf.Value);
         AppendHeader(type, new BirAttribute {
             Attr = new TypeNode.Fqn(AKEnumRuntimeApi),
             LocalCtorIndex = CompilerCarrierConstructorIndex,
-            ArgTypes = new TypeNode[] { text, text, text, text },
-            Args = new[] { name.Name, ordinal.Name, values.Name, parse.Name }.Select(s =>
+            ArgTypes = new TypeNode[] { text, text },
+            Args = new[] { values.Name, parse.Name }.Select(s =>
                 (IBirAttributeValue)new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral(s.Value) }).ToArray(),
         });
     }

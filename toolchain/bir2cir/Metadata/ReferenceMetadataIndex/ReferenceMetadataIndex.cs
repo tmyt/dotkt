@@ -4014,8 +4014,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // to type a USE as `Subst(Erase(declaredKotlinType(slot)), typeArgs)`. Two sources, in order, per slot:
     //   * the erased role in `[KotlinDotKtAbi]` — the pre-erasure Kotlin TypeNode NullableGenericErasure recorded
     //     on that slot, present iff this slot is one the erasure rewrote;
-    //   * otherwise the PHYSICAL declaration (`ParamTypeNodes`/`ReturnTypeNode`), which IS `Erase(declared)` by
-    //     construction, with generic parameters retained as `Tv`. Where the reader may only state open slots, a
+    //   * otherwise the physical declaration, retaining a selected parameter's exact nullable wrapper when
+    //     its reference type represents the bare element. Where the reader may only state open slots, a
     //     Tv-FREE physical slot is refused: the one thing it could contribute is a bare `System.Object`, and an
     //     `object` with no carrier beside it is indistinguishable from a declared `Any`.
     // `paramsRefused[i]` marks a parameter whose carrier the reader deliberately would not state; unlike an absent
@@ -4245,6 +4245,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             var parameter = member.ParamTypeNodes[i];
             var carrier = member.NullableGenericParams?[i];
+            // The reference assembly can represent a value alias as a class.
+            // Its CLI parameter then lacks the nullable wrapper that the selected
+            // Kotlin slot carries and the runtime value representation requires.
+            if (selectedDeclaration
+                && member.KotlinParameterTypes?[i] is TypeNode.Nullable { Of: TypeNode.Fqn element } nullable
+                && element == parameter)
+                parameter = nullable;
             parameters[i] = physicalOverride ? new(physical.Parameters[i], false)
                 : !property && IsExistentialValueParameter(parameter) ? new(parameter, false)
                 : explicitNullableFrame ? FramedSlot(carrier, parameter, !physicalSignature)

@@ -5,6 +5,8 @@ package DotKt.Runtime.CompilerServices
 @PublishedApi
 internal interface KotlinEnumComparison {
     fun compareEnumTo(other: Any): Int
+    fun readEnumName(): String
+    fun readEnumOrdinal(): Int
 }
 
 @PublishedApi
@@ -123,7 +125,6 @@ private interface EnumRuntimeField {
 private enum class EnumRuntimeBindingFlags(value: Int) {
     DECLARED_STATIC_PUBLIC(26),
     DECLARED_STATIC_PUBLIC_NON_PUBLIC(58),
-    DECLARED_INSTANCE_PUBLIC_NON_PUBLIC(54),
 }
 
 @kotlin.clr.ClrTypeAlias("System.Reflection.MethodInfo")
@@ -152,9 +153,6 @@ private interface EnumRuntimeType {
 
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Assembly")
     val assembly: EnumRuntimeAssembly
-
-    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "BaseType")
-    val baseType: EnumRuntimeType?
 
     @kotlin.clr.ClrIntrinsic("GetFields")
     fun getFields(flags: EnumRuntimeBindingFlags): Array<EnumRuntimeField>
@@ -217,33 +215,12 @@ internal fun kotlinEnumCompareTo(receiver: Any, other: Any): Int {
 
 @PublishedApi
 internal fun kotlinEnumName(value: Any): String =
-    if (value is KotlinEnumComparison)
-        value.enumRuntimeType().richEnumInstanceField(0).getValue(value) as String
-    else value.toString()
-
-// Entry bodies are subclasses; the declaring enum's carrier owns the physical storage identity.
-private fun EnumRuntimeType.richEnumInstanceField(api: Int): EnumRuntimeField {
-    var declaringType = this
-    while (true) {
-        val attributes = declaringType.getCustomAttributesData()
-        for (index in 0 until attributes.count) {
-            val attribute = attributes[index]
-            if (!attribute.isCompilerCarrier(RICH_ENUM_API, declaringType.assembly) ||
-                !declaringType.assembly.isCompilerAssembly()) continue
-            val fieldName = attribute.constructorArguments[api].value as String
-            for (field in declaringType.getFields(EnumRuntimeBindingFlags.DECLARED_INSTANCE_PUBLIC_NON_PUBLIC))
-                if (field.name == fieldName) return field
-            error("Missing enum $api field")
-        }
-        declaringType = declaringType.baseType ?: error("Missing enum declaration metadata")
-    }
-}
+    if (value is KotlinEnumComparison) value.readEnumName() else value.toString()
 
 @PublishedApi
 internal fun kotlinEnumOrdinal(value: Any): Int {
+    if (value is KotlinEnumComparison) return value.readEnumOrdinal()
     val type = value.enumRuntimeType()
-    if (value is KotlinEnumComparison)
-        return type.richEnumInstanceField(1).getValue(value) as Int
     // .NET 7+ returns fields in metadata order, matching the FieldDef sequence used by dll2klib.
     val fields = type.getFields(EnumRuntimeBindingFlags.DECLARED_STATIC_PUBLIC_NON_PUBLIC)
     val explicit = type.hasExplicitOrder()
@@ -266,7 +243,7 @@ internal fun kotlinEnumValues(typeToken: Any): Any {
         for (index in 0 until attributes.count) {
             val attribute = attributes[index]
             if (!attribute.isCompilerCarrier(RICH_ENUM_API, type.assembly)) continue
-            val api = attribute.constructorArguments[2].value as String
+            val api = attribute.constructorArguments[0].value as String
             val method = type.enumValuesMethod(api)
             try { return method.invoke(null, emptyArray())!! }
             catch (failure: StarProjectionInvocationException) { throw (failure.innerException ?: failure) }
@@ -297,7 +274,7 @@ internal fun kotlinEnumValueOf(typeToken: Any, name: String): Any {
         for (index in 0 until attributes.count) {
             val attribute = attributes[index]
             if (attribute.isCompilerCarrier(RICH_ENUM_API, type.assembly)) {
-                val method = type.enumStaticMethod(attribute.constructorArguments[3].value as String, true)
+                val method = type.enumStaticMethod(attribute.constructorArguments[1].value as String, true)
                 try { return method.invoke(null, arrayOf<Any?>(name))!! }
                 catch (failure: StarProjectionInvocationException) { throw (failure.innerException ?: failure) }
             }

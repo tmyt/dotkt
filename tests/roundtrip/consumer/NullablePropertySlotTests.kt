@@ -3,15 +3,31 @@ import nullablepropertyslots.Source
 import nullablepropertyslots.DerivedSource
 import nullablepropertyslots.MutableSource
 import nullablepropertyslots.BaseSource
+import nullablepropertyslots.NullableResults
+import nullablepropertyslots.lengthOf
+import nullablepropertyslots.sizeOf
 
 private class ImportedNullableIntProperty(override val item: Int?) : Source<Int?>
 private class ImportedNullableLongProperty(override val item: Long?) : DerivedSource<Long?>
 private class ImportedNullableStringProperty(override val item: String?) : Source<String?>
 private class ImportedMutableNullableProperty(override var item: Int?) : MutableSource<Int?>
 private class ImportedAbstractNullableProperty(override val item: Int?) : BaseSource<Int?>()
+private class NarrowResults(override val length: Long) : NullableResults() {
+    override fun size(): Int = 7
+}
 private fun <T> readImportedNullableProperty(value: Source<T>): T = value.item
 
 class NullablePropertySlotTests {
+    @TestAttribute
+    fun importedClassPreservesNarrowedValueResults() {
+        val direct = NarrowResults(3L)
+        val base: NullableResults = direct
+        check(direct.length == 3L && direct.size() == 7)
+        check(lengthOf(base) == 3L && base.length == 3L)
+        check(sizeOf(base) == 7 && base.size() == 7)
+        check(base.size(11) == 11)
+    }
+
     @TestAttribute
     fun importedMutableNullablePropertySlotsRoundTripWrites() {
         val direct = ImportedMutableNullableProperty(42)
