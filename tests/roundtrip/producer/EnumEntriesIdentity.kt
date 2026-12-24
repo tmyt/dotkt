@@ -3,6 +3,8 @@ package roundtrip.entriesidentity
 import kotlin.enums.EnumEntries
 
 enum class IdentityEntry { FIRST, SECOND }
+fun boxedFirst(): Any = IdentityEntry.FIRST
+fun <T> erasedEntry(values: Array<T>): Any? = values[0]
 private var entryTrace = ""
 fun resetEntryTrace() { entryTrace = "" }
 fun readEntryTrace(): String = entryTrace

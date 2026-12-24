@@ -101,7 +101,7 @@ static partial class RoundtripMetadata
             throw new InvalidOperationException("The reference contract lost its selected slot or invoker before linking");
         ExpectNames(rich.Attrs.Value, ANullableCtx, AKEnumRuntimeApi, typeCarrier);
         ExpectNames(value.Attrs.Value, ANullableCtx, typeCarrier);
-        ExpectNames(enumeration.Attrs.Value, AKBasicEnum, typeCarrier);
+        ExpectNames(enumeration.Attrs.Value, typeCarrier);
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
         ExpectTypeMetadata(owner, new(KotlinTypeRole.Authored, InnerCaptured: 1,
             Hierarchy: source.MergeVariances(new Dictionary<int, string> { [0] = "out" }).ToHierarchyMetadata(),
@@ -121,7 +121,6 @@ static partial class RoundtripMetadata
         if (!context.AttrExternal.OrDefault() || context.AttrAssembly.Value != "System.Runtime"
             || context.Args.Value[0] is not BirAttributeLiteral { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } })
             throw new InvalidOperationException("Typed type headers lost external nullability");
-        ExpectBasicEnumMarker(enumeration);
         if (!rich.Attrs.Value[1].Args.Value.Select(arg =>
                 ((BirLiteral.TextLiteral)((BirAttributeLiteral)arg).Value.Value).Value)
             .SequenceEqual(new[] { "Cases", "ParseCase" }))
@@ -259,12 +258,11 @@ static partial class RoundtripMetadata
         ExpectNames(representation.Attrs.Value, "Probe.UserAttribute", TypeMetadataCodec.AttributeName);
         ExpectNames(rich.Attrs.Value, AKEnumRuntimeApi, TypeMetadataCodec.AttributeName);
         ExpectNames(late.Attrs.OrEmpty());
-        ExpectNames(enumeration.Attrs.Value, AKBasicEnum, TypeMetadataCodec.AttributeName);
+        ExpectNames(enumeration.Attrs.Value, TypeMetadataCodec.AttributeName);
         ExpectNames(empty.Attrs.Value, TypeMetadataCodec.AttributeName);
         ExpectTypeMetadata(empty, new(KotlinTypeRole.Authored));
         ExpectTypeMetadata(rich, new(KotlinTypeRole.Authored, RichEnum: new([], new byte[4 * sizeof(int)])));
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
-        ExpectBasicEnumMarker(enumeration);
         ExpectTypeMetadata(representation, new(Representation: new TypeNode.Fqn("Probe.Source")));
         if (!ReferenceEquals(representation.Attrs.Value[0], user)
             || representation.KotlinType.IsPresent || rich.RichEnum.IsPresent
@@ -291,11 +289,5 @@ static partial class RoundtripMetadata
             throw new InvalidOperationException("Type header did not consume and publish exact type metadata");
     }
 
-    static void ExpectBasicEnumMarker(IBirTypeDeclaration type)
-    {
-        var attribute = type.Attrs.Value.Single(value => value.Attr.Value == new TypeNode.Fqn(AKBasicEnum));
-        if (attribute.ArgTypes.Value.Length != 0 || attribute.Args.Value.Length != 0)
-            throw new InvalidOperationException("The Kotlin enum marker must not contain native enum values");
-    }
 
 }

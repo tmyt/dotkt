@@ -15,6 +15,8 @@ class ExplicitClrEnumRoundtripTests {
     fun orderedValuesAndPhysicalConstantsSurviveDllToKlibRoundtrip() {
         assertEquals(40, Convert.ToInt32(importedFolderDefault()))
         val values = OrderedCode.values()
+        val negative: Any = OrderedCode.NEGATIVE
+        check(negative === values[1] && negative !== values[0])
         assertEquals("FIRST", values[0].name)
         assertEquals("NEGATIVE", values[1].name)
         assertEquals("ZERO", values[2].name)

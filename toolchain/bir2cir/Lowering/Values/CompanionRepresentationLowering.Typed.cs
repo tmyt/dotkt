@@ -82,7 +82,7 @@ static partial class CompanionRepresentationLowering
                 .Where(alias => alias.Token != null).GroupBy(alias => alias.Token).Where(group => group.Count() == 1)
                 .ToDictionary(group => group.Single().Owner, group => group.Key, StringComparer.Ordinal);
             var external = associations.Where(a => unique.ContainsKey(a.OwnerName)).Select(a =>
-                CompanionLink(references, RoundtripMetadata.RuntimeAliasedCompanionAttribute, unique[a.OwnerName], new TypeNode.Fqn(a.PhysicalName))).ToArray();
+                RoundtripMetadata.TypeLink(references, RoundtripMetadata.RuntimeAliasedCompanionAttribute, unique[a.OwnerName], new TypeNode.Fqn(a.PhysicalName))).ToArray();
             if (external.Length != 0) roots[0].AssemblyAttrs = roots[0].AssemblyAttrs.OrEmpty().Concat(external).ToArray();
         }
         var moved = associations.Select(association => association.SemanticName).ToHashSet(StringComparer.Ordinal);
@@ -124,14 +124,6 @@ static partial class CompanionRepresentationLowering
     static string Required(string value, string key) => value
         ?? throw new InvalidOperationException($"malformed companion fact: '{key}' is required");
 
-    static BirAttribute CompanionLink(ReferenceMetadataIndex references, string name, params TypeNode.Fqn[] types) => new() {
-        Attr = new TypeNode.Fqn(name),
-        LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
-        ArgTypes = types.Select(_ => (TypeNode)references.PlatformTypeNode("System.Type")).ToArray(),
-        Args = types.Select(type => (IBirAttributeValue)new BirClassReference {
-            Type = type, DefinitionToken = true,
-        }).ToArray(),
-    };
 
     static string PhysicalMetadataName(IBirTypeDeclaration type, Func<string, IBirTypeDeclaration> resolveOwner)
     {
@@ -156,7 +148,7 @@ static partial class CompanionRepresentationLowering
         companion.CompanionCarrier = new BirCompanionCarrier {
             Owner = association.KotlinOwnerName, Name = association.SourceName, Visibility = association.Visibility,
         };
-        owner.Attrs = owner.Attrs.OrEmpty().Append(CompanionLink(references, RoundtripMetadata.RuntimeCompanionAttribute,
+        owner.Attrs = owner.Attrs.OrEmpty().Append(RoundtripMetadata.TypeLink(references, RoundtripMetadata.RuntimeCompanionAttribute,
             new TypeNode.Fqn(association.PhysicalName))).ToArray();
         if (owner.Kind.OrDefault() == "enum") return;
         if (owner.Fields.OrEmpty().Any(field => field.Name.OrDefault() == association.SourceName))

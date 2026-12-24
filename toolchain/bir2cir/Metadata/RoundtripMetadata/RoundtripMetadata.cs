@@ -26,7 +26,6 @@ static partial class RoundtripMetadata
     internal const string RuntimeClassifierAttribute = CompilerCarrierCatalog.ClassifierIdentity;
     internal const string RuntimeCompanionAttribute = CompilerCarrierCatalog.CompanionInstance;
     internal const string RuntimeAliasedCompanionAttribute = CompilerCarrierCatalog.AliasedCompanionInstance;
-    const string AKBasicEnum = CompilerCarrierCatalog.BasicEnum;
     const string AKBasicEnumOrdinal = CompilerCarrierCatalog.BasicEnumOrdinal;
     internal static void PublishAssemblyOrigin(BirFileDeclaration file)
     {

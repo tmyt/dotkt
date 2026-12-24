@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Kotlin enum entries now retain their reference identity across boxing,
+including generic calls and atomic compare-and-set. Simple enums keep
+their native CLR enum representation.
+
 ## 0.9.42-beta2 (2026-12-24)
 
 Generic interface calls with function parameters no longer fail to load

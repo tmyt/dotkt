@@ -2750,8 +2750,15 @@ static void VerifyDll(string path)
         "explicit Kotlin enum is not physically based on System.Enum");
     var marker = explicitEnumDefinition.GetCustomAttributes().Select(md.GetCustomAttribute)
         .Single(attribute => AttributeName(md, attribute) == BasicEnumAttribute);
-    Require(md.GetBlobBytes(marker.Value) is [1, 0, 0, 0],
-        "producer must not copy enum storage or literal values into the Kotlin enum marker");
+    var link = md.GetBlobReader(marker.Value);
+    Require(link.ReadUInt16() == 1, "enum box holder link has an invalid prolog");
+    var holderName = link.ReadSerializedString();
+    var holder = md.GetTypeDefinition(md.TypeDefinitions.Single(h => DefinitionName(md, h) == holderName));
+    var boxes = holder.GetFields().Select(md.GetFieldDefinition).ToArray();
+    const FieldAttributes boxFlags = FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.InitOnly;
+    Require(link.ReadUInt16() == 0 && link.RemainingBytes == 0 && boxes.Length == 3 &&
+        boxes.All(f => (f.Attributes & boxFlags) == boxFlags && md.GetBlobBytes(f.Signature) is [0x06, 0x1c]),
+        "the enum link must select one readonly object field per entry outside the enum");
     var explicitFields = explicitEnumDefinition.GetFields()
         .ToDictionary(handle => md.GetString(md.GetFieldDefinition(handle).Name), StringComparer.Ordinal);
     Require(md.GetBlobBytes(md.GetFieldDefinition(explicitFields["value__"]).Signature)

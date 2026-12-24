@@ -55,7 +55,10 @@ public fun <T> iteratorOverEnumerator(enumerator: ClrEnumerator<T>): Iterator<T>
  *  so StarProjectionLowering's `.iterator()` binding must wrap THIS enumerator, not the generic one above, while
  *  still producing a genuine `Iterator<Any?>` (so the ordinary hasNext/next consumer dispatch — which re-points
  *  at the REAL referenced `kotlin.collections.Iterator<E>` — resolves against an object that actually implements it). */
-internal class KotlinIteratorOverRawEnumerator(private val e: ClrRawEnumerator) : Iterator<Any?> {
+internal class KotlinIteratorOverRawEnumerator(
+    private val e: ClrRawEnumerator,
+    private val selected: DotKt.Runtime.CompilerServices.ProjectedEnumeratorCurrent? = null
+) : Iterator<Any?> {
     private var state: Int = 0   // 0 = unknown, 1 = has current buffered, 2 = done
     override fun hasNext(): Boolean {
         if (state == 1) return true
@@ -65,7 +68,7 @@ internal class KotlinIteratorOverRawEnumerator(private val e: ClrRawEnumerator) 
     override fun next(): Any? {
         if (!hasNext()) throw NoSuchElementException()
         state = 0
-        return e.current()
+        return if (selected == null) e.current() else selected.current()
     }
 }
 

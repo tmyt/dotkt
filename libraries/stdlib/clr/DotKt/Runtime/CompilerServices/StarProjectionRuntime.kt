@@ -461,7 +461,7 @@ private fun hasFunctionOperand(arguments: Array<Any?>): Boolean {
 }
 
 internal fun StarProjectionMethod.invokeOperands(receiver: Any?, arguments: Array<Any?>): Any? =
-    invoke(receiver, if (hasFunctionOperand(arguments)) functionOperands(arguments, getParameters()) else arguments)
+    kotlinEnumBox(invoke(receiver, if (hasFunctionOperand(arguments)) functionOperands(arguments, getParameters()) else arguments), returnType)
 
 @PublishedApi
 internal fun starProjectionInvoke(
@@ -811,7 +811,9 @@ internal fun starProjectionInvokeUnit(
 internal fun starProjectionInvokeDelegate(receiver: Any?, arguments: Array<Any?>): Any? = try {
     val operands = if (!hasFunctionOperand(arguments)) arguments
         else functionOperands(arguments, receiver!!.starProjectionRuntimeType().functionInvoke("Invoke")!!.getParameters())
-    (receiver as StarProjectionDelegate).dynamicInvoke(operands)
+    val result = (receiver as StarProjectionDelegate).dynamicInvoke(operands)
+    if (result is NativeEnumValue) kotlinEnumBox(result, receiver.starProjectionRuntimeType().functionInvoke("Invoke")!!.returnType)
+    else result
 } catch (failure: StarProjectionInvocationException) {
     throw (failure.innerException ?: failure)
 }
@@ -898,7 +900,10 @@ internal fun starProjectionGetField(
     receiver: Any,
     definition: StarProjectionField,
     closedViewHint: StarProjectionType?,
-): Any? = starProjectionCloseField(receiver, definition, closedViewHint).getValue(receiver)
+): Any? {
+    val field = starProjectionCloseField(receiver, definition, closedViewHint)
+    return kotlinEnumBox(field.getValue(receiver), field.fieldType)
+}
 
 @PublishedApi
 internal fun starProjectionSetField(
@@ -1314,7 +1319,7 @@ internal class ProjectedEnumeratorCurrent internal constructor(
         // foreign cursor's raw Current can disagree with its selected generic slot.
         if (enumerator is KotlinErasedEnumerator) return enumerator.dotktCurrentValue()
         return try {
-            getter.invoke(enumerator, projectedNoArguments)
+            kotlinEnumBox(getter.invoke(enumerator, projectedNoArguments), getter.returnType)
         } catch (failure: StarProjectionInvocationException) {
             throw (failure.innerException ?: failure)
         }
@@ -1324,6 +1329,18 @@ internal class ProjectedEnumeratorCurrent internal constructor(
 @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
 internal fun projectedEnumeratorCurrent(enumerator: Any, selectedGetEnumerator: StarProjectionMethod): ProjectedEnumeratorCurrent =
     ProjectedEnumeratorCurrent(enumerator, erasedProjectedMethod(selectedGetEnumerator.returnType, "get_Current", 0))
+
+@PublishedApi
+internal fun projectedViewIterator(receiver: Any, preferredView: Any?, family: Int): Iterator<Any?>? {
+    val selection = projectedViewSelection(receiver, preferredView as StarProjectionType?, family)
+    if (selection.view == null) {
+        if (family == 1) throw UnsupportedOperationException("Projected receiver has no CLR Set surface")
+        return null
+    }
+    val cursor = projectedViewEnumerator(receiver, selection)
+    return kotlin.collections.KotlinIteratorOverRawEnumerator(cursor as kotlin.collections.ClrRawEnumerator,
+        projectedEnumeratorCurrent(cursor, selection.enumerator()))
+}
 
 @PublishedApi
 internal fun projectedViewEnumeratorErased(receiver: Any, preferredView: Any?, family: Int): Any? {
@@ -1416,7 +1433,8 @@ internal fun projectedListItemGetter(list: StarProjectionType): StarProjectionMe
     erasedProjectedMethod(list, "get_Item", 1)
 
 private fun projectedListItem(receiver: Any, selection: ProjectedViewSelection, index: Int): Any? = try {
-    selection.item().invoke(receiver, arrayOf(index))
+    val getter = selection.item()
+    kotlinEnumBox(getter.invoke(receiver, arrayOf(index)), getter.returnType)
 } catch (failure: StarProjectionInvocationException) {
     throw (failure.innerException ?: failure)
 }
