@@ -5,6 +5,8 @@ import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 import roundtrip.entriesidentity.CompanionIdentityEntry
 import roundtrip.entriesidentity.IdentityEntry
+import roundtrip.entriesidentity.boxedFirst
+import roundtrip.entriesidentity.erasedEntry
 import roundtrip.entriesidentity.entries
 import roundtrip.entriesidentity.entryArgument
 import roundtrip.entriesidentity.entrySource
@@ -16,6 +18,9 @@ class EnumEntriesIdentityRoundtripTests {
     @TestAttribute
     fun importedEntriesDeclarationsRetainEvaluation() {
         resetEntryTrace()
+        val first = boxedFirst()
+        check(first === IdentityEntry.FIRST)
+        check(first === erasedEntry(arrayOf(IdentityEntry.FIRST)))
         val functionResult = entries()
         assertEquals("f", readEntryTrace())
         val propertyResult = entries

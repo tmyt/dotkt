@@ -35,6 +35,9 @@ private enum class ImportedOrderKotlinControl(value: Int) { FIRST(10), SECOND(-4
 class ImportedEnumLiteralTests {
     @TestAttribute
     fun nativeEntriesAreCachedListValuesAndPreserveAliasSlots() {
+        val first: Any = TopCode.Sparse
+        val second: Any = TopCode.Sparse
+        check(first !== second)
         val entries = relayImportedEntries(importedOrderEntries<TopCode>())
         assertEquals(true, entries === enumEntries<TopCode>())
         assertEquals(true, entries === TopCode.entries)

@@ -199,9 +199,9 @@ internal fun allocateProjectedArray(ordinary: StarProjectionType, element: StarP
 
 @PublishedApi
 internal fun readProjectedArray(array: ProjectedArrayVector, index: Int): Any? {
-    val state = stateOf(array) ?: return array.read(index)
+    val state = stateOf(array) ?: return array.readElement(index)
     enterArrayState(state)
-    try { return state.overrides?.get(index) ?: array.read(index) }
+    try { return state.overrides?.get(index) ?: array.readElement(index) }
     finally { exitArrayState(state) }
 }
 

@@ -22,6 +22,7 @@ static partial class TypedPhysicalValueCoercion
         Func<TypeNode.Fqn, TypeNode.Fqn, bool> referencedCarrier = null, ReferenceMetadataIndex references = null)
     {
         var index = new Index(roots, unitValue) {
+            Boxes = references != null && localTypes != null ? new EnumEntryBoxes(roots, localTypes, references, referenceBuild) : null,
             LocalTypes = localTypes,
             IsValue = isValue, ReferenceBuild = referenceBuild, Declarations = declarations,
             IsReferenceOwner = isReferenceOwner ?? (_ => false),
@@ -43,6 +44,7 @@ static partial class TypedPhysicalValueCoercion
             // boundary. Visit each appended declaration once, in creation order.
             for (var i = 0; i < root.Types.OrEmpty().Length; i++) RewriteType(root.Types.Value[i], index);
         }
+        index.Boxes?.Publish();
     }
 
     internal static Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> ResultTypeOracle(
@@ -87,6 +89,7 @@ static partial class TypedPhysicalValueCoercion
         internal Func<TypeNode.Fqn, bool> IsExistentialOwner = _ => false;
         internal Func<TypeNode.Fqn, bool> IsNativeReference = _ => false;
         internal Func<TypeNode.Fqn, TypeNode.Fqn, bool> ReferencedCarrier;
+        internal EnumEntryBoxes Boxes;
         internal bool ReferenceBuild;
         internal bool LocalFunctionRuntime;
         internal ReferenceMetadataIndex References;
@@ -391,7 +394,7 @@ static partial class TypedPhysicalValueCoercion
             if (Underlying(source) is TypeNode.Fn { Suspend: false } function
                 && function.DelegateParams.Length == selectedFunction.DelegateParams.Length)
                 return index.DelegateAdapters.AdaptFunctionView(index.Document, value, selectedFunction, slot, function, nativeExport: nativeExport);
-            if (FunctionViewOperand(Graph(value), source, selected, index) is IBirExpression view)
+            if (RepresentationOperand(Graph(value), source, selected, index) is IBirExpression view)
                 return index.DelegateAdapters.AdaptFunctionView(index.Document, view, selectedFunction, slot, nativeExport: nativeExport);
         }
         return Expression(Coerce(Graph(value), target, scope, index));
@@ -496,7 +499,7 @@ static partial class TypedPhysicalValueCoercion
         if (value is IBirExpression expression
             && index.DelegateAdapters?.AdaptUnitDelegateValue(index.LocalCarriers, index.Document, expression, got, target) is { } adapter)
             return Graph(adapter);
-        if (FunctionViewOperand(value, got, target, index) is { } view) return Cast(view, target);
+        if (RepresentationOperand(value, got, target, index) is { } view) return Cast(view, target);
         return NeedsConversion(got, target, index) ? Cast(value, target) : value;
     }
 
@@ -530,6 +533,22 @@ static partial class TypedPhysicalValueCoercion
             throw new InvalidOperationException($"Cannot pass this location by reference: its CLR storage type '{FieldLegality.Render(storage)}' differs from the required pointee '{FieldLegality.Render(requested)}'");
     }
 
+    static BirGraphValue RepresentationOperand(BirGraphValue value, TypeNode source, TypeNode target, Index index)
+    {
+        var view = FunctionViewOperand(value, source, target, index);
+        if (index.Boxes == null || index.ReferenceBuild || value == null || source == null
+            || !NeedsBox(source, index.IsValue) || !IsReferenceSlot(target, index.IsValue)) return view;
+        var slot = Underlying(ClrDeclarationMatching.StructuralNullable(source, index.References));
+        if (slot is TypeNode.Fqn item && index.Boxes.Owns(item, index.References))
+        {
+            if (item.DeclarationAssembly == null && value is BirEnumValue literal)
+                return index.Boxes.Literal(literal, item);
+        }
+        else if (slot is not TypeNode.Tv) return view;
+        return LocalRuntimeStaticCalls.Call("DotKt.Runtime.CompilerServices.EnumRuntimeKt", "kotlinEnumBox",
+            Object, [Object, index.ReflectionType], null, Cast(view ?? value, Object), new BirClassReference { Type = slot });
+    }
+
     // Explicit casts, assignments, calls and returns must agree on what a Kotlin
     // function value is. In particular a nominal object is never itself a delegate.
     static BirGraphValue FunctionViewOperand(BirGraphValue value, TypeNode source, TypeNode target, Index index)
@@ -539,7 +558,7 @@ static partial class TypedPhysicalValueCoercion
         if ((to is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" } or TypeNode.Tv)
             && value is IBirExpression produced && index.DelegateAdapters?.ImportNestedFunction(index.Document,
                 produced, SelectedFunctionResult(value), from) is {} imported)
-            return to is TypeNode.Tv ? FunctionViewOperand(Graph(imported), Object, target, index) : Graph(imported);
+            return to is TypeNode.Tv ? RepresentationOperand(Graph(imported), Object, target, index) : Graph(imported);
         // A native member projected as a Kotlin function still returns its exact
         // CLR delegate. Use the same callable view for storage and for type tests;
         // a nominal CLR delegate is not implicitly a Kotlin function of like arity.
@@ -1405,7 +1424,7 @@ static partial class TypedPhysicalValueCoercion
             return Cross(value, target, foreign && MayHoldArray(target, index), selected);
         }
         OptionalField<IBirExpression> AsKotlinObject(OptionalField<IBirExpression> value) =>
-            value.HasValue && FunctionViewOperand(Graph(value.Value), ExprType(Graph(value.Value), scope, index), Object, index)
+            value.HasValue && RepresentationOperand(Graph(value.Value), ExprType(Graph(value.Value), scope, index), Object, index)
                 is { } original ? Field(Expression(original)) : value;
         OptionalField<IBirExpression> ReturnValue(OptionalField<IBirExpression> value) =>
             scope.NativeCallbackReturn is { } fn && value.HasValue
@@ -1422,7 +1441,7 @@ static partial class TypedPhysicalValueCoercion
                 ValidateNativePointerConversion(ExprType(Graph(value.Lhs.OrDefault()), scope, index), Object);
                 ValidateNativePointerConversion(ExprType(Graph(value.Rhs.OrDefault()), scope, index), Object); break;
             case BirIsInstance value:
-                if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } tested)
+                if (RepresentationOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } tested)
                     value.E = Field(Expression(tested));
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
@@ -1431,7 +1450,7 @@ static partial class TypedPhysicalValueCoercion
             case BirInstanceOrNull value:
                 var exactSafe = value.ExactNativeCollectionTarget.OrDefault();
                 value.ExactNativeCollectionTarget = default;
-                if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } safe)
+                if (RepresentationOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } safe)
                     value.E = Field(Expression(safe));
                 if (exactSafe != null
                     && NativeCollectionView(value.E.OrDefault(), exactSafe, scope, index, safe: true, sourceStorage: true) is {} storedSafe)
@@ -1447,7 +1466,7 @@ static partial class TypedPhysicalValueCoercion
             case BirCast value:
                 var exactView = value.ExactNativeCollectionTarget.OrDefault();
                 value.ExactNativeCollectionTarget = default;
-                if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } converted)
+                if (RepresentationOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } converted)
                     value.E = Field(Expression(converted));
                 if (exactView != null
                     && NativeCollectionView(value.E.OrDefault(), exactView, scope, index, sourceStorage: true) is {} storedView)
@@ -1574,7 +1593,7 @@ static partial class TypedPhysicalValueCoercion
         // An erased result can be the original Kotlin function object, not a CLR delegate.
         // Leave the call at its physical return type until its function view is obtained.
         if (resultUsed && invocation && Underlying(declared) is TypeNode.Fn { Suspend: false }
-            && FunctionViewOperand(node, FunctionSlot(actual, declared, index), declared, index) is { } functionView)
+            && RepresentationOperand(node, FunctionSlot(actual, declared, index), declared, index) is { } functionView)
         {
             ReplaceResultStamps(node, actual);
             return Cast(functionView, declared);
@@ -1597,7 +1616,7 @@ static partial class TypedPhysicalValueCoercion
         // consumer that actually requires the CharSequence interface.
         if (StringCharSequenceBridge.CanRestoreMaterializedValue(actual, declared))
             return node;
-        return Cast(FunctionViewOperand(node, actual, declared, index) ?? node, declared);
+        return Cast(RepresentationOperand(node, actual, declared, index) ?? node, declared);
     }
 
     static BirGraphValue LowerIdentity(BirBinaryOperation value, Scope scope, Index index)
@@ -1625,8 +1644,8 @@ static partial class TypedPhysicalValueCoercion
         if (nullLeft || nullRight || left != right)
         {
             ValidateNativePointerConversion(left, Object); ValidateNativePointerConversion(right, Object);
-            if (left != Object) value.Lhs = Cast(FunctionViewOperand(Graph(lhs), left, Object, index) ?? Graph(lhs), Object);
-            if (right != Object) value.Rhs = Cast(FunctionViewOperand(Graph(rhs), right, Object, index) ?? Graph(rhs), Object);
+            if (left != Object) value.Lhs = Cast(RepresentationOperand(Graph(lhs), left, Object, index) ?? Graph(lhs), Object);
+            if (right != Object) value.Rhs = Cast(RepresentationOperand(Graph(rhs), right, Object, index) ?? Graph(rhs), Object);
         }
         value.Op = "==";
         return value;
