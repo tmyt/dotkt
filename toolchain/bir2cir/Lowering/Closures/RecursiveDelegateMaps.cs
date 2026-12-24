@@ -28,7 +28,7 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
             active.Add(definition);
             var invoke = definition.GetMethod("Invoke");
             bool Child(Type type) => type.IsConstructedGenericType && type.ContainsGenericParameters
-                && ReferenceMetadataReader.IsDelegate(type) &&
+                && refs.IsDelegateType(type) &&
                 (Visit(type.GetGenericTypeDefinition()) || type.GetGenericArguments().Any(Child));
             var cycle = Child(invoke.ReturnType) || invoke.GetParameters().Any(p => Child(p.ParameterType));
             active.Remove(definition);

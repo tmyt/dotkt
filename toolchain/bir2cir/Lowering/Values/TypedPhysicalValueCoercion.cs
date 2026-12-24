@@ -569,9 +569,8 @@ static partial class TypedPhysicalValueCoercion
             return RuntimeFunctionCall(RuntimeFunctionCall(value, null, index), next.DelegateParams.Count(), index);
         if (from is TypeNode.Tv && to is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" })
             return RuntimeFunctionCall(value, null, index);
-        if (from is TypeNode.Fn { Suspend: false } && (to is TypeNode.Fqn nominal
-            && nominal.Name is not ("System.Delegate" or "System.MulticastDelegate")
-            && !index.References.IsClrDelegate(nominal)))
+        if (from is TypeNode.Fn { Suspend: false } && to is TypeNode.Fqn nominal
+            && !index.References.IsClrDelegate(nominal, includeDelegateBase: true))
             return RuntimeFunctionCall(value, null, index);
         return null;
     }

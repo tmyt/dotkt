@@ -2146,13 +2146,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // A dll2klib-projected CLR delegate is a nominal Kotlin fun interface, but its physical referenced TypeDef is a
     // System.MulticastDelegate subclass. Consumers that realize SAM construction/invocation ask that exact metadata
     // question here; no function-shape or source-name inference participates.
-    public bool IsClrDelegate(TypeNode.Fqn type)
+    public bool IsClrDelegate(TypeNode.Fqn type, bool includeDelegateBase = false)
     {
         if (type == null) return false;
         var reflected = DefinitionOf(type);
         if (reflected == null) return false;
-        try { return IsDelegate(reflected); }
-        catch { return false; }
+        return includeDelegateBase && IsCoreTypeDefinition(reflected, "System.Delegate") || IsDelegateType(reflected);
+    }
+
+    internal bool IsDelegateType(Type type) => IsDelegateType(type, requireSubclass: false);
+
+    internal bool IsDelegateType(Type type, bool requireSubclass)
+    {
+        try
+        {
+            return IsDelegate(requireSubclass ? type.BaseType : type,
+                () => _universe.CoreType("System.MulticastDelegate"));
+        }
+        catch { return false; } // A reference whose base chain cannot load supplies no delegate evidence.
     }
 
     internal FieldInfo ResolveSelectedField(BirMemberReference selected, bool isStatic)
@@ -2187,7 +2198,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 Underlying = physicalType.GetEnumUnderlyingType().FullName,
                 PhysicalValue = EnumConstantText(raw),
             };
-        var type = semanticType ?? TypeNodeOf(physicalType, type => SelectedRowTypeNode(type, this)) ?? LinkFieldSignature(field, required: true);
+        var type = semanticType ?? TypeNodeOf(physicalType, type => SelectedRowTypeNode(type, this), IsDelegateType) ?? LinkFieldSignature(field, required: true);
         var value = raw == null ? new BirLiteral.NullLiteral() : LiteralValue(raw);
         if (value == null)
             throw new InvalidOperationException($"bir2cir: literal field '{field.DeclaringType}.{field.Name}' has no representable Constant value");
@@ -2358,8 +2369,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Whether a reflected definition is the configured core assembly's TypeDef `coreMetadataName`.
     internal bool IsCoreTypeDefinition(Type definition, string coreMetadataName) =>
         definition?.FullName == coreMetadataName
-        && _universe.CoreType(coreMetadataName) is { } core && (definition == core
-            || definition.Module.ModuleVersionId == core.Module.ModuleVersionId && definition.MetadataToken == core.MetadataToken);
+        && _universe.CoreType(coreMetadataName) is { } core && SameCoreDefinition(definition, core);
 
     internal bool IsCoreSignaturePrimitive(Type type) =>
         ExactReferenceTypeName.IsPrimitiveName(type.FullName) && _universe.CoreType(type.FullName) is { } core &&
@@ -5168,7 +5178,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 "ReferenceMetadataIndex self-test dropped reflected generic-parameter variance");
 
         var closedGeneralArray = typeof(string).MakeArrayType(2);
-        if (TypeNodeOf(closedGeneralArray, type => ScanTypeNode(type, runtimeScan))
+        if (TypeNodeOf(closedGeneralArray, type => ScanTypeNode(type, runtimeScan), runtimeScan.IsDelegate)
             != TypeNode.Array.General(new TypeNode.Fqn("string"), 2))
             throw new InvalidOperationException(
                 "ReferenceMetadataIndex self-test dropped a static-result general-array rank/vector facet");

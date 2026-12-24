@@ -64,6 +64,9 @@ Generic .NET classes now receive callable delegates for Kotlin objects that
 implement a function type. Field accesses on these classes use the same
 delegate type as the receiver.
 
+A CLR class that inherits from an unrelated type named `System.MulticastDelegate`
+no longer causes a Kotlin function object to be mistaken for a CLR delegate.
+
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return
 expressions and suspend function values also honor the target representation.
