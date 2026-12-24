@@ -25,7 +25,7 @@ static class RichEnumComparisonSynthesis
             var selectedBase = references?.CompilerRuntimeConstructor(RuntimeBase) ?? (new TypeNode.Fqn(RuntimeBase), null);
             var owner = declaration.Name.Value;
             var ordinal = EnumValueLowering.RichInstanceField(declaration, declaration.RichEnum.Value.Ordinal.Value);
-            var names = declaration.Methods.OrEmpty().Select(method => method.Name.OrDefault()).ToHashSet();
+            var names = ComparableRepresentationLowering.ReservedMethodNames(declaration.Methods.OrEmpty());
             var suffix = 0;
             string FreshName()
             {

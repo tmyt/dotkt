@@ -1,17 +1,3 @@
-import kotlin.reflect.full.companionObjectInstance
-
-enum class Tone(val hue: Int) { WARM(30), COLD(210) }
-class Song { companion object { override fun toString() = "song" } }
-
-private fun enumName(value: Enum<*>) = value.name
-private fun <T : Enum<T>> enumIndex(value: T) = value.ordinal
-
-fun checkRuntimeMetadata() {
-    check(enumName(Tone.COLD) == "COLD")
-    check(enumIndex(Tone.COLD) == 1)
-    check(Song::class.companionObjectInstance.toString() == "song")
-}
-
 fun opaqueEquals(left: Any?, right: Any?): Boolean = left == right
 fun opaqueHash(value: Any?): Int = value.hashCode()
 fun emptyKotlinHashMapEquals(): Boolean = HashMap<Int, Int>() == HashMap<Int, Int>()

@@ -41,7 +41,7 @@ static class ComparableRepresentationLowering
         var enriched = roots.Select(root => RichEnumComparisonSynthesis.Apply(root, selectEnumSlot, references)).ToArray();
         var helperNames = enriched.Where(root => root.FileClass.HasValue)
             .GroupBy(root => root.FileClass.Value).ToDictionary(group => group.Key, group => {
-                var names = group.SelectMany(root => root.Methods.OrEmpty().Select(method => method.Name.OrDefault())).ToHashSet();
+                var names = ReservedMethodNames(group.SelectMany(root => root.Methods.OrEmpty()));
                 var suffix = 0;
                 string name;
                 do { name = "$comparableDispatch$" + suffix++; } while (names.Contains(name));
@@ -175,6 +175,19 @@ static class ComparableRepresentationLowering
         var retained = constraints.Where(bound => !roles.IsComparable(bound)).ToArray();
         return (retained, retained.Length != constraints.Length);
     }, includeEmptyBounds: false);
+
+    // Helpers are named before physical allocation. Reserve both the current BIR spelling
+    // and the user's fixed CLR spelling; only our synthesized implementation may move.
+    internal static HashSet<string> ReservedMethodNames(IEnumerable<BirFunctionDeclaration> methods)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var method in methods)
+        {
+            if (method.Name.HasValue) names.Add(method.Name.Value);
+            if (method.ExplicitClrName.HasValue) names.Add(method.ExplicitClrName.Value);
+        }
+        return names;
+    }
 
     // Authored sparse self-test inputs cross the same typed consumer boundary.
     static ReferenceMetadataIndex.RuntimeInstanceSlot FixtureComparisonSlot(string member = "compareEnumTo", int arity = 1) =>

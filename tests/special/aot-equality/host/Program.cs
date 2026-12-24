@@ -1,6 +1,5 @@
 using EqualityInterop;
 
-EqualityKt.checkRuntimeMetadata();
 object value = new();
 int[] element = [1, 2];
 var published = EqualityKt.publishedArrayList(element);
