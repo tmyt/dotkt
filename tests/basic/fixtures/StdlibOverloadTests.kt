@@ -99,24 +99,26 @@ class StdlibOverloadTests {
         assertEquals(4, map["d"])
     }
 
-    @TestAttribute
-    fun primitiveRangeMembershipAcceptsNullableElements() {
+    private fun primitiveRangeMembershipAcceptsNullableElements() {
         val missing: Int? = null
-        val inside: Int? = 5
-        val outside: Int? = 9
         val range = 1 until 9
         check(!(missing in 1..9) && missing !in range)
-        check(inside in range && outside !in range)
+        val values = listOf<Int?>(null, 5, 9)
+        check(values[0] !in range && values[1] in range && values[2] !in range)
         check(when (missing) { in 1..9 -> false; else -> true })
 
         val long: Long? = null
         check(long !in 1L..9L)
         val letters = 'a'..'z'
         check("a".getOrNull(1) !in letters && "a".getOrNull(0) in letters)
+        val unsigned: UInt? = null
+        val wide: ULong? = null
+        check(unsigned !in 1u..9u && wide !in 1uL..9uL)
     }
 
     @TestAttribute
     fun genericRangeMembershipUsesItsDeclaredBounds() {
+        primitiveRangeMembershipAcceptsNullableElements()
         val closed: ClosedRange<String> = "a".."m"
         val open: OpenEndRange<String> = "a"..<"m"
         check("a" in closed && "m" in closed && "z" !in closed)
