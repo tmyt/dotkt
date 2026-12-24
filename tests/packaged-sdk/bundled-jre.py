@@ -5,7 +5,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from xml.sax.saxutils import quoteattr
+from xml.etree import ElementTree
+from xml.sax.saxutils import escape, quoteattr
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,9 +16,14 @@ JRE_FEED = ROOT / "build/jre" / VERSION / "packages"
 FLAG = "--use-bundled-jre"
 SETTING = "<DotKtUseBundledJre>true</DotKtUseBundledJre>"
 WINDOWS = os.name == "nt"
+SDK_PIN = ElementTree.parse(ROOT / "packaging/DotKt.Sdk/Sdk/Sdk.targets").findtext(".//_DotKtJreVersion")
 
 
 def dotnet(cwd, *args, fail=False, **env):
+    # Exercise an independently updated candidate before adoption. The normal path uses
+    # the SDK unchanged. Always verify its actual restore item separately below.
+    if VERSION != SDK_PIN and args[0] in ("build", "restore", "publish", "pack", "run"):
+        args = (*args, f"-p:_DotKtJreVersion={VERSION}")
     print(cwd.name, *args, flush=True)
     result = subprocess.run(["dotnet", *args], cwd=cwd, env={**os.environ, **env},
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
@@ -67,17 +73,25 @@ def check_template(work, template, expected):
     assert SETTING in enabled and enabled.replace(f"    {SETTING}\n", "") == default, outputs
 
     # Select .NET 10 from the workspace even when the MPP project has its own SDK map.
+    settings = json.loads(dotnet(work, "msbuild", project / "Hello.csproj",
+                                 "-getProperty:NETCoreSdkPortableRuntimeIdentifier", "-getItem:PackageDownload"))
+    host = settings["Properties"]["NETCoreSdkPortableRuntimeIdentifier"]
+    pins = [(d["Identity"], d["Version"]) for d in settings["Items"]["PackageDownload"]
+            if d["Identity"].startswith("DotKt.")]
+    assert pins == [("DotKt.Build.Jre." + host, f"[{SDK_PIN}]")], pins
     dotnet(work, "restore", project)
-    host = dotnet(work, "msbuild", project / "Hello.csproj", "-getProperty:NETCoreSdkPortableRuntimeIdentifier")
     package = cache / ("dotkt.build.jre." + host)
     assert list(cache.glob("dotkt.build.jre.*")) == [package]
     home = package / VERSION / "jre"
     for file in ("NOTICE", "legal/java.base/LICENSE", "release"):
         assert (home / file).stat().st_size
-    if not WINDOWS:
-        (home / "bin/java").chmod(0o644)
+    repair = not WINDOWS and template == "dotkt-mpp"
+    if repair:
+        (home / "bin/java").chmod(0o444)
     configure(work)  # No package source remains available for build or run.
     dotnet(work, "build", project, "--no-restore")
+    if repair:
+        assert not os.access(home / "bin/java", os.X_OK), "build changed the shared cache"
     assert dotnet(work, "run", "--project", project, "--no-build", "--no-restore") == expected
     print(f"PASS {template} on {host}", flush=True)
     return project, home, host
@@ -122,8 +136,19 @@ def check_overrides(work, project, home):
     configure(work, FEED)
     cache = work / "plain"
     os.environ["NUGET_PACKAGES"] = str(cache)
+    late = work / "Late.csproj"
+    late.write_text(f"""<Project>
+  <Import Project="Sdk.props" Sdk="DotKt.Sdk" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <DotKtUseBundledJre>true</DotKtUseBundledJre>
+  </PropertyGroup>
+  <Import Project="Sdk.targets" Sdk="DotKt.Sdk" />
+  <PropertyGroup><DotKtJavaHome>{escape(str(java))}</DotKtJavaHome></PropertyGroup>
+</Project>""")
+    dotnet(work, "restore", late)
     (project / "Directory.Build.targets").write_text(
-        f"<Project><PropertyGroup><DotKtJavaHome>{java}</DotKtJavaHome></PropertyGroup></Project>")
+        f"<Project><PropertyGroup><DotKtJavaHome>{escape(str(java))}</DotKtJavaHome></PropertyGroup></Project>")
     dotnet(project, "restore")
     dotnet(project, "build", "--no-restore", "--no-incremental", JAVA_HOME=str(work / "missing"))
 
@@ -139,6 +164,7 @@ def check_overrides(work, project, home):
 
 
 def main(work):
+    assert SDK_PIN and tuple(map(int, SDK_PIN.split("."))) <= tuple(map(int, VERSION.split(".")))
     isolate(work)
     check_template(work, "dotkt-mpp", "Hello, World, from a DotKt multiplatform app on .NET!")
     project, home, host = check_template(work, "dotkt-cli", "Hello, World, from DotKt — Kotlin on .NET!")

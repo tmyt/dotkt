@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Both project templates now accept `--use-bundled-jre`. Set
+`DotKtUseBundledJre=true` in an existing project to restore a private
+Temurin 21 JRE for the compiler. The default Java setup is unchanged,
+and an explicit `DotKtJavaHome` takes precedence (#2800).
+
 Kotlin `@IntroducedAt` now emits binary overloads for earlier parameter
 groups without adding source-level overloads to Kotlin consumers (#2789).
 

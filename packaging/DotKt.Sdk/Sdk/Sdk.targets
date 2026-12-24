@@ -1,23 +1,23 @@
 <Project>
   <!-- The kt -> BIR -> CIL pipeline isn't here: it ships WITH the DotKt.Toolchain package
        (build/DotKt.Toolchain.targets) and NuGet auto-imports it because Sdk.props references that package. So this
-  file chains the standard .NET SDK and owns the optional build JRE. -->
+       file chains the standard .NET SDK and owns the optional build JRE. -->
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 
-  <!-- Evaluate after project and Directory.Build.targets overrides, including on the first restore
-       when NuGet excludes package imports. The compiler always runs on the SDK host. -->
-  <PropertyGroup Condition="'$(DotKtUseBundledJre)' == 'true' and '$(DotKtJavaHome)' == ''">
+  <!-- Test the public properties in the item pass, after all project properties (including
+       explicit SDK imports) have been evaluated. NuGet skips package imports on first restore. -->
+  <PropertyGroup>
     <_DotKtJrePackage>DotKt.Build.Jre.$(NETCoreSdkPortableRuntimeIdentifier)</_DotKtJrePackage>
     <_DotKtJreVersion>21.0.13.10200</_DotKtJreVersion>
   </PropertyGroup>
-  <ItemGroup Condition="'$(_DotKtJrePackage)' != ''">
+  <ItemGroup Condition="'$(DotKtUseBundledJre)' == 'true' and '$(DotKtJavaHome)' == ''">
     <PackageDownload Include="$(_DotKtJrePackage)" Version="[$(_DotKtJreVersion)]" />
   </ItemGroup>
 
   <!-- Use the package folders from restore, including custom caches and fallback folders.
        Only the kotc Exec receives JAVA_HOME. Never acquire anything during compilation. -->
   <Target Name="DotKtResolveBundledJre" BeforeTargets="KotlinCompile" DependsOnTargets="ResolvePackageAssets"
-          Condition="'$(_DotKtJrePackage)' != '' and '@(KotlinCompile)' != ''">
+          Condition="'$(DotKtUseBundledJre)' == 'true' and '$(DotKtJavaHome)' == '' and '@(KotlinCompile)' != ''">
     <ItemGroup>
       <_DotKtJrePack Include="$(_DotKtJrePackage)" NuGetPackageId="$(_DotKtJrePackage)" NuGetPackageVersion="$(_DotKtJreVersion)" />
     </ItemGroup>
@@ -32,9 +32,25 @@
     </PropertyGroup>
     <Error Code="DOTKTSDK002" Condition="'$(_DotKtJreDir)' == '' or !Exists('$(_DotKtJreHome)/bin/$(_DotKtJavaExe)')"
            Text="Missing Java launcher in $(_DotKtJrePackage) $(_DotKtJreVersion). Run dotnet restore with DotKtUseBundledJre=true." />
-    <!-- Some extractors drop Unix mode bits. Keep cache paths out of shell commands. -->
+    <!-- A shared or fallback cache can be read-only. If an extractor dropped Unix mode bits,
+         repair a project-local copy, leaving the restored files and any other builds alone. -->
     <Exec Condition="'$(OS)' != 'Windows_NT'" WorkingDirectory="$(_DotKtJreHome)"
-          Command="for f in bin/* lib/jspawnhelper lib/jexec; do [ ! -f &quot;$f&quot; ] || [ -x &quot;$f&quot; ] || chmod +x &quot;$f&quot; || exit 1; done" />
+          Command="for f in bin/* lib/jspawnhelper lib/jexec; do [ ! -f &quot;$f&quot; ] || [ -x &quot;$f&quot; ] || { echo repair; break; }; done"
+          ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_DotKtJreMode" />
+    </Exec>
+    <ItemGroup Condition="'$(_DotKtJreMode)' == 'repair'">
+      <_DotKtJreFile Include="$(_DotKtJreHome)/**/*" />
+    </ItemGroup>
+    <PropertyGroup Condition="'$(_DotKtJreMode)' == 'repair'">
+      <_DotKtJreHome>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', '$(_DotKtJrePackage)', '$(_DotKtJreVersion)'))</_DotKtJreHome>
+    </PropertyGroup>
+    <Copy Condition="'$(_DotKtJreMode)' == 'repair'" SourceFiles="@(_DotKtJreFile)" SkipUnchangedFiles="true"
+          DestinationFiles="@(_DotKtJreFile->'$(_DotKtJreHome)/%(RecursiveDir)%(Filename)%(Extension)')">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+    <Exec Condition="'$(_DotKtJreMode)' == 'repair'" WorkingDirectory="$(_DotKtJreHome)"
+          Command="for f in bin/* lib/jspawnhelper lib/jexec; do [ ! -f &quot;$f&quot; ] || chmod u+x &quot;$f&quot; || exit 1; done" />
     <ItemGroup>
       <_DotKtKotcEnvironment Include="JAVA_HOME=$([MSBuild]::Escape($(_DotKtJreHome)))" />
     </ItemGroup>

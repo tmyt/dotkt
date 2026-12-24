@@ -32,6 +32,8 @@ See [OpenJDK licensing, section 3](https://openjdk.org/legal/gplv2+ce.html).
 Do not publish until these checks pass.
 
 The exact SDK pin in `packaging/DotKt.Sdk/Sdk/Sdk.targets` is a separate
-adoption decision. Test the candidate pin with `make pack` and
+adoption decision. Test the candidate with `make pack` and
 `python3 tests/packaged-sdk/bundled-jre.py` on each supported host family.
+The smoke test checks the SDK pin before supplying the candidate version
+to MSBuild when the two versions differ.
 Publish all host packages before shipping an SDK that selects that version.

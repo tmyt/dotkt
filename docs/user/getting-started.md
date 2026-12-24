@@ -26,7 +26,9 @@ Next steps after this page:
 
 ### Build without installing Java (DotKt 0.9.43 and later)
 
-After [installing the matching templates](#2-install), run
+Use the [feed configuration below](#2-install) and install DotKt.Templates
+0.9.43 or later. The older stable examples below require an installed Java
+runtime. With the newer templates, run
 `dotnet new dotkt-cli --use-bundled-jre -o hello` or
 `dotnet new dotkt-mpp --use-bundled-jre -o hello`.
 The switch adds this setting to the project. You can also add it to an existing

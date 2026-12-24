@@ -9,19 +9,23 @@ mkdir -p "$root/build/jre/downloads" "$output/packages"
 work="$(mktemp -d "$root/build/jre/pack.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
+digest() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
+}
+
 fetch() {
-  local entry="$1" archive="$root/build/jre/downloads/$(jq -er .archiveName <<<"$1")"
-  if [[ ! -f "$archive" ]]; then
-    curl -fsSL --retry 3 "$(jq -er .url <<<"$entry")" -o "$work/download"
-    mv "$work/download" "$archive"
+  local archive expected url
+  archive="$root/build/jre/downloads/$(jq -er .archiveName <<<"$1")" || return 1
+  expected="$(jq -er .sha256 <<<"$1")" || return 1
+  url="$(jq -er .url <<<"$1")" || return 1
+  if [[ ! -f "$archive" || "$(digest "$archive")" != "$expected" ]]; then
+    curl -fsSL --retry 3 "$url" -o "$work/download" || return 1
+    [[ "$(digest "$work/download")" == "$expected" ]] || {
+      echo "SHA-256 mismatch for $archive" >&2
+      return 1
+    }
+    mv "$work/download" "$archive" || return 1
   fi
-  local digest
-  if command -v sha256sum >/dev/null; then digest="$(sha256sum "$archive")"
-  else digest="$(shasum -a 256 "$archive")"; fi
-  [[ "${digest%% *}" == "$(jq -er .sha256 <<<"$entry")" ]] || {
-    echo "SHA-256 mismatch for $archive" >&2
-    exit 1
-  }
   echo "$archive"
 }
 
