@@ -265,12 +265,13 @@ static partial class ClrMemberResolution
     // use-site projection (`Array<out Any?>`) has no CLR representation: the
     // member receives its bound, so the shell is removed before lowering.
     static List<TypeNode> PhysicalBindingSignature(ReferenceMetadataIndex refs, IReadOnlyList<TypeNode> parameters,
-        bool currentFrames = false)
-    {
-        var physical = new BirTypeLowering.PhysicalTypeContext(refs, includeFrames: currentFrames);
-        return parameters.Select(type => BirTypeLowering.CanonicalPhysicalSlotType(
+        bool currentFrames = false) =>
+        PhysicalBindingSignature(new BirTypeLowering.PhysicalTypeContext(refs, includeFrames: currentFrames), parameters);
+
+    static List<TypeNode> PhysicalBindingSignature(BirTypeLowering.PhysicalTypeContext physical,
+        IReadOnlyList<TypeNode> parameters) =>
+        parameters.Select(type => BirTypeLowering.CanonicalPhysicalSlotType(
             BirTypeLowering.LowerPhysicalType(WithoutProjectionShells(type), physical, typeArg: false))).ToList();
-    }
 
     static TypeNode WithoutProjectionShells(TypeNode type) => type switch
     {
@@ -319,9 +320,13 @@ static partial class ClrMemberResolution
     {
         if (parameters == null || parameters.Any(type => type == null))
             throw new InvalidOperationException("bir2cir: alias construction carries no exact parameter vector");
-        var owner = PhysicalBindingSignature(refs, new[] { aliasOwner }, currentFrames)[0];
+        // The terminal constructor walk knows whether companion insertion has
+        // happened. Apply that same phase to the entire owner and parameter trees.
+        var physical = currentFrames ? new BirTypeLowering.PhysicalTypeContext(refs)
+            : BirTypeLowering.PhysicalTypeContext.ForSourceApplications(refs);
+        var owner = PhysicalBindingSignature(physical, [aliasOwner])[0];
         var provider = AuthoredProvider(refs, owner, "alias construction");
-        var signature = PhysicalBindingSignature(refs, parameters, currentFrames);
+        var signature = PhysicalBindingSignature(physical, parameters);
         var ownerArguments = AuthoredOwnerArguments(owner);
         var matches = provider.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .Where(constructor => constructor.GetParameters().Length == signature.Count)

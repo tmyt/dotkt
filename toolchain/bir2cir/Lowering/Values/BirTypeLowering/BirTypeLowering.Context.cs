@@ -26,6 +26,7 @@ static partial class BirTypeLowering
         internal IReadOnlyDictionary<string, string> PhysicalNames => physicalNames ?? References?.Vocabulary.PhysicalTypeNames ?? EmptyNames;
         internal IReadOnlySet<string> LocalNames { get; }
         internal IReadOnlyDictionary<string, NullableRepresentationFrame> NullableFrames { get; }
+        bool SourceApplications { get; init; }
         internal IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> InterfaceMarkers { get; }
         internal string File { get; }
 
@@ -48,9 +49,17 @@ static partial class BirTypeLowering
             File = string.IsNullOrEmpty(file) ? "<unknown>" : file;
         }
 
-        internal SelectedKotlinRepresentation SelectedKotlinType(TypeNode.Fqn owner) =>
-            (References ?? throw new InvalidOperationException(
+        // Source applications precede companion insertion. Neither vocabulary
+        // aliases nor selected imports have companion arguments at any depth.
+        internal static PhysicalTypeContext ForSourceApplications(ReferenceMetadataIndex references) =>
+            new(references, includeFrames: false) { SourceApplications = true };
+
+        internal SelectedKotlinRepresentation SelectedKotlinType(TypeNode.Fqn owner)
+        {
+            var selected = (References ?? throw new InvalidOperationException(
                 $"The selected Kotlin classifier '{owner.Name}' requires a reference catalog")).SelectedKotlinType(owner);
+            return SourceApplications ? selected with { Frame = null } : selected;
+        }
 
         internal string Alias(TypeNode.Fqn owner) => owner switch {
             { Assembly: not null } => null,
