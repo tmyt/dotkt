@@ -57,8 +57,10 @@ internal static class RepresentationTypeMetadataInspector
                         "length signature changed");
                 else
                     Require(name == "subSequence" && count == 2
-                        && signature.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle
-                        && Name(metadata, signature.ReadTypeHandle()) == "dotkt$CharSequence"
+                        && (referenceSignature
+                            ? signature.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle
+                                && Name(metadata, signature.ReadTypeHandle()) == "dotkt$CharSequence"
+                            : signature.ReadSignatureTypeCode() == SignatureTypeCode.Object)
                         && Primitive(metadata, ref signature, referenceSignature, "kotlin.Int", SignatureTypeCode.Int32)
                         && Primitive(metadata, ref signature, referenceSignature, "kotlin.Int", SignatureTypeCode.Int32), "subsequence signature changed");
                 Require(signature.RemainingBytes == 0, "unexpected physical slot signature tail");
@@ -75,14 +77,15 @@ internal static class RepresentationTypeMetadataInspector
                 var signature = metadata.GetBlobReader(method.Signature);
                 Require(!signature.ReadSignatureHeader().IsGeneric && signature.ReadCompressedInteger() == 1,
                     "ordinary method acquired a generic physical signature");
-                var expected = name == "echoRepresentation" ? "dotkt$CharSequence" : "System.Version";
                 for (var slot = 0; slot < 2; slot++)
                 {
-                    Require(signature.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle,
-                        "source metadata changed native parameter/return kind: " + name);
-                    var type = signature.ReadTypeHandle();
-                    Require(Name(metadata, type) == expected, "native parameter/return identity changed: " + name);
-                    if (name == "echoRepresentation") RequireRuntimeTypeReference(metadata, type, runtimeIdentity);
+                    if (name == "echoRepresentation")
+                        Require(signature.ReadSignatureTypeCode() == SignatureTypeCode.Object,
+                            "logical text must preserve the original reference");
+                    else
+                        Require(signature.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle
+                            && Name(metadata, signature.ReadTypeHandle()) == "System.Version",
+                            "native parameter/return identity changed: " + name);
                 }
                 Require(signature.RemainingBytes == 0, "ordinary physical signature acquired extra slots");
             }

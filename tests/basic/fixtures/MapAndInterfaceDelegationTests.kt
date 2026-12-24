@@ -8,7 +8,7 @@
 //   il-computedprop -> computedTopAndCompanion  #89 top-level/companion val/var with BOTH backing field AND custom
 //                                               accessor must INVOKE the accessor (read + write + independent pairings)
 //   il-boundextref  -> boundExtFnReferences     #91/#106 `expr::extFn` bound ext-fn refs -> capture-class lift (receiver
-//                                               captured EAGERLY); Unit forwarder; bound CharSequence-ext ref adapter-wrap
+//                                               captured EAGERLY); Unit forwarder; bound CharSequence-ext ref
 //
 // Assembly-wide collision rule: every top-level declaration is `MapDelegation`-prefixed (User -> MapDelegationUser; topProp -> mapDelegationTopProp;
 // Obj -> MapDelegationObj; Host -> MapDelegationHost; String.shout -> String.mapDelegationShout, etc.).
@@ -96,7 +96,7 @@ class MapAndInterfaceDelegationTests {
         val u = "x"::mapDelegationLogTo
         u(sb); u(sb)
         assertEquals("[x][x]", sb.toString()) // [x][x]
-        // #106: a BOUND ref to a CharSequence-declared stdlib ext — String receiver adapter-wrapped
+        // #106: a BOUND ref to a CharSequence-declared stdlib ext — original String receiver
         val nb = "  x "::isNotBlank
         assertTrue(nb())                    // True
         val bl = "   "::isBlank

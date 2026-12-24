@@ -44,8 +44,7 @@ PROJECTS=(
 	# ProjectReference round-trip lane (docs/design-nunit-test-harness.md §3; playbook §3): a producer DotKt library
 	# is consumed via <ProjectReference> as its BUILT dll (dll2klib re-import, NOT source) by this NUnit consumer.
 	"tests/roundtrip/consumer"
-	# A local CharSequence implementation retains polymorphic receivers assembly-wide. Keep this independent
-	# of the pure consumer so its String-bound generic-frame controls keep their original representation.
+	# Exercise the same producer in a second assembly that also defines a local CharSequence.
 	"tests/roundtrip/charsequence-polymorphic-consumer"
 	# Bidirectional ProjectReference: Kotlin consumes C#, then a C# NUnit project consumes the emitted Kotlin library
 	# at compile time. This also supersedes the former reflection-only reverse-interop case.
@@ -213,14 +212,6 @@ for proj in "${PROJECTS[@]}"; do
 		else
 			echo "  INHERITED ITERATOR SLOT FAIL — see build/nunit-$name.inherited-mutable-iterator-cir.log"
 			tail -25 "$ROOT/build/nunit-$name.inherited-mutable-iterator-cir.log"; rc=1
-		fi
-		if python3 "$ROOT/tests/basic/assert-charsequence-local-stores-cir.py" \
-			"$dir/obj/$CONFIGURATION/net10.0/cir/CharSequenceLocalStoreTests.cir.json" \
-			>"$ROOT/build/nunit-$name.charsequence-local-stores.log" 2>&1; then
-			echo "  CharSequence direct-local stores and inline results retain adapted synthetic representation"
-		else
-			echo "  CHARSEQUENCE LOCAL STORE CIR FAIL — see build/nunit-$name.charsequence-local-stores.log"
-			tail -25 "$ROOT/build/nunit-$name.charsequence-local-stores.log"; rc=1
 		fi
 		if python3 "$ROOT/tests/basic/assert-checked-reference-casts-bir.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/CheckedReferenceCastTests.bir.json" \
@@ -401,7 +392,7 @@ for proj in "${PROJECTS[@]}"; do
 			"$dir/obj/$CONFIGURATION/net10.0/cir/CharSequencePolymorphicInlineTests.cir.json" \
 			"$METADATA_INSPECTOR_DLL" \
 			>"$ROOT/build/nunit-$name.charsequence-boundary-inline.log" 2>&1; then
-			echo "  spliced polymorphic CharSequence receivers adapt Strings and retain custom values"
+			echo "  spliced CharSequence receivers retain native and nominal dispatch"
 		else
 			echo "  POLYMORPHIC CHARSEQUENCE INLINE RECEIVER FAIL"
 			tail -25 "$ROOT/build/nunit-$name.charsequence-boundary-inline.log"; rc=1

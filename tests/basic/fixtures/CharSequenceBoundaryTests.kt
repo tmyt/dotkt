@@ -29,6 +29,11 @@ private fun <T : CharSequence> boundaryCast(value: Any?): T = value as T
 private fun <T : CharSequence> boundarySafeCast(value: Any?): T? = value as? T
 private fun <T : CharSequence> boundaryStore(dst: Array<CharSequence>, read: System.Func1<T>) { dst[0] = read() }
 
+@Suppress("UNCHECKED_CAST")
+private fun <T : CharSequence> textView(value: Any): Array<T> = value as Array<T>
+
+private inline fun <reified T> boundaryMatches(value: Any?) = value is T
+
 class CharSequenceBoundaryTests {
     @TestAttribute
     fun genericWitnessAcceptsStringsAndPreservesCustomValues() {
@@ -51,7 +56,22 @@ class CharSequenceBoundaryTests {
         boundaryStore(dst, System.Func1<String> { calls++; text })
         check(dst[0].length == 4 && calls == 5)
         val adapted: Any = dst[0]
-        check(adapted.toString() == text)
+        check(adapted === text)
+        val builder = StringBuilder(text)
+        check(boundaryMatches<CharSequence>(builder) && boundaryMatches<CharSequence>(text))
+        check(boundaryMatches<Appendable>(builder) && !boundaryMatches<Appendable>(text))
+        check(boundaryMatches<Array<CharSequence>>(dst) && !boundaryMatches<Array<CharSequence>>(arrayOf<Any>(custom)))
+        check(CharSequence::class.isInstance(text) && Appendable::class.isInstance(builder))
+        check(textView<CharSequence>(dst) === dst)
+        check(boundaryMatches<Array<Array<CharSequence>>>(arrayOf(dst)))
+        val untyped: Any = arrayOf<Any>(custom)
+        @Suppress("UNCHECKED_CAST")
+        check((untyped as? Array<CharSequence>) == null)
+        val sequence: CharSequence = text
+        val values = arrayListOf(builder, sequence, custom)
+        check(values.contains(sequence) && setOf(sequence, sequence).size == 1)
+        listOf(sequence).toTypedArray().copyInto(dst)
+        check(dst[0] === text)
     }
 
     @TestAttribute

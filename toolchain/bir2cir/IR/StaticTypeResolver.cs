@@ -56,8 +56,7 @@ sealed class BirScope
     // sequence — so a `var` is in scope for the SUBSEQUENT siblings/children only (lexical block scoping).
     public BirScope Child() => new(this);
 
-    // Seed a scope from an existing name->type map (a consumer that tracks its own lexical environment — e.g. the
-    // StringCharSequenceBridge's Env — hands StaticType.Surface a BirScope so a synthesized `local` read resolves).
+    // Seed a scope from a lexical environment for synthesized local reads.
     public static BirScope FromVars(IReadOnlyDictionary<string, TypeNode> vars)
     {
         var s = new BirScope();

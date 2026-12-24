@@ -4,9 +4,8 @@ using DotKt.Cir;
 
 static partial class SuspendColdLowering
 {
-    const string TextRootFqn = "kotlin.coroutines.clr.internal.CharSequenceRootContinuation";
     // Each module synthesizes its own sinks; a producer's same-named internal copy is never this module's sink.
-    internal static IEnumerable<string> ModulePrivateTypes => [RootContinuationFqn, TextRootFqn];
+    internal static IEnumerable<string> ModulePrivateTypes => [RootContinuationFqn];
 
     // The Task bridge and drain select the constructor that this synthesis owns.
     // A projected result may carry a richer classifier key at one use site;
@@ -16,13 +15,12 @@ static partial class SuspendColdLowering
     // A cold success has CLR type object on both completion paths. Materialize the
     // selected destination view only after checking for suspension and failure.
     static IBirExpression ProjectColdResult(IBirExpression value, TypeNode target, ReferenceMetadataIndex refs) =>
-        IsAnyTn(target) ? value : StringCharSequenceBridge.RestoreMaterializedValue(value, AnyTn, target, refs)
-            ?? new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
+        IsAnyTn(target) ? value : new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
-    static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module, TypeNode projectedResult)
+    static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module)
     {
-        var variable = projectedResult ?? new TypeNode.Tv("type", 0);
-        var root = projectedResult != null ? new TypeNode.Fqn(TextRootFqn) : new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
+        var variable = new TypeNode.Tv("type", 0);
+        var root = new TypeNode.Fqn(RootContinuationFqn, new TypeNode[] { variable });
         var tcs = CoreTaskCompletionSourceType(module.References, variable);
         var resultValue = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "value", 0, getter: true, ownerArity: 1);
         var resultException = module.References.CompilerRuntimeInstanceSlot("kotlin.Result", "exceptionOrNull", 0, ownerArity: 1);
@@ -70,7 +68,7 @@ static partial class SuspendColdLowering
         };
         return new BirClassDefinition {
             Name = root.Name, Kind = "class", Abstract = false, Vis = "internal",
-            TypeParams = projectedResult != null ? Array.Empty<BirTypeParameter>() : new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
             Interfaces = new TypeNode[] { module.ContinuationOf(variable) },
             Fields = new[] { sink },
             Ctors = new[] { new BirConstructor { DeclarationId = RootConstructorIdentity(root),

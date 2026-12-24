@@ -182,6 +182,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? binding.SourcePropertyName ?? binding.DeclarationSourceName ?? binding.SourceMethodName ?? binding.Name
             : null;
 
+    internal TypeNode[] SelectedInstanceParameterSlots(string id, string owner) =>
+        TryReadSourceMethod(id, out var binding) && binding.Owner == owner && !binding.IsStatic
+            ? binding.ParamTypeNodes : null;
+
     internal TypeNode[] DeclarationSourceParameters(string id) =>
         id != null && TryReadSourceMethod(id, out var binding)
             ? binding.DeclarationSemanticParams : null;
@@ -501,9 +505,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal TypeNode ProjectedInvocationResult(MemberBinding declaration)
     {
-        // Suspend selection still consumes the Kotlin result, not the Task
-        // that physically carries the eventual value.
-        if (declaration.SuspendReturnType is { } source) return TypedCharSequenceIdentity.RewriteType(source, this);
+        // A projected suspend invocation consumes the stored result, not
+        // the Task carrying it or the nominal interface used for dispatch.
+        if (declaration.SuspendReturnType is { } source) return LogicalText.Storage(source);
         if (ResolveDeclarationOwner(declaration) is not { } owner) return declaration.ReturnTypeNode;
         var selected = owner.GetMethods(MemberProbeFlags)
             .Single(method => method.MetadataToken == declaration.MetadataToken);
@@ -742,7 +746,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var selected = matches[0];
         // Link with the selected MethodDef's complete signature. A call can
         // also state only a value type, which carries no signature modifiers.
-        var selectedSignature = LinkMethodSignature(selected, required: true).Parameters;
+        var selectedSignature = EmittedMethodSignature(selected).Parameters;
         TypeNode[] selectedValues = null;
         TypeNode[] Values() => selectedValues ??= selectedSignature.Select(SignatureValueTypes.Of).ToArray();
         bool MatchesSlots(TypeNode declarationSlot, TypeNode useSlot, bool valueShape) =>
@@ -960,7 +964,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _physicalTypeNamesSnapshot = null;
     }
 
-    // Compiler-synthesized types every module emits for itself (the String-as-CharSequence adapter, the suspend
+    // Compiler-synthesized types every module emits for itself (the suspend
     // root continuations). Each synthesizer declares its names; their spelling in this module's IR names this
     // module's own copy even before it is synthesized, never another reference's copy of the same helper.
     IReadOnlySet<string> _modulePrivateTypes = new HashSet<string>(StringComparer.Ordinal);

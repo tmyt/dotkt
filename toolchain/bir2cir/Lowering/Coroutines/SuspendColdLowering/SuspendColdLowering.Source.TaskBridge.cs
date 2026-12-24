@@ -6,7 +6,6 @@ static partial class SuspendColdLowering
 {
     internal sealed partial class SourceFunGen
     {
-        internal TypeNode ProjectedRootResult { get; private set; }
         internal bool UsesGenericTaskRoot { get; private set; }
 
         BirFunctionDeclaration BuildBridge(BirFunctionDeclaration cold, TypeNode view = null, string viewId = null, string viewName = null)
@@ -28,11 +27,8 @@ static partial class SuspendColdLowering
             if (!_memberAbstract || view != null)
             {
                 var tcs = CoreTaskCompletionSourceType(_refs, resultSlot);
-                bool text = StringCharSequenceBridge.CanRestoreMaterializedValue(view == null ? _resultType : AnyTn, result);
-                if (text) ProjectedRootResult = result is TypeNode.Nullable nullable ? nullable.Of : result;
-                else UsesGenericTaskRoot = true;
-                var root = text ? new TypeNode.Fqn(TextRootFqn)
-                    : new TypeNode.Fqn(RootContinuationFqn, new[] { resultSlot });
+                UsesGenericTaskRoot = true;
+                var root = new TypeNode.Fqn(RootContinuationFqn, new[] { resultSlot });
                 var body = BridgePrelude(tcs, root);
                 body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = Suspended() });
                 body.Add(new BirTry {
@@ -80,37 +76,13 @@ static partial class SuspendColdLowering
             foreach (var id in edges.Select(e => e.Id).Distinct(StringComparer.Ordinal))
             {
                 var local = _module.TaskSlot(id);
-                TypeNode result; string declaringOwner;
-                System.Reflection.MethodInfo reference = null;
-                if (local != null)
-                {
-                    declaringOwner = local.Owner.Name.Value;
-                    var storage = ResultStorageTypeSource(local.Method.SuspendRet.OrDefault());
-                    if (storage == null) continue;
-                    result = local.Method.SuspendTaskResult.OrDefault() ?? storage;
-                }
-                // Prepare the completion for exactly the slot that the
-                // projected forwarder will consume.
-                else if (ProjectedCallableEntries.TryReferencedOverrideSlot(_refs, id, out _, out var slot) &&
-                    slot.Return is TypeNode.Fqn { Args: [var element] } task && DenotesSuspendTask(_refs, task))
-                {
-                    declaringOwner = slot.Owner; result = element;
-                    reference = slot.RequireReference();
-                }
-                else continue;
-                bool usesOwner = false;
-                BirGraphNameFields.VisitTypeNodes(result, t => usesOwner |= t is TypeNode.Tv { Scope: "type" });
-                var views = usesOwner ? _module.TaskSlotOwners(_ownerClass, declaringOwner, id, reference, edges)
-                    .Select(s => SupertypeGraph.SubstOwnerTvs(result, s.Args ?? [])).Distinct() : new[] { result };
-                // The selected virtual slot owns the physical completion type.
-                // Leave the ordinary root open; text restoration is a distinct body.
-                foreach (var view in views.Select(t => StringCharSequenceBridge.CanRestoreMaterializedValue(AnyTn, t)
-                    ? t : new TypeNode.Tv("method", _methodTypeParamDecls.Length)).Distinct())
-                {
-                    string name;
-                    do name = _name + "$taskView" + ordinal++; while (!names.Add(name));
-                    yield return BuildBridge(cold, view, id, name);
-                }
+                if (local != null) {
+                    if (ResultStorageTypeSource(local.Method.SuspendRet.OrDefault()) == null) continue;
+                } else if (!ProjectedCallableEntries.TryReferencedOverrideSlot(_refs, id, out _, out var slot)
+                    || slot.Return is not TypeNode.Fqn { Args: [_] } task || !DenotesSuspendTask(_refs, task)) continue;
+                string name;
+                do name = _name + "$taskView" + ordinal++; while (!names.Add(name));
+                yield return BuildBridge(cold, new TypeNode.Tv("method", _methodTypeParamDecls.Length), id, name);
             }
         }
 

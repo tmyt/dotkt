@@ -3,7 +3,7 @@ package roundtriptests.builderconstruction
 private class Text(val value: CharSequence?)
 class RequiredText(val value: CharSequence)
 
-internal fun checkBuilderConstructorSnapshot() {
+internal fun checkBuilderConstructorIdentity() {
     val builder = StringBuilder("abc")
     var evaluations = 0
     fun read(value: StringBuilder?): StringBuilder? { evaluations++; return value }
@@ -14,8 +14,8 @@ internal fun checkBuilderConstructorSnapshot() {
     val matched = fromAny(builder)
     val missed = fromAny(42)
     builder.append('d')
-    check(evaluations == 2 && direct.value?.length == 3 && nullable.value?.length == 3 && missing.value == null)
-    check(matched.value?.length == 3 && missed.value == null)
+    check(evaluations == 2 && direct.value === builder && nullable.value?.length == 4 && missing.value == null)
+    check(matched.value === builder && missed.value == null)
     val platform = System.Threading.ThreadLocal<StringBuilder>().Value
     check(Text(platform).value == null)
     try {

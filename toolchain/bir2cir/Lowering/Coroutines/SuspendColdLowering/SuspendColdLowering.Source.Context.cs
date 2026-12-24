@@ -30,17 +30,9 @@ static partial class SuspendColdLowering
             return cold;
         }
         ILookup<string, SourceNamedEntry> suspendSlots;
-        IReadOnlyDictionary<string,SupertypeGraph.Def> taskHierarchy;
         internal SourceNamedEntry TaskSlot(string id) => (suspendSlots ??= NamedEntries.Where(e =>
             e.Owner != null && !e.Method.Static.OrDefault() && e.Method.DeclarationId.HasValue)
             .ToLookup(e => e.Method.DeclarationId.Value, StringComparer.Ordinal))[id].SingleOrDefault();
-        internal TypeNode.Fqn[] TaskSlotOwners(string bodyOwner, string slotOwner, string id, System.Reflection.MethodInfo reference,
-            IReadOnlyList<(string Id, TypeNode.Fqn Owner)> edges)
-        {
-            taskHierarchy ??= SupertypeGraph.CollectSource(Roots);
-            return SupertypeGraph.SelectedOverrideOwners(taskHierarchy[bodyOwner], taskHierarchy, References,
-                edges, id, slotOwner, reference);
-        }
         internal IReadOnlyList<SourceHelperDeclaration> HelperDeclarations { get; private set; }
         TypeNode continuationStar;
         internal TypeNode ContinuationStar => continuationStar ??= ResolveContinuationStar();
@@ -161,7 +153,7 @@ static partial class SuspendColdLowering
             if (!Stage0Complete || sourceReleased) throw new InvalidOperationException("Invalid suspend source release clock");
             sourceReleased = true;
             Roots = Array.Empty<BirFileDeclaration>(); NamedEntries = Array.Empty<SourceNamedEntry>();
-            suspendSlots = null; taskHierarchy = null;
+            suspendSlots = null;
             HelperDeclarations = Array.Empty<SourceHelperDeclaration>();
             ConsumedIntrinsicClosures.Clear(); LambdaOwnerParameters = null;
         }

@@ -105,7 +105,7 @@ static partial class FBoundStarProjectionErasure
 
         // A semantic edge out of an alias does not prove a direct CLR conversion to a locally emitted type.
         // `kotlin.String : CharSequence` is the canonical case: System.String does not implement the synthetic
-        // dotkt$CharSequence interface and needs an adapter. Reflection above remains authoritative when both
+        // dotkt$CharSequence interface. Reflection above remains authoritative when both
         // endpoints are external; a local target cannot be inferred from the Kotlin hierarchy of an aliased source.
         if (reflectedSource != null && reflectedTarget == null
             && (sourceFqn.DeclarationAssembly == null ? refs.TryResolveClrOwner(sourceFqn, out _, out _)

@@ -676,7 +676,7 @@ static partial class MemberCallSubstitution
             if (UnwrapNullableOblivious(types[index]) is TypeNode.Fqn selected
                 && TypedCharSequenceIdentity.IsPhysicalCharSequence(selected) && values[index] != null)
             {
-                values[index] = CharSeqStringLowering.Snapshot(CloneCallExpression(values[index]));
+                values[index] = LogicalText.NativeString(CloneCallExpression(values[index]));
                 types[index] = new TypeNode.Fqn("kotlin.String");
             }
     }

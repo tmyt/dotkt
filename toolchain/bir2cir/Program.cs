@@ -56,7 +56,6 @@ public static class Bir2Cir
             {
                 // Do not retain a module's decisions, source graph or reference index in a long-lived host.
                 ClosureSynthesis.ClearPendingCaptureRefusals();
-                StringCharSequenceBridge.ResetModule();
                 InlineBirStash.Reset();
                 OwnerConstrainedMethodLowering.Reset(null);
                 ForeignStarProjectionBinding.ResetModule();
@@ -219,10 +218,7 @@ public static class Bir2Cir
                 ClrMemberResolution.NativeTemplatesSourceSelfTest();
                 ClrMemberResolution.TypedGenericParameterFactsSelfTest();
                 BirGraphNameFieldsTests.SelfTest();
-                StringCharSequenceBridge.SelfTest();
-                StringCharSequenceBridge.SelfTestSource();
                 CatchClauseWidening.SelfTestSource();
-                CharSeqStringLowering.SelfTestSource();
                 PrimitiveOperatorLowering.SelfTest();
                 SourceGraphRewrite.SelfTest();
                 ForInLowering.SelfTestTypedRangePrefix();
@@ -346,7 +342,6 @@ public static class Bir2Cir
                 StarProjectionBoundLowering.FunctionSelfTest();
                 ClrMemberResolution.InheritedGenericResultSelfTest();
                 ClrMemberResolution.FunctionSlotComparisonSelfTest();
-                StringCharSequenceBridge.CallSignatureSelfTest();
                 ClrMemberResolution.NullableSlotComparisonSelfTest();
                 ClrMemberResolution.WellKnownTableSelfTest();
                 OwnerConstrainedMethodLowering.SelfTest();
@@ -507,7 +502,7 @@ sealed class Pipeline
             TypedAttributeBinding.PreserveDeclaredMethodMetadata(captured[index]);
         }
         if (!referenceBuild)
-            refs.SetModulePrivateTypes(StringCharSequenceBridge.ModulePrivateTypes.Concat(SuspendColdLowering.ModulePrivateTypes));
+            refs.SetModulePrivateTypes(SuspendColdLowering.ModulePrivateTypes);
         // A file facade is an emitted type even though it has no Types row: its spelling names this module's
         // declaration, not a namesake facade of a reference.
         refs.SetLocalEmittedTypes(captured.SelectMany(root => root.Types.OrEmpty())
@@ -529,7 +524,7 @@ sealed class Pipeline
         captured = signatures.Capture(captured);
         if (!referenceBuild)
             for (var index = 0; index < captured.Length; index++)
-                captured[index] = StringCharSequenceBridge.ProjectGenericBounds(captured[index]);
+                captured[index] = LogicalText.ProjectGenericBounds(captured[index]);
         var valuePolicy = new ValueRepresentationSourcePolicy(captured, refs, referenceBuild);
         for (var index = 0; index < captured.Length; index++) captured[index] = valuePolicy.EraseBounds(captured[index]);
         captured = CallableVisibilityLowering.ApplyAll(captured, refs);
@@ -849,12 +844,7 @@ sealed class Pipeline
         // Finish every source-use pass before representation/name allocation
         // mutates declarations shared by the module's prepared authorities.
         // Preserve the original per-file alias -> selected ID -> override order.
-        var charSeqReturnViews = new CharSeqStringLowering.CharSeqRetLambdas[captured.Length];
         var projectionWrites = new SourceGraphRewrite.LocalWrites(captured);
-        var charSeqResults = !referenceBuild && appBuild && !inventory.HasUserCharSeqImplementation
-            ? new CharSeqStringLowering.MemberSlots() : null;
-        if (charSeqResults != null)
-            foreach (var source in captured) charSeqResults.CollectFields(source);
         for (var index = 0; index < captured.Length; index++)
         {
             var source = captured[index];
@@ -895,24 +885,15 @@ sealed class Pipeline
             // Raise/subscription sites still bind at their later physical-owner clock.
             if (!referenceBuild) ClrEventImplBinding.BindImplementations(source, refs, localEventDeclarations);
             if (!referenceBuild) CompanionRepresentationLowering.AssertNoCompanionValues(source);
-            // A user CharSequence implementation must retain the polymorphic
-            // synthetic module-wide: snapshotting it would replace its authored
-            // length/index behavior with toString(), and sealed System.String
-            // cannot implement the interface contract.
-            // Collapse only pure apps, while property identity is still explicit.
-            CharSeqStringLowering.CharSeqRetLambdas charSeqReturns = null;
-            if (charSeqResults != null)
-                CharSeqStringLowering.Apply(source, refs, out charSeqReturns, charSeqResults);
             // The selected declaration owns the CLR binding; don't reselect through the facade.
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
                     localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics,
                     SelectedStdlibDeclaration, projectionWrites);
-            charSeqReturnViews[index] = charSeqReturns;
         }
 
         localEventDeclarations.ReleaseSourceRecipes();
-        var charSequenceCtorSlots = referenceBuild ? null : StringCharSequenceBridge.ConstructorSlots(captured, refs);
+        var textSlotEdges = new SupertypeGraph.NullableEdgeProjections();
         // Complete every file's member substitution before these consumers
         // inspect sibling declarations. Keep each file's original nullable
         // visibility view, rather than recapturing the canonical module index.
@@ -930,23 +911,11 @@ sealed class Pipeline
                 NullableTvErasureCallRealign.ApplyAfterReferencedOwnerBinding(
                     source, sourceUseViews[index], isValueFqn, refs);
             }
-            if (!referenceBuild)
-            {
-                // Preserve real CharSequence implementations in both runtime
-                // and application builds; a sealed String needs an adapter.
-                var bridge = StringCharSequenceBridge.Apply(source, refs, charSequenceCtorSlots, charSeqReturnViews[index], charSeqResults);
-                var callbacks = ClosureSynthesis.ApplyMaterialized(
-                    source, bridge.DelegateAdapters, refs, scalarSlots.ProjectMethod);
-                // Both producers report their actual append order. Neither is
-                // a new logical source declaration or a second semantic index.
-                var appendedTypes = bridge.AppendedTypes.Concat(callbacks.AppendedTypes).ToArray();
-                aliasTransitions.AdmitMaterializedTypes(source, appendedTypes);
-                inventory.EmittedTypeFqns.UnionWith(appendedTypes.Select(type => type.Name.Value));
-                foreach (var owner in callbacks.AppendedTypes) SharedSyntheticSynthesis.DropSyntheticTypeArgs(owner);
-                CatchClauseWidening.Apply(source, refs);
-            }
+            // The private stdlib describes the Kotlin declarations before
+            // substitution. Its links select the actual runtime value slots.
+            if (!referenceBuild) LogicalText.Lower(source, refs, textSlotEdges);
+            if (!referenceBuild) CatchClauseWidening.Apply(source, refs);
             sourceUseViews[index] = null;
-            charSeqReturnViews[index] = null;
         }
         if (!referenceBuild) refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
 
@@ -1036,7 +1005,7 @@ sealed class Pipeline
             pendingOverrideParameters.AdmitMaterializedMethods(owner, appended, currentDeclarations);
         }
         SupertypeGraph.NullableEdgeProjections LocalSlotEdges() =>
-            declarationSlotEdges.Then(nullableHierarchyProjections).Then(innerApplicationSlotEdges)
+            declarationSlotEdges.Then(nullableHierarchyProjections).Then(textSlotEdges).Then(innerApplicationSlotEdges)
                 .Then(normalizedSlotEdges).Then(carrierRealization.SupertypeProjections);
         var bridgeSlotEdges = LocalSlotEdges();
         var bridgeSlotHierarchy = SupertypeGraph.CollectSource(captured);
@@ -1048,16 +1017,6 @@ sealed class Pipeline
         var sourceCovariantSlots = CovariantInterfaceReturnBridge.ApplyAll(captured, refs, isValueFqn,
             genericRepresentations, pendingOverrideParameters.ReadSourceParameters(), out var listGetters, (file, owner, method) => {
                 AdmitBridgeMethods(owner, new[] { method });
-                if (referenceBuild) return;
-                var appended = StringCharSequenceBridge.ApplyMaterializedReturns(file, method, refs);
-                foreach (var type in appended)
-                {
-                    currentDeclarations.GetSource(type);
-                    foreach (var constructor in type.Ctors.OrEmpty()) currentDeclarations.GetSource(constructor);
-                    foreach (var member in type.Methods.OrEmpty()) currentDeclarations.GetSource(member);
-                }
-                aliasTransitions.AdmitMaterializedTypes(file, appended);
-                genericRepresentations.AdmitMaterializedNativeTypes(file, appended);
             }, metadataBuild: referenceBuild, localCarriers: localExistentialOwners, localInterfaceProjection: LocalInterfaceProjection);
         // Keep the original slot-owner clock on the owning graph. Covariant
         // slots suppress duplicate suspend bridges using the same actual handles.
@@ -1110,8 +1069,6 @@ sealed class Pipeline
             referenceBuild, genericRepresentations, sourceCovariantSlots, localExistentialOwners,
             valuePolicy.HasClassifier, (file, owner, method, descriptor) => {
                 if (method != null) suspendTransitions.PublishMethods(file, owner, new[] { method });
-                if (method != null && !referenceBuild && StringCharSequenceBridge.EmitPendingAdapter(file, refs) is { Count: > 0 } appended)
-                    suspendTransitions.PublishTypes(file, appended);
                 if (descriptor != null) currentDeclarations.GetSource(descriptor);
                 if (descriptor is BirMethodImpl slot) selectedSlotOwners.Add(slot);
             }, referenceBuild ? null : file => nativeCursorHost ??= file, complete => completeSourceInsert = complete,

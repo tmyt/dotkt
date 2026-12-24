@@ -119,9 +119,7 @@ static partial class SharedSyntheticSynthesis
             if (referencedOwner != null)
                 call.MemberRef = BirMemberReference.FromPhysical(Bind(id, slot).Reference);
             else call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
-            // The source spelling is still used by String-specific rewriting.
-            // The retained interface path is already selected by the token.
-            call.Target = call.Target.ConsumeDeclaration();
+            call.Target = call.Target.ConsumeDeclaration() with { TextSlot = id };
         });
     }
 

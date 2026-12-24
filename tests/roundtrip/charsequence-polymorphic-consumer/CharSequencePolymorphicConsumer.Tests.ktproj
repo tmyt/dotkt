@@ -1,5 +1,4 @@
-<!-- This consumer needs its own assembly: a local CharSequence implementer retains the
-     polymorphic interface assembly-wide, unlike the existing pure-String consumer. -->
+<!-- The same producer ABI must work with and without a local implementation. -->
 <Project Sdk="DotKt.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -8,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <KotlinCompile Include="../consumer/fixtures/LocalSequenceResult.kt" />
-    <KotlinCompile Include="../consumer/fixtures/BuilderConstructorSnapshot.kt" />
+    <KotlinCompile Include="../consumer/fixtures/BuilderConstructorIdentity.kt" />
     <KotlinCompile Include="../consumer/fixtures/GenericSequence.kt" />
     <ProjectReference Include="../upstream-stdlib-producer/UpstreamStdlibProducer.ktproj" />
     <ProjectReference Include="../producer/RoundtripProducer.ktproj" />

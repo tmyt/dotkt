@@ -94,9 +94,7 @@ sealed partial class ValueRepresentationLowering
     {
         var bindValues = !referenceBuild && bindings.Count != 0;
         if (bindValues && sourceCompleted) throw new InvalidOperationException("Source value operations used after source declaration completion");
-        var suffix = 0;
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        if (bindValues) root.Visit(node => node.VisitNameFields(name => names.Add(name)));
+        var names = new BirTemporaryNames(root);
         BirGraphValue Walk(BirGraphValue node, OperationLexicalContext lexical)
         {
             if (node is IBirExecutablePayload or BirAttribute or BirOverride) return node;
@@ -106,7 +104,7 @@ sealed partial class ValueRepresentationLowering
         }
         BirGraphValue BindOperation(BirGraphValue node, OperationLexicalContext lexical)
         {
-            node = NonReifiedCastErasure.ProjectOperation(node, refs);
+            node = NonReifiedCastErasure.ProjectOperation(node, refs, names);
             if (!bindValues) return node;
             if (node is BirCallInstance call)
             {
@@ -151,8 +149,7 @@ sealed partial class ValueRepresentationLowering
             }
             var (binding, shape) = Classifier(source);
             if (binding == null) return node;
-            string temp;
-            do temp = "$valueClassifier$" + suffix++; while (!names.Add(temp));
+            var temp = names.Next("$valueClassifier$");
             return ClassifiedOperation(kind, source, operand, binding, shape, temp, preserveOwnership);
         }
         Walk(root, context);

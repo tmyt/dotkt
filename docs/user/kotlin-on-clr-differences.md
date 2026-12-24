@@ -23,18 +23,13 @@ String.format("{0} items, id {1:D5}", n, id)   // .NET "{0}" style
 
 Not Java `printf` (`"%d"`). It binds straight to `System.String.Format`.
 
-## `CharSequence` is `string`
+## Live text values
 
-`kotlin.CharSequence` has no faithful .NET equivalent, so DotKt models it as `System.String`:
-
-- A `fun f(cs: CharSequence)` surfaces to C# as `void f(string cs)` — clean interop.
-- A `StringBuilder` (or any non-`String` char sequence) passed into a `CharSequence` slot is
-  snapshotted by an implicit `.toString()`. **It is a snapshot, not a live view** — mutating the
-  builder afterwards is not observed through the parameter.
-- You can still write `class S : CharSequence` — a user implementation keeps working via a
-  synthetic interface. An assembly declaring such an implementation retains that interface for
-  its own `CharSequence` slots. The stdlib's CharSequence extension signatures also retain the
-  interface and use an adapter at string boundaries.
+Ordinary Kotlin `CharSequence` and `Appendable` parameters appear as `object` in CLR signatures.
+A string, a builder or a Kotlin implementation keeps its identity. Mutating a builder is
+observable through the same `CharSequence`, including after a call across assemblies.
+Implementing either interface in another file does not change these signatures.
+Use `toString()` explicitly to take a snapshot. Native CLR parameters keep their declared types.
 
 ## `suspend` functions are async `Task<T>` functions
 
@@ -179,5 +174,4 @@ can translate.
 - **Kotlinx libraries without a CLR port** require separate porting and validation. The
   `dotktx.coroutines` and `dotktx.atomicfu` ports are available as separate libraries; see
   [external kotlinx libraries](supported-features.md#external-kotlinx-libraries).
-- **Live `CharSequence` views** and user implementations of `Appendable` (use `StringBuilder`).
 - `internal` is assembly-visibility; there is no friend-module (`InternalsVisibleTo`) wiring yet.

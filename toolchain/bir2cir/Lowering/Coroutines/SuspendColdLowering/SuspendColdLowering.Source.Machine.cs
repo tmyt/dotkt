@@ -90,7 +90,6 @@ static partial class SuspendColdLowering
                 new BirVariable { Name = StateMachineLocal, Type = _smTypeInst, Init = NewSm() },
             };
             var parameters = new List<BirParameter>();
-            var inputs = (_lambda.FuncType.OrDefault() as TypeNode.Fn)?.DelegateParams;
             if (_arity >= 2)
             {
                 parameters.Add(new BirParameter { Name = "args", Type = new TypeNode.Array(new TypeNode.Nullable(AnyTn)) });
@@ -112,8 +111,7 @@ static partial class SuspendColdLowering
                 var parameterType = RequiredParamType(parameter);
                 // create receives erased values. Restore the selected parameter
                 // view here, independent of the invoking module's storage policy.
-                value = CharSeqStringLowering.SnapshotErasedArgument(value, inputs?[index], parameterType)
-                    ?? ProjectColdResult(value, BirGraphValue.CopyType(parameterType), _refs);
+                value = ProjectColdResult(value, BirGraphValue.CopyType(parameterType), _refs);
                 body.Add(LocalFieldDefinitions.Select(new BirSetField {
                     OwnerType = _smTypeInst, Recv = Local(StateMachineLocal), Name = parameter.Name,
                     Value = OptionalField<IBirExpression>.Of(value),

@@ -33,9 +33,9 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
 | [4](#4-suspend-fun--an-async-taskt-function-hot-not-cold) | `suspend fun` = an async `Task<T>` function; **hot, not cold** |
 | [5](#5-primitive-stringification-is-clr-native-not-kotlinjvm-cosmetics) | CLR-native stringification; `String.format` = .NET composite format |
 | [5-number](#5-number-number-values-keep-native-clr-boxing-authored-subclasses-use-nominal-slots) | Number values use native CLR boxes and source-aware dispatch |
-| [5b](#5b-charsequence-is-string-on-the-clr--an-immutable-snapshot-not-a-live-view) | **`CharSequence` is `string`** — snapshot, not live view |
+| [5b](#5b-charsequence-preserves-the-original-object) | `CharSequence` preserves the original object |
 | [5c](#5c-map-values-preserve-kotlin-covariance-across-invariant-clr-dictionaries) | Covariant `Map` values and exact CLR dictionary declarations |
-| [5d](#5d-appendable-is-systemtextstringbuilder) | `Appendable` is `System.Text.StringBuilder` |
+| [5d](#5d-appendable-is-an-operation-contract) | `Appendable` is an operation contract |
 | [5e](#5e-enum-classes-have-two-clr-shapes) | Enum classes: basic/`@ClrEnum` → real CLR `enum`, rich → singleton class |
 | [5f](#5f-value-class-is-a-real-wrapper-class--never-erased) | `value class` = a real class (never erased) |
 | [6](#6-consuming-a-dotkt-assembly-as-kotlin--what-rides-metadata-vs-needs-an-attribute) | Round-trip: what rides metadata vs. needs an attribute |
@@ -1043,36 +1043,17 @@ sub-ulp cases that a `floor(x + 0.5)` formulation hits — the only inputs where
 Both are pathological (no realistic numeric code rounds these) and are precedented on non-JVM Kotlin backends.
 Coverage: `tests/basic/fixtures/MathTests.kt`.
 
-## 5b. `CharSequence` is `string` on the CLR — an immutable snapshot, not a live view
+## 5b. CharSequence preserves the original object
 
-`kotlin.CharSequence` is a JVM-shaped polymorphic char view with **no faithful .NET equivalent** (`System.String` is
-sealed; `System.Text.StringBuilder` shares no indexed-char interface with it; `ReadOnlySpan<char>` — the only real .NET
-"char view" — is a `ref struct` that cannot be a general parameter/field/generic-arg type). Per the project philosophy
-(*Kotlin carries JVM accidental complexity; on the CLR, identify and discard it*), DotKt **models `CharSequence` as
-`System.String`** at the CLR boundary. Consequences (a deliberate, declared deviation — like CLR-native
-stringification above):
+Kotlin-owned `CharSequence` slots use CLR `object`, independently of which DLL
+defines a custom implementation. Assigning a string, builder or other sequence
+does not allocate a view or call `toString()`. Later mutations of a builder
+remain visible. The storage type is not a type test: only strings, builders and
+nominal implementations satisfy the Kotlin interface.
 
-- A `CharSequence`-typed **parameter / return / local** is emitted as `System.String`; its member reads
-  (`length` / `get`/`[]` / `subSequence`) resolve to `System.String.Length` / `get_Chars` / `Substring`. In C# a
-  DotKt `fun f(cs: CharSequence)` therefore surfaces as `void f(string cs)` — clean interop, no synthetic type.
-- A **non-`String` `CharSequence` value** (a `StringBuilder`, any other char sequence) flowing into a `CharSequence`
-  (= `string`) slot is coerced with an **implicit `.toString()` snapshot** at the boundary. A `String` flows directly.
-- Therefore `CharSequence` has **`string` (immutable-snapshot) semantics** — the JVM "live view" (mutating a
-  `StringBuilder` after passing it as a `CharSequence` and observing the change through the parameter) is
-  **NOT supported**. It is honest because it is declared, not hidden.
-- The one construct that keeps a synthetic interface: a user-declared **`class S : CharSequence`**. Sealed
-  `System.String` cannot be a supertype, so such a class implements a synthetic monomorphic `dotkt$CharSequence`
-  interface, and an assembly that declares one keeps `CharSequence` polymorphic assembly-wide (so a
-  `show(cs: CharSequence) = cs.length` still dispatches to the user impl). Passing a user `S` into a *different*
-  assembly's `CharSequence` (= `string`) slot still snapshots it via `.toString()`.
-- Design + layer plan: `docs/design-charsequence-clr-string.md`. Implemented in bir2cir (`CharSeqStringLowering`,
-  app builds without a user implementer). The **stdlib's own** CharSequence-extension signatures are not yet lowered to
-  `string` (a follow-up needing a stdlib rebuild); they still route through the `dotkt$CharSequence` adapter bridge.
-- The **`dotkt$CharSequence` adapter bridge** (a `String`/`StringBuilder` value flowing into a stdlib
-  CharSequence-extension slot; `StringCharSequenceBridge`) shares this snapshot semantics: a `StringBuilder` receiver
-  is `.toString()`-snapshot into the adapter, so a `val cs: CharSequence = sb` initialized from a StringBuilder (or a
-  StringBuilder returned as `CharSequence`) captures the content at that point — a later `sb.append(...)` is NOT
-  observed through `cs`. Same immutable-snapshot rule as the `= string` model above, applied at the adapter boundary.
+Concrete string and builder slots keep their native types. Explicit
+stringification and native string parameters still take a string at the point
+of conversion. See [text representation](design-charsequence-clr-string.md).
 
 ## 5b-bis. `Regex.matchEntire`/`matches` are a TRUE anchored full match (matches Kotlin/JVM)
 
@@ -1468,23 +1449,12 @@ The protocol does not add automatic `Dispose` on completion, exception or early 
 For resource-owning enumeration, explicitly acquire the native enumerator and dispose it in `finally`;
 the inherited non-generic `MoveNext` surface can be accessed as `System.Collections.IEnumerator`.
 
-## 5d. `Appendable` is `System.Text.StringBuilder`
+## 5d. Appendable is an operation contract
 
-`kotlin.text.Appendable` is a JVM-ism (`java.lang.Appendable`) with **no distinct .NET representation** —
-`StringBuilder` is the CLR's sole general appendable char sink. Mirroring the `CharSequence`→`string` collapse (§5b),
-DotKt aliases `Appendable` to `System.Text.StringBuilder` (`@ClrTypeAlias` + `@ClrIntrinsic("Append")` on
-all three `append` members). The range overload additionally marks its exclusive-end parameter with
-`@ClrCountFromExclusiveEnd`, so `bir2cir` adapts that selected declaration to the BCL count slot. Consequences:
-
-- An `Appendable`-typed parameter / return / bound (`<A : Appendable>`) surfaces to C# as `StringBuilder` — this is
-  what makes `joinTo(StringBuilder(), …)`-style stdlib generics verifiable on the CLR.
-- A **user class implementing `Appendable`** is therefore NOT supported (you cannot subclass the sealed-in-practice
-  role); write to a `StringBuilder` instead. This is narrower than the JVM, and deliberate.
-- **A null `CharSequence?` argument still renders as the four characters `null`**, per the Kotlin contract, even
-  though .NET's `StringBuilder.Append`/`Insert` treat null as a no-op. `Appendable` calls snapshot the argument through
-  the null-safe `Any?.toString()` bridge; concrete `StringBuilder` nullable `CharSequence`, `String`, and `Any`
-  overloads retain Kotlin wrapper bodies that substitute `"null"` before reaching the BCL. This is also inherited by
-  `appendLine`, vararg `append`, and `buildString`.
+An `Appendable` slot can hold a CLR string builder or a Kotlin implementation.
+A string is not appendable. Calls use the selected operation and return its
+actual result, which need not be the receiver. Native APIs declared to accept
+a `System.Text.StringBuilder` still require that concrete type.
 
 ## 5e. Enum classes have two CLR shapes
 
@@ -1866,7 +1836,7 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   object literal that captures the same local; an inline body's cells are linked the same way.
   For a CROSS-MODULE call kotc emits a POSITIONAL `{"k":"defaultArg"}` placeholder for each omitted arg of such a
   callee (so a later provided arg keeps its slot), and `bir2cir.DefaultArgSplice` — integrated into the recursive
-  **PHASE 1** inline/default traversal (before owner attribution / the CharSequence bridge / type-lowering, so the spliced RAW
+  **PHASE 1** inline/default traversal (before owner attribution / text storage lowering / type-lowering, so the spliced RAW
   expression re-lowers in THIS app's context) — reads the default from its selected Kotlin declaration or CLR
   MethodDef. An inherited default can have a different declaring owner from the call target. It replaces each
   placeholder in place by array index (matching the `@KotlinDefault` stamp
@@ -2645,7 +2615,7 @@ that define the same type name are two types: a use that cannot tell which one i
 of borrowing facts from either. Three spellings are nevertheless unambiguous by definition:
 
 - a type this module declares (the source declaration above), including each compiler helper every module
-  synthesizes for itself (the `String`-as-`CharSequence` adapter, the suspend root continuations);
+  synthesizes for itself (the suspend root continuations);
 - a plain spelling of a .NET arity family that has a non-generic member names that member ([8d](#8d-same-name-net-arity-families-task-stays-task-tasktresult-becomes-task1tresult));
 - a spelling in the compiler runtime namespace `DotKt.Runtime.CompilerServices` names the compile stdlib's
   declaration. Another reference's type in that namespace is not reachable through an unqualified compiler spelling.
@@ -3371,7 +3341,7 @@ Current deliberate limits are:
 - `String.format` uses the .NET composite format (`"{0}"`), not Java printf (`"%d"`). §5.
 - `suspend fun` has no Continuation parameter — it returns `Task<T>`, and it starts **hot** (like C# `async`), not cold. §4.
 - A `Span`/`ref struct` value is fine inside a `suspend fun` — until it has to survive a suspension, or be captured by a (non-inline) lambda; both are compile-time errors, mirroring C# CS4007/CS4012/CS8352. §4d.
-- A `CharSequence` parameter surfaces to C# as `string`; a `StringBuilder` passed as `CharSequence` is **snapshotted** by an implicit `.toString()` — no live view. §5b.
+- Ordinary `CharSequence` and `Appendable` slots surface as `object` and retain the original instance. §5b.
 - Kotlin `Map` and `MutableMap` value slots surface to C# as `object`, preserving Kotlin covariance and unchecked casts; exact native dictionary declarations remain reified. Authored maps preserve their views; BCL-backed read-only views retain the selected dictionary. §5c.
 - A function type of 17..22 parameters is not `System.Func`/`Action` (they stop at 16) but the stdlib's canonical
   `KFunc`/`KAction` — one definition for the whole platform. An extension receiver counts toward the arity, and

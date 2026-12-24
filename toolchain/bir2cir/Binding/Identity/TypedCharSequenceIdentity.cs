@@ -3,10 +3,8 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 using DotKt.Toolchain;
 
-// This is the source identity selection, not CharSequence's later optional string representation.
-// Declaration names and frozen source facts stay Kotlin; all structured use-site references use the bridge.
-// Run before module implementer detection, CharSeqStringLowering and synthetic
-// interface materialization so all three consume the same selected identity.
+// Select nominal operation slots before materializing the shared interface.
+// The original Kotlin classifier and override lineage remain source facts.
 static class TypedCharSequenceIdentity
 {
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null,
@@ -69,7 +67,7 @@ static class TypedCharSequenceIdentity
     internal static bool IsPhysicalCharSequence(TypeNode.Fqn type) =>
         type.Name == SharedSyntheticSynthesis.CharSeq && IsStdlibScope(type.DeclarationAssembly);
 
-    static bool IsStdlibScope(string scope) => scope == null || ManagedReferenceCatalog.PhysicalAssemblyName(scope)
+    internal static bool IsStdlibScope(string scope) => scope == null || ManagedReferenceCatalog.PhysicalAssemblyName(scope)
         == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false);
 
     internal static TypeNode RewriteType(TypeNode type, ReferenceMetadataIndex references = null) => SourceDeclarationSignature.RewriteType(type,

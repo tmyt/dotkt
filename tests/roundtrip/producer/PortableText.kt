@@ -17,7 +17,11 @@ inline fun inlineLowercase(value: String): String = value.lowercase()
 fun controlCharacter(value: Char): Boolean = value.isISOControl()
 fun savedReplacement(): (String, String, String, Boolean) -> String = String::replace
 class SavedText(val value: CharSequence?)
+fun appendText(output: Appendable, text: CharSequence?) = output.append(text)
+fun textKind(value: Any) = 1
+fun textKind(value: CharSequence) = 2
+fun textKind(value: Appendable) = 3
 open class TextBase(val text: CharSequence, val vector: Array<CharSequence>)
-inline fun snapshotBuilder(read: () -> StringBuilder?) = SavedText(read())
+inline fun saveBuilder(read: () -> StringBuilder?) = SavedText(read())
 inline fun observeReplacement(value: String, old: String, new: String, block: (String) -> String): String =
     block(value.replace(old, new))

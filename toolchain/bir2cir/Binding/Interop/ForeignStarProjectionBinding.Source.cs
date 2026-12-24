@@ -472,13 +472,19 @@ static partial class ForeignStarProjectionBinding
     internal static BirCallStatic SourceCall(string method, IReadOnlyList<TypeNode> signature, TypeNode result,
         params IBirExpression[] arguments)
     {
+        return ReflectionCall(RuntimeOwner, method, signature, result, arguments);
+    }
+
+    internal static BirCallStatic ReflectionCall(string owner, string method, IReadOnlyList<TypeNode> signature,
+        TypeNode result, params IBirExpression[] arguments)
+    {
         // The reference twin declares Kotlin reflection aliases; the shipped
         // helper uses their BCL counterparts. Keep the source expression type
         // independent of those two declaration signatures.
         var returnsVoid = (SignatureValueTypes.IsVoid(result) || result is TypeNode.Fqn { Name: "kotlin.Unit" });
         var bodyResult = returnsVoid ? new TypeNode.Fqn("void") : result;
         var sourceSignature = signature.Select(BirGraphValue.CopyType).ToArray();
-        return LocalRuntimeStaticCalls.KotlinCall(RuntimeOwner, method,
+        return LocalRuntimeStaticCalls.KotlinCall(owner, method,
             new TypeNode.Fn(false, ReflectionHelperSlot(bodyResult, reference: true),
                 sourceSignature.Select(type => ReflectionHelperSlot(type, reference: true)).ToArray()),
             ReflectionHelperSlot(bodyResult, reference: false),

@@ -69,8 +69,7 @@ static partial class KotlinOverrideSlotBridge
                 bridge.NullableGeneric = BirGraphValue.CopyType(physical);
                 var shape = physical is TypeNode.Nullable ? new TypeNode.Nullable(incoming) : incoming;
                 if (NullableFlags.ComputeValues(shape, isValue) is { } flags) bridge.NullableFlags = flags;
-                argument = StringCharSequenceBridge.RestoreMaterializedValue(argument, incoming, physical, refs)
-                    ?? (IsNullableValueSlot(incoming, physical, refs, isValue, returnPosition: false)
+                argument = (IsNullableValueSlot(incoming, physical, refs, isValue, returnPosition: false)
                     && physical is TypeNode.Nullable nullable
                     ? new BirNullableWrap { Elem = BirGraphValue.CopyType(nullable.Of), E = OptionalField<IBirExpression>.Of(argument),
                         _physicalDeclarationSignature = physicalImplementation }
@@ -104,8 +103,6 @@ static partial class KotlinOverrideSlotBridge
                 returned = nativeCursor != null && NativeCursorResult(implementation.RetKotlinType.OrDefault(),
                     implementationReturn, result, isValue, refs) is { } cursor
                     ? ReverseEnumeratorBridgeSynthesis.AdaptNativeCursor(returned, cursor, nativeCursor, refs)
-                    : StringCharSequenceBridge.TryAdaptSlotReturn(returned, implementationReturn, result, refs) is { } adapted
-                    ? adapted
                     : IsNullableValueSlot(result, implementationReturn, refs, isValue, returnPosition: true)
                     && implementationReturn is TypeNode.Nullable nullable
                     ? new BirNullableValue { Elem = BirGraphValue.CopyType(nullable.Of), E = OptionalField<IBirExpression>.Of(returned),

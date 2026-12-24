@@ -2048,12 +2048,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		// an extension instance for Double.pow); bir2cir's MemberCallSubstitution reads MathClr.kt's @ClrIntrinsic
 		// bindings off the ref.dll and substitutes System.Math.* / System.MathF.* — the CLR relation lives there, not
 		// in kotc.
-		// `kotlin.text` String ops are NOT name-lowered in kotc: kotc emits a plain call; bir2cir attributes it to
-		// StringsKt and the StringCharSequenceBridge (run on the RT stdlib build too) coerces the String receiver/args
-		// into the `dotkt$CharSequence` adapter so the CharSequence-extension body runs (contains/indexOf/startsWith/
-		// endsWith/split/substring/isEmpty/isNotEmpty/uppercase/lowercase/isBlank/reversed/etc.). `reversed` is a plain
-		// call too: the real stdlib `CharSequence.reversed() = StringBuilder(this).reverse()` runs — bir2cir's TransformNew
-		// coerces the CharSequence ctor arg to String so `StringBuilder(String)` binds. No CLR lowering in kotc.
+		// String operations are ordinary calls. bir2cir owns text storage and dispatch.
 	}
 
 	// DotKt round-trip: a call to a top-level function restored from a [KotlinFile] facade in a referenced
