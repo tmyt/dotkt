@@ -31,6 +31,9 @@ slot, including through inline wrappers and suspend fun interfaces.
 Generic default arguments can now construct anonymous implementations that
 capture the declaring function's type parameters, regardless of call order.
 
+Discarding an inline lambda result no longer produces invalid IL when a
+conditional mixes a value with a Unit call or a property write.
+
 Plugin-generated factories now carry Kotlin bounds required by their
 constructed result types, fixing type-load failures when calling generated
 serializers for bounded generic classes.
