@@ -45,6 +45,9 @@ NativeAOT builds now support comparator-based sorting, set membership,
 backward list iteration and removal through mutable map views without
 extra linker roots.
 
+NativeAOT also preserves companion singleton lookup and the name and
+ordinal of class-backed enum entries read through `Enum<*>` or generic bounds.
+
 Object expressions in `for` loops now compile when their methods contain
 branches or loops, and keep the values captured in each iteration.
 

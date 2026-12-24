@@ -8,44 +8,58 @@ using DotKt.Cir;
 // A singleton-class enum has the same Kotlin comparison contract as a native CLR enum. Give it a real
 // compiler-owned comparison face so dispatch works without an impossible System.Enum bound or taking over a
 // user-authored CLR IComparable implementation.
-// The ordinal field comes only from the producer's explicit enum map, never from a physical-name convention.
+// Instance reads use only fields selected by the producer's enum map, including in erased contexts.
 static class RichEnumComparisonSynthesis
 {
     internal const string Face = "DotKt.Runtime.CompilerServices.KotlinEnumComparison";
     const string RuntimeBase = "DotKt.Runtime.CompilerServices.KotlinEnumComparable";
     internal static BirFileDeclaration Apply(BirFileDeclaration root,
-        Func<ReferenceMetadataIndex.RuntimeInstanceSlot> selectComparison, ReferenceMetadataIndex references)
+        Func<string, int, ReferenceMetadataIndex.RuntimeInstanceSlot> select, ReferenceMetadataIndex references)
     {
         if (!root.Types.HasValue) return root;
         return root with { Types = root.Types.Value.Select(type =>
         {
             if (type is not BirClassDefinition { RichEnum.HasValue: true } declaration) return type;
-            var slot = selectComparison();
+            var slot = select("compareEnumTo", 1);
             var face = slot.Owner;
             var selectedBase = references?.CompilerRuntimeConstructor(RuntimeBase) ?? (new TypeNode.Fqn(RuntimeBase), null);
             var owner = declaration.Name.Value;
             var ordinal = EnumValueLowering.RichInstanceField(declaration, declaration.RichEnum.Value.Ordinal.Value);
-            var names = declaration.Methods.OrEmpty().Select(method => method.Name.OrDefault()).ToHashSet();
+            var names = ComparableRepresentationLowering.ReservedMethodNames(declaration.Methods.OrEmpty());
             var suffix = 0;
-            string name;
-            do { name = "$enumComparison$" + suffix++; } while (names.Contains(name));
-            BirFieldGet Ordinal(IBirExpression receiver) => LocalFieldDefinitions.Select(new BirFieldGet {
-                OwnerType = new TypeNode.Fqn(owner), Name = ordinal.Name, Recv = OptionalField<IBirExpression>.Of(receiver),
-            }, ordinal);
+            string FreshName()
+            {
+                string name;
+                do { name = "$enumComparison$" + suffix++; } while (names.Contains(name));
+                return name;
+            }
+            BirFieldGet Read(BirFieldDeclaration field, IBirExpression receiver) => LocalFieldDefinitions.Select(new BirFieldGet {
+                OwnerType = new TypeNode.Fqn(owner), Name = field.Name, Recv = OptionalField<IBirExpression>.Of(receiver),
+            }, field);
             var bridge = new BirFunctionDeclaration {
-                Name = name, Static = false, Virtual = true, Override = false,
+                Name = FreshName(), Static = false, Virtual = true, Override = false,
                 Abstract = false, Vis = "private", Generated = true, PhysicalSlotBridge = true,
                 Params = new[] { new BirParameter { Name = "other", Type = new TypeNode.Fqn("kotlin.Any") } },
                 Ret = new TypeNode.Fqn("kotlin.Int"),
                 Body = new IBirStatement[] { new BirReturn { Value = new BirBinaryOperation {
-                    Op = "-", Lhs = Ordinal(new BirThis()),
-                    Rhs = Ordinal(new BirCast { Type = new TypeNode.Fqn(owner), E = new BirLocal { Name = "other" } }),
+                    Op = "-", Lhs = Read(ordinal, new BirThis()),
+                    Rhs = Read(ordinal, new BirCast { Type = new TypeNode.Fqn(owner), E = new BirLocal { Name = "other" } }),
                 } } },
                 ClrInterfaceImpls = new[] { slot.Bind(new BirMethodImpl {
                     Member = "compareEnumTo", Arity = 0,
                     Params = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Ret = new TypeNode.Fqn("kotlin.Int"),
                 }) },
             };
+            // Enum<*> and bounded generic reads use the same fields as concrete reads.
+            // A real field operand remains reachable even without reflection metadata.
+            BirFunctionDeclaration Reader(string member, BirFieldDeclaration field, TypeNode result) => bridge with {
+                Name = FreshName(), Params = Array.Empty<BirParameter>(), Ret = result,
+                Body = new IBirStatement[] { new BirReturn { Value = Read(field, new BirThis()) } },
+                ClrInterfaceImpls = new[] { select(member, 0).Bind(new BirMethodImpl {
+                    Member = member, Arity = 0, Params = Array.Empty<TypeNode>(), Ret = result,
+                }) },
+            };
+            var nameField = EnumValueLowering.RichInstanceField(declaration, declaration.RichEnum.Value.Name.Value);
             return declaration with {
                 Base = selectedBase.Owner,
                 Ctors = declaration.Ctors.HasValue ? OptionalField<BirConstructor[]>.Of(declaration.Ctors.Value.Select(constructor =>
@@ -54,7 +68,9 @@ static class RichEnumComparisonSynthesis
                         DelegationDeclarationId = selectedBase.Identity == null ? default(OptionalField<string>) : selectedBase.Identity,
                     }).ToArray()) : declaration.Ctors,
                 Interfaces = declaration.Interfaces.OrEmpty().Append(face).ToArray(),
-                Methods = declaration.Methods.OrEmpty().Append(bridge).ToArray(),
+                Methods = declaration.Methods.OrEmpty().Concat(new[] { bridge,
+                    Reader("readEnumName", nameField, new TypeNode.Fqn("kotlin.String")),
+                    Reader("readEnumOrdinal", ordinal, new TypeNode.Fqn("kotlin.Int")) }).ToArray(),
             };
         }).ToArray() };
     }

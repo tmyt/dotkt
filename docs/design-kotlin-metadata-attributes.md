@@ -38,11 +38,11 @@ Names below omit the CLR `Attribute` suffix.
 | KotlinDotKtAbi | The selected TypeDef, member, parameter or return row determines the record schema. Properties use their selected accessor slots. A field's slot belongs inside its member record. These describe how to use the physical representation, not a second Kotlin API. |
 | KotlinBody | The executable BIR needed across modules, not present in FIR metadata. On methods and constructors, index -1 denotes the whole body; on a parameter the index selects the source default. |
 | KotlinClassifierIdentity | Runtime KClass token, declaration, name and interface retention for erased, local, substituted or physically relocated classifiers. The declaration token has a trimming contract. |
-| KotlinCompanionInstance | The declaring type points to its companion carrier. The runtime can inspect the type directly. |
-| KotlinAliasedCompanionInstance | Repeated runtime assembly registrations for types owned by another assembly. Those types cannot carry the preceding local link. |
+| KotlinCompanionInstance | The declaring type points to its companion carrier. Its Type argument retains public fields for runtime singleton lookup. |
+| KotlinAliasedCompanionInstance | Repeated runtime assembly registrations for types owned by another assembly. Only the companion Type argument retains public fields for singleton lookup. |
 | KotlinBasicEnum | Runtime classification on an enum TypeDef, including enums with no literals. |
 | KotlinBasicEnumOrdinal | A literal's Kotlin ordinal is neither its CLR Constant nor a FieldDef position. |
-| KotlinEnumRuntimeApi | A class-backed enum has no native enum table. Its runtime entry points are independent of the compiler's source enum table. |
+| KotlinEnumRuntimeApi | A class-backed enum has no native enum table. Runtime reflection uses the selected static values/valueOf methods. Instance name and ordinal use interface dispatch, not a metadata lookup. |
 
 The last six records are read by the standard library using CLR reflection, not
 by a KLIB reader. They must remain usable without a compiler, protobuf or

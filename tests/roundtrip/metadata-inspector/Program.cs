@@ -2366,8 +2366,7 @@ static void VerifyOwnershipDll(string path)
     var apiAttribute = richEnumDefinition.GetCustomAttributes().Select(md.GetCustomAttribute)
         .Single(attribute => AttributeName(md, attribute) == EnumRuntimeApi);
     var apiArgs = md.GetBlobReader(apiAttribute.Value);
-    Require(apiArgs.ReadUInt16() == 1 && apiArgs.ReadSerializedString() == "__name" &&
-            apiArgs.ReadSerializedString() == "__ordinal" && apiArgs.ReadSerializedString() == "values" &&
+    Require(apiArgs.ReadUInt16() == 1 && apiArgs.ReadSerializedString() == "values" &&
             apiArgs.ReadSerializedString() == "valueOf" && apiArgs.ReadUInt16() == 0 && apiArgs.RemainingBytes == 0,
         "producer DLL lost the selected rich-enum CLR API");
     var richEntryField = richEnumDefinition.GetFields().Single(field =>
