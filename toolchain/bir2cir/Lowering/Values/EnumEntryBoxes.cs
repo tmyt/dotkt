@@ -20,7 +20,10 @@ sealed class EnumEntryBoxes
             if (type.Kind.OrDefault() != "enum") continue;
             var source = new TypeNode.Fqn(type.Name.Value);
             string name;
-            do name = "dotkt$EnumBoxes$" + next++; while (!reserved.Add(name));
+            // A top-level initializer cannot access a private nested enum.
+            // Give the holder the same lexical access as the declaration.
+            var prefix = type.NestedIn.HasValue ? type.NestedIn.Value + "." : "";
+            do name = prefix + "dotkt$EnumBoxes$" + next++; while (!reserved.Add(name));
             var owner = new TypeNode.Fqn(name);
             var fields = new Dictionary<string, BirFieldDeclaration>(StringComparer.Ordinal);
             foreach (var entry in type.Entries.Value)
@@ -39,7 +42,7 @@ sealed class EnumEntryBoxes
                 CompilerCarrierCatalog.BasicEnum, owner)).ToArray();
             pending.Add((file, new BirClassDefinition {
                 Name = name, Kind = "class", Vis = "internal", Final = true, Abstract = true,
-                Generated = true, Fields = fields.Values.ToArray(),
+                Generated = true, NestedIn = type.NestedIn, Fields = fields.Values.ToArray(),
             }));
         }
     }
