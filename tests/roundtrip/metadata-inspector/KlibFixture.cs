@@ -61,6 +61,7 @@ internal static class KlibFixture
             Bounds(function.TypeParameter);
             if (function.HasReturnTypeId) function.ReturnType = At(function.ReturnTypeId);
             if (function.HasReceiverTypeId) function.ReceiverType = At(function.ReceiverTypeId);
+            if (function.HasCompanionExtensionReceiverTypeId) function.CompanionExtensionReceiverType = At(function.CompanionExtensionReceiverTypeId);
             foreach (var param in function.ValueParameter.Concat(function.ContextParameter)) Value(param);
         }
         foreach (var prop in properties)
@@ -68,6 +69,7 @@ internal static class KlibFixture
             Bounds(prop.TypeParameter);
             if (prop.HasReturnTypeId) prop.ReturnType = At(prop.ReturnTypeId);
             if (prop.HasReceiverTypeId) prop.ReceiverType = At(prop.ReceiverTypeId);
+            if (prop.HasCompanionExtensionReceiverTypeId) prop.CompanionExtensionReceiverType = At(prop.CompanionExtensionReceiverTypeId);
             if (prop.SetterValueParameter != null) Value(prop.SetterValueParameter);
             foreach (var param in prop.ContextParameter) Value(param);
         }

@@ -61,7 +61,6 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 		bir.importedBinding = result.components.annotationsFromPluginRegistrar::getCustomMetadataExtension
 		bir.classifierIds = configuration.get(kotc.pipeline.clrFirClassifierIdsKey)
 		bir.constructedOverrides = kotc.frontend.FirOverrideConstructions(result.components)
-		moduleFragment.normalizeCallableReferences()
 		// Which local `var`s need a heap ref-cell is a property of the variable, not of the emission frame, and one
 		// declaration's expression can be emitted in another file's frame (an omitted default argument is inlined at
 		// the caller). Decide it ONCE over the whole module, before any file is emitted, so every emission root agrees.

@@ -4,6 +4,7 @@ package kotc.pipeline
 
 import kotc.backend.ClrBackendPhase
 import kotc.backend.declarationModuleKey
+import kotc.backend.normalizeCallableReferences
 import org.jetbrains.kotlin.backend.common.phaser.then
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.builtins.DefaultBuiltIns
@@ -185,6 +186,8 @@ class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
 		kotc.frontend.ClrStaticOwners.convertTypes { type ->
 			with(fir2IrResult.components.typeConverter) { type.toIrType() }
 		}
+		// Attach FIR selections to the same forwarding calls that capture analysis and BIR emission visit.
+		fir2IrResult.irModuleFragment.normalizeCallableReferences()
 		kotc.frontend.SelectedCallDeclarations.convertDeclarations(fir2IrResult)
 		return ClrFir2IrPipelineArtifact(fir2IrResult, input.configuration, sourceCapture)
 	}
