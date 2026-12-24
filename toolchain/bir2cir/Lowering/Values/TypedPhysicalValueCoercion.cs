@@ -756,9 +756,10 @@ static partial class TypedPhysicalValueCoercion
     static BirGraphValue Rewrite(BirGraphValue node, Scope scope, Index index, bool resultUsed = true, bool location = false)
     {
         if (node == null) return null;
-        // Kotlin Array.set returns Unit. Both a native store and a projected store must
-        // perform the write before a consumer (including a null comparison) observes that value.
-        if (resultUsed && !index.ReferenceBuild && node is BirArraySet)
+        // Store and subscription expressions consume their operands but leave no CLR
+        // stack value. In value position perform the effect once, then yield Kotlin Unit.
+        if (resultUsed && !index.ReferenceBuild && node is BirArraySet or BirStackSet or BirByRefStore
+            or BirFieldSetExpression or BirStaticFieldSet or BirPropertySet or BirEventAdd or BirEventRemove)
             return UnitAfter(Rewrite(node, scope, index, resultUsed: false), scope, index);
         // Deferred declarations never inherit the caller's locals or return slot.
         if (node is BirFunctionDeclaration method)
