@@ -12582,12 +12582,12 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<IBirStatement[]> field12 = default;
         OptionalField<bool> field13 = default;
         OptionalField<bool> field14 = default;
-        OptionalField<bool> field15 = default;
-        OptionalField<string> field16 = default;
-        OptionalField<BirRoundtripDeclarationIdentity> field17 = default;
-        OptionalField<BirMemberReference> field18 = default;
-        OptionalField<int> field19 = default;
-        OptionalField<IBirStatement[]> field20 = default;
+        OptionalField<IBirStatement[]> field15 = default;
+        OptionalField<bool> field16 = default;
+        OptionalField<string> field17 = default;
+        OptionalField<BirRoundtripDeclarationIdentity> field18 = default;
+        OptionalField<BirMemberReference> field19 = default;
+        OptionalField<int> field20 = default;
         OptionalField<BirDeclarationPosition> field21 = default;
         OptionalField<string> field22 = default;
         for (var index = 0; index < count; index++)
@@ -12654,29 +12654,29 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 14);
                     field14 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "roundtripMetadataPending":
+                case "preStmts":
                     Seen(ref seen, 1UL << 15);
-                    field15 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    field15 = reader.TryReadNil() ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray<IBirStatement>(ref reader, (ref MessagePackReader reader) => ReadBirStatement(ref reader)));
+                    break;
+                case "roundtripMetadataPending":
+                    Seen(ref seen, 1UL << 16);
+                    field16 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "roundtripCallableVisibility":
-                    Seen(ref seen, 1UL << 16);
-                    field16 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, 1UL << 17);
+                    field17 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "roundtripDeclarationIdentity":
-                    Seen(ref seen, 1UL << 17);
-                    field17 = reader.TryReadNil() ? OptionalField<BirRoundtripDeclarationIdentity>.Null : OptionalField<BirRoundtripDeclarationIdentity>.Of(ReadBirRoundtripDeclarationIdentity(ref reader));
+                    Seen(ref seen, 1UL << 18);
+                    field18 = reader.TryReadNil() ? OptionalField<BirRoundtripDeclarationIdentity>.Null : OptionalField<BirRoundtripDeclarationIdentity>.Of(ReadBirRoundtripDeclarationIdentity(ref reader));
                     break;
                 case "baseCtorRef":
-                    Seen(ref seen, 1UL << 18);
-                    field18 = reader.TryReadNil() ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
+                    Seen(ref seen, 1UL << 19);
+                    field19 = reader.TryReadNil() ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
                     break;
                 case "localCtorIndex":
-                    Seen(ref seen, 1UL << 19);
-                    field19 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
-                    break;
-                case "preStmts":
                     Seen(ref seen, 1UL << 20);
-                    field20 = reader.TryReadNil() ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray<IBirStatement>(ref reader, (ref MessagePackReader reader) => ReadBirStatement(ref reader)));
+                    field20 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
                 case "pos":
                     Seen(ref seen, 1UL << 21);
@@ -12707,12 +12707,12 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             Body = field12,
             Primary = field13,
             VersionOverload = field14,
-            RoundtripMetadataPending = field15,
-            RoundtripCallableVisibility = field16,
-            RoundtripDeclarationIdentity = field17,
-            BaseCtorRef = field18,
-            LocalCtorIndex = field19,
-            PreStmts = field20,
+            PreStmts = field15,
+            RoundtripMetadataPending = field16,
+            RoundtripCallableVisibility = field17,
+            RoundtripDeclarationIdentity = field18,
+            BaseCtorRef = field19,
+            LocalCtorIndex = field20,
             Pos = field21,
             DefinitionKey = field22,
         };
@@ -12721,7 +12721,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     internal void WriteBirConstructor(ref MessagePackWriter writer, BirConstructor value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Params.IsPresent ? 1 : 0) + (value.BaseArgs.IsPresent ? 1 : 0) + (value.DelegationSig.IsPresent ? 1 : 0) + (value.ThisArgs.IsPresent ? 1 : 0) + (value.DelegationBindings.IsPresent ? 1 : 0) + (value.DelegationOuterSlot.IsPresent ? 1 : 0) + (value.DelegationDeclarationId.IsPresent ? 1 : 0) + (value.DelegationNativeKey.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Primary.IsPresent ? 1 : 0) + (value.VersionOverload.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripDeclarationIdentity.IsPresent ? 1 : 0) + (value.BaseCtorRef.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.PreStmts.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Params.IsPresent ? 1 : 0) + (value.BaseArgs.IsPresent ? 1 : 0) + (value.DelegationSig.IsPresent ? 1 : 0) + (value.ThisArgs.IsPresent ? 1 : 0) + (value.DelegationBindings.IsPresent ? 1 : 0) + (value.DelegationOuterSlot.IsPresent ? 1 : 0) + (value.DelegationDeclarationId.IsPresent ? 1 : 0) + (value.DelegationNativeKey.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.Primary.IsPresent ? 1 : 0) + (value.VersionOverload.IsPresent ? 1 : 0) + (value.PreStmts.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripDeclarationIdentity.IsPresent ? 1 : 0) + (value.BaseCtorRef.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
         if (value.Params.IsPresent)
         {
             writer.Write("params");
@@ -12892,6 +12892,20 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                 writer.Write(value.VersionOverload.Value);
             }
         }
+        if (value.PreStmts.IsPresent)
+        {
+            writer.Write("preStmts");
+            if (value.PreStmts.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.PreStmts.Value.Length);
+                foreach (var item0 in value.PreStmts.Value)
+                {
+                    WriteBirStatement(ref writer, item0, depth + 1 + 1);
+                }
+            }
+        }
         if (value.RoundtripMetadataPending.IsPresent)
         {
             writer.Write("roundtripMetadataPending");
@@ -12935,20 +12949,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 writer.Write(value.LocalCtorIndex.Value);
-            }
-        }
-        if (value.PreStmts.IsPresent)
-        {
-            writer.Write("preStmts");
-            if (value.PreStmts.IsNull) writer.WriteNil();
-            else
-            {
-                CheckDepth(depth + 1);
-                writer.WriteArrayHeader(value.PreStmts.Value.Length);
-                foreach (var item0 in value.PreStmts.Value)
-                {
-                    WriteBirStatement(ref writer, item0, depth + 1 + 1);
-                }
             }
         }
         if (value.Pos.IsPresent)

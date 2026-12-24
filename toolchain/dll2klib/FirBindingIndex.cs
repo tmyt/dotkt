@@ -285,8 +285,10 @@ internal sealed class FirOwner(Class declaration, int arity,
     // The visibility bits belong to the linked FIR class, even when its
     // TypeDef is widened for a published API or CLR nesting.
     private readonly string? visibility = FirCallableTypes.Visibility(declaration.Flags);
-    private readonly KotlinTypeFlags flags = ((declaration.Flags >> 6) & 7) is 5 or 6
-        ? KotlinTypeFlags.Object : (declaration.Flags & (1 << 13)) != 0 ? KotlinTypeFlags.Value : KotlinTypeFlags.None;
+    // A value object has both flags.
+    private readonly KotlinTypeFlags flags =
+        (((declaration.Flags >> 6) & 7) is 5 or 6 ? KotlinTypeFlags.Object : KotlinTypeFlags.None) |
+        ((declaration.Flags & (1 << 13)) != 0 ? KotlinTypeFlags.Value : KotlinTypeFlags.None);
     private readonly int? innerCaptured = (declaration.Flags & (1 << 9)) != 0 ? arity - declaration.TypeParameter.Count : null;
 
     private readonly ImmutableSortedDictionary<int, string> variance = declaration.TypeParameter

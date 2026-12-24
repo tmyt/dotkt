@@ -1517,6 +1517,11 @@ mangled `-impl` statics, no .NET `struct`. Structural equality survives; what is
 (identityless-ness is not enforced). Kotlin/CLR does not require the JVM-specific `@JvmInline` opt-in annotation.
 See §10.3 for the round-trip view.
 
+With `-Xfull-value-classes`, full value classes likewise use reference classes. Their fields are
+ordinary properties, not a list of inline storage slots. A base initializer can observe a
+derived value class's constructor properties through virtual dispatch. The option is not
+enabled by default.
+
 ### Reflecting Kotlin types
 
 `typeOf<List<String?>>()` returns a `KType` with the `List::class` classifier and one

@@ -94,11 +94,8 @@ static class LocalFieldDefinitions
         foreach (var owner in roots.SelectMany(root => root.Types.OrEmpty()).OfType<BirClassDefinition>())
         {
             var roles = owner.Fields.OrEmpty().Where(field => field.ValueClassStorage.HasValue).ToArray();
-            if (owner.Mods.OrDefault()?.Value.OrDefault() != true)
-            {
-                if (roles.Length != 0) throw new InvalidOperationException("Only a Kotlin value class owns underlying storage");
-                continue;
-            }
+            // Only the explicit inline representation selects an underlying field.
+            if (roles.Length == 0) continue;
             if (roles is not [var storage] || storage.Static.OrDefault()
                 || storage.ValueClassStorage.OrDefault() is not { Length: > 0 } property
                 || storage.SourceFieldId.OrDefault() is not { } sourceId || !published.TryGetValue(sourceId, out var field))

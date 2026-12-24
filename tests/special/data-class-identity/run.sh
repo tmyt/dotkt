@@ -22,7 +22,7 @@ emission_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL")"
 for codec in json msgpack; do
     run="$OUT/$codec"
     mkdir -p "$run/bir" "$run/cir" "$run/il" "$run/ref" "$run/runtime-cir" "$run/runtime-il"
-    "$KOTC" "$HERE/producer.kt" -no-stdlib -classpath "$FE_KLIB" \
+    "$KOTC" "$HERE/producer.kt" -Xfull-value-classes -no-stdlib -classpath "$FE_KLIB" \
         -P "plugin:dotkt:bir-format=$codec" -d "$run/bir"
     dotnet "$BIR2CIR_DLL" "$run/cir" --compile-refs "$lowering_refs" --cir-format="$codec" \
         "$run/bir/producer.bir.$codec"
@@ -48,7 +48,7 @@ for codec in json msgpack; do
         dotnet "$inspector" --data-identity "$producer" "$producer_klib"
         dotnet "$inspector" --native-data-identity "$OUT/native/Native.dll" "$run/$view/klib/Native.klib"
         mkdir -p "$run/$view/consumer-bir" "$run/$view/consumer-cir" "$run/$view/consumer-il"
-        "$KOTC" "$HERE/consumer.kt" -no-stdlib -classpath "$FE_KLIB$cp_sep$producer_klib" \
+        "$KOTC" "$HERE/consumer.kt" -Xfull-value-classes -no-stdlib -classpath "$FE_KLIB$cp_sep$producer_klib" \
             -P "plugin:dotkt:bir-format=$codec" -d "$run/$view/consumer-bir"
         dotnet "$BIR2CIR_DLL" "$run/$view/consumer-cir" --cir-format="$codec" \
             --compile-refs "$(refset_join "$lowering_refs" "$producer")" "$run/$view/consumer-bir/consumer.bir.$codec"

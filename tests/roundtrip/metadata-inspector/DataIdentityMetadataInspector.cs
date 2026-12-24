@@ -7,6 +7,7 @@ using DotKt.Klib.Metadata;
 static class DataIdentityMetadataInspector
 {
     const string Package = "roundtrip.dataidentity.";
+    static readonly string[] FullValues = ["OrderedInterval", "Interval", "Scalar", "Missing"];
     static readonly HashSet<string> DataTypes = new(StringComparer.Ordinal) {
         "Point", "Box", "Hidden", "Secret", "FieldData", "Named", "Virtual", "Container.Nested", "Token",
     };
@@ -49,6 +50,13 @@ static class DataIdentityMetadataInspector
         foreach (var handle in md.TypeDefinitions)
         {
             var name = TypeName(handle);
+            if (!native && !runtimeMode && FullValues.Contains(name))
+            {
+                var value = metadata.TypeFacts(handle);
+                Require(value?.HasFlag(KotlinTypeFlags.Value) == true && value.ValueStorage == null
+                    && value.HasFlag(KotlinTypeFlags.Object) == (name == "Missing"),
+                    $"{dllPath}: incorrect full value representation on {name}");
+            }
             if (!expected.Contains(name)) continue;
             seen.Add(name);
             var facts = metadata.TypeFacts(handle);
@@ -88,6 +96,13 @@ static class DataIdentityMetadataInspector
                 $"{klibPath}: incorrect IS_DATA on {name}");
         }
         if (native) return;
+        foreach (var name in FullValues)
+        {
+            var value = classes[Package + name];
+            Require((value.Flags & (1 << 13)) != 0 && !value.HasInlineClassUnderlyingPropertyName
+                && (((value.Flags >> 6) & 7) == 5) == (name == "Missing"),
+                $"{klibPath}: incorrect full value representation on {name}");
+        }
         var point = classes[Package + "Point"];
         Require(point.Constructor.Count == 2 && point.Constructor.Count(ctor => (ctor.Flags & (1 << 4)) == 0) == 1,
             "data class lost primary/secondary constructor identity");

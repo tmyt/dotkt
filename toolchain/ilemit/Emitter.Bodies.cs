@@ -37,10 +37,8 @@ sealed partial class Emitter
         if (c.ThisArgs.HasValue) WalkCfgLabels(c.ThisArgs.Value);
         if (c.BaseArgs.HasValue) WalkCfgLabels(c.BaseArgs.Value);
 
-        // `preStmts` — the constructor DELEGATION's evaluation plan, lowered to `var` declarations by bir2cir's
-        // CallEvalLowering. A delegation's arguments ride the declaration rather than an expression, so there is no
-        // `valueBlock` to hold the values it must evaluate exactly once; they are declared HERE, ahead of the
-        // `ldarg.0` that begins the `this`/`base` call, which is where Kotlin evaluates them.
+        // Emit the ordered constructor prefix (early field stores, then materialized
+        // delegation arguments) before loading the receiver for this/base.
         if (c.PreStmts.HasValue)
             foreach (var st in c.PreStmts.Value) EmitStmt(st);
 

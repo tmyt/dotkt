@@ -1,5 +1,18 @@
 package roundtrip.dataidentity
 
+sealed value class OrderedInterval<T : Comparable<T>> protected constructor(start: T, end: T) {
+    abstract val start: T
+    init { check(this.start == start); require(start <= end) }
+}
+
+var argumentOrder = ""
+private fun observed(n: Int): Int { argumentOrder += n; return n }
+value class Interval(override val start: Int, val end: Int) :
+    OrderedInterval<Int>(end = observed(end), start = observed(start))
+value class Scalar(val n: Int)
+value object Missing
+fun missing(): Any = Missing
+
 data class Point(val x: Int = 3, val label: String = "original") {
     constructor(label: String) : this(label.length, label)
     var bodyState: Int = 17

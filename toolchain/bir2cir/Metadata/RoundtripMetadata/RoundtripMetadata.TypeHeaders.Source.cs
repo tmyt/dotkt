@@ -190,12 +190,14 @@ static partial class RoundtripMetadata
         if (mods?.Value.OrDefault() == true)
         {
             flags |= KotlinTypeFlags.Value;
-            var selectedFields = type.Fields.OrEmpty().Select(field => field.LocalFieldDefinition)
-                .Where(identity => identity?.ValueStorage != null).ToArray();
-            if (selectedFields is not [var identity] || identity.ValueStorage is not { } selection
-                || identity.PublishedExecutableId is { } published && published != selection.FieldId)
-                throw new InvalidOperationException($"Value class '{type.Name.OrDefault()}' has no exact emitted storage");
-            identity.PublishedExecutableId = selection.FieldId;
+            foreach (var field in type.Fields.OrEmpty())
+            {
+                var identity = field.LocalFieldDefinition;
+                if (identity?.ValueStorage is not { } selection) continue;
+                if (identity.PublishedExecutableId is { } published && published != selection.FieldId)
+                    throw new InvalidOperationException($"Value class '{type.Name.OrDefault()}' has inconsistent emitted storage");
+                identity.PublishedExecutableId = selection.FieldId;
+            }
         }
         if (mods?.Object.OrDefault() == true) flags |= KotlinTypeFlags.Object;
         AddTypeFlags(type, flags);

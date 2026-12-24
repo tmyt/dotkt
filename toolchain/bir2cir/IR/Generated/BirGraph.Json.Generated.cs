@@ -5590,12 +5590,12 @@ internal static partial class BirGraphJson
         OptionalField<IBirStatement[]> field12 = default;
         OptionalField<bool> field13 = default;
         OptionalField<bool> field14 = default;
-        OptionalField<bool> field15 = default;
-        OptionalField<string> field16 = default;
-        OptionalField<BirRoundtripDeclarationIdentity> field17 = default;
-        OptionalField<BirMemberReference> field18 = default;
-        OptionalField<int> field19 = default;
-        OptionalField<IBirStatement[]> field20 = default;
+        OptionalField<IBirStatement[]> field15 = default;
+        OptionalField<bool> field16 = default;
+        OptionalField<string> field17 = default;
+        OptionalField<BirRoundtripDeclarationIdentity> field18 = default;
+        OptionalField<BirMemberReference> field19 = default;
+        OptionalField<int> field20 = default;
         OptionalField<BirDeclarationPosition> field21 = default;
         OptionalField<string> field22 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
@@ -5665,29 +5665,29 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 14);
                     field14 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "roundtripMetadataPending":
+                case "preStmts":
                     Seen(ref seen, 1UL << 15);
-                    field15 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field15 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirStatement(ref reader)));
+                    break;
+                case "roundtripMetadataPending":
+                    Seen(ref seen, 1UL << 16);
+                    field16 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "roundtripCallableVisibility":
-                    Seen(ref seen, 1UL << 16);
-                    field16 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    Seen(ref seen, 1UL << 17);
+                    field17 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "roundtripDeclarationIdentity":
-                    Seen(ref seen, 1UL << 17);
-                    field17 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirRoundtripDeclarationIdentity>.Null : OptionalField<BirRoundtripDeclarationIdentity>.Of(ReadBirRoundtripDeclarationIdentity(ref reader));
+                    Seen(ref seen, 1UL << 18);
+                    field18 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirRoundtripDeclarationIdentity>.Null : OptionalField<BirRoundtripDeclarationIdentity>.Of(ReadBirRoundtripDeclarationIdentity(ref reader));
                     break;
                 case "baseCtorRef":
-                    Seen(ref seen, 1UL << 18);
-                    field18 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
+                    Seen(ref seen, 1UL << 19);
+                    field19 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
                     break;
                 case "localCtorIndex":
-                    Seen(ref seen, 1UL << 19);
-                    field19 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
-                    break;
-                case "preStmts":
                     Seen(ref seen, 1UL << 20);
-                    field20 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirStatement(ref reader)));
+                    field20 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
                     break;
                 case "pos":
                     Seen(ref seen, 1UL << 21);
@@ -5718,12 +5718,12 @@ internal static partial class BirGraphJson
             Body = field12,
             Primary = field13,
             VersionOverload = field14,
-            RoundtripMetadataPending = field15,
-            RoundtripCallableVisibility = field16,
-            RoundtripDeclarationIdentity = field17,
-            BaseCtorRef = field18,
-            LocalCtorIndex = field19,
-            PreStmts = field20,
+            PreStmts = field15,
+            RoundtripMetadataPending = field16,
+            RoundtripCallableVisibility = field17,
+            RoundtripDeclarationIdentity = field18,
+            BaseCtorRef = field19,
+            LocalCtorIndex = field20,
             Pos = field21,
             DefinitionKey = field22,
         };

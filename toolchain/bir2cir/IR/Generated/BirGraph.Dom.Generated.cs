@@ -2380,12 +2380,12 @@ internal static class BirGraphDom
                 case "body": break;
                 case "primary": break;
                 case "versionOverload": break;
+                case "preStmts": break;
                 case "roundtripMetadataPending": break;
                 case "roundtripCallableVisibility": break;
                 case "roundtripDeclarationIdentity": break;
                 case "baseCtorRef": break;
                 case "localCtorIndex": break;
-                case "preStmts": break;
                 case "pos": break;
                 case "definitionKey": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirConstructor at {source.GetPath()}");
@@ -2407,12 +2407,12 @@ internal static class BirGraphDom
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             Primary = Field<bool>(fields, "primary", value => value!.GetValue<bool>()),
             VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
+            PreStmts = Field<IBirStatement[]>(fields, "preStmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),
             RoundtripDeclarationIdentity = Field<BirRoundtripDeclarationIdentity>(fields, "roundtripDeclarationIdentity", value => ReadBirRoundtripDeclarationIdentity(value!)),
             BaseCtorRef = Field<BirMemberReference>(fields, "baseCtorRef", value => ReadBirMemberReference(value!)),
             LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
-            PreStmts = Field<IBirStatement[]>(fields, "preStmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };

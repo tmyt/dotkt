@@ -67,7 +67,7 @@ static class TypedCallEvalLowering
             if (constructor.BaseArgs.HasValue)
                 constructor.BaseArgs = constructor.BaseArgs.Value.Select(value => Expr(Substitute(Graph(value), replacements))).ToArray();
             constructor.DelegationBindings = default;
-            if (statements.Length != 0) constructor.PreStmts = statements;
+            if (statements.Length != 0) constructor.PreStmts = constructor.PreStmts.OrEmpty().Concat(statements).ToArray();
         }
         if (node is BirValueBlock block) MergeNestedResult(block);
         return node;
