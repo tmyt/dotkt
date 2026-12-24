@@ -120,6 +120,20 @@ static partial class MemberCallSubstitution
             BindSpreadOperands(TransformSpread(mixed), context, _isValue, refs);
             Require(mixed.LogicalSpreadOperands && mixed.Parts.Value[0].E.Value is BirConstant
                 && mixed.Parts.Value[1].E.Value is BirLocal, "mixed spread adapted its operands before their ordered evaluation");
+            BirSpreadConcat Scalar() => new() { Elem = integer, Parts = new[] {
+                new BirSpreadPart { E = new BirLocal { Name = "item" } },
+            } };
+            var inner = Scalar();
+            var outer = Scalar();
+            BindSpreadOperands(new BirBlock { Body = new IBirStatement[] {
+                new BirVariable { Name = "item", Type = any },
+                new BirForArray { Var = "item", Elem = integer, Body = new IBirStatement[] {
+                    new BirExpressionStatement { Expr = inner },
+                } },
+                new BirExpressionStatement { Expr = outer },
+            } }, context, _isValue, refs);
+            Require(inner.Parts.Value[0].E.Value is BirLocal && outer.Parts.Value[0].E.Value is BirCast,
+                "scalar spread must use the loop element type only in the loop body");
             Require(CompilerMetadataIntrinsicValue("dotkt.equalityStorage.Set", refs) is BirNewArray {
                 Elem.Value: TypeNode.Fqn elementType } && elementType == refs.PlatformTypeNode("System.Type")
                 && CompilerMetadataIntrinsicValue("ordinary", refs) == null,

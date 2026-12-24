@@ -12,7 +12,7 @@ static partial class CollectionHelperBinding
     internal sealed record CollectionSourceContext
     {
         readonly record struct LocalFact(TypeNode Type, bool Projected = false, TypeNode.Fqn View = null);
-        ImmutableDictionary<string, LocalFact> Locals { get; init; } = ImmutableDictionary.Create<string, LocalFact>(StringComparer.Ordinal);
+        ImmutableDictionary<string, LocalFact> Locals { get; set; } = ImmutableDictionary.Create<string, LocalFact>(StringComparer.Ordinal);
         internal Dictionary<string, List<TypeNode>> Constraints { get; init; } = new(StringComparer.Ordinal);
         internal NullableRepresentationFrame OwnerFrame;
         internal NullableRepresentationFrame MethodFrame;
@@ -23,6 +23,10 @@ static partial class CollectionHelperBinding
         internal TypeNode LocalType(string name) => name == null ? null : Locals.GetValueOrDefault(name).Type;
         internal bool IsProjected(string name) => Locals.GetValueOrDefault(name).Projected;
         internal TypeNode.Fqn ClosedView(string name) => Locals.GetValueOrDefault(name).View;
+
+        internal TypeNode.Fqn PreferredView(IBirExpression receiver, TypeNode.Fqn owner)
+            => receiver is BirLocal { Name.HasValue: true } local
+                && ClosedView(local.Name.Value) is { } view && view.Name == owner.Name ? view : null;
 
         // The receiver determines the representation (e.g. MutableList); the
         // selected declaration, possibly inherited from List, owns the operation.
@@ -96,21 +100,22 @@ static partial class CollectionHelperBinding
             SourceGraphRewrite.LocalWrites writes = null, ReferenceMetadataIndex refs = null)
         {
             var frame = ExtendFrame(node);
-            SourceGraphRewrite.VisitChildren(node, Locals, (slot, scope) => {
-                var current = scope == frame.Locals ? frame : frame with { Locals = scope };
-                var next = scope;
+            Locals = SourceGraphRewrite.VisitChildren(node, Locals, (slot, scope) => {
+                var current = frame with { Locals = scope };
                 if (slot.Value is BirVariable { Name.HasValue: true } variable)
                 {
                     // Read the authored initializer before rewriting consumes its markers.
                     // Only the following statement sees the resulting declaration.
                     var view = writes == null ? null : ForeignStarProjectionBinding.DeclaredClosedView(
                         variable, node, writes, current.ClosedView, refs);
-                    next = scope.SetItem(variable.Name.Value, new LocalFact(
+                    var fact = new LocalFact(
                         MemberCallSubstitution.CollectionVariableType(variable.Type.OrDefault()),
-                        ProducesProjectedCollection(variable.Init.OrDefault() as BirGraphValue), view));
+                        ProducesProjectedCollection(variable.Init.OrDefault() as BirGraphValue), view);
+                    visit(slot, current);
+                    return current.Locals.SetItem(variable.Name.Value, fact);
                 }
                 visit(slot, current);
-                return next;
+                return current.Locals;
             }, parameterFact: type => new LocalFact(MemberCallSubstitution.CollectionVariableType(type)));
         }
 

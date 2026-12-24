@@ -88,7 +88,7 @@ static partial class ForeignStarProjectionBinding
                 var variable = node as BirVariable;
                 var view = variable == null ? null : DeclaredClosedView(variable, owner, writes,
                     name => locals.GetValueOrDefault(name)?.ClosedView, refs);
-                SourceGraphRewrite.VisitChildren(node, locals, (child, scope) => Walk(child, node, scope));
+                locals = SourceGraphRewrite.VisitChildren(node, locals, (child, scope) => Walk(child, node, scope));
                 if (variable is { Name.HasValue: true })
                 {
                     TypeNode dependent = null;

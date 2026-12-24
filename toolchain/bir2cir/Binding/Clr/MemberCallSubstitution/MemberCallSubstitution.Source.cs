@@ -11,23 +11,24 @@ static partial class MemberCallSubstitution
         IReadOnlyDictionary<string, string> localPropertyAccessors,
         GenericRepresentationPolicy representations, IReadOnlyDictionary<string, LocalFactory> localFactories,
         IReadOnlySet<string> localDeclarationIds, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics,
-        Func<string, SourceModuleIndex.Declaration?> selectedDeclaration)
+        Func<string, SourceModuleIndex.Declaration?> selectedDeclaration, SourceGraphRewrite.LocalWrites writes = null)
     {
         _isValue = isValue ?? (_ => false);
         _representations = representations;
         _localFactories = localFactories;
         _localDeclarationIds = localDeclarationIds;
         _localPropertyAccessors = localPropertyAccessors ?? new Dictionary<string, string>();
-        RewriteSource(root, refs, new CollectionHelperBinding.CollectionSourceContext(selectedDeclaration), localIntrinsics);
+        RewriteSource(root, refs, new CollectionHelperBinding.CollectionSourceContext(selectedDeclaration), localIntrinsics, writes ?? new(root));
         return root;
     }
 
     static BirGraphValue RewriteSource(BirGraphValue node, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics)
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics,
+        SourceGraphRewrite.LocalWrites writes)
     {
         if (node is IBirExecutablePayload) return node;
         context.VisitChildren(node, (slot, scope) =>
-            slot.Replace(RewriteSource(slot.Value, refs, scope, localIntrinsics)));
+            slot.Replace(RewriteSource(slot.Value, refs, scope, localIntrinsics, writes)), writes, refs);
         // The lexical walker retained initializer provenance before descending.
         // Only the chosen physical helper, not this transient marker, continues.
         if (node is BirCast cast) cast.DotktProjectedCollection = default;

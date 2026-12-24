@@ -507,13 +507,14 @@ static partial class MemberCallSubstitution
         var projectedLocal = node.Receiver.OrDefault() is BirLocal { Name.HasValue: true } local
             && context?.IsProjected(local.Name.Value) == true;
         var projected = ProjectedCollectionReceiver(owner, receiver, projectedLocal, context?.Constraints, refs);
+        var preferred = context.PreferredView(node.Receiver.OrDefault(), owner);
         var plan = kind switch {
             CollectionCallKind.Static => SelectStaticCollectionOperation(member, node.Prop.OrDefault(),
-                node.Args.OrEmpty().Length, node.Receiver.HasValue, owner, element, null),
+                node.Args.OrEmpty().Length, node.Receiver.HasValue, owner, element, preferred),
             CollectionCallKind.Mutation => SelectCollectionMutation(member, node.Args.OrEmpty().Length,
-                owner, element, projected, null, RetToken(node)),
+                owner, element, projected, preferred, RetToken(node)),
             _ => SelectCollectionDefault(member, node.Prop.OrDefault(), node.Args.OrEmpty().Length,
-                node.Receiver.HasValue, owner, element, projected, null),
+                node.Receiver.HasValue, owner, element, projected, preferred),
         };
         return plan == null ? null : CollectionHelperBinding.CreatePhysicalCollectionOperation(plan, node.Instance, refs, context);
     }
