@@ -15,7 +15,7 @@ internal abstract class KotlinEnumComparable : Comparable<Any> {
 }
 
 @kotlin.clr.ClrTypeAlias("System.Enum")
-private interface NativeEnumValue {
+internal interface NativeEnumValue {
     @kotlin.clr.ClrIntrinsic("Equals")
     fun nativeEquals(other: Any?): Boolean
 
@@ -203,6 +203,50 @@ private fun enumRuntimeValues(type: EnumRuntimeType): EnumRuntimeArray = TODO("c
 private fun enumRuntimeArray(type: EnumRuntimeType, length: Int): EnumRuntimeArray = TODO("clr binding should be implemented")
 
 private const val BASIC_ENUM = "DotKt.Runtime.CompilerServices.KotlinBasicEnumAttribute"
+// The producer owns the boxes. Cache only an index over its readonly fields;
+// the weak type key must not root a collectible producer assembly.
+private class EnumEntryIndex public constructor() {
+    @kotlin.concurrent.Volatile var entries: Map<Any, Any>? = null
+}
+
+private val enumEntryIndices = RuntimeTypeCache<StarProjectionType, EnumEntryIndex>()
+
+private fun EnumRuntimeType.entryBoxes(): Map<Any, Any> {
+    if (!assembly.isCompilerAssembly()) return emptyMap()
+    val attributes = getCustomAttributesData()
+    for (i in 0 until attributes.count) {
+        val attr = attributes[i]
+        if (!attr.isCompilerCarrier(BASIC_ENUM, assembly)) continue
+        val holder = attr.constructorArguments[0].value as EnumRuntimeType
+        val result = mutableMapOf<Any, Any>()
+        for (field in holder.getFields(EnumRuntimeBindingFlags.DECLARED_STATIC_PUBLIC)) {
+            val box = field.getValue(null)!!
+            result[box] = box
+        }
+        return result
+    }
+    return emptyMap()
+}
+
+@PublishedApi
+internal fun kotlinEnumBox(value: Any?, source: StarProjectionType): Any? {
+    // A CLR object (including a foreign box) has already acquired identity.
+    if (value !is NativeEnumValue || !source.isValueType) return value
+    val type = value.starProjectionRuntimeType()
+    val index = enumEntryIndices.get(type)
+    // Concurrent first readers all see the same CLR-initialized fields.
+    val entries = index.entries ?: (type as EnumRuntimeType).entryBoxes().also { index.entries = it }
+    return entries[value] ?: value // native enum or unnamed value
+}
+
+// Array.GetValue freshly boxes value elements; an object array already contains
+// references, even when one of those references happens to be a boxed enum.
+internal fun ProjectedArrayVector.readElement(index: Int): Any? {
+    val value = read(index)
+    return if (value is NativeEnumValue)
+        kotlinEnumBox(value, starProjectionRuntimeType().getElementType()!!) else value
+}
+
 private const val BASIC_ENUM_ORDINAL = "DotKt.Runtime.CompilerServices.KotlinBasicEnumOrdinalAttribute"
 private const val RICH_ENUM_API = "DotKt.Runtime.CompilerServices.KotlinEnumRuntimeApiAttribute"
 
@@ -283,7 +327,7 @@ internal fun kotlinEnumValueOf(typeToken: Any, name: String): Any {
             // and stamps its declaration ordinal there, independently of its numeric value.
             for (field in type.getFields(EnumRuntimeBindingFlags.DECLARED_STATIC_PUBLIC_NON_PUBLIC)) {
                 if (field.isProjectedEntry(true) && field.name == name && field.declarationOrdinal(type.assembly) >= 0)
-                    return field.getValue(null)!!
+                    return kotlinEnumBox(field.getValue(null), type as StarProjectionType)!!
             }
             throw IllegalArgumentException("No enum constant ${type.fullName}.$name")
         }

@@ -45,7 +45,7 @@ static partial class GenericArrayStorageLowering
         var loweredStore = (BirCallStatic)TypedGenericArrayStorageLowering.LowerOperation(store, refs, names);
         ((BirExpressionStatement)method.Body.Value[1]).Expr = loweredStore;
         Expect(loweredStore.Args.Value is [BirLocal { Name.Value: "receiverEffect" }, BirLocal { Name.Value: "indexEffect" },
-            BirCast { E.Value: BirLocal { Name.Value: "valueEffect" } }], "store receiver/index/value evaluation order changed");
+            BirLocal { Name.Value: "valueEffect" }], "store receiver/index/value evaluation order changed");
         var loweredCast = (BirValueBlock)LowerTypeOperation(cast, cast.Type.Value, null, null, refs,
             type => type, _ => false, _ => false, names, (_, _) => null);
         ((BirExpressionStatement)method.Body.Value[2]).Expr = loweredCast;

@@ -976,7 +976,7 @@ The **primitive** operators stay IEEE (matching Kotlin, and `il-nancmp`-green): 
 `.compareTo`) are unaffected. Coverage: `tests/basic/fixtures/FloatTests.kt`,
 `tests/basic/fixtures/CollectionsTests.kt`, and `tests/basic/fixtures/InterfaceDslAndRuntimeTests.kt`.
 
-## 5a-bis. Referential identity `===` on primitive/boxed/enum values deviates from Kotlin/JVM
+## 5a-bis. Referential identity `===` on primitives, boxes and enums
 
 `===` (`EQEQEQ`) retains its identity-comparison intent until bir2cir knows both physical
 operand types, then lowers to `binOp ==` → IL `ceq`, rather than the structural
@@ -1018,15 +1018,14 @@ the following physical distinctions:
   JVM returns **`true`** for values in `-128..127` (`Integer.valueOf` cache). DotKt has no such
   cache — arguably more principled, since Kotlin never *guarantees* boxed-primitive identity, but the
   observed result differs.
-- **A boxed enum loses its singleton identity — this one breaks a Kotlin guarantee, not just an
-  unspecified boxing detail.** A basic `enum class` lowers to a real CLR value-type `enum`
-  (`BirEmitterDeclarations.kt`, `BirEmitter.enumDef`); widening it to `Any` boxes a **fresh** object each time. `val e1: Any =
-  Color.RED; val e2: Any = Color.RED; e1 === e2` → **`false`** on DotKt, whereas Kotlin/JVM enum
-  entries are singletons and `===` is **always `true`**, boxed or not. A *directly*-typed compare
-  (`Color.RED === Color.RED`, no widening to `Any`) stays a value-type `ceq` on the same constant and
-  is correctly `true` — only the `Any`-boxed path diverges.
-
-Accepted deviation (no code fix planned) — record only.
+- **Kotlin enum entries have reference identity.** A basic enum is still a native CLR
+  enum in typed slots, including native parameters, results and managed references.
+  When a declared entry becomes a reference, the declaring assembly supplies one box
+  per entry, shared across consumers. Thus `val a: Any = Color.RED; a === Color.RED`
+  is true, including through nullable, generic and typed array reads. A rich enum
+  already has singleton instances. An existing opaque object reference is never
+  replaced, even if native code boxed the same enum value independently. Foreign CLR
+  enums and unnamed values do not acquire canonical boxes.
 
 ## 5a-ter. `Double/Float.roundToInt`/`roundToLong` round half-up via `floor(x + 0.5)` — two pathological ulp deviations from JVM
 

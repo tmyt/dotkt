@@ -33,9 +33,9 @@ static class TypedGenericArrayStorageLowering
             [refs.ArrayStorageType, Type("System.Int32")], receiver, index),
     };
 
-    internal static BirCallStatic Store(BirArraySet store, ReferenceMetadataIndex refs) =>
+    internal static BirCallStatic Store(BirArraySet store, IBirExpression value, ReferenceMetadataIndex refs) =>
         Runtime("writeProjectedArray", Type("void"), [refs.ArrayStorageType, Type("System.Int32"), Type("System.Object")],
-            store.Array.Value, store.Index.Value, new BirCast { Type = Type("System.Object"), E = store.Value });
+            store.Array.Value, store.Index.Value, value);
 
     // A vector whose *actual* component is an ordinary non-generic class
     // stores its values directly. A covariantly viewed Derived<T>[] may
@@ -98,7 +98,7 @@ static class TypedGenericArrayStorageLowering
         if (refs?.IsArrayStorageType(receiverType) != true) return node;
         return node switch {
             BirArrayGet value => Read(receiver, value.Index.Value, value.Elem.Value, refs),
-            BirArraySet value => Store(value, refs),
+            BirArraySet value => Store(value, value.Value.Value, refs),
             BirArrayLength => Call(refs, "get_Length", receiver, []),
             BirForArray value => Loop(value, receiver, refs, names, (a, i) => Read(a, i, value.Elem.Value, refs)),
             _ => node,
@@ -172,9 +172,9 @@ static class TypedGenericArrayStorageLowering
             && ReferenceEquals(vector, get.Array.Value) && ReferenceEquals(position, get.Index.Value), "lost read operands or element cast");
         var store = (BirArraySet)source[1];
         var write = (BirCallStatic)LowerOperation(store, refs, new BirTemporaryNames(store));
-        Require(write.Method.Value == "writeProjectedArray" && write.Args.Value is [var target, var offset, BirCast boxed]
+        Require(write.Method.Value == "writeProjectedArray" && write.Args.Value is [var target, var offset, var operand]
             && ReferenceEquals(target, store.Array.Value) && ReferenceEquals(offset, store.Index.Value)
-            && ReferenceEquals(boxed.E.Value, store.Value.Value), "lost ordered store operands");
+            && ReferenceEquals(operand, store.Value.Value), "lost ordered store operands");
 
         var length = (BirArrayLength)source[2];
         var lengthCall = Instance((IBirExpression)LowerOperation(length, refs, new BirTemporaryNames(length)),

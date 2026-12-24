@@ -1744,12 +1744,13 @@ sealed partial class ReferenceMetadataIndex
         }
         if (truncateOrdinal is { } truncate)
         {
-            var enumMarker = MarkerAttribute("KotlinBasicEnumAttribute", 3, 0x20, 0, 1);
+            var typeRef = checked((byte)((MetadataTokens.GetRowNumber(CoreType("System", "Type")) << 2) | 1));
+            var enumMarker = MarkerAttribute("KotlinBasicEnumAttribute", 3, 0x20, 1, 1, 0x12, typeRef);
             var ordinal = MarkerAttribute("KotlinBasicEnumOrdinalAttribute", 4, 0x20, 1, 1, 0x08);
             var type = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed, default,
                 Text("CarrierScanEnum"), CoreType("System", "Enum"),
                 MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(5));
-            metadata.AddCustomAttribute(type, enumMarker, generatedBody);
+            metadata.AddCustomAttribute(type, enumMarker, AttributeBody(blob => blob.WriteSerializedString("CarrierScanBoxes")));
             metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.SpecialName | FieldAttributes.RTSpecialName,
                 Text("value__"), Signature(0x06, 0x08));
             void Entry(string name, int position, int value, bool malformed)

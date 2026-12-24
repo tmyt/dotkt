@@ -199,9 +199,9 @@ internal fun allocateProjectedArray(ordinary: StarProjectionType, element: StarP
 
 @PublishedApi
 internal fun readProjectedArray(array: ProjectedArrayVector, index: Int): Any? {
-    val state = stateOf(array) ?: return array.read(index)
+    val state = stateOf(array) ?: return array.readElement(index)
     enterArrayState(state)
-    try { return state.overrides?.get(index) ?: array.read(index) }
+    try { return state.overrides?.get(index) ?: array.readElement(index) }
     finally { exitArrayState(state) }
 }
 
@@ -426,7 +426,11 @@ internal fun finishProjectedSpread(builder: Any, destination: ProjectedArrayVect
 internal fun copyProjectedArrayRange(source: Any, from: Int, destination: Any, to: Int, count: Int): Boolean {
     val src = source as ProjectedArrayVector
     val dst = destination as ProjectedArrayVector
-    if (stateOf(src) == null && stateOf(dst) == null) return false
+    if (stateOf(src) == null && stateOf(dst) == null) {
+        // Array.Copy allocates fresh boxes for value-to-reference copies.
+        val component = src.starProjectionRuntimeType().getElementType()!!
+        if (!component.isEnum || dst.starProjectionRuntimeType().getElementType()!!.isValueType) return false
+    }
     // Observe logical elements, including pending incompatible stores. Keep
     // memmove semantics without locking two arrays in opposite orders.
     if (source === destination && to > from && to - from < count) {

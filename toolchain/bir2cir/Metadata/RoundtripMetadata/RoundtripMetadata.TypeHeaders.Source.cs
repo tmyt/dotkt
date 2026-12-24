@@ -155,6 +155,15 @@ static partial class RoundtripMetadata
     internal static bool IsConstructedDispatchView(IBirTypeDeclaration owner) =>
         owner?.RoundtripTypeFacts is { } facts && (facts.Flags & KotlinTypeFlags.ConstructedDispatch) != 0;
 
+    internal static BirAttribute TypeLink(ReferenceMetadataIndex references, string name, params TypeNode.Fqn[] types) => new() {
+        Attr = new TypeNode.Fqn(name),
+        LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
+        ArgTypes = types.Select(_ => (TypeNode)references.PlatformTypeNode("System.Type")).ToArray(),
+        Args = types.Select(type => (IBirAttributeValue)new BirClassReference {
+            Type = type, DefinitionToken = true,
+        }).ToArray(),
+    };
+
     static BirAttribute HeaderMarker(string name, string argumentType = null, int value = 0) => new() {
         Attr = new TypeNode.Fqn(name),
         LocalCtorIndex = CompilerCarrierCatalog.Find(name) != null
@@ -271,7 +280,6 @@ static partial class RoundtripMetadata
             physical[index].Attrs = physical[index].Attrs.OrEmpty().Append(HeaderMarker(AKBasicEnumOrdinal, "System.Int32", index)).ToArray();
         }
         // Names, integer storage and values are CLR FieldDef/Constant data. An explicit ordinal is the Kotlin delta.
-        AppendHeader(type, HeaderMarker(AKBasicEnum));
         enumeration.BasicEnum = default;
     }
 

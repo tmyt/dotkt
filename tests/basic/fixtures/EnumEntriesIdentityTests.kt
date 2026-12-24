@@ -1,4 +1,7 @@
 import NUnit.Framework.TestAttribute
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 import kotlin.enums.EnumEntries
@@ -56,7 +59,45 @@ private val EntryIdentityExtensionSource.entries: EnumEntries<IdentityEntry>
         return IdentityEntry.entries
     }
 
+private fun <T> sameEntry(a: T, b: T) = a === b
+private fun isSecond(entry: IdentityEntry?) = entry === IdentityEntry.SECOND
+
 class EnumEntriesIdentityTests {
+    private enum class Nested { ONLY }
+
+    @OptIn(ExperimentalAtomicApi::class)
+    @TestAttribute
+    fun boxedEntriesPreserveReferenceIdentity() {
+        val first: Any = IdentityEntry.FIRST
+        check(first === IdentityEntry.FIRST)
+        val elements = arrayOf(IdentityEntry.FIRST)
+        check(first === elements[0])
+        val target = arrayOf<Any>(0)
+        elements.copyInto<Any>(target)
+        check(first === target[0])
+        val packed = arrayOf<Any>(IdentityEntry.FIRST, *elements)
+        check(first === packed[0] && first === packed[1])
+        val widened: List<Any> = mutableListOf(IdentityEntry.FIRST)
+        check(first === widened[0] && first === (widened as List<*>)[0])
+        for (value in widened) check(first === value)
+        check(first === ArrayList<Any>(widened)[0])
+        check(sameEntry(Nested.ONLY, Nested.ONLY))
+        check(sameEntry(IdentityEntry.FIRST, IdentityEntry.entries[0]))
+        check(!sameEntry(IdentityEntry.FIRST, IdentityEntry.SECOND))
+        check(isSecond(IdentityEntry.SECOND) && !isSecond(null))
+        val state = AtomicReference(IdentityEntry.FIRST)
+        check(!state.compareAndSet(IdentityEntry.SECOND, IdentityEntry.FIRST))
+        check(state.compareAndSet(IdentityEntry.FIRST, IdentityEntry.SECOND))
+        check(state.compareAndSet(state.load(), IdentityEntry.FIRST))
+        var attempts = 0
+        state.update { check(++attempts == 1); IdentityEntry.SECOND }
+        check(isSecond(state.load()))
+
+        data class Token(val n: Int)
+        val token = Token(1)
+        check(!AtomicReference(token).compareAndSet(Token(1), token))
+    }
+
     @TestAttribute
     fun ordinaryEntriesFunctionRetainsItsCall() {
         entryTrace = ""

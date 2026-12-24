@@ -44,7 +44,7 @@ import DotKt.Runtime.CompilerServices.projectedListCountErased
 import DotKt.Runtime.CompilerServices.projectedMutableListCountErased
 import DotKt.Runtime.CompilerServices.projectedSetCountErased
 import DotKt.Runtime.CompilerServices.projectedMembershipContainsErased
-import DotKt.Runtime.CompilerServices.projectedViewEnumeratorErased
+import DotKt.Runtime.CompilerServices.projectedViewIterator
 import DotKt.Runtime.CompilerServices.projectedViewCountErased
 import DotKt.Runtime.CompilerServices.projectedMutableSetCountErased
 import DotKt.Runtime.CompilerServices.projectedMutableCollectionCountErased
@@ -75,9 +75,8 @@ public fun <T> clrProjectedIterator(iterable: Any): Iterator<T> =
     ClrProjectedIterator(iteratorOverRawEnumerable(iterable))
 
 public fun <T> clrProjectedViewIterator(source: Any, preferredView: Any?, family: Int): Iterator<T> {
-    val enumerator = projectedViewEnumeratorErased(source, preferredView, family)
-    return if (enumerator == null) clrProjectedIterator(source)
-        else ClrProjectedIterator(KotlinIteratorOverRawEnumerator(enumerator as ClrRawEnumerator))
+    val iterator = projectedViewIterator(source, preferredView, family) ?: return clrProjectedIterator(source)
+    return ClrProjectedIterator(iterator)
 }
 
 public fun <T> clrProjectedViewIsEmpty(source: Any, preferredView: Any?, family: Int): Boolean {
