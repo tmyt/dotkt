@@ -239,17 +239,16 @@ static class ClrMemberReferences
     // receiver inherits from `IReadOnlyCollection<T>` is declared on `IReadOnlyCollection`1<string>` — the
     // projection ilemit would otherwise have to redo from the receiver, which is where its base-interface
     // fallbacks came from.
-    // Owner arguments can reach this early resolver before the full-tree lowering. A memberRef is already physical
-    // CIR, so lower the WHOLE argument through the canonical rule — not only the function-type case that first made
-    // the omission visible. A root function shape additionally becomes the nominal delegate type that instantiates
-    // the owner; nested function nodes remain valid signature types and ilemit maps them through their carried clr.
+    // Early bindings (notably projected fields) precede the module's function
+    // representation pass. Use the same storage view as the receiver and retain
+    // the lowered Fn, even at the root: substituting a bare owner parameter
+    // must still tell value coercion to obtain a Kotlin object's callable view.
+    // The final CIR projection selects the nominal delegate for every Fn.
     internal static TypeNode PhysicalOwnerArg(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, TypeNode arg, bool typeArg)
     {
-        var lowered = BirTypeLowering.LowerPhysicalType(arg, new BirTypeLowering.PhysicalTypeContext(references, localTypes: localTypes), typeArg: typeArg);
-        return lowered is TypeNode.Fn fn
-            ? BirTypeLowering.SelectedDelegateCarrier(fn, references)
-                ?? throw new InvalidOperationException("bir2cir: a lowered owner function argument has no CLR delegate family")
-            : lowered;
+        if (FunctionValueRepresentation.ContainsOrdinaryFunction(arg))
+            arg = FunctionValueRepresentation.RepresentType(arg, references.IsByRefLikeFqn);
+        return BirTypeLowering.LowerPhysicalType(arg, new BirTypeLowering.PhysicalTypeContext(references, localTypes: localTypes), typeArg: typeArg);
     }
 
     internal static TypeNode[] PhysicalOwnerArguments(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes,
