@@ -36,6 +36,11 @@ static partial class StarProjectionLowering
         var iterable = new TypeNode.Fqn("kotlin.collections.Iterable", stars);
         var mutableIterable = new TypeNode.Fqn("kotlin.collections.MutableIterable", stars);
         var collection = new TypeNode.Fqn("kotlin.collections.Collection", stars);
+        var selected = collection with { KotlinAssembly = "DotKt.Stdlib" };
+        var closed = selected with { Args = new[] { Any } };
+        Check(MemberCallSubstitution.ProjectedCollectionReceiver(closed, selected, false, null, refs)
+            && !MemberCallSubstitution.ProjectedCollectionReceiver(closed, selected with { KotlinAssembly = "Other" }, false, null, refs),
+            "a projected namesake from another assembly must not change the selected receiver");
         var count = new BirCallInstance { Target = BirInstanceTarget.Kotlin(collection, "count-slot"), Method = "size", Prop = "get", Args = Array.Empty<IBirExpression>(),
             Recv = new BirLocal { Name = "items" } };
         var test = new BirIsInstance { Type = list, NullMatches = true, E = new BirCallStatic { Method = "testEffect" } };
@@ -111,7 +116,7 @@ static partial class StarProjectionLowering
         var method = new BirFunctionDeclaration { Name = "caller", Params = Array.Empty<BirParameter>(),
             TypeParams = new[] { new BirTypeParameter { Name = "First" }, new BirTypeParameter { Name = "Second" }, new BirTypeParameter { Name = "NullableSecond" } },
             Body = Array.Empty<IBirStatement>(), NullableRepresentationFrame = callerFrame };
-        var context = new CollectionHelperBinding.CollectionSourceContext().Extend(method);
+        var context = new CollectionHelperBinding.CollectionSourceContext().ExtendFrame(method);
         var variable = callerFrame.Variable(new TypeNode.Tv("method", 1), NullableRepresentationFrame.Role.Ordinary);
         var receiver = new BirLocal { Name = "receiver" };
         var plan = MemberCallSubstitution.SelectStaticCollectionOperation("contains", null, 1, true,
@@ -136,7 +141,7 @@ static partial class StarProjectionLowering
         var owner = new BirClassDefinition { Name = "Owner", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "NullableT" } },
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(ownerFrame) };
-        var ownerContext = new CollectionHelperBinding.CollectionSourceContext().Extend(owner).Extend(
+        var ownerContext = new CollectionHelperBinding.CollectionSourceContext().ExtendFrame(owner).ExtendFrame(
             new BirFunctionDeclaration { Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() });
         physical = MemberCallSubstitution.CreatePhysicalHelper(request with {
             TypeArguments = [new TypeNode.Tv("type", 0)] }, refs, ownerContext, _ => false);

@@ -1,38 +1,32 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Collections.Immutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 static partial class CollectionHelperBinding
 {
-    // Source and later physical helper binding share declaration-wide capture,
-    // unlike ordinary expression recognition's sequential lexical walker.
-    internal sealed class CollectionSourceContext
+    // A local hides all facts of the previous binding, not just its type.
+    internal sealed record CollectionSourceContext
     {
-        internal readonly Dictionary<string, TypeNode> Variables;
-        internal readonly Dictionary<string, List<TypeNode>> Constraints;
-        internal readonly HashSet<string> ProjectedCollectionVars;
+        readonly record struct LocalFact(TypeNode Type, bool Projected = false, TypeNode.Fqn View = null);
+        ImmutableDictionary<string, LocalFact> Locals { get; set; } = ImmutableDictionary.Create<string, LocalFact>(StringComparer.Ordinal);
+        internal Dictionary<string, List<TypeNode>> Constraints { get; init; } = new(StringComparer.Ordinal);
         internal NullableRepresentationFrame OwnerFrame;
         internal NullableRepresentationFrame MethodFrame;
         readonly Func<string, SourceModuleIndex.Declaration?> selectedDeclaration;
         internal CollectionSourceContext(Func<string, SourceModuleIndex.Declaration?> selectedDeclaration = null)
-        {
-            this.selectedDeclaration = selectedDeclaration;
-            Variables = new(StringComparer.Ordinal);
-            Constraints = new(StringComparer.Ordinal);
-            ProjectedCollectionVars = new(StringComparer.Ordinal);
-        }
-        CollectionSourceContext(CollectionSourceContext parent)
-        {
-            selectedDeclaration = parent.selectedDeclaration;
-            Variables = new(parent.Variables, StringComparer.Ordinal);
-            Constraints = new(parent.Constraints, StringComparer.Ordinal);
-            ProjectedCollectionVars = new(parent.ProjectedCollectionVars, StringComparer.Ordinal);
-            OwnerFrame = parent.OwnerFrame;
-            MethodFrame = parent.MethodFrame;
-        }
+            => this.selectedDeclaration = selectedDeclaration;
+
+        internal TypeNode LocalType(string name) => name == null ? null : Locals.GetValueOrDefault(name).Type;
+        internal bool IsProjected(string name) => Locals.GetValueOrDefault(name).Projected;
+        internal TypeNode.Fqn ClosedView(string name) => Locals.GetValueOrDefault(name).View;
+
+        internal TypeNode.Fqn PreferredView(IBirExpression receiver, TypeNode.Fqn owner, ReferenceMetadataIndex refs)
+            => receiver is BirLocal { Name.HasValue: true } local
+                && ClosedView(local.Name.Value) is { } view && refs.SameNominalTypeDefinition(owner, view) ? view : null;
 
         // The receiver determines the representation (e.g. MutableList); the
         // selected declaration, possibly inherited from List, owns the operation.
@@ -65,19 +59,8 @@ static partial class CollectionHelperBinding
             return roles is [var role] ? role : null;
         }
 
-        static (string Name, TypeNode Type)[] Parameters(BirGraphValue node) => node switch {
-            BirFunctionDeclaration value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())).ToArray(),
-            BirConstructor value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())).ToArray(),
-            BirInheritedClassMethod value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())).ToArray(),
-            BirClosureDefinition value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())).ToArray(),
-            BirNewSuspendLambda value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())).ToArray(),
-            BirInlineLambda value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())).ToArray(),
-            _ => Array.Empty<(string, TypeNode)>(),
-        };
-
-        internal CollectionSourceContext Extend(BirGraphValue node)
+        internal CollectionSourceContext ExtendFrame(BirGraphValue node)
         {
-            var parameters = Parameters(node);
             var typeParameters = node switch {
                 BirFunctionDeclaration value => value.TypeParams.OrEmpty(),
                 BirClassDefinition value => value.TypeParams.OrEmpty(),
@@ -90,14 +73,9 @@ static partial class CollectionHelperBinding
                 BirMethodImpl value => value.TypeParams.OrEmpty(),
                 _ => Array.Empty<BirTypeParameter>(),
             };
-            var body = node switch {
-                BirFunctionDeclaration value when value.Params.HasValue && value.Body.HasValue => value.Body.Value,
-                BirConstructor value when value.Params.HasValue && value.Body.HasValue => value.Body.Value,
-                BirClosureDefinition value when value.Params.HasValue && value.Body.HasValue => value.Body.Value,
-                _ => null,
-            };
-            if (parameters.Length == 0 && typeParameters.Length == 0 && body == null) return this;
-            var result = new CollectionSourceContext(this);
+            if (typeParameters.Length == 0 && node is not (IBirTypeDeclaration or BirFunctionDeclaration or BirConstructor or BirClosureDefinition))
+                return this;
+            var result = this with { Constraints = new(Constraints, StringComparer.Ordinal) };
             if (node is IBirTypeDeclaration owner && owner.Kind.OrDefault() is "class" or "interface")
             {
                 result.OwnerFrame = NullableRepresentationViews.TypeFacts(node)?.NullableFrame;
@@ -107,8 +85,6 @@ static partial class CollectionHelperBinding
                 result.MethodFrame = method.NullableRepresentationFrame.OrDefault();
             else if (node is BirConstructor { Params.HasValue: true } or BirClosureDefinition { Params.HasValue: true })
                 result.MethodFrame = null;
-            foreach (var (name, type) in parameters)
-                if (name != null && type != null) result.Variables[name] = MemberCallSubstitution.CollectionVariableType(type);
             var typeScope = node switch {
                 BirClassDefinition value => value.Kind.OrDefault(),
                 BirInterfaceDefinition value => value.Kind.OrDefault(),
@@ -117,23 +93,30 @@ static partial class CollectionHelperBinding
             for (var index = 0; index < typeParameters.Length; index++)
                 if (typeParameters[index].Constraints.HasValue)
                     result.Constraints[typeScope + ":" + index] = typeParameters[index].Constraints.Value.Where(type => type != null).ToList();
-            if (body != null)
-                foreach (var statement in body) RecordLocals((BirGraphValue)statement, result.Variables, result.ProjectedCollectionVars);
             return result;
         }
 
-        static void RecordLocals(BirGraphValue node, IDictionary<string, TypeNode> variables,
-            ISet<string> projectedCollections)
+        internal void VisitChildren(BirGraphValue node, Action<BirGraphSlot, CollectionSourceContext> visit,
+            SourceGraphRewrite.LocalWrites writes = null, ReferenceMetadataIndex refs = null)
         {
-            if (node == null || node is IBirExecutablePayload) return;
-            if (node is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
-            {
-                variables[variable.Name.Value] = MemberCallSubstitution.CollectionVariableType(variable.Type.Value);
-                if (ProducesProjectedCollection(variable.Init.OrDefault() as BirGraphValue))
-                    projectedCollections.Add(variable.Name.Value);
-            }
-            if (Parameters(node).Length != 0) return;
-            node.VisitChildren(child => RecordLocals(child, variables, projectedCollections));
+            var frame = ExtendFrame(node);
+            Locals = SourceGraphRewrite.VisitChildren(node, Locals, (slot, scope) => {
+                var current = frame with { Locals = scope };
+                if (slot.Value is BirVariable { Name.HasValue: true } variable)
+                {
+                    // Read the authored initializer before rewriting consumes its markers.
+                    // Only the following statement sees the resulting declaration.
+                    var view = writes == null ? null : ForeignStarProjectionBinding.DeclaredClosedView(
+                        variable, node, writes, current.ClosedView, refs);
+                    var fact = new LocalFact(
+                        MemberCallSubstitution.CollectionVariableType(variable.Type.OrDefault()),
+                        ProducesProjectedCollection(variable.Init.OrDefault() as BirGraphValue), view);
+                    visit(slot, current);
+                    return current.Locals.SetItem(variable.Name.Value, fact);
+                }
+                visit(slot, current);
+                return current.Locals;
+            }, parameterFact: type => new LocalFact(MemberCallSubstitution.CollectionVariableType(type)));
         }
 
         // Provenance follows only the value-producing spine, never an arbitrary
@@ -168,7 +151,7 @@ static partial class CollectionHelperBinding
                 BirArrayGet value => value.Elem.OrDefault(), BirCast value => value.Type.OrDefault(), _ => null,
             };
             return MemberCallSubstitution.CollectionReceiverType(node.Tag, stamp,
-                expression is BirLocal local ? local.Name.OrDefault() : null, fallback, Variables, allowExprShapes);
+                expression is BirLocal local ? LocalType(local.Name.OrDefault()) : null, fallback, allowExprShapes);
         }
     }
 }

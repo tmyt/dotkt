@@ -18,13 +18,13 @@ static partial class MemberCallSubstitution
         TypeNode.Oblivious value => CollectionVariableType(value.Of), _ => type,
     };
 
-    internal static TypeNode CollectionReceiverType(string kind, TypeNode stamp, string local,
-        TypeNode expressionType, IReadOnlyDictionary<string, TypeNode> variables, bool allowExpressionShapes = true)
+    internal static TypeNode CollectionReceiverType(string kind, TypeNode stamp, TypeNode localType,
+        TypeNode expressionType, bool allowExpressionShapes = true)
     {
         if (stamp != null) return stamp switch {
             TypeNode.Nullable value => value.Of, TypeNode.Oblivious value => value.Of, _ => stamp,
         };
-        if (kind == "local") return local != null && variables?.TryGetValue(local, out var type) == true ? type : null;
+        if (kind == "local") return localType;
         return allowExpressionShapes && kind is "field" or "callInstance" or "arrayGet" or "cast" ? expressionType : null;
     }
 
@@ -86,7 +86,8 @@ static partial class MemberCallSubstitution
         if (projectedLocal) return true;
         if (receiver == null) return false;
         if (StarProjectionLowering.IsNonGenericCollectionFacade(receiver)) return true;
-        if (receiver is TypeNode.Fqn { Args: not null } named && named.Name == owner.Name && ContainsCollectionProjection(named)) return true;
+        if (receiver is TypeNode.Fqn { Args: not null } named && ContainsCollectionProjection(named)
+            && refs?.SameNominalTypeDefinition(owner, named) == true) return true;
         if (receiver is not TypeNode.Tv variable) return false;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         TypeNode Core(TypeNode type) => type switch {

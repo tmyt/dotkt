@@ -908,7 +908,7 @@ sealed class Pipeline
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
                     localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics,
-                    SelectedStdlibDeclaration);
+                    SelectedStdlibDeclaration, projectionWrites);
             charSeqReturnViews[index] = charSeqReturns;
         }
 

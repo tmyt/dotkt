@@ -232,13 +232,12 @@ static partial class MemberCallSubstitution
         ValueTypeOracle isValue, ReferenceMetadataIndex refs)
     {
         if (root is IBirExecutablePayload) return;
-        var nested = context.Extend(root);
-        root.VisitChildren(child => BindSpreadOperands(child, nested, isValue, refs));
+        context.VisitChildren(root, (slot, scope) => BindSpreadOperands(slot.Value, scope, isValue, refs));
         if (root is BirSpreadConcat spread)
         {
             var element = spread.Elem.OrDefault();
             if (element is TypeNode.Fqn f && (isValue(f) || f.Name is "System.String" or "kotlin.String" or "string"))
-                NormalizeSpreadParts(spread, element, nested, isValue, refs);
+                NormalizeSpreadParts(spread, element, context, isValue, refs);
             else spread.LogicalSpreadOperands = true;
         }
     }
@@ -250,7 +249,7 @@ static partial class MemberCallSubstitution
         {
             if (!part.E.HasValue) continue;
             var operand = part.E.Value;
-            var source = BirGraphStaticType.Surface(operand, context.Variables);
+            var source = BirGraphStaticType.SurfaceWithLookup(operand as BirGraphValue, context.LocalType);
             if (part.Spread.OrDefault())
             {
                 part.E = ValueElementIterableCoercion.CastElements(operand, target, ValueElementIterableCoercion.BindEnumerableCast(refs));

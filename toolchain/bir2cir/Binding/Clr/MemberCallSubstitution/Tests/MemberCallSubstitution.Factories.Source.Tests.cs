@@ -107,8 +107,7 @@ static partial class MemberCallSubstitution
             var primitive = (BirNewArray)TryFactorySubst(Factory("primitive-array", new IBirExpression[] {
                 new BirNewArray { Elem = integer, Elems = Array.Empty<IBirExpression>() } }), refs, context);
             Require(primitive.Elem.Value == integer && primitive.Elems.Value.Length == 0, "empty primitive vararg lost its element source");
-            context.Variables["integers"] = new TypeNode.Array(integer);
-            var forwarded = Factory("array", new IBirExpression[] { new BirLocal { Name = "integers" } }, new TypeNode[] { integer });
+            var forwarded = Factory("array", new IBirExpression[] { new BirLocal { Name = "integers", Sty = new TypeNode.Array(integer) } }, new TypeNode[] { integer });
             forwarded.Sty = new TypeNode.Array(any);
             var spread = (BirSpreadConcat)TryFactorySubst(forwarded, refs, context);
             BindSpreadOperands(spread, context, _isValue, refs);
@@ -121,6 +120,20 @@ static partial class MemberCallSubstitution
             BindSpreadOperands(TransformSpread(mixed), context, _isValue, refs);
             Require(mixed.LogicalSpreadOperands && mixed.Parts.Value[0].E.Value is BirConstant
                 && mixed.Parts.Value[1].E.Value is BirLocal, "mixed spread adapted its operands before their ordered evaluation");
+            BirSpreadConcat Scalar() => new() { Elem = integer, Parts = new[] {
+                new BirSpreadPart { E = new BirLocal { Name = "item" } },
+            } };
+            var inner = Scalar();
+            var outer = Scalar();
+            BindSpreadOperands(new BirBlock { Body = new IBirStatement[] {
+                new BirVariable { Name = "item", Type = any },
+                new BirForArray { Var = "item", Elem = integer, Body = new IBirStatement[] {
+                    new BirExpressionStatement { Expr = inner },
+                } },
+                new BirExpressionStatement { Expr = outer },
+            } }, context, _isValue, refs);
+            Require(inner.Parts.Value[0].E.Value is BirLocal && outer.Parts.Value[0].E.Value is BirCast,
+                "scalar spread must use the loop element type only in the loop body");
             Require(CompilerMetadataIntrinsicValue("dotkt.equalityStorage.Set", refs) is BirNewArray {
                 Elem.Value: TypeNode.Fqn elementType } && elementType == refs.PlatformTypeNode("System.Type")
                 && CompilerMetadataIntrinsicValue("ordinary", refs) == null,

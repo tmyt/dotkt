@@ -11,32 +11,33 @@ static partial class MemberCallSubstitution
         IReadOnlyDictionary<string, string> localPropertyAccessors,
         GenericRepresentationPolicy representations, IReadOnlyDictionary<string, LocalFactory> localFactories,
         IReadOnlySet<string> localDeclarationIds, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics,
-        Func<string, SourceModuleIndex.Declaration?> selectedDeclaration)
+        Func<string, SourceModuleIndex.Declaration?> selectedDeclaration, SourceGraphRewrite.LocalWrites writes = null)
     {
         _isValue = isValue ?? (_ => false);
         _representations = representations;
         _localFactories = localFactories;
         _localDeclarationIds = localDeclarationIds;
         _localPropertyAccessors = localPropertyAccessors ?? new Dictionary<string, string>();
-        RewriteSource(root, refs, new CollectionHelperBinding.CollectionSourceContext(selectedDeclaration), localIntrinsics);
+        RewriteSource(root, refs, new CollectionHelperBinding.CollectionSourceContext(selectedDeclaration), localIntrinsics, writes ?? new(root));
         return root;
     }
 
     static BirGraphValue RewriteSource(BirGraphValue node, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics)
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics,
+        SourceGraphRewrite.LocalWrites writes)
     {
         if (node is IBirExecutablePayload) return node;
-        var childContext = context.Extend(node);
-        node.VisitChildSlots(slot => slot.Replace(RewriteSource(slot.Value, refs, childContext, localIntrinsics)));
-        // Declaration-wide capture already consumed value-spine provenance.
+        context.VisitChildren(node, (slot, scope) =>
+            slot.Replace(RewriteSource(slot.Value, refs, scope, localIntrinsics, writes)), writes, refs);
+        // The lexical walker retained initializer provenance before descending.
         // Only the chosen physical helper, not this transient marker, continues.
         if (node is BirCast cast) cast.DotktProjectedCollection = default;
         if (node is BirCallStatic call) call.DotktProjectedCollection = default;
         return node switch {
             BirNew value => TransformNew(value, refs) as BirGraphValue ?? value,
             BirSpreadConcat value => (BirGraphValue)TransformSpread(value),
-            BirCallInstance value => TransformCall(value, refs, childContext) ?? value,
-            BirCallStatic value => TransformCall(value, refs, childContext, localIntrinsics) ?? value,
+            BirCallInstance value => TransformCall(value, refs, context) ?? value,
+            BirCallStatic value => TransformCall(value, refs, context, localIntrinsics) ?? value,
             BirStaticFieldGet value => TransformStaticField(value, refs) as BirGraphValue ?? value,
             BirFieldGet value => TransformStorageField(value) as BirGraphValue ?? value,
             _ => node,
