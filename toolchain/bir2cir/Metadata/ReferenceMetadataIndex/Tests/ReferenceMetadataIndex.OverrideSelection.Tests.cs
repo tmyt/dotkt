@@ -260,6 +260,21 @@ sealed partial class ReferenceMetadataIndex
         }
         index.SetFixtureSemanticMembers(shapeKey, names);
         var closedValue = new TypeNode.Fqn("kotlin.Int");
+        var nullableValue = new TypeNode.Nullable(closedValue);
+        var firstNullable = binding with {
+            Name = "accept", DeclarationId = "shape-first", AccessorKind = null, ParamCount = 2,
+            ParamTypeNodes = [closedValue, closedValue],
+            KotlinParameterTypes = [nullableValue, closedValue],
+        };
+        index._declarationById["shape-first"] = firstNullable;
+        index._declarationById["shape-second"] = firstNullable with {
+            DeclarationId = "shape-second", KotlinParameterTypes = [closedValue, nullableValue],
+        };
+        if (!index.TryNullableSlotsOfSelectedDeclaration(selectedOwner, "shape-first", null, false, 2, 1,
+                out _, out var firstSlots, out _) || firstSlots[0] != nullableValue || firstSlots[1] != closedValue
+            || !index.TryNullableSlotsOfSelectedDeclaration(selectedOwner, "shape-second", null, false, 2, 1,
+                out _, out var secondSlots, out _) || secondSlots[0] != closedValue || secondSlots[1] != nullableValue)
+            throw new InvalidOperationException("Selected reference parameters lost their independent nullable wrappers");
         index._declarationById["shape-setter"] = binding with {
             Name = "set_physical",
             DeclarationId = "shape-setter",
