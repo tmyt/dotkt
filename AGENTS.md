@@ -26,6 +26,20 @@ another layer.
   arbitrary Kotlin source. Do not introduce local special cases tied to a
   particular library or function name.
 
+## Declaration Identity
+
+- Resolve names only in the layer responsible for initial selection or where
+  an external contract explicitly defines identity by name.
+- Once a declaration is selected, preserve its identity through every
+  transformation. Never reselect it by name, qualified name, signature, or
+  structural similarity.
+- Key semantic facts by the declaration they describe, not by its spelling.
+  This applies to locals, value and type parameters, members, classifiers,
+  and generated declarations. Shadowing must not overwrite another
+  declaration's facts.
+- If identity is unavailable, fix the producer or the data model where it was
+  lost. Do not add a fallback search in the consumer.
+
 # User-Program Undefined Behavior
 
 Project-specific undefined behavior is limited to the cases listed in this
@@ -162,6 +176,8 @@ request description.
 - Ask for concrete, evidence-backed findings about correctness, layer ownership,
   generality, binary validity, and missing test coverage, and instruct the
   reviewers to reject weak or speculative hypotheses explicitly.
+- For binding or lowering changes, ask: could adding an unrelated declaration
+  with the same name change an already selected target or the facts used for it?
 - Independently validate every finding before changing the implementation; do
   not apply reviewer suggestions blindly. A validated finding outside the pull
   request's declared scope is reported for the issue tracker, not folded into
