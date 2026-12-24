@@ -60,7 +60,7 @@ fun main() {
     check(construct()().value == "closed")
     check(constructLocal(41) == "local")
     check(constructInBody<Int>()())
-    check(shared()(listOf(Marked())) == 1)
+    check(shared()(listOf(listOf("x"))) == 1)
     check(original() == "middle method")
     println(answer())
 }

@@ -306,7 +306,11 @@ private fun BirEmitter.renderClosedType(t: IrType): TypeNode {
 			val arguments = (t as? IrSimpleType)?.arguments?.let { args ->
 				if (t.hasRawType()) args.map { TypeNode.Star } else args.map(::birTypeProjection)
 			}.orEmpty()
-			val application = innerTypeArguments(klass, arguments) + liftedCaps
+			// Erased IR types may carry only the inner class's own arguments. Their
+			// absent outer arguments are projections, not variables of the use site.
+			val arity = klass.typeParameters.size + innerSemanticEnclosingTypeParams(klass).size
+			val complete = if (arguments.size >= arity) arguments else arguments + List(arity - arguments.size) { TypeNode.Star }
+			val application = innerTypeArguments(klass, complete) + liftedCaps
 			return sourceClassifierType(klass, application.takeIf { it.isNotEmpty() })
 		}
 		if (klass.typeParameters.isNotEmpty()) {
