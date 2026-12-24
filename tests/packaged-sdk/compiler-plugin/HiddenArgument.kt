@@ -11,7 +11,7 @@ import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrExpression
-import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
+import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
 import org.jetbrains.kotlin.ir.util.hasAnnotation
@@ -65,11 +65,13 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
                     return expression
                 }
 
-                override fun visitFunctionReference(expression: IrFunctionReference): IrExpression {
-                    expression.transformChildrenVoid(this)
-                    if (fn.name.asString() == "nullableDispatch" && expression.symbol.owner.name.asString() == "echo")
-                        expression.arguments[0] = DeclarationIrBuilder(context, fn.symbol).irGet(fn.parameters.single())
-                    return expression
+                override fun visitRichFunctionReference(expression: IrRichFunctionReference): IrExpression {
+                    if (fn.name.asString() == "nullableDispatch" && expression.reflectionTargetSymbol?.owner?.name?.asString() == "echo") {
+                        // Change the bound receiver, not the forwarding call inside the reference's adapter.
+                        expression.boundValues[0] = DeclarationIrBuilder(context, fn.symbol).irGet(fn.parameters.single())
+                        return expression
+                    }
+                    return super.visitRichFunctionReference(expression)
                 }
                 override fun visitCall(expression: IrCall): IrExpression {
                     expression.transformChildrenVoid(this)
@@ -100,14 +102,7 @@ fun lowerHiddenArgument(module: IrModuleFragment, context: IrPluginContext) {
                     if (callee.correspondingPropertySymbol == null)
                         check(callee.parameters.single { it.name.asString() == "content" }.type.hasAnnotation(marker))
                     val args = expression.arguments.toList()
-                    if (callee.parameters.none { it.name.asString() == "extraToken" }) {
-                        // fir2ir omits the receiver from a companion-extension call but leaves it
-                        // in the deserialized stub. Rebuild the same physical signature as the producer.
-                        if (callee.parameters.size == args.size + 1 &&
-                            callee.parameters.first().kind == IrParameterKind.ExtensionReceiver)
-                            callee.parameters = callee.parameters.drop(1)
-                        addToken(callee)
-                    }
+                    if (callee.parameters.none { it.name.asString() == "extraToken" }) addToken(callee)
                     val builder = DeclarationIrBuilder(context, fn.symbol, expression.startOffset, expression.endOffset)
                     return builder.irCall(expression.symbol).also { call ->
                         expression.typeArguments.forEachIndexed { i, type -> call.typeArguments[i] = type }
