@@ -134,7 +134,7 @@ internal fun serializeDeclarations(
         val extra = hidden.map { klass ->
             FirElementSerializer.create(components.session, components.scopeSession, klass, extension,
                 null, TypeApproximatorForMetadataSerializer(components.session), settings, produceHeaderKlib = true)
-                .classProto(klass, file).build()
+                .classProto(klass).build()
         }
         val headerPart = serializeSingleFirFile(file, components.session, components.scopeSession,
             actualized, extension, settings, produceHeaderKlib = true)

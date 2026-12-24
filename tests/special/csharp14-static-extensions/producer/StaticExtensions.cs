@@ -15,6 +15,8 @@ public static class AlphaExtensions
     extension(Alpha)
     {
         public static int Answer() => 42;
+        public static int Pick(string? value) => 1;
+        public static int Pick(string value, params int[] rest) => -1;
         public static string Label => "alpha";
         public static int Mutable
         {
@@ -35,6 +37,8 @@ public static class BetaExtensions
     extension(Beta)
     {
         public static int Answer() => 84;
+        public static int Pick(string? value) => 2;
+        public static int Pick(string value, params int[] rest) => -2;
     }
 }
 

@@ -1,7 +1,7 @@
 // Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors.
 // Licensed under the Apache License, Version 2.0.
 //
-// Wire-compatible dll2klib authoring subset of Kotlin 2.4.0's:
+// Wire-compatible dll2klib authoring subset of Kotlin 2.5.0's:
 //   core/metadata/src/metadata.proto
 //   compiler/util-klib/src/KlibMetadataProtoBuf.proto
 //
@@ -97,9 +97,8 @@ message Type {
   optional Type outer_type = 10;
   optional int32 type_alias_name = 12;
   optional Type abbreviated_type = 13;
-  // KlibMetadataProtoBuf.type_annotation extension. Declaring the extension
-  // number as an ordinary field is wire-equivalent for the Kotlin reader.
-  repeated Annotation type_annotation = 170;
+  // Use the same core annotation fields as the 2.5 FIR serializer on every declaration.
+  repeated Annotation type_annotation = 100;
 }
 
 message TypeParameter {
@@ -110,7 +109,7 @@ message TypeParameter {
   optional Variance variance = 4 [default = INV];
   repeated Type upper_bound = 5;
   repeated int32 upper_bound_id = 6 [packed = true];
-  repeated Annotation type_parameter_annotation = 170;
+  repeated Annotation type_parameter_annotation = 100;
 }
 
 message ValueParameter {
@@ -120,7 +119,7 @@ message ValueParameter {
   optional Type vararg_element_type = 4;
   optional int32 type_id = 5;
   optional int32 vararg_element_type_id = 6;
-  repeated Annotation parameter_annotation = 170;
+  repeated Annotation parameter_annotation = 7;
 }
 
 message TypeAlias {
@@ -143,7 +142,7 @@ message Constructor {
   repeated CompilerPluginData compiler_plugin_data = 32;
   optional int32 flags = 1 [default = 6];
   repeated ValueParameter value_parameter = 2;
-  repeated Annotation constructor_annotation = 170;
+  repeated Annotation constructor_annotation = 3;
 }
 
 message Function {
@@ -159,8 +158,10 @@ message Function {
   repeated ValueParameter value_parameter = 6;
   optional int32 flags = 9 [default = 6];
   repeated ValueParameter context_parameter = 13;
-  repeated Annotation function_annotation = 170;
-  repeated Annotation function_extension_receiver_annotation = 171;
+  optional Type companion_extension_receiver_type = 14;
+  optional int32 companion_extension_receiver_type_id = 15;
+  repeated Annotation function_annotation = 12;
+  repeated Annotation function_extension_receiver_annotation = 34;
 }
 
 message Property {
@@ -177,13 +178,15 @@ message Property {
   optional int32 setter_flags = 8;
   optional int32 flags = 11 [default = 518];
   repeated ValueParameter context_parameter = 17;
-  repeated Annotation property_annotation = 170;
+  optional Type companion_extension_receiver_type = 18;
+  optional int32 companion_extension_receiver_type_id = 19;
+  repeated Annotation property_annotation = 14;
   optional Annotation.Argument.Value compile_time_value = 173;
-  repeated Annotation property_getter_annotation = 177;
-  repeated Annotation property_setter_annotation = 178;
-  repeated Annotation property_backing_field_annotation = 181;
-  repeated Annotation property_delegated_field_annotation = 182;
-  repeated Annotation property_extension_receiver_annotation = 183;
+  repeated Annotation property_getter_annotation = 15;
+  repeated Annotation property_setter_annotation = 16;
+  repeated Annotation property_backing_field_annotation = 34;
+  repeated Annotation property_delegated_field_annotation = 35;
+  repeated Annotation property_extension_receiver_annotation = 33;
 }
 
 message Class {
@@ -205,12 +208,12 @@ message Class {
   repeated int32 sealed_subclass_fq_name = 16 [packed = true];
   optional int32 inline_class_underlying_property_name = 17;
   optional Type inline_class_underlying_type = 18;
-  repeated Annotation class_annotation = 170;
+  repeated Annotation class_annotation = 25;
 }
 
 message EnumEntry {
   required int32 name = 1;
-  repeated Annotation enum_entry_annotation = 170;
+  repeated Annotation enum_entry_annotation = 2;
 }
 
 message Package {

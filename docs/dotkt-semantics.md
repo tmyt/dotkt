@@ -1107,7 +1107,7 @@ program needing literal matching uses `Regex.escape`).
 ## 5b-ter. Full Kotlin casing and native CLR character primitives
 
 Kotlin `String.uppercase`/`lowercase` and `Char.uppercase`/`lowercase`/`titlecase`
-follow the pinned Kotlin 2.4.21 full Unicode algorithms and **Unicode 13.0.0**
+follow the pinned Kotlin 2.5.0 full Unicode algorithms and **Unicode 13.0.0**
 data: `"straße".uppercase()` is `"STRASSE"`, `'ß'.titlecase()` is `"Ss"`, and
 lowercase handles contextual final sigma. Code-point traversal preserves
 supplementary characters and isolated UTF-16 surrogate units according to the
@@ -2212,7 +2212,7 @@ This is a declaration-family check: `Derived<T>` can use a `Derived<U>` receiver
 `Base<U>` member operand. Genuinely inaccessible crossings still use their exact accessor contracts; target member
 visibility and virtual versus explicit-super dispatch are not widened or changed.
 
-Direct CLR static-member access requires Kotlin's `CompanionBlocksAndExtensions` analysis feature. Kotlin/CLR enables it as a target
+Direct CLR static-member access uses Kotlin's `CompanionBlocks` analysis feature. Kotlin/CLR enables it as a target
 capability for every `kotc` invocation; any other analysis host that consumes CLR reference KLIBs (including a future
 DotKt LSP/IDE integration) must install the same CLR language-version settings. A generic Kotlin LSP that is unaware
 of the CLR target configuration is not an authoritative analyzer for a `.ktproj` and may diagnose these direct static
@@ -2229,7 +2229,7 @@ companion classifier, so a companion used only as a parameter or return type rem
 
 ## 8c-bis. Kotlin STATIC declarations: `companion { }` and `companion fun C.f()`
 
-Kotlin 2.4's `CompanionBlocksAndExtensions` gives Kotlin its own spelling for a platform-static declaration. Both
+Kotlin's `CompanionBlocks` and `CompanionExtensions` give Kotlin its own spelling for a platform-static declaration. Both
 forms are supported natively; no CLR-specific source annotation is involved.
 
 ```kotlin
@@ -2335,10 +2335,10 @@ surface on round-trip.
 
 ### Feature enablement
 
-Both forms need Kotlin's `CompanionBlocksAndExtensions` analysis feature, which Kotlin/CLR installs as a target
-capability for every `kotc` invocation (§8c). It is deliberately NOT routed through the ordinary `-XXLanguage`
+Kotlin/CLR installs `CompanionBlocks` and `CompanionExtensions` as a target
+capability for every `kotc` invocation (§8c). They are deliberately NOT routed through the ordinary `-XXLanguage`
 channel: that channel marks a feature as manually opted into a preview and stamps the output pre-release, which is
-wrong for a platform capability. `kotc` therefore ignores a user-supplied `-XXLanguage:±CompanionBlocksAndExtensions`
+wrong for a platform capability. `kotc` therefore ignores user-supplied `-XXLanguage` switches for these two features
 and emits no "manually enabled features will force generation of pre-release binaries" warning. Any other analysis
 host — including a future DotKt LSP/IDE integration — must install the same CLR language-version settings; a generic
 Kotlin LSP unaware of the CLR target is not an authoritative analyzer for a `.ktproj` and may report these

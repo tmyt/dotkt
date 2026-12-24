@@ -1,11 +1,11 @@
 # Pinned standard-library sources
 
-`run.sh` checks common-source membership and bytes against Kotlin 2.4.21, plus
+`run.sh` checks common-source membership and bytes against Kotlin 2.5.0, plus
 the separately restored CLR-side sources. It is an offline check: normal
 builds and gates do not download Unicode data or consult ICU for full casing.
 
-`unicode-casing-v2.4.21.json` records the generated casing sources from
-JetBrains/kotlin revision `9180ce6a7a7d3627f88b424717583f28ddca052d`, directory
+`unicode-casing-v2.5.0.json` records the generated casing sources from
+JetBrains/kotlin revision `9e595e8c8769c928d75875e38cf9daa27f10105e`, directory
 `libraries/stdlib/native-wasm/src/generated`, and the Unicode **13.0.0** version
 pinned by that revision's `GenerateUnicodeData.kt`. The manifest includes the
 existing `_DigitChars.kt` dependency supplying the shared range search.

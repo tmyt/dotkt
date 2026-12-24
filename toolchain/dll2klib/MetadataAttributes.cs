@@ -554,11 +554,11 @@ internal sealed partial class MetadataAttributes
             if (facts.Flags.HasFlag(MemberFlags.OmittedCompanionReceiver))
                 facts = facts with {
                     Flags = facts.Flags & ~MemberFlags.OmittedCompanionReceiver,
-                    CompanionExtension = new(source!.Receiver!, source.Name!, source.AccessorKind ?? "function")
+                    CompanionExtension = new(source!.CompanionReceiver!, source.Name!, source.AccessorKind ?? "function")
                 };
             if (facts.Callable is { Projection: not FirProjection.None } selected)
             {
-                facts = facts with { Callable = selected with { Signature = EntryTypes(source, facts)!.Resolve(selected) } };
+                facts = facts with { Callable = selected with { Signature = source!.Resolve(selected) } };
             }
             if (constraints != null && !facts.Flags.HasFlag(MemberFlags.NonPositionalSlots))
                 facts = facts with { Bounds = facts.Bounds is { } delta
@@ -658,7 +658,7 @@ internal sealed partial class MetadataAttributes
             var facts = ReadStructuralPayload(owner, name) is { } payload
                 ? SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataCodec.Target(owner.Kind, sequence),
                     occurrence => occurrence.InFir
-                        ? occurrence.In(EntryTypes(FirTypes(method), Member(method))!)
+                        ? occurrence.In(FirTypes(method)!)
                         : occurrence.In(Member(method)!.Callable!.Signature!),
                     () => NativeSignatureReader.DeclarationSlot(_md, method, sequence)) : null;
             return WithDirectSlot(facts, method, sequence);
@@ -675,14 +675,14 @@ internal sealed partial class MetadataAttributes
     {
         if (member?.Callable?.Signature is { } selected) return selected.DirectSlots ? selected : null;
         if (((member?.Flags ?? MemberFlags.None) & (MemberFlags.NonPositionalSlots | MemberFlags.Suspend)) != 0) return null;
-        return EntryTypes(FirTypes(method), member)?.Signature is { } fir ? fir with { DirectSlots = true } : null;
+        return FirTypes(method)?.Signature is { } fir ? fir with { DirectSlots = true } : null;
     }
 
     internal SlotMetadata? WithDirectSlot(SlotMetadata? facts, MethodDefinitionHandle method, int sequence)
     {
         if (method.IsNil) return facts;
         var member = Member(method);
-        var source = EntryTypes(FirTypes(method), member);
+        var source = FirTypes(method);
         var type = DirectSignature(method, member)?.DirectSlot(sequence);
         // Constructors and Event accessors have parameters but no FIR result.
         if (sequence > 0 && source?.ParameterSlots is { } parameters &&

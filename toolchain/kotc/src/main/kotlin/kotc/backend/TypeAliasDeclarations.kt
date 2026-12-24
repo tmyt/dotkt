@@ -27,7 +27,6 @@ import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
-import org.jetbrains.kotlin.library.metadata.KlibMetadataProtoBuf
 import org.jetbrains.kotlin.metadata.ProtoBuf
 import org.jetbrains.kotlin.metadata.deserialization.Flags
 import org.jetbrains.kotlin.metadata.deserialization.NameResolverImpl
@@ -66,45 +65,41 @@ internal object TypeAliasDeclarations {
 
         private fun MutableList<SourceAnnotationSite>.parameters(site: String, parameters: List<ProtoBuf.ValueParameter>) {
             parameters.forEachIndexed { index, parameter ->
-                addSite(site, parameter.annotationList.ifEmpty { parameter.getExtension(KlibMetadataProtoBuf.parameterAnnotation) }, index)
+                addSite(site, parameter.annotationList, index)
             }
         }
 
         private fun MutableList<SourceAnnotationSite>.typeParameters(parameters: List<ProtoBuf.TypeParameter>) {
             parameters.forEachIndexed { index, parameter ->
-                addSite("typeParameter", parameter.annotationList.ifEmpty { parameter.getExtension(KlibMetadataProtoBuf.typeParameterAnnotation) }, index)
+                addSite("typeParameter", parameter.annotationList, index)
             }
         }
 
         fun classSites(source: ProtoBuf.Class): List<SourceAnnotationSite> = buildList {
-            addSite("declaration", source.annotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.classAnnotation) })
+            addSite("declaration", source.annotationList)
             typeParameters(source.typeParameterList)
             for (entry in source.enumEntryList)
-                addSite("enumEntry", entry.getExtension(KlibMetadataProtoBuf.enumEntryAnnotation), name = names.getString(entry.name))
+                addSite("enumEntry", entry.annotationList, name = names.getString(entry.name))
         }
 
         fun functionSites(source: ProtoBuf.Function): List<SourceAnnotationSite> = buildList {
-            addSite("declaration", source.annotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.functionAnnotation) })
-            addSite("receiver", source.extensionReceiverAnnotationList.ifEmpty {
-                source.getExtension(KlibMetadataProtoBuf.functionExtensionReceiverAnnotation)
-            })
+            addSite("declaration", source.annotationList)
+            addSite("receiver", source.extensionReceiverAnnotationList)
             parameters("valueParameter", source.valueParameterList)
             parameters("contextParameter", source.contextParameterList)
             typeParameters(source.typeParameterList)
         }
 
         fun propertySites(source: ProtoBuf.Property): List<SourceAnnotationSite> = buildList {
-            addSite("declaration", source.annotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.propertyAnnotation) })
-            addSite("receiver", source.extensionReceiverAnnotationList.ifEmpty {
-                source.getExtension(KlibMetadataProtoBuf.propertyExtensionReceiverAnnotation)
-            })
-            addSite("getter", source.getterAnnotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.propertyGetterAnnotation) })
-            addSite("setter", source.setterAnnotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.propertySetterAnnotation) })
-            addSite("field", source.getExtension(KlibMetadataProtoBuf.propertyBackingFieldAnnotation))
-            addSite("delegate", source.getExtension(KlibMetadataProtoBuf.propertyDelegatedFieldAnnotation))
+            addSite("declaration", source.annotationList)
+            addSite("receiver", source.extensionReceiverAnnotationList)
+            addSite("getter", source.getterAnnotationList)
+            addSite("setter", source.setterAnnotationList)
+            addSite("field", source.backingFieldAnnotationList)
+            addSite("delegate", source.delegateFieldAnnotationList)
             if (source.hasSetterValueParameter()) {
                 val setter = source.setterValueParameter
-                addSite("setterParameter", setter.annotationList.ifEmpty { setter.getExtension(KlibMetadataProtoBuf.parameterAnnotation) })
+                addSite("setterParameter", setter.annotationList)
             }
             parameters("contextParameter", source.contextParameterList)
             typeParameters(source.typeParameterList)
@@ -154,9 +149,7 @@ internal object TypeAliasDeclarations {
         private fun typeParameter(parameter: ProtoBuf.TypeParameter, types: TypeTable, alias: Boolean = false) = SourceTypeParameter(
             id = parameter.id, name = names.getString(parameter.name), variance = parameter.variance.name.lowercase(),
             bounds = (parameter.upperBoundList + parameter.upperBoundIdList.map { types[it] }).map { type(it, types) },
-            annotations = if (alias) parameter.annotationList.ifEmpty {
-                parameter.getExtension(KlibMetadataProtoBuf.typeParameterAnnotation)
-            }.map(::annotation) else emptyList(),
+            annotations = if (alias) parameter.annotationList.map(::annotation) else emptyList(),
         )
 
         private fun value(parameter: ProtoBuf.ValueParameter, types: TypeTable) = SourceValueParameter(
@@ -223,9 +216,7 @@ internal object TypeAliasDeclarations {
                     }
                 }
             }
-            val annotations = source.annotationList.ifEmpty {
-                source.getExtension(KlibMetadataProtoBuf.typeAnnotation)
-            }.map(::annotation)
+            val annotations = source.annotationList.map(::annotation)
             val outerType = if (source.hasOuterType() || source.hasOuterTypeId())
                 type(if (source.hasOuterType()) source.outerType else types[source.outerTypeId], types) else null
             val abbreviatedType = if (source.hasAbbreviatedType() || source.hasAbbreviatedTypeId())

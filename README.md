@@ -96,7 +96,7 @@ Kotlin `expect` and `actual` declarations in one CLR build.
 1. `dll2klib` projects the .NET references selected by MSBuild into metadata-only
    Kotlin libraries (KLIBs). For DotKt assemblies it combines Kotlin frontend
    metadata with the corresponding CLR declarations.
-2. `kotc` uses the Kotlin 2.4.21 frontend for name resolution and type checking.
+2. `kotc` uses the Kotlin 2.5.0 frontend for name resolution and type checking.
    It records the selected declarations and Kotlin semantics in BIR.
 3. `bir2cir` maps Kotlin types and calls to their CLR representations in CIR.
    The SDK supplies the mapping between the reference and runtime assemblies of

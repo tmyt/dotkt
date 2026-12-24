@@ -176,11 +176,7 @@ static partial class RoundtripMetadata
                     if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is not { } key) continue;
                     if (roles.TryGetValue(key, out var layout))
                     {
-                        var omitted = method.RoundtripCompanionExtension.HasValue ||
-                            ((MemberFlags)method.RoundtripMemberFlags.OrDefault()).HasFlag(MemberFlags.ReceiverOnHost);
-                        PreferFirRoles(method, layout.Receiver && !omitted, layout.Contexts);
-                        if (omitted && linked.Types.TryGetValue(key, out var sourceTypes))
-                            linked.Types[key] = sourceTypes.WithoutReceiverSlot();
+                        PreferFirRoles(method, layout.Receiver, layout.Contexts);
                     }
                     else if (method.LocalMethodDefinition is { } entry && accessors.TryGetValue(entry, out var source))
                         linked.Types.Add(key, source);

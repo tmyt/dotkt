@@ -19,7 +19,7 @@ rm -rf -- "$OUT/bir"
 
 env -u DOTKT_BUILD_KLIB "$KOTC" -P plugin:dotkt:bir-format=json \
     "${STDLIB_COMMON[@]}" "${STDLIB_SRC[@]}" "${STDLIB_UNSIGNED[@]}" "${STDLIB_CLR[@]}" \
-    -Xallow-kotlin-package -Xexpect-actual-classes -Xstdlib-compilation -Xcontext-parameters \
+    -Xallow-kotlin-package -Xexpect-actual-classes -Xstdlib-compilation -Xcollection-literals \
     -Xreturn-value-checker=check -XXLanguage:+UnnamedLocalVariables \
     -Xcommon-sources="$STDLIB_COMMON_CSV" $STDLIB_OPTIN \
     "${STDLIB_FRAGMENT_ARGS[@]}" "${STDLIB_REFERENCE_ARGS[@]}" \

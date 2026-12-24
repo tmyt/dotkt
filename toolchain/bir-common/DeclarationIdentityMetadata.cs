@@ -55,7 +55,7 @@ internal sealed record DeclarationIdentityMetadata(
 
 internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, IReadOnlyDictionary<int, TypeNode[]>? Bounds,
     TypeNode[]? ParameterSlots = null, TypeNode? SuspendResult = null, string? Visibility = null,
-    string? Name = null, string? AccessorKind = null, TypeNode.Fqn? Receiver = null, int Modality = 0,
+    string? Name = null, string? AccessorKind = null, TypeNode.Fqn? CompanionReceiver = null, int Modality = 0,
     IReadOnlyDictionary<int, int>? FunctionContexts = null)
 {
     // The explicit Event association, not the accessor name, identifies the
@@ -67,15 +67,6 @@ internal sealed record FirMethodTypes(DeclarationIdentitySignature? Signature, I
     // The KLIB type annotation describes the leading operands of a function
     // value. It is independent of the enclosing callable's parameter roles.
     internal int ContextCount(int sequence) => FunctionContexts?.GetValueOrDefault(sequence) ?? 0;
-
-    // A companion receiver is not an argument of its selected implementation.
-    // Keep it on the declaration, but index slot references in the entry's
-    // logical frame. This decision comes from placement, never from arity.
-    internal FirMethodTypes WithoutReceiverSlot() => this with {
-        Signature = Signature == null ? null : Signature with { Parameters = Signature.Parameters[1..] },
-        FunctionContexts = FunctionContexts?.Where(p => p.Key != 1)
-            .ToDictionary(p => p.Key == 0 ? 0 : p.Key - 1, p => p.Value)
-    };
 
     internal bool HasSameSlots(DeclarationIdentitySignature signature) =>
         Signature != null && TypeNodeDataEquality.Equal(Signature.ReturnType, signature.ReturnType)

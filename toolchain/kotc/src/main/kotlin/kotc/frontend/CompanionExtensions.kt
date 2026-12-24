@@ -8,6 +8,7 @@ package kotc.frontend
 import kotc.bir.TypeNode
 import kotc.pipeline.ClrFirClassifierIds
 import org.jetbrains.kotlin.fir.FirSession
+import org.jetbrains.kotlin.fir.resolve.typeParameterSymbol
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration

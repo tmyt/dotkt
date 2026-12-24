@@ -15,7 +15,7 @@ import org.jetbrains.kotlin.cli.common.messages.SyntaxErrorReporter
 import org.jetbrains.kotlin.cli.common.SessionConstructionUtils
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
-import org.jetbrains.kotlin.cli.jvm.compiler.prepareIncrementalCompilationContextAndLibrariesScope
+import org.jetbrains.kotlin.cli.jvm.compiler.prepareIncrementalCompilationContextAndLibrariesClasspath
 import org.jetbrains.kotlin.cli.jvm.compiler.toVfsBasedProjectEnvironment
 import org.jetbrains.kotlin.cli.jvm.config.JvmClasspathRoot
 import org.jetbrains.kotlin.cli.jvm.config.K2MetadataConfigurationKeys
@@ -46,7 +46,7 @@ import org.jetbrains.kotlin.platform.CommonPlatforms
 import java.io.File
 
 /**
- * Fork of the stock `MetadataFrontendPipelinePhase` (2.4.21) -- PSI-only, non-light-tree branch,
+ * Fork of the stock `MetadataFrontendPipelinePhase` (2.5.0) -- PSI-only, non-light-tree branch,
  * matching the rest of kotc, which never sets [CommonConfigurationKeys.USE_LIGHT_TREE] -- needed for
  * these integration points:
  *  1. The stock phase builds its FIR sessions internally via `prepareMetadataSessions` and only returns
@@ -63,7 +63,7 @@ import java.io.File
  *
  * `prepareMetadataSessions` itself IS public CLI API (`org.jetbrains.kotlin.cli.common`), so this
  * reimplements only the thin CLI glue around it plus its (now flag-parameterised) session-preparation
- * body (kept in sync with the stock 2.4.21 non-light-tree branch: `loadMetadataKlibs`,
+ * body (kept in sync with the stock 2.5.0 non-light-tree branch: `loadMetadataKlibs`,
  * `toVfsBasedProjectEnvironment`, `getCompilerExtensions`), not Kotlin-core session-construction logic.
  */
 object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact, MetadataFrontendPipelineArtifact>(
@@ -83,7 +83,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 			dependsOnDependencies(refinedPaths.map { it.absolutePath })
 		}
 
-		// 2.4.21's stock metadata frontend (MetadataFrontendPipelinePhase) does exactly this: load the
+		// 2.5.0's stock metadata frontend (MetadataFrontendPipelinePhase) does exactly this: load the
 		// classpath klibs via the KlibLoader entry point rather than resolveSingleFileKlib. This subsumed
 		// kotc's old KT-63573 manual-resolution workaround (its own comment predicted the migration).
 		val klibs: List<KotlinLibrary> = loadMetadataKlibs(
@@ -100,8 +100,8 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 			EnvironmentConfigFiles.METADATA_CONFIG_FILES,
 		)
 		val projectEnvironment = environment.toVfsBasedProjectEnvironment()
-		val (librariesScope, incrementalCompilationContext) = prepareIncrementalCompilationContextAndLibrariesScope(
-			configuration, projectEnvironment, incrementalExcludesScope = null,
+		val (librariesClasspath, incrementalCompilationContext) = prepareIncrementalCompilationContextAndLibrariesClasspath(
+			configuration, projectEnvironment,
 		)
 		val extensionRegistrars = configuration.getCompilerExtensions(FirExtensionRegistrar) + ClrStaticStatusRegistrar + ClrInteropCheckers.Registrar
 		val ktFiles = environment.getSourceFiles()
@@ -125,14 +125,14 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 		// no `-Xfragments`/HMPP structure is passed, `prepareSessions` takes the legacy-MPP split
 		// (common module + platform-module-depends-on-common). Downstream Fir2Ir actualization + BIR emit
 		// already handle the multi-session output — the stdlib self-build uses the same two tail phases.
-		// This follows `prepareMetadataSessions` (upstream FirSessionConstructionUtils.kt, 2.4.21),
+		// This follows `prepareMetadataSessions` (upstream FirSessionConstructionUtils.kt, 2.5.0),
 		// parameterizing metadataCompilationMode and installing CLR scopes/declared KLIB readers.
 		// Keep the public API sequencing in sync on a frontend bump. NOTE: `-Xfragments` app builds (an HMPP
 		// module structure rather than `-Xcommon-sources`) are NOT wired here yet — `hasCommonSources` would be
 		// false and force single-session; widening the guard to also cover an HMPP structure is a follow-up.
 		val hasCommonSources = ktFiles.any { isCommonSourceForPsi(it) }
 		val packagePartProvider =
-			projectEnvironment.getPackagePartProvider(librariesScope) as PackageAndMetadataPartProvider
+			projectEnvironment.getPackagePartProvider(librariesClasspath) as PackageAndMetadataPartProvider
 		val languageVersionSettings = configuration.languageVersionSettings
 		val targetPlatform = configuration.targetPlatform ?: CommonPlatforms.defaultCommonPlatform
 		val metadataContext = AbstractFirMetadataSessionFactory.Context(
@@ -140,7 +140,8 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 				FirJvmSessionFactory.Context(
 					configuration,
 					projectEnvironment,
-					librariesScope,
+					librariesClasspath,
+					javaInterop = org.jetbrains.kotlin.fir.session.NoJavaInterop,
 					registerJvmDeserializationExtension = false,
 				)
 			},
@@ -173,7 +174,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 						libraryList.moduleDataProvider,
 						extensionRegistrars,
 						AbstractFirMetadataSessionFactory.JarMetadataProviderComponents(
-							packagePartProvider, librariesScope, projectEnvironment,
+							packagePartProvider, librariesClasspath, projectEnvironment,
 						),
 						stringTables.standard,
 						languageVersionSettings,
@@ -194,7 +195,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 						init = sessionConfigurator,
 					)
 				},
-				additionalProvidersForMetadataLibrarySessionsInHmppMode = { session, modules, scopes, libraries ->
+				additionalProvidersForMetadataLibrarySessionsInHmppMode = { session, modules, scopes, libraries, _, _ ->
 					installClrPlatformDefaults(session)
 					fragmentTables.record(session, modules, scopes, libraries)
 					emptyList()

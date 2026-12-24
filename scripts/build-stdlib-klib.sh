@@ -32,15 +32,9 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 # (collect_stdlib_sources + stdlib_fragment_args in lib.sh): common = expect/impl multiplatform
 # sources, clr = the actual CLR builtins/platform actuals that refine it.
 #
-# This runs kotc's OWN binary (DOTKT_BUILD_KLIB=1), NOT the stock `KotlinMetadataCompiler` CLI class:
-# the stock class's HMPP configuration updater explicitly REJECTS -Xfragments during metadata
-# compilation ("HMPP module structure should not be passed during metadata compilation" — verified
-# empirically), and even where a stock phase *would* accept fragments (the newer pipeline-based
-# MetadataKlibSerializerPhase) it hardcodes `constValueProvider = null`, so const val initializers
-# never carry a compiled value into the klib. kotc's ClrMetadataKlibFir2IrPhase +
-# ClrMetadataKlibSerializerPhase (toolchain/kotc/.../pipeline/ClrMetadataKlibPipeline.kt) run Fir2Ir
-# first (which const-folds the whole actualized module as a side effect) and wire that real
-# ConstValueProviderImpl into the serializer instead.
+# Run kotc's HMPP-aware frontend (DOTKT_BUILD_KLIB=1). ClrMetadataKlibPipeline
+# uses the upstream Fir2KlibMetadataSerializer with the Fir2Ir actualization result
+# so the KLIB does not publish both an expect and its actual declaration.
 collect_stdlib_sources
 # Compile-time declarations need to resolve for consumers but have no
 # declaration in the stdlib implementation or its CLR reference assembly.
@@ -52,7 +46,7 @@ stdlib_reference_args
 info "frontend klib sources: ${#STDLIB_COMMON[@]}+${#STDLIB_SRC[@]}+${#STDLIB_UNSIGNED[@]} common + ${#STDLIB_CLR[@]} clr"
 DOTKT_STDLIB_ROWS="$STDLIB_REF_DLL.definitions" DOTKT_BUILD_KLIB=1 run_stdlib_stage "$OUT/kotc.err" "$KOTC" \
 	"${STDLIB_COMMON[@]}" "${STDLIB_SRC[@]}" "${STDLIB_UNSIGNED[@]}" "${STDLIB_CLR[@]}" \
-	-Xallow-kotlin-package -Xexpect-actual-classes -Xstdlib-compilation -Xcontext-parameters \
+	-Xallow-kotlin-package -Xexpect-actual-classes -Xstdlib-compilation -Xcollection-literals \
 	-Xreturn-value-checker=check -XXLanguage:+UnnamedLocalVariables \
 	-Xcommon-sources="$STDLIB_COMMON_CSV" $STDLIB_OPTIN \
 	"${STDLIB_FRAGMENT_ARGS[@]}" \

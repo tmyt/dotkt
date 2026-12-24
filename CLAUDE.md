@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-kotlin/clr — a compiler that runs **Kotlin on .NET (CLR)**. It reuses the stock Kotlin 2.4.21 frontend
+kotlin/clr — a compiler that runs **Kotlin on .NET (CLR)**. It reuses the stock Kotlin 2.5.0 frontend
 (Configuration → FIR → Fir2Ir) and replaces only the backend:
 
     Kotlin IR → BirEmitter → BIR(MessagePack) → bir2cir → CIR(MessagePack) → ilemit → CIL
@@ -158,7 +158,7 @@ inputs keep their existing artifacts. A direct low-level helper may only check t
 build the affected tool first when bypassing the canonical targets. Run `make verify-test-corpus` to
 produce a fresh NUnit corpus before schema and sanity checks.
 
-Toolchain: JDK auto-provisioned by Gradle, .NET SDK 10 required, Kotlin/IR APIs pinned to 2.4.21 (bump
+Toolchain: JDK auto-provisioned by Gradle, .NET SDK 10 required, Kotlin/IR APIs pinned to 2.5.0 (bump
 procedure in `docs/kotlin-frontend-bump-playbook.md`).
 
 ## Layers

@@ -358,10 +358,10 @@ internal static class Program
 
     private static byte[] Manifest(string uniqueName, bool hasEncodedStringTables, bool definesCoreLibrary) =>
         System.Text.Encoding.UTF8.GetBytes(
-            "abi_version=2.4.0\n" +
-            "compiler_version=2.4.21\n" +
+            "abi_version=2.5.0\n" +
+            "compiler_version=2.5.0\n" +
             "ir_signature_versions=1,2\n" +
-            "metadata_version=2.4.0\n" +
+            "metadata_version=2.5.0\n" +
             $"unique_name={uniqueName}\n" +
             "dotkt_clr_projection=true\n" +
             (definesCoreLibrary ? "dotkt_core_library=true\n" : "") +
@@ -4611,7 +4611,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             return (
                 Name: _md.GetString(method.Name),
                 Static: (method.Attributes & MethodAttributes.Static) != 0,
-                GenericArity: method.GetGenericParameters().Count);
+                GenericArity: method.GetGenericParameters().Count,
+                Companion: CompanionSurfaceKey(x.Declaration));
         }))
         {
             var variadics = family.Where(x => IsParamsFunction(x.Declaration)).ToList();
@@ -4743,8 +4744,11 @@ internal sealed partial class AssemblyScanner : IDisposable
         return core.Equals(narrower);
     }
 
+    private static string CompanionSurfaceKey(Function function) =>
+        function.CompanionExtensionReceiverType is { } receiver ? TypeSurfaceKey(receiver) : "";
+
     private static string FunctionSurfaceKey(Function function) =>
-        $"{function.Name}|{function.Flags & (1 << 18)}|{function.TypeParameter.Count}|" +
+        $"{function.Name}|{function.Flags & (1 << 18)}|{function.TypeParameter.Count}|{CompanionSurfaceKey(function)}|" +
         string.Join(";", FunctionParameterTypes(function).Select(TypeSurfaceKey));
 
     private static string ConstructorSurfaceKey(Constructor constructor) =>
@@ -4994,7 +4998,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Flags = Flags.Callable(method.Attributes, CallableModality(method.Attributes)) | (1 << 18),
                 ReturnType = ProjectReturn(entry.Implementation, method, signature.ReturnType, names, signatures, context),
                 ValueParameter = { Parameters(entry.Implementation, method, signature.ParameterTypes, names, signatures, context) },
-                ReceiverType = CSharp14ExtensionReceiver(entry.ReceiverMarker, entry.BlockArity, names, signatures),
+                CompanionExtensionReceiverType = CSharp14ExtensionReceiver(entry.ReceiverMarker, entry.BlockArity, names, signatures),
             };
             AddMethodTypeParameters(entry.Implementation, method, function, names, signatures, context, null);
             ExternalMethodBinding(function, names, owner);
@@ -5281,7 +5285,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (companion is not null)
             {
                 function.Flags |= 1 << 18;
-                function.ReceiverType = companion.Receiver;
+                function.CompanionExtensionReceiverType = companion.Receiver;
             }
             else PromoteReceiver(methodHandle, method, function);
             foreach (var gpHandle in SourceMethodParameters(methodHandle))
@@ -5359,7 +5363,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             };
             if (propCompanion is not null)
             {
-                projected.ReceiverType = propCompanion.Receiver;
+                projected.CompanionExtensionReceiverType = propCompanion.Receiver;
             }
             else if (!_attrs.IsDotKtAssembly && sig.ParameterTypes.Length != 0)
             {
@@ -5400,7 +5404,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Flags = CallableVisibility(fieldHandle, fieldCompanion is null
                     ? Flags.Property(field.Attributes, canWrite) & ~(1 << 19)
                     : Flags.Property(field.Attributes, canWrite)),
-                ReceiverType = fieldCompanion?.Receiver,
+                CompanionExtensionReceiverType = fieldCompanion?.Receiver,
                 SetterValueParameter = canWrite ? new ValueParameter { Name = names.String("value"), Type = type.Clone() } : null,
             };
             if ((field.Attributes & FieldAttributes.Literal) != 0 &&
@@ -5939,7 +5943,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         // A COMPANION EXTENSION has no physical receiver slot at all — the frontend drops it — so its associated
         // type comes from the carrier rather than from a leading physical receiver parameter.
         if (companionReceiver is not null)
-            property.ReceiverType = companionReceiver;
+            property.CompanionExtensionReceiverType = companionReceiver;
         else if (hasReceiver)
         {
             property.ReceiverType = declarationIdentity?.Parameters is { Count: > 0 } receiverSemanticParameters

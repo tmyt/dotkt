@@ -462,7 +462,8 @@ internal static class DeclarationAnnotationInspector
         foreach (var (receiver, name, value) in RelocatedSites)
         {
             var (owner, restored) = fragments.SelectMany(f => f.Package.Property.Select(p => (f, p)))
-                .Single(item => Name(item.f, item.p.Name) == name && item.p.ReceiverType is { HasClassName: true } type &&
+                .Single(item => Name(item.f, item.p.Name) == name && item.p.ReceiverType is null &&
+                    item.p.CompanionExtensionReceiverType is { HasClassName: true } type &&
                     Classifier(item.f, type.ClassName) == Package + "." + receiver);
             var annotations = restored.PropertyBackingFieldAnnotation;
             if (value != "relocated ordinary storage")

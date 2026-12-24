@@ -42,7 +42,7 @@ for path in toolchain/bir-common/TypeNode.cs toolchain/kotc/build.gradle.kts too
 	plan="$(bash "$ROOT/scripts/gate.sh" --dry-run "$path")"
 	grep -qx 'clean stdlib rebuild: YES' <<<"$plan" || die "$path must rebuild the baked stdlib"
 done
-assert_suites stdlib-snapshot-test tests/stdlib-common-upstream/upstream-v2.4.21.sha256 stdlib_upstream
+assert_suites stdlib-snapshot-test tests/stdlib-common-upstream/upstream-v2.5.0.sha256 stdlib_upstream
 assert_suites source-owned-array-test tests/stdlib-source-array/SourceArrayProbe.kt stdlib_source_array
 assert_suites ilverify-harness tests/ilverify/test_harness.py compiler_tests
 assert_suites trimmed-flow-driver tests/ilverify/trimmed-control-flow/Program.cs targetuniverse

@@ -31,7 +31,9 @@ import org.jetbrains.kotlin.ir.expressions.IrDelegatingConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrClassReference
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrEnumConstructorCall
+import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrExpressionBody
+import org.jetbrains.kotlin.ir.visitors.IrTransformer
 import org.jetbrains.kotlin.ir.expressions.IrFunctionAccessExpression
 import org.jetbrains.kotlin.ir.declarations.IrEnumEntry
 import org.jetbrains.kotlin.ir.expressions.IrGetEnumValue
@@ -92,10 +94,7 @@ import org.jetbrains.kotlin.ir.util.defaultType
 import org.jetbrains.kotlin.ir.types.makeNotNull
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.ir.IrFileEntry
-import org.jetbrains.kotlin.ir.interpreter.IrInterpreter
-import org.jetbrains.kotlin.ir.interpreter.checker.EvaluationMode
-import org.jetbrains.kotlin.ir.interpreter.checker.IrInterpreterCheckerData
-import org.jetbrains.kotlin.ir.interpreter.checker.IrInterpreterCommonChecker
+import org.jetbrains.kotlin.backend.common.ir.evaluation.evaluate
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
@@ -761,22 +760,25 @@ private fun IrDeclaration.containingFile(): IrFile? {
 	return owner as? IrFile
 }
 
-/**
- * Evaluate exactly the constant-expression language accepted by Kotlin's frontend. The upstream IR interpreter's
- * intrinsic-constant mode admits literals, const-property reads, and Kotlin's compile-time operators/conversions;
- * arbitrary source functions remain outside that mode. Keeping this in kotc preserves the source-level distinction
- * between a constant enum argument and an ordinary expression instead of asking bir2cir to reconstruct it.
- */
-private fun BirEmitter.clrEnumConstant(expression: org.jetbrains.kotlin.ir.expressions.IrExpression, owner: IrDeclaration): IrConst? {
+// Use Kotlin's builtin constant evaluator, not a CLR-side reconstruction of enum expressions.
+private fun BirEmitter.clrEnumConstant(expression: IrExpression, owner: IrDeclaration): IrConst? {
 	if (expression is IrConst) return expression
 	val builtIns = irBuiltIns ?: return null
 	val file = owner.containingFile() ?: return null
-	val mode = EvaluationMode.OnlyBuiltins
-	val admissible = runCatching {
-		expression.accept(IrInterpreterCommonChecker(), IrInterpreterCheckerData(file, mode, builtIns))
-	}.getOrDefault(false)
-	if (!admissible) return null
-	return runCatching { IrInterpreter(builtIns).interpret(expression, file) as? IrConst }.getOrNull()
+	// Like upstream ConstEvaluationLowering, inline const reads before evaluating the enclosing operation.
+	return expression.transform(object : IrTransformer<Nothing?>() {
+		override fun visitExpression(expression: IrExpression, data: Nothing?): IrExpression {
+			val value = super.visitExpression(expression, data)
+			// FIR represents short-circuit boolean operators as branches, not builtin calls.
+			if (value is IrWhen && (value.origin == IrStatementOrigin.ANDAND || value.origin == IrStatementOrigin.OROR)) {
+				for (branch in value.branches) {
+					val condition = (branch.condition as? IrConst)?.value as? Boolean ?: return value
+					if (condition) return branch.result
+				}
+			}
+			return evaluate(value, file, builtIns, inlineConstTracker = null, isFloatingPointOptimizationEnabled = true) ?: value
+		}
+	}, null) as? IrConst
 }
 
 /** A Kotlin `enum class` -> a real .NET enum (ilemit DefineEnum + literals). */
@@ -1911,7 +1913,10 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 		// override still reports 0 and a plain `var`
 		// setter 1, exactly as the emitted accessors have.
 		val accArity = emittedParamCount(fn)
-		fun supported(target: IrProperty) = !ordinaryPropertySlots || hasOrdinaryPropertySlot(target) &&
+		// A Kotlin field-only declaration has no accessor slot. FIR can include it in a
+		// mixed property override chain even when another ancestor supplies the virtual getter.
+		fun supported(target: IrProperty) = !ordinaryPropertySlots ||
+			!target.isConst && !isClrField(target) && hasOrdinaryPropertySlot(target) &&
 			!(isClrEventProperty(target) && (target.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
 				target.getter?.let(::isInheritedSynthetic) == true)
 		val direct = ordered.filter(::supported).mapNotNull { p ->

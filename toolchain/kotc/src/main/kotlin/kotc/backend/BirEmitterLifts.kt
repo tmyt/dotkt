@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithVisibility
 import org.jetbrains.kotlin.ir.declarations.IrAnonymousInitializer
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrConstructor
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
@@ -756,15 +757,12 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	)?.target
 	val selectedDeclaration = selected?.declaration
 	val selectedApplication = selected?.paths.orEmpty()
-	// An ADAPTER reference (`obj::member` / `::member` whose signature needs coercing to the expected function type —
-	// e.g. `MutableCollection<E>.add` (returns Boolean) referenced where a `(E) -> Unit` is expected): the frontend
-	// synthesizes an adapter fn with origin ADAPTER_FOR_CALLABLE_REFERENCE, a REAL body that calls the reflection target
-	// with the correct receiver + return coercion, and presents the bound instance as an EXTENSION-receiver param. The
-	// naive `hasExt` branches below treat that as a TOP-LEVEL extension (`callStatic owner:null method:add`), which has
-	// no such static — the `static method not found: add` ilemit fault (#84 G). Emit the adapter's own body instead
-	// (like a lambda), so its faithful member `callInstance` + coercion survive.
-	if (fn.origin == org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin.ADAPTER_FOR_CALLABLE_REFERENCE && fn.body != null)
-		return adapterRef(node, fn)
+	// Forward the compiler's adapter body, including conversions and omitted arguments.
+	if (fn.body != null) when (fn.origin) {
+			IrDeclarationOrigin.ADAPTER_FOR_CALLABLE_REFERENCE,
+			IrDeclarationOrigin.ADAPTER_FOR_SUSPEND_CONVERSION,
+			IrDeclarationOrigin.ADAPTER_FOR_FUN_INTERFACE_CONSTRUCTOR -> return adapterRef(node, fn)
+	}
 	val referenceTypeArgs = functionReferenceTypeArgs(node, fn)
 		?: return unsupported(node, "this generic function reference",
 			"its FIR-resolved call-site type arguments are incomplete")
@@ -1191,9 +1189,6 @@ private fun BirEmitter.suspendFunctionRef(
 		?: return unsupported(node, "a generic suspend function reference",
 			"its FIR-resolved call-site type arguments are incomplete")
 	val boundRecv = if (dispatchIdx >= 0) node.arguments.getOrNull(dispatchIdx) else null
-	// Lazy referenced declarations may retain a phantom ExtensionReceiver parameter after companion-static
-	// normalization. Use the same semantic receiver helper as ordinary calls, so callable-reference arity follows
-	// the declaration Kotlin actually exposes rather than that stale physical slot.
 	val extParam = extensionReceiverParam(fn)
 	val extIdx = if (extParam == null) -1 else fn.parameters.indexOf(extParam)
 	val boundExt = if (extIdx >= 0) node.arguments.getOrNull(extIdx) else null
@@ -1423,16 +1418,8 @@ private fun BirEmitter.boundExtFnRef(node: IrFunctionReference, fn: IrSimpleFunc
  * inner call shape in the body). Suspend adapters pass the same bound operands to [suspendLambda].
  */
 internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFunction): BirExpression {
-	val recvParams = fn.parameters.withIndex()
-		.filter { it.value.kind == IrParameterKind.DispatchReceiver || it.value.kind == IrParameterKind.ExtensionReceiver }
-	val boundCaps = ArrayList<Pair<IrValueParameter, IrExpression>>()   // adapter receiver param -> its bound value expr
-	val leadingParams = ArrayList<IrValueParameter>()                   // unbound receiver params -> leading invoke params
-	for ((idx, p) in recvParams) {
-		val boundArg = node.arguments.getOrNull(idx)
-		if (boundArg != null) boundCaps.add(p to boundArg) else leadingParams.add(p)
-	}
-	val regParams = fn.parameters.filter { it.kind == IrParameterKind.Regular }
-	val invokeDecls = leadingParams + regParams
+	val boundCaps = fn.parameters.mapIndexedNotNull { i, p -> node.arguments.getOrNull(i)?.let { p to it } }
+	val invokeDecls = fn.parameters.filterIndexed { i, _ -> node.arguments.getOrNull(i) == null }
 	val ret = birType(fn.returnType)
 	// The call-site-resolved delegate type (`node.type` = the adapted `(E) -> Unit`), NOT `funcTypeOf(fn)` which would
 	// carry the adapter's own receiver param.

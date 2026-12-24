@@ -209,9 +209,6 @@ internal sealed partial class MetadataAttributes
     private FirMethodTypes? FirTypes(MethodDefinitionHandle method) =>
         LinkedMethods.GetValueOrDefault(MetadataTokens.GetToken(method));
 
-    internal static FirMethodTypes? EntryTypes(FirMethodTypes? source, MemberMetadata? member) =>
-        member?.OmitsReceiver == true ? source?.WithoutReceiverSlot() : source;
-
     private DeclarationIndex IndexDeclarations(FirModule module)
     {
         DeclarationIdentityMetadata FromRow(int token, DeclarationIdentityMetadata? delta = null)
@@ -260,7 +257,7 @@ internal sealed partial class MetadataAttributes
             {
                 var member = Member(method);
                 if (((member?.Flags ?? MemberFlags.None) & MemberFlags.PhysicalParameterRoles) == 0)
-                    roles[method] = (receiver && member?.OmitsReceiver != true, contexts);
+                    roles[method] = (receiver, contexts);
             }
             var delta = members.GetValueOrDefault(token)?.Callable ?? new DeclarationIdentityMetadata(MethodReference(method));
             var reified = parameters?.Select((p, i) => p.Reified ? i : -1).Where(i => i >= 0).ToArray();
@@ -499,7 +496,9 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                     Method(fn.Flags, fn.TypeTable ?? table, frame, fn.TypeParameter,
                         fn.ReceiverType, fn.HasReceiverTypeId ? fn.ReceiverTypeId : -1,
                         fn.ContextParameter.Concat(fn.ValueParameter), fn.ReturnType, fn.ReturnTypeId,
-                        name: strings[fn.Name], suspend: (fn.Flags & (1 << 13)) != 0));
+                        name: strings[fn.Name], suspend: (fn.Flags & (1 << 13)) != 0,
+                        companion: fn.CompanionExtensionReceiverType,
+                        companionId: fn.HasCompanionExtensionReceiverTypeId ? fn.CompanionExtensionReceiverTypeId : -1));
         foreach (var property in properties)
             foreach (var (operand, setter) in Operands(property.CompilerPluginData))
                 yield return new(operand, property.TypeParameter, null,
@@ -509,7 +508,9 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
                         table, frame, property.TypeParameter,
                         property.ReceiverType, property.HasReceiverTypeId ? property.ReceiverTypeId : -1,
                         property.ContextParameter, property.ReturnType, property.ReturnTypeId, strings[property.Name],
-                        accessor: setter ? "set" : "get"));
+                        accessor: setter ? "set" : "get",
+                        companion: property.CompanionExtensionReceiverType,
+                        companionId: property.HasCompanionExtensionReceiverTypeId ? property.CompanionExtensionReceiverTypeId : -1));
     }
 
     private IEnumerable<(int Token, bool Setter)> Operands(IEnumerable<CompilerPluginData> data)
@@ -656,7 +657,8 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
 
     private FirMethodTypes Method(int flags, TypeTable? table, IList<TypeParameter> owner, IList<TypeParameter> method,
         KType? receiver, int receiverId, IEnumerable<ValueParameter> values, KType? resultType, int resultId,
-        string? name = null, string? accessor = null, bool suspend = false)
+        string? name = null, string? accessor = null, bool suspend = false,
+        KType? companion = null, int companionId = -1)
     {
         var read = Types(table, owner, method);
         Dictionary<int, int>? contexts = null;
@@ -667,8 +669,9 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
             return read(value, id);
         }
         var parameters = new List<TypeNode?>();
-        var receiverType = receiverId >= 0 || receiver != null ? Slot(receiver, receiverId, 1) : null;
-        if (receiverId >= 0 || receiver != null) parameters.Add(receiverType);
+        // KLIB 2.5 distinguishes the static extension target from an invocation receiver.
+        var companionType = companionId >= 0 || companion != null ? read(companion, companionId) : null;
+        if (receiverId >= 0 || receiver != null) parameters.Add(Slot(receiver, receiverId, 1));
         foreach (var parameter in values)
         {
             var type = Slot(parameter.Type, parameter.TypeId, parameters.Count + 1);
@@ -696,7 +699,7 @@ internal sealed class FirCallableTypes(PackageFragment fragment)
         for (int i = 0; i < method.Count; ++i)
             if (Bounds(method[i], read) is { } types) bounds.Add(i, types);
         return new(signature, bounds, SuspendResult: suspend ? result : null, Visibility: Visibility(flags),
-            Name: name, AccessorKind: accessor, Receiver: receiverType as TypeNode.Fqn, Modality: (flags >> 4) & 3,
+            Name: name, AccessorKind: accessor, CompanionReceiver: companionType as TypeNode.Fqn, Modality: (flags >> 4) & 3,
             FunctionContexts: contexts);
     }
 }

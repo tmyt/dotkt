@@ -166,7 +166,6 @@ static partial class CompanionExtensionBinding
         accessor.Name = name; accessor.Static = true; accessor.Override = false; accessor.Virtual = false;
         accessor.Abstract = false; accessor.SpecialName = false;
         RemoveCompanionFacts(accessor);
-        accessor.RoundtripMemberFlags = (int)MemberFlags.ReceiverOnHost;
         implementations.Add(accessor);
     }
 

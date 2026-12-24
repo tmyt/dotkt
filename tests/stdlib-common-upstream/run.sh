@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "$0")/../.." && pwd -P)"
 COMMON="$ROOT/libraries/stdlib/common"
-EXPECTED_VERSION="2.4.21"
+EXPECTED_VERSION="2.5.0"
 MANIFEST="$ROOT/tests/stdlib-common-upstream/upstream-v${EXPECTED_VERSION}.sha256"
 CONFIGURED_VERSION="$(sed -n 's:.*<DotKtKotlinVersion>\([^<]*\)</DotKtKotlinVersion>.*:\1:p' "$ROOT/packaging/DotKt.Versions.props")"
 
@@ -23,11 +23,11 @@ expected_paths="$(sed -n 's/^[0-9a-f]\{64\}  //p' "$MANIFEST" | LC_ALL=C sort)"
 (cd "$COMMON" && sha256sum --check --strict "$MANIFEST")
 # Exact original files restored outside common are guarded too; CLR binding-only
 # differences in other files remain separate work rather than source-body overlays.
-# Source: JetBrains/kotlin v2.4.21 (9180ce6a7a7d3627f88b424717583f28ddca052d).
+# Source: JetBrains/kotlin v2.5.0 (9e595e8c8769c928d75875e38cf9daa27f10105e).
 (cd "$ROOT" && sha256sum --check --strict "$ROOT/tests/stdlib-common-upstream/restored-v${EXPECTED_VERSION}.sha256")
 python3 "$ROOT/tests/stdlib-common-upstream/check-unicode-casing.py"
 # UnsignedClr now has a CLR-specific radix tail. Its arithmetic, conversions, and
-# decimal UInt spelling are still lines 1–120 of v2.4.21 jvm/src/kotlin/util/UnsignedJVM.kt.
+# decimal UInt spelling are still lines 1–120 of v2.5.0 jvm/src/kotlin/util/UnsignedJVM.kt.
 head -n 120 "$ROOT/libraries/stdlib/clr/kotlin/util/UnsignedClr.kt" |
 	sha256sum --check --strict <(echo '1b1a66a00a270c6b17f53b2a134d95706d0734890a3e540bfba90936a1cd58ec  -')
 echo "stdlib-common-upstream: GREEN (Kotlin v$EXPECTED_VERSION)"

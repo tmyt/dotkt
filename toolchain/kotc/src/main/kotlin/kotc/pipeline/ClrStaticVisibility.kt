@@ -75,8 +75,7 @@ object ClrStaticVisibilityChecker : FirVisibilityChecker() {
 		session: FirSession, isCallToPropertySetter: Boolean, supertypeSupplier: SupertypeSupplier): Boolean {
 		if (declarationVisibility != ClrProtectedStaticVisibility) return true
 		val owner = symbol.getOwnerLookupTag() ?: return false
-		return canSeeProtectedMemberOf(symbol, containingDeclarations, null, owner, session,
-			symbol.isVariableOrNamedFunction(), false, supertypeSupplier)
+		return canSeeProtectedMemberOf(symbol, containingDeclarations, null, owner, session, supertypeSupplier)
 	}
 	override fun platformOverrideVisibilityCheck(packageNameOfDerivedClass: FqName,
 		symbolInBaseClass: FirBasedSymbol<*>, visibilityInBaseClass: Visibility) = true

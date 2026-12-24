@@ -212,16 +212,6 @@ static partial class RoundtripMetadata
             if (MemberPayload(drain.Attrs.Value.Single()).Flags != MemberFlags.NonPositionalSlots)
                 throw new InvalidOperationException("Synchronous entry inherited its source suspend calling convention");
         }
-        // A plugin-added argument changes the signature, not where the receiver lives.
-        var transformed = new FirLinks { "hosted" };
-        transformed.Transformed.Add("hosted");
-        var hosted = new BirFunctionDeclaration { Name = "hosted", Ret = unit, Static = true,
-            Params = new[] { new BirParameter { Type = new TypeNode.Fqn("kotlin.Int") } },
-            RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = "hosted" },
-            RoundtripMemberFlags = (int)MemberFlags.ReceiverOnHost };
-        FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { hosted } }, false, firLinks: transformed);
-        if (!MemberPayload(hosted.Attrs.Value.Single()).OmitsReceiver)
-            throw new InvalidOperationException("Transformed companion entry would expose its first argument as a receiver");
         var identity = MemberPayload(method.Attrs.Value[1], arity: 1, physical: new(1, 1, 0, true)).Callable;
         if (identity.SignatureAllocated || identity.Reified is not { Length: 0 }
             || identity.NullableFrame == null || identity.Signature?.ReturnType != sourceType

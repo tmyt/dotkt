@@ -56,7 +56,8 @@ class EnumVisibilityOwner {
 @ClrEnum
 enum class EnumExplicitConstExpr(value: Int) {
     SUM(1 + 2),
-    REFERENCED(enumExplicitConst),
+    REFERENCED(enumExplicitConst + 1),
+    SHORT_CIRCUIT((true && false).compareTo(true)),
 }
 
 @ClrEnum
@@ -416,7 +417,8 @@ class EnumTests {
         assertEquals("UInt32", underlying("EnumExplicitUInt"))
         assertEquals("Int64", underlying("EnumExplicitLong"))
         assertEquals("UInt64", underlying("EnumExplicitULong"))
-        assertEquals("SUM|REFERENCED", EnumExplicitConstExpr.values().joinToString("|") { it.name })
+        assertEquals("SUM|REFERENCED|SHORT_CIRCUIT", EnumExplicitConstExpr.values().joinToString("|") { it.name })
+        assertEquals(-1, System.Convert.ToInt32(EnumExplicitConstExpr.SHORT_CIRCUIT))
         assertEquals("MIN|POSITIVE", EnumExplicitByte.values().joinToString("|") { it.name })
         assertEquals("MAX|MIN", EnumExplicitUByte.values().joinToString("|") { it.name })
         assertEquals("MIN|POSITIVE", EnumExplicitShort.values().joinToString("|") { it.name })

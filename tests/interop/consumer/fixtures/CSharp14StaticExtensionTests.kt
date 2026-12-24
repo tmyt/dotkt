@@ -7,6 +7,8 @@ class CSharp14StaticExtensionTests {
     fun staticExtensionMethodsAndProperties() {
         assertEquals(42, Alpha.Answer())
         assertEquals(84, Beta.Answer())
+        assertEquals(1, Alpha.Pick("a"))
+        assertEquals(2, Beta.Pick("b"))
         val answer: () -> Int = Alpha::Answer
         assertEquals(42, answer())
         assertEquals(3, Alpha.Select(3))
