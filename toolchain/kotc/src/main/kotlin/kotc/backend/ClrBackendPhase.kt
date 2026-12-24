@@ -1,5 +1,7 @@
 package kotc.backend
 
+import org.jetbrains.kotlin.backend.common.lower.VersionOverloadsLowering
+import org.jetbrains.kotlin.builtins.StandardNames
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.CLIConfigurationKeys
 import org.jetbrains.kotlin.cli.pipeline.CheckCompilationErrors
@@ -9,7 +11,13 @@ import org.jetbrains.kotlin.cli.pipeline.PipelinePhase
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
 import org.jetbrains.kotlin.config.JVMConfigurationKeys
+import org.jetbrains.kotlin.config.MavenComparableVersion
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
+import org.jetbrains.kotlin.ir.IrStatement
+import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
+import org.jetbrains.kotlin.ir.declarations.IrFunction
+import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.util.hasAnnotation
 import java.io.File
 import java.util.TreeMap
 
@@ -61,6 +69,26 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 		bir.importedBinding = result.components.annotationsFromPluginRegistrar::getCustomMetadataExtension
 		bir.classifierIds = configuration.get(kotc.pipeline.clrFirClassifierIdsKey)
 		bir.constructedOverrides = kotc.frontend.FirOverrideConstructions(result.components)
+		// Keep the FIR surface unchanged. The upstream wrappers are binary entry points;
+		// their calls already reference the original symbol and carry omitted arguments.
+		val versionOverloads = object : VersionOverloadsLowering(result.irBuiltIns.irFactory, result.irBuiltIns) {
+			override fun visitFunction(declaration: IrFunction): IrStatement {
+				// Like FIR, visit only versioned declarations. An unrelated CLR override
+				// can have a different receiver layout from its inherited IR symbol;
+				// Kotlin's default-value walk assumes identical parameter indices.
+				// Generated data-class copy takes its versions from the constructor.
+				if (declaration is IrSimpleFunction && declaration.isFakeOverride) return declaration
+				if (declaration.origin != IrDeclarationOrigin.GENERATED_DATA_CLASS_MEMBER &&
+					declaration.parameters.none { it.hasAnnotation(StandardNames.FqNames.introducedAt) }) return declaration
+				return super.visitFunction(declaration)
+			}
+
+			override fun generateWrapper(original: IrFunction, version: MavenComparableVersion?, includedParams: BooleanArray): IrFunction =
+				super.generateWrapper(original, version, includedParams).also { wrapper ->
+					bir.versionTargets[wrapper] = original
+				}
+		}
+		moduleFragment.files.forEach(versionOverloads::lower)
 		// Which local `var`s need a heap ref-cell is a property of the variable, not of the emission frame, and one
 		// declaration's expression can be emitted in another file's frame (an omitted default argument is inlined at
 		// the caller). Decide it ONCE over the whole module, before any file is emitted, so every emission root agrees.

@@ -22,7 +22,7 @@ fun managedSum(left: Int, right: Int): Int = left + right
     CallingConvention = CallingConvention.Cdecl,
     SetLastError = true,
 )
-external fun add(left: Int, right: Int): Int
+external fun add(left: Int, @IntroducedAt("2") right: Int = 22): Int
 
 @DllImportAttribute("dotkt_pinvoke_probe", EntryPoint = "increment_i32")
 external fun increment(value: ClrRef<Int>)

@@ -1810,7 +1810,7 @@ internal object BirMessagePack {
 
     private fun writeBirFunctionDeclaration(value: BirFunctionDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.name == null) 0 else 1) + (if (value.sourceName == null) 0 else 1) + (if (value.isStatic == null) 0 else 1) + (if (value.isOverride == null) 0 else 1) + (if (value.isVirtual == null) 0 else 1) + (if (value.generated == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.suspendRet == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.explicitClrName == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.objectOverride == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.retCtxFnType == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.propertyName == null) 0 else 1) + (if (value.propertyAccessor == null) 0 else 1) + (if (value.propertyAssociation == null) 0 else 1) + (if (value.entryPoint == null) 0 else 1) + (if (value.inheritedEventGetter == null) 0 else 1) + (if (value.fakeOverride == null) 0 else 1) + (if (value.inheritedImplementation == null) 0 else 1) + (if (value.syntheticTypeArgs == null) 0 else 1) + (if (value.payloadLift == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.name == null) 0 else 1) + (if (value.sourceName == null) 0 else 1) + (if (value.isStatic == null) 0 else 1) + (if (value.isOverride == null) 0 else 1) + (if (value.isVirtual == null) 0 else 1) + (if (value.generated == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.suspendRet == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.explicitClrName == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.objectOverride == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.retCtxFnType == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.propertyName == null) 0 else 1) + (if (value.propertyAccessor == null) 0 else 1) + (if (value.propertyAssociation == null) 0 else 1) + (if (value.entryPoint == null) 0 else 1) + (if (value.inheritedEventGetter == null) 0 else 1) + (if (value.fakeOverride == null) 0 else 1) + (if (value.inheritedImplementation == null) 0 else 1) + (if (value.syntheticTypeArgs == null) 0 else 1) + (if (value.payloadLift == null) 0 else 1) + (if (value.versionOverload == null) 0 else 1))
         value.name?.let { child ->
             packer.packString("name")
             MessagePackText.write(packer, child)
@@ -1969,11 +1969,15 @@ internal object BirMessagePack {
             packer.packString("payloadLift")
             packer.packBoolean(child)
         }
+        value.versionOverload?.let { child ->
+            packer.packString("versionOverload")
+            packer.packBoolean(child)
+        }
     }
 
     private fun writeBirConstructor(value: BirConstructor, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.delegationSig == null) 0 else 1) + (if (value.thisArgs == BirField.Absent) 0 else 1) + (if (value.delegationBindings == null) 0 else 1) + (if (value.delegationOuterSlot == null) 0 else 1) + (if (value.delegationDeclarationId == null) 0 else 1) + (if (value.delegationNativeKey == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.declarationSourceName == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.primary == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.delegationSig == null) 0 else 1) + (if (value.thisArgs == BirField.Absent) 0 else 1) + (if (value.delegationBindings == null) 0 else 1) + (if (value.delegationOuterSlot == null) 0 else 1) + (if (value.delegationDeclarationId == null) 0 else 1) + (if (value.delegationNativeKey == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.declarationSourceName == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.primary == null) 0 else 1) + (if (value.versionOverload == null) 0 else 1))
         packer.packString("params")
         checkDepth(depth + 1)
         packer.packArrayHeader(value.params.size)
@@ -2060,6 +2064,10 @@ internal object BirMessagePack {
         }
         value.primary?.let { child ->
             packer.packString("primary")
+            packer.packBoolean(child)
+        }
+        value.versionOverload?.let { child ->
+            packer.packString("versionOverload")
             packer.packBoolean(child)
         }
     }

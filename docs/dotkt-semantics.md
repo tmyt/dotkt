@@ -1806,6 +1806,10 @@ a late `$dupN` repair or reselecting an overload.
 
 ## 7. Default arguments — a two-tier rule (native metadata, else a carried BIR expression)
 
+For binary callers, `@IntroducedAt` requests forwarding overloads for earlier versions of a declaration.
+Kotlin's common IR pass groups parameters by version and calls the selected original with omitted arguments.
+These extra CLR entry points are not additional candidates when importing the library into Kotlin.
+
 Kotlin's default arguments are semantically **callee-side** (the default expression is evaluated inside the function, in
 its scope) — Kotlin/JVM implements this with a synthetic `f$default(…, mask)` method. DotKt has **no `$default` synthetic**;
 it fills an omitted argument **positionally at the call site**, by one of two mechanisms chosen per-parameter by a single

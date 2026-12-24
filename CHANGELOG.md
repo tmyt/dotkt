@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Kotlin `@IntroducedAt` now emits binary overloads for earlier parameter
+groups without adding source-level overloads to Kotlin consumers (#2789).
+
 ## 0.9.42-beta5 (2026-12-24)
 
 Upgraded the embedded Kotlin compiler and standard library to 2.5.0

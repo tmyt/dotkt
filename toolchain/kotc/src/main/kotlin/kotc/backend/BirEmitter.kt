@@ -18,6 +18,7 @@ import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithVisibility
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithName
 import org.jetbrains.kotlin.ir.declarations.IrDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
+import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrAnonymousInitializer
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrConstructor
@@ -187,6 +188,7 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	 * every source declaration, so kotc authors an equivalent stable fingerprint from the PRE-CLR Kotlin declaration
 	 * itself. Calls read the selected IrSymbol through this identity map; bir2cir never reconstructs it after erasure. */
 	private val declarationIds = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrFunction, String>()
+	internal val versionTargets = java.util.IdentityHashMap<IrFunction, IrFunction>()
 	private val sourceFieldIds = java.util.IdentityHashMap<IrField, String>()
 	private val enumEntryStorageIds = java.util.IdentityHashMap<IrEnumEntry, String>()
 	private val objectStorageIds = java.util.IdentityHashMap<IrClass, String>()
@@ -238,6 +240,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 
 	internal fun declarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String =
 		declarationIds.getOrPut(fn) {
+			// Each version group strictly increases arity. Tie the entry to its original
+			// declaration, not to a possibly identical, separately authored signature.
+			versionTargets[fn]?.let { return@getOrPut declarationId(it) + "|version:" + fn.parameters.size }
 			(if (ownsInheritedAbstractDeclaration(fn)) null else carriedDeclarationId(fn)) ?: inMemberDeclarationFrame(fn) {
 				// Cache the declaration's signature, never its first caller's substituted view.
 				computeDeclarationId(fn, companionReceiverType(fn)
@@ -1220,6 +1225,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		// FIR metadata can publish a callable implemented by a plugin in this file.
 		// Its IR body or storage must travel with it; imported stubs belong to their producer.
 		fun IrDeclaration.ownsTopLevelImplementation(): Boolean = origin == IrDeclarationOrigin.DEFINED ||
+			origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER ||
 			(origin is IrDeclarationOrigin.GeneratedByPlugin && when (this) {
 				is IrSimpleFunction -> body != null
 				is IrProperty -> backingField != null || getter?.body != null || setter?.body != null
@@ -1279,6 +1285,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		refCellSource = file.packageFqName.asString() + '\u0000' + File(file.fileEntry.name).name
 		// Prefer the argv form over main() when both are present in the file.
 		val entry = functions.filter { fn ->
+			fn.origin != IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER &&
 			fn.name.asString() == "main" && fn.typeParameters.isEmpty() && fn.returnType.isUnit() &&
 				(fn.parameters.isEmpty() || fn.parameters.singleOrNull()?.let { p ->
 					val array = p.type as? IrSimpleType
