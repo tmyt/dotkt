@@ -115,6 +115,14 @@ class CharSequenceBoundaryTests {
         check(evaluations == 1 && predicates == 2)
         val custom = BoundaryText("abc")
         check(custom.boundaryIndex { it == 'b' } == 1)
+        // Unlike the local inline function, these bodies are imported from the stdlib DLL.
+        val sequence: CharSequence = "a.b"
+        check(stringOnce().indexOfFirst { it == 'b' } == 1 && evaluations == 2)
+        check(sequence.indexOfLast { it == 'b' } == 2)
+        check("a.b".filter { it != '.' } == "ab")
+        check(custom.indexOfFirst { it == 'b' } == 1)
+        check(StringBuilder("a.b").indexOfFirst { it == 'b' } == 2)
+        check(".a.".trim { it == '.' } == "a")
         check(custom.length == 3 && custom.toString() == "rendered")
     }
 
