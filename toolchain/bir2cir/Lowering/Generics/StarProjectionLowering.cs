@@ -86,7 +86,7 @@ static partial class StarProjectionLowering
             {
                 var element = MemberCallSubstitution.CollectionElement(owner, context.Receiver(call.Recv.OrDefault()), context.Constraints, refs);
                 var plan = MemberCallSubstitution.SelectStaticCollectionOperation(role, call.Prop.OrDefault(),
-                    call.Args.OrEmpty().Length, call.Recv.HasValue, owner, element, context.PreferredView(call.Recv.OrDefault(), owner));
+                    call.Args.OrEmpty().Length, call.Recv.HasValue, owner, element, context.PreferredView(call.Recv.OrDefault(), owner, refs));
                 if (plan != null)
                 {
                     var operation = CollectionHelperBinding.CreatePhysicalCollectionOperation(plan, call, refs, context, refs.IsValueType);

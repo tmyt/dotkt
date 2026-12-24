@@ -239,8 +239,8 @@ static partial class ForeignStarProjectionBinding
         while (candidate is TypeNode.Oblivious oblivious) candidate = oblivious.Of;
         var exact = candidate as TypeNode.Fqn;
         if ((exact == null || exact.Args?.Any(ContainsExistential) == true) && inherited != null) exact = inherited;
-        return exact?.Args is { Length: > 0 } args && exact.Name == starOwner.Name
-            && args.Length == starOwner.Args.Length && !args.Any(ContainsExistential)
+        return exact?.Args is { Length: > 0 } args && args.Length == starOwner.Args.Length
+            && !args.Any(ContainsExistential) && refs.SameNominalTypeDefinition(starOwner, exact)
             && refs.ResolveForeignProjectionType(exact, args) != null ? exact : null;
     }
 

@@ -86,7 +86,8 @@ static partial class MemberCallSubstitution
         if (projectedLocal) return true;
         if (receiver == null) return false;
         if (StarProjectionLowering.IsNonGenericCollectionFacade(receiver)) return true;
-        if (receiver is TypeNode.Fqn { Args: not null } named && named.Name == owner.Name && ContainsCollectionProjection(named)) return true;
+        if (receiver is TypeNode.Fqn { Args: not null } named && ContainsCollectionProjection(named)
+            && refs?.SameNominalTypeDefinition(owner, named) == true) return true;
         if (receiver is not TypeNode.Tv variable) return false;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         TypeNode Core(TypeNode type) => type switch {

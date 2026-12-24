@@ -104,7 +104,7 @@ static partial class CollectionHelperBinding
                 var receiver = context.Receiver(operation.Recv.OrDefault());
                 var element = MemberCallSubstitution.CollectionElement(owner, receiver, context.Constraints, references);
                 var projected = MemberCallSubstitution.ProjectedCollectionReceiver(owner, receiver, false, context.Constraints, references);
-                var preferred = context.PreferredView(operation.Recv.OrDefault(), owner);
+                var preferred = context.PreferredView(operation.Recv.OrDefault(), owner, references);
                 var plan = MemberCallSubstitution.SelectCollectionMutation(member, arguments.Length, owner,
                     element, projected, preferred, operation.DynRet.OrDefault() ?? operation.Ret.OrDefault())
                     ?? MemberCallSubstitution.SelectCollectionDefault(member, operation.Prop.OrDefault(), arguments.Length,

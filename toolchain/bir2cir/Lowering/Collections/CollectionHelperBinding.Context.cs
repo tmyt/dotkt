@@ -24,9 +24,9 @@ static partial class CollectionHelperBinding
         internal bool IsProjected(string name) => Locals.GetValueOrDefault(name).Projected;
         internal TypeNode.Fqn ClosedView(string name) => Locals.GetValueOrDefault(name).View;
 
-        internal TypeNode.Fqn PreferredView(IBirExpression receiver, TypeNode.Fqn owner)
+        internal TypeNode.Fqn PreferredView(IBirExpression receiver, TypeNode.Fqn owner, ReferenceMetadataIndex refs)
             => receiver is BirLocal { Name.HasValue: true } local
-                && ClosedView(local.Name.Value) is { } view && view.Name == owner.Name ? view : null;
+                && ClosedView(local.Name.Value) is { } view && refs.SameNominalTypeDefinition(owner, view) ? view : null;
 
         // The receiver determines the representation (e.g. MutableList); the
         // selected declaration, possibly inherited from List, owns the operation.

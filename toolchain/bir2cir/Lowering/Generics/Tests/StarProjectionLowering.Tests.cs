@@ -36,6 +36,11 @@ static partial class StarProjectionLowering
         var iterable = new TypeNode.Fqn("kotlin.collections.Iterable", stars);
         var mutableIterable = new TypeNode.Fqn("kotlin.collections.MutableIterable", stars);
         var collection = new TypeNode.Fqn("kotlin.collections.Collection", stars);
+        var selected = collection with { KotlinAssembly = "DotKt.Stdlib" };
+        var closed = selected with { Args = new[] { Any } };
+        Check(MemberCallSubstitution.ProjectedCollectionReceiver(closed, selected, false, null, refs)
+            && !MemberCallSubstitution.ProjectedCollectionReceiver(closed, selected with { KotlinAssembly = "Other" }, false, null, refs),
+            "a projected namesake from another assembly must not change the selected receiver");
         var count = new BirCallInstance { Target = BirInstanceTarget.Kotlin(collection, "count-slot"), Method = "size", Prop = "get", Args = Array.Empty<IBirExpression>(),
             Recv = new BirLocal { Name = "items" } };
         var test = new BirIsInstance { Type = list, NullMatches = true, E = new BirCallStatic { Method = "testEffect" } };
