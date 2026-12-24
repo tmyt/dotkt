@@ -87,6 +87,9 @@ throwing when a nullable `Int`, `Long` or `Char` is null.
 Kotlin type tests and casts no longer treat an enum array as an array of
 its underlying primitive type.
 
+Numeric comparisons after a smart cast from `Comparable<*>` now use the
+checked value, including in filters such as `it is Int && it < 14`.
+
 Generic default arguments can again read from star-projected receivers such
 as `MutableList<*>` and `MutableMap<K, *>`.
 Recursive calls can also omit defaults when a type argument contains a
