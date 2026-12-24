@@ -1459,8 +1459,10 @@ arguments. A missing prepared default is malformed internal input, not a reason 
 **Lowering contract.** Inline bodies and imported defaults expand in one recursive traversal. An omitted default
 is materialized before visiting its children, so inline calls inside defaults and defaults inside inline bodies
 are both expanded; lifted helper bodies use the same traversal. Join and ownership normalization follow only
-after that expansion completes. `CallEvalLowering` then runs once every splice that can add a reader has finished,
-and is the ONLY consumer of the vocabulary:
+after that expansion completes. Call-evaluation lowering consumes a plan once its readers are final.
+Normally this is after expansion. A non-identity alias base adapter must first consume its already-complete
+delegation plan (no unfilled defaults), before it moves the argument readers into `preStmts`.
+Nested calls keep their own plans. Both paths use the same materialization rules:
 
 - a binding with exactly ONE reader is inlined back into that reader (the emitted CIR is what it would have been with
   no plan at all) — unless doing so would REORDER it: an inlined binding is evaluated at its reader's position, and

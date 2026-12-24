@@ -341,7 +341,12 @@ sealed partial class AliasConstructorDelegationExpansion
             var root = new BirFileDeclaration {
                 Types = baseDelegation ? new IBirTypeDeclaration[] { new BirClassDefinition {
                     Name = "Probe.Consumer", Kind = "class", Base = new TypeNode.Fqn(outer),
-                    Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(), BaseArgs = arguments,
+                    Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(),
+                        DelegationBindings = new[] {
+                            new BirCallBinding { Id = "nested", Expr = OptionalField<IBirExpression>.Of(arguments[1]), Type = inner, Kind = "value", Stable = false },
+                            new BirCallBinding { Id = "text", Expr = OptionalField<IBirExpression>.Of(arguments[0]), Type = text, Kind = "value", Stable = false },
+                        },
+                        BaseArgs = new IBirExpression[] { new BirBindingReference { Id = "text" }, new BirBindingReference { Id = "nested" } },
                         DelegationSig = outerSignature, DelegationDeclarationId = "ctor-2" } },
                 } } : Array.Empty<IBirTypeDeclaration>(),
                 Methods = baseDelegation ? Array.Empty<BirFunctionDeclaration>() : new[] { new BirFunctionDeclaration {
@@ -359,7 +364,7 @@ sealed partial class AliasConstructorDelegationExpansion
                     throw new InvalidOperationException("Nested alias construction shadows an argument");
                 if (node is BirNew { Type.Value: TypeNode.Fqn { Name: "Probe.InnerAlias" } }) completed++;
             });
-            if (completed != 1 || names.Count != (baseDelegation ? 4 : 3))
+            if (completed != 1 || names.Count != (baseDelegation ? 5 : 3))
                 throw new InvalidOperationException("A completed nested alias argument was expanded again");
         }
     }
