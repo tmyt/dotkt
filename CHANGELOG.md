@@ -5,6 +5,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.42-beta5 (2026-12-24)
+
+Upgraded the embedded Kotlin compiler and standard library to 2.5.0
+(#2329, #2784). Rebuild Kotlin libraries and their consumers together.
+Recompile compiler plugins against Kotlin 2.5.0 before using them with this SDK.
+
 ## 0.9.42-beta4 (2026-12-24)
 
 Fixed a beta3 regression in inline stdlib operations on CharSequence.
