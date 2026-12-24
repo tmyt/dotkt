@@ -14,6 +14,7 @@ fun answer() = Receiver().generatedAnswer()
 
 interface Marker
 class Marked : Marker
+fun shared(): (List<Marker>) -> Int = { it.size }
 class Bounded<A : Marker, B>(val first: A, val second: B)
 fun <U, T : Marker> makeBounded(first: T, second: U): Box<Bounded<T, U>> =
     Box(Bounded(first, second))

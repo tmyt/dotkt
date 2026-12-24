@@ -7,21 +7,27 @@ import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.declarations.*
+import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.expressions.IrReturn
 import org.jetbrains.kotlin.ir.types.*
+import org.jetbrains.kotlin.ir.types.impl.makeTypeProjection
+import org.jetbrains.kotlin.ir.util.AbstractTypeRemapper
+import org.jetbrains.kotlin.ir.util.eraseIfTypeParameter
+import org.jetbrains.kotlin.ir.util.remapTypes
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.types.Variance
 
-/** A plugin can generate <T> factory(): Wrapper<Bounded<T>> without declaring Bounded's
- * Kotlin bounds on T. Complete the IR once, before captures, lifted declarations and
- * emission consume it. FIR remains the source declaration. */
-internal object PluginFactoryBounds : IrGenerationExtension {
+/** Normalize plugin IR before capture analysis and lifting. FIR remains the source declaration. */
+internal object PluginDeclarationNormalization : IrGenerationExtension {
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
         val context = IrTypeSystemContextImpl(pluginContext.irBuiltIns)
         val top = pluginContext.irBuiltIns.anyNType
         moduleFragment.acceptChildrenVoid(object : IrVisitorVoid() {
             override fun visitElement(element: IrElement) {
+                if (element is IrFunctionExpression && element.function.typeParameters.isNotEmpty())
+                    closeLambdaParameters(element.function)
+                // A generated factory(): Wrapper<Bounded<T>> may omit Bounded's constraints on T.
                 if (element is IrSimpleFunction && element.origin is IrDeclarationOrigin.GeneratedByPlugin &&
                     element.typeParameters.isNotEmpty() && element.modality == Modality.FINAL &&
                     element.overriddenSymbols.isEmpty()) {
@@ -36,6 +42,21 @@ internal object PluginFactoryBounds : IrGenerationExtension {
                 }
                 element.acceptChildrenVoid(this)
             }
+        })
+    }
+
+    // A plugin can move a lambda into a non-generic scope and give the implementation
+    // its own copies of type parameters. A function value has no type argument slots:
+    // close those binders at their erased Kotlin bounds throughout the signature and
+    // body. Real outer type parameters remain free for ordinary capture analysis.
+    private fun closeLambdaParameters(function: IrSimpleFunction) {
+        val parameters = function.typeParameters
+        val substitution = IrTypeSubstitutor(parameters.map { it.symbol }, parameters.map {
+            makeTypeProjection(it.defaultType.eraseIfTypeParameter(), Variance.INVARIANT)
+        }, allowEmptySubstitution = true)
+        function.typeParameters = emptyList()
+        function.remapTypes(object : AbstractTypeRemapper() {
+            override fun remapTypeOrNull(type: IrType): IrType = substitution.substitute(type)
         })
     }
 
