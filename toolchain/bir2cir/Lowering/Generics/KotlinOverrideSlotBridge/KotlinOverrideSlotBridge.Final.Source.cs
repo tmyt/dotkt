@@ -218,6 +218,11 @@ static partial class KotlinOverrideSlotBridge
         }
         bool CanReturn(TypeNode source, TypeNode target, OverrideMethod method)
         {
+            // A narrowed value result needs a lift, not CLR reference covariance. The
+            // selected MethodDef can spell Nullable<V> as a scoped CLR construction.
+            if (ClrDeclarationMatching.StructuralNullable(target, refs) is TypeNode.Nullable nullable
+                && ClrMemberResolution.MethodImplComparisonType(source, refs)
+                    == ClrMemberResolution.MethodImplComparisonType(nullable.Of, refs)) return true;
             var semantic = method.Source?.RetKotlinType.OrDefault() ?? method.Header?.RetKotlinType.OrDefault();
             // Prove the declared construction's conversion, not the erased carrier's.
             // Keep the ordinary checked cast at the actual CLR return boundary.

@@ -19,11 +19,20 @@ Generic suspend overrides, open methods and interface defaults now preserve
 suspension when the body needs additional type representations for nullable
 results or collection elements.
 
+Calls through a base class from another assembly now reach overrides that
+narrow a nullable value result, such as `Long?` to `Long`, on properties and functions.
+
 Constructor delegation through `this(...)` or `super(...)` now accepts
 suspend lambdas and suspend function references.
 
+Ignored or destructured parameters in suspend lambdas no longer share a
+slot, including through inline wrappers and suspend fun interfaces.
+
 Generic default arguments can now construct anonymous implementations that
 capture the declaring function's type parameters, regardless of call order.
+
+Discarding an inline lambda result no longer produces invalid IL when a
+conditional mixes a value with a Unit call or a property write.
 
 Plugin-generated factories now carry Kotlin bounds required by their
 constructed result types, fixing type-load failures when calling generated
@@ -47,6 +56,10 @@ interfaces or projected CLR delegates.
 String comparisons through Kotlin `Comparable` now use ordinal UTF-16 order
 instead of the current culture. Sorting, binary search and `maxOf` now agree
 with direct `String.compareTo` calls.
+
+Generic .NET classes now receive callable delegates for Kotlin objects that
+implement a function type. Field accesses on these classes use the same
+delegate type as the receiver.
 
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return

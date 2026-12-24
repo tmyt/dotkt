@@ -15,6 +15,13 @@ public class NativeInvokeBase {
 public abstract class CallbackHost {
     public abstract int Apply(Func<int, int> callback, int value);
 }
+public sealed class CallbackBox<T>(T initial) {
+    public readonly string Label = "box";
+    public T Field = initial;
+    public T Value { get; set; } = initial;
+    public bool Accepts(T value) => typeof(T).IsInstanceOfType(value);
+    public bool HoldsValue() => Accepts(Value);
+}
 public static class Callbacks {
     static readonly Func<object, int> boxedInput = value => (int)value + 1;
     public static Func<object, int> BoxedInput() => boxedInput;
