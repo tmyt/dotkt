@@ -199,6 +199,7 @@ inline fun exprBodyImpl(input: Int?, onClosed: () -> Int): Int = input ?: return
 // ---- il-inlinereturnunit : #31 EXPRESSION-position `return unitFn()` must EVALUATE the Unit call --------------
 var ruCounter = 0
 fun ruBump() { ruCounter++ }
+inline fun ruDiscard(block: () -> Any?) { block() }
 val ruLog = mutableListOf<String>()
 inline fun ruElvisUnit(input: String?, block: () -> Unit) {
     val x: String = input ?: return ruBump()     // expr-position elvis RHS, Unit-typed return
@@ -532,6 +533,8 @@ class InlineTests {
         assertEquals(2, ruCounter)                // counter=2
         // Only the fall-through paths ran their block+body (blk/blk3 dropped by the early return).
         assertEquals("blk2|elvis-body hi|blk4|if-body 1", ruLog.joinToString("|"))
+        for (flag in listOf(true, false)) ruDiscard { if (flag) "unused" else ruBump() }
+        assertEquals(3, ruCounter)
     }
 
     @TestAttribute

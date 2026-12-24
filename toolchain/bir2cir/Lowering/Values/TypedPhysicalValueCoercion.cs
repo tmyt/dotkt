@@ -1245,8 +1245,10 @@ static partial class TypedPhysicalValueCoercion
                 if (exit.Value.HasValue) exit.Value = Expr(exit.Value.Value, !IsVoid(scope.Return)); return;
             case BirConditional conditional:
                 if (conditional.Cond.HasValue) conditional.Cond = Expr(conditional.Cond.Value);
-                if (conditional.Then.HasValue) conditional.Then = Expr(conditional.Then.Value, resultUsed && !IsVoid(conditional.Type.OrDefault()));
-                if (conditional.Else.HasValue) conditional.Else = Expr(conditional.Else.Value, resultUsed && !IsVoid(conditional.Type.OrDefault()));
+                // A typed join consumes each arm before its parent can discard the result.
+                var needsValue = conditional.Type.HasValue ? !IsVoid(conditional.Type.Value) : resultUsed;
+                if (conditional.Then.HasValue) conditional.Then = Expr(conditional.Then.Value, needsValue);
+                if (conditional.Else.HasValue) conditional.Else = Expr(conditional.Else.Value, needsValue);
                 return;
             case BirValueBlock block:
                 RewriteStatements(block.Stmts.OrEmpty(), scope, index);
