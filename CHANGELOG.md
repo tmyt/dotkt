@@ -5,6 +5,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.42-beta4 (2026-12-24)
+
+Fixed a beta3 regression in inline stdlib operations on CharSequence.
+Indexing a String or StringBuilder inside functions such as indexOfFirst,
+filter, map and trim no longer calls the wrong interface at runtime (#2785).
+
 ## 0.9.42-beta3 (2026-12-24)
 
 Kotlin enum entries now retain their reference identity across boxing,
