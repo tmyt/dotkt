@@ -31,6 +31,9 @@ slot, including through inline wrappers and suspend fun interfaces.
 Generic default arguments can now construct anonymous implementations that
 capture the declaring function's type parameters, regardless of call order.
 
+Discarding an inline lambda result no longer produces invalid IL when a
+conditional mixes a value with a Unit call or a property write.
+
 Plugin-generated factories now carry Kotlin bounds required by their
 constructed result types, fixing type-load failures when calling generated
 serializers for bounded generic classes.
@@ -42,6 +45,9 @@ NativeAOT builds now support comparator-based sorting, set membership,
 backward list iteration and removal through mutable map views without
 extra linker roots.
 
+NativeAOT also preserves companion singleton lookup and the name and
+ordinal of class-backed enum entries read through `Enum<*>` or generic bounds.
+
 Object expressions in `for` loops now compile when their methods contain
 branches or loops, and keep the values captured in each iteration.
 
@@ -50,12 +56,19 @@ at SAM conversion sites, including interfaces imported from another assembly.
 Nullable function values also preserve null when converted to Kotlin fun
 interfaces or projected CLR delegates.
 
+String comparisons through Kotlin `Comparable` now use ordinal UTF-16 order
+instead of the current culture. Sorting, binary search and `maxOf` now agree
+with direct `String.compareTo` calls.
+
 Generic .NET classes now receive callable delegates for Kotlin objects that
 implement a function type. Field accesses on these classes use the same
 delegate type as the receiver.
 
 Accessing fields on generic .NET types now uses the receiver's storage
 representation even for nested type arguments such as `Comparable<Int?>`.
+
+A CLR class that inherits from an unrelated type named `System.MulticastDelegate`
+no longer causes a Kotlin function object to be mistaken for a CLR delegate.
 
 String results from intrinsic extensions and CLR libraries without nullable
 annotations now cross `CharSequence` boundaries correctly. Labelled return
@@ -74,8 +87,14 @@ through another function during its own initialization.
 Identity comparisons (`===` and `!==`) between two nullable primitives or
 enums of the same type now distinguish different non-null values.
 
+Range membership checks such as `x in 1..9` now return false instead of
+throwing when a nullable `Int`, `Long` or `Char` is null.
+
 Kotlin type tests and casts no longer treat an enum array as an array of
 its underlying primitive type.
+
+Numeric comparisons after a smart cast from `Comparable<*>` now use the
+checked value, including in filters such as `it is Int && it < 14`.
 
 Generic default arguments can again read from star-projected receivers such
 as `MutableList<*>` and `MutableMap<K, *>`.
@@ -91,6 +110,9 @@ a later argument suspends.
 
 A Kotlin implementation of `CharSequence` can now return `String` from
 `subSequence` without failing to load the class at runtime.
+
+Strings passed as `CharSequence` through generic calls, pairs and collections
+no longer fail with an invalid cast. This includes generic suspend calls.
 
 Referencing a CLR library no longer fails when a property setter omits the
 optional parameter metadata row. Setter-only properties and named attribute

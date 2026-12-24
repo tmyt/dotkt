@@ -171,6 +171,12 @@ private fun smartCastDay(x: Any?): DayOfWeek? = x as? DayOfWeek
 private fun smartCastNullableDay(x: DayOfWeek?): DayOfWeek? = x as? DayOfWeek?
 private fun smartCastInteger(x: Int): Int? = x as? Int
 private fun smartCastNullable(x: Int?): Int? = x as? Int
+private fun smartCastLess(a: Comparable<*>, b: Comparable<*>): Boolean = a is Int && b is Int && a < b
+private fun smartCastMixed(a: Comparable<*>, b: Comparable<*>): Boolean = a is Int && b is Long && a < b
+private fun <T : Comparable<T>> smartCastGeneric(x: T): Boolean = x is Int && x < 14
+private fun smartCastAtLeast(x: Comparable<*>): Boolean = x is Long && 14L <= x
+private fun smartCastGreater(a: Any, b: Any): Boolean = a is Double && b is Double && a > b
+private fun smartCastEqual(a: Any?, b: Any?): Boolean = a is Float? && b is Float? && a == b
 private fun smartCastMismatch(x: Int?): Long? = x as? Long
 
 class LanguageCoreTests {
@@ -388,6 +394,27 @@ class LanguageCoreTests {
         assertEquals(42, smartCastNullable(42))
         assertNull(smartCastNullable(null))
         assertNull(smartCastMismatch(42))
+
+        // Both operands can retain a wider declared type in IR (#2713).
+        val small = listOf(1, 20, "a").filter { it is Int && it < 14 }
+        assertEquals(1, small.size)
+        assertEquals(1, small.single())
+        assertTrue(smartCastLess(1, 20))
+        assertFalse(smartCastLess(20, 1))
+        assertFalse(smartCastLess(1, "a"))
+        assertTrue(smartCastMixed(Int.MAX_VALUE, 2_147_483_648L))
+        assertFalse(smartCastMixed(Int.MAX_VALUE, 2_147_483_647L))
+        assertTrue(smartCastGeneric(1))
+        assertFalse(smartCastGeneric(14))
+        assertFalse(smartCastGeneric("a"))
+        assertTrue(smartCastAtLeast(14L))
+        assertFalse(smartCastAtLeast(13L))
+        assertTrue(smartCastGreater(2.0, 1.0))
+        assertFalse(smartCastGreater(1.0, 1.0))
+        assertTrue(smartCastEqual(null, null))
+        assertFalse(smartCastEqual(null, 1f))
+        assertTrue(smartCastEqual(1f, 1f))
+        assertFalse(smartCastEqual(Float.NaN, Float.NaN))
     }
 
     @TestAttribute

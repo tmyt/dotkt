@@ -141,7 +141,7 @@ static partial class ClrMemberResolution
             if (a == b || a.Args is not { Length: > 0 } aa || b.Args is not {} bb || aa.Length != bb.Length
                 || WithoutArity(a.Name) != WithoutArity(b.Name)) return false;
             var definition = ResolveOwnerType(a, refs);
-            if (definition == null || !IsDelegate(definition) || ResolveOwnerType(b, refs) != definition) return false;
+            if (definition == null || !refs.IsDelegateType(definition, requireSubclass: true) || ResolveOwnerType(b, refs) != definition) return false;
             var parameters = definition.GetGenericArguments();
             var needed = false;
             for (var i = 0; i < aa.Length; i++)

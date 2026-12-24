@@ -551,7 +551,7 @@ static class ClrDeclarationMatching
     static MatchKind MatchFnToDelegate(ReferenceMetadataIndex references, TypeNode.Fn fn, Type p, TypeNode[] ownerArgs)
     {
         if (IsObjectMlc(references, p)) return MatchKind.Assignable;
-        if (!IsDelegateType(p)) return MatchKind.No;
+        if (!references.IsDelegateType(p)) return MatchKind.No;
         var targetFamily = CanonicalDelegateFamily(references, p);
         if (targetFamily != null && fn.Clr != targetFamily) return MatchKind.No;
         MethodInfo invoke; try { invoke = p.GetMethod("Invoke"); } catch { return MatchKind.No; }
@@ -570,11 +570,6 @@ static class ClrDeclarationMatching
     // An unresolvable side (MapMlc null) is a wildcard (No verdict), so the dll2klib Kotlin↔BCL delegate bridge passes.
     static bool Incompatible(ReferenceMetadataIndex references, TypeNode side, Type invokeType, TypeNode[] ownerArgs) =>
         MapMlc(references, side) != null && Applies(references, side, invokeType, ownerArgs) == MatchKind.No;
-    static bool IsDelegateType(Type t)
-    {
-        try { for (var c = t; c != null; c = c.BaseType) if (c.FullName == "System.MulticastDelegate") return true; } catch { }
-        return false;
-    }
 
     // A resolved OPEN-def member's param Type -> its declared-param TypeNode in the CLR-lowered vocabulary (BCL FullName
     // spellings, matching S1's lowered resolvedMemberParams). A class/method generic param -> a positional tv; a delegate keeps its
@@ -591,7 +586,7 @@ static class ClrDeclarationMatching
             return new TypeNode.Tv(t.DeclaringMethod != null ? "method" : "type", t.GenericParameterPosition);
         // Kotlin function delegate families stay `fn`, carrying their exact nominal family. Unknown/custom CLR delegates
         // remain FQNs below.
-        if (IsDelegateType(t) && CanonicalDelegateFamily(references, t) is { } family)
+        if (references.IsDelegateType(t) && CanonicalDelegateFamily(references, t) is { } family)
             return DelegateFn(references, t, family);
         TypeNode.Fqn Named(Type definition, TypeNode[] args = null) => scoped
             || (ExactReferenceTypeName.IsPrimitiveName(definition.FullName)

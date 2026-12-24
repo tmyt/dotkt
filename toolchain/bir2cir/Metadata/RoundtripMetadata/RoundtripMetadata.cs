@@ -305,10 +305,12 @@ static partial class RoundtripMetadata
         // The runtime checks assignability to the emitted classifier interface
         // for erased array stores. The declaration token must retain its actual
         // interface implementations even if no static cast demands them.
-        var interfaces = ClrMemberResolution.BindFrameworkAttribute(new AttributeApplication(
+        // Companion lookups read the public singleton field of the linked carrier.
+        AttributeApplication Retain(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes members) =>
+            ClrMemberResolution.BindFrameworkAttribute(new AttributeApplication(
             new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute"),
             [new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes")],
-            [new AttributeArgument.Int32Value((int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)],
+            [new AttributeArgument.Int32Value((int)members)],
             AttrExternal: true, AttrAssembly: "System.Runtime"), refs);
         var mode = build switch {
             BuildStdlibMode.Runtime => CarrierMode.Runtime,
@@ -325,8 +327,8 @@ static partial class RoundtripMetadata
                 CarrierArgument.Boolean => Param("System.Boolean"),
                 _ => throw new InvalidOperationException("Unknown compiler carrier parameter"),
             }).ToArray();
-            if (definition.TrimInterfacesSlot >= 0)
-                parameters[definition.TrimInterfacesSlot] = parameters[definition.TrimInterfacesSlot] with { Attrs = new[] { interfaces } };
+            if (definition.Retain is { } keep)
+                parameters[keep.Slot] = parameters[keep.Slot] with { Attrs = new[] { Retain(keep.Members) } };
             var constructor = Ctor(parameters);
             return definition.Sites == CarrierSite.Assembly
                 ? SourceAttributeDefinition(definition, refs, constructor)

@@ -479,6 +479,8 @@ static partial class TypedPhysicalValueCoercion
             return conditional;
         }
         var got = ExprType(value, scope, index);
+        if (value is IBirExpression item && StringCharSequenceBridge.RestorePhysicalValue(item, got, target) is { } sequence)
+            return Graph(sequence);
         if (value is IBirExpression operand
             && NullableTvErasureCallRealign.CoerceForPhysicalNullableSlot(operand, got, target,
                 index.IsValue, index.References) is BirGraphValue nullable)
@@ -567,9 +569,8 @@ static partial class TypedPhysicalValueCoercion
             return RuntimeFunctionCall(RuntimeFunctionCall(value, null, index), next.DelegateParams.Count(), index);
         if (from is TypeNode.Tv && to is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" })
             return RuntimeFunctionCall(value, null, index);
-        if (from is TypeNode.Fn { Suspend: false } && (to is TypeNode.Fqn nominal
-            && nominal.Name is not ("System.Delegate" or "System.MulticastDelegate")
-            && !index.References.IsClrDelegate(nominal)))
+        if (from is TypeNode.Fn { Suspend: false } && to is TypeNode.Fqn nominal
+            && !index.References.IsClrDelegate(nominal, includeDelegateBase: true))
             return RuntimeFunctionCall(value, null, index);
         return null;
     }
@@ -756,9 +757,10 @@ static partial class TypedPhysicalValueCoercion
     static BirGraphValue Rewrite(BirGraphValue node, Scope scope, Index index, bool resultUsed = true, bool location = false)
     {
         if (node == null) return null;
-        // Kotlin Array.set returns Unit. Both a native store and a projected store must
-        // perform the write before a consumer (including a null comparison) observes that value.
-        if (resultUsed && !index.ReferenceBuild && node is BirArraySet)
+        // Store and subscription expressions consume their operands but leave no CLR
+        // stack value. In value position perform the effect once, then yield Kotlin Unit.
+        if (resultUsed && !index.ReferenceBuild && node is BirArraySet or BirStackSet or BirByRefStore
+            or BirFieldSetExpression or BirStaticFieldSet or BirPropertySet or BirEventAdd or BirEventRemove)
             return UnitAfter(Rewrite(node, scope, index, resultUsed: false), scope, index);
         // Deferred declarations never inherit the caller's locals or return slot.
         if (node is BirFunctionDeclaration method)
@@ -918,6 +920,12 @@ static partial class TypedPhysicalValueCoercion
             if (node is BirCast cast) cast.ExactNativeCollectionTarget = default;
             else if (node is BirInstanceOrNull safe) safe.ExactNativeCollectionTarget = default;
         }
+        // Member alignment can introduce an explicit cast after the source
+        // bridge. Restore an erased member result at that interface use too.
+        if (!index.ReferenceBuild && node is BirCast { E.Value: BirGraphValue castOperand } conversion
+            && PhysicalResult(castOperand, scope, index) is { } memberResult
+            && StringCharSequenceBridge.RestorePhysicalValue(conversion.E.Value, memberResult, conversion.Type.OrDefault()) is { } sequence)
+            return Graph(sequence);
         CoerceInputs(node, scope, index);
         // isinst consumes an object. A concrete value target must also turn its
         // boxed match (or null) into the physical Nullable<T> result.
@@ -1245,8 +1253,10 @@ static partial class TypedPhysicalValueCoercion
                 if (exit.Value.HasValue) exit.Value = Expr(exit.Value.Value, !IsVoid(scope.Return)); return;
             case BirConditional conditional:
                 if (conditional.Cond.HasValue) conditional.Cond = Expr(conditional.Cond.Value);
-                if (conditional.Then.HasValue) conditional.Then = Expr(conditional.Then.Value, resultUsed && !IsVoid(conditional.Type.OrDefault()));
-                if (conditional.Else.HasValue) conditional.Else = Expr(conditional.Else.Value, resultUsed && !IsVoid(conditional.Type.OrDefault()));
+                // A typed join consumes each arm before its parent can discard the result.
+                var needsValue = conditional.Type.HasValue ? !IsVoid(conditional.Type.Value) : resultUsed;
+                if (conditional.Then.HasValue) conditional.Then = Expr(conditional.Then.Value, needsValue);
+                if (conditional.Else.HasValue) conditional.Else = Expr(conditional.Else.Value, needsValue);
                 return;
             case BirValueBlock block:
                 RewriteStatements(block.Stmts.OrEmpty(), scope, index);
@@ -1583,6 +1593,10 @@ static partial class TypedPhysicalValueCoercion
         if (!genericObject && !objectGeneric && !genericSlots && !arrayStorage && !opaqueReference && !opaqueValue
             && !CollectionViewFaces.IsViewSeam(actual, declared)) return node;
         ReplaceResultStamps(node, actual);
+        // Preserve the transported object's identity until Coerce sees a
+        // consumer that actually requires the CharSequence interface.
+        if (StringCharSequenceBridge.CanRestoreMaterializedValue(actual, declared))
+            return node;
         return Cast(FunctionViewOperand(node, actual, declared, index) ?? node, declared);
     }
 

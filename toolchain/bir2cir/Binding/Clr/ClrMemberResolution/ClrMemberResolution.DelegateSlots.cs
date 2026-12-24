@@ -84,7 +84,7 @@ static partial class ClrMemberResolution
         if (physical is not TypeNode.Fqn named) return null;
         if (refs.LocalCanonicalDelegate(named) != null) return named;
         var open = ResolveOwnerType(named, refs);
-        return open != null && IsDelegate(open) ? named : null;
+        return open != null && refs.IsDelegateType(open, requireSubclass: true) ? named : null;
     }
 
     // ---- materialization -----------------------------------------------------------------------
@@ -105,7 +105,7 @@ static partial class ClrMemberResolution
             return new TypeNode.Fn(false, Close(selected.Ret),
                 selected.Params.Select(parameter => Close(parameter.Type)).ToArray(), null, localFamily);
         }
-        if (ResolveOwnerType(named, refs: bindingReferences) is not Type owner || !IsDelegate(owner)) return null;
+        if (ResolveOwnerType(named, refs: bindingReferences) is not Type owner || !bindingReferences.IsDelegateType(owner, requireSubclass: true)) return null;
         var family = ClrDeclarationMatching.CanonicalDelegateFamily(bindingReferences, owner);
         if (family == null && !includeNominal) return null;
         var invoke = owner.GetMethod("Invoke");

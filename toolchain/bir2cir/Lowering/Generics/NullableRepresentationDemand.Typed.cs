@@ -304,6 +304,11 @@ static partial class NullableRepresentationDemand
             foreach (var slot in frame.Companions) RequireRepresentation(arguments[slot.SourceIndex], slot.Representation, result);
         }
         var snapshot = NullableRepresentationViews.ReturnFacts(node);
+        // A suspend function value resumes through object. Its result can need
+        // a storage witness even when T occurs only inside the callback type
+        // and is neither a scalar parameter nor the enclosing method's result.
+        if (node is BirFunctionInvoke { InvokedType.Value: TypeNode.Fn { Suspend: true, Ret: TypeNode.Tv resumed } })
+            result.Add(resumed, RepresentationRole.Storage);
         if (IndexedLocations(node) is { } addresses)
             foreach (var (_, component) in addresses) Visit(component, true, result, types, policy, element: true);
         if (UnstampedOpenElement(node) is { } inferred)

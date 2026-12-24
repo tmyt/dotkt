@@ -1,5 +1,6 @@
 namespace System
 {
+    public class MulticastDelegate { }
     public delegate TResult Func<in T, out TResult>(T input);
 }
 
@@ -11,6 +12,13 @@ namespace DotKt.Runtime.CompilerServices
 
 namespace ScopeCase
 {
+#pragma warning disable CS0436 // This base is a regular class, not the core delegate TypeDef.
+    public class CallbackBase : System.MulticastDelegate
+    {
+        public int Value => 42;
+    }
+#pragma warning restore CS0436
+
     public static class NativeCallbackFactory
     {
 #pragma warning disable CS0436 // Deliberately return this assembly's own nominal delegate.

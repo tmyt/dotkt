@@ -1005,7 +1005,17 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		&& callee.parameters.isEmpty() && callee.typeParameters.singleOrNull()?.isReified == true)
 		call.typeArguments.singleOrNull()?.let { return replacement(reflectedSourceType(it, call)) }
 	irOperations[call.symbol]?.let { op ->
-		return replacement(kotc.bir.BirIrOperation(op, call.arguments.filterNotNull().map { expr(it) }))
+		// Fir2Ir can leave a smart-cast operand at its declared supertype.
+		// Project the selected built-in's required Kotlin type before the
+		// operation loses its parameter signature. Both operands may be wide.
+		val operands = call.arguments.mapIndexedNotNull { index, argument ->
+			argument ?: return@mapIndexedNotNull null
+			val expected = callee.parameters[index].type
+			if (expected.isPrimitiveOrUnsigned() && !argument.type.isPrimitiveOrUnsigned())
+				kotc.bir.BirCast(type = birType(expected), e = expr(argument))
+			else expr(argument)
+		}
+		return replacement(kotc.bir.BirIrOperation(op, operands))
 	}
 	lateinitInitializationQuery(call)?.let { return replacement(it) }
 	// NOTE: kotlin.text.MatchResult.value is a REAL interface property (realized by ClrMatchResult) — it must route

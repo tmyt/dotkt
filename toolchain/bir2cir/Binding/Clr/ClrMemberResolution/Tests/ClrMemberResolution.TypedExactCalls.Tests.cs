@@ -126,6 +126,7 @@ static partial class ClrMemberResolution
             var decoy = new PersistedAssemblyBuilder(new AssemblyName("DelegateNamesake"), core);
             var module = decoy.DefineDynamicModule("DelegateNamesake");
             module.DefineType("System.Delegate", TypeAttributes.Public).CreateType();
+            module.DefineType("System.MulticastDelegate", TypeAttributes.Public).CreateType();
             const string collection = "System.Collections.Generic.IReadOnlyCollection";
             var unsuffixed = module.DefineType(collection, TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Interface);
             unsuffixed.DefineGenericParameters("T");
@@ -136,6 +137,13 @@ static partial class ClrMemberResolution
             var right = new BirLocal { Name = "right" };
             using var baseline = ReferenceMetadataIndex.Build([core.Location]);
             using var withNamesake = ReferenceMetadataIndex.Build([namesake, core.Location]);
+            foreach (var name in new[] { "System.Delegate", "System.MulticastDelegate" })
+            {
+                var selected = new TypeNode.Fqn(name) { Assembly = core.GetName().Name };
+                Require(withNamesake.IsClrDelegate(selected, includeDelegateBase: true)
+                    && !withNamesake.IsClrDelegate(selected with { Assembly = "DelegateNamesake" }, includeDelegateBase: true),
+                    "a function view must distinguish the core delegate base from a foreign namesake");
+            }
             var cast = new BirCast { Type = new TypeNode.Fqn(collection, [new TypeNode.Nullable(new TypeNode.Fqn("System.Int32"))])
                 { Assembly = "DelegateNamesake" }, E = left };
             BottomCollectionNativeViews.CaptureNullableTargets(withNamesake, cast, _ => true);

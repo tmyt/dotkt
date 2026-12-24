@@ -124,7 +124,7 @@ static partial class RoundtripMetadata
         ExpectBasicEnumMarker(enumeration);
         if (!rich.Attrs.Value[1].Args.Value.Select(arg =>
                 ((BirLiteral.TextLiteral)((BirAttributeLiteral)arg).Value.Value).Value)
-            .SequenceEqual(new[] { "CaseName", "CaseIndex", "Cases", "ParseCase" }))
+            .SequenceEqual(new[] { "Cases", "ParseCase" }))
             throw new InvalidOperationException("Rich enum moved or renamed the selected runtime members");
         var companionOnly = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Attrs = new[] { HeaderMarker(RuntimeCompanionAttribute) } },

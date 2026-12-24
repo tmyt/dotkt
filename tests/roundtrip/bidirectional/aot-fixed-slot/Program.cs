@@ -6,6 +6,7 @@ var ordinary = new OrdinarySelfReader();
 if (!ReferenceEquals(key, FixedNativePairKt.readSelf(ordinary, key)) || ordinary.calls != 1)
     throw new System.Exception("The interface default dispatch missed the ordinary Kotlin override");
 FixedNativePairKt.checkRelatedCalls();
+RuntimeMetadataKt.checkRuntimeMetadata();
 ListGetDispatchChecks.Run();
 ListGetDispatchChecks.CheckInsert();
 NativeCollectionMembershipKt.checkAotCollectionOperations();

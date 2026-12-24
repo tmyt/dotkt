@@ -296,8 +296,9 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   The generic-only path uses reflection on each comparison and requires the comparison-interface/member metadata
   to be retained when trimming or NativeAOT is used. Native types may implement their generic and non-generic
   comparison slots differently, so direct typed `compareTo` and erased `compareValues` can return different results.
-  Float/Double comparisons use Kotlin's total order before either native comparison face; explicit CLR `CompareTo`
-  calls retain CLR semantics. For other values, typed `compareTo` retains its exact generic interface when available;
+  Before either native comparison face, Float/Double pairs use Kotlin's total order and String pairs use the
+  same ordinal UTF-16 order as Kotlin's `String.compareTo`. Explicit CLR `CompareTo` calls retain CLR semantics.
+  For other values, typed `compareTo` retains its exact generic interface when available;
   its erased fallback shares the same unique
   applicable-interface rule. For a null argument, only reference or nullable value-type generic parameters are
   applicable; reflection must not silently substitute a default non-nullable value. `compareValues` still handles

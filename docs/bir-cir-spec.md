@@ -239,8 +239,9 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   frames are MessagePack maps or arrays, not strings containing JSON. Kotlin string literals keep
   their original contents even when they look like JSON. This does not change the inter-stage BIR
   file codec. Scalar CLR markers and external attributes are not BIR.
-  Runtime generic enum reflection uses the exact member names from a scalar `KotlinEnumRuntimeApi`
-  attribute and ordinal-marked enum literals; it does not load a compiler codec.
+  For class-backed enums, erased name and ordinal reads dispatch through compiler-generated
+  interface methods to the selected fields. Only static `values` and `valueOf` use the exact
+  method names in `KotlinEnumRuntimeApi`. Neither path loads a compiler codec.
 - `dotkt-abi+deflate/1` and `bir-msgpack+deflate/1` each carry one complete raw RFC 1951 DEFLATE stream of the same MessagePack bytes,
   without a zlib/gzip wrapper, dictionary or shared assembly table. It is an explicitly registered codec;
   readers require stream completion, no trailing compressed data and no trailing decoded MessagePack value.
@@ -429,7 +430,10 @@ Notes:
   BIR `irOperation` identifies a compiler operation by the Kotlin IR built-in
   symbol, not a static callable name. Its ordered `args` carry two operands
   for equality and comparison, one for data-class array content operations,
-  and none for `noWhenBranchMatchedException`. It has no declaration selector;
+  and none for `noWhenBranchMatchedException`. When IR leaves a smart-cast
+  operand at a wider declared type, kotc records the selected built-in's
+  required primitive type with a BIR cast on that operand. The other operand
+  need not reveal the comparison type. `irOperation` has no declaration selector;
   bir2cir lowers it before CIR. A same-named declaration is an ordinary call.
   BIR `primitiveOperation` carries a selected built-in Kotlin primitive
   operation (`op`, `ownerType`, parameter types `sig`, result `ret`) and its
