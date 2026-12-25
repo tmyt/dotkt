@@ -20,17 +20,20 @@ static partial class DeclarationSignatureIdentity
         IReadOnlyList<(string Id, TypeNode.Fqn Owner)> Constructions = null);
 
     internal static SignatureAllocationPlan Plan(IReadOnlyList<BirFileDeclaration> roots,
-        ReferenceMetadataIndex refs = null)
+        ReferenceMetadataIndex refs, IReadOnlyDictionary<string, string> preferredNames)
     {
         var rows = new List<SignatureDeclaration>();
         void Collect(string owner, BirFunctionDeclaration[] methods, BirConstructor[] constructors,
             IBirTypeDeclaration[] types)
         {
             foreach (var method in methods)
-                rows.Add(new(owner, method.ExplicitClrName.OrDefault() ?? method.Name.OrDefault(),
-                    method.DeclarationId.OrDefault(), method.Generated.OrDefault(), method.TypeParams.OrEmpty().Length,
+            {
+                var id = method.DeclarationId.OrDefault();
+                rows.Add(new(owner, id == null ? method.Name.OrDefault() : preferredNames[id],
+                    id, method.Generated.OrDefault(), method.TypeParams.OrEmpty().Length,
                     method.Ret.OrDefault(), ReadParameters(method.Params.OrEmpty()), method.SignatureOverrideDeclarations.OrEmpty(),
                     method.ConstructedOverrideOwners));
+            }
             foreach (var constructor in constructors)
                 rows.Add(new(owner, ".ctor", constructor.DeclarationId.OrDefault(), false, 0, null,
                     ReadParameters(constructor.Params.OrEmpty()), Array.Empty<string>()));

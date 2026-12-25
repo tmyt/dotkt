@@ -29,6 +29,11 @@ static partial class DeclarationSignatureIdentity
         void BindSlot(BirFileDeclaration file, IBirTypeDeclaration owner, BirFunctionDeclaration method,
             BirMethodImpl descriptor, bool isInterface, string slotKey, Func<BirTypeParameter[]> slotFrame = null)
         {
+            // An interface reabstracting a slot declares an abstract MethodDef,
+            // not a MethodImpl body. Concrete default implementations use a
+            // private-final bridge; the authored DIM stays overridable.
+            var interfaceBody = owner.Kind.OrDefault() == "interface";
+            if (interfaceBody && method.Abstract.OrDefault()) return;
             var descriptors = isInterface ? method.ClrInterfaceImpls.OrEmpty() : method.ClrBaseImpls.OrEmpty();
             // Retarget only this selected relation, regardless of its old
             // signature: a body cannot retain the obsolete plain-slot mapping.
@@ -41,7 +46,8 @@ static partial class DeclarationSignatureIdentity
             else method.ClrBaseImpls = descriptors;
             var attachedTo = method;
             var targetParameters = descriptor.Params.Value;
-            if (!targetParameters.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter, refs)).SequenceEqual(
+            if (interfaceBody && !method.ClrInterfaceSlotBridge.OrDefault()
+                || !targetParameters.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter, refs)).SequenceEqual(
                     method.Params.Value.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter.Type.Value, refs))))
             {
                 var bridgeName = descriptor.Member.Value + "$signature$" + Convert.ToHexString(SHA256.HashData(
@@ -107,13 +113,18 @@ static partial class DeclarationSignatureIdentity
                         && plan.Parameters.ContainsKey(implementationId);
                     if (!bodyAllocated && !plan.Parameters.ContainsKey(id) && !referencedAllocation)
                     {
-                        if (!Renamed(method) && !(selected.Method != null && Renamed(selected.Method))) continue;
                         // A projected Kotlin alias is not a second CLR slot. Native mappings
-                        // below use the selected physical descriptor, not the reference stub's
-                        // Kotlin-facing entry. Equal referenced spellings already reuse the slot. The referenced owner
-                        // is read in the reference that declares it, never by its spelling.
-                        if (selected.Method == null && (refs.TryResolveClrOwner(refs.DeclarationOwner(id), out _, out _)
-                            || physicalNames?.GetValueOrDefault(method.DeclarationId.OrDefault()) == name)) continue;
+                        // below use the selected physical descriptor. A published Kotlin slot can
+                        // have a different spelling even when neither local declaration was moved.
+                        if (referenced != null)
+                        {
+                            if ((!Renamed(method) && !referenced.HasPublishedKotlinName)
+                                || refs.TryResolveClrOwner(refs.DeclarationOwner(id), out _, out _)
+                                || (method.DeclarationId.OrDefault() is {} bodyId
+                                    ? physicalNames?.GetValueOrDefault(bodyId) ?? method.Name.OrDefault()
+                                    : method.Name.OrDefault()) == name) continue;
+                        }
+                        else if (!Renamed(method) && !Renamed(selected.Method)) continue;
                         // A return/parameter adaptation may already own this relation on a
                         // different body. Only its MethodDef spelling changed: retain the
                         // bridge, its operand and its conversion instead of wiring the source

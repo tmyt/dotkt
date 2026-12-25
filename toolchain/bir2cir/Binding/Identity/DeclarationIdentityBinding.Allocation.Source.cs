@@ -4,18 +4,58 @@ using DotKt.Cir;
 
 static partial class DeclarationIdentityBinding
 {
-    // A scalar allocation row, not a second declaration identity index. Current
-    // declarations feed the existing collision/name/semantic-carrier authority.
-    sealed record NameAllocationRow(string Owner, string Package, string Id, string Name,
-        string SourceName, string Sig, string ExplicitName, bool Generated, bool IndependentName,
+    // A view of the existing collision projection, not a new source inventory.
+    // Keep the MethodDef occurrence to read its final signature after allocation.
+    sealed record NameAllocationRow(BirFunctionDeclaration Method, string Owner, string Package, string Id, string Name,
+        string SourceName, string Sig, string ExplicitName, bool Generated, bool IndependentAlias,
         int MethodArity, int ParamCount, bool IsStatic, string Property, string Accessor,
-        bool HasBaseSlot, bool HasInterfaceSlot, bool InterfaceOwner, string[] OverrideIds,
-        bool FixedGeneratedName, bool GeneratedPropertySurface);
+        bool HasBaseSlot, bool NativeBaseSlot, bool HasInterfaceSlot, bool InterfaceOwner, string[] OverrideIds,
+        bool FixedGeneratedName, bool GeneratedPropertySurface, bool ContinuationSlot);
 
     internal static IReadOnlyDictionary<string, string> AllocatePhysicalNames(
         IReadOnlyList<BirFileDeclaration> physicalProjectionRoots,
         out IReadOnlySet<string> semanticCarrierIds, IDictionary<string, string> displacedNames = null,
-        ReferenceMetadataIndex refs = null)
+        ReferenceMetadataIndex refs = null) =>
+        new PhysicalNamePlan(physicalProjectionRoots, refs).Complete(out semanticCarrierIds, displacedNames);
+
+    // Resolve the selected names before the signature allocator groups overloads.
+    // Only the final collision step depends on the resulting physical signatures.
+    internal sealed class PhysicalNamePlan
+    {
+        readonly List<NameAllocationRow> rows;
+        readonly ReferenceMetadataIndex refs;
+        readonly Dictionary<string, ReferencedDeclarationSlot> referenced = new(StringComparer.Ordinal);
+        internal IReadOnlyDictionary<string, string> PreferredNames { get; }
+
+        internal PhysicalNamePlan(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
+        {
+            this.refs = refs;
+            rows = CollectNames(roots);
+            PreferredNames = ResolvePreferredNames(rows, ReferencedSlot);
+        }
+
+        ReferencedDeclarationSlot ReferencedSlot(string id)
+        {
+            if (refs == null) return null;
+            if (!referenced.TryGetValue(id, out var slot))
+            {
+                if (refs.TryDeclarationSignatureSlot(id, out slot, requireOverridable: true)
+                    && refs.TryResolveClrOwner(refs.DeclarationOwner(id), out _, out _))
+                    slot = null;
+                referenced.Add(id, slot);
+            }
+            return slot;
+        }
+
+        internal IReadOnlyDictionary<string, string> Complete(out IReadOnlySet<string> semanticCarrierIds,
+            IDictionary<string, string> displacedNames) =>
+            AllocatePhysicalNamesCore(rows.Select(row => row with { Sig = PhysicalSignature(row.MethodArity,
+                row.Method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()),
+                row.Method.Ret.OrDefault(), refs) }).ToArray(), PreferredNames, ReferencedSlot,
+                out semanticCarrierIds, displacedNames);
+    }
+
+    static List<NameAllocationRow> CollectNames(IReadOnlyList<BirFileDeclaration> physicalProjectionRoots)
     {
         var rows = new List<NameAllocationRow>();
         void Methods(IEnumerable<BirFunctionDeclaration> methods, string owner, string package,
@@ -23,26 +63,27 @@ static partial class DeclarationIdentityBinding
         {
             foreach (var method in methods)
                 if (method.Name.OrDefault() is string name)
-                    rows.Add(new(owner, package, method.DeclarationId.OrDefault(), name,
-                        method.DeclarationSourceName.OrDefault() ?? name,
-                        PhysicalSignature(method.TypeParams.OrEmpty().Length,
-                            method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()), method.Ret.OrDefault(), refs),
+                {
+                    var nativeBase = method.ObjectOverride.OrDefault() || method.PendingOverrideNativeKey.HasValue
+                        || method.RequiresClrOverride.OrDefault() || DeclarationSignatureIdentity.HasSelectedClassSlot(method);
+                    var continuationSlot = method.SourceCallableVirtual && !method.PhysicalSlotBridge.OrDefault()
+                        && method.ExistentialCallable != ExistentialCallableRole.Forwarder
+                        && method.LocalMethodDefinition?.GeneratedFrom is { Role: MethodRole.Continuation };
+                    rows.Add(new(method, owner, package, method.DeclarationId.OrDefault(), name,
+                        method.DeclarationSourceName.OrDefault() ?? name, null,
                         method.ExplicitClrName.OrDefault(), generatedOwner || method.Generated.OrDefault(),
-                        !method.Abstract.OrDefault() && (method.IndependentAliasSlot.OrDefault() || ownerKind == "interface"
-                            || !method.Virtual.OrDefault() && !method.Override.OrDefault()
-                                && method.Overrides.OrEmpty().Length == 0),
+                        method.IndependentAliasSlot.OrDefault(),
                         method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, method.Static.OrDefault(),
                         method.PropertyName.OrDefault(), method.PropertyAccessor.OrDefault(),
                         // A kotlin.Any override implements its System.Object virtual: that base slot owns the
                         // spelling, so a same-signature ordinary member is the one displaced.
-                        method.ObjectOverride.OrDefault()
-                            || method.PendingOverrideNativeKey.HasValue || method.RequiresClrOverride.OrDefault()
-                            || method.ClrBaseImpls.OrEmpty().Length != 0 || DeclarationSignatureIdentity.HasSelectedClassSlot(method),
+                        nativeBase || method.ClrBaseImpls.OrEmpty().Length != 0, nativeBase,
                         method.ClrInterfaceImpls.OrEmpty().Length != 0 || method.Overrides.OrEmpty().Length != 0,
                         ownerKind == "interface", method.SignatureOverrideDeclarations.OrEmpty(),
                         method.Generated.OrDefault() && !method.ExtensionWrapper.OrDefault() && !method.IndependentAliasSlot.OrDefault()
-                            && !IsInheritedAwaitProjection(method.DeclarationId.OrDefault()),
-                        generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault())));
+                            && !continuationSlot && !IsInheritedAwaitProjection(method.DeclarationId.OrDefault()),
+                        generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault()), continuationSlot));
+                }
         }
         foreach (var root in physicalProjectionRoots)
         {
@@ -53,47 +94,53 @@ static partial class DeclarationIdentityBinding
                 Methods(owner.Methods.OrEmpty(), owner.Name.OrDefault() ?? facade + "/<anonymous>", null,
                     owner.Generated.OrDefault(), owner.Kind.OrDefault());
         }
-        return AllocatePhysicalNamesCore(rows, out semanticCarrierIds, displacedNames, refs);
+        return rows;
     }
 
-    static IReadOnlyDictionary<string, string> AllocatePhysicalNamesCore(
-        IReadOnlyList<NameAllocationRow> allDeclarations, out IReadOnlySet<string> semanticCarrierIds,
-        IDictionary<string, string> displacedNames, ReferenceMetadataIndex refs)
+    static bool InheritsName(NameAllocationRow row) =>
+        !row.FixedGeneratedName && !row.IndependentAlias && row.Id != null && row.OverrideIds.Length != 0;
+
+    static (string Name, bool ClassSlot) SelectedSlotName(NameAllocationRow row,
+        ILookup<string, NameAllocationRow> byId, Func<NameAllocationRow, string> nameOf,
+        Func<string, ReferencedDeclarationSlot> referencedSlot)
+    {
+        var slots = new List<(string Name, bool InterfaceOwner, bool Renamed)>();
+        foreach (var id in row.OverrideIds)
+        {
+            if (id == null) continue;
+            if (byId.Contains(id))
+            {
+                foreach (var ancestor in byId[id].Where(a => a.Owner != row.Owner))
+                {
+                    var name = nameOf(ancestor);
+                    slots.Add((name, ancestor.InterfaceOwner,
+                        row.ContinuationSlot ? name != row.Name : ancestor.Name == row.Name && name != ancestor.Name));
+                }
+            }
+            else if (!row.NativeBaseSlot && referencedSlot(id) is {} slot)
+                slots.Add((slot.Name, slot.IsInterface,
+                    (row.ContinuationSlot || row.Accessor != null || row.Name == row.SourceName) && slot.Name != row.Name));
+        }
+        var classSlot = slots.Any(slot => !slot.InterfaceOwner);
+        if (row.NativeBaseSlot || row.ExplicitName != null) return (null, classSlot);
+        // Reuse the selected class slot. Interface-only slots may agree on a
+        // spelling or retain distinct spellings through their exact MethodImpls.
+        var selected = slots.Where(slot => !classSlot || !slot.InterfaceOwner).ToArray();
+        var inherited = selected.Select(slot => slot.Name).Distinct(StringComparer.Ordinal).ToArray();
+        return (inherited.Length == 1 && selected.Any(slot => slot.Renamed) ? inherited[0] : null, classSlot);
+    }
+
+    static IReadOnlyDictionary<string, string> ResolvePreferredNames(IReadOnlyList<NameAllocationRow> allDeclarations,
+        Func<string, ReferencedDeclarationSlot> referencedSlot)
     {
         var declarations = allDeclarations.Where(declaration => declaration.Id != null).ToArray();
-        var carrierIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var group in declarations.GroupBy(d => (d.Owner, d.Name, d.Sig)))
-        {
-            var ids = group.Select(d => d.Id).Distinct(StringComparer.Ordinal).ToArray();
-            if (ids.Length > 1)
-                foreach (var id in ids) carrierIds.Add(id);
-        }
-        // An identity-selected call is validated against the selected declaration, never structurally rebound. Keep
-        // the Kotlin signature for every same-source-name family whose members have the same callable scalar shape,
-        // even when their final CLR parameter types remain distinct. The reflected spelling alone cannot validate
-        // Kotlin/CLR projections such as List<T> -> IReadOnlyList<T>, and this is precisely the family in which a
-        // shape-only fallback could otherwise select a sibling overload.
-        foreach (var group in declarations.GroupBy(declaration => (
-                     declaration.Owner,
-                     declaration.SourceName,
-                     declaration.MethodArity,
-                     declaration.ParamCount,
-                     declaration.IsStatic)))
-        {
-            var ids = group.Select(declaration => declaration.Id).Distinct(StringComparer.Ordinal).ToArray();
-            if (ids.Length > 1)
-                foreach (var id in ids) carrierIds.Add(id);
-        }
-
         foreach (var declaration in allDeclarations.Where(declaration => declaration.ExplicitName != null))
         {
             ValidateExplicitName(declaration.ExplicitName, declaration.Owner, declaration.SourceName);
-            if (declaration.Id == null || !declaration.IndependentName)
+            if (declaration.Id == null || (!declaration.IndependentAlias &&
+                (declaration.OverrideIds.Length != 0 || declaration.HasBaseSlot || declaration.HasInterfaceSlot)))
                 throw new InvalidOperationException(
-                    $"bir2cir: @ClrName on '{declaration.Owner}.{declaration.SourceName}' cannot be applied " +
-                    "independently because the declaration has no independent physical-name allocation (for example, " +
-                    "an open/override family or a local implementation artifact); complete slot-wide explicit-name " +
-                    "propagation is not supported");
+                    $"bir2cir: @ClrName/@JvmName on '{declaration.Owner}.{declaration.SourceName}': only the declaration introducing the slot may name it");
         }
 
         var explicitByAllocationId = declarations
@@ -123,8 +170,19 @@ static partial class DeclarationIdentityBinding
             return declaration.Name;
         }
 
+        var byId = declarations.ToLookup(declaration => declaration.Id);
+        var preferred = new Dictionary<NameAllocationRow, string>();
+        var selecting = new HashSet<NameAllocationRow>();
+        string SelectName(NameAllocationRow row)
+        {
+            if (preferred.TryGetValue(row, out var name)) return name;
+            if (!selecting.Add(row)) throw new InvalidOperationException($"Cyclic override name allocation for '{row.Id}'");
+            name = InheritsName(row) ? SelectedSlotName(row, byId, SelectName, referencedSlot).Name : null;
+            selecting.Remove(row);
+            return preferred[row] = name ?? AllocatedName(row);
+        }
         var candidatesById = declarations
-            .Select(declaration => (declaration.Id, Name: AllocatedName(declaration)))
+            .Select(declaration => (declaration.Id, Name: SelectName(declaration)))
             .GroupBy(candidate => candidate.Id, StringComparer.Ordinal);
         var physicalById = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var candidates in candidatesById)
@@ -136,8 +194,7 @@ static partial class DeclarationIdentityBinding
                     + string.Join(", ", names.OrderBy(x => x, StringComparer.Ordinal)));
             physicalById.Add(candidates.Key, names[0]);
         }
-        // A non-owner-dependent existential slot is the same CLR contract as its source MethodDef, not a second
-        // independently named implementation. Propagate an explicit source name to that slot.
+        // An existential slot retaining the source spelling follows that MethodDef's preferred name.
         foreach (var slot in declarations.Where(declaration =>
                      declaration.Id.Contains(ExistentialSlotMarker, StringComparison.Ordinal)
                      && declaration.Name == declaration.SourceName))
@@ -148,6 +205,39 @@ static partial class DeclarationIdentityBinding
                 continue;
             if (sourcePhysical != slot.SourceName && slotPhysical == slot.SourceName)
                 physicalById[slot.Id] = sourcePhysical;
+        }
+        return physicalById;
+    }
+
+    static IReadOnlyDictionary<string, string> AllocatePhysicalNamesCore(
+        IReadOnlyList<NameAllocationRow> allDeclarations, IReadOnlyDictionary<string, string> preferredNames,
+        Func<string, ReferencedDeclarationSlot> referencedSlot, out IReadOnlySet<string> semanticCarrierIds,
+        IDictionary<string, string> displacedNames)
+    {
+        var declarations = allDeclarations.Where(declaration => declaration.Id != null).ToArray();
+        var physicalById = new Dictionary<string, string>(preferredNames, StringComparer.Ordinal);
+        var carrierIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in declarations.GroupBy(d => (d.Owner, d.Name, d.Sig)))
+        {
+            var ids = group.Select(d => d.Id).Distinct(StringComparer.Ordinal).ToArray();
+            if (ids.Length > 1)
+                foreach (var id in ids) carrierIds.Add(id);
+        }
+        // An identity-selected call is validated against the selected declaration, never structurally rebound. Keep
+        // the Kotlin signature for every same-source-name family whose members have the same callable scalar shape,
+        // even when their final CLR parameter types remain distinct. The reflected spelling alone cannot validate
+        // Kotlin/CLR projections such as List<T> -> IReadOnlyList<T>, and this is precisely the family in which a
+        // shape-only fallback could otherwise select a sibling overload.
+        foreach (var group in declarations.GroupBy(declaration => (
+                     declaration.Owner,
+                     declaration.SourceName,
+                     declaration.MethodArity,
+                     declaration.ParamCount,
+                     declaration.IsStatic)))
+        {
+            var ids = group.Select(declaration => declaration.Id).Distinct(StringComparer.Ordinal).ToArray();
+            if (ids.Length > 1)
+                foreach (var id in ids) carrierIds.Add(id);
         }
         // CLR MethodDef collisions are owner-local, but dll2klib merges file facades back into one Kotlin package.
         // Preserve semantic signatures for a same-package/source-name pair that shares a physical signature across
@@ -170,6 +260,9 @@ static partial class DeclarationIdentityBinding
             physicalById[id] = name;
             displacedNames[id] = name;
         }
+        foreach (var declaration in declarations)
+            if (NameOf(declaration) != declaration.Name)
+                displacedNames[declaration.Id] = NameOf(declaration);
         // Resolve accessor/function spelling conflicts only after erasure. A
         // separate override or explicit name is a contract, not an overload to
         // silently rename. The final check still rejects irreconcilable contracts.
@@ -188,31 +281,13 @@ static partial class DeclarationIdentityBinding
             var rows = rowsByOwner[owner];
             var baseBound = new HashSet<string>(StringComparer.Ordinal);
             // An object expression has a generated owner but user-authored overrides.
-            foreach (var d in rows.Where(d => !d.FixedGeneratedName && d.Id != null && d.OverrideIds.Length != 0))
+            foreach (var d in rows.Where(InheritsName))
             {
                 var ancestors = d.OverrideIds.SelectMany(id => byId[id]).Where(a => a.Owner != owner).ToArray();
                 foreach (var a in ancestors) AllocateOwner(a.Owner);
-                var classSlots = ancestors.Where(a => !a.InterfaceOwner).ToArray();
-                if (classSlots.Length != 0) baseBound.Add(d.Id);
-                else if (!d.HasBaseSlot && d.ExplicitName == null && !d.IndependentName && refs != null
-                    && (d.Accessor != null || d.Name == d.SourceName))
-                {
-                    foreach (var id in d.OverrideIds)
-                    {
-                        if (byId.Contains(id) || !refs.TryDeclarationSignatureSlot(id, out var slot, requireOverridable: true)
-                            || slot.IsInterface || slot.SignatureAllocated) continue;
-                        baseBound.Add(d.Id);
-                        if (d.Name != slot.Name) Displace(d.Id, slot.Name);
-                        break;
-                    }
-                }
-                // Do not leave a derived ReuseSlot method on its old name: it
-                // could silently override the sibling that retained that name.
-                var inherited = (classSlots.Length == 0 ? ancestors : classSlots)
-                    .Where(a => displacedNames.ContainsKey(a.Id) && a.Name == d.Name)
-                    .Select(NameOf).Distinct(StringComparer.Ordinal).ToArray();
-                if (inherited.Length == 1 && !d.HasBaseSlot && d.ExplicitName == null)
-                    Displace(d.Id, inherited[0]);
+                var (inherited, hasClassSlot) = SelectedSlotName(d, byId, NameOf, referencedSlot);
+                if (hasClassSlot) baseBound.Add(d.Id);
+                if (inherited != null && inherited != NameOf(d)) Displace(d.Id, inherited);
             }
             var occupied = rows.Select(d => (Name: NameOf(d), d.Sig)).ToHashSet();
             foreach (var group in rows.GroupBy(d => (Name: NameOf(d), d.Sig)).Where(g => g.Skip(1).Any())

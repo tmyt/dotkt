@@ -3,4 +3,7 @@ open class ClrNameOpenBase {
     open fun member(): Int = 1
 }
 
-fun main() = println(ClrNameOpenBase().member())
+class ClrNameOpenOverride : ClrNameOpenBase() {
+    @kotlin.clr.ClrName("renamed")
+    override fun member(): Int = 2
+}

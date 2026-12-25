@@ -79,6 +79,9 @@ the target and its omitted default arguments (#2737).
 Fixed nested suspend lambdas capturing a later generic argument or both
 class and method type parameters across inline wrappers (#2742, #2668).
 
+Allowed `@ClrName` on open and abstract Kotlin slot declarations, including
+interface methods and accessors, while preserving override dispatch (#2778).
+
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
 
