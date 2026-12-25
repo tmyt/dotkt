@@ -4939,6 +4939,7 @@ data class BirCallableReference(
     val target: BirCallableReferenceTarget,
     val bound: List<BirCallableReferenceBinding>,
     val invocation: BirExpression,
+    val adaptation: BirCallableReferenceAdaptation? = null,
     val hasLexicalCaptures: Boolean? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
@@ -4957,6 +4958,10 @@ data class BirCallableReference(
             item0.writeJson(output, localOrdinals)
         }
         output.append(']')
+        adaptation?.let { value ->
+            output.append(",\"adaptation\":")
+            value.writeJson(output, localOrdinals)
+        }
         hasLexicalCaptures?.let { value ->
             output.append(",\"hasLexicalCaptures\":")
             output.append(value)
@@ -5032,6 +5037,77 @@ data class BirCallableReferenceBinding(
         output.append(position)
         if (hasField) output.append(','); hasField = true; output.append("\"value\":")
         value.writeJson(output, localOrdinals)
+        output.append('}')
+    }
+}
+
+data class BirCallableReferenceAdaptation(
+    val arguments: List<BirCallableReferenceAdaptationArgument>,
+    val discardsResult: Boolean? = null,
+    val suspendConversion: Boolean? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"arguments\":")
+        output.append('[')
+        arguments.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output, localOrdinals)
+        }
+        output.append(']')
+        discardsResult?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"discardsResult\":")
+            output.append(value)
+        }
+        suspendConversion?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"suspendConversion\":")
+            output.append(value)
+        }
+        output.append('}')
+    }
+}
+
+data class BirCallableReferenceAdaptationArgument(
+    val input: Int? = null,
+    val vararg: List<BirCallableReferenceAdaptationElement>? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
+        output.append("{")
+        var hasField = false
+        input?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"input\":")
+            output.append(value)
+        }
+        vararg?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"vararg\":")
+            output.append('[')
+            value.forEachIndexed { index0, item0 ->
+                if (index0 > 0) output.append(',')
+                item0.writeJson(output, localOrdinals)
+            }
+            output.append(']')
+        }
+        output.append('}')
+    }
+}
+
+data class BirCallableReferenceAdaptationElement(
+    val input: Int,
+    val spread: Boolean? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"input\":")
+        output.append(input)
+        spread?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"spread\":")
+            output.append(value)
+        }
         output.append('}')
     }
 }

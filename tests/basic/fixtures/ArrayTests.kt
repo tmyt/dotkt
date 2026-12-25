@@ -308,6 +308,12 @@ class ArrayTests {
         assertEquals("[0, 3, 6, 9]", IntArray(4, init).toList().toString())
         val factory: () -> (Int) -> Int = { init }
         assertEquals(6, Array(3, factory())[2])
+        val zeroed: (Int) -> IntArray = ::IntArray
+        val sameZeroed: (Int) -> IntArray = ::IntArray
+        val initialized: (Int, (Int) -> Int) -> IntArray = ::IntArray
+        check(zeroed(3).toList() == listOf(0, 0, 0))
+        check(initialized(4, init)[3] == 9)
+        check(mutableListOf(zeroed).remove(sameZeroed))
     }
 
     @TestAttribute

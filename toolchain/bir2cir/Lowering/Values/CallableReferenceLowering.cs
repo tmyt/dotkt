@@ -12,7 +12,8 @@ static class CallableReferenceLowering
     static readonly TypeNode.Fqn Text = new("System.String");
     static readonly TypeNode.Fqn Integer = new("System.Int32");
     static readonly TypeNode.Fqn Boolean = new("System.Boolean");
-    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await, Comparison }
+    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await, Comparison, ProjectedMethod, Adapted, CharacterSequence }
+    enum AdaptationArgument { Omitted, Input, Vararg }
 
     internal static void MaterializeViews(BirFileDeclaration file, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, MemberCallSubstitution.LocalIntrinsic> localIntrinsics)
@@ -32,6 +33,10 @@ static class CallableReferenceLowering
                     ProtocolToken(ProtocolFamily.Comparison,
                         [MethodToken(target, refs, localIntrinsics),
                          MethodToken(target with { NativeKey = paired }, refs, localIntrinsics)]),
+                // The selected projected operation is a different Kotlin
+                // declaration from a direct reference to its backing MethodDef.
+                "nativeMethod" when target.ExternalMember.HasValue =>
+                    ProtocolToken(ProtocolFamily.ProjectedMethod, [MethodToken(target, refs, localIntrinsics)]),
                 "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(target, refs, localIntrinsics),
                 "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
                 "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
@@ -43,6 +48,9 @@ static class CallableReferenceLowering
                     refs.AwaitReferenceMethods(AwaitProtocol.Decode(target.AwaitProtocol.Value)), refs),
                 _ => throw new InvalidOperationException("An executable callable reference has no selected target"),
             };
+            var adaptation = reference.Adaptation.OrDefault();
+            if (adaptation != null && token is not BirConstant { Value.Value: BirLiteral.NullLiteral })
+                token = AdaptedToken(token, adaptation);
             var bindingInputs = reference.Bound.Value;
             IEnumerable<TypeNode> ownerArguments = target.Owner.OrDefault() switch {
                 TypeNode.Fqn enumOwner when target.Kind.Value == "flagsOperation" =>
@@ -64,7 +72,9 @@ static class CallableReferenceLowering
             var call = LocalRuntimeStaticCalls.KotlinGenericCall(FunctionValueRepresentation.FunctionRuntime,
                 "kotlinCallableReference", helper, helper, [reflectionResult], Object,
                 new BirCast { Type = Object, E = OptionalField<IBirExpression>.Of(invocation) },
-                TextValue(reference.SourceName.Value),
+                adaptation == null ? TextValue(reference.SourceName.Value) : new BirConstant {
+                    Type = Text, Value = new BirLiteral.NullLiteral(),
+                },
                 Number(shape.DelegateParams.Length),
                 BooleanValue(shape.Suspend), token,
                 Vector(reflectionType, token is BirConstant { Value.Value: BirLiteral.NullLiteral } ? [] :
@@ -90,6 +100,40 @@ static class CallableReferenceLowering
     // compiler operation role; the separate type vector owns applications.
     static BirNewArray ProtocolToken(ProtocolFamily family, IEnumerable<IBirExpression> identities) =>
         Vector(Object, identities.Prepend(Number((int)family)));
+
+    static BirNewArray AdaptedToken(IBirExpression token, BirCallableReferenceAdaptation adaptation)
+    {
+        // Compare one flat vector, including the selected declaration's
+        // protocol identity when it has more than one CLR slot.
+        IBirExpression[] selection = token is BirNewArray protocol ? protocol.Elems.Value : [token];
+        IEnumerable<IBirExpression> Identity()
+        {
+            yield return Number(selection.Length);
+            foreach (var entry in selection) yield return entry;
+            yield return BooleanValue(adaptation.DiscardsResult.OrDefault());
+            yield return BooleanValue(adaptation.SuspendConversion.OrDefault());
+            foreach (var argument in adaptation.Arguments.Value)
+            {
+                if (argument.Input.HasValue)
+                {
+                    yield return Number((int)AdaptationArgument.Input);
+                    yield return Number(argument.Input.Value);
+                }
+                else if (argument.Vararg.HasValue)
+                {
+                    yield return Number((int)AdaptationArgument.Vararg);
+                    yield return Number(argument.Vararg.Value.Length);
+                    foreach (var element in argument.Vararg.Value)
+                    {
+                        yield return Number(element.Input.Value);
+                        yield return BooleanValue(element.Spread.OrDefault());
+                    }
+                }
+                else yield return Number((int)AdaptationArgument.Omitted);
+            }
+        }
+        return ProtocolToken(ProtocolFamily.Adapted, Identity());
+    }
 
     static BirNewArray MethodProtocolToken(ProtocolFamily family, IEnumerable<System.Reflection.MethodInfo> methods,
         ReferenceMetadataIndex refs) =>
@@ -123,6 +167,12 @@ static class CallableReferenceLowering
     static IBirExpression MethodToken(BirCallableReferenceTarget target, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, MemberCallSubstitution.LocalIntrinsic> localIntrinsics)
     {
+        // This slot dispatches over CLR strings and nominal Kotlin receivers;
+        // the synthetic CLR interface MethodDef alone does not describe it.
+        if (target.Kind.Value == "kotlinMethod" && target.Owner.OrDefault() is TypeNode.Fqn text
+            && TypedCharSequenceIdentity.IsPhysicalCharSequence(text)
+            && LogicalText.SelectedCharacterSlot(target.DeclarationId.OrDefault()) is { } slot)
+            return ProtocolToken(ProtocolFamily.CharacterSequence, [Number((int)slot)]);
         if (target.DeclarationId.OrDefault() is { } id && (localIntrinsics.ContainsKey(id) ||
             refs.TryDeclarationClrBinding(id, target.Owner.OrDefault() as TypeNode.Fqn, out _)))
             return ErasedStdlibToken(target, refs);
@@ -131,8 +181,7 @@ static class CallableReferenceLowering
             // These Kotlin operation owners have no corresponding MethodDef of
             // their own. The executable adapter still has the selected meaning.
             if (owner is TypeNode.Array) return ErasedStdlibToken(target, refs);
-            if (owner is TypeNode.Fqn alias && (refs.IsAliasedOwner(alias)
-                || BirTypeLowering.UsesCompilerVocabulary(alias) && AliasHelperHoist.IsNativeArrayOwner(alias.Name)))
+            if (owner is TypeNode.Fqn alias && HasErasedOwner(alias, refs))
                 target = target with { Kind = "erasedMethod" };
         }
         return new BirMethodDefinition {
@@ -160,7 +209,7 @@ static class CallableReferenceLowering
 
     static IBirExpression ConstructorToken(BirCallableReferenceTarget target, ReferenceMetadataIndex refs)
     {
-        if (target.Kind.Value == "kotlinConstructor" && target.Owner.Value is TypeNode.Fqn alias && refs.IsAliasedOwner(alias))
+        if (target.Kind.Value == "kotlinConstructor" && target.Owner.Value is TypeNode.Fqn alias && HasErasedOwner(alias, refs))
             return refs.ErasedStdlibCallableRow(refs.SelectedCallableReferenceConstructor(alias, target.DeclarationId.Value))
                 is { } row ? Number(row) : Null();
         return new BirConstructorDefinition {
@@ -169,6 +218,9 @@ static class CallableReferenceLowering
             Ret = ClrMemberReferences.ConstructorHandleResult(refs),
         };
     }
+
+    static bool HasErasedOwner(TypeNode.Fqn owner, ReferenceMetadataIndex refs) => refs.IsAliasedOwner(owner)
+        || BirTypeLowering.UsesCompilerVocabulary(owner) && AliasHelperHoist.IsNativeArrayOwner(owner.Name);
 
     // Read the open definition. The closed application is an independent
     // operand vector, not the declaring TypeDef's value-carrier projection.

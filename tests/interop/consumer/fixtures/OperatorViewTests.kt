@@ -2,6 +2,7 @@ import NUnit.Framework.TestAttribute
 import OperatorViews.*
 import ExplicitOperators.*
 import kotlin.clr.byref
+import kotlin.reflect.KFunction
 
 private infix fun Bits.and(right: Operand<Double>): Double = right.Value + 1.0
 
@@ -139,5 +140,10 @@ class OperatorViewTests {
         check((a and Operand<Double>(2.0)) == 3.0)
         val inverse: () -> Bits = a::inv
         check(inverse().Value == -2)
+        val raw: (Bits) -> Boolean = Bits::op_LogicalNot
+        val projected: (Bits) -> Boolean = Bits::not
+        check(raw(Bits(0)) && projected(Bits(0)))
+        check(((raw as Any) as KFunction<*>).name == "op_LogicalNot")
+        check(((projected as Any) as KFunction<*>).name == "not")
     }
 }
