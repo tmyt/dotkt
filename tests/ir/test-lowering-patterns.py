@@ -50,5 +50,15 @@ class PatternTests(unittest.TestCase):
         block['stmts'].append({'k': 'setLocal', 'operand': local, 'value': init})
         self.assertTrue(self.evaluate(block, 'ir_call_operands | .recv == ir_local(0) and .args == [ir_arg(0)]'))
 
+    def test_receiver_write_precedes_the_staged_argument_read(self):
+        staged = {'kind': 'local', 'index': 0}
+        original = {'k': 'const', 'value': {'a': 'i32', 'value': 42}}
+        updated = {'k': 'const', 'value': {'a': 'i32', 'value': 7}}
+        receiver = {'k': 'valueBlock', 'stmts': [{'k': 'setLocal', 'operand': staged, 'value': updated}],
+                    'result': {'k': 'local', 'operand': {'kind': 'argument', 'index': 0}}}
+        block = {'k': 'valueBlock', 'stmts': [{'k': 'var', 'slot': 0, 'init': original}],
+                 'result': {'k': 'callInstance', 'recv': receiver, 'args': [{'k': 'local', 'operand': staged}]}}
+        self.assertTrue(self.evaluate(block, 'ir_call_operands | .args == [ir_local(0)]'))
+
 if __name__ == '__main__':
     unittest.main()

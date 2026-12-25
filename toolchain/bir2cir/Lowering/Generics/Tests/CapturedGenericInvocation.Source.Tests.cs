@@ -4,6 +4,36 @@ using DotKt.Cir;
 
 static partial class CapturedGenericInvocation
 {
+    static void LiveResultDisplayNamesSelfTest(ReferenceMetadataIndex refs)
+    {
+        var sourceParameter = new BirParameter { Name = "incoming", Type = Int };
+        var named = new BirVariable { Name = "emitter-display", Type = Int, SourceLocal = new BirSourceLocal { SourceName = "value" } };
+        var unnamed = new BirVariable { Type = Int };
+        var byref = new TypeNode.ByRef(Int);
+        var target = new BirMemberReference { DeclaringType = Object,
+            ReturnType = new TypeNode.ByRef(new TypeNode.Tv("method", 0)) };
+        var call = new BirCallStatic { Target = BirStaticTarget.Lowered(Object).Bound(target), TypeArgs = new TypeNode[] { Int },
+            MethodWitnessFacts = new[] { new BirMethodWitness { Argument = 0 } } };
+        var producer = new BirVariable { Name = "result", Type = byref, Init = new BirByRefOf { Inner = call } };
+        static BirExpressionStatement Read(BirLocalBinding binding) => new() { Expr = new BirLocal { Binding = binding } };
+        var enclosing = new BirFunctionDeclaration { Params = new[] { sourceParameter }, Ret = Int, Body = new IBirStatement[] {
+            named, unnamed, producer, Read(sourceParameter.Binding.Value), Read(named.Binding.Value), Read(unnamed.Binding.Value),
+        } };
+        var use = LiveResultUse.Find(enclosing, "Probe", [], false, refs,
+            new Dictionary<BirLocalBinding, TypeNode> { [sourceParameter.Binding.Value] = Int },
+            key => key == sourceParameter.Binding.Value ? sourceParameter.Name.Value : null,
+            () => "consume", finishFixed: true);
+        Require(use != null && use.TryClose(byref, [], refs, out _, out _), "a borrowed result did not select its continuation");
+        use.Replacement = new BirConstant { Type = Int, Value = new BirLiteral.IntegerLiteral(0) };
+        var continuation = use.Finish(_ => null, refs);
+        var parameters = continuation.Params.Value;
+        Require(parameters is [{ Name.Value: "result" }, { Name.Value: "incoming" }, { Name.Value: "value" }, { Name.IsPresent: false }]
+            && continuation.Body.Value.Select((statement, index) =>
+                statement is BirExpressionStatement { Expr.Value: BirByRefLoad { Ptr.Value: BirLocal input } }
+                && input.Binding == parameters[index + 1].Binding).All(selected => selected),
+            "borrowed continuation parameters lost source displays or the exact inputs");
+    }
+
     internal static void ScopedFixedFactsSelfTest(ReferenceMetadataIndex refs)
     {
         var iface = ReferenceMetadataIndex.ClrDefinitionType(typeof(IDisposable));
@@ -145,6 +175,7 @@ static partial class CapturedGenericInvocation
             "source capture witnesses must survive the metadata frontier");
         FrontierGuards();
         CapturedValueReceiverInvocation.SelfTest();
+        LiveResultDisplayNamesSelfTest(references);
 
         static void FrontierGuards()
         {

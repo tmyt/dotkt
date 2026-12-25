@@ -45,7 +45,7 @@ static partial class FBoundStarProjectionErasure
         var instance = new BirCallInstance { Target = BirInstanceTarget.Lowered(baseType), Method = "read", Recv = Inner(),
             Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = unit };
         var before = new BirSetLocal { Binding = outerSlot.Binding, Value = Inner() };
-        var declaration = new BirVariable { Name = "slot", Type = baseType, Init = Inner() };
+        var declaration = new BirVariable { Type = baseType, Init = Inner() };
         var after = new BirSetLocal { Binding = declaration.Binding, Value = Inner() };
         var scopedCall = Call(new TypeNode[] { baseType });
         var innerShadow = new BirVariable { Name = "inner", Type = other };

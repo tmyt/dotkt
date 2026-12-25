@@ -35,6 +35,24 @@ sealed partial class InlineExpansion
             || engine.IsAppLocalDelegate(linked))
             throw new InvalidOperationException("Inline delegate admission substituted a spelling match for the selected local declaration");
         engine.Pass.PendingHelpers.Clear();
+        var capture = new BirCaptureDescriptor { Name = "receiver", Type = foreignOwner, Outer = true, SourceFieldId = "selected-receiver" };
+        var selected = new BirFieldGet { Name = "renamed", Recv = new BirThis(), Outer = true, SourceFieldId = capture.SourceFieldId };
+        var namesakeField = selected with { Name = capture.Name, SourceFieldId = "unrelated-receiver" };
+        var unidentified = selected with { Name = capture.Name, SourceFieldId = default };
+        var separateReceiver = selected with { Recv = new BirLocal { Binding = new BirLocalBinding() } };
+        RebindSplicedOuterCaptures(new BirNewClosure {
+            Captures = new IBirExpression[] { new BirThis() },
+            SynthClass = new BirClosureDefinition {
+                Fields = new[] { capture },
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = selected },
+                    new BirExpressionStatement { Expr = namesakeField }, new BirExpressionStatement { Expr = unidentified },
+                    new BirExpressionStatement { Expr = separateReceiver } },
+            },
+        });
+        if (capture.Outer.IsPresent || selected.Outer.IsPresent || !namesakeField.Outer.OrDefault()
+            || !unidentified.Outer.OrDefault() || !separateReceiver.Outer.OrDefault())
+            throw new InvalidOperationException("Inline receiver rebinding used display spelling rather than selected capture storage");
+
         var label = new BirLabel { Id = 2 };
         var jump = new BirGoto { Id = 2 };
         var external = new BirGoto { Id = 99 };

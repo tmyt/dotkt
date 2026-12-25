@@ -93,7 +93,7 @@ static partial class UncheckedGenericCastReturnErasure
 
     static void RewriteSourceDeferredLocals(BirGraphValue node, DeclIndex index, Dictionary<BirLocalBinding, TypeNode.Tv> deferred)
     {
-        if (node is BirVariable { Name.HasValue: true, Type.HasValue: true, Type.Value: TypeNode.Tv variable,
+        if (node is BirVariable { Binding.HasValue: true, Type.HasValue: true, Type.Value: TypeNode.Tv variable,
                 Init.HasValue: true } local && local.Init.Value is BirGraphValue call
             && TryResolveSource(call, index, out var logical) && logical is TypeNode.Tv result && result == variable)
         {
