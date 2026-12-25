@@ -95,15 +95,15 @@ static partial class DeclarationSignatureIdentity
         foreach (var constructor in constructors) constructor.Params.Value[0].Type = obj;
         var plan = PlanForTest(captured);
         Require(plan.Parameters.Count == 4 && plan.Parameters.Values.All(types => types[0] is TypeNode.Mod), "nominal/constructor allocation missing");
-        var receiver = new BirLocal { Name = "receiver" };
-        var argument = new BirLocal { Name = "argument" };
+        var receiver = new BirLocal { Binding = new BirLocalBinding() };
+        var argument = new BirLocal { Binding = left.Params.Value[0].Binding };
         var call = new BirCallStatic {
             Target = BirStaticTarget.Kotlin("first"),
             Method = "keep", Args = new IBirExpression[] { argument } };
         var instance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, "first"), Method = "keep", Recv = receiver };
         var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(default, "first"), Method = "keep" };
         var openDelegate = new BirNewDelegate { DeclarationId = "first", Method = "keep" };
-        var boundDelegate = new BirNewBoundDelegate { DeclarationId = "first", Method = "keep", Recv = new BirLocal { Name = "bound" } };
+        var boundDelegate = new BirNewBoundDelegate { DeclarationId = "first", Method = "keep", Recv = new BirLocal { Binding = new BirLocalBinding() } };
         var creation = new BirNew { ConstructorDeclarationId = "first-ctor", Type = new TypeNode.Fqn("Constructed") };
         left.Body = new IBirStatement[] { new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = instance },
             new BirExpressionStatement { Expr = constrained }, new BirExpressionStatement { Expr = openDelegate },

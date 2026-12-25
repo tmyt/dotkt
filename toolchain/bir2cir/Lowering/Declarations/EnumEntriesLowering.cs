@@ -1,4 +1,3 @@
-using System.Threading;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -8,7 +7,6 @@ using DotKt.Cir;
 static class EnumEntriesLowering
 {
     const string Owner = "kotlin.enums.EnumEntriesCacheKt";
-    static int counter;
 
     public static BirGraphValue Apply(BirGraphValue node, Func<string, SourceModuleIndex.Declaration?> select,
         Func<SourceHelperCall, BirCallStatic> author, ReferenceMetadataIndex refs = null)
@@ -33,18 +31,18 @@ static class EnumEntriesLowering
         var read = author(new(Owner, "cachedEnumEntries", [any], [new BirClassReference { Type = enumType }], anyN));
         var create = author(new(Owner, "getOrCreateEnumEntries", [any, new TypeNode.Array(new TypeNode.Tv("method", 0))],
             [new BirClassReference { Type = enumType }, new BirEnumValues { Type = enumType }], entriesType, [enumType]));
-        var name = "__enumEntries$" + Interlocked.Increment(ref counter);
+        var cache = new BirVariable { Type = anyN, Init = read };
         return new BirValueBlock {
             Type = entriesType,
-            Stmts = new IBirStatement[] { new BirVariable { Name = name, Type = anyN, Init = read } },
+            Stmts = new IBirStatement[] { cache },
             Result = new BirConditional {
                 Cond = new BirObjectEquals {
-                    Lhs = new BirLocal { Name = name },
+                    Lhs = new BirLocal { Binding = cache.Binding },
                     Rhs = new BirConstant { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Nothing")),
                         Value = OptionalField<BirLiteral>.Null },
                 },
                 Then = create,
-                Else = new BirCast { Type = entriesType, E = new BirLocal { Name = name } },
+                Else = new BirCast { Type = entriesType, E = new BirLocal { Binding = cache.Binding } },
             },
         };
     }

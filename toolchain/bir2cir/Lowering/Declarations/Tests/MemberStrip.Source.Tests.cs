@@ -1,5 +1,6 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using DotKt.Cir;
 
 static partial class MemberStrip
 {
@@ -7,14 +8,18 @@ static partial class MemberStrip
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
-        BirFunctionDeclaration Method(string name, string id = null, bool captured = false) => new() {
-            Name = name, DeclarationId = id == null ? default : id, Static = true,
-            Params = Array.Empty<BirParameter>(), Ret = captured ? new TypeNode.Tv("method", 0) : text,
-            TypeParams = captured ? new[] { new BirTypeParameter { Name = "T" } } : Array.Empty<BirTypeParameter>(),
-            Body = captured ? new IBirStatement[] { new BirReturn { Value = new BirCast {
-                Type = new TypeNode.Tv("method", 0), E = new BirLocal { Name = "value", Sty = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) },
-            } } } : Array.Empty<IBirStatement>(),
-        };
+        BirFunctionDeclaration Method(string name, string id = null, bool captured = false)
+        {
+            var input = new BirParameter { Name = "value", Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) };
+            return new BirFunctionDeclaration {
+                Name = name, DeclarationId = id == null ? default : id, Static = true,
+                Params = captured ? new[] { input } : Array.Empty<BirParameter>(), Ret = captured ? new TypeNode.Tv("method", 0) : text,
+                TypeParams = captured ? new[] { new BirTypeParameter { Name = "T" } } : Array.Empty<BirTypeParameter>(),
+                Body = captured ? new IBirStatement[] { new BirReturn { Value = new BirCast {
+                    Type = new TypeNode.Tv("method", 0), E = new BirLocal { Binding = input.Binding, Sty = input.Type },
+                } } } : Array.Empty<IBirStatement>(),
+            };
+        }
         var prefix = Method("dropPrefix", "prefix");
         var captured = Method("dropCaptured", "captured", true);
         var retiredSibling = Method("dropSibling", "shared");
@@ -40,7 +45,7 @@ static partial class MemberStrip
         var metadata = new ReferenceDotKtMetadata();
         foreach (var (declaringOwner, stub) in new[] { ("Owner", prefix), ("Owner", captured), ("SiblingOwner", retiredSibling),
                 ("Owner", getter), ("Owner", obligation), ("Interface", ifaceMethod) })
-            metadata.Member(declaringOwner, new MemberBinding(declaringOwner, stub.Name.Value, 0, "bound", false, true,
+            metadata.Member(declaringOwner, new MemberBinding(declaringOwner, stub.Name.Value, stub.Params.OrEmpty().Length, "bound", false, true,
                 ParamTypeNodes: Array.Empty<TypeNode>(), DeclarationId: stub.DeclarationId.Value));
         metadata.Member("Owner", new MemberBinding("Owner", "keepCaptured", 0, "bound", false, true, ParamTypeNodes: Array.Empty<TypeNode>()));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);

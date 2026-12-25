@@ -13,11 +13,12 @@ static partial class CirDeclarationProjection
     {
         SelfTestTypedNullConstants();
         SelfTestEnumValueProjection();
-        JsonObject Local(string name) => new() { ["k"] = "local", ["name"] = name };
-        var sourceLocal = Local("receiver");
+        JsonObject Local(int binding) => new() { ["k"] = "local", ["binding"] = binding };
+        const int receiverKey = 4, argumentKey = 7, conditionKey = 11, alternateKey = 16;
+        var sourceLocal = Local(receiverKey);
         sourceLocal["sty"] = TypeJson.Fqn("Consumer");
         var source = new JsonObject {
-            ["k"] = "var", ["name"] = "temporary", ["type"] = TypeJson.Fqn("System.UInt64"),
+            ["k"] = "var", ["name"] = "temporary", ["binding"] = argumentKey, ["type"] = TypeJson.Fqn("System.UInt64"),
             [CallEvalLowering.ValueTemporaryKey] = true, ["role"] = "argument",
             ["init"] = new JsonObject { ["k"] = "const", ["type"] = TypeJson.Fqn("System.UInt64"),
                 ["value"] = -1L },
@@ -33,18 +34,18 @@ static partial class CirDeclarationProjection
             throw new InvalidOperationException("Physical executable constant did not use the typed scalar codec");
         var call = new JsonObject {
             ["k"] = "callInstance", ["method"] = "Read", ["target"] = new JsonObject { ["ownerType"] = TypeJson.Fqn("Consumer") },
-            ["recv"] = sourceLocal, ["args"] = new JsonArray(Local("temporary")),
+            ["recv"] = sourceLocal, ["args"] = new JsonArray(Local(argumentKey)),
             ["clrOwnerResolved"] = true, ["virtual"] = false,
             ["super"] = true, ["static"] = false, ["sty"] = TypeJson.Fqn("System.UInt64"), ["prop"] = "index-get",
             [GenericRepresentationPolicy.PhysicalDeclarationSignatureKey] = true,
             ["calleeParams"] = new JsonArray(TypeJson.Fqn("System.UInt64")),
             ["calleeRet"] = TypeJson.Fqn("System.UInt64"),
         };
-        var projected = (CirCallInstance)ReadCirNode(call);
+        var projected = (CirCallInstance)ReadCirNode(call, receiverKey, argumentKey);
         if (projected.CalleeParams.Value.Single() != new TypeNode.Fqn("System.UInt64")
             || projected.CalleeRet.Value != new TypeNode.Fqn("System.UInt64")
-            || projected.Recv is not CirLocal { Name: "receiver" }
-            || projected.Args.Single() is not CirLocal { Name: "temporary" }
+            || projected.Recv is not CirLocal { Operand.Kind: CirStorageKind.Argument, Operand.Index: 0 }
+            || projected.Args.Single() is not CirLocal { Operand.Kind: CirStorageKind.Argument, Operand.Index: 1 }
             || projected.Virtual.Value || call["clrOwnerResolved"]?.GetValue<bool>() != true)
             throw new InvalidOperationException("Executable projection changed exact call facts or evaluation edges");
         using var document = JsonDocument.Parse(JsonSerializer.Serialize<ICirExpression>(projected, AttributeJson.Options));
@@ -62,38 +63,39 @@ static partial class CirDeclarationProjection
             ["sig"] = new JsonArray(TypeJson.Fqn("System.UInt64")),
             ["argTypes"] = new JsonArray(TypeJson.Fqn("System.UInt64")),
             ["dynRet"] = TypeJson.Fqn("System.UInt64"), ["virtual"] = false,
-            ["args"] = new JsonArray(Local("temporary")),
+            ["args"] = new JsonArray(Local(argumentKey)),
         };
-        var staticCall = (CirCallStatic)ReadCirNode(staticSource);
+        var staticCall = (CirCallStatic)ReadCirNode(staticSource, argumentKey);
         var castSource = new JsonObject {
             ["k"] = "cast", ["type"] = TypeJson.Fqn("System.Object"),
-            ["sty"] = TypeJson.Fqn("System.Object"), ["e"] = Local("temporary"),
+            ["sty"] = TypeJson.Fqn("System.Object"), ["e"] = Local(argumentKey),
         };
         var objectSource = new JsonObject {
-            ["k"] = "objMethod", ["method"] = "ToString", ["recv"] = Local("receiver"), ["anySlot"] = true,
+            ["k"] = "objMethod", ["method"] = "ToString", ["recv"] = Local(receiverKey), ["anySlot"] = true,
         };
         if (staticCall.Sig.Value.Single() != new TypeNode.Fqn("System.UInt64")
-            || ReadCirNode(castSource) is not CirCast { Type: TypeNode.Fqn { Name: "System.Object" } }
-            || ReadCirNode(objectSource) is not CirObjectMethod { Method: "ToString" })
+            || ReadCirNode(castSource, argumentKey) is not CirCast { Type: TypeNode.Fqn { Name: "System.Object" } }
+            || ReadCirNode(objectSource, receiverKey) is not CirObjectMethod { Method: "ToString" })
             throw new InvalidOperationException("Consuming source typing facts changed an established physical operation");
         var constrainedSource = new JsonObject {
             ["k"] = "constrainedCall", ["method"] = "Read", ["localMethodDefinitionSlot"] = 0,
             ["target"] = new JsonObject { ["iface"] = TypeJson.Fqn("ISlot") },
-            ["recvType"] = TypeJson.Write(new TypeNode.Tv("method", 0)), ["recv"] = Local("receiver"),
+            ["recvType"] = TypeJson.Write(new TypeNode.Tv("method", 0)), ["recv"] = Local(receiverKey),
             ["args"] = new JsonArray(), ["argTypes"] = new JsonArray(), ["calleeParams"] = new JsonArray(),
         };
         var linked = BirGraphDom.ReadBirConstrainedCall(constrainedSource);
         linked.LocalMethodDefinition = new MethodDefinitionIdentity();
-        if (new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true))
-                .ProjectCirConstrainedCall(linked) is not { Method: "Read", CalleeParams.Value.Length: 0, LocalMethodDefinitionSlot.Value: 0 })
+        if (ProjectFixtureBody(Fixture(linked, new BirParameter { Binding = ((BirLocal)linked.Recv.Value).Binding,
+                Type = new TypeNode.Tv("method", 0) }))
+            is not CirConstrainedCall { Method: "Read", CalleeParams.Value.Length: 0, LocalMethodDefinitionSlot.Value: 0 })
             throw new InvalidOperationException("Consuming argument source types changed a constrained call's physical signature");
         foreach (var method in new[] { "ToString", "GetHashCode", "Equals" })
         {
             var enumCall = new JsonObject {
                 ["k"] = "callInstance", ["method"] = method,
                 ["target"] = new JsonObject { ["kind"] = "objectSlot", ["ownerType"] = TypeJson.Fqn("SampleEnum"), ["anySlot"] = true },
-                ["recv"] = Local("receiver"),
-                ["args"] = method == "Equals" ? new JsonArray(Local("other")) : new JsonArray(),
+                ["recv"] = Local(receiverKey),
+                ["args"] = method == "Equals" ? new JsonArray(Local(argumentKey)) : new JsonArray(),
                 ["argTypes"] = method == "Equals" ? new JsonArray(TypeJson.Fqn("System.Object")) : new JsonArray(),
             };
             var statement = new BirExpressionStatement {
@@ -105,9 +107,14 @@ static partial class CirDeclarationProjection
             EnumMemberBinding.Apply(enumFile, new HashSet<string> { "SampleEnum" }, (_, _, _, _, _) => false);
             // The selected Any-slot fact is retained for the later equality/Object-slot consumer.
             ((BirObjectMethod)statement.Expr.Value).AnySlot = default;
-            var enumSlot = (CirObjectMethod)ReadCirNode(((BirGraphValue)statement.Expr.Value).ToDom());
-            if (enumSlot.Method != method || enumSlot.Recv is not CirLocal { Name: "receiver" }
-                || (method == "Equals" && enumSlot.Arg.Value is not CirLocal { Name: "other" }))
+            var enumRead = (BirObjectMethod)statement.Expr.Value;
+            var enumReceiver = new BirParameter { Binding = ((BirLocal)enumRead.Recv.Value).Binding, Type = new TypeNode.Fqn("SampleEnum") };
+            var enumInputs = enumRead.Arg.OrDefault() is BirLocal other
+                ? new[] { enumReceiver, new BirParameter { Binding = other.Binding, Type = new TypeNode.Fqn("System.Object") } }
+                : new[] { enumReceiver };
+            var enumSlot = (CirObjectMethod)ProjectFixtureBody(Fixture(enumRead, enumInputs));
+            if (enumSlot.Method != method || enumSlot.Recv is not CirLocal { Operand.Kind: CirStorageKind.Argument, Operand.Index: 0 }
+                || (method == "Equals" && enumSlot.Arg.Value is not CirLocal { Operand.Kind: CirStorageKind.Argument, Operand.Index: 1 }))
                 throw new InvalidOperationException("Enum object-slot binding changed an operand or retained call-only facts");
         }
         var metadataOnly = new CirFileDeclaration {
@@ -123,25 +130,25 @@ static partial class CirDeclarationProjection
             throw new InvalidOperationException("A metadata-only facade literal became a native runtime value");
         var malformedOptional = new JsonObject {
             ["k"] = "callInstance", ["method"] = "Read", ["target"] = new JsonObject { ["ownerType"] = TypeJson.Fqn("Consumer") },
-            ["recv"] = Local("receiver"), ["args"] = new JsonArray(), ["virtual"] = null,
+            ["recv"] = Local(receiverKey), ["args"] = new JsonArray(), ["virtual"] = null,
         };
         try
         {
-            ReadCirNode(malformedOptional);
+            ReadCirNode(malformedOptional, receiverKey);
             throw new InvalidOperationException("An explicit null became a physical dispatch boolean");
         }
         catch (FormatException) { }
         var suspendType = JsonNode.Parse("""{"t":"fn","suspend":true,"params":[],"ret":{"t":"fqn","name":"kotlin.Int"}}""")!;
         foreach (var stashed in new[] { false, true })
         foreach (var expression in new JsonObject[] {
-            new() { ["k"] = "cond", ["type"] = suspendType.DeepClone(), ["cond"] = Local("condition"),
-                ["then"] = Local("first"), ["else"] = Local("second") },
+            new() { ["k"] = "cond", ["type"] = suspendType.DeepClone(), ["cond"] = Local(conditionKey),
+                ["then"] = Local(argumentKey), ["else"] = Local(alternateKey) },
             new() { ["k"] = "callStatic", ["target"] = new JsonObject(), ["method"] = "keep", ["ret"] = suspendType.DeepClone(),
-                ["args"] = new JsonArray(Local("value")) },
+                ["args"] = new JsonArray(Local(argumentKey)) },
             new() { ["k"] = "callStatic", ["target"] = new JsonObject(), ["method"] = "fail", ["ret"] = TypeJson.Fqn("kotlin.Nothing"),
                 ["args"] = new JsonArray() },
-            new() { ["k"] = "var", ["name"] = "block", ["type"] = suspendType.DeepClone(), ["init"] = Local("value") },
-            new() { ["k"] = "cast", ["type"] = suspendType.DeepClone(), ["e"] = Local("value") },
+            new() { ["k"] = "var", ["name"] = "block", ["binding"] = 20, ["type"] = suspendType.DeepClone(), ["init"] = Local(argumentKey) },
+            new() { ["k"] = "cast", ["type"] = suspendType.DeepClone(), ["e"] = Local(argumentKey) },
         })
         {
             if (stashed)
@@ -154,8 +161,18 @@ static partial class CirDeclarationProjection
                 new BirFunctionDeclaration { Name = "probe", Body = new[] { statement } },
             } };
             BirTypeLowering.Apply(sourceFile, new BirTypeLowering.PhysicalTypeContext(null, aliases: new Dictionary<string, string> { ["kotlin.Nothing"] = "object" }));
+            var fixture = sourceFile.Methods.Value.Single();
+            fixture.Name = "probe";
+            fixture.Ret = new TypeNode.Fqn("System.Void");
+            var free = new HashSet<BirLocalBinding>();
+            owning.Visit(child => {
+                if (child is BirLocal input) free.Add(input.Binding.Value);
+            });
+            fixture.Params = free.Select(binding => new BirParameter {
+                Binding = binding, Type = new TypeNode.Fqn("System.Object"),
+            }).ToArray();
             var lowered = owning.ToDom();
-            var node = ReadCirNode(lowered);
+            var node = ProjectFixtureBody(fixture);
             if (node.Tag != expression["k"]!.GetValue<string>()
                 || lowered.AsObject().ContainsKey("suspendFnType")
                 || lowered.AsObject().ContainsKey("retSuspendFnType")
@@ -174,8 +191,10 @@ static partial class CirDeclarationProjection
             var accessor = selected.Name;
             var key = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(eventPe.GetMetadataReader(),
                 MetadataTokens.MethodDefinitionHandle(selected.MetadataToken & 0xffffff));
-            var receiver = new BirLocal { Name = "receiver" };
-            var handler = new BirLocal { Name = "handler" };
+            var receiverInput = new BirParameter { Name = "event", Type = eventOwner };
+            var handlerInput = new BirParameter { Name = "event", Type = new TypeNode.Fqn("System.Object") };
+            var receiver = new BirLocal { Binding = receiverInput.Binding };
+            var handler = new BirLocal { Binding = handlerInput.Binding };
             BirGraphValue typedOperation = add ? new BirEventAdd {
                 Type = eventOwner, Event = "DisplayOnly", Static = false, NativeDeclaringOwner = eventOwner, NativeMethodKey = key,
                 Recv = OptionalField<IBirExpression>.Of(receiver), Handler = OptionalField<IBirExpression>.Of(handler), HandlerExact = true,
@@ -185,7 +204,7 @@ static partial class CirDeclarationProjection
             };
             ClrMemberResolution.Apply(typedOperation, interopReferences, new HashSet<string>());
             ForeignNullableGenericCrossing.Check(typedOperation, "event-boundary");
-            var projectedEvent = (ICirExpression)new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true)).ProjectNode(typedOperation);
+            var projectedEvent = (ICirExpression)ProjectFixtureBody(Fixture((IBirExpression)typedOperation, receiverInput, handlerInput));
             using var physicalEvent = JsonDocument.Parse(JsonSerializer.Serialize(projectedEvent, AttributeJson.Options));
             var value = physicalEvent.RootElement;
             var member = value.GetProperty("memberRef");
@@ -200,7 +219,8 @@ static partial class CirDeclarationProjection
                 || handlerView.GetProperty("k").GetString() != "cast"
                 || handlerView.GetProperty("type").GetProperty("name").GetString() != "System.EventHandler"
                 || handlerView.GetProperty("e").GetProperty("k").GetString() != "local"
-                || handlerView.GetProperty("e").GetProperty("name").GetString() != "handler")
+                || handlerView.GetProperty("e").GetProperty("operand").GetProperty("kind").GetString() != "argument"
+                || handlerView.GetProperty("e").GetProperty("operand").GetProperty("index").GetInt32() != 1)
                 throw new InvalidOperationException("Event projection lost its exact physical accessor or handler");
             foreach (var fact in new[] { "event", "eventDeclarationId", "nativeDeclaringOwner", "nativeMethodKey",
                 "delegateType", DeclarationIdentityBinding.Key, "memberVisibility" })
@@ -220,6 +240,7 @@ static partial class CirDeclarationProjection
         foreach (var result in new[] { "System.Text.StringBuilder", "System.Single" })
         {
             var generic = result == "System.Text.StringBuilder";
+            var vectorInput = new BirParameter { Type = ReferenceMetadataIndex.ClrDefinitionType(vector) };
             IBirExpression expression = generic ? new BirCallStatic {
                 Target = BirStaticTarget.Native(createKey, ownerType: new TypeNode.Fqn("System.Activator")),
                 Method = "CreateInstance",
@@ -228,10 +249,10 @@ static partial class CirDeclarationProjection
             } : new BirFieldGet {
                 OwnerType = ReferenceMetadataIndex.ClrDefinitionType(vector), Name = component.Name,
                 NativeFieldKey = componentKey,
-                Ret = new TypeNode.Fqn(result), Recv = new BirLocal { Name = "vector" },
+                Ret = new TypeNode.Fqn(result), Recv = new BirLocal { Binding = vectorInput.Binding },
             };
             var declaration = new BirFunctionDeclaration {
-                Name = "nativeResult", Body = new IBirStatement[] {
+                Name = "nativeResult", Params = generic ? Array.Empty<BirParameter>() : new[] { vectorInput }, Body = new IBirStatement[] {
                     new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) },
                 },
             };
@@ -244,6 +265,11 @@ static partial class CirDeclarationProjection
         }
         Console.WriteLine("[CIR executable boundary] self-test OK (scalar widths, source handoffs, exact calls, executable type lowering)");
     }
+
+    static BirFunctionDeclaration Fixture(IBirExpression expression, params BirParameter[] inputs) => new() {
+        Name = "probe", Ret = new TypeNode.Fqn("System.Void"), Static = true, Params = inputs,
+        Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) } },
+    };
 
     static void SelfTestEnumValueProjection()
     {

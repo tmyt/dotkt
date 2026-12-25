@@ -30,9 +30,6 @@ public static partial class IrSanity
         return Path.GetFileName(pos.F) + (pos.L.HasValue && pos.L.Value >= 0 ? ":" + pos.L.Value : "") + ": ";
     }
 
-    static HashSet<string> ParamNames(CirParameter[] parameters) => parameters.Select(p => p.Name.OrDefault())
-        .Where(name => !string.IsNullOrEmpty(name)).ToHashSet(StringComparer.Ordinal);
-
     static void CheckCirContainer(string owner, ICirContainer container, bool isInterface)
     {
         foreach (var method in container.DeclaredMethods)
@@ -41,7 +38,7 @@ public static partial class IrSanity
             CheckSuspendDecl(label, method.Mods.OrDefault()?.Suspend.OrDefault() == true);
             if (method.Pinvoke.HasValue) CheckCirPInvoke(method, label);
             if (method.Abstract.OrDefault() || !method.Body.HasValue) continue;
-            CheckCirScope(owner + "." + method.Name, ParamNames(method.Params), [method.Body.Value], PosPrefix(method.Pos));
+            CheckCirScope(label, method.Params.Length, [method.Body.Value]);
         }
         foreach (var ctor in container.DeclaredConstructors)
         {
@@ -52,22 +49,35 @@ public static partial class IrSanity
             if (ctor.PreStmts.HasValue) roots.Add(ctor.PreStmts.Value);
             if (ctor.ThisArgs.HasValue) roots.Add(ctor.ThisArgs.Value);
             if (ctor.BaseArgs.HasValue) roots.Add(ctor.BaseArgs.Value);
-            CheckCirScope(owner + "..ctor", ParamNames(ctor.Params), roots, PosPrefix(ctor.Pos));
+            CheckCirScope(PosPrefix(ctor.Pos) + owner + "..ctor", ctor.Params.Length, roots);
         }
         if (!isInterface)
         {
-            var inits = container.DeclaredFields.Where(field => field.Static.OrDefault() && field.Init.HasValue)
-                .Select(field => new ICirNode[] { field.Init.Value }).ToList();
-            if (inits.Count > 0) CheckCirScope(owner + "..cctor", null, inits, PosPrefix(container.Pos));
+            foreach (var field in container.DeclaredFields)
+                if (field.Static.OrDefault() && field.Init.HasValue)
+                    CheckCirScope(PosPrefix(field.Pos.HasValue ? field.Pos : container.Pos) + owner + "..cctor", 0, [[field.Init.Value]]);
         }
     }
 
-    static void CheckCirScope(string declaration, HashSet<string> parameters, List<ICirNode[]> roots,
-        string position)
+    static void CheckCirScope(string label, int argumentCount, IReadOnlyList<ICirNode[]> roots)
     {
-        var label = position + declaration;
-        var declared = parameters != null ? new HashSet<string>(parameters) : new HashSet<string>();
+        var slots = new HashSet<int>();
         var labels = new HashSet<int>();
+        void Declare(int slot)
+        {
+            if (slot < 0 || !slots.Add(slot))
+                throw new IrSanityException(label, $"invalid or repeated CIR local slot {slot}");
+        }
+        void CheckStorage(string kind, CirStorageOperand operand)
+        {
+            var defined = operand.Kind switch {
+                CirStorageKind.Argument => (uint)operand.Index < (uint)argumentCount,
+                CirStorageKind.Local => slots.Contains(operand.Index),
+                _ => false,
+            };
+            if (!defined)
+                throw new IrSanityException(label, $"'{kind}' references undeclared CIR {operand.Kind} storage index {operand.Index}");
+        }
         foreach (var root in roots)
         {
             var seen = new HashSet<int>();
@@ -75,13 +85,13 @@ public static partial class IrSanity
             {
                 switch (node)
                 {
-                    case CirVariable variable: declared.Add(variable.Name); break;
-                    case CirFor loop: declared.Add(loop.Var); break;
-                    case CirForArray loop: declared.Add(loop.Var); break;
-                    case CirForRange loop: declared.Add(loop.Var); break;
+                    case CirVariable variable: Declare(variable.Slot); break;
+                    case CirFor loop: Declare(loop.Slot); break;
+                    case CirForArray loop: Declare(loop.Slot); break;
+                    case CirForRange loop: Declare(loop.Slot); break;
                     case CirTry attempt:
                         foreach (var clause in attempt.Catches)
-                            if (clause.Var.HasValue) declared.Add(clause.Var.Value);
+                            if (clause.Slot.HasValue) Declare(clause.Slot.Value);
                         break;
                     case CirLabel anchor:
                         labels.Add(anchor.Id);
@@ -95,8 +105,8 @@ public static partial class IrSanity
             {
                 switch (node)
                 {
-                    case CirLocal local: CheckKnownLocal(label, local.Tag, local.Name, declared); break;
-                    case CirSetLocal store: CheckKnownLocal(label, store.Tag, store.Name, declared); break;
+                    case CirLocal local: CheckStorage(local.Tag, local.Operand); break;
+                    case CirSetLocal store: CheckStorage(store.Tag, store.Operand); break;
                     case CirGoto branch: CheckKnownLabel(label, branch.Tag, branch.Id, labels); break;
                     case CirBranchIf branch: CheckKnownLabel(label, branch.Tag, branch.Id, labels); break;
                     case CirFor loop: CheckLoopComparison(label, loop.Cmp); break;

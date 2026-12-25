@@ -14,8 +14,8 @@ static partial class ObjectSlotRename
         }
         BirCallInstance Call(string method, bool anySlot = true, bool superCall = false) => new() {
             Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("probe.Value"), "source-slot", anySlot: anySlot), Method = method, Super = superCall,
-            Recv = new BirLocal { Name = "receiver" },
-            Args = method is "equals" or "Equals" ? new IBirExpression[] { new BirLocal { Name = "argument" } }
+            Recv = new BirLocal { Binding = new BirLocalBinding() },
+            Args = method is "equals" or "Equals" ? new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() } }
                 : Array.Empty<IBirExpression>(), Sty = new TypeNode.Tv("method", 0),
         };
         foreach (var (source, physical) in new[] { ("toString", "ToString"), ("hashCode", "GetHashCode"),
@@ -38,7 +38,7 @@ static partial class ObjectSlotRename
             var staticCall = (BirCallStatic)Apply(new BirCallStatic { Method = source, Target = BirStaticTarget.Kotlin("source-static", anySlot: true),
                 Args = Array.Empty<IBirExpression>() });
             var bound = (BirNewBoundDelegate)Apply(new BirNewBoundDelegate { Method = source, AnySlot = true,
-                DeclarationId = "source-delegate", Recv = new BirLocal { Name = "receiver" },
+                DeclarationId = "source-delegate", Recv = new BirLocal { Binding = new BirLocalBinding() },
                 TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) } });
             if (staticCall.Method.OrDefault() != physical || bound.Method.OrDefault() != physical
                 || staticCall.DeclarationId.OrDefault() != "source-static"
@@ -48,8 +48,8 @@ static partial class ObjectSlotRename
                 || bound.TypeArgs.Value[0] is not TypeNode.Tv)
                 throw new InvalidOperationException("Static/bound object-slot normalization changed exact call facts");
             Idempotent(staticCall); Idempotent(bound);
-            var objectCall = Apply(new BirObjectMethod { Method = source, Recv = new BirLocal { Name = "receiver" },
-                Arg = new BirLocal { Name = "argument" } });
+            var objectCall = Apply(new BirObjectMethod { Method = source, Recv = new BirLocal { Binding = new BirLocalBinding() },
+                Arg = new BirLocal { Binding = new BirLocalBinding() } });
             if (physical is "Equals" or "GetHashCode")
             {
                 if (objectCall is not BirCallStatic helper || helper.Method.OrDefault()
@@ -72,7 +72,7 @@ static partial class ObjectSlotRename
         }
         foreach (var broken in new BirGraphValue[] {
                      Call("unrelated"), new BirFunctionDeclaration { Name = "unrelated", ObjectOverride = true },
-                     new BirObjectMethod { Method = "unrelated", Recv = new BirLocal { Name = "receiver" } } })
+                     new BirObjectMethod { Method = "unrelated", Recv = new BirLocal { Binding = new BirLocalBinding() } } })
         {
             var rejected = false;
             try { Apply(broken); } catch (InvalidOperationException) { rejected = true; }
@@ -95,7 +95,7 @@ static partial class ObjectSlotRename
             Idempotent(call);
         }
         var receiver = new BirCallStatic { Method = "sideEffect", Args = Array.Empty<IBirExpression>() };
-        var argument = new BirLocal { Name = "argument" };
+        var argument = new BirLocal { Binding = new BirLocalBinding() };
         var equality = Call("equals");
         equality.Recv = receiver;
         equality.Args = new IBirExpression[] { argument };

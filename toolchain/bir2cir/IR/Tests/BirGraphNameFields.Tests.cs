@@ -45,9 +45,9 @@ static class BirGraphNameFieldsTests
             || !exactNames.Order(StringComparer.Ordinal).SequenceEqual(expected.Where(name => name != "caught").Order(StringComparer.Ordinal)))
             throw new InvalidOperationException("Exact name-field inventory included a var field or lost a structured name");
 
-        var absent = new BirLocal();
-        absent.VisitNameFields(_ => throw new InvalidOperationException("Absent name was visited"));
-        var explicitNull = new BirLocal { Name = DotKt.Cir.OptionalField<string>.Null };
+        var use = new BirLocal { Binding = parameter.Binding };
+        use.VisitNameFields(_ => throw new InvalidOperationException("A binding use was visited as a display name"));
+        var explicitNull = new BirVariable { Name = DotKt.Cir.OptionalField<string>.Null };
         explicitNull.VisitNameFields(_ => throw new InvalidOperationException("Null name was visited"));
         var strings = new List<string>();
         root.Visit(node => node.VisitStringFields(strings.Add));

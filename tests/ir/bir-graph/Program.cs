@@ -297,18 +297,19 @@ foreach (var expression in new BirGraphNode[] {
 {
     var before = expression.ToDom();
     var body = expression is BirNewClosure ? before["synthClass"]!["body"] : before["body"];
-    var source = new JsonArray(new BirLabel { Id = 0 }.ToDom(), new BirTry {
+    var source = new IBirStatement[] { new BirLabel { Id = 0 }, new BirTry {
         Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)expression) } },
         Finally = new IBirStatement[] { new BirReturn { Value = FrameNumber(9) } },
-    }.ToDom());
+    } };
     var file = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
         Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)expression) } },
     } } };
     Same(Encoding.UTF8.GetString(Write(file)), BirFileCodec.Decode(BirFileCodec.Encode(file)), "deferred frame codec");
     // The generated dispatch-info calls select their CoreLib declarations at creation.
-    EscapingFinallyLowering.Apply(new[] { source }, TypeNode.Write(new TypeNode.Fqn("System.Int32")),
-        ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }), false);
-    var after = FindConstruction(source, expression.Tag);
+    using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+    TypedEscapingFinally.Apply(TypedProtectedRegions.Statements(source), new TypeNode.Fqn("System.Int32"),
+        refs, physicalMembers: false);
+    var after = FindConstruction(new BirBlock { Body = source }.ToDom(), expression.Tag);
     var actualBody = expression is BirNewClosure ? after["synthClass"]!["body"] : after["body"];
     if (!JsonNode.DeepEquals(body, actualBody))
         throw new Exception($"Enclosing cleanup rewrote a deferred {expression.Tag} frame");

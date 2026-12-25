@@ -76,7 +76,8 @@ static partial class ComparableBridgeSynthesis
             && forward.Recv.Value is BirThis && forward.OwnerType.Value.Equals(Self())
             && forward.Sig.Value.Single().Equals(Self()) && !forward.DeclarationId.IsPresent
             && forward.Sty.Value.Equals(target.Ret.Value) && !forward.Ret.IsPresent
-            && forward.Args.Value is [BirCast { E.Value: BirLocal { Name.Value: "obj" } } cast]
+            && forward.Args.Value is [BirCast { E.Value: BirLocal input } cast]
+            && input.Binding.Value == generated.Params.Value[0].Binding.Value
             && cast.Type.Value.Equals(Self()), "frontend target relation, cast or semantic return stamp changed");
         ApplyAll(new[] { file }, null, IsComparable, IsKotlinComparable, Selects, Erased, (_, _, _) => throw new InvalidOperationException("Comparable bridge was appended twice"));
         Require(owner.Methods.Value.Length == 3, "erased CompareTo must make synthesis idempotent");

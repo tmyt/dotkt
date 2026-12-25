@@ -116,9 +116,12 @@ static partial class DeclarationIdentityBinding
                 new BirParameter { Type = new TypeNode.Tv("method", 0) },
                 new BirParameter { Type = new TypeNode.Mod(false, Named("Marker"), new TypeNode.Tv("method", 1)) } } };
         TypeNode[] Signature() => new TypeNode[] { Named("semantic.Receiver"), Named("System.String"), Named("System.Int32") };
-        var receiver = new BirLocal { Name = "receiver" };
-        var argument = new BirLocal { Name = "argument" };
-        var arguments = new IBirExpression[] { argument, new BirLocal { Name = "second" }, new BirLocal { Name = "third" } };
+        var inputs = new[] { new BirParameter { Name = "receiver", Type = Named("System.Object") },
+            new BirParameter { Name = "argument", Type = Named("System.Object") },
+            new BirParameter { Name = "second", Type = Named("System.String") }, new BirParameter { Name = "third", Type = Named("System.Int32") } };
+        var receiver = new BirLocal { Binding = inputs[0].Binding };
+        var argument = new BirLocal { Binding = inputs[1].Binding };
+        var arguments = new IBirExpression[] { argument, new BirLocal { Binding = inputs[2].Binding }, new BirLocal { Binding = inputs[3].Binding } };
         var stat = new BirCallStatic {
             Target = BirStaticTarget.Kotlin(id), Sig = Signature(), Prop = "get", Args = arguments };
         var instance = new BirCallInstance { Target = BirInstanceTarget.Kotlin(default, id), Sig = Signature(), Prop = "get", Recv = receiver };
@@ -151,7 +154,7 @@ static partial class DeclarationIdentityBinding
         semanticFacts.Capture(new[] { new BirFileDeclaration { Methods = new[] { semantic } } });
         var owner = new BirClassDefinition { Name = "Owner", Methods = new[] { consumed, slot, cold, alias, absent, semantic } };
         var expressions = new IBirExpression[] { stat, instance, constrained, prelinked, unbound, bound };
-        var caller = new BirFunctionDeclaration { Name = "caller", Body = expressions.Select(expression =>
+        var caller = new BirFunctionDeclaration { Name = "caller", Params = inputs, Body = expressions.Select(expression =>
             (IBirStatement)new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) }).ToArray() };
         var root = new BirFileDeclaration { Methods = new[] { selected, accessor, caller }, Types = new IBirTypeDeclaration[] { owner } };
         var names = new Dictionary<string, string> { [id] = "physicalSelected" };

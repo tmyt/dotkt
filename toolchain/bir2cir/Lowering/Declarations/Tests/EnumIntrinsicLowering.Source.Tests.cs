@@ -9,8 +9,9 @@ static partial class EnumIntrinsicLowering
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
         var parameter = new TypeNode.Tv("method", 0);
         var generic = new BirEnumValues { Type = parameter };
-        var ordinary = new BirEnumOrdinal { Type = new TypeNode.Fqn("Ordinary"), E = new BirLocal { Name = "value" } };
-        var method = new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(),
+        var input = new BirParameter { Name = "value", Type = new TypeNode.Fqn("Ordinary") };
+        var ordinary = new BirEnumOrdinal { Type = input.Type, E = new BirLocal { Binding = input.Binding } };
+        var method = new BirFunctionDeclaration { Name = "use", Params = new[] { input },
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = generic }, new BirExpressionStatement { Expr = ordinary } } };
         var file = new BirFileDeclaration { Methods = new[] { method }, Types = new IBirTypeDeclaration[] {
@@ -72,7 +73,7 @@ static partial class EnumIntrinsicLowering
         var mappedParse = RichEnumCall(rich, localApis[rich.Name].Parse, valueOfArgument);
         if (mappedValues.DeclarationId.Value != "enum:values"
             || BirNodeType.Of(mappedValues) != new TypeNode.Array(rich) || BirNodeType.Of(mappedParse) != rich
-            || ArrayConstructionLowering.ArrayElementOf(BirGraphStaticType.Surface((IBirExpression)mappedValues, new Dictionary<string, TypeNode>())) != rich)
+            || ArrayConstructionLowering.ArrayElementOf(BirGraphStaticType.Surface((IBirExpression)mappedValues, new Dictionary<BirLocalBinding, TypeNode>())) != rich)
             throw new InvalidOperationException("Typed rich enum API lost its exact array/result type before array lowering");
         // Exercise the actual continuing owner, rather than only the static
         // type helper that supplies its element derivation.

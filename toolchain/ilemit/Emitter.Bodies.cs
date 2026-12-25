@@ -206,8 +206,6 @@ sealed partial class Emitter
 
     LocalBuilder DeclareStorageLocal(int slot, Type type)
     {
-        if (slot < 0 || _locals.ContainsKey(slot))
-            throw new InvalidOperationException($"Invalid or repeated CIR local slot {slot}");
         var local = _il.DeclareLocal(type);
         _locals.Add(slot, local);
         return local;

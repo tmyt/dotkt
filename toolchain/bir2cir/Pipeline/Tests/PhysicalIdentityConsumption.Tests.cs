@@ -23,12 +23,13 @@ static class PhysicalIdentityConsumptionTests
         {
             var variable = new TypeNode.Tv("method", 0);
             var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
+            var input = new BirParameter { Name = "value", Type = any };
             var method = new BirFunctionDeclaration { Name = "read", DeclarationId = "shared-selection", Generated = true,
                 Static = true, Ret = variable, TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-                Params = new[] { new BirParameter { Name = "value", Type = any } },
+                Params = new[] { input },
                 Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirCast {
                     Type = variable, ReifiedTypeOperand = false,
-                    E = OptionalField<IBirExpression>.Of(new BirLocal { Name = "value", Sty = any }) }) } } };
+                    E = OptionalField<IBirExpression>.Of(new BirLocal { Binding = input.Binding, Sty = any }) }) } } };
             // Original source membership can contain another occurrence of the
             // same selection ID in a different owner. Consuming one does not
             // consume, reindex or suppress the other's strict identity check.

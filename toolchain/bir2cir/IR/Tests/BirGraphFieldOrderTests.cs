@@ -9,11 +9,11 @@ static class BirGraphFieldOrderTests
         var owner = new TypeNode.Fqn("Owner");
         var value = new TypeNode.Fqn("Value");
         var changed = new TypeNode.Fqn("Changed");
-        var receiver = new BirLocal { Name = "receiver" };
-        var replacement = new BirLocal { Name = "replacement" };
-        var donor = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(),
+        var receiver = new BirLocal { Binding = new BirLocalBinding() };
+        var replacement = new BirLocal { Binding = new BirLocalBinding() };
+        var donor = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(), CapValues = Array.Empty<IBirExpression>(),
             Body = Array.Empty<IBirStatement>() };
-        var arguments = new IBirExpression[] { donor, new BirLocal { Name = "argument" } };
+        var arguments = new IBirExpression[] { donor, new BirLocal { Binding = new BirLocalBinding() } };
         var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(owner, "old-callee"), Recv = receiver,
             Sig = new TypeNode[] { value, value }, TypeArgs = new TypeNode[] { value },
             Ret = value, Args = arguments, Sty = OptionalField<TypeNode>.Null,

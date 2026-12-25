@@ -13,7 +13,8 @@
 // physical argument; the schema/lowering gates enforce that current contract.
 //
 // The check set (all provably ilemit-equivalent — each mirrors a place ilemit already throws / miscompiles):
-//   1. LOCAL RESOLUTION — every `local`/`setLocal`/`byref{Load,Store}` names a var/param declared in the same scope.
+//   1. PHYSICAL STORAGE — every `local`/`setLocal` selects a local slot or an argument index in the same frame.
+//      Byref loads and stores carry expressions, whose storage operands are checked by the same walk.
 //   2. CFG TARGETS — every `goto`/`brIf` id has a matching `label` node in the body, and no `label` id is declared
 //      twice in one body.
 //   3. STRUCTURAL — `binOp` has both `lhs`+`rhs`; `cond` has `cond`+`then`+`else`.
@@ -34,8 +35,8 @@
 //      Where the representation has alternatives, the selected link must agree with the operation's form.
 //
 // SCOPE units mirror ilemit's `_locals`/`_cfgLabels` lifetimes exactly: a method = params ∪ body; a ctor ALSO folds
-// in preStmts/thisArgs/baseArgs (emitted in the same frame); the static-field-initializer group shares ONE .cctor `_locals`
-// scope across ALL of a type's static inits. Physical CIR walks only typed executable children. Bir2cir's
+// in preStmts/thisArgs/baseArgs (emitted in the same frame); each static field initializer allocates its own
+// local slots and labels even when assembled into the same .cctor. Physical CIR walks only typed executable children. Bir2cir's
 // SourceStampSanity owns the BIR checkpoint and shares the StampAgrees relation below.
 
 namespace DotKt.Bir;
@@ -114,12 +115,6 @@ public static partial class IrSanity
     static void CheckDuplicateLabel(string declaration, int id, HashSet<int> seen)
     {
         if (!seen.Add(id)) throw new IrSanityException(declaration, $"duplicate CFG label id {id} in the same body");
-    }
-
-    static void CheckKnownLocal(string declaration, string kind, string name, HashSet<string> declared)
-    {
-        if (!declared.Contains(name))
-            throw new IrSanityException(declaration, $"'{kind}' references undeclared local '{name}' (no matching var/param in scope)");
     }
 
     static void CheckKnownLabel(string declaration, string kind, int id, HashSet<int> labels)

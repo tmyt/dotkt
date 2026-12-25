@@ -19,7 +19,7 @@ static class TypedCharSequenceIdentityTests
             KotlinSupertypesPre = SourceTypeFacts.Empty.Merge(null, new TypeNode[] { prior }, null) };
         var parameter = new BirParameter { Name = "value", Type = source, KotlinType = source };
         var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(source, "source-get"), Method = "non-authoritative-spelling", Ret = source,
-            Recv = new BirLocal { Name = "value", Sty = source }, Args = Array.Empty<IBirExpression>() };
+            Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = source }, Args = Array.Empty<IBirExpression>() };
         var other = new BirCallInstance { Target = BirInstanceTarget.Kotlin(independent, "other-read"), Method = "read", Args = Array.Empty<IBirExpression>() };
         var otherCharSequence = new BirCallInstance { Target = BirInstanceTarget.Kotlin(namesake, "other-get"), Method = "get",
             Ret = namesake, Args = Array.Empty<IBirExpression>() };
