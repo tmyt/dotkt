@@ -31,12 +31,11 @@ An upstream link alone is insufficient for this release process.
 See [OpenJDK licensing, section 3](https://openjdk.org/legal/gplv2+ce.html).
 Do not publish until these checks pass.
 
-The exact SDK pin in `packaging/DotKt.Sdk/Sdk/Sdk.targets` is a separate
-adoption decision. Test the candidate with `make pack` and
-`python3 tests/packaged-sdk/bundled-jre.py` on each supported host family.
-The smoke test checks the SDK pin before supplying the candidate version
-to MSBuild when the two versions differ.
-Publish all host packages before shipping an SDK that selects that version.
+The SDK resolves the latest available stable `21.*` package on a fresh
+restore. A new Temurin 21 build needs no SDK or template change. Test the
+candidate with `make pack` and `python3 tests/packaged-sdk/bundled-jre.py`
+on each supported host family. The smoke test checks the selected version
+against `jre.json` using isolated caches and local feeds.
 
 ## Publishing a JRE version
 
@@ -70,6 +69,5 @@ a duplicate, requires a byte-identical download from the public feed.
 Before reporting a release complete, confirm the tag commit, successful jobs,
 all GitHub Release assets and all public feed checks. Smoke-test both templates
 in empty package caches with only the public feed configured and no system Java.
-Use an SDK that selects the release, or supply `-p:_DotKtJreVersion=<version>`
-for the smoke if the SDK pin has yet to advance. Restore, build with
-`--no-restore` and run the outputs.
+Check that `obj/project.assets.json` resolves the host JRE to the published
+version. Build with `--no-restore` and run the outputs.

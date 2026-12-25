@@ -8,30 +8,29 @@
        explicit SDK imports) have been evaluated. NuGet skips package imports on first restore. -->
   <PropertyGroup>
     <_DotKtJrePackage>DotKt.Build.Jre.$(NETCoreSdkPortableRuntimeIdentifier)</_DotKtJrePackage>
-    <_DotKtJreVersion>21.0.13.10200</_DotKtJreVersion>
   </PropertyGroup>
   <ItemGroup Condition="'$(DotKtUseBundledJre)' == 'true' and '$(DotKtJavaHome)' == ''">
-    <PackageDownload Include="$(_DotKtJrePackage)" Version="[$(_DotKtJreVersion)]" />
+    <!-- Bare 21.* can fall forward to 22 when no 21.x package is available. -->
+    <PackageReference Include="$(_DotKtJrePackage)" Version="[21.*,22.0.0)" IsImplicitlyDefined="true"
+                      PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
   </ItemGroup>
 
-  <!-- Use the package folders from restore, including custom caches and fallback folders.
-       Only the kotc Exec receives JAVA_HOME. Never acquire anything during compilation. -->
-  <Target Name="DotKtResolveBundledJre" BeforeTargets="KotlinCompile" DependsOnTargets="ResolvePackageAssets"
+  <!-- NuGet emits a Pkg property named after the selected package ID. MSBuild expands
+       item metadata before properties in a target, so the RID selects the current host's
+       property even if a different host restored the project last. -->
+  <Target Name="DotKtResolveBundledJre" BeforeTargets="KotlinCompile"
           Condition="'$(DotKtUseBundledJre)' == 'true' and '$(DotKtJavaHome)' == '' and '@(KotlinCompile)' != ''">
     <ItemGroup>
-      <_DotKtJrePack Include="$(_DotKtJrePackage)" NuGetPackageId="$(_DotKtJrePackage)" NuGetPackageVersion="$(_DotKtJreVersion)" />
+      <_DotKtJreHost Include="$(NETCoreSdkPortableRuntimeIdentifier)" />
     </ItemGroup>
-    <GetPackageDirectory Items="@(_DotKtJrePack)" PackageFolders="@(AssetsFilePackageFolder)">
-      <Output TaskParameter="Output" ItemName="_DotKtResolvedJre" />
-    </GetPackageDirectory>
     <PropertyGroup>
-      <_DotKtJreDir>@(_DotKtResolvedJre->'%(PackageDirectory)')</_DotKtJreDir>
+      <_DotKtJreDir>$(PkgDotKt_Build_Jre_%(_DotKtJreHost.Identity))</_DotKtJreDir>
       <_DotKtJreHome>$([System.IO.Path]::Combine('$(_DotKtJreDir)', 'jre'))</_DotKtJreHome>
       <_DotKtJavaExe>java</_DotKtJavaExe>
       <_DotKtJavaExe Condition="'$(OS)' == 'Windows_NT'">java.exe</_DotKtJavaExe>
     </PropertyGroup>
     <Error Code="DOTKTSDK002" Condition="'$(_DotKtJreDir)' == '' or !Exists('$(_DotKtJreHome)/bin/$(_DotKtJavaExe)')"
-           Text="Missing Java launcher in $(_DotKtJrePackage) $(_DotKtJreVersion). Run dotnet restore with DotKtUseBundledJre=true." />
+           Text="Missing Java launcher in $(_DotKtJrePackage). Run dotnet restore with DotKtUseBundledJre=true." />
     <!-- A shared or fallback cache can be read-only. If an extractor dropped Unix mode bits,
          repair a project-local copy, leaving the restored files and any other builds alone. -->
     <Exec Condition="'$(OS)' != 'Windows_NT'" WorkingDirectory="$(_DotKtJreHome)"
@@ -43,6 +42,8 @@
       <_DotKtJreFile Include="$(_DotKtJreHome)/**/*" />
     </ItemGroup>
     <PropertyGroup Condition="'$(_DotKtJreMode)' == 'repair'">
+      <!-- Keep repaired copies separate across updates of the floating reference. -->
+      <_DotKtJreVersion>$([System.IO.Path]::GetFileName('$(_DotKtJreDir)'))</_DotKtJreVersion>
       <_DotKtJreHome>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', '$(_DotKtJrePackage)', '$(_DotKtJreVersion)'))</_DotKtJreHome>
     </PropertyGroup>
     <Copy Condition="'$(_DotKtJreMode)' == 'repair'" SourceFiles="@(_DotKtJreFile)" SkipUnchangedFiles="true"

@@ -41,8 +41,9 @@ project or to `Directory.Build.props`.
 ```
 
 A nonempty `DotKtJavaHome` always wins and skips the JRE download.
-Otherwise, with the property enabled, NuGet restores the SDK's pinned
-`DotKt.Build.Jre.<host-rid>` package for the machine running MSBuild.
+With the option enabled and no override, the SDK adds a private, implicit
+`PackageReference` to `DotKt.Build.Jre.<host-rid>` for the machine running
+MSBuild. The floating range `[21.*,22.0.0)` keeps the JRE on Temurin 21.
 Windows, macOS, Linux and musl Linux hosts support x64 and Arm64.
 Cross-compiling uses the same host JRE regardless of the output RID.
 Only `kotc` receives this Java home. It stays out of application output,
@@ -56,6 +57,28 @@ Omitting the switch or passing `--use-bundled-jre false` leaves the property
 out of the project, so workspace settings still apply. With the property unset
 or false, the launcher keeps using `JAVA_HOME` or `PATH` and restore skips the
 JRE even if Java is missing.
+
+#### Updating the build JRE
+
+A regular restore can reuse a previously resolved version. To pick up the
+latest available stable 21.x package without changing the SDK or template,
+run `dotnet restore --force-evaluate`. This re-evaluates other floating
+dependencies too. If you use lock files, update them outside locked mode
+and review the changes before committing.
+
+The package ID depends on the build host. Sharing one `packages.lock.json`
+between Linux and Windows rewrites the lock on a normal restore and fails
+with `NU1004` in locked mode. For builds on multiple hosts, put the following
+in the project or `Directory.Build.targets` and commit a lock file per host.
+Run `dotnet restore` on each host before using `dotnet restore --locked-mode`
+in CI. Use the same Java selection settings when creating and using a lock.
+
+```xml
+<PropertyGroup>
+  <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  <NuGetLockFilePath>packages.$(MSBuildProjectName).$(NETCoreSdkPortableRuntimeIdentifier).lock.json</NuGetLockFilePath>
+</PropertyGroup>
+```
 
 ## 2. Install
 

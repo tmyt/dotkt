@@ -38,10 +38,12 @@ jobs:
           packaging/DotKt.Build.Jre/pack.sh --sources
           python3 packaging/DotKt.Build.Jre/release.py
           python3 tests/packaged-sdk/jre-release.py
+          python3 tests/packaged-sdk/bundled-jre.py --write-linux-lock build/linux.lock.json
       - uses: actions/upload-artifact@v4
         with:
           name: test-feeds
           path: |
+            build/linux.lock.json
             build/nuget-feed/*.nupkg
             build/jre/*/packages/*.nupkg
             build/jre/*/sources/*.tar.gz
@@ -68,4 +70,4 @@ jobs:
         with:
           name: test-feeds
           path: build
-      - run: python tests/packaged-sdk/bundled-jre.py
+      - run: python tests/packaged-sdk/bundled-jre.py --check-linux-lock build/linux.lock.json

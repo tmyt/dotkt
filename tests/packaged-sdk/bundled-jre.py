@@ -1,11 +1,11 @@
 """Run after make pack and packaging/DotKt.Build.Jre/pack.sh <host-rid>."""
+import argparse
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from xml.etree import ElementTree
 from xml.sax.saxutils import escape, quoteattr
 from zipfile import ZipFile
 
@@ -16,14 +16,9 @@ JRE_FEED = ROOT / "build/jre" / VERSION / "packages"
 FLAG = "--use-bundled-jre"
 SETTING = "<DotKtUseBundledJre>true</DotKtUseBundledJre>"
 WINDOWS = os.name == "nt"
-SDK_PIN = ElementTree.parse(ROOT / "packaging/DotKt.Sdk/Sdk/Sdk.targets").findtext(".//_DotKtJreVersion")
 
 
 def dotnet(cwd, *args, fail=False, **env):
-    # Exercise an independently updated candidate before adoption. The normal path uses
-    # the SDK unchanged. Always verify its actual restore item separately below.
-    if VERSION != SDK_PIN and args[0] in ("build", "restore", "publish", "pack", "run"):
-        args = (*args, f"-p:_DotKtJreVersion={VERSION}")
     print(cwd.name, *args, flush=True)
     result = subprocess.run(["dotnet", *args], cwd=cwd, env={**os.environ, **env},
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
@@ -74,11 +69,13 @@ def check_template(work, template, expected):
 
     # Select .NET 10 from the workspace even when the MPP project has its own SDK map.
     settings = json.loads(dotnet(work, "msbuild", project / "Hello.csproj",
-                                 "-getProperty:NETCoreSdkPortableRuntimeIdentifier", "-getItem:PackageDownload"))
+                                 "-getProperty:NETCoreSdkPortableRuntimeIdentifier", "-getItem:PackageReference"))
     host = settings["Properties"]["NETCoreSdkPortableRuntimeIdentifier"]
-    pins = [(d["Identity"], d["Version"]) for d in settings["Items"]["PackageDownload"]
-            if d["Identity"].startswith("DotKt.")]
-    assert pins == [("DotKt.Build.Jre." + host, f"[{SDK_PIN}]")], pins
+    refs = [item for item in settings["Items"]["PackageReference"]
+            if item["Identity"].startswith("DotKt.Build.Jre.")]
+    expected_ref = {"Identity": "DotKt.Build.Jre." + host, "Version": "[21.*,22.0.0)", "IsImplicitlyDefined": "true",
+                    "PrivateAssets": "all", "ExcludeAssets": "all", "GeneratePathProperty": "true"}
+    assert len(refs) == 1 and expected_ref.items() <= refs[0].items(), refs
     dotnet(work, "restore", project)
     package = cache / ("dotkt.build.jre." + host)
     assert list(cache.glob("dotkt.build.jre.*")) == [package]
@@ -97,6 +94,77 @@ def check_template(work, template, expected):
     return project, home, host
 
 
+def check_version(project, host, version):
+    assets = json.loads((project / "obj/project.assets.json").read_text())
+    jres = [name for name in assets["libraries"] if name.startswith("DotKt.Build.Jre.")]
+    assert jres == [f"DotKt.Build.Jre.{host}/{version}"], jres
+
+
+def restore_project(work):
+    project = work / "restore"
+    project.mkdir()
+    (project / "Probe.csproj").write_text(f"""<Project Sdk="DotKt.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    {SETTING}
+  </PropertyGroup>
+</Project>""")
+    (project / "Probe.kt").touch()
+    return project
+
+
+def check_updates(work, project, host):
+    # Only restore these synthetic versions. Compile exclusively with the real package.
+    feed = work / "versions"
+    feed.mkdir()
+    name = "DotKt.Build.Jre." + host
+    cache = work / "updates"
+    configure(work, FEED, feed)
+    for version in ("22.0.0", "21.0.0.1"):
+        with ZipFile(feed / f"{name}.{version}.nupkg", "w") as package:
+            package.writestr(f"{name}.nuspec", f"""<package><metadata>
+<id>{name}</id><version>{version}</version><authors>test</authors>
+<description>Restore probe</description></metadata></package>""")
+        if version == "22.0.0":
+            error = dotnet(project, "restore", fail=True, NUGET_PACKAGES=str(cache))
+            assert "NU1102" in error and name in error, error
+    dotnet(project, "restore", NUGET_PACKAGES=str(cache))
+    check_version(project, host, "21.0.0.1")
+    configure(work, FEED, feed, JRE_FEED)
+    dotnet(project, "restore", "--force-evaluate", NUGET_PACKAGES=str(cache))
+    check_version(project, host, VERSION)
+    path = dotnet(project, "msbuild", "-t:DotKtResolveBundledJre", "-getProperty:_DotKtJreDir",
+                  NUGET_PACKAGES=str(cache))
+    assert Path(path).samefile(cache / name.lower() / VERSION), path
+
+
+def check_lock(work, project, host, linux_lock):
+    configure(work, FEED, JRE_FEED)
+    lock = project / "packages.lock.json"
+    if linux_lock:
+        # CI transfers the very same lock from the Linux pack job to all native hosts.
+        shutil.copyfile(linux_lock, lock)
+        if host == "linux-x64":
+            dotnet(project, "restore", "--locked-mode")
+        else:
+            error = dotnet(project, "restore", "--locked-mode", fail=True)
+            assert "NU1004" in error, error
+            dotnet(project, "restore")
+        check_version(project, host, VERSION)
+        lock.unlink()
+
+    (project / "Directory.Build.targets").write_text("""<Project>
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath>packages.$(MSBuildProjectName).$(NETCoreSdkPortableRuntimeIdentifier).lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+</Project>""")
+    dotnet(project, "restore")
+    assert (project / f"packages.Probe.{host}.lock.json").is_file()
+    dotnet(project, "restore", "--locked-mode")
+    check_version(project, host, VERSION)
+
+
 def check_outputs(work, project, host):
     output = work / "publish"
     dotnet(project, "publish", "--no-restore", "-c", "Debug", "-o", output)
@@ -108,9 +176,7 @@ def check_outputs(work, project, host):
     target = "linux-x64" if host.startswith("win-") else "win-x64"
     cross = [f"-p:RuntimeIdentifier={target}", "-p:UseAppHost=false", "-p:SelfContained=false"]
     dotnet(project, "restore", *cross)
-    assets = json.loads((project / "obj/project.assets.json").read_text())
-    downloads = assets["project"]["frameworks"]["net10.0"]["downloadDependencies"]
-    assert [d["name"] for d in downloads if d["name"].startswith("DotKt.")] == ["DotKt.Build.Jre." + host]
+    check_version(project, host, VERSION)
     dotnet(project, "build", "--no-restore", *cross)
 
     library = work / "library"
@@ -163,17 +229,31 @@ def check_overrides(work, project, home):
     assert not list(cache.glob("dotkt.build.jre.*"))
 
 
-def main(work):
-    assert SDK_PIN and tuple(map(int, SDK_PIN.split("."))) <= tuple(map(int, VERSION.split(".")))
+def main(work, args):
     isolate(work)
+    probe = restore_project(work)
+    if args.write_linux_lock:
+        configure(work, FEED, JRE_FEED)
+        dotnet(probe, "restore", "--use-lock-file", NUGET_PACKAGES=str(work / "cache"))
+        check_version(probe, "linux-x64", VERSION)
+        shutil.copyfile(probe / "packages.lock.json", args.write_linux_lock)
+        return
+
     check_template(work, "dotkt-mpp", "Hello, World, from a DotKt multiplatform app on .NET!")
     project, home, host = check_template(work, "dotkt-cli", "Hello, World, from DotKt — Kotlin on .NET!")
 
+    check_updates(work, probe, host)
+    check_lock(work, probe, host, args.check_linux_lock)
+    print("PASS floating JRE updates and host-specific lock files")
     check_outputs(work, project, host)
     check_overrides(work, project, home)
     print("PASS cross-targeting, publish, pack, downstream restore and Java selection")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write-linux-lock", type=Path)
+    mode.add_argument("--check-linux-lock", type=Path)
     with tempfile.TemporaryDirectory(prefix="jre-", dir=ROOT / "build") as tmp:
-        main(Path(tmp))
+        main(Path(tmp), parser.parse_args())
