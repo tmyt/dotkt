@@ -328,8 +328,17 @@ static partial class PropertyReferenceFunctionLowering
         static void StripMarkers(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
-            if (node is BirNew construction) construction.PropertyFunction = default;
+            if (node is BirNew construction) ConsumePropertyFunction(construction);
             node.VisitChildren(StripMarkers);
+        }
+
+        static void ConsumePropertyFunction(BirNew construction)
+        {
+            if (!construction.PropertyFunction.HasValue) return;
+            // Function adaptation consumes the property protocol, but the
+            // selected constructor still applies a lifted lexical frame.
+            construction.LexicalConstruction = true;
+            construction.PropertyFunction = default;
         }
     }
 

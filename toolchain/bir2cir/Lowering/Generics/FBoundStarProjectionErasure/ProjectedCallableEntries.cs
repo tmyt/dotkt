@@ -935,13 +935,19 @@ sealed partial class ProjectedCallableEntries
             if (node is BirNew construction)
             {
                 if (ReferencedConstruction(construction, ownerScope, methodScope) is { } factory) return factory;
-                // Cloning the local class preserves the selected constructor's index.
-                // Close its declaring type in the same lexical frame as an imported factory.
                 if (construction.LocalCtorIndex.HasValue &&
-                    construction.Type.OrDefault() is TypeNode.Fqn { Args: { } arguments } selected &&
-                    storageOwners.TryGetValue(selected.Name, out var destination) &&
-                    ForwardConstructor(destination.Entry, arguments, ownerScope, methodScope) is { } closed)
-                    construction.Type = new TypeNode.Fqn(destination.Implementation, closed);
+                    construction.Type.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null, Args: { } arguments } selected)
+                {
+                    // The selected constructor retains its ordinal in either ordered clone.
+                    if (construction.LexicalConstruction)
+                    {
+                        if (ProjectLexicalType(selected, arguments, ownerScope, methodScope, allocate, generated) is { } projected)
+                            construction.Type = projected.Application;
+                    }
+                    else if (storageOwners.TryGetValue(selected.Name, out var destination) &&
+                        ForwardConstructor(destination.Entry, arguments, ownerScope, methodScope) is { } closed)
+                        construction.Type = new TypeNode.Fqn(destination.Implementation, closed);
+                }
             }
             if (node is BirNewClosure or BirNewSam)
                 ProjectClosureCreation(node, ownerScope, methodScope, allocate, generated);
@@ -1223,9 +1229,9 @@ sealed partial class ProjectedCallableEntries
         if (Definition(named.Name) is not { } original) return null;
         var parameters = TypeParameterFrame.Declarations(original).ToArray();
         if (parameters.Length != args.Length) return null;
-        // Capture placement has re-bound the lexical frame to this closure's
-        // TypeDef. Re-bind each split edge too, using the creation's actual
-        // arguments; the exact closure keeps its original constraints.
+        // Capture placement has re-bound the lexical frame to this TypeDef.
+        // Re-bind each split edge using the creation's actual arguments;
+        // the exact definition keeps its original constraints.
         Dictionary<int,TypeNode.Tv> lost = null;
         for (int i = 0; i < args.Length; i++)
             if (Scope.SplitNullable(args[i], owner, method) is { } companion)
@@ -1288,6 +1294,10 @@ sealed partial class ProjectedCallableEntries
             classes.Add(closure.Name.Value, closure);
             var helpers = new List<BirFunctionDeclaration>();
             RewriteBody(closure, closure, full[..parameters.Length], split, allocate, generated, helpers, lost, captured, storage);
+            // After body binding, retire publication of the original declaration IDs.
+            // The exact definition keeps those IDs; the copy has its own local slots.
+            foreach (var body in closure.Methods.OrEmpty()) body.RoundtripDeclarationIdentity = default;
+            foreach (var constructor in closure.Ctors.OrEmpty()) constructor.RoundtripDeclarationIdentity = default;
             if (helpers.Count != 0) closure.Methods = closure.Methods.OrEmpty().Concat(helpers).ToArray();
             generated.Add(closure);
         }
