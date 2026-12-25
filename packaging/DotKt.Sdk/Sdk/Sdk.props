@@ -27,11 +27,13 @@
   <!-- Implicit references: the toolchain (build-only) + the CLR stdlib runtime (a normal copy-local
        compile+runtime reference — its dll sits at lib/net10.0, so the plain PackageReference is the packaged
        equivalent of the in-repo dev entry's <Reference Private=true> to build/clr-stdlib-rt/dll/DotKt.Stdlib.dll,
-       eng/KotlinClr.targets). Opt out of the stdlib with <KotlinClrStdlibRef>false</KotlinClrStdlibRef>. -->
+       eng/KotlinClr.targets). Opt out of the stdlib with <KotlinClrStdlibRef>false</KotlinClrStdlibRef>.
+       These versions are SDK-owned, not entries in the project's Directory.Packages.props. -->
   <ItemGroup>
-    <PackageReference Include="DotKt.Toolchain" Version="$(DotKtVersion)" PrivateAssets="all"
+    <PackageReference Include="DotKt.Toolchain" Version="$(DotKtVersion)" IsImplicitlyDefined="true" PrivateAssets="all"
                       IncludeAssets="build" />
-    <PackageReference Include="DotKt.Stdlib" Version="$(DotKtVersion)" Condition="'$(KotlinClrStdlibRef)' != 'false'" />
+    <PackageReference Include="DotKt.Stdlib" Version="$(DotKtVersion)" IsImplicitlyDefined="true"
+                      Condition="'$(KotlinClrStdlibRef)' != 'false'" />
   </ItemGroup>
 
   <!-- The @Clr-metadata REFERENCE stdlib (DotKt.Private.Stdlib.dll, shipped inside DotKt.Toolchain at

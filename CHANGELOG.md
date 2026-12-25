@@ -11,6 +11,9 @@ class's access when adapted to functions (#2722).
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
 
+Preserved captures and local bindings when a `crossinline` argument is
+forwarded, creates a suspended callback or binds a method reference (#2734).
+
 Array constructor lambdas can suspend while initializing successive elements (#2740).
 
 Mutable iterators now read and remove through the same selected CLR interface,
@@ -18,10 +21,16 @@ including when a receiver exposes several element types (#2783).
 
 Fixed break and continue in loop conditions, including do-while conditions (#2743).
 
+Fixed DotKt SDK restore under NuGet Central Package Management. The SDK still
+selects matching toolchain and standard library versions (#2808).
+
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
 Fixed captures of exception variables in suspending catch handlers (#2738).
+
+Fixed calls to overloaded generic functions with `vararg` arguments from a
+different assembly (#2718).
 
 Fixed the type of a generic anonymous object stored in an inferred
 property before its initializer is emitted (#2741).
@@ -31,6 +40,9 @@ when the callback uses more than one `this` (#2831).
 
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
+
+Fixed generic SAM implementations in inline calls such as `Flow.map` on a
+nullable element type inside a generic class (#2736).
 
 Local functions now borrow the Kotlin storage of captured variables without
 casting them to a specific generic instantiation unless a CLR address requires it (#2726).
@@ -54,6 +66,11 @@ class and method type parameters across inline wrappers (#2742, #2668).
 
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
+
+Both project templates now accept `--use-bundled-jre`. Set
+`DotKtUseBundledJre=true` in an existing project to restore a private
+Temurin 21 JRE for the compiler. The default Java setup is unchanged,
+and an explicit `DotKtJavaHome` takes precedence (#2800).
 
 ## 0.9.42 (2026-12-25)
 

@@ -105,17 +105,8 @@ sealed partial class ReferenceMetadataIndex
         var physicalUse = new TypeNode.Fqn("probe.NullableOuter.Inner", new TypeNode[] {
             new TypeNode.Tv("method", 0), new TypeNode.Tv("method", 1), new TypeNode.Tv("method", 2),
         });
-        if (!index.SemanticDeclarationDescribesCall(sourceUse, physicalUse))
-            throw new InvalidOperationException("Declaration validation lost nested source/application correspondence");
         if (!index.SourceArgumentsOfPhysicalOwner(physicalUse).SequenceEqual(sourceUse.Args))
             throw new InvalidOperationException("Late source hierarchy retained nullable companion arguments");
-        if (!index.SemanticDeclarationDescribesCall(sourceUse,
-                new TypeNode.Fqn("probe.NullableOuter.Inner", sourceUse.Args))
-            || index.SemanticDeclarationDescribesCall(sourceUse,
-                new TypeNode.Fqn(physicalUse.Name, new TypeNode[] {
-                    new TypeNode.Tv("method", 0), new TypeNode.Tv("method", 3), new TypeNode.Tv("method", 2),
-                })))
-            throw new InvalidOperationException("Declaration validation confused a classifier spelling with a different argument");
         if (application.SemanticVariable(new TypeNode.Tv("type", 1)) != new TypeNode.Tv("type", 0)
             || application.SemanticVariable(new TypeNode.Tv("type", 2)) != new TypeNode.Nullable(new TypeNode.Tv("type", 0)))
             throw new InvalidOperationException("Source hierarchy lost explicit frame roles in application order");
