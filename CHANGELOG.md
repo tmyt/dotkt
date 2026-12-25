@@ -13,6 +13,9 @@ including when a receiver exposes several element types (#2783).
 
 Fixed break and continue in loop conditions, including do-while conditions (#2743).
 
+Fixed DotKt SDK restore under NuGet Central Package Management. The SDK still
+selects matching toolchain and standard library versions (#2808).
+
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 

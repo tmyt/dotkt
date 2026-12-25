@@ -1048,6 +1048,12 @@ for name in ("DotKt.Toolchain", "DotKt.Stdlib", "MyDotKtLib"):
         sys.exit(f"Expected {name}/{version}; resolved {list(target)}")
 
 dependencies = assets["project"]["frameworks"]["net10.0"]["dependencies"]
+library = dependencies["MyDotKtLib"]
+if library.get("versionCentrallyManaged") is not True:
+    sys.exit(f"User dependency is not centrally versioned: {library}")
+for name in ("DotKt.Toolchain", "DotKt.Stdlib"):
+    if dependencies[name].get("autoReferenced") is not True:
+        sys.exit(f"{name} is not implicitly referenced by the SDK: {dependencies[name]}")
 toolchain = dependencies["DotKt.Toolchain"]
 if toolchain.get("include") != "Build" or toolchain.get("suppressParent") != "All":
     sys.exit(f"Toolchain is not private and build-only: {toolchain}")
