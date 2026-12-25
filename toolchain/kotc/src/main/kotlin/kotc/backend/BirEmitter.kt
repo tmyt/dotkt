@@ -432,14 +432,15 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		return "dotkt-lifted-v1:" + MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).toHexString()
 	}
 
-	/** Explicit source-authored CLR MethodDef name. This is only a Kotlin annotation fact; bir2cir decides whether the
-	 * declaration can be allocated independently, applies the name after CLR lowering, and validates collisions. */
+	/** Explicit source-authored CLR MethodDef name. kotc supplies annotation and override facts;
+	 * bir2cir allocates the physical name and validates CLR signature collisions. */
 internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean {
 	val fqns = setOf("kotlin.clr.ClrName", "kotlin.jvm.JvmName")
 	return fn.annotations.any { it.type.classFqName?.asString() in fqns }
 }
 
 	internal fun explicitClrNameValue(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
+		if (fn is IrSimpleFunction && isInheritedSynthetic(fn)) return null
 		fun values(annotationFqn: String): List<String?> = fn.annotations
 			.filter { it.type.classFqName?.asString() == annotationFqn }
 			.map { annotation ->
@@ -455,6 +456,15 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 			return null
 		}
 		val distinct = (clrValues + jvmValues).filterNotNull().distinct()
+		if (distinct.isNotEmpty() && fn is IrSimpleFunction &&
+			(fn.overriddenSymbols.isNotEmpty() || !constructedOverrides?.forMethod(fn).isNullOrEmpty() ||
+				fn.correspondingPropertySymbol?.owner?.overriddenSymbols?.isNotEmpty() == true)) {
+			hadError = true
+			messageCollector?.report(CompilerMessageSeverity.ERROR,
+				"@ClrName/@JvmName on overriding declaration '${fn.name}': only the declaration introducing the slot may name it",
+				locationOf(fn))
+			return null
+		}
 		if (distinct.size > 1) {
 			hadError = true
 			messageCollector?.report(CompilerMessageSeverity.ERROR,

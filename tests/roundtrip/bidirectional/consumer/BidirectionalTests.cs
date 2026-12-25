@@ -10,6 +10,40 @@ public class BidirectionalTests
 {
     private static T EnumIdentity<T>(T value) where T : struct, Enum => value;
 
+    [Test]
+    public void RenamedSlotsDispatchThroughTheirIntroducingDeclarations()
+    {
+        var child = new inheritedclrnames.ProducedNamedSlots();
+        inheritedclrnames.NamedSlotBase parent = child;
+        var builder = new System.Text.StringBuilder("slot");
+        Assert.That(parent.UseTextSlot(builder), Is.EqualTo("producer-text"));
+        Assert.That(parent.UseWriterSlot(builder), Is.EqualTo("producer-writer"));
+        Assert.That(child.UseTextSlot(builder), Is.EqualTo("producer-text"));
+        Assert.That(child.UseWriterSlot(builder), Is.EqualTo("producer-writer"));
+        foreach (var name in new[] { nameof(parent.UseTextSlot), nameof(parent.UseWriterSlot) })
+            Assert.That(child.GetType().GetMethod(name)!.GetBaseDefinition(), Is.EqualTo(typeof(inheritedclrnames.NamedSlotBase).GetMethod(name)));
+        Assert.That(parent.ReadClassSlot(), Is.EqualTo("producer"));
+        Assert.That(((inheritedclrnames.NamedSlotFirst)child).ReadFirstSlot(), Is.EqualTo("producer"));
+        Assert.That(((inheritedclrnames.NamedSlotSecond)child).ReadSecondSlot(), Is.EqualTo("producer"));
+        Assert.That(((inheritedclrnames.NamedSlotDefault)child).ReadDefaultSlot(), Is.EqualTo("default"));
+
+        parent.namedValue = 29;
+        Assert.That(child.namedValue, Is.EqualTo(29));
+        var property = typeof(inheritedclrnames.NamedSlotBase).GetProperty("namedValue")!;
+        Assert.That(property.GetMethod!.Name, Is.EqualTo("ReadNamedValue"));
+        Assert.That(property.SetMethod!.Name, Is.EqualTo("WriteNamedValue"));
+        Assert.That(child.GetType().GetProperty("namedValue")!.GetMethod!.GetBaseDefinition(), Is.EqualTo(property.GetMethod));
+
+        var both = new inheritedclrnames.ProducedInterfaceSlots();
+        Assert.That(((inheritedclrnames.NamedSlotFirst)both).ReadFirstSlot(), Is.EqualTo("both"));
+        Assert.That(((inheritedclrnames.NamedSlotSecond)both).ReadSecondSlot(), Is.EqualTo("both"));
+        var first = both.GetType().GetInterfaceMap(typeof(inheritedclrnames.NamedSlotFirst));
+        var second = both.GetType().GetInterfaceMap(typeof(inheritedclrnames.NamedSlotSecond));
+        Assert.That(first.InterfaceMethods.Single().Name, Is.EqualTo("ReadFirstSlot"));
+        Assert.That(second.InterfaceMethods.Single().Name, Is.EqualTo("ReadSecondSlot"));
+        Assert.That(first.TargetMethods.Single(), Is.EqualTo(second.TargetMethods.Single()));
+    }
+
     private sealed class IndependentHelper : PrivateHelperContract
     {
         public int toString(int value) => 99;

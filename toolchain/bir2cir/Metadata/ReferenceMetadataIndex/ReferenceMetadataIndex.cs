@@ -577,7 +577,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = new ReferencedDeclarationSlot(owner, emitted?.Name ?? binding.Name, binding.MethodArity,
             signature?.Parameters ?? binding.SignatureParameters ?? throw new InvalidOperationException($"Declaration '{id}' has no signature parameters"),
             signature?.Return ?? binding.SignatureReturn ?? throw new InvalidOperationException($"Declaration '{id}' has no signature return"),
-            method?.DeclaringType.IsInterface ?? TypeKindOf(DeclaringTypeKey(binding)) == "interface", binding.SignatureAllocated, method);
+            method?.DeclaringType.IsInterface ?? TypeKindOf(DeclaringTypeKey(binding)) == "interface", binding.SignatureAllocated, method)
+        {
+            HasPublishedKotlinName = binding.DeclarationSourceName != null,
+        };
         return true;
     }
 
@@ -5458,6 +5461,8 @@ sealed record ReferencedUnsafeAccessorMethod(string PhysicalMember, TypeNode[] P
 record ReferencedDeclarationSlot(string Owner, string Name, int Arity, TypeNode[] Parameters,
     TypeNode Return, bool IsInterface, bool SignatureAllocated, MethodInfo Reference)
 {
+    internal bool HasPublishedKotlinName { get; init; }
+
     internal sealed record Local(string Declaring, BirFunctionDeclaration Method, bool Interface)
         : ReferencedDeclarationSlot(Declaring, Method.Name.Value, Method.TypeParams.OrEmpty().Length,
             Method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),

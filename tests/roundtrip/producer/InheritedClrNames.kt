@@ -48,3 +48,40 @@ open class UnitBody {
     @kotlin.clr.ClrName("ReadUnit")
     fun read() {}
 }
+
+interface NamedSlotFirst {
+    @kotlin.clr.ClrName("ReadFirstSlot")
+    fun label(): String
+}
+interface NamedSlotSecond {
+    @kotlin.clr.ClrName("ReadSecondSlot")
+    fun label(): String
+}
+interface NamedSlotDefault {
+    @Suppress("INAPPLICABLE_JVM_NAME")
+    @kotlin.jvm.JvmName("ReadDefaultSlot")
+    fun defaultLabel(): String = "default"
+}
+abstract class NamedSlotBase {
+    @kotlin.clr.ClrName("UseTextSlot")
+    open fun use(value: CharSequence): String = "text"
+
+    @kotlin.clr.ClrName("UseWriterSlot")
+    open fun use(value: Appendable): String = "writer"
+
+    @kotlin.clr.ClrName("ReadClassSlot")
+    abstract fun label(): String
+
+    @get:kotlin.clr.ClrName("ReadNamedValue")
+    @set:kotlin.clr.ClrName("WriteNamedValue")
+    abstract var namedValue: Int
+}
+class ProducedNamedSlots : NamedSlotBase(), NamedSlotFirst, NamedSlotSecond, NamedSlotDefault {
+    override fun use(value: CharSequence): String = "producer-" + super.use(value)
+    override fun use(value: Appendable): String = "producer-" + super.use(value)
+    override fun label(): String = "producer"
+    override var namedValue: Int = 3
+}
+class ProducedInterfaceSlots : NamedSlotFirst, NamedSlotSecond {
+    override fun label(): String = "both"
+}
