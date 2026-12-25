@@ -4510,23 +4510,27 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         "dotkt$ClrH_" + System.Text.RegularExpressions.Regex.Replace(ownerFqn, "[^A-Za-z0-9]", "_");
 
 
-    public static ReferenceMetadataIndex Build(IReadOnlyList<string> refs, bool metadataBuild = false, bool runtimeStdlibBuild = false)
+    public static ReferenceMetadataIndex Build(IReadOnlyList<string> refs, bool metadataBuild = false, bool runtimeStdlibBuild = false,
+        Action<BirLoweringDiagnostic> diagnostic = null, bool traceSuspends = false)
     {
         MetadataDeclaredMembers.EnsureAvailable();
         // bir2cir is a ref-READER: a consumed cross-module DotKt library references the RUNTIME stdlib
         // (DotKt.Stdlib) in its `[kotlin.clr.*]` round-trip metadata, but bir2cir carries only the REFERENCE
         // twin — alias so that reference resolves to DotKt.Private.Stdlib (same type shapes).
-        var catalog = ManagedReferenceCatalog.Create(refs, "bir2cir", refStdlibAliasesRuntime: true);
+        var catalog = ManagedReferenceCatalog.Create(refs, "bir2cir", refStdlibAliasesRuntime: true, diagnostic: (kind, message) =>
+            diagnostic?.Invoke(new(kind == ManagedReferenceCatalog.DiagnosticKind.Warning
+                ? BirLoweringDiagnosticKind.Warning : BirLoweringDiagnosticKind.Information, message)));
         var assemblies = new List<ReferenceAssembly>();
         if (catalog.Entries.Count == 0)
             return new ReferenceMetadataIndex(assemblies, catalog, new NativeSignatureReader(), metadataBuild, runtimeStdlibBuild);
         using var mlc = catalog.CreateMetadataLoadContext();
         // Each scanned row names a referenced TypeDef by the assembly a consumer links it through.
         var scan = new ReferenceMetadataReader.ScanScope(mlc.CoreAssembly,
-            name => LinkAssemblyName(catalog, metadataBuild, name), catalog.CompileStdlibName);
+            name => LinkAssemblyName(catalog, metadataBuild, name), catalog.CompileStdlibName,
+            traceSuspends ? message => diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Trace, message)) : null);
         // A native signature already states its nominal scopes. Resolve forwarders only from that scope and keep
         // the defining TypeDef; a reference beside the core assembly does not become unscoped vocabulary.
-        var universe = new ReferenceMetadataUniverse(catalog);
+        var universe = new ReferenceMetadataUniverse(catalog, diagnostic);
         var nativeSignatures = new NativeSignatureReader(nominal: (scope, name) =>
         {
             if (scope.StartsWith("module:", StringComparison.Ordinal)) return new TypeNode.Fqn(name);

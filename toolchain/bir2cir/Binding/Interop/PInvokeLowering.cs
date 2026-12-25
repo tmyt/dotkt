@@ -62,14 +62,15 @@ static partial class PInvokeLowering
 
     // Keep source diagnostics recognizable as errors to MSBuild Exec, even at quiet verbosity.
     internal sealed class DiagnosticException(BirDeclarationPosition position, string message)
-        : Exception("P/Invoke " + message)
+        : BirLoweringException("DOTKTPINVOKE001", position?.F.OrDefault(), position?.L.OrDefault() ?? 0,
+            position?.C.OrDefault() ?? 0, "P/Invoke " + message)
     {
         public string Format()
         {
-            var path = position?.F.OrDefault();
+            var path = File;
             var origin = string.IsNullOrEmpty(path) ? "bir2cir" : path;
-            if (!string.IsNullOrEmpty(path) && position.L.OrDefault() is var line and > 0)
-                origin += position.C.OrDefault() is var column and > 0 ? $"({line},{column})" : $"({line})";
+            if (!string.IsNullOrEmpty(path) && Line > 0)
+                origin += Column > 0 ? $"({Line},{Column})" : $"({Line})";
             const string header = ": error DOTKTPINVOKE001:";
             // MSBuild Exec parses the first 400 characters for the diagnostic header.
             // Only a drive-letter prefix may contain a colon in its origin.

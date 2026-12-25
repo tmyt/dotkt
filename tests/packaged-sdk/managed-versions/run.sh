@@ -64,8 +64,8 @@ pair() {
   inspect --kotlin "$kt/$out/Versioned.dll"
 }
 check() { inspect --managed "$@" "$kt/$out/Versioned.dll"; }
-state() { stat -c '%y' "$kt/$out/Versioned.dll" "$kt/$obj/dotkt-ilemit.stamp" "$kt/$obj/dotkt-emit-options.txt"; }
-frontend() { stat -c '%y' "$kt/$obj/bir/.stamp" "$kt/$obj/cir/.stamp"; }
+state() { stat -c '%y' "$kt/$out/Versioned.dll" "$kt/$obj/dotkt-backend.stamp" "$kt/$obj/dotkt-emit-options.txt"; }
+frontend() { stat -c '%y' "$kt/$obj/bir/.stamp"; }
 
 pair default
 check 1.0.0.0 1.0.0.0 1.0.0

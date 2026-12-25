@@ -44,8 +44,8 @@ build() {
 }
 out="bin/Debug/net10.0/win-x64"
 obj="obj/Debug/net10.0/win-x64"
-state() { stat -c '%y' "$kt/$out/App.dll" "$kt/$out/App.exe" "$kt/$obj/dotkt-ilemit.stamp"; }
-frontend_state() { stat -c '%y' "$kt/$obj/bir/.stamp" "$kt/$obj/cir/.stamp"; }
+state() { stat -c '%y' "$kt/$out/App.dll" "$kt/$out/App.exe" "$kt/$obj/dotkt-backend.stamp"; }
+frontend_state() { stat -c '%y' "$kt/$obj/bir/.stamp"; }
 check_pair() {
   inspect "$1" "$kt/$out/App.dll" "$kt/$out/App.exe" "$cs/$out/Control.dll" "$cs/$out/Control.exe"
   inspect --bytes "$1" "$kt/$out/App.dll" "$kt/$out/App.exe"
@@ -61,7 +61,7 @@ check_pair "$manifests/first.manifest"
 before="$(state)"
 build "$kt/App.ktproj" no-op
 [[ "$before" == "$(state)" ]] || { echo "manifest no-op changed outputs" >&2; exit 1; }
-if grep -Fq 'DotKt: emitting CIL' "$ws/no-op.log"; then echo 'manifest no-op re-emitted' >&2; exit 1; fi
+if grep -Fq 'DotKt: lowering BIR and emitting CIL' "$ws/no-op.log"; then echo 'manifest no-op reran backend' >&2; exit 1; fi
 
 sed 's/DotKt.Manifest.First/DotKt.Manifest.Changed/' "$FIXTURE/first.manifest" > "$manifests/first.manifest"
 build "$kt/App.ktproj" content-change
@@ -126,12 +126,13 @@ before="$(state)"; front_before="$(frontend_state)"
 [[ "$(dotnet "$kt/$out/App.dll")" == 'Kotlin manifest app' ]] || { echo 'Kotlin entry point did not run' >&2; exit 1; }
 build "$kt/App.ktproj" defaults-no-op "${defaults[@]}"
 [[ "$before" == "$(state)" ]] || { echo 'default resources no-op changed outputs' >&2; exit 1; }
-# Re-emission depends on CIR and selected resource inputs, not a previous provider DLL. The
+# Recovery depends on BIR and selected resource inputs, not a previous provider DLL. The
 # CscToolExe tripwire above still forbids a C# compilation; Kotlin PDBs have their own scenario.
 before="$(state)"
-touch "$kt/$obj/cir/.stamp"
+rm "$kt/$obj/App.dll"
 build "$kt/App.ktproj" reemit "${defaults[@]}" -v:n
 [[ "$before" != "$(state)" ]] || { echo 'reemit did not update outputs' >&2; exit 1; }
+[[ "$front_before" == "$(frontend_state)" ]] || { echo 'output recovery recompiled Kotlin' >&2; exit 1; }
 inspect --resources "$cs/$out/App.dll" "$kt/$out/App.dll"
 inspect --kotlin "$kt/$out/App.dll"
 front_before="$(frontend_state)"

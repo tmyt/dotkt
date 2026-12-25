@@ -4,6 +4,7 @@
 #   DotKt.Sdk.Mpp   — thin composition SDK: base DotKt.Sdk + DotKtMultiplatform=true (expect/actual)
 #   DotKt.Toolchain — the compiler: kotc + bir2cir + ilemit + dll2klib + the CLR frontend
 #                     stdlib KLIB + the COMPILE-TIME stdlib reference assembly (tools/stdlib/DotKt.Private.Stdlib.dll)
+#                     and the SDK's MSBuild tasks and typed backend bridge
 #   DotKt.Stdlib    — the RUNTIME stdlib assembly (lib/net10.0/DotKt.Stdlib.dll, copy-local)
 #   DotKt.Templates — `dotnet new` templates
 # (There is no separate runtime package.) Version is single-sourced in
@@ -102,6 +103,7 @@ dotnet build "$ROOT/toolchain/ilemit"    -c Release -o "$ROOT/build/ilemit-bin" 
 dotnet build "$ROOT/toolchain/bir2cir"   -c Release -o "$ROOT/build/bir2cir-bin"   -v q --nologo
 dotnet build "$ROOT/toolchain/dll2klib"   -c Release -o "$ROOT/build/dll2klib-bin"   -v q --nologo
 dotnet build "$ROOT/toolchain/msbuild"   -c Release -o "$ROOT/build/msbuild-bin"   -v q --nologo
+dotnet build "$ROOT/toolchain/backend"   -c Release -o "$ROOT/build/backend-bin"   -v q --nologo
 
 # Keep every CLI directory independently runnable, but ship one managed model identity.
 for tool in ilemit dll2klib; do
@@ -134,6 +136,7 @@ cp -r "$ROOT/build/ilemit-bin"    "$TC/ilemit"
 cp -r "$ROOT/build/bir2cir-bin"   "$TC/bir2cir"
 cp -r "$ROOT/build/dll2klib-bin"  "$TC/dll2klib"
 cp -r "$ROOT/build/msbuild-bin"   "$TC/msbuild"
+cp -r "$ROOT/build/backend-bin"   "$TC/backend"
 # The compile-time stdlib REFERENCE assembly rides with the compiler (DotKt.Toolchain.props points
 # $(DotKtStdlibRefAsm) here; Sdk.props turns it into a non-copy <Reference>).
 mkdir -p "$TC/stdlib"

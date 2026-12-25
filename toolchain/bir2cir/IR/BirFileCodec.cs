@@ -9,7 +9,25 @@ using MessagePack;
 public enum BirFormat { Json, JsonDeflate, MessagePack, MessagePackDeflate }
 
 /// <summary>A logical module input. Name is for diagnostics and output naming, never codec selection.</summary>
-public readonly record struct BirBuffer(string Name, ReadOnlyMemory<byte> Content, BirFormat Format);
+public readonly record struct BirBuffer(string Name, ReadOnlyMemory<byte> Content, BirFormat Format)
+{
+    /// <summary>Read a BIR file, using the same suffix and frame rules as the CLI.</summary>
+    public static BirBuffer Read(string input)
+    {
+        var path = Path.GetFullPath(input);
+        if (path.EndsWith(".bir.msgpack", StringComparison.Ordinal))
+        {
+            var content = File.ReadAllBytes(path);
+            try { return new BirBuffer(path, content, BirFileCodec.MessagePackFormat(content)); }
+            catch (FormatException ex) { throw new InvalidDataException($"Invalid BIR MessagePack frame: {path}", ex); }
+        }
+        if (path.EndsWith(".bir.json.deflate", StringComparison.Ordinal))
+            return new BirBuffer(path, File.ReadAllBytes(path), BirFormat.JsonDeflate);
+        if (path.EndsWith(".json", StringComparison.Ordinal))
+            return new BirBuffer(path, File.ReadAllBytes(path), BirFormat.Json);
+        throw new NotSupportedException($"unknown BIR input format: {path}");
+    }
+}
 
 // Explicit artifact and codec framing. Input construction always owns typed BIR;
 // neither transport reconstructs semantics or reparses a serialized IR graph.

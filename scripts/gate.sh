@@ -121,7 +121,7 @@ classify() { # <path>
 		scripts/lib.sh|scripts/build-stdlib*.sh|scripts/dotkt.sh|scripts/gen-*|scripts/hooks/*)
 			NEED_FULL=1; reason "$p -> FULL (shared build machinery)" ;;
 		# ---- toolchain --------------------------------------------------------------------------
-		toolchain/msbuild|toolchain/msbuild/*)
+		toolchain/msbuild|toolchain/msbuild/*|toolchain/backend|toolchain/backend/*)
 			want msbuild; want targetuniverse; want packagedsdk
 			reason "$p -> MSBuild task consumers: dev pipeline + target-universe + packaged SDK" ;;
 		toolchain/bir2cir|toolchain/bir2cir/*|toolchain/ilemit|toolchain/ilemit/*)

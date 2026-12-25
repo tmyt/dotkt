@@ -29,6 +29,9 @@ EOF
   </ItemGroup>
 EOF
 	fi
+	if [[ "$project" == producer ]]; then
+		printf '  <Import Project="%s/tests/msbuild/backend-replay-inputs.targets" />\n' "$ROOT" >> "$work/$project/$project.ktproj"
+	fi
 	printf '</Project>\n' >> "$work/$project/$project.ktproj"
 done
 python3 - "$work/producer/Library.kt" <<'PY'
@@ -203,23 +206,23 @@ for configuration,implementation in (('Debug',debug),('Release',release)):
     assert [r['codec'] for r in reference]==[r['codec'] for r in implementation], 'reference body stripping changed codecs'
 assert len(set(modules))==1, 'transport changed FIR declarations or selected rows'
 for configuration in ('Debug','Release'):
-    response=(p/'producer/obj'/configuration/'net10.0/dotkt-bir2cir.rsp').read_text().splitlines()
-    assert response[response.index('--configuration')+1]==configuration, 'target configuration was not forwarded'
+    manifest=(p/'producer/obj'/configuration/'net10.0/dotkt-backend-inputs.txt').read_text().splitlines()
+    assert ('release=true' if configuration=='Release' else 'release=false') in manifest, 'target configuration was not forwarded'
 print('PASS actual DLL codecs, raw DEFLATE, small fallback, identical logical BIR and target configuration')
 PY
-# The CIR directory is an overridable shared intermediate. Reusing it across
-# configurations must not reuse a transport selected for the previous producer.
+# Each configuration owns its explicit exports. Switching back to Release
+# must retain Release carrier encoding even after an intervening Debug build.
 for configuration in Release Debug Release; do
-	dotnet build "$producer" -c "$configuration" -p:DotKtIntermediateCirPath="$work/shared-cir" \
+	dotnet build "$producer" -c "$configuration" -p:DotKtIntermediateCirPath="$work/export/$configuration" \
 		-v q --nologo > "$work/shared-$configuration.log" 2>&1
 	dotnet "$work/inspector/Inspector.dll" "$work/producer/bin/$configuration/net10.0/producer.dll" > "$work/shared.json"
 	python3 - "$work/shared.json" "$configuration" <<'PY'
 import json,sys
 records=json.load(open(sys.argv[1]))['carriers']
 if sys.argv[2]=='Release':
-    assert any(r['codec']=='bir-msgpack+deflate/1' for r in records), 'shared CIR reused Debug transport'
+    assert any(r['codec']=='bir-msgpack+deflate/1' for r in records), 'Release build reused Debug transport'
 else:
-    assert records and all('+deflate' not in r['codec'] for r in records), 'shared CIR reused Release transport'
+    assert records and all('+deflate' not in r['codec'] for r in records), 'Debug build reused Release transport'
 PY
 done
 # Make the two TypeDef tables differ even when this fixture needs no body-only carrier.
@@ -233,12 +236,12 @@ out.mkdir(exist_ok=True)
 shift=out/'shift.cir.json'
 shift.write_text(json.dumps(dict(fileClass='Shift',fields=[],methods=[],types=[
     dict(kind='interface',name='Shift.Only',abstract=True,implementationOnly=True,fields=[],methods=[])])))
-inputs=sorted((p/'shared-cir').glob('*.cir.json'))
-args=(p/'producer/obj/Release/net10.0/dotkt-ilemit.rsp').read_text().splitlines()
-def option(key): return args[args.index(key)+1].strip('"')
+inputs=sorted((p/'export/Release').glob('*.cir.json'))
+obj=p/'producer/obj/Release/net10.0'
+def refs(kind): return ';'.join((obj/f'replay-{kind}-refs.txt').read_text().splitlines())
 subprocess.run(['dotnet',sys.argv[2],out,'producer','--reference-assembly',out/'ref.dll',
-                '--compile-refs',option('--compile-refs'),'--runtime-refs',option('--runtime-refs'),
-                '--assembly-options',option('--assembly-options'),shift,*inputs],check=True)
+                '--compile-refs',refs('compile'),'--runtime-refs',refs('runtime'),
+                '--assembly-options',obj/'dotkt-resolved-emit-options.json',shift,*inputs],check=True)
 def read(name):
     data=json.loads(subprocess.check_output(['dotnet',p/'inspector/Inspector.dll',out/name]))
     return zlib.decompress(base64.b64decode(data['module']),-15)

@@ -19,8 +19,8 @@ dotnet build "$task_fixture/PolicyInspector.csproj" -v:q --nologo -o "$task_work
     -p:MSBuildProjectExtensionsPath="$task_work/inspector-obj/" > "$task_work/inspector.log" 2>&1
 task_inspector="$task_work/inspector/PolicyInspector.dll"
 build() { local task_project=$1 task_stage=$2; shift 2; dotnet build "$task_project" -m:1 -v:q --nologo "$@" > "$task_work/$task_stage.log" 2>&1; }
-state() { stat -c '%y' "$task_kt/bin/$1/net10.0/DebugPolicy.dll" "$task_kt/obj/$1/net10.0/dotkt-ilemit.stamp"; }
-frontend() { stat -c '%y' "$task_kt/obj/$1/net10.0/bir/.stamp" "$task_kt/obj/$1/net10.0/cir/.stamp"; }
+state() { stat -c '%y' "$task_kt/bin/$1/net10.0/DebugPolicy.dll" "$task_kt/obj/$1/net10.0/dotkt-backend.stamp"; }
+frontend() { stat -c '%y' "$task_kt/obj/$1/net10.0/bir/.stamp"; }
 pair() {
     local task_stage=$1 task_configuration=$2 task_disabled=$3; shift 3
     build "$task_kt/App.ktproj" "$task_stage" -c "$task_configuration" "$@"

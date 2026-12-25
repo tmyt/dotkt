@@ -100,7 +100,8 @@ static class ReferenceMetadataReader
     // TypeDef of the compile stdlib is compiler vocabulary: the row spells it by its Kotlin name, unscoped, and the
     // vocabulary rule reads that spelling in the compile stdlib. No other leaf is a bare spelling, so no consumer can
     // re-resolve one in a different reference.
-    internal sealed record ScanScope(Assembly CoreAssembly, Func<string, string> LinkName, string CompileStdlib = null)
+    internal sealed record ScanScope(Assembly CoreAssembly, Func<string, string> LinkName, string CompileStdlib = null,
+        Action<string> TraceSuspend = null)
     {
         // Hierarchy edges record the image that defines the TypeDef.
         internal static ScanScope Defining(Assembly core, string compileStdlib = null) => new(core, name => name, compileStdlib);
@@ -511,8 +512,8 @@ static class ReferenceMetadataReader
                                 ?? throw new InvalidDataException(
                                     $"trusted suspend MethodDef '{method.DeclaringType?.FullName}.{method.Name}' has no logical-result carrier")
                             : null;
-                        if (suspend && Environment.GetEnvironmentVariable("DOTKT_BIR2CIR_DEBUG_SUSPEND") == "1")
-                            Console.Error.WriteLine($"bir2cir: ref-scan suspend member {ownerFqn}.{method.Name}/{method.GetParameters().Length} (Suspend=true)");
+                        if (suspend)
+                            scan.TraceSuspend?.Invoke($"bir2cir: ref-scan suspend member {ownerFqn}.{method.Name}/{method.GetParameters().Length} (Suspend=true)");
                         var binding = new MemberBinding(
                             indexedOwnerFqn,
                             method.Name,

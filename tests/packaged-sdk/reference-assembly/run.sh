@@ -224,8 +224,8 @@ if cmp -s "$ref" "$impl"; then
     exit 1
 fi
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/dotkt-reference-klibs.rsp"
-awk '$0 == "--compile-refs" { getline; print; exit }' "$ws/kotlin/obj/Debug/net10.0/dotkt-bir2cir.rsp" \
-    | tr -d '"' | tr ';' '\n' | grep -Fx "$ref" >/dev/null
+dotnet msbuild "$ws/kotlin/Consumer.ktproj" -nologo -t:DotKtResolveReferenceSets -getItem:_DotKtCompileReference \
+    | jq -er '.Items._DotKtCompileReference[].FullPath' | grep -Fx "$ref" >/dev/null
 dotnet "$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
 
 # The compiler command must reference the ref image, while both consumers copy the implementation.
@@ -234,7 +234,7 @@ grep -F '/reference:' "$ws/csharp.log" | grep -F "$ref" >/dev/null
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl"
 for consumer in kotlin csharp; do cmp "$impl" "$ws/$consumer/bin/Debug/net10.0/Producer.dll"; done
 
-state() { stat -c '%y' "$impl" "$ref" "$refint" "$obj/dotkt-ilemit.stamp"; }
+state() { stat -c '%y' "$impl" "$ref" "$refint" "$obj/dotkt-backend.stamp"; }
 before="$(state)"
 build no-op "$lib/Producer.ktproj"
 [[ "$before" == "$(state)" ]]
