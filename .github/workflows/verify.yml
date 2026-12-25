@@ -63,7 +63,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          key: verify-gradle-tests-v1-${{ hashFiles('**/*.gradle*', 'gradle.properties', 'gradle/**') }}
 
       # Build once rather than making every shard spend 4-6 minutes reproducing identical outputs.
       # Include Gradle's task state and the complete kotc build outputs: pack-nuget.sh and the MSBuild
@@ -76,6 +76,20 @@ jobs:
           make pack
           dotnet build tests/roundtrip/metadata-inspector -c Debug -o build/nunit-metadata-inspector -v q
           git rev-parse HEAD > build/ci-tools-source-commit.txt
+
+      - name: Prepare offline Gradle inputs
+        run: |
+          ./gradlew -q :kotc:resolveTestDependencies
+          tar -cf build/ci-gradle.tar --exclude='*.lock' --exclude='*.lck' --exclude=gc.properties \
+            -C "$HOME/.gradle" wrapper/dists caches/modules-2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-gradle
+          path: build/ci-gradle.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Verify pack input idempotency
         run: bash tests/packaged-sdk/verify-pack-idempotency.sh
@@ -156,13 +170,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Cache Gradle
-        uses: actions/cache@v4
+      - uses: actions/download-artifact@v4
+        if: matrix.name == 'integration'
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          name: ci-gradle
+          path: build/ci
+      - name: Restore offline Gradle inputs
+        if: matrix.name == 'integration'
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          tar -xf build/ci/ci-gradle.tar -C "$HOME/.gradle"
+          cp .github/gradle/offline.gradle "$HOME/.gradle/init.d/"
 
       - name: Install ilverify
         run: dotnet tool install -g dotnet-ilverify --version 10.0.15
@@ -245,12 +263,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/cache@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          name: ci-gradle
+          path: build/ci
+      - name: Restore offline Gradle inputs
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          tar -xf build/ci/ci-gradle.tar -C "$HOME/.gradle"
+          cp .github/gradle/offline.gradle "$HOME/.gradle/init.d/"
       - run: dotnet tool install -g dotnet-ilverify --version 10.0.15
       - uses: actions/download-artifact@v4
         with:
