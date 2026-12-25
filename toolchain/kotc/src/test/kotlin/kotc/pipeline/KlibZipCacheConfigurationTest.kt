@@ -63,11 +63,11 @@ class KlibZipCacheConfigurationTest {
 			destination = "unused-test-output"
 			if (limit != null) klibZipFileAccessorCacheLimit = limit
 		}
-		val input = ArgumentsPipelineArtifact(arguments, Services.EMPTY, root,
+		val input = ArgumentsPipelineArtifact(ClrCompilerArguments(arguments, metadataCompilation = false), Services.EMPTY, root,
 			GroupingMessageCollector(MessageCollector.NONE, false, false),
 			PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "KLIB cache configuration test"))
 		input.configuration.languageVersionSettings = LanguageVersionSettingsImpl.DEFAULT
-		ClrMetadataConfigurationUpdater().fillConfiguration(input, input.configuration)
+		ClrMetadataConfigurationUpdater.fillConfiguration(input, input.configuration)
 		return assertNotNull(input.configuration.zipFileSystemAccessor)
 	}
 }

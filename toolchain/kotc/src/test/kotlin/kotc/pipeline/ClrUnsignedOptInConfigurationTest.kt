@@ -68,26 +68,35 @@ class ClrUnsignedOptInConfigurationTest {
 
     @Test
     fun compilationIntentOverridesMetadataArgumentDefaults() {
-        val metadataDefaults = LanguageVersionSettingsImpl(
-            LanguageVersionSettingsImpl.DEFAULT.languageVersion,
-            LanguageVersionSettingsImpl.DEFAULT.apiVersion,
-            mapOf(AnalysisFlags.metadataCompilation to true),
-        )
-        assertFalse(configure(metadataDefaults).getFlag(AnalysisFlags.metadataCompilation))
-        assertTrue(configure(LanguageVersionSettingsImpl.DEFAULT, metadataCompilation = true)
-            .getFlag(AnalysisFlags.metadataCompilation))
-        assertTrue(metadataDefaults.getFlag(AnalysisFlags.metadataCompilation))
+        fun configure(metadataCompilation: Boolean): LanguageVersionSettings {
+            val root = Disposer.newDisposable()
+            try {
+                val messages = GroupingMessageCollector(MessageCollector.NONE, false, false)
+                val metadata = K2MetadataCompilerArguments().apply {
+                    destination = "unused-test-output"
+                    disableDefaultScriptingPlugin = true
+                }
+                val arguments = ClrCompilerArguments(metadata, metadataCompilation)
+                val input = ArgumentsPipelineArtifact(arguments, Services.EMPTY, root, messages,
+                    PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "CLR compilation mode test"))
+                return ClrMetadataConfigurationPipelinePhase.executePhase(input).configuration.languageVersionSettings
+            } finally {
+                Disposer.dispose(root)
+            }
+        }
+        assertFalse(configure(metadataCompilation = false).getFlag(AnalysisFlags.metadataCompilation))
+        assertTrue(configure(metadataCompilation = true).getFlag(AnalysisFlags.metadataCompilation))
     }
 
-    private fun configure(settings: LanguageVersionSettings, metadataCompilation: Boolean = false): LanguageVersionSettings {
+    private fun configure(settings: LanguageVersionSettings): LanguageVersionSettings {
         val root = Disposer.newDisposable()
         try {
             val messages = GroupingMessageCollector(MessageCollector.NONE, false, false)
             val arguments = K2MetadataCompilerArguments().apply { destination = "unused-test-output" }
-            val input = ArgumentsPipelineArtifact(arguments, Services.EMPTY, root, messages,
+            val input = ArgumentsPipelineArtifact(ClrCompilerArguments(arguments, metadataCompilation = false), Services.EMPTY, root, messages,
                 PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "CLR unsigned opt-in configuration test"))
             input.configuration.languageVersionSettings = settings
-            ClrMetadataConfigurationUpdater(metadataCompilation).fillConfiguration(input, input.configuration)
+            ClrMetadataConfigurationUpdater.fillConfiguration(input, input.configuration)
             return input.configuration.languageVersionSettings
         } finally {
             Disposer.dispose(root)

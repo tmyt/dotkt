@@ -50,23 +50,21 @@ import org.jetbrains.kotlin.metadata.jvm.deserialization.JvmProtoBufUtil
 import org.jetbrains.kotlin.util.PerformanceManager
 import java.io.File
 
-private class ClrMetadataConfigurationPipelinePhase(metadataCompilation: Boolean = false) :
-	AbstractConfigurationPhase<K2MetadataCompilerArguments>(
+internal object ClrMetadataConfigurationPipelinePhase : AbstractConfigurationPhase<ClrCompilerArguments>(
 	name = "ClrMetadataConfigurationPipelinePhase",
 	postActions = setOf(CheckCompilationErrors.CheckDiagnosticCollector),
-	configurationUpdaters = listOf(ClrMetadataConfigurationUpdater(metadataCompilation)),
+	configurationUpdaters = listOf(ClrMetadataConfigurationUpdater),
 ) {
 	override fun createMetadataVersion(versionArray: IntArray): BinaryVersion = MetadataVersion(*versionArray)
 }
 
-class ClrMetadataConfigurationUpdater(private val metadataCompilation: Boolean = false) :
-	ConfigurationUpdater<K2MetadataCompilerArguments>() {
+internal object ClrMetadataConfigurationUpdater : ConfigurationUpdater<ClrCompilerArguments>() {
 	@OptIn(org.jetbrains.kotlin.config.MessageCollectorAccess::class)
 	override fun fillConfiguration(
-		input: ArgumentsPipelineArtifact<K2MetadataCompilerArguments>,
+		input: ArgumentsPipelineArtifact<ClrCompilerArguments>,
 		configuration: CompilerConfiguration,
 	) {
-		val arguments = input.arguments
+		val arguments = input.arguments.metadata
 		val formatPrefix = "plugin:dotkt:bir-format="
 		val formatOptions = arguments.pluginOptions.orEmpty().filter { it.startsWith(formatPrefix) }
 		val formatName = formatOptions.singleOrNull()?.removePrefix(formatPrefix) ?: kotc.bir.BirFileFormat.MESSAGE_PACK.extension
@@ -77,8 +75,7 @@ class ClrMetadataConfigurationUpdater(private val metadataCompilation: Boolean =
 				"Specify one BIR format: -P plugin:dotkt:bir-format=json|msgpack",
 			)
 		} else configuration.put(kotc.bir.BirFileCodec.outputFormat, format)
-		configuration.languageVersionSettings =
-			ClrPlatformLanguageVersionSettings(configuration.languageVersionSettings, metadataCompilation)
+		configuration.languageVersionSettings = ClrPlatformLanguageVersionSettings(configuration.languageVersionSettings)
 		val commonSources = arguments.commonSources?.toSet() ?: emptySet()
 		val hmppModuleStructure = configuration.get(CommonConfigurationKeys.HMPP_MODULE_STRUCTURE)
 		for (arg in arguments.freeArgs) {
@@ -128,7 +125,6 @@ class ClrMetadataConfigurationUpdater(private val metadataCompilation: Boolean =
  */
 private class ClrPlatformLanguageVersionSettings(
 	private val delegate: LanguageVersionSettings,
-	private val metadataCompilation: Boolean,
 ) : LanguageVersionSettings by delegate {
 	// Unsigned arrays are ordinary CLR interop types. Keep upstream annotations
 	// and every explicit user opt-in; only this platform-owned opt-in is added.
@@ -138,13 +134,8 @@ private class ClrPlatformLanguageVersionSettings(
 	}
 
 	@Suppress("UNCHECKED_CAST")
-	override fun <T> getFlag(flag: AnalysisFlag<out T>): T = when {
-		flag == AnalysisFlags.optIn -> optIns as T
-		// The argument parser defaults to a metadata-only compile. BIR emission
-		// actualizes the platform declarations, even if it also serializes a header.
-		flag == AnalysisFlags.metadataCompilation -> metadataCompilation as T
-		else -> delegate.getFlag(flag)
-	}
+	override fun <T> getFlag(flag: AnalysisFlag<out T>): T =
+		if (flag == AnalysisFlags.optIn) optIns as T else delegate.getFlag(flag)
 
 	override fun getFeatureSupport(feature: LanguageFeature): LanguageFeature.State =
 		if (feature == LanguageFeature.CompanionBlocks || feature == LanguageFeature.CompanionExtensions) LanguageFeature.State.ENABLED
@@ -211,31 +202,31 @@ class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
  * deserializers and frontend semantics remain upstream; the final backend emits BIR.
  * See [ClrAppFrontendPipelinePhase] and [prepareClrNativeSessions].
  */
-class ClrCliPipeline(
+internal class ClrCliPipeline(
 	override val defaultPerformanceManager: PerformanceManager,
-) : AbstractCliPipeline<K2MetadataCompilerArguments>() {
+) : AbstractCliPipeline<ClrCompilerArguments>() {
 	override fun createCompoundPhase(
-		arguments: K2MetadataCompilerArguments,
-	): CompilerPhase<PipelineContext, ArgumentsPipelineArtifact<K2MetadataCompilerArguments>, *> =
+		arguments: ClrCompilerArguments,
+	): CompilerPhase<PipelineContext, ArgumentsPipelineArtifact<ClrCompilerArguments>, *> =
 		when {
 			// Build the CLR frontend stdlib KLIB itself: common+clr fragment-actualized FIR -> Fir2Ir (for
 			// real constant folding) -> metadata klib. See ClrMetadataKlibPipeline.kt for why this needs its
 			// own serializer rather than the stock MetadataKlibSerializerPhase.
-			System.getenv("DOTKT_BUILD_KLIB") != null ->
-				ClrMetadataConfigurationPipelinePhase(metadataCompilation = true) then
+			arguments.metadataCompilation ->
+				ClrMetadataConfigurationPipelinePhase then
 					ClrStdlibFrontendPipelinePhase then
 					ClrMetadataKlibFir2IrPhase then
 					ClrMetadataKlibSerializerPhase
 			// Compiling the CLR stdlib ITSELF (`-Xstdlib-compilation`): the fragment-actualized common+clr source
 			// frontend (stdlib self-build needs real bodies the frontend klib does not carry). Checked AFTER the
 			// klib branch — `build-stdlib-klib.sh` also passes `-Xstdlib-compilation`, so the klib build must win.
-			arguments.stdlibCompilation ->
-				ClrMetadataConfigurationPipelinePhase() then
+			arguments.metadata.stdlibCompilation ->
+				ClrMetadataConfigurationPipelinePhase then
 					ClrStdlibFrontendPipelinePhase then
 					ClrCommonFir2IrPipelinePhase(publishDeclarations = false) then
 					ClrBackendPhase
 			else ->
-				ClrMetadataConfigurationPipelinePhase() then
+				ClrMetadataConfigurationPipelinePhase then
 					ClrAppFrontendPipelinePhase then
 					ClrCommonFir2IrPipelinePhase(publishDeclarations = true) then
 					ClrBackendPhase
