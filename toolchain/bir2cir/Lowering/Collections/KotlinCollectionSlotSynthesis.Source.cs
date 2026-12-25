@@ -200,7 +200,8 @@ static partial class KotlinCollectionSlotSynthesis
             callArguments.Add(carrier switch {
                 ParameterCarrier.Exact => SourceLocal(name),
                 ParameterCarrier.ErasedValue or ParameterCarrier.ErasedInput or ParameterCarrier.MapRemapping
-                    => new BirCast { Type = BirGraphValue.CopyType(physical), E = SourceLocal(name) },
+                    => new BirCast { Type = BirGraphValue.CopyType(physical), E = SourceLocal(name),
+                        _exactBridgeCast = true, _physicalDeclarationSignature = true },
                 ParameterCarrier.ErasedCollection => SourceCollectionArgument(slot, parameters[index], physical, name),
                 _ => throw new InvalidOperationException($"bir2cir: unknown collection slot carrier {carrier}"),
             });
