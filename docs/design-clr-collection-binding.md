@@ -33,6 +33,14 @@ a Set, and an unrelated List implemented by the same object does not supply that
 
 ### Static operation views
 
+The storage type does not select the operation. For an inherited call, distinguish the selected public
+declaration from the static receiver view. A Kotlin interface extending an aliased interface need not
+declare a method or own a native view. In that case bir2cir uses the selected edge's declaration and
+constructed interface together, before projecting the receiver to a carrier. The selected declaration
+can itself redeclare an operation whose CLR mapping comes from a parent. Do not search the carrier for
+a method of the same name. A receiver with its own alias keeps its static view; a call selecting an
+authored override keeps that body. Neither decision permits bypassing virtual dispatch.
+
 Opaque values retain the raw reference, not a dynamically remembered originating view. Each operation selects
 from its static Kotlin view: a matching implemented closed preference wins, otherwise exactly one eligible actual
 family is required. A star supplies no closed preference. Merely transporting an ambiguous value does not open
