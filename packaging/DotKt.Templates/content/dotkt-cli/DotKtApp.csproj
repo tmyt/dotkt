@@ -3,6 +3,9 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <!--#if (UseBundledJre) -->
+    <DotKtUseBundledJre>true</DotKtUseBundledJre>
+    <!--#endif -->
   </PropertyGroup>
 
 </Project>

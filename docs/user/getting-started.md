@@ -23,11 +23,68 @@ Next steps after this page:
   By default the launcher uses `JAVA_HOME`, or `java` on `PATH` if no home is set.
   To select an installed runtime for just the compiler, set the MSBuild property `DotKtJavaHome`
   to its home directory (for example, `dotnet build -p:DotKtJavaHome="/opt/java 21"`).
-  An empty property leaves the launcher's environment unchanged. The SDK does not download a runtime.
+
+### Build without installing Java (DotKt 0.9.43 and later)
+
+Use the [feed configuration below](#2-install) and install DotKt.Templates
+0.9.43 or later. The older stable examples below require an installed Java
+runtime. With the newer templates, run
+`dotnet new dotkt-cli --use-bundled-jre -o hello` or
+`dotnet new dotkt-mpp --use-bundled-jre -o hello`.
+The switch adds this setting to the project. You can also add it to an existing
+project or to `Directory.Build.props`.
+
+```xml
+<PropertyGroup>
+  <DotKtUseBundledJre>true</DotKtUseBundledJre>
+</PropertyGroup>
+```
+
+A nonempty `DotKtJavaHome` always wins and skips the JRE download.
+With the option enabled and no override, the SDK adds a private, implicit
+`PackageReference` to `DotKt.Build.Jre.<host-rid>` for the machine running
+MSBuild. The floating range `[21.*,22.0.0)` keeps the JRE on Temurin 21.
+Windows, macOS, Linux and musl Linux hosts support x64 and Arm64.
+Cross-compiling uses the same host JRE regardless of the output RID.
+Only `kotc` receives this Java home. It stays out of application output,
+published files and library dependencies.
+
+Run `dotnet restore` after changing the setting or switching hosts.
+You can then use `dotnet build --no-restore` offline with the restored cache.
+The SDK never downloads Java during compilation.
+
+Omitting the switch or passing `--use-bundled-jre false` leaves the property
+out of the project, so workspace settings still apply. With the property unset
+or false, the launcher keeps using `JAVA_HOME` or `PATH` and restore skips the
+JRE even if Java is missing.
+
+#### Updating the build JRE
+
+A regular restore can reuse a previously resolved version. To pick up the
+latest available stable 21.x package without changing the SDK or template,
+run `dotnet restore --force-evaluate`. This re-evaluates other floating
+dependencies too. If you use lock files, update them outside locked mode
+and review the changes before committing.
+
+The package ID depends on the build host. Sharing one `packages.lock.json`
+between Linux and Windows rewrites the lock on a normal restore and fails
+with `NU1004` in locked mode. For builds on multiple hosts, put the following
+in the project or `Directory.Build.targets` and commit a lock file per host.
+Run `dotnet restore` on each host before using `dotnet restore --locked-mode`
+in CI. Use the same Java selection settings when creating and using a lock.
+
+```xml
+<PropertyGroup>
+  <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  <NuGetLockFilePath>packages.$(MSBuildProjectName).$(NETCoreSdkPortableRuntimeIdentifier).lock.json</NuGetLockFilePath>
+</PropertyGroup>
+```
 
 ## 2. Install
 
-DotKt ships as five NuGet packages:
+DotKt ships five packages together. The optional
+[Temurin packages](https://github.com/tmyt/dotkt.build.jre) have their own
+release cycle.
 
 | Package | What it is |
 |---|---|
