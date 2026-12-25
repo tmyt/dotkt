@@ -233,7 +233,7 @@
       <Output TaskParameter="Fingerprint" PropertyName="_DotKtPluginFingerprint" />
     </WriteCompilerPluginArguments>
     <WriteLinesToFile File="$(DotKtCompileOptionsManifest)" Overwrite="true" WriteOnlyWhenDifferent="true"
-                      Lines="kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
+                      Lines="kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
   </Target>
 
   <Target Name="DotKtReadBirOutputs" DependsOnTargets="DotKtInitializeIntermediatePaths">
@@ -253,10 +253,9 @@
           DependsOnTargets="DotKtGenerateReferenceKlibs;DotKtResolveReferenceSets;DotKtComputeCompileOptions;DotKtReadBirOutputs"
           Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);@(_DotKtStdlibInput);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);$(_DotKtBirOutputsManifest);@(_DotKtPreviousBirOutput)"
           Outputs="$(DotKtIntermediateBirPath)/.stamp">
-    <!-- Deletion-safety (#50): the BIR is globbed from $(DotKtIntermediateBirPath), which was never cleaned, so a deleted/renamed .kt
-         left a stale BIR file behind → the deleted class/function survived into the emitted DLL. Wiping the dir on
-         every (already-deemed-necessary) recompile guarantees a fresh BIR set with no orphan artifact. This body only
-         runs when the Inputs/Outputs check above deems a rebuild needed; the .stamp is recreated only after success. -->
+    <!-- A recompile produces a fresh BIR set: no files from deleted or renamed
+         source remain in the directory. Publish its exact inventory before the
+         success stamp so a later missing artifact forces kotc to run again. -->
     <RemoveDir Directories="$(DotKtIntermediateBirPath)" />
     <MakeDir Directories="$(DotKtIntermediateBirPath)" />
     <Message Importance="high" Text="DotKt: compiling @(KotlinCompile->Count()) .kt file(s) -> BIR" />

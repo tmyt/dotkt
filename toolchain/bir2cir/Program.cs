@@ -450,7 +450,7 @@ sealed class Pipeline
         // reported if a consumer selects that declaration.
         var diagnostics = refs.Diagnostics.ToList();
         foreach (var d in diagnostics)
-            _options.Diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Warning, $"bir2cir: WARNING ref-scan diagnostic: {d}"));
+            _options.Diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Information, $"bir2cir: WARNING ref-scan diagnostic: {d}"));
         var module = LoadBirFiles(inputs, _options.RefBuild, _options.SubstituteStdlibBuild,
             _options.StdlibMode == BuildStdlibMode.App, refs);
         var cirFiles = TransformFiles(module, refs);

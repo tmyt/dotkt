@@ -195,11 +195,13 @@ disable caching. Direct `kotc` invocation retains Kotlin's upstream default of 6
 `-Xklib-zip-file-accessor-cache-limit`. Projects with more than 256 reference KLIBs can raise
 the SDK bound to avoid cache churn.
 
-Intermediate BIR and CIR files default to MessagePack with fast DEFLATE in both Debug
-and Release. To inspect both as JSON, run
+Intermediate BIR files default to MessagePack with fast DEFLATE in both Debug
+and Release. The SDK passes CIR directly from lowering to the emitter without
+writing files unless you request export. To inspect both stages as JSON, run
 `dotnet build -p:DotKtBirFormat=json -p:DotKtCirFormat=json`.
 The properties are independent: changing BIR recompiles Kotlin, while changing only
-CIR reruns lowering and emission. Neither setting changes the embedded DLL metadata codec.
+CIR export reruns lowering and emission without recompiling unchanged Kotlin.
+Neither setting changes the embedded DLL metadata codec.
 Direct kotc invocations accept `-P plugin:dotkt:bir-format=json|msgpack` (also in
 Kotlin argument files), and bir2cir accepts `--cir-format=json|msgpack`.
 

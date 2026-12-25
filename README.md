@@ -119,6 +119,10 @@ Kotlin `expect` and `actual` declarations in one CLR build.
    the Kotlin standard library.
 4. `ilemit` emits the specified CLR types, members, and instructions as CIL.
 
+The MSBuild SDK runs lowering and emission together in-process. It does not
+write CIR by default; specify `-p:DotKtCirFormat=json` to inspect the emitted
+CLR representation. Both backend command-line tools remain available.
+
 See the [architecture](docs/architecture.md), [Kotlin-to-CLR semantics](docs/dotkt-semantics.md),
 and [BIR/CIR specification](docs/bir-cir-spec.md) for details.
 

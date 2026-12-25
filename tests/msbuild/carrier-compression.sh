@@ -142,7 +142,8 @@ fun main() {
 EOF
 
 producer="$work/producer/producer.ktproj"
-dotnet build "$ROOT/tests/msbuild/carrier-inspector/Inspector.csproj" -o "$work/inspector" -p:NuGetAudit=false \
+dotnet build "$ROOT/tests/msbuild/carrier-inspector/Inspector.csproj" --artifacts-path "$work/inspector-build" \
+	-o "$work/inspector" -p:NuGetAudit=false \
 	-v q --nologo > "$work/inspector-build.log" 2>&1
 for configuration in Debug Release; do
 	dotnet build "$producer" -c "$configuration" -v q --nologo > "$work/producer-$configuration.log" 2>&1

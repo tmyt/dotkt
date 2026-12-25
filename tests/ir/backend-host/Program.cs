@@ -8,7 +8,7 @@ using DotKt.Cir;
 var (birDirectory, compileList, runtimeList, output, emitter, framework) =
     (args[0], args[1], args[2], Path.GetFullPath(args[3]), args[4], args[5]);
 var inputs = Directory.GetFiles(birDirectory, "*.bir.msgpack").Order(StringComparer.Ordinal)
-    .Select(path => new BirBuffer(path, File.ReadAllBytes(path), BirFormat.MessagePackDeflate)).ToArray();
+    .Select(BirBuffer.Read).ToArray();
 var compileRefs = File.ReadAllLines(compileList);
 var runtimeRefs = File.ReadAllLines(runtimeList);
 var lowered = Bir2Cir.Lower(inputs, compileRefs);

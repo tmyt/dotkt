@@ -222,7 +222,27 @@ assert_backend deleted-export
 assert_bir_unchanged
 [[ -s "$export_dir/Probe.cir.json" ]]
 
+# Repair partial and total BIR loss from the exact frontend receipt, including a semicolon in the path.
+extra="$work/producer/Extra;Case.kt"
+printf '%s\n' 'package incremental' 'fun repairMarker(): String = "extra BIR survived"' > "$extra"
+build "$producer" add-source third
+for loss in partial total; do
+	rm "$obj/bir/Extra;Case.bir.msgpack"
+	if [[ "$loss" == total ]]; then rm "$obj/bir/Probe.bir.msgpack"; fi
+	build "$producer" "recover-bir-$loss" third
+	grep -q 'DotKt: compiling' "$work/recover-bir-$loss.log"
+	[[ -f "$obj/bir/Extra;Case.bir.msgpack" && -f "$obj/bir/Probe.bir.msgpack" ]]
+	[[ "$(LC_ALL=C strings -a -el "$obj/Probe.dll" | grep -Fx 'extra BIR survived')" == 'extra BIR survived' ]]
+done
+
+# An old frontend stamp in A must not be reused with an inventory written in B.
+build "$producer" bir-elsewhere third "-p:DotKtIntermediateBirPath=$work/other bir"
+build "$producer" bir-return third
+grep -q 'DotKt: compiling' "$work/bir-return.log"
+grep -Fx "$obj/bir/Extra;Case.bir.msgpack" "$obj/dotkt-bir-outputs.txt" >/dev/null
+
 # Remove the final Kotlin source too: the empty build must replace the old assembly.
+rm "$extra"
 mv "$work/producer/Probe.kt" "$work/Probe.kt.saved"
 build "$producer" no-kotlin-source third -p:DotKtCirFormat=json "-p:DotKtIntermediateCirPath=$export_dir"
 assert_backend no-kotlin-source

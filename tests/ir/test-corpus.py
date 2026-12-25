@@ -105,12 +105,18 @@ class CorpusTests(unittest.TestCase):
         for kind in ("Bir", "Cir"):
             ET.SubElement(properties, f"DotKtIntermediate{kind}Path").text = \
                 f"$(MSBuildProjectDirectory)/custom output/{kind.lower()}"
+            ET.SubElement(properties, f"_DotKt{kind}OutputsManifest").text = \
+                f"$(MSBuildProjectDirectory)/{kind.lower()}-outputs.txt"
         ET.SubElement(child, "Import", Project="$(CustomAfterMicrosoftCommonTargets)")
         ET.SubElement(child, "Target", Name="Build", DependsOnTargets="DotKtIlEmit")
         emit = ET.SubElement(child, "Target", Name="DotKtIlEmit", Inputs="input.kt", Outputs="emit.stamp")
         ET.SubElement(emit, "MakeDir", Directories="$(DotKtIntermediateBirPath);$(DotKtIntermediateCirPath)")
         for kind in ("Bir", "Cir"):
             ET.SubElement(emit, "WriteLinesToFile", File=f"$(DotKtIntermediate{kind}Path)/Output.{kind.lower()}.json",
+                          Lines="{}", Overwrite="true")
+            ET.SubElement(emit, "WriteLinesToFile", File=f"$(_DotKt{kind}OutputsManifest)",
+                          Lines=f"$(DotKtIntermediate{kind}Path)/Output.{kind.lower()}.json", Overwrite="true")
+            ET.SubElement(emit, "WriteLinesToFile", File=f"$(DotKtIntermediate{kind}Path)/Unrelated.{kind.lower()}.json",
                           Lines="{}", Overwrite="true")
         ET.SubElement(emit, "WriteLinesToFile", File="compile-count.txt", Lines="compiled", Overwrite="false")
         ET.SubElement(emit, "Touch", Files="emit.stamp", AlwaysCreate="true")
@@ -129,15 +135,20 @@ class CorpusTests(unittest.TestCase):
         ET.ElementTree(parent).write(project, encoding="unicode")
         pending = self.root / "build/nunit-ir-corpus.pending"
         expected = {producer.parent / f"custom output/{kind}/Output.{kind}.json" for kind in ("bir", "cir")}
-        for run in range(2):
+        for run in range(3):
+            if run == 2:
+                # Empty ledgers must not rediscover files in the directories.
+                for kind in ("bir", "cir"):
+                    (producer.parent / f"{kind}-outputs.txt").write_text("")
             result = subprocess.run(
                 ["dotnet", "msbuild", str(project), "-nologo", "-v:quiet", "-m:1",
                  "-p:CustomAfterMicrosoftCommonTargets=" + str(ROOT / "tests/support/nunit/record-ir.targets"),
+                 "-p:DotKtBirFormat=json", "-p:DotKtCirFormat=json",
                  "-p:DotKtTestIrManifest=" + str(pending)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             records = pending.read_text(encoding="utf-8-sig").splitlines()
             self.assertEqual(set(map(Path, records)), expected)
-            self.assertEqual(len(records), 2 * (run + 1))
+            self.assertEqual(len(records), 2 * min(run + 1, 2))
         self.assertEqual((producer.parent / "compile-count.txt").read_text().splitlines(), ["compiled"])
 
 

@@ -34,6 +34,9 @@ dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
     -c Release -v:minimal --nologo -p:Deterministic=true \
     -p:BaseIntermediateOutputPath="$OUT/obj/" \
     -p:BaseOutputPath="$OUT/bin/" >/dev/null
+obj="$OUT/obj/Release/net10.0"
+[[ -f "$obj/dotkt-backend.stamp" && ! -d "$obj/cir" && ! -e "$obj/dotkt-cir-outputs.txt" ]] \
+    || die "Default SDK build did not use the hosted backend without export"
 
 # Configuration validation must fail before invoking the compiler, even on an incremental build.
 if invalid_out="$(dotnet msbuild "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
@@ -56,6 +59,28 @@ dotnet publish "$ROOT/tests/ilverify/trimmed-control-flow/TrimmedFlow.csproj" -c
     --use-current-runtime --self-contained true -p:ProbeDirectory="$probe_dir" -o "$OUT/trimmed"
 "$OUT/trimmed/TrimmedFlow"
 
+# Opt into inspection without recompiling the Kotlin from the default build.
+bir_stamp="$(stat -c '%y' "$obj/bir/.stamp")"
+backend_stamp="$(stat -c '%y' "$obj/dotkt-backend.stamp")"
+# An export may not seize an existing file at one of its requested paths.
+mkdir -p "$obj/cir"
+printf '%s\n' 'Unrelated file' > "$obj/cir/TargetUniverseProbe.cir.json"
+if dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
+    -c Release --no-restore -v:q --nologo -p:Deterministic=true -p:DotKtCirFormat=json \
+    -p:BaseIntermediateOutputPath="$OUT/obj/" -p:BaseOutputPath="$OUT/bin/" >"$OUT/cir-collision.log" 2>&1; then
+    die "CIR export accepted an unowned file at its output path"
+fi
+grep -Fq 'CIR export would overwrite untracked file' "$OUT/cir-collision.log" || die "Expected CIR export collision diagnostic"
+grep -Fxq 'Unrelated file' "$obj/cir/TargetUniverseProbe.cir.json" || die "CIR export overwrote unrelated data"
+[[ ! -e "$obj/dotkt-backend.stamp" ]] || die "Failed CIR export committed backend completion"
+mv "$obj/cir/TargetUniverseProbe.cir.json" "$obj/cir/External.cir.json"
+dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
+    -c Release --no-restore -v:q --nologo -p:Deterministic=true -p:DotKtCirFormat=msgpack \
+    -p:BaseIntermediateOutputPath="$OUT/obj/" -p:BaseOutputPath="$OUT/bin/" >/dev/null
+[[ "$(stat -c '%y' "$obj/bir/.stamp")" == "$bir_stamp" ]] || die "Opting into CIR export recompiled Kotlin"
+[[ "$(stat -c '%y' "$obj/dotkt-backend.stamp")" != "$backend_stamp" ]] || die "Enabling export did not rerun the backend"
+cmp "$raw" "$probe_dir/TargetUniverseProbe.dll" || die "Enabling CIR export changed the deterministic DLL"
+
 # Reuse this real Kotlin compilation for the alternate codec and mixed-input probe.
 # Both emitters receive the same physical graph, assembly identity and target universe.
 python3 - "$OUT/obj/Release/net10.0" <<'PY'
@@ -73,9 +98,14 @@ for kind in ("bir", "cir"):
     if not stream.eof or stream.unused_data or len(payload) != size:
         raise SystemExit(f"{path}: incomplete or inconsistent raw DEFLATE payload")
 PY
-dotnet "$BIR2CIR_DLL" "$OUT/json-cir" --cir-format=json --configuration Release \
+for arg in "$OUT/json-cir" --cir-format=json --configuration Release \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")" \
-    "$OUT"/obj/Release/net10.0/bir/*.bir.msgpack
+    "$OUT"/obj/Release/net10.0/bir/*.bir.msgpack; do
+    arg=${arg//\\/\\\\}
+    arg=${arg//\"/\\\"}
+    printf '"%s"\n' "$arg"
+done > "$OUT/lower.rsp"
+dotnet "$BIR2CIR_DLL" "@$OUT/lower.rsp"
 for format in json msgpack; do
     if [[ "$format" == json ]]; then inputs=("$OUT"/json-cir/*.cir.json)
     else inputs=("$OUT"/obj/Release/net10.0/cir/*.cir.msgpack); fi
@@ -92,14 +122,20 @@ cmp "$OUT/codec-json/CodecProbe.dll" "$OUT/codec-msgpack/CodecProbe.dll" \
     || die "CIR codecs changed deterministic CIL/metadata"
 echo "CIR JSON/MessagePack: identical deterministic assembly and runtime result"
 
-# Changing transport invalidates only lowering/emission, including when switching back.
-bir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")"
+# Changing export invalidates only the backend, including when switching back.
+# Unrelated files in that directory must survive every switch.
 for format in json MsgPack; do
+    backend_stamp="$(stat -c '%y' "$obj/dotkt-backend.stamp")"
     dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
         -c Release --no-restore -v:q --nologo -p:Deterministic=true -p:DotKtCirFormat="$format" \
         -p:BaseIntermediateOutputPath="$OUT/obj/" -p:BaseOutputPath="$OUT/bin/" >/dev/null
-    [[ -f "$OUT/obj/Release/net10.0/cir/.stamp.${format,,}.Release" ]] || die "CIR format stamp was not refreshed"
-    [[ "$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")" == "$bir_stamp" ]] || die "CIR codec change recompiled Kotlin"
+    [[ "$(stat -c '%y' "$obj/dotkt-backend.stamp")" != "$backend_stamp" ]] || die "CIR codec change did not rerun the backend"
+    [[ "$(stat -c '%y' "$obj/bir/.stamp")" == "$bir_stamp" ]] || die "CIR codec change recompiled Kotlin"
+    if [[ "${format,,}" == msgpack ]]; then old_format=json; else old_format=msgpack; fi
+    [[ -f "$obj/cir/TargetUniverseProbe.cir.${format,,}" && ! -e "$obj/cir/TargetUniverseProbe.cir.$old_format" ]] \
+        || die "Backend export did not replace its old format"
+    grep -Fxq 'Unrelated file' "$obj/cir/External.cir.json" || die "Backend overwrote unrelated CIR"
+    cmp "$raw" "$probe_dir/TargetUniverseProbe.dll" || die "CIR codec changed deterministic CIL/metadata"
     [[ "$(dotnet "$probe_dir/TargetUniverseProbe.dll")" == target-universe ]] || die "SDK CIR $format runtime differs"
 done
 
@@ -121,14 +157,23 @@ for format in json MsgPack; do
     fi
     if [[ "${format,,}" == msgpack ]]; then
         stable_bir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")"
-        stable_cir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/cir/.stamp.msgpack.Release")"
+        stable_backend_stamp="$(stat -c '%y' "$obj/dotkt-backend.stamp")"
         dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
-            -c Release --no-restore -v:q --nologo -p:Deterministic=true \
+            -c Release --no-restore -v:q --nologo -p:Deterministic=true -p:DotKtCirFormat=msgpack \
             -p:BaseIntermediateOutputPath="$OUT/obj/" -p:BaseOutputPath="$OUT/bin/" >/dev/null
         [[ "$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")" == "$stable_bir_stamp" ]] || die "Unchanged binary BIR recompiled Kotlin"
-        [[ "$(stat -c '%y' "$OUT/obj/Release/net10.0/cir/.stamp.msgpack.Release")" == "$stable_cir_stamp" ]] || die "Unchanged binary CIR reran lowering"
+        [[ "$(stat -c '%y' "$obj/dotkt-backend.stamp")" == "$stable_backend_stamp" ]] || die "Unchanged build reran the backend"
     fi
 done
+
+dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
+    -c Release --no-restore -v:q --nologo -p:Deterministic=true \
+    -p:BaseIntermediateOutputPath="$OUT/obj/" -p:BaseOutputPath="$OUT/bin/" >/dev/null
+[[ "$(stat -c '%y' "$obj/bir/.stamp")" == "$stable_bir_stamp" ]] || die "Disabling CIR export recompiled Kotlin"
+[[ "$(stat -c '%y' "$obj/dotkt-backend.stamp")" != "$stable_backend_stamp" ]] || die "Disabling export did not rerun the backend"
+[[ ! -e "$obj/dotkt-cir-outputs.txt" && ! -e "$obj/cir/TargetUniverseProbe.cir.msgpack" ]] || die "Disabling export retained owned CIR"
+grep -Fxq 'Unrelated file' "$obj/cir/External.cir.json" || die "Disabling export removed unrelated CIR"
+cmp "$raw" "$probe_dir/TargetUniverseProbe.dll" || die "Disabling CIR export changed the deterministic DLL"
 
 # Use fresh processes for byte comparisons: generated local names can differ across calls.
 mixed="$OUT/mixed"

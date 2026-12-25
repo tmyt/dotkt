@@ -19,7 +19,14 @@ cat > "$app/Probe.ktproj" <<EOF
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
     <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
+    <DotKtCirFormat>json</DotKtCirFormat>
   </PropertyGroup>
+  <Target Name="RecordPdbParityReferences" BeforeTargets="DotKtPrepareBackend" DependsOnTargets="DotKtResolveReferenceSets">
+    <WriteLinesToFile File="\$(IntermediateOutputPath)pdb-compile-refs.txt"
+                      Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="\$(IntermediateOutputPath)pdb-runtime-refs.txt"
+                      Lines="@(_DotKtRuntimeReference->'%(FullPath)')" Overwrite="true" />
+  </Target>
 </Project>
 EOF
 logged() {
@@ -44,39 +51,49 @@ verify_symbols() {
     inspect "$obj/ref/Probe.dll" "${1:---deterministic}"
     [[ "$(dotnet "$impl")" == 42 ]]
 }
-emit_state() { stat -c '%y' "$obj/Probe.dll" "$obj/Probe.pdb" "$obj/dotkt-ilemit.stamp"; }
-frontend_state() { stat -c '%y' "$obj/bir/.stamp" "$obj/cir/.stamp"; }
+emit_state() { stat -c '%y' "$obj/Probe.dll" "$obj/Probe.pdb" "$obj/dotkt-backend.stamp"; }
+frontend_state() { stat -c '%y' "$obj/bir/.stamp"; }
 emitter="$ws/packages/dotkt.toolchain/$version/tools/ilemit/ilemit.dll"
-reemit() { (cd "$app" && dotnet "$emitter" "@$obj/dotkt-ilemit.rsp" "$@"); }
+reemit() {
+    local output="$1"; shift
+    local options="$obj/dotkt-resolved-emit-options.json"
+    local pdb_flags=() cir=()
+    [[ ! -f "$obj/Probe.pdb" ]] || pdb_flags=(--portable-pdb "$output/Probe.pdb")
+    mapfile -t cir < "$obj/dotkt-cir-outputs.txt"
+    dotnet "$emitter" "$output" Probe \
+        --compile-refs "$(paste -sd ';' "$obj/pdb-compile-refs.txt")" \
+        --runtime-refs "$(paste -sd ';' "$obj/pdb-runtime-refs.txt")" \
+        --target-framework-moniker '.NETCoreApp,Version=v10.0' \
+        --jit-debugging "$(jq -er '.jitDebugging | tostring' "$options")" \
+        --assembly-options "$options" --reference-assembly "$output/ref/Probe.dll" \
+        "${pdb_flags[@]}" "${cir[@]}" "$@"
+}
 repeat_emission() {
     local stage="$1" stable="$2" policy="--deterministic"
     [[ "$stable" == true ]] || policy="--non-deterministic"
-    local reference
-    reference=$(sed -n '/^--reference-assembly$/{n;s/^"//;s/"$//;p;}' "$obj/dotkt-ilemit.rsp")
-    [[ -f "$reference" ]]
+    local reference="$obj/refint/Probe.dll" output="$ws/$stage-cli"
     cp "$obj/Probe.dll" "$ws/$stage-before.dll"
-    cp "$reference" "$ws/$stage-before-ref.dll"
-    [[ ! -f "$obj/Probe.pdb" ]] || cp "$obj/Probe.pdb" "$ws/$stage-before.pdb"
-    # Re-run the exact emitter response, not an incremental build that could silently reuse an output.
+    # Re-emit the exported graph with the retained CLI, in separate output
+    # paths so verification cannot touch the SDK's incremental outputs.
     sleep 2
-    logged "$stage-repeat" reemit
-    for image in "$obj/Probe.dll" "$reference"; do
-        local before="$ws/$stage-before.dll"
-        [[ "$image" != "$reference" ]] || before="$ws/$stage-before-ref.dll"
+    logged "$stage-repeat" reemit "$output"
+    for relative in Probe.dll ref/Probe.dll; do
+        local image="$output/$relative" before="$obj/Probe.dll"
+        [[ "$relative" != ref/Probe.dll ]] || before="$reference"
         if [[ "$stable" == true ]]; then cmp "$before" "$image"
         elif cmp -s "$before" "$image"; then
             echo "Non-deterministic emission reused identical $image" >&2; return 1
         fi
     done
-    inspect "$reference" "$policy"
+    inspect "$output/ref/Probe.dll" "$policy"
     if [[ -f "$obj/Probe.pdb" ]]; then
-        if [[ "$stable" == true ]]; then cmp "$ws/$stage-before.pdb" "$obj/Probe.pdb"
-        elif cmp -s "$ws/$stage-before.pdb" "$obj/Probe.pdb"; then
+        if [[ "$stable" == true ]]; then cmp "$obj/Probe.pdb" "$output/Probe.pdb"
+        elif cmp -s "$obj/Probe.pdb" "$output/Probe.pdb"; then
             echo "Non-deterministic emission reused an identical PDB" >&2; return 1
         fi
-        inspect "$obj/Probe.dll" "$obj/Probe.pdb" "$app/Sample.kt" "$app/Inline.kt" "$app/SourceCases.kt" "$policy"
+        inspect "$output/Probe.dll" "$output/Probe.pdb" "$app/Sample.kt" "$app/Inline.kt" "$app/SourceCases.kt" "$policy"
     else
-        inspect "$obj/Probe.dll" "$policy"
+        inspect "$output/Probe.dll" "$policy"
     fi
 }
 
@@ -90,13 +107,12 @@ build no-op
 repeat_emission deterministic-portable true
 
 # Identical concatenated IL, row counts and source points can still map MethodDefs to different bodies.
-# Reuse the same SDK response and change only that physical input; no second frontend build is needed.
+# Reuse the SDK export and change only that physical input; no second frontend build is needed.
 inspect --shift-body-map "$fixture/BodyMap.cir.json" "$ws/shifted-body-map.cir.json"
-logged body-map-first reemit "$fixture/BodyMap.cir.json"
-cp "$obj/Probe.pdb" "$ws/body-map-first.pdb"
-logged body-map-second reemit "$ws/shifted-body-map.cir.json"
-inspect --different-pdb "$ws/body-map-first.pdb" "$obj/Probe.pdb"
-inspect "$obj/Probe.dll" "$obj/Probe.pdb" "$app/Sample.kt" "$app/Inline.kt" "$app/SourceCases.kt" --deterministic
+logged body-map-first reemit "$ws/body-map-first" "$fixture/BodyMap.cir.json"
+logged body-map-second reemit "$ws/body-map-second" "$ws/shifted-body-map.cir.json"
+inspect --different-pdb "$ws/body-map-first/Probe.pdb" "$ws/body-map-second/Probe.pdb"
+inspect "$ws/body-map-second/Probe.dll" "$ws/body-map-second/Probe.pdb" "$app/Sample.kt" "$app/Inline.kt" "$app/SourceCases.kt" --deterministic
 
 build disabled -p:DebugType=none
 [[ ! -e "$pdb" && ! -e "$obj/Probe.pdb" ]]

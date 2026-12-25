@@ -82,7 +82,7 @@ public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
                     "{0}", diagnostic.Message);
                 break;
             default:
-                Log.LogMessage(MessageImportance.Low, "{0}", diagnostic.Message);
+                Log.LogMessage(MessageImportance.Normal, "{0}", diagnostic.Message);
                 break;
         }
     }

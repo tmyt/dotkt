@@ -72,7 +72,7 @@ mixed_corpus="$(suite_line tests/basic/fixtures/SomeTest.kt scripts/verify-sanit
 targets_suites='msbuild targetuniverse'
 assert_suites in-repo-targets-consumers eng/KotlinClr.targets "$targets_suites"
 assert_suites msbuild-task-consumers toolchain/msbuild/WriteAssemblyOptions.cs 'msbuild targetuniverse packagedsdk'
-assert_suites sdk-backend-consumers toolchain/backend/DotKt.Backend.csproj 'msbuild targetuniverse packagedsdk'
+assert_suites sdk-backend-consumers toolchain/backend/backend.csproj 'msbuild targetuniverse packagedsdk'
 assert_suites sdk-backend-directory toolchain/backend 'msbuild targetuniverse packagedsdk'
 plan="$(bash "$ROOT/scripts/gate.sh" --dry-run eng/KotlinClr.targets)"
 grep -qx 'clean stdlib rebuild: no' <<<"$plan" || die "in-repo targets do not bake the stdlib"
