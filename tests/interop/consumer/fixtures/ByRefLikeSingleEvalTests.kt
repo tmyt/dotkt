@@ -17,6 +17,7 @@
 import ByRefLikeInterop.ByRefLikeApi
 import ByRefLikeInterop.SegmentStorageOuter.Leaf as SegmentHeapStorage
 import ByRefLikeInterop.StorageCollision
+import ByRefLikeInterop.StorageCollision1 as BorrowedStorage
 import ByRefLikeInterop.Tally
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
@@ -42,8 +43,8 @@ private fun brlSpanChars(s: ReadOnlySpan<Char>, a: Int = brlBump(), b: Int = a *
 // `kotlin.clr.Span<T>` — the kotc INTRINSIC spelling of System.Span<T>, which dll2klib never emits a record for.
 private fun brlSpanInts(s: Span<Int>, a: Int = brlBump(), b: Int = a * 10): Int = ByRefLikeApi.SpanLength(s) + b
 
-private fun <E> readBorrowedBuffer(slot: ClrRef<StorageCollision<E>>): E = slot.value.Value
-private fun <T> readBorrowedArray(input: StorageCollision<Array<T>>): Array<T> {
+private fun <E> readBorrowedBuffer(slot: ClrRef<BorrowedStorage<E>>): E = slot.value.Value
+private fun <T> readBorrowedArray(input: BorrowedStorage<Array<T>>): Array<T> {
     var slot = input
     return readBorrowedBuffer<Array<T>>(byref(slot))
 }
@@ -95,7 +96,7 @@ class ByRefLikeSingleEvalTests {
     @TestAttribute
     fun openArrayTypeArgumentMatchesBorrowedNativeStorage() {
         val values = arrayOf("first", "second")
-        check(readBorrowedArray(StorageCollision<Array<String>>(values)) === values)
+        check(readBorrowedArray(BorrowedStorage<Array<String>>(values)) === values)
         check(borrowedArraySpanLength(ByRefLikeApi.MakeGenericSpan(arrayOf(values))) == 1)
     }
 
