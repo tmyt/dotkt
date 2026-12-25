@@ -1261,12 +1261,12 @@ internal fun <P> exactMembership(receiver: Any, family: Int, element: Any?, toke
     if (readOnly == null && receiver as? ExactMutableSet<P> == null) return null
     val parameter = token as StarProjectionType
     val physical = kotlinFunctionSlot(element, parameter)
-    if (!membershipAccepts(parameter, physical)) return false
+    if (!nativeSlotAccepts(parameter, physical)) return false
     return if (readOnly != null) readOnly.Contains(physical as P)
         else (receiver as MembershipParent<P>).Contains(physical as P)
 }
 
-private fun membershipAccepts(parameter: StarProjectionType, physical: Any?): Boolean =
+internal fun nativeSlotAccepts(parameter: StarProjectionType, physical: Any?): Boolean =
     if (physical == null) starProjectionTypeAcceptsNull(parameter)
     else parameter.isInstanceOfType(physical)
 
@@ -1299,7 +1299,7 @@ internal fun projectedMembershipContainsErased(receiver: Any, sourceWitness: Any
     }
     val selected = contains ?: return null
     val physical = kotlinFunctionSlot(element, parameter)
-    if (!membershipAccepts(parameter, physical)) return false
+    if (!nativeSlotAccepts(parameter, physical)) return false
     return try {
         selected.invoke(receiver, arrayOf(physical)) as Boolean
     } catch (failure: StarProjectionInvocationException) {
@@ -1561,7 +1561,7 @@ internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, el
     }
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
     val physical = kotlinFunctionSlot(element, parameter)
-    if (!membershipAccepts(parameter, physical)) return false
+    if (!nativeSlotAccepts(parameter, physical)) return false
     if (selected == null) return (receiver as MembershipParent<P>).Remove(physical as P)
     return try {
         erasedProjectedMethod(selected, "Remove", 1).invoke(receiver, arrayOf(physical)) as Boolean
@@ -1655,7 +1655,7 @@ internal fun <P> addToView(receiver: Any, selected: StarProjectionType?, element
 // numeric operand. A Kotlin write must already fit the selected native slot.
 private fun writeOperand(parameter: StarProjectionType, element: Any?): Any? {
     val physical = kotlinFunctionSlot(element, parameter)
-    if (!membershipAccepts(parameter, physical)) throw ClassCastException()
+    if (!nativeSlotAccepts(parameter, physical)) throw ClassCastException()
     return physical
 }
 

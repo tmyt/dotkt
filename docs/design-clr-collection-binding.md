@@ -242,7 +242,11 @@ directly when the receiver implements that exact closed `IDictionary<K,V>`. Othe
 contract by the known bounds and variance (or the sole contract for an erased view). Use that contract's
 key/value slots, parent collection and enumerator together. A non-generic `IDictionary` is eligible only
 when there is no generic contract; it cannot resolve ambiguity or override a selected generic store.
-In particular, a dictionary subclass needs no registration to accept a Kotlin function object as a delegate.
+After function adaptation, test each operand against the selected physical
+slot using the actual instance, as for collection elements. A runtime type
+alone cannot describe instance-dependent CLR interfaces. This check does
+not participate in dictionary selection or decide how a map treats null keys.
+A dictionary subclass needs no registration to accept a Kotlin function object as a delegate.
 
 Existential `MutableList` Count, indexed reads, and the default `isEmpty` use the eligible `IList<T>` family
 and its actual `ICollection<T>` parent. An unrelated readonly List is not a candidate for these mutable-view

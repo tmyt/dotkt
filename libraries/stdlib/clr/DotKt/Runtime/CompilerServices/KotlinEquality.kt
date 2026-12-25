@@ -214,8 +214,8 @@ private fun mapStructuralEquals(left: Any, leftView: StarProjectionType, right: 
             val entry = currentEntry.current()!!
             val access = equalityEntryAccess(entry.starProjectionRuntimeType())
             val key = invokeEquality(access.key, entry, equalityNoArguments)
+            if (!nativeSlotAccepts(keyType, key)) return false
             if (key === null) {
-                if (!starProjectionTypeAcceptsNull(keyType)) return false
                 // A nullable CLR key slot does not promise native null-key lookup.
                 // Inspect the selected public entry contract for this one value;
                 // authored Kotlin maps keep their own lookup/override semantics.
@@ -239,7 +239,7 @@ private fun mapStructuralEquals(left: Any, leftView: StarProjectionType, right: 
                     if (!found) return false
                     continue
                 }
-            } else if (!keyType.isAssignableFrom(key.starProjectionRuntimeType())) return false
+            }
             val arguments = arrayOf(key)
             if (!(invokeEquality(contains, left, arguments) as Boolean)) return false
             if (!kotlinEquals(invokeEquality(get, left, arguments),
