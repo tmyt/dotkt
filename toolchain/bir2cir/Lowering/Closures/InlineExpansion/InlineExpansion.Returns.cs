@@ -43,7 +43,7 @@ sealed partial class InlineExpansion
         }),
     };
 
-    static bool IsReturnBoundary(BirGraphValue node) => node is BirNewClosure or BirNewDelegate or BirNewSam or BirNewSuspendLambda;
+    static bool IsReturnBoundary(BirGraphValue node) => node is BirLocalFunction or BirNewClosure or BirNewDelegate or BirNewSam or BirNewSuspendLambda;
 
     static bool HasEarlyReturn(IBirStatement[] body)
     {

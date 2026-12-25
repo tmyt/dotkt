@@ -14,6 +14,9 @@ star-projected receivers, including fields from another Kotlin assembly (#2771).
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
 
+Kept local functions selected by lifted callables across nested inline
+expansion, including calls into another assembly (#2834).
+
 Preserved captures and local bindings when a `crossinline` argument is
 forwarded, creates a suspended callback or binds a method reference (#2734).
 
