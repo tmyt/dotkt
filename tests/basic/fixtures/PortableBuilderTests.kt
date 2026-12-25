@@ -13,9 +13,8 @@ private class BuilderRangeSequence : CharSequence {
 
 private fun builderRangeFailure(expected: Int, block: () -> Unit) {
     val actual = try { block(); 0 }
-    // Catch native ArgumentOutOfRangeException before the widened Kotlin bounds catch.
-    catch (_: IllegalArgumentException) { 2 }
     catch (_: IndexOutOfBoundsException) { 1 }
+    catch (_: IllegalArgumentException) { 2 }
     check(actual == expected) { "bounds kind expected=$expected actual=$actual" }
 }
 

@@ -218,7 +218,6 @@ public static class Bir2Cir
                 ClrMemberResolution.NativeTemplatesSourceSelfTest();
                 ClrMemberResolution.TypedGenericParameterFactsSelfTest();
                 BirGraphNameFieldsTests.SelfTest();
-                CatchClauseWidening.SelfTestSource();
                 PrimitiveOperatorLowering.SelfTest();
                 SourceGraphRewrite.SelfTest();
                 ForInLowering.SelfTestTypedRangePrefix();
@@ -914,7 +913,6 @@ sealed class Pipeline
             // The private stdlib describes the Kotlin declarations before
             // substitution. Its links select the actual runtime value slots.
             if (!referenceBuild) LogicalText.Lower(source, refs, textSlotEdges);
-            if (!referenceBuild) CatchClauseWidening.Apply(source, refs);
             sourceUseViews[index] = null;
         }
         if (!referenceBuild) refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
