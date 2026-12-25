@@ -20,6 +20,9 @@ Kotlin list indexing and substring bounds failures now produce an
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
+Fixed nested suspend lambdas capturing a later generic argument or both
+class and method type parameters across inline wrappers (#2742, #2668).
+
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
 

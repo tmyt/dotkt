@@ -37,16 +37,10 @@ static partial class TypedExecutableFrames
         methodArgs ??= Array.Empty<TypeNode>();
         if (root is BirNewSuspendLambda suspend)
         {
-            var dense = suspend.TypeFrame.OrDefault() == "dense" && !suspend._suspendDeclarationTypeArgs.HasValue;
-            if (!dense && !suspend._suspendDeclarationTypeArgs.HasValue && suspend.TypeArgs.HasValue)
+            if (!suspend._suspendDeclarationTypeArgs.HasValue && suspend.TypeArgs.HasValue)
                 suspend._suspendDeclarationTypeArgs = suspend.TypeArgs.Value.Select(CopyType).ToArray();
-            // An unspliced dense declaration already owns its body, parameters
-            // and result frame. Its capture descriptors, like its construction
-            // values, still name the enclosing frame being instantiated.
-            if (dense)
-                foreach (var capture in suspend.Captures.OrEmpty())
-                    if (capture.Type.HasValue)
-                        capture.Type = SubstituteType(capture.Type.Value, methodArgs, arity, ownerArgs, typeScope);
+            // Capture descriptors are declared with the body; only the operands
+            // constructing the lambda belong to the enclosing application.
             if (suspend.TypeArgs.HasValue)
                 suspend.TypeArgs = suspend.TypeArgs.Value.Select(type => SubstituteType(type, methodArgs, arity, ownerArgs, typeScope)).ToArray();
             if (suspend.CapValues.HasValue)
