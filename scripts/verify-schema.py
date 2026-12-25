@@ -231,7 +231,7 @@ STR_OK = {
     "memberOwnerTypeParams",                    # #225 BIR-only target-owner generic declaration facts.
     "memberMethodTypeParams",                   # #225 BIR-only target-method generic declaration facts.
     "sourceName",                              # #225 BIR-only lexical localFun source name.
-    "flagsRole",                               # BIR selected flags callable protocol role, not an enum Type.
+    "operationRole",                           # selected BIR callable operation role, not a Type.
     "typeFrame",                               # bir2cir-internal generic-frame vocabulary (currently "dense").
     "declaringLocalFunctionId",                # #225 optional lexical owner of a synthetic captured-var ref cell.
     "nestedIn",                                 # CIR enclosing-type name (owner-FQN island — §2.2.1). (The applied-attribute
@@ -271,7 +271,7 @@ STR_OK = {
     "propertyName", "propertyAccessor", "propertyAssociation", # #397: BIR-only Kotlin property identity,
                                                  # explicit get/set role, and file-local Property/accessor association.
                                                  # bir2cir consumes these after every semantic property pass has run.
-    "nativeMethodKey", "nativeFieldKey",  # opaque imported declaration identities
+    "nativeMethodKey", "nativeFieldKey", "nativeKey",  # opaque imported declaration identities
     "iteratorProtocol",                          # opaque imported iteration-view identity on an override fact
     "constructorDeclarationId", "constructorNativeKey", "delegationDeclarationId", "delegationNativeKey",  # BIR selected constructor identities, not type slots.
     "declarationId", "declarationSourceName",    # #395: frontend declaration fingerprint + original Kotlin callable name;
@@ -1542,7 +1542,7 @@ class V:
                 if (o.get("k") == "expressionQuote" and key == "tree") or (
                         role == "quote" and key in ("call", "binary", "upcast", "left", "right", "receiver", "arguments")):
                     child_role = "quote"
-                elif key == "target" and o.get("k") in ("callInstance", "callStatic") and f.endswith(".bir.json"):
+                elif key == "target" and o.get("k") in ("callInstance", "callStatic", "callableReference") and f.endswith(".bir.json"):
                     child_role = "call-target"
                 elif key == "ctors" and (path == "" or is_type_decl):
                     child_role = "constructor"

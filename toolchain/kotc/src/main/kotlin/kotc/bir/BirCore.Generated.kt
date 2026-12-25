@@ -4825,7 +4825,9 @@ data class BirCallableReferenceTarget(
     val kind: String,
     val declarationId: String? = null,
     val nativeKey: String? = null,
-    val flagsRole: String? = null,
+    val operationRole: String? = null,
+    val externalMember: BirExternalMemberBinding? = null,
+    val awaitProtocol: String? = null,
     val owner: TypeNode? = null,
     val typeArgs: List<TypeNode>? = null
 ) : BirValue {
@@ -4842,8 +4844,16 @@ data class BirCallableReferenceTarget(
             if (hasField) output.append(','); hasField = true; output.append("\"nativeKey\":")
             TypeNodeJson.writeString(value, output)
         }
-        flagsRole?.let { value ->
-            if (hasField) output.append(','); hasField = true; output.append("\"flagsRole\":")
+        operationRole?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"operationRole\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        externalMember?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"externalMember\":")
+            value.writeJson(output)
+        }
+        awaitProtocol?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"awaitProtocol\":")
             TypeNodeJson.writeString(value, output)
         }
         owner?.let { value ->

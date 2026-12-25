@@ -38,12 +38,17 @@ class PrivateRichEnumCollisionTests {
         val localParse: (String) -> RichLocalState = RichLocalState::valueOf
         assertEquals(RichLocalState.LATER, localValues()[1])
         assertEquals(RichLocalState.CURRENT, localParse("CURRENT"))
+        check(mutableListOf(localValues).remove(RichLocalState::values))
+        check(mutableListOf(localParse).remove(RichLocalState::valueOf))
         assertEquals(103, RichLocalState.LATER.code)
         assertEquals(110, RichLocalState.LATER.compareTo(7))
         check(RichLocalState.LATER.compareTo(RichLocalState.CURRENT) > 0)
         assertEquals(listOf(RichLocalState.CURRENT, RichLocalState.LATER), RichLocalState.entries.toList())
         assertEquals(listOf(BasicLocalState.YES, BasicLocalState.NO), enumValues<BasicLocalState>().toList())
         assertEquals(BasicLocalState.NO, enumValueOf<BasicLocalState>("NO"))
+        val basicParse: (String) -> BasicLocalState = BasicLocalState::valueOf
+        assertEquals(BasicLocalState.NO, basicParse("NO"))
+        check(mutableListOf(basicParse).remove(BasicLocalState::valueOf))
         assertEquals("NO", BasicLocalState.NO.name)
         assertEquals(1, BasicLocalState.NO.ordinal)
 
@@ -52,6 +57,8 @@ class PrivateRichEnumCollisionTests {
         assertEquals(SelectedState.FIRST, SelectedState.valueOf("FIRST"))
         val importedParse: (String) -> SelectedState = SelectedState::valueOf
         assertEquals(SelectedState.FIRST, importedParse("FIRST"))
+        check(importedParse is kotlin.reflect.KFunction<*> && importedParse.name == "valueOf")
+        check(mutableListOf(importedParse).remove(SelectedState::valueOf))
         assertEquals(24, selected.code)
         assertEquals(1, selected.ordinal)
         assertEquals("SECOND", selected.name)

@@ -47,8 +47,11 @@ private class CallableReferenceRecord(
     val value: Any get() = if (view.suspending) view else view.invocation
     val valueType: StarProjectionType get() = value.starProjectionRuntimeType()
 
+    private fun sameSelection(other: Any?): Boolean =
+        if (selected is Array<*> && other is Array<*>) selected.contentEquals(other) else selected == other
+
     fun matches(candidate: CallableReferenceRecord): Boolean =
-        selected == candidate.selected &&
+        sameSelection(candidate.selected) &&
             valueType == candidate.valueType &&
             signature.contentEquals(candidate.signature) && positions.contentEquals(candidate.positions) &&
             bindings.size == candidate.bindings.size &&

@@ -3766,7 +3766,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallableReferenceTarget(value: BirCallableReferenceTarget, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeKey == null) 0 else 1) + (if (value.flagsRole == null) 0 else 1) + (if (value.owner == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1))
+        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeKey == null) 0 else 1) + (if (value.operationRole == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.owner == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1))
         packer.packString("kind")
         MessagePackText.write(packer, value.kind)
         value.declarationId?.let { child ->
@@ -3777,8 +3777,16 @@ internal object BirMessagePack {
             packer.packString("nativeKey")
             MessagePackText.write(packer, child)
         }
-        value.flagsRole?.let { child ->
-            packer.packString("flagsRole")
+        value.operationRole?.let { child ->
+            packer.packString("operationRole")
+            MessagePackText.write(packer, child)
+        }
+        value.externalMember?.let { child ->
+            packer.packString("externalMember")
+            writeBirExternalMemberBinding(child, packer, depth + 1)
+        }
+        value.awaitProtocol?.let { child ->
+            packer.packString("awaitProtocol")
             MessagePackText.write(packer, child)
         }
         value.owner?.let { child ->

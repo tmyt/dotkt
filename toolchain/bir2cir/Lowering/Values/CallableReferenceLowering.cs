@@ -11,6 +11,7 @@ static class CallableReferenceLowering
     static readonly TypeNode.Fqn Text = new("System.String");
     static readonly TypeNode.Fqn Integer = new("System.Int32");
     static readonly TypeNode.Fqn Boolean = new("System.Boolean");
+    enum ProtocolFamily { Iterator, Await, Primitive }
 
     internal static void MaterializeViews(BirFileDeclaration file, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, MemberCallSubstitution.LocalIntrinsic> localIntrinsics)
@@ -24,11 +25,18 @@ static class CallableReferenceLowering
             var invocation = reference.Invocation.Value;
             var shape = (TypeNode.Fn)reference.FuncType.Value;
             var target = reference.Target.Value;
+            var iterator = target.Kind.Value == "iterator" ? IteratorSlots(target, refs) : null;
             var token = reference.HasLexicalCaptures.OrDefault() ? Null() : target.Kind.Value switch {
                 "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(target, refs, localIntrinsics),
                 "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
                 "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
-                "flagsOperation" => FlagsProtocolToken(target.FlagsRole.Value),
+                "flagsOperation" => FlagsProtocolToken(target.OperationRole.Value),
+                "enumOperation" => Number(EnumOperationKey(target.OperationRole.Value)
+                    ?? throw new InvalidOperationException("Unknown selected enum operation")),
+                "primitiveOperation" => ProtocolToken(ProtocolFamily.Primitive, [TextValue(target.OperationRole.Value)]),
+                "iterator" => MethodProtocolToken(ProtocolFamily.Iterator, iterator.Select(slot => slot.Definition), refs),
+                "await" => MethodProtocolToken(ProtocolFamily.Await,
+                    refs.AwaitReferenceMethods(AwaitProtocol.Decode(target.AwaitProtocol.Value)), refs),
                 _ => throw new InvalidOperationException("An executable callable reference has no selected target"),
             };
             var bindingInputs = reference.Bound.Value;
@@ -36,6 +44,8 @@ static class CallableReferenceLowering
                 TypeNode.Fqn enumOwner when target.Kind.Value == "flagsOperation" =>
                     [refs.ResolveFlagsEnum(enumOwner)?.EnumType
                         ?? throw new InvalidOperationException("Callable flags operation has no selected CLR enum")],
+                TypeNode.Fqn enumOwner when target.Kind.Value == "enumOperation" => [enumOwner],
+                TypeNode.Fqn view when iterator != null => new[] { view }.Concat(iterator.Select(slot => slot.Owner)),
                 TypeNode.Fqn owner => owner.Args ?? [],
                 TypeNode.Fn function => function.DelegateParams.Append(function.Ret),
                 _ => [],
@@ -50,7 +60,7 @@ static class CallableReferenceLowering
             var call = LocalRuntimeStaticCalls.KotlinGenericCall(FunctionValueRepresentation.FunctionRuntime,
                 "kotlinCallableReference", helper, helper, [reflectionResult], Object,
                 new BirCast { Type = Object, E = OptionalField<IBirExpression>.Of(invocation) },
-                new BirConstant { Type = Text, Value = new BirLiteral.TextLiteral(reference.SourceName.Value) },
+                TextValue(reference.SourceName.Value),
                 Number(shape.DelegateParams.Length),
                 new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(shape.Suspend) }, token,
                 Vector(reflectionType, token is BirConstant { Value.Value: BirLiteral.NullLiteral } ? [] :
@@ -66,14 +76,38 @@ static class CallableReferenceLowering
 
     static BirConstant Null() => new() { Type = Object, Value = new BirLiteral.NullLiteral() };
     static BirConstant Number(int value) => new() { Type = Integer, Value = new BirLiteral.IntegerLiteral(value) };
+    static BirConstant TextValue(string value) => new() { Type = Text, Value = new BirLiteral.TextLiteral(value) };
     // These selected protocols have no MethodDef. Their disjoint nonpositive
     // keys and exact applications cannot equal a private stdlib row token or
-    // a MethodBase. Function invocation uses 0..-3, flags start at -4.
+    // a MethodBase. Function invocation uses 0..-3, flags -4..-8, enum -9..-11.
     static BirConstant FunctionProtocolToken(TypeNode.Fn owner) =>
         Number((owner.Suspend ? -2 : 0) + (owner.Reflective == true ? -1 : 0));
     static BirConstant FlagsProtocolToken(string role) =>
         Number(-4 - (ClrFlagsOperationLowering.OperationIndex(role)
             ?? throw new InvalidOperationException($"Unknown callable flags operation '{role}'")));
+    static int? EnumOperationKey(string role) => role switch {
+        "enumValues" => -9, "enumParse" => -10, "enumEntries" => -11, _ => null,
+    };
+
+    // A compound protocol token is disjoint from scalar keys and other
+    // families. Its identities are selected CLR slots or an existing
+    // compiler operation role; the separate type vector owns applications.
+    static BirNewArray ProtocolToken(ProtocolFamily family, IEnumerable<IBirExpression> identities) =>
+        Vector(Object, identities.Prepend(Number((int)family)));
+
+    static BirNewArray MethodProtocolToken(ProtocolFamily family, IEnumerable<System.Reflection.MethodInfo> methods,
+        ReferenceMetadataIndex refs) =>
+        ProtocolToken(family, methods.Select(method => (IBirExpression)RuntimeMethodDefinitions.SelectExternal(method, refs)));
+
+    static ProjectedNativeIterator.Slot[] IteratorSlots(BirCallableReferenceTarget target, ReferenceMetadataIndex refs)
+    {
+        var projection = target.ExternalMember.Value;
+        var descriptor = NativeIteratorProtocol.Decode((TypeNode.Fqn)projection.Owner.Value.Type,
+            projection.Member.Value, projection.IteratorProtocol.Value);
+        var protocol = ProjectedNativeIterator.Protocol.Bind(refs, descriptor, ((TypeNode.Fqn)target.Owner.Value).Args ?? []);
+        return [protocol.Factory, protocol.Advance, protocol.Current];
+    }
+
     static BirNewArray Vector(TypeNode element, IEnumerable<IBirExpression> values) =>
         new() { Elem = element, Elems = values.ToArray() };
 

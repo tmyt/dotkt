@@ -71,6 +71,12 @@ class NumberTests {
         assertEquals(4_000_000_002L, add(2, 4_000_000_000L))
         assertEquals(-1, compare(4.5))
         assertEquals(4_000_000_000L, range(2, 4_000_000_000L).last)
+        val narrow: (Int, Int) -> Int = Int::plus
+        val subtract: (Int, Long) -> Long = Int::minus
+        val repeated: (Int, Long) -> Long = Int::plus
+        val callbacks = mutableListOf<Any>(add)
+        check(!callbacks.remove(narrow) && !callbacks.remove(subtract))
+        check(callbacks.remove(repeated))
     }
 
     @TestAttribute

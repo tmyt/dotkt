@@ -272,27 +272,23 @@ static partial class DeclarationSelectionCustody
                     var target = reference.Target.OrDefault();
                     var targetOwner = target?.Owner.OrDefault();
                     var selected = target?.Kind.OrDefault() switch {
-                        "kotlinMethod" or "kotlinStaticMethod" => target.DeclarationId.OrDefault() is { Length: > 0 }
-                            && !target.NativeKey.IsPresent && !target.Owner.IsNull,
+                        "kotlinMethod" or "kotlinStaticMethod" or "local" => target.DeclarationId.OrDefault() is { Length: > 0 },
                         "kotlinConstructor" => target.DeclarationId.OrDefault() is { Length: > 0 }
-                            && !target.NativeKey.IsPresent && targetOwner is TypeNode.Fqn,
+                            && targetOwner is TypeNode.Fqn,
                         "nativeMethod" or "nativeConstructor" => target.NativeKey.OrDefault() is { Length: > 0 }
-                            && !target.DeclarationId.IsPresent && targetOwner is TypeNode.Fqn { Assembly: not null },
-                        "local" => target.DeclarationId.OrDefault() is { Length: > 0 }
-                            && !target.NativeKey.IsPresent && !target.Owner.IsPresent,
-                        "functionInvoke" => targetOwner is TypeNode.Fn { Clr: null }
-                            && !target.DeclarationId.IsPresent && !target.NativeKey.IsPresent && !target.TypeArgs.IsPresent,
+                            && targetOwner is TypeNode.Fqn { Assembly: not null },
+                        "functionInvoke" => targetOwner is TypeNode.Fn,
                         "flagsOperation" => targetOwner is TypeNode.Fqn { Assembly: not null }
-                            && !target.DeclarationId.IsPresent && !target.NativeKey.IsPresent && !target.TypeArgs.IsPresent
-                            && ClrFlagsOperationLowering.OperationIndex(target.FlagsRole.OrDefault()) != null,
+                            && target.OperationRole.OrDefault() is { Length: > 0 },
+                        "enumOperation" => targetOwner is TypeNode.Fqn && target.OperationRole.OrDefault() is { Length: > 0 },
+                        "primitiveOperation" => targetOwner is TypeNode.Fn { Recv: not null }
+                            && target.OperationRole.OrDefault() is { Length: > 0 },
+                        "iterator" => targetOwner is TypeNode.Fqn { Assembly: not null }
+                            && target.ExternalMember.OrDefault()?.IteratorProtocol.OrDefault() is { Length: > 0 },
+                        "await" => target.AwaitProtocol.OrDefault() is { Length: > 0 },
                         _ => false,
                     };
-                    if (!selected || reference.FuncType.OrDefault() is not TypeNode.Fn || !reference.Invocation.HasValue
-                        || target.Kind.Value != "flagsOperation" && target.FlagsRole.IsPresent
-                        || !reference.SourceName.HasValue || !reference.Bound.HasValue
-                        || reference.Bound.Value.Any(bound => !bound.Position.HasValue || bound.Position.Value < 0 || !bound.Value.HasValue)
-                        || reference.Bound.Value.Select(bound => bound.Position.Value).Distinct().Count() != reference.Bound.Value.Length)
-                        throw new InvalidOperationException($"bir2cir: {path}: invalid callable reference selection");
+                    if (!selected) throw new InvalidOperationException($"bir2cir: {path}: callable reference has no selected target");
                     break;
                 case BirNewBoundDelegate reference:
                     RequireCall("bound function reference", reference.CalleeOwner.OrDefault() ?? reference.OwnerType.OrDefault(),
