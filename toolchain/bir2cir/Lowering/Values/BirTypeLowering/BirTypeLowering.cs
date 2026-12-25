@@ -57,12 +57,15 @@ static partial class BirTypeLowering
     }
 
     // The `Span<T>` identity pair, in ONE place: kotc emits the faithful `kotlin.clr.Span` intrinsic name and this
-    // pass owns the BCL substitution below. Passes that run BEFORE the lowering and must reason about the CLR type
-    // (ReferenceMetadataIndex.IsByRefLikeFqn — `System.Span<T>` is a `ref struct`) canonicalize through these two
-    // constants rather than restating either spelling.
+    // pass owns the BCL substitution below. Earlier CLR representation queries use this same intrinsic owner rather
+    // than projecting its arguments as slots on a Kotlin declaration or a binding alias.
     public const string SpanIntrinsicFqn = "kotlin.clr.Span";
-    public const string SpanClrFqn = "System.Span";
+    const string SpanClrMetadataName = "System.Span`1";
     public const string PointerIntrinsicFqn = "kotlin.clr.ClrPointer";
+
+    internal static string ClrGenericIntrinsicMetadataName(TypeNode.Fqn type) =>
+        type.DeclarationAssembly == null && type.ProducerRelative != true
+        && ReferenceMetadataReader.StripGenericArity(type.Name) == SpanIntrinsicFqn ? SpanClrMetadataName : null;
 
     // Validate the semantic carrier at the last all-Kotlin boundary, before star/F-bound passes can replace a
     // `ClrPointer<*>` pointee with object and erase the evidence needed for a precise refusal. A pointer itself is not
@@ -449,8 +452,8 @@ static partial class BirTypeLowering
                     // and bir2cir OWNS the BCL substitution (M11 — the last naked `System.*` name left in kotc). Placed
                     // before the context.RefBuild passthrough so the ref build substitutes it too, matching the former kotc birType
                     // (which emitted `System.Span` unconditionally); the element lowers like any generic type-arg.
-                    if (f.Name == SpanIntrinsicFqn && f.Args != null)
-                        return context.References.PlatformTypeNode(SpanClrFqn + "`1",
+                    if (f.Args != null && ClrGenericIntrinsicMetadataName(f) is { } intrinsic)
+                        return context.References.PlatformTypeNode(intrinsic,
                             f.Args.Select(a => LowerType(a, context, force, typeArg: true)).ToArray());
                     if (!force && context.RefBuild)
                         return new TypeNode.Fqn(PhysicalName(f.Name, context.PhysicalNames, context.LocalNames),

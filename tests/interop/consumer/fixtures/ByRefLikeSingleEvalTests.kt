@@ -22,7 +22,9 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import System.ReadOnlySpan
 import dotkt.support.blockOn
+import kotlin.clr.ClrRef
 import kotlin.clr.Span
+import kotlin.clr.byref
 
 // The order log: `T` marks the supplied argument's evaluation, `d` each evaluation of the first default. `brlBump` is
 // STATEFUL on purpose — a default that returned the same number every time would hide a second evaluation behind a
@@ -39,6 +41,18 @@ private fun brlSpanChars(s: ReadOnlySpan<Char>, a: Int = brlBump(), b: Int = a *
     ByRefLikeApi.CharsLength(s) + b
 // `kotlin.clr.Span<T>` — the kotc INTRINSIC spelling of System.Span<T>, which dll2klib never emits a record for.
 private fun brlSpanInts(s: Span<Int>, a: Int = brlBump(), b: Int = a * 10): Int = ByRefLikeApi.SpanLength(s) + b
+
+private fun <E> readBorrowedBuffer(slot: ClrRef<StorageCollision<E>>): E = slot.value.Value
+private fun <T> readBorrowedArray(input: StorageCollision<Array<T>>): Array<T> {
+    var slot = input
+    return readBorrowedBuffer<Array<T>>(byref(slot))
+}
+
+private fun <E> borrowedSpanLength(slot: ClrRef<Span<E>>): Int = ByRefLikeApi.GenericSpanLength(slot.value)
+private fun <T> borrowedArraySpanLength(input: Span<Array<T>>): Int {
+    var slot = input
+    return borrowedSpanLength<Array<T>>(byref(slot))
+}
 // A byref-like EXTENSION RECEIVER: bound by the same plan, under the same rule.
 private fun ReadOnlySpan<Char>.brlExt(a: Int = brlBump(), b: Int = a * 10): Int =
     ByRefLikeApi.CharsLength(this) + b
@@ -78,6 +92,13 @@ private suspend fun brlSuspendInlined(): Int {
 }
 
 class ByRefLikeSingleEvalTests {
+    @TestAttribute
+    fun openArrayTypeArgumentMatchesBorrowedNativeStorage() {
+        val values = arrayOf("first", "second")
+        check(readBorrowedArray(StorageCollision<Array<String>>(values)) === values)
+        check(borrowedArraySpanLength(ByRefLikeApi.MakeGenericSpan(arrayOf(values))) == 1)
+    }
+
     @TestAttribute
     fun genericRefStructDoesNotPoisonSameStemHeapClass() {
         assertEquals(83, blockOn { brlSameStemHeapClass() })

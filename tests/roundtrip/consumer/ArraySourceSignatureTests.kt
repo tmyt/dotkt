@@ -5,6 +5,7 @@ package roundtriptests.arraysource
 import NUnit.Framework.TestAttribute
 import System.Collections.Generic.List as NativeList
 import roundtrip.arraysource.*
+import kotlin.clr.byref
 import kotlin.coroutines.*
 
 private inline fun <reified T> pickImportedJagged(value: Any?): NativeList<Array<Array<T>>> =
@@ -12,6 +13,16 @@ private inline fun <reified T> pickImportedJagged(value: Any?): NativeList<Array
 
 private fun <T> countImportedArrayEntries(values: NativeList<Array<T>>): Int =
     countNativeList<Array<T>>(values)
+
+private fun <T> countImportedBoundArrayEntries(values: NativeList<Array<T>>): Int = countNativeListBound(values)
+
+private fun <T> openImportedArraySet(values: Array<T>): HashSet<Array<T>> = singletonArraySet(values)
+
+private fun <T> replaceOpaqueArray(values: Array<T>, replacement: Array<T>): Array<T> {
+    var slot = values
+    replaceWithMarker<Array<T>>(null, byref(slot), replacement)
+    return readArrayLocation<Array<T>>(byref(slot))
+}
 
 class ArraySourceSignatureTests {
     @TestAttribute
@@ -76,10 +87,25 @@ class ArraySourceSignatureTests {
         val boxes = arrayOf(ArraySourceBox(42))
         val native = pickNativeArrays<ArraySourceBox<Int>>(boxes)
         check(native.Contains(boxes) && countImportedArrayEntries(native) == 1)
+        check(countImportedBoundArrayEntries(native) == 1)
         val jagged = arrayOf(arrayOf(47))
         val nested = pickImportedJagged<Int>(jagged)
         check(nested.Count == 1 && nested.Contains(jagged))
         check(genericStarArray(boxes) === boxes)
+    }
+
+    @TestAttribute
+    fun importedAliasKeepsArrayShapeWithoutSelectingNativeElementStorage() {
+        val boxes = arrayOf(ArraySourceBox(42))
+        val set: HashSet<Array<ArraySourceBox<Int>>> = singletonArraySet(boxes)
+        check(set.contains(boxes) && openImportedArraySet(boxes).contains(boxes))
+    }
+
+    @TestAttribute
+    fun erasedMarkerDoesNotChangeImportedRefSlot() {
+        val boxes = arrayOf(ArraySourceBox(42))
+        val replacement = arrayOf(ArraySourceBox(47))
+        check(replaceOpaqueArray(boxes, replacement) === replacement)
     }
 
     @TestAttribute

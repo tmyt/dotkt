@@ -114,6 +114,14 @@ static partial class FBoundStarProjectionErasure
             Values.IsBindingAlias(owner) || owner.DeclarationAssembly == null
                 && (aliases ?? LocalClrAliases)?.ContainsKey(owner.Name) == true;
 
+        // Imported native owners consume exact CLR arguments. An alias to
+        // such an owner keeps array shape but owns its Kotlin element storage.
+        internal (bool NativeOwner, bool ExactArguments) NativeArgumentLayout(TypeNode.Fqn owner)
+        {
+            var native = UsesNativeOwner(owner);
+            return (native, native && !IsBindingAlias(owner));
+        }
+
         // A late physical application must not consult a superseded source
         // occurrence, even if that occurrence has the same name and arity.
         IBirTypeDeclaration SelectLocalPhysicalClass(string name) => currentPhysical != null

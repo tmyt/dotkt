@@ -1608,6 +1608,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type PhysicalOwnerDefinition(TypeNode.Fqn owner)
     {
         if (owner == null) return null;
+        if (BirTypeLowering.ClrGenericIntrinsicMetadataName(owner) is { } intrinsic)
+            return PlatformTypeOrNull(intrinsic);
         if (DeclaredClrAlias(owner, out var arity) is { } binding)
             return AliasApplicationDefinition(owner.Name, binding, arity, AliasTargetArguments(owner).Length);
         // A local declaration is its own physical head, also while the stdlib compiles against its reference twin.
@@ -1741,7 +1743,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (source.KotlinAssembly != null) return null;
         if (source.Assembly != null) return ResolveSelectedType(source);
-        var definition = DefinitionOf(source);
+        var definition = BirTypeLowering.ClrGenericIntrinsicMetadataName(source) is { } intrinsic
+            ? PlatformTypeOrNull(intrinsic) : DefinitionOf(source);
         return definition != null && IsPlatformAssembly(definition.Assembly.GetName().Name) ? definition : null;
     }
 
@@ -2985,16 +2988,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // `ref struct` nobody has written yet answers the same way and no caller matches a type NAME.
     // `kotlin.clr.Span` is the one spelling that needs canonicalizing: it is kotc's intrinsic name for `System.Span<T>`
     // and BirTypeLowering rewrites it, but the storage decisions run BEFORE that pass and so see the intrinsic token.
-    // Both spellings come from the ONE pair of constants there, so this is the same identity that lowering asserts,
-    // not a second fact.
+    // The physical lookup uses the same intrinsic owner as the type projection.
     public bool IsByRefLikeFqn(TypeNode.Fqn type)
     {
         if (type == null) return false;
         if (type.DeclarationAssembly != null) return ReferenceMetadataReader.IsByRefLikeType(ResolveSelectedType(type));
-        var name = type.Name;
-        if (StripGenericArity(name) == BirTypeLowering.SpanIntrinsicFqn)
-            name = BirTypeLowering.SpanClrFqn;
-        return Vocabulary.Fact(name, StatedArity(type), IsByRefLike);
+        if (BirTypeLowering.ClrGenericIntrinsicMetadataName(type) is { } intrinsic)
+            return PlatformTypeOrNull(intrinsic) is { } platform && ReferenceMetadataReader.IsByRefLikeType(platform);
+        return Vocabulary.Fact(type.Name, StatedArity(type), IsByRefLike);
     }
 
     // The CLR generic-parameter constraint class of a type variable declared on `ownerFqn` at flattened index `i`:
