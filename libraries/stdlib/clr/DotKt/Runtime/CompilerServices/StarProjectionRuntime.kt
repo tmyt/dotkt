@@ -1370,6 +1370,7 @@ internal fun projectedViewIterator(receiver: Any, preferredView: Any?, family: I
 }
 
 internal fun selectedViewIterator(receiver: Any, selection: ProjectedViewSelection): Iterator<Any?> {
+    kotlin.collections.arrayListReadCursor<Any?>(receiver)?.let { return it }
     if (selection.view == null) return kotlin.collections.iteratorOverRawEnumerable(receiver)
     val cursor = projectedViewEnumerator(receiver, selection)
     return kotlin.collections.KotlinIteratorOverRawEnumerator(cursor as kotlin.collections.ClrRawEnumerator,
