@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Fixed calls such as `remove` through Kotlin interfaces that inherit
+`MutableSet`, including when the element uses a different generic slot (#2719).
+
 Both project templates now accept `--use-bundled-jre`. Set
 `DotKtUseBundledJre=true` in an existing project to restore a private
 Temurin 21 JRE for the compiler. The default Java setup is unchanged,

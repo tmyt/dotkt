@@ -9,6 +9,7 @@ internal sealed partial record BirInstanceTarget
 {
     // Compiler-only operation selected before the source key is consumed.
     internal string TextSlot { get; init; }
+    internal System.Reflection.MethodInfo SelectedBaseMethod { get; init; }
 
     internal static BirInstanceTarget Lowered(OptionalField<TypeNode> owner = default) => new() { OwnerType = owner };
 

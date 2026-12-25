@@ -260,9 +260,18 @@ static partial class RoundtripMetadata
                 if (stdlibReference && record != null)
                     constructor.Attrs = Add(constructor.Attrs, HeaderMarker(CompilerCarrierCatalog.StdlibCallable));
                 if (!runtimeMode)
-                    constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
+                {
+                    var original = constructor.ProjectedFrom;
+                    var operands = constructor.ProjectedFrame == null || definitions == null ? null : new DefinitionOperands(definitions);
+                    var binding = MemberAttribute(MemberMetadataTarget.Constructor,
                         new MemberMetadata(flags, Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis, declaration?.Visibility),
-                            Callable: CallableDelta(record, firLinks))));
+                            InvocationPlan: constructor.ProjectedFrame,
+                            Link: original == null ? null : new MethodLink(MethodRole.ProjectedBase, new byte[sizeof(int)]),
+                            Callable: CallableDelta(record, firLinks)), physicalFrame: new(0, parameters.Length, physical.Length, false),
+                        operands: operands);
+                    if (original != null) LinkRows(binding, [original], operands);
+                    constructor.Attrs = Add(constructor.Attrs, binding);
+                }
                 for (int i = 0; i < parameters.Length; i++)
                 {
                     var parameter = parameters[i];

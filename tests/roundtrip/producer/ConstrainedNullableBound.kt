@@ -76,6 +76,12 @@ class NativeFacetHolder<T> where T : RoundtripDependentNative.Base, T : Roundtri
     var item: T? = null
 }
 
+abstract class NativeStore<T>(var current: T) : RoundtripDependentNative.IMarkedStore<T>
+    where T : Base, T : IMarker<String> {
+    override fun Read(): T = current
+    override fun Write(item: T) { current = item }
+}
+
 class NativeJoined<T> : RoundtripDependentNative.IJoined<T>
     where T : RoundtripDependentNative.Base, T : RoundtripDependentNative.Family.IMark<String>,
           T : RoundtripDependentNative.IMarker<String> { var item: T? = null }

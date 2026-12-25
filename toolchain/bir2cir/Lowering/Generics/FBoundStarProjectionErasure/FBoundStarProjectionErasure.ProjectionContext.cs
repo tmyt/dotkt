@@ -322,6 +322,7 @@ static partial class FBoundStarProjectionErasure
         internal sealed record FixedPrimaryConstraint(int Index, TypeNode.Fqn Bound, string Owner);
 
         readonly Dictionary<string, ProjectedClassStorageFrame> constructorFrames = new(StringComparer.Ordinal);
+        readonly Dictionary<string, ProjectedClassStorageFrame> directFrames = new(StringComparer.Ordinal);
 
         internal ProjectedClassStorageFrame StorageFrame(string owner)
         {
@@ -342,6 +343,12 @@ static partial class FBoundStarProjectionErasure
             while (pending.TryDequeue(out var name))
             {
                 var calls = work[name] = [];
+                if (Preparation.SourceSupertypes.TryGetValue(name, out var type) &&
+                    type.Base is { } parent && ProjectedBaseFrame(parent) is { } parentPlan)
+                {
+                    if (parent.DeclarationAssembly == null) Admit(parent.Name);
+                    calls.Add((new(null, parent), parent.DeclarationAssembly == null ? null : parentPlan, []));
+                }
                 foreach (var use in NativeProofs.ForwardedConstructors(Preparation.Bindings.SourceDefinitions.GetValueOrDefault(name)))
                 {
                     if (use.Id == null)
@@ -378,7 +385,7 @@ static partial class FBoundStarProjectionErasure
                     foreach (var (use, imported, fixedBase) in calls)
                     {
                         var actuals = use.Application.Args;
-                        var local = constructorFrames.GetValueOrDefault(use.Application.Name);
+                        var local = use.Application.DeclarationAssembly == null ? constructorFrames.GetValueOrDefault(use.Application.Name) : null;
                         if ((imported?.PrimaryArity ?? local?.PrimaryArity) is int arity && actuals.Length != arity)
                             throw new InvalidOperationException($"Physical argument frame disagrees with the selected constructor '{use.Id}'");
                         var demands = imported != null
@@ -416,6 +423,25 @@ static partial class FBoundStarProjectionErasure
             ConstraintKey(slot.Bound) == ConstraintKey(required) ? slot.Bound : required;
 
         ProjectedClassStorageFrame DirectStorageFrame(string owner)
+        {
+            if (!directFrames.TryGetValue(owner, out var frame))
+                directFrames.Add(owner, frame = PlanStorageFrame(owner));
+            return frame;
+        }
+
+        ProjectedConstructorPlan ProjectedBaseFrame(TypeNode.Fqn parent)
+        {
+            if (parent.Args == null) return null;
+            var plan = parent.DeclarationAssembly != null ? References.OwnerConstructorPlan(parent)
+                : Owners.TryGetValue(parent.Name, out var owner) && owner.Needed &&
+                  owner.DefinitionBinding?.Source is BirClassDefinition type &&
+                  type.Ctors.OrEmpty().Any(c => c.DeclarationId.HasValue)
+                    ? DirectStorageFrame(parent.Name)?.Constructor(owner.OuterCount) : null;
+            return plan?.Facets.Any(slot => parent.Args[slot.Primary] is TypeNode.Tv { Scope: "type" }) == true
+                ? plan : null;
+        }
+
+        ProjectedClassStorageFrame PlanStorageFrame(string owner)
         {
             if (ConstraintParameters(owner) is not { Length: > 0 } parameters) return null;
             Preparation.Bindings.SourceDefinitions.TryGetValue(owner, out var declaration);
@@ -493,9 +519,24 @@ static partial class FBoundStarProjectionErasure
                     });
                     continue;
                 }
+                // A Kotlin superclass can itself supply a split implementation.
+                // Only its primary rows are fixed; pass its independent witnesses
+                // through the same owner substitutions as a forwarded constructor.
+                var projected = ProjectedBaseFrame(parent);
+                // Retain independent arguments before ForBase removes facets
+                // already required by a joint primary constraint.
+                if (projected != null)
+                    foreach (var slot in projected.Facets.Where(f => f.NativeArgument))
+                        if (parent.Args[slot.Primary] is TypeNode.Tv { Scope: "type" } actual)
+                        {
+                            nativeArguments.Add(actual.I);
+                            foreach (var bound in slot.Constraints)
+                                if (SupertypeGraph.SubstOwnerTvs(bound, parent.Args) is TypeNode.Fqn proof)
+                                    independent.Add((actual.I, proof));
+                        }
                 BirGraphNameFields.VisitTypeNodes(parent, node => {
                     if (node is not TypeNode.Fqn { Args: { Length: > 0 } args } head) return;
-                    var formal = Formals(head);
+                    var formal = ReferenceEquals(head, parent) && projected != null ? projected.PrimaryParameters : Formals(head);
                     if (formal == null || formal.Length != args.Length) return;
                     for (int i = 0; i < args.Length; i++)
                     {
@@ -530,8 +571,8 @@ static partial class FBoundStarProjectionErasure
             // a captured inner type's exact declaration may have weakened constraints.
             if (plan != null) application = new(WitnessBinder.Owner, owner, null, null,
                 application.Layout, plan.WitnessParameters, application.Arguments);
-            var fixedSlots = StorageConstraintRequirements(owner, application.Arguments.Length).Fixed.AsEnumerable()
-                .Concat(plan != null ? JointPrimaryConstraints(plan.PrimaryParameters, owner.Name) : [])
+            var fixedSlots = (plan != null ? JointPrimaryConstraints(plan.PrimaryParameters, owner.Name)
+                : StorageConstraintRequirements(owner, application.Arguments.Length).Fixed)
                 .Where(r => BoundKind(r.Bound) == "interface").ToArray();
             if (plan == null && fixedSlots.Length == 0) return null;
             var primary = ((TypeNode.Fqn)Rewrite(owner, preserveConstructedHead: true)).Args;

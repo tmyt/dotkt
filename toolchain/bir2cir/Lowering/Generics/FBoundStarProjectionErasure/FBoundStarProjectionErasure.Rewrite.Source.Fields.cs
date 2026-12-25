@@ -26,7 +26,9 @@ static partial class FBoundStarProjectionErasure
         };
         if (ownerType is not TypeNode.Fqn owner || name == null || receiver == null
             || node is BirFieldGet addressed && addressed._nativeFieldAddress.OrDefault() || SourceExactOuter(node)
-            || receiver is BirThis || SourceExactOuter((BirGraphValue)receiver) && !state.SharedOuters.Contains(owner.Name)) return node;
+            || receiver is BirThis && (owner.DeclarationAssembly == null || owner.Args == null ||
+                state.References.OwnerConstructorPlan(owner) == null)
+            || SourceExactOuter((BirGraphValue)receiver) && !state.SharedOuters.Contains(owner.Name)) return node;
         var setter = node is BirFieldSetExpression or BirSetField;
         var role = setter ? "set" : "get";
         IBirExpression[] arguments = setter ? [value] : [];
@@ -56,7 +58,10 @@ static partial class FBoundStarProjectionErasure
                 : LocalFieldDefinitions.PublishedFieldId(node, owner) is { } id
                     ? state.References.ReadPublishedField(state.References.ResolveSelectedType(owner), id, isStatic: false) : null;
             var projection = state.References.ProjectedFieldSlot(field, setter);
-            if (projection == null || ProjectedReceiverArguments(owner, receiver, null, state) is not { } ownerArguments)
+            // A lexical receiver can inherit a different implementation of
+            // this FieldDef. The published carrier accessor covers both.
+            if (projection == null || (receiver is BirThis ? owner.Args :
+                ProjectedReceiverArguments(owner, receiver, null, state)) is not { } ownerArguments)
                 return node;
             var slot = projection.Slot;
             var signature = slot.SignatureParameters ?? slot.ParamTypeNodes;

@@ -23,7 +23,7 @@ static partial class ClrMemberResolution
             var plan = PlanInheritedExternalCall(bindingLocalTypes, target, call.TypeArgs.OrEmpty().Length,
                 definitions, refs);
             if (plan == null) return node;
-            BindExternalMethod(call, BirMemberReference.FromPhysical(plan.Reference));
+            BindExternalMethod(call, BirMemberReference.FromPhysical(plan.Reference), plan.Declaration);
             var declared = ResolvedMethodTypeParameters(plan.Declaration, call.TypeArgs.OrEmpty().Length);
             call._resolvedMethodTypeParams = declared == null ? default(OptionalField<BirTypeParameter[]>)
                 : OptionalField<BirTypeParameter[]>.Of(declared.Select(parameter => ReferenceMetadataReader.GenericParamSourceDeclaration(parameter, refs)).ToArray());

@@ -43,8 +43,11 @@ static partial class RoundtripMetadata
             plan.AddressOperands, plan.NativeIndices, plan.ReferenceIndices, plan.RepresentationDeclaration));
 
     internal static void StampProjectedConstructor(BirFunctionDeclaration factory, ProjectedConstructorPlan plan)
-        => factory.RoundtripInvocationPlan = new(new MemberInvocationPlan.Factory(plan.PrimaryArity, plan.Captured,
-            plan.Facets.Select(f => new MemberPlanFacet(f.Primary, f.Bound, f.NativeArgument)).ToArray()));
+        => factory.RoundtripInvocationPlan = new(ConstructorFrame(plan));
+
+    internal static MemberInvocationPlan.Factory ConstructorFrame(ProjectedConstructorPlan plan)
+        => new(plan.PrimaryArity, plan.Captured,
+            plan.Facets.Select(f => new MemberPlanFacet(f.Primary, f.Bound, f.NativeArgument)).ToArray());
 
     // Shared physical declarations have two consumers: local allocation and
     // the other stdlib image. The latter needs the same ID after allocation

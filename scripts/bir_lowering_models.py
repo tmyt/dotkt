@@ -546,6 +546,10 @@ def outputs(root, definitions):
             model += ["    internal bool ExactDispatchOwner { get; set; }"]
         if name == "BirNew":
             model += ["    internal ReferenceMetadataIndex.ProjectedConstructorFactory? ReferencedProjectedFactory { get; set; }"]
+        if name == "BirConstructor":
+            model += ["    internal System.Reflection.ConstructorInfo? SelectedBaseConstructor { get; set; }",
+                      "    internal string? ProjectedFrom { get; set; }",
+                      "    internal MemberInvocationPlan.Factory? ProjectedFrame { get; set; }"]
         if name == "BirMethodImpl":
             model += ["    internal string? LocalOverrideTarget { get; set; }",
                       "    internal System.Reflection.MethodInfo? SelectedReferenceMethod { get; set; }"]
