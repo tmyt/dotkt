@@ -1,6 +1,7 @@
 package kotc
 
 import kotc.pipeline.ClrCliPipeline
+import kotc.pipeline.ClrCompilerArguments
 import org.jetbrains.kotlin.cli.common.arguments.K2MetadataCompilerArguments
 import org.jetbrains.kotlin.cli.common.arguments.ArgumentParseErrors
 import org.jetbrains.kotlin.cli.common.arguments.parseCommandLineArguments
@@ -51,7 +52,8 @@ fun main(args: Array<String>) {
 	arguments.multiPlatform = true
 	val collector = MsBuildMessageCollector(arguments.verbose)
 	val perfManager = PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "Kotlin/CLR compiler")
-	val exitCode = ClrCliPipeline(perfManager).execute(arguments, Services.EMPTY, collector)
+	val compilation = ClrCompilerArguments(arguments, metadataCompilation = System.getenv("DOTKT_BUILD_KLIB") != null)
+	val exitCode = ClrCliPipeline(perfManager).execute(compilation, Services.EMPTY, collector)
 	System.err.println("kotc finished: $exitCode")
 	// Propagate the compiler's exit code to the process, so a COMPILATION_ERROR (e.g. an unsupported construct
 	// reported with source location) stops the MSBuild/CLI pipeline before ilemit runs on partial output.

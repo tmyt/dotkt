@@ -121,15 +121,11 @@ static partial class KotlinPropertyAccessors
         return true;
     }
 
-    static string ExplicitPropertyName(FinalProperty property)
-    {
-        // A getter controls the Property name even when the explicitly named
-        // setter appears first. Setter-only projected shapes use their setter.
-        var getter = property.Accessors.SingleOrDefault(method => method.Role == "get");
-        if (getter != null) return getter.ExplicitName != null ? getter.Name : null;
-        var setter = property.Accessors.SingleOrDefault(method => method.Role == "set");
-        return setter?.ExplicitName != null ? setter.Name : null;
-    }
+    // A getter controls the Property name even when the explicitly named or
+    // displaced setter appears first. A setter-only projection uses its setter.
+    static FinalAccessor NamingAccessor(FinalProperty property) =>
+        property.Accessors.SingleOrDefault(method => method.Role == "get")
+            ?? property.Accessors.SingleOrDefault(method => method.Role == "set");
 
     static void AllocateFinalPropertyNames(IReadOnlyList<FinalProperty> properties,
         IReadOnlyDictionary<string, string> displacedNames = null)
@@ -140,7 +136,7 @@ static partial class KotlinPropertyAccessors
             var colliding = group.ToArray();
             if (colliding.Length < 2) continue;
             var allocation = colliding.Select(property => (Property: property,
-                HasDeclarationId: HasPropertyDeclarationIdentity(property), ExplicitName: ExplicitPropertyName(property),
+                HasDeclarationId: HasPropertyDeclarationIdentity(property), NamingAccessor: NamingAccessor(property),
                 IsBridge: property.Association.StartsWith("dotkt$bridge$property$", StringComparison.Ordinal))).ToArray();
             var unidentified = allocation.Where(candidate => !candidate.HasDeclarationId && !candidate.IsBridge).ToArray();
             if (unidentified.Length > 1)
@@ -157,10 +153,10 @@ static partial class KotlinPropertyAccessors
                         // association or the selected event behind the accessor.
                         method.StampCarrier(group.Key.Name, role, property.Association);
                     }
-                if (candidate.ExplicitName != null) property.Rename(candidate.ExplicitName);
+                if (candidate.NamingAccessor is { ExplicitName: not null } named) property.Rename(named.Name);
                 else if (candidate.IsBridge) property.Rename(group.Key.Name + "$bridge$" + DeclarationIdentityBinding.StableSuffix(property.Association));
-                else if (property.Accessors.FirstOrDefault(m => m.Identity != null
-                    && displacedNames?.ContainsKey(m.Identity) == true) is {} moved)
+                else if (candidate.NamingAccessor is { Identity: { } id } moved
+                    && displacedNames?.ContainsKey(id) == true)
                     property.Rename(moved.Name);
             }
             var remaining = allocation.GroupBy(candidate => candidate.Property.Name()

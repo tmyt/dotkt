@@ -14,6 +14,22 @@ import fieldprojection.topLevelRestricted
 import fieldprojection.writeTopLevelRestricted
 import kotlin.clr.byref
 
+private fun checkReferencedStarFieldReferences(box: FieldBox<*>) {
+    check(box::value.get() == box.value)
+    check(FieldBox<*>::value.get(box) == box.value)
+}
+
+private fun <T> checkReferencedExactFieldReferences(box: FieldBox<T>, next: T) {
+    val bound = box::value
+    val unbound = FieldBox<T>::value
+    val initial = box.value
+    check(bound.get() == initial)
+    bound.set(next)
+    check(unbound.get(box) == next)
+    unbound.set(box, initial)
+    check(box.value == initial && bound.get() == initial)
+}
+
 class ReferencedProjectedClrFieldTests {
     @TestAttribute fun referencedStarFieldReadsPreserveNativeInstantiations() {
         val text = FieldBox("reference")
@@ -27,6 +43,10 @@ class ReferencedProjectedClrFieldTests {
         check(textView.value === text.value && readField(text) == "reference")
         check(textView === text && textView.value === text.value)
         check(numberView.value == 42 && readField(number) == 42)
+        checkReferencedStarFieldReferences(textView)
+        checkReferencedStarFieldReferences(numberView)
+        checkReferencedExactFieldReferences(text, "changed")
+        checkReferencedExactFieldReferences(number, 73)
         check(number.extensionValue("ext") == 3 && initializedProjectedField == 45)
         check(nullableView.value == null && readField(nullable) == null)
         val readonly: ReadonlyFieldBox<*> = ReadonlyFieldBox(43)

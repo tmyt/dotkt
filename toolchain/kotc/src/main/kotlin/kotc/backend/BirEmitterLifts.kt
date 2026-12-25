@@ -1695,10 +1695,10 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	fun fieldAccess(isSetter: Boolean, receiver: BirLocalBinding?, valueArg: BirExpression?): BirExpression = when {
 		isSetter -> BirFieldSetExpression(ownerType = memberOwner, recv = recvExprIn(receiver), name = name,
 			value = checkNotNull(valueArg), sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
-		// A field read carries the constructed-generic ret hint (a `tv`-typed field on `B<T>`) — parity with the
-		// ordinary member field-read path (BirEmitterCalls).
+		// Like a direct read's call.type, the selected property's result belongs to the use-site frame.
+		// The open getter's return type belongs to the field's declaring class, not to this lift.
 		else -> BirFieldGet(ownerType = memberOwner, recv = recvExprIn(receiver), name = name,
-			ret = if ((memberOwner as? TypeNode.Fqn)?.args != null) birType(getterFn.returnType) else null,
+			ret = if ((memberOwner as? TypeNode.Fqn)?.args != null) vType else null,
 			sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
 	}
 	fun staticPropertyAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression {

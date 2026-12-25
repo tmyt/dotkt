@@ -655,7 +655,13 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 		// equals/hashCode/toString are inherited from Any into every Kotlin interface (fake overrides). On the CLR
 		// System.Object already provides Equals/GetHashCode/ToString, so emitting them as interface members creates
 		// abstract slots no implementer fills (the lowercase Kotlin name never binds Object's) -> TypeLoadException.
-		.filterNot { isAnySlotMethod(it) }
+		.filterNot {
+			if (!isAnySlotMethod(it)) false
+			else {
+				explicitClrNameValue(it) // An authored annotation on the elided override is still invalid.
+				true
+			}
+		}
 		// A `companion { }` member is a static of the interface, not an abstract slot: it carries a body and no
 		// implementer overrides it. Emitted below alongside the interface's static fields.
 		.filterNot { isKotlinStaticFunction(it) }

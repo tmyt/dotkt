@@ -17,6 +17,7 @@ import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 import NUnit.Framework.Legacy.ClassicAssert.IsFalse as assertFalse
 import System.Text.StringBuilder as SB          // il-alias — aliased .NET import
 import System.Text.StringBuilder                // il-dualrep — the raw .NET view (bare `StringBuilder` in this file)
+import System.Threading.AsyncLocal
 import System.Threading.ThreadLocal             // il-bclinject / il-tlvalint
 import System.Runtime.CompilerServices.RuntimeHelpers  // il-bclinject
 import System.Math                         // ktproj-import — façade-free raw BCL static type
@@ -33,6 +34,23 @@ private class BclImportPlatformIntSink : BclImportPlatformBoundSink<Int?> {
 private fun <T : BclImportPlatformBoundSink<Int?>> bclImportUsePlatformBound(
     sink: T, source: ThreadLocal<Int>
 ): String = sink.accept(source.Value)
+
+private fun bclImportSafeThreadLocalValue(local: ThreadLocal<Int>?): Int? = local?.Value
+private fun bclImportPlatformValueLess(local: ThreadLocal<Int>?): Boolean = local?.Value!! < 5
+private fun bclImportPlatformValueEqual(local: ThreadLocal<Double>?): Boolean = local?.Value!! == 1.0
+
+private class BclImportAsyncLocalProvider {
+    var local: AsyncLocal<Int>? = null
+    var reads: Int = 0
+        private set
+
+    private fun getLocal(): AsyncLocal<Int>? {
+        reads += 1
+        return local
+    }
+
+    fun safeValue(): Int? = getLocal()?.Value
+}
 
 class BclImportTests {
     // il-alias: `import System.Text.StringBuilder as SB` must inject the type AND bind the alias `SB`.
@@ -88,11 +106,37 @@ class BclImportTests {
         val e: Int = ti.Value ?: 99                    // elvis over a non-null bare value -> the value itself
         assertEquals(0, e)                             // 0
 
+        // The getter remains a bare int32; it is the safe-call join that can also produce null.
+        val ai = AsyncLocal<Int>()
+        val provider = BclImportAsyncLocalProvider()
+        assertTrue(bclImportSafeThreadLocalValue(null) == null)
+        assertTrue(provider.safeValue() == null)
+        assertEquals(1, provider.reads)
+        assertEquals(0, bclImportSafeThreadLocalValue(ti))
+        provider.local = ai
+        assertEquals(0, provider.safeValue())
+        assertEquals(2, provider.reads)
+        ai.Value = 9
+        assertEquals(9, provider.safeValue())
+        assertEquals(3, provider.reads)
+
+        // After `!!` numeric consumers see the bare value again, but a null receiver must still throw.
+        assertTrue(bclImportPlatformValueLess(ti))
+        ti.Value = 11
+        assertFalse(bclImportPlatformValueLess(ti))
+        val td = ThreadLocal<Double>()
+        assertFalse(bclImportPlatformValueEqual(td))
+        td.Value = 1.0
+        assertTrue(bclImportPlatformValueEqual(td))
+        val nullRejected = try { bclImportPlatformValueLess(null); false } catch (_: NullPointerException) { true }
+        assertTrue(nullRejected)
+
         val ts = ThreadLocal<String>()
         assertTrue(ts.Value == null)                   // True — reference oblivious, unset -> null
 
         ti.Value = 5                                   // bare non-null value write
         assertEquals(5, ti.Value)                      // 5
+        assertEquals(5, bclImportSafeThreadLocalValue(ti))
         val q: Int? = 7                                // a genuine Kotlin Int? = Nullable<Int32>, holding a value
         ti.Value = q                                   // bir2cir unwraps the Nullable<Int32> to the bare int32 slot
         assertEquals(7, ti.Value)                      // 7

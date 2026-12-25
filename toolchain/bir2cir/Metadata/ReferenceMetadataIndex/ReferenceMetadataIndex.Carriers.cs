@@ -282,17 +282,6 @@ sealed partial class ReferenceMetadataIndex
             ? reference.Identity.Name : scope;
     }
 
-    bool CompatibleDeclarationScopes(TypeNode.Fqn left, TypeNode.Fqn right)
-    {
-        var leftScope = CarrierFactScope(left);
-        var rightScope = CarrierFactScope(right);
-        // A spelling/shape comparison cannot join independently declared
-        // types. CLR forwarding can only join them through the same TypeDef.
-        return leftScope == null || rightScope == null
-            || string.Equals(leftScope, rightScope, System.StringComparison.OrdinalIgnoreCase)
-            || (ResolveRefTypeIn(left.Name, leftScope) is { } definition
-                && definition == ResolveRefTypeIn(right.Name, rightScope));
-    }
 
     // The assemblies whose owner facts an unscoped spelling may read, as in VocabularyNames.Candidates: the compile
     // stdlib and the platform for compiler vocabulary, the stdlib's reference twin for a declaration of the stdlib
