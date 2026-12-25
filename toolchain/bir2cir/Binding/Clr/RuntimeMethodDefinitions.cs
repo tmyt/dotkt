@@ -160,10 +160,9 @@ static class RuntimeMethodDefinitions
         BirFunctionDeclaration forwarder, IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs)
     {
         var face = slot.Owner.Value;
-        var result = SignatureValueTypes.Of(slot.Ret.Value);
-        if (!slot.DotktValueReturn.OrDefault() && SignatureValueTypes.IsUnitOrVoid(result))
-            result = MemberRefNode.Void;
-        var function = BirTypeLowering.SelectedDelegateCarrier(result,
+        // Both proofs run after physical lowering: Unit is a value here;
+        // only a physical void return selects an Action.
+        var function = BirTypeLowering.SelectedDelegateCarrier(SignatureValueTypes.Of(slot.Ret.Value),
             slot.Params.Value.Select(SignatureValueTypes.Of).ToArray(), refs);
         var ctor = ClrMemberResolution.DelegateConstructorReference(localTypes, refs, function);
         BirNewBoundDelegate Capture(bool actual) => new() {
