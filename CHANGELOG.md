@@ -67,6 +67,9 @@ through a base class in another assembly (#2739).
 
 Fixed indexed compound assignment on stack buffers (#2744).
 
+Multiplatform builds no longer require an `expect` subclass to implement
+abstract members that only exist on its CLR `actual` base (#2745).
+
 Fixed receiver binding for anonymous extension functions used to implement
 Kotlin fun interfaces (#2834).
 
