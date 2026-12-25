@@ -2,8 +2,6 @@ package kotc.backend
 
 import kotc.bir.TypeNode
 import kotc.bir.BirSourcePoint
-import kotc.bir.BirBreak
-import kotc.bir.BirContinue
 import kotc.bir.BirGoto
 import kotc.bir.*
 import org.jetbrains.kotlin.descriptors.ClassKind
@@ -230,10 +228,8 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 	is IrDoWhileLoop -> listOf(cfgDoWhile(node))
 	// A break/continue targeting a CFG loop (on the stack) -> `goto` its label; otherwise (a structured
 	// for-loop target) the structured node, which ilemit's loop stack resolves.
-	is IrBreak -> listOf(cfgLoopStack.lastOrNull { it.first === node.loop }?.let { BirGoto(it.third) }
-		?: BirBreak(structuredTargets[node.loop] ?: node.label))
-	is IrContinue -> listOf(cfgLoopStack.lastOrNull { it.first === node.loop }?.let { BirGoto(it.second) }
-		?: BirContinue(structuredTargets[node.loop] ?: node.label))
+	is IrBreak -> listOf(loopTargets.getValue(node.loop).onBreak)
+	is IrContinue -> listOf(loopTargets.getValue(node.loop).onContinue)
 	is IrWhen -> listOf(cfgWhen(node))
 	is IrTry -> listOf(tryStmt(node))
 	is IrThrow -> listOf(BirThrow(expr(node.value)))
