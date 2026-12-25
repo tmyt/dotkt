@@ -1294,7 +1294,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				val fieldName = staticProperty.name.asString()
 				val id = sourceFieldId(staticProperty.backingField)
 				return replacement(if (isSetter)
-					BirStaticFieldSet(fieldOwner, fieldName, expr(accessorArgs.first()), sourceFieldId = id)
+					BirStaticFieldSet(fieldOwner, fieldName, args.single(), sourceFieldId = id)
 				else BirStaticFieldGet(ownerType = fieldOwner, name = fieldName, sourceFieldId = id))
 			}
 			return replacement(staticCall(declaration, ownerType = selectedOwner, method = staticProperty.name.asString(), prop = propKind,

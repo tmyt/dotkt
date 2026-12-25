@@ -380,8 +380,10 @@ class CompanionStaticTests {
         assertTrue(notInitialized)
         CompanionFieldRouted.late = "x"
         assertEquals("x", CompanionFieldRouted.late)
-        CompanionFieldRouted.plain = 3
+        var n = 3
+        CompanionFieldRouted.plain = n++
         assertEquals(3, CompanionFieldRouted.plain)
+        assertEquals(4, n)
         CompanionFieldRouted.plain = 1
     }
 
