@@ -32,6 +32,16 @@ def refkey(field):
     return base(field).get("$ref", "").removeprefix("#/$defs/")
 
 
+def local_binding_field(field):
+    return base(field)["items"] if base(field).get("type") == "array" else base(field)
+
+
+def required_local_binding(shape, key, field):
+    return key in shape.get("required", []) and (
+        refkey(local_binding_field(field)) == "birLocalBinding" or
+        shape["x-dotkt-model"]["name"] == "BirInlineCapture" and key == "mode")
+
+
 def csharp_type(field, shapes):
     field = base(field)
     if field.get("x-dotkt-csharp-type"):
@@ -40,7 +50,7 @@ def csharp_type(field, shapes):
         return "TypeNode"
     key = refkey(field)
     if key:
-        special = {"type": "TypeNode", "literalValue": "BirLiteral", **source_records,
+        special = {"type": "TypeNode", "literalValue": "BirLiteral", "birLocalBinding": "BirLocalBinding", **source_records,
                    "birExpressionNode": "IBirExpression", "birStatementNode": "IBirStatement",
                    "birTypeDeclaration": "IBirTypeDeclaration", "loweringAttributeValue": "IBirAttributeValue"}
         return special[key] if key in special else shapes[key]["x-dotkt-model"]["name"]
@@ -138,8 +148,10 @@ def compose_shapes(definitions):
         physical = normalize(shape)
         physical["properties"] = {name: value for name, value in physical["properties"].items()
                                   if not value.get("x-dotkt-cir-only")}
+        physical["required"] = [field for field in physical.get("required", []) if field in physical["properties"]]
         physical["properties"].update(normalize(info.get("sourceProperties", {})))
         physical["properties"].update(normalize(info.get("loweringProperties", {})))
+        physical["required"].extend(info.get("sourceRequired", []))
         if profile := info.get("loweringCallTarget"):
             physical["properties"].update({
                 k: v for k, v in shapes[profile]["properties"].items() if k != "kind" and k not in physical["properties"]})
@@ -274,8 +286,9 @@ def outputs(root, definitions):
         if key:
             if key == "type": return "TypeNode.ReadJson(ref reader)"
             if key == "literalValue": return "BirLiteral.ReadJson(ref reader)"
+            if key == "birLocalBinding": return "bindings.Intern(reader.GetInt32())"
             if key in source_records: return f"SourceMetadataJson.{source_readers[key]}(ref reader)"
-            return f"Read{cs(field).removeprefix('I')}(ref reader)"
+            return f"Read{cs(field).removeprefix('I')}(ref reader, bindings)"
         if field.get("type") == "array":
             item = field["items"]
             expr = read(item)
@@ -296,10 +309,11 @@ def outputs(root, definitions):
         key = refkey(field)
         if key:
             if key == "type": expr = f"TypeNode.WriteJson(writer, {value});"
-            elif key in CALL_TARGETS.values(): expr = f"{value}.WriteJson(writer);"
+            elif key == "birLocalBinding": expr = f"writer.WriteNumberValue(bindings.Ordinal({value}));"
+            elif key in CALL_TARGETS.values(): expr = f"{value}.WriteJson(writer, bindings);"
             elif key == "literalValue": expr = f"BirLiteral.WriteJson(writer, {value});"
             elif key in source_records: expr = f"SourceMetadataJson.Write(writer, {value});"
-            else: expr = f"((BirGraphValue){value}).WriteJson(writer);"
+            else: expr = f"((BirGraphValue){value}).WriteJson(writer, bindings);"
             return [indent + expr]
         if field.get("type") == "array":
             item = f"item{depth}"
@@ -322,10 +336,11 @@ def outputs(root, definitions):
         key = refkey(field)
         if key:
             if key == "type": return f"TypeNode.Write({value})"
-            if key == "birInstanceTarget": return f"{value}.ToDom(projected)"
+            if key == "birLocalBinding": return f"JsonValue.Create(bindings.Ordinal({value}))"
+            if key == "birInstanceTarget": return f"{value}.ToDom(bindings, projected)"
             if key == "literalValue": return f"LiteralToDom({value})"
             if key in source_records: return "throw new InvalidOperationException(\"Extract source metadata before the temporary DOM boundary\")"
-            return f"((BirGraphValue){value}).ToDom(projected)"
+            return f"((BirGraphValue){value}).ToDom(bindings, projected)"
         if field.get("type") == "array":
             item = f"item{depth}"
             expr = dom(field["items"], item, depth + 1)
@@ -337,7 +352,7 @@ def outputs(root, definitions):
         field = base(field)
         if field.get("x-dotkt-csharp-codec"): return False
         if field.get("type") == "array": return is_child(field["items"])
-        return bool(refkey(field)) and refkey(field) not in {"type", "literalValue", *source_records}
+        return bool(refkey(field)) and refkey(field) not in {"type", "literalValue", "birLocalBinding", *source_records}
 
     def rewrite(field, value, depth=0, callback="rewrite", prefix=""):
         field = base(field)
@@ -442,7 +457,7 @@ def outputs(root, definitions):
               "using static DotKt.Bir.Lowering.BirGraphJson;", "namespace DotKt.Bir.Lowering;", ""]
     model, codec = header.copy(), header.copy()
     codec += ["internal static partial class BirGraphJson", "{"]
-    def emit_transport(name, fields, tag, target, selection):
+    def emit_transport(shape, name, fields, tag, target, selection):
         nonlocal model, codec
         node = tag is not None
         dom_fields = graph_fields(shapes, name, fields)
@@ -452,28 +467,32 @@ def outputs(root, definitions):
         wide = len(fields) + node > 64
         seen_type, one = ("UInt128", "(UInt128)1") if wide else ("ulong", "1UL")
         modifier = "" if target else "override "
-        model += [f"    public {modifier}void WriteJson(Utf8JsonWriter writer)", "    {", "        writer.WriteStartObject();"]
+        if target:
+            model += ["    public void WriteJson(Utf8JsonWriter writer) => WriteJson(writer, new BirLocalBindings.Writer());",
+                      "    public JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null) => ToDom(new BirLocalBindings.Writer(), projected);"]
+        model += [f"    internal {modifier}void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)", "    {", "        writer.WriteStartObject();"]
         if node: model += [f'        writer.WriteString("k", {json.dumps(tag)});']
         for field, value in fields:
             prop = member(field)
             body = " ".join(line.strip() for line in write(value, "value"))
             if field == "target" and selection:
-                model += ['        writer.WritePropertyName("target");', '        Target.Checked().WriteJson(writer);']
+                model += ['        writer.WritePropertyName("target");', '        Target.Checked().WriteJson(writer, bindings);']
                 continue
             model += [f"        WriteOptional(writer, {json.dumps(field)}, {prop}, (writer, value) => {{ {body} }});"]
-        model += ["        writer.WriteEndObject();", "    }", f"    public {modifier}JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)", "    {", "        var result = new JsonObject();"]
+        model += ["        writer.WriteEndObject();", "    }", f"    internal {modifier}JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected)", "    {", "        var result = new JsonObject();"]
         if node: model += [f'        result["k"] = {json.dumps(tag)};']
         for field, value in dom_fields:
             prop = member(field)
             if selection and field == "target":
-                model += ['        result["target"] = Target.ToDom(projected);']
+                model += ['        result["target"] = Target.ToDom(bindings, projected);']
             elif refkey(value) in source_records or refkey(value.get("items", {})) in source_records:
                 model += [f"        if ({prop}.IsPresent) throw new InvalidOperationException(\"Extract source metadata before the temporary DOM boundary\");"]
             else:
                 model += [f"        if ({prop}.IsPresent) result[{json.dumps(field)}] = {prop}.IsNull ? null : {dom(value, prop + '.Value')};"]
         if not target: model += ["        projected?.Invoke(this, result);"]
         model += ["        return result;", "    }", "}", ""]
-        codec += [f"    internal static {name} Read{name}(ref Utf8JsonReader reader)", "    {",
+        codec += [f"    internal static {name} Read{name}(ref Utf8JsonReader reader) => Read{name}(ref reader, new BirLocalBindings.Reader());",
+                  f"    static {name} Read{name}(ref Utf8JsonReader reader, BirLocalBindings.Reader bindings)", "    {",
                   "        Require(reader, JsonTokenType.StartObject);", f"        {seen_type} seen = 0;"]
         codec += [f"        OptionalField<{cs(value)}> field{index} = default;" for index, (_, value) in enumerate(fields)]
         codec += [
@@ -498,6 +517,9 @@ def outputs(root, definitions):
             return
         if selection:
             codec += ["        if (!field0.HasValue) throw new FormatException();"]
+        for index, (field, value) in enumerate(fields):
+            if required_local_binding(shape, field, value):
+                codec += [f'        if (!field{index}.HasValue) throw new FormatException("Missing {name}.{field}");']
         codec += [f"        return new {name}", "        {"]
         codec += [f"            {member(field)} = field{index}" + (".Value," if selection and field == "target" else ",") for index, (field, _) in enumerate(fields)]
         codec += ["        };", "    }", ""]
@@ -605,7 +627,9 @@ def outputs(root, definitions):
                 if is_child(value) or is_type_slot(value):
                     model += [f"    internal {name} With{prop}(OptionalField<{cs(value)}> value) => this with {{ {prop} = value }};"]
             else:
-                model += [f"    public OptionalField<{cs(value)}> {prop} {{ get; set; }}"]
+                binder = refkey(value) == "birLocalBinding" and value.get("x-dotkt-local-binding-role") == "Binder" and field in shape.get("required", [])
+                initial = " = new BirLocalBinding();" if binder else ""
+                model += [f"    public OptionalField<{cs(value)}> {prop} {{ get; set; }}{initial}"]
         if target:
             args = ", ".join(f"OptionalField<{cs(v)}> {k}" for k, v in fields)
             model += [f"    internal static {name} Decode({args}) =>",
@@ -627,7 +651,7 @@ def outputs(root, definitions):
                         tests.append(f"!{prop}.IsNull")
                 model += [f"        {label} => " + " && ".join(tests) + ","]
             model += ["        _ => false,", "    };"]
-            emit_transport(name, fields, None, target, selection)
+            emit_transport(shape, name, fields, None, target, selection)
             continue
         if key == "memberRef":
             model += ["    internal int? LocalDelegateSlot { get; init; }",
@@ -814,6 +838,27 @@ def outputs(root, definitions):
                 prop = member(field)
                 model += [f"        if ({prop}.HasValue) {{ {visit(value, prop + '.Value')} }}"]
         model += ["    }"]
+        local_fields = [(member(field), value, local_binding_field(value).get("x-dotkt-local-binding-role"))
+                        for field, value in fields if refkey(local_binding_field(value)) == "birLocalBinding"]
+        if local_fields:
+            def local_role(role):
+                if role == "Capture":
+                    return 'Mode.OrDefault() == "binding" ? BirLocalBindingRole.Binder : BirLocalBindingRole.Use'
+                if role not in {"Binder", "Use"}:
+                    raise ValueError(f"Local binding slot without a binding role in {name}")
+                return f"BirLocalBindingRole.{role}"
+            model += ["    public override void VisitLocalBindings(Action<BirLocalBindingRole, BirLocalBinding> visit)", "    {"]
+            for prop, value, role in local_fields:
+                if value.get("type") == "array":
+                    model += [f"        if ({prop}.HasValue) foreach (var binding in {prop}.Value) visit({local_role(role)}, binding);"]
+                else:
+                    model += [f"        if ({prop}.HasValue) visit({local_role(role)}, {prop}.Value);"]
+            model += ["    }", "    public override void RewriteLocalBindingsInPlace(Func<BirLocalBindingRole, BirLocalBinding, BirLocalBinding> rewrite)", "    {"]
+            for prop, value, role in local_fields:
+                binding = f"{prop}.Value"
+                result = f"{binding}.Select(binding => rewrite({local_role(role)}, binding)).ToArray()" if value.get("type") == "array" else f"rewrite({local_role(role)}, {binding})"
+                model += [f"        if ({prop}.HasValue) {prop} = {result};"]
+            model += ["    }"]
         model += ["    public override void VisitChildSlots(Action<BirGraphSlot> visit)", "    {"]
         for field, value in fields:
             if is_child(value):
@@ -839,6 +884,12 @@ def outputs(root, definitions):
                 prop = member(field)
                 model += [f"        if ({prop}.HasValue) foreach (var parameter in {prop}.Value)",
                           "            if (parameter.Name.HasValue && parameter.Type.HasValue) visit(parameter.Name.Value, parameter.Type.Value);"]
+            model += ["    }"]
+            model += ["    public override void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit)", "    {"]
+            for field, _ in parameter_fields:
+                prop = member(field)
+                model += [f"        if ({prop}.HasValue) foreach (var parameter in {prop}.Value)",
+                          "            if (parameter.Binding.HasValue && parameter.Type.HasValue) visit(parameter.Binding.Value, parameter.Type.Value);"]
             model += ["    }"]
         source_regions = {}
         region_results = set()
@@ -1013,17 +1064,21 @@ def outputs(root, definitions):
             prop = member(field)
             model += [f"            && EqualField({prop}, value.{prop}, (left, right) => {equal(value, 'left', 'right')})"]
         model[-1] += ";"
-        emit_transport(name, fields, tag if node else None, target, selection)
-    codec += ["    internal static BirGraphNode ReadNode(ref Utf8JsonReader reader) => Discriminator(reader, \"k\") switch", "    {"]
-    codec += [f'        {json.dumps(tag)} => Read{name}(ref reader),' for tag, name, _ in nodes]
+        emit_transport(shape, name, fields, tag if node else None, target, selection)
+    codec += ["    internal static BirGraphNode ReadNode(ref Utf8JsonReader reader) => ReadNode(ref reader, new BirLocalBindings.Reader());",
+              "    static BirGraphNode ReadNode(ref Utf8JsonReader reader, BirLocalBindings.Reader bindings) => Discriminator(reader, \"k\") switch", "    {"]
+    codec += [f'        {json.dumps(tag)} => Read{name}(ref reader, bindings),' for tag, name, _ in nodes]
     codec += ['        var kind => throw new FormatException($"malformed current node: unknown k={kind}"),', "    };",
-              "    internal static IBirExpression ReadBirExpression(ref Utf8JsonReader reader) => ReadNode(ref reader) as IBirExpression ?? throw new FormatException();",
-              "    internal static IBirStatement ReadBirStatement(ref Utf8JsonReader reader) => ReadNode(ref reader) as IBirStatement ?? throw new FormatException();",
-              "    internal static IBirAttributeValue ReadBirAttributeValue(ref Utf8JsonReader reader) =>",
-              "        HasProperty(reader, \"k\") ? ReadBirExpression(ref reader) :",
-              "        HasProperty(reader, \"bytes\") ? ReadBirOpaqueBytes(ref reader) : ReadBirAttributeLiteral(ref reader);",
-              "    internal static IBirTypeDeclaration ReadBirTypeDeclaration(ref Utf8JsonReader reader) => Discriminator(reader, \"kind\") switch", "    {",
-              *[f'        {json.dumps(kind)} => Read{name}(ref reader),' for kind, name in declaration_cases(definitions)],
+              *[line for role in ("Expression", "Statement") for line in (
+                  f"    internal static IBir{role} ReadBir{role}(ref Utf8JsonReader reader) => ReadBir{role}(ref reader, new BirLocalBindings.Reader());",
+                  f"    static IBir{role} ReadBir{role}(ref Utf8JsonReader reader, BirLocalBindings.Reader bindings) => ReadNode(ref reader, bindings) as IBir{role} ?? throw new FormatException();")],
+              "    internal static IBirAttributeValue ReadBirAttributeValue(ref Utf8JsonReader reader) => ReadBirAttributeValue(ref reader, new BirLocalBindings.Reader());",
+              "    static IBirAttributeValue ReadBirAttributeValue(ref Utf8JsonReader reader, BirLocalBindings.Reader bindings) =>",
+              "        HasProperty(reader, \"k\") ? ReadBirExpression(ref reader, bindings) :",
+              "        HasProperty(reader, \"bytes\") ? ReadBirOpaqueBytes(ref reader, bindings) : ReadBirAttributeLiteral(ref reader, bindings);",
+              "    internal static IBirTypeDeclaration ReadBirTypeDeclaration(ref Utf8JsonReader reader) => ReadBirTypeDeclaration(ref reader, new BirLocalBindings.Reader());",
+              "    static IBirTypeDeclaration ReadBirTypeDeclaration(ref Utf8JsonReader reader, BirLocalBindings.Reader bindings) => Discriminator(reader, \"kind\") switch", "    {",
+              *[f'        {json.dumps(kind)} => Read{name}(ref reader, bindings),' for kind, name in declaration_cases(definitions)],
               "        _ => throw new FormatException(),", "    };", "}", ""]
     # Type nodes are structural leaves of the graph visitor, but their actual
     # object-valued wire fields still participate in a name reservation scan.

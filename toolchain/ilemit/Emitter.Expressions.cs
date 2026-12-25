@@ -30,10 +30,10 @@ sealed partial class Emitter
                 _il.Emit(OpCodes.Ldarg_0); return Bcl("System.Object");
             case CirLocal e:
             {
-                var name = e.Name;
-                if (_locals.TryGetValue(name, out var l)) { _il.Emit(OpCodes.Ldloc, l); return l.LocalType; }
-                if (_args.TryGetValue(name, out var a)) { _il.Emit(OpCodes.Ldarg, a); return _argTypes[name]; }
-                throw new NotSupportedException("load unknown var " + name);
+                var slot = ResolveStorage(e.Operand);
+                if (slot.Local is { } local) _il.Emit(OpCodes.Ldloc, local);
+                else _il.Emit(OpCodes.Ldarg, slot.Argument);
+                return slot.Type;
             }
             case CirFieldRead e:
             {

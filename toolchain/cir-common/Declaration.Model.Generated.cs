@@ -452,6 +452,13 @@ public sealed partial record CirEvent
     public OptionalField<int> RaiseSlot { get; init; }
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<CirStorageKind>))]
+public enum CirStorageKind
+{
+    [JsonStringEnumMemberName("argument")] Argument,
+    [JsonStringEnumMemberName("local")] Local,
+}
+
 public sealed partial record CirSourcePosition
 {
     [JsonPropertyName("f"), JsonRequired]

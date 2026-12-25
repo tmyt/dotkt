@@ -18,6 +18,10 @@
 
   "$defs": {
 
+    "birLocalBinding": {
+      "type": "integer", "minimum": 0,
+      "description": "A local binding ordinal in this standalone BIR payload. On decoding, all occurrences of the ordinal denote one opaque local binding; no ordinal is a CLR slot."
+    },
     "sourceTypeFacts": {
       "type": "object", "properties": {
         "base": { "$ref": "#/$defs/type" }, "interfaces": { "type": "array", "items": { "$ref": "#/$defs/type" } },
@@ -777,7 +781,7 @@
     "birConstructorAdapterPayload": {
       "type": "object", "x-dotkt-model": { "name": "BirConstructorAdapterPayload", "domain": "birLoweringValues", "executablePayload": true },
       "properties": {
-        "parameters": { "type": "array", "items": { "type": "string" } },
+        "parameters": { "type": "array", "items": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder" } },
         "signature": { "type": "array", "items": { "$ref": "#/$defs/type" } },
         "statements": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },
         "arguments": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
@@ -833,12 +837,14 @@
         "genericParameterSignatureBounds": { "type": "array", "items": { "$ref": "#/$defs/type" } }
       } },
       "properties": {
-        "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "outer": { "type": "boolean" },
+        "name": { "type": "string", "description": "Source or display parameter name, not a binding selector." },
+        "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder" },
+        "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "outer": { "type": "boolean" },
         "mods": { "$ref": "#/$defs/birModifiers" }, "default": { "$ref": "#/$defs/birExpressionNode", "x-dotkt-kotlin-name": "defaultValue" },
         "defaultBir": { "$ref": "#/$defs/birDefaultBody" }, "ctxFnType": { "type": "integer" }, "sharedCellType": { "$ref": "#/$defs/type" },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }
       },
-      "required": ["name", "type"], "additionalProperties": false
+      "required": ["name", "binding", "type"], "additionalProperties": false
     },
     "birDefaultCarrier": {
       "type": "object", "x-dotkt-model": { "name": "BirDefaultCarrier", "domain": "birCore", "role": "expression" },
@@ -1174,7 +1180,10 @@
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableFlags": { "type": "array", "items": { "type": "integer" } }
       } },
-      "properties": { "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "outer": { "type": "boolean" }, "sourceFieldId": { "type": "string" } },
+      "properties": { "name": { "type": "string", "description": "Generated field display name, not a local selector." },
+        "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" },
+        "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder", "description": "The owned body binder for a local suspend capture, not a closure or SAM field." },
+        "outer": { "type": "boolean" }, "sourceFieldId": { "type": "string" } },
       "required": ["name", "type"], "additionalProperties": false
     },
     "birClosureDefinition": {
@@ -1233,7 +1242,12 @@
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } }, "funcType": { "$ref": "#/$defs/type" },
         "externalCompanionOwner": { "$ref": "#/$defs/type" }, "companionCaptureOwner": { "$ref": "#/$defs/type" }
       },
-      "required": ["k", "arity", "captures", "capValues", "params", "suspendRet", "typeParams", "body", "funcType"], "additionalProperties": false
+      "required": ["k", "arity", "captures", "capValues", "params", "suspendRet", "typeParams", "body", "funcType"], "additionalProperties": false,
+      "allOf": [{ "properties": { "captures": { "items": {
+        "if": { "required": ["outer"], "properties": { "outer": { "const": true } } },
+        "then": { "not": { "required": ["binding"] } },
+        "else": { "required": ["binding"] }
+      } } } }]
     },
     "birNativeEventBinding": {
       "type": "object", "x-dotkt-model": { "name": "BirNativeEventBinding", "domain": "birCoreValues" },
@@ -1285,19 +1299,27 @@
         "nominalParameterSignatureIdentity": { "$ref": "#/$defs/type" },
         "genericParameterSignatureBounds": { "type": "array", "items": { "$ref": "#/$defs/type" } }
       } },
-      "properties": { "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" } },
-      "required": ["name", "type"], "additionalProperties": false
+      "properties": { "name": { "type": "string", "description": "Display parameter name, not a binding selector." },
+        "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder" },
+        "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" } },
+      "required": ["name", "binding", "type"], "additionalProperties": false
     },
     "birInlineCapture": {
       "type": "object", "x-dotkt-model": { "name": "BirInlineCapture", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true } } },
       "properties": {
-        "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "outer": { "type": "boolean" },
+        "mode": { "enum": ["free", "binding", "dispatch"], "description": "A selected free local, an independent body binding, or the dedicated dispatch receiver." },
+        "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Capture" },
+        "name": { "type": "string", "description": "Optional capture storage display name." },
+        "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" },
         "value": { "$ref": "#/$defs/birExpressionNode" }, "sharedCellType": { "$ref": "#/$defs/type" },
         "sharedCellTypeParams": { "x-dotkt-representation-role": "TypeParameterDeclarations", "x-dotkt-representation-parameters": "SharedCell", "x-dotkt-frame-role": "SharedCaptureDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "sharedCellStorageId": { "type": "string" },
         "sharedCellConstructorId": { "type": "string", "description": "The selected constructor of the shared cell, recorded by bir2cir with the cell's constructions so a consumer that allocates the producer's cell names it exactly." }
       },
-      "required": ["name", "type", "value"], "additionalProperties": false
+      "required": ["mode", "type", "value"], "additionalProperties": false,
+      "if": { "properties": { "mode": { "const": "dispatch" } } },
+      "then": { "not": { "required": ["binding"] } },
+      "else": { "required": ["binding"] }
     },
     "birInlineLambda": {
       "type": "object", "x-dotkt-model": { "name": "BirInlineLambda", "domain": "birCore", "role": "expression", "executionFrame": ["captures"], "sourceRegions": [{ "statements": "body", "result": "result" }] },
@@ -1567,8 +1589,8 @@
     },
     "birSetLocal": {
       "type": "object", "x-dotkt-model": { "name": "BirSetLocal", "domain": "birCore", "role": "statement" },
-      "properties": { "k": { "const": "setLocal" }, "name": { "type": "string" }, "value": { "$ref": "#/$defs/birExpressionNode" } },
-      "required": ["k", "name", "value"], "additionalProperties": false
+      "properties": { "k": { "const": "setLocal" }, "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Use" }, "value": { "$ref": "#/$defs/birExpressionNode" } },
+      "required": ["k", "binding", "value"], "additionalProperties": false
     },
     "birSetField": {
       "type": "object", "x-dotkt-model": { "name": "BirSetField", "domain": "birCore", "role": "statement" },
@@ -1592,8 +1614,11 @@
     },
     "birCatch": {
       "type": "object", "x-dotkt-model": { "name": "BirCatch", "domain": "birCoreValues" },
-      "properties": { "excType": { "$ref": "#/$defs/type" }, "var": { "type": "string", "x-dotkt-kotlin-name": "variable" }, "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } } },
-      "required": ["excType", "var", "body"], "additionalProperties": false
+      "properties": { "excType": { "$ref": "#/$defs/type" },
+        "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder" },
+        "var": { "type": "string", "x-dotkt-kotlin-name": "variable", "description": "Optional debugger display name." },
+        "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } } },
+      "required": ["excType", "body"], "additionalProperties": false
     },
     "birTry": {
       "type": "object", "x-dotkt-model": { "name": "BirTry", "domain": "birCore", "role": "statement", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true } } },
@@ -1602,8 +1627,11 @@
     },
     "birForArray": {
       "type": "object", "x-dotkt-model": { "name": "BirForArray", "domain": "birCore", "role": "statement" },
-      "properties": { "k": { "const": "forArray" }, "label": { "type": ["string", "null"] }, "var": { "type": "string", "x-dotkt-kotlin-name": "variable" }, "array": { "$ref": "#/$defs/birExpressionNode" }, "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } } },
-      "required": ["k", "label", "var", "array", "body"], "additionalProperties": false
+      "properties": { "k": { "const": "forArray" }, "label": { "type": ["string", "null"] },
+        "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder" },
+        "var": { "type": "string", "x-dotkt-kotlin-name": "variable", "description": "Optional debugger display name." },
+        "array": { "$ref": "#/$defs/birExpressionNode" }, "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } } },
+      "required": ["k", "label", "binding", "array", "body"], "additionalProperties": false
     },
     "birForIn": {
       "type": "object", "x-dotkt-model": { "name": "BirForIn", "domain": "birCore", "role": "statement" },
@@ -1612,10 +1640,11 @@
         "srcType": { "$ref": "#/$defs/type" }, "iterator": { "$ref": "#/$defs/birVariable" },
         "hasNext": { "$ref": "#/$defs/birExpressionNode" }, "next": { "$ref": "#/$defs/birExpressionNode" },
         "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" },
-        "var": { "type": "string", "x-dotkt-kotlin-name": "variable" },
+        "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder" },
+        "var": { "type": "string", "x-dotkt-kotlin-name": "variable", "description": "Optional debugger display name." },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } }
       },
-      "required": ["k", "label", "srcType", "iterator", "hasNext", "next", "elem", "var", "body"], "additionalProperties": false
+      "required": ["k", "label", "srcType", "iterator", "hasNext", "next", "elem", "binding", "body"], "additionalProperties": false
     },
     "birConditionalBranch": {
       "type": "object", "x-dotkt-model": { "name": "BirConditionalBranch", "domain": "birCoreValues", "interfaces": ["BirBranch"] },
@@ -1630,18 +1659,22 @@
     "birVariable": {
       "type": "object", "x-dotkt-model": { "name": "BirVariable", "domain": "birCore", "role": "statement", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true } } },
       "properties": {
-        "k": { "const": "var" }, "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" },
+        "k": { "const": "var" }, "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder" },
+        "name": { "type": "string", "description": "Optional debugger display name." }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" },
         "init": { "oneOf": [ { "$ref": "#/$defs/birExpressionNode" }, { "type": "null" } ] },
         "joinNullBranch": { "const": true }, "outer": { "type": "boolean" },
         "sourceLocal": { "$ref": "#/$defs/sourceLocal" }
       },
-      "required": ["k", "name", "type"], "additionalProperties": false
+      "required": ["k", "binding", "type"], "additionalProperties": false
     },
 
     "birLocal": {
       "type": "object", "x-dotkt-model": { "name": "BirLocal", "domain": "birCore", "role": "expression", "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" } } },
-      "properties": { "k": { "const": "local" }, "name": { "type": "string" }, "outer": { "type": "boolean" }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" } },
-      "required": ["k", "name"], "additionalProperties": false
+      "properties": { "k": { "const": "local" },
+        "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Use" },
+        "outer": { "type": "boolean", "description": "Exact enclosing receiver type provenance; does not participate in binding." },
+        "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" } },
+      "required": ["k", "binding"], "additionalProperties": false
     },
     "birThis": {
       "type": "object", "x-dotkt-model": { "name": "BirThis", "domain": "birCore", "role": "expression", "loweringProperties": { "outer": { "type": "boolean" } } },
@@ -2096,7 +2129,7 @@
       }, "required": ["name"], "additionalProperties": false
     },
     "cirParameter": {
-      "type": "object", "x-dotkt-model": { "name": "CirParameter", "domain": "cirDeclarations" },
+      "type": "object", "x-dotkt-model": { "name": "CirParameter", "domain": "cirDeclarations", "sourceConsumed": ["binding"] },
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "mods": { "$ref": "#/$defs/mods" },
         "default": { "$ref": "#/$defs/cirAttributeArgument" },
@@ -2315,9 +2348,22 @@
       "required": ["body"], "additionalProperties": false
     },
     "cirCatchClause": {
-      "type": "object", "x-dotkt-model": { "name": "CirCatchClause", "domain": "cirExecutableValues" },
-      "properties": { "excType": { "$ref": "#/$defs/type" }, "var": { "type": "string" }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } } },
+      "type": "object", "x-dotkt-model": { "name": "CirCatchClause", "domain": "cirExecutableValues", "sourceConsumed": ["binding", "var"] },
+      "properties": { "excType": { "$ref": "#/$defs/type" },
+        "slot": { "type": "integer", "minimum": 0, "x-dotkt-cir-only": true, "x-dotkt-storage-projection": "OptionalLocal" },
+        "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } } },
       "required": ["excType", "body"], "additionalProperties": false
+    },
+    "cirStorageKind": {
+      "x-dotkt-model": { "name": "CirStorageKind", "domain": "cirDeclarations" },
+      "x-dotkt-cir-only": true, "enum": ["argument", "local"]
+    },
+    "cirStorageOperand": {
+      "type": "object", "x-dotkt-model": { "name": "CirStorageOperand", "domain": "cirExecutableValues" },
+      "x-dotkt-cir-only": true,
+      "description": "Exact physical storage in the current method. An argument index is the zero-based position in Params, excluding implicit this.",
+      "properties": { "kind": { "$ref": "#/$defs/cirStorageKind" }, "index": { "type": "integer", "minimum": 0 } },
+      "required": ["kind", "index"], "additionalProperties": false
     },
     "cirSourcePoint": {
       "type": "object", "x-dotkt-model": { "name": "CirSourcePoint", "domain": "cirExecutable", "roles": ["statement"] },
@@ -2325,14 +2371,18 @@
       "required": ["k"], "additionalProperties": false
     },
     "cirVar": {
-      "type": "object", "x-dotkt-model": { "name": "CirVariable", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["_callEvalTemporary", "role"], "sourceProperties": { "_callEvalTemporary": { "type": "boolean" }, "role": { "type": "string" } } },
-      "properties": { "k": { "const": "var" }, "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "init": { "oneOf": [{ "$ref": "#/$defs/cirExpressionNode" }, { "type": "null" }] }, "sourceLocal": { "$ref": "#/$defs/cirSourceLocal" } },
-      "required": ["k", "name", "type"], "additionalProperties": false
+      "type": "object", "x-dotkt-model": { "name": "CirVariable", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["_callEvalTemporary", "role", "binding", "name"], "sourceProperties": { "_callEvalTemporary": { "type": "boolean" }, "role": { "type": "string" } } },
+      "properties": { "k": { "const": "var" },
+        "slot": { "type": "integer", "minimum": 0, "x-dotkt-cir-only": true, "x-dotkt-storage-projection": "Local" },
+        "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "init": { "oneOf": [{ "$ref": "#/$defs/cirExpressionNode" }, { "type": "null" }] }, "sourceLocal": { "$ref": "#/$defs/cirSourceLocal" } },
+      "required": ["k", "slot", "type"], "additionalProperties": false
     },
     "cirSetLocal": {
-      "type": "object", "x-dotkt-model": { "name": "CirSetLocal", "domain": "cirExecutable", "roles": ["statement"] },
-      "properties": { "k": { "const": "setLocal" }, "name": { "type": "string" }, "value": { "$ref": "#/$defs/cirExpressionNode" } },
-      "required": ["k", "name", "value"], "additionalProperties": false
+      "type": "object", "x-dotkt-model": { "name": "CirSetLocal", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["binding"] },
+      "properties": { "k": { "const": "setLocal" },
+        "operand": { "$ref": "#/$defs/cirStorageOperand", "x-dotkt-cir-only": true, "x-dotkt-storage-projection": "Operand" },
+        "value": { "$ref": "#/$defs/cirExpressionNode" } },
+      "required": ["k", "operand", "value"], "additionalProperties": false
     },
     "cirReturn": {
       "type": "object", "x-dotkt-model": { "name": "CirReturn", "domain": "cirExecutable", "roles": ["statement"] },
@@ -2365,19 +2415,29 @@
       "required": ["k", "branches"], "additionalProperties": false
     },
     "cirFor": {
-      "type": "object", "x-dotkt-model": { "name": "CirFor", "domain": "cirExecutable", "roles": ["statement"], "sourceProperties": { "label": { "type": "string" } } },
-      "properties": { "k": { "const": "for" }, "var": { "type": "string" }, "from": { "$ref": "#/$defs/cirExpressionNode" }, "to": { "$ref": "#/$defs/cirExpressionNode" }, "cmp": { "type": "string", "enum": ["<=", "<", ">="] }, "step": { "type": "integer" }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } },
-      "required": ["k", "var", "from", "to", "cmp", "step", "body", "loopId"], "additionalProperties": false
+      "type": "object", "x-dotkt-model": { "name": "CirFor", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["binding", "var"],
+        "sourceRequired": ["binding"], "sourceProperties": { "label": { "type": "string" }, "var": { "type": "string" },
+          "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder" } } },
+      "properties": { "k": { "const": "for" },
+        "slot": { "type": "integer", "minimum": 0, "x-dotkt-cir-only": true, "x-dotkt-storage-projection": "Local" },
+        "from": { "$ref": "#/$defs/cirExpressionNode" }, "to": { "$ref": "#/$defs/cirExpressionNode" }, "cmp": { "type": "string", "enum": ["<=", "<", ">="] }, "step": { "type": "integer" }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } },
+      "required": ["k", "slot", "from", "to", "cmp", "step", "body", "loopId"], "additionalProperties": false
     },
     "cirForArray": {
-      "type": "object", "x-dotkt-model": { "name": "CirForArray", "domain": "cirExecutable", "roles": ["statement"] },
-      "properties": { "k": { "const": "forArray" }, "var": { "type": "string" }, "array": { "$ref": "#/$defs/cirExpressionNode" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } },
-      "required": ["k", "var", "array", "elem", "body", "loopId"], "additionalProperties": false
+      "type": "object", "x-dotkt-model": { "name": "CirForArray", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["binding", "var"] },
+      "properties": { "k": { "const": "forArray" },
+        "slot": { "type": "integer", "minimum": 0, "x-dotkt-cir-only": true, "x-dotkt-storage-projection": "Local" },
+        "array": { "$ref": "#/$defs/cirExpressionNode" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } },
+      "required": ["k", "slot", "array", "elem", "body", "loopId"], "additionalProperties": false
     },
     "cirForRange": {
-      "type": "object", "x-dotkt-model": { "name": "CirForRange", "domain": "cirExecutable", "roles": ["statement"], "loweringProperties": { "label": { "type": "string" }, "rangeType": { "$ref": "#/$defs/type" } } },
-      "properties": { "k": { "const": "forRange" }, "var": { "type": "string" }, "range": { "$ref": "#/$defs/cirExpressionNode" }, "accessOwner": { "$ref": "#/$defs/type" }, "firstSlot": { "type": "integer", "minimum": 0 }, "lastSlot": { "type": "integer", "minimum": 0 }, "stepSlot": { "type": "integer", "minimum": 0 }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } },
-      "required": ["k", "var", "range", "accessOwner", "firstSlot", "lastSlot", "stepSlot", "body", "loopId"], "additionalProperties": false
+      "type": "object", "x-dotkt-model": { "name": "CirForRange", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["binding", "var"], "sourceRequired": ["binding"],
+        "sourceProperties": { "var": { "type": "string" }, "binding": { "$ref": "#/$defs/birLocalBinding", "x-dotkt-local-binding-role": "Binder" } },
+        "loweringProperties": { "label": { "type": "string" }, "rangeType": { "$ref": "#/$defs/type" } } },
+      "properties": { "k": { "const": "forRange" },
+        "slot": { "type": "integer", "minimum": 0, "x-dotkt-cir-only": true, "x-dotkt-storage-projection": "Local" },
+        "range": { "$ref": "#/$defs/cirExpressionNode" }, "accessOwner": { "$ref": "#/$defs/type" }, "firstSlot": { "type": "integer", "minimum": 0 }, "lastSlot": { "type": "integer", "minimum": 0 }, "stepSlot": { "type": "integer", "minimum": 0 }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } },
+      "required": ["k", "slot", "range", "accessOwner", "firstSlot", "lastSlot", "stepSlot", "body", "loopId"], "additionalProperties": false
     },
     "cirBlock": {
       "type": "object", "x-dotkt-model": { "name": "CirBlock", "domain": "cirExecutable", "roles": ["statement"] },
@@ -2428,9 +2488,9 @@
       "required": ["k", "type", "value"], "additionalProperties": false
     },
     "cirLocalNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirLocal", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["sty", "_erasedValueVariable"] },
-      "properties": { "k": { "const": "local" }, "name": { "type": "string" } },
-      "required": ["k", "name"], "additionalProperties": false
+      "type": "object", "x-dotkt-model": { "name": "CirLocal", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["sty", "_erasedValueVariable", "binding"] },
+      "properties": { "k": { "const": "local" }, "operand": { "$ref": "#/$defs/cirStorageOperand", "x-dotkt-cir-only": true, "x-dotkt-storage-projection": "Operand" } },
+      "required": ["k", "operand"], "additionalProperties": false
     },
     "cirThisNode": {
       "type": "object", "x-dotkt-model": { "name": "CirThis", "domain": "cirExecutable", "roles": ["expression"] },

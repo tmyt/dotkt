@@ -31,6 +31,8 @@ def outputs(root, definitions):
             return "TypeNode"
         if "$ref" in field:
             ref = field["$ref"].removeprefix("#/$defs/")
+            if ref == "birLocalBinding":
+                return "BirLocalBinding"
             return "TypeNode" if ref == "type" else definitions[ref]["x-dotkt-model"]["name"]
         if field.get("type") == "array":
             item = field["items"]
@@ -47,7 +49,9 @@ def outputs(root, definitions):
         if field.get("x-dotkt-kotlin-json-type"):
             return [indent + f"TypeNodeJson.writeString({value}.toJson(), output)"]
         if "$ref" in field:
-            return [indent + f"{value}.writeJson(output)"]
+            if field["$ref"] == "#/$defs/birLocalBinding":
+                return [indent + f"output.append(localOrdinals.ordinal({value}))"]
+            return [indent + f"{value}.writeJson(output, localOrdinals)"]
         if field.get("type") == "array":
             index, item = f"index{depth}", f"item{depth}"
             return [indent + "output.append('[')",
@@ -120,7 +124,8 @@ def outputs(root, definitions):
             for key, field in definitions[target]["properties"].items():
                 if key != "kind":
                     lines.append(f"    val {key} get() = target.{key}")
-        lines += ["    override fun writeJson(output: StringBuilder) {"]
+        lines += ["    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())",
+                  "    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {"]
         opening = '{"k":' + json.dumps(tag) if is_node else "{"
         lines += ["        output.append(" + json.dumps(opening) + ")"]
         if not is_node:

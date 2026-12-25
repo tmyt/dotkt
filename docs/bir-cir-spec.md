@@ -1365,8 +1365,8 @@ values are:
 
 - the DISPATCH receiver, then the EXTENSION receiver, then the supplied arguments in positional order — the same order
   rule as every other call. `recvs.dispatch` / `recvs.extension` / `args[i]` hold the `bindRef`s.
-- a SPLICED LAMBDA is not a value and is not bound: a literal carrier (`inlineLambda`) and a by-name forward of the
-  enclosing inline fn's own lambda parameter are the body `InlineSplice` splices, matched by the name it travels under.
+- a SPLICED LAMBDA is not a value and is not bound by a call plan: a literal carrier (`inlineLambda`) or a read of the
+  enclosing inline function's selected lambda parameter supply the body that `InlineSplice` splices.
   A `noinline` lambda IS a value (a real delegate) and is bound like any other argument.
 - an OMITTED default is `null` in its slot. It is NOT a call-site value: Kotlin evaluates a default in the CALLEE's
   scope, after every supplied value, so `InlineSplice` fills it from the callee's own carrier and binds it to a local
@@ -1374,8 +1374,17 @@ values are:
   the block. That local is always TYPED, from the callee's parameter closed against the call site; an untyped one
   would reach the suspend lowering as a `kotlin.Any` slot, so it is refused at the splice instead.
 
-**Inline capture inputs.** Each `inlineLambda.captures` entry carries a required expression `value` in the enclosing
-frame. Its name identifies an inner binding; a receiver role identifies inner `this`, not the enclosing operand.
+**Local binding and storage.** BIR `binding` selects a declaration occurrence, not a name. Both BIR transports encode handles
+as encounter ordinals relative to the standalone file or executable payload (including its nested bodies and attached
+lifts); every decode creates separate in-memory keys. An inline/default instantiation freshens the bindings it owns, not
+free uses. CIR reads and writes use `operand:{kind:"argument"|"local",index}`; a variable or loop declares `slot`, and a
+handler with a bound exception also declares `slot`. Argument indices refer to `params`, excluding implicit `this`.
+Debug/source names do not select storage.
+
+**Inline capture inputs.** Every `inlineLambda.captures` entry carries a required expression `value` in the enclosing
+frame. In mode `free`, `binding` selects the same enclosing declaration as the body. In mode `binding`, it declares the
+independent body input. In mode `dispatch`, the body uses its dedicated `this` instead. The input expression is not a
+replacement way to infer which body binding to use.
 
 **Deferred mutable captures.** An `inlineLambda.captures` descriptor for a mutable local not already represented by
 shared storage carries `sharedCellType`, a structured type referencing its `refTypes` declaration in the current
@@ -1724,16 +1733,15 @@ bare-FQN strings the wire format forbids):
   Batch B, 2A): each generic `newSuspendLambda` carries the ORIGINAL enclosing type for every dense SM parameter, so
   `SuspendLambdaLowering` instantiates `new smName<typeArgs…>(…)` without interpreting a declaration position in the
   enclosing generic frame. Omission on a generic node is malformed internal ABI; only a non-generic node may omit the
-  list. kotc gives source suspend-lambda captures compiler-owned, source-unspellable storage names. Every capture name
-  is unique and disjoint from the lambda's parameter names, including a carrier materialized by bir2cir. The enclosing
-  dispatch receiver, when captured, is identified by `outer:true`; bir2cir consumes that explicit marker when routing
-  body `this`. The required `capValues` carries exactly one enclosing-frame expression per capture, positional with
+  list. A non-dispatch capture declares its own `binding` for the body; its name describes the generated field only.
+  The enclosing dispatch receiver, when captured, is identified by `outer:true`; bir2cir consumes that explicit marker
+  when routing body `this`. The required `capValues` carries exactly one enclosing-frame expression per capture, positional with
   `captures`, or an empty array if there are no captures. Every capture expression is selected at construction;
   neither the descriptor's name nor its receiver role supplies a missing operand. `funcType` is the canonical Kotlin function
   type: an extension receiver appears
   only in `funcType.recv`, while `funcType.params` contains regular parameters. The node's physical `params` remains
   receiver-first because those descriptors supply the state-machine field names and `create` arguments. Receiver
-  reads in `body` name that leading parameter explicitly; a bare `this` is therefore reserved for a captured enclosing
+  reads in `body` select that leading parameter explicitly; a bare `this` is therefore reserved for a captured enclosing
   dispatch receiver and bir2cir never guesses which meaning was intended.
 The OWNER-FQN and SIG-KEY string islands (§2.2.1) are deliberately OUT of scope — they are not document type slots
 (owner is its own slot kind; the sig-key is a transient reflection-comparison key), so `STR_OK` allow-lists the

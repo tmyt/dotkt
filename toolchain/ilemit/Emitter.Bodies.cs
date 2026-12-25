@@ -27,7 +27,7 @@ sealed partial class Emitter
         if (EmitReferenceStub(il)) return;
         _methodRetType = Bcl("System.Void");
         _curTypeParams = EffectiveTps(ti); _curMethodParams = null;
-        BeginMethod(cb, il, c, isStatic: false);
+        BeginMethod(cb, il, c.Params, isStatic: false);
         // Exactly the trees this method EMITS: `preStmts` runs before the delegation and may carry CFG labels of its
         // own (a `cond`/`try` inside a bound value), and the delegation args are emitted here too. Scanning the whole
         // declaration would also define labels for subtrees that are never emitted (`params[].default`, `attrs`), and
@@ -144,7 +144,7 @@ sealed partial class Emitter
         _methodRetType = mb.ReturnType;
         _curTypeParams = EffectiveTps(ti);
         _curMethodParams = _methodTypeParams.TryGetValue(mb, out var mp) ? mp : null;
-        BeginMethod(mb, il, m, isStatic: mb.IsStatic);
+        BeginMethod(mb, il, m.Params, isStatic: mb.IsStatic);
         PrescanCfgLabels(m.Body.Value);
         foreach (var s in m.Body.Value) EmitStmt(s);
         // CIR may prove that a body terminates without fall-through (for example, an exact metadata throw stub).
@@ -195,20 +195,34 @@ sealed partial class Emitter
         else _il.Emit(OpCodes.Ldc_I4, n);
     }
 
-    void BeginMethod(MethodBase method, ILGenerator il, ICirCallable m, bool isStatic)
+    void BeginMethod(MethodBase method, ILGenerator il, CirParameter[] parameters, bool isStatic)
     {
         _sourceMethod = method;
-        _il = new MethodBodyIL(il); _args.Clear(); _argTypes.Clear(); _locals.Clear();
-        int i = isStatic ? 0 : 1; // arg0 = this for instance methods
-        foreach (var p in m.Params)
-        {
-            // A nameless param (the round-trip attribute-class ctors, #71 S2 — no Param row) is unreferenceable by
-            // body IL anyway; skip its arg-map entry but still advance the arg index.
-            var pn = p.Name.OrDefault();
-            if (!string.IsNullOrEmpty(pn)) { _argTypes[pn] = MapType(p.Type); _args[pn] = i; }
-            i++;
-        }
+        _il = new MethodBodyIL(il);
+        _locals.Clear();
+        _argTypes = parameters.Select(parameter => MapType(parameter.Type)).ToArray();
+        _argOffset = isStatic ? 0 : 1;
     }
+
+    LocalBuilder DeclareStorageLocal(int slot, Type type)
+    {
+        if (slot < 0 || _locals.ContainsKey(slot))
+            throw new InvalidOperationException($"Invalid or repeated CIR local slot {slot}");
+        var local = _il.DeclareLocal(type);
+        _locals.Add(slot, local);
+        return local;
+    }
+
+    readonly record struct StorageSlot(Type Type, int Argument, LocalBuilder Local = null);
+
+    StorageSlot ResolveStorage(CirStorageOperand operand) => operand.Kind switch
+    {
+        CirStorageKind.Argument when (uint)operand.Index < (uint)_argTypes.Length =>
+            new(_argTypes[operand.Index], operand.Index + _argOffset),
+        CirStorageKind.Local when _locals.TryGetValue(operand.Index, out var local) =>
+            new(local.LocalType, 0, local),
+        _ => throw new InvalidOperationException($"Unknown CIR {operand.Kind} storage index {operand.Index}"),
+    };
 
     // ---- statements ----
     // Does this statement list contain a `return` anywhere (recursing into if/while/try bodies)? Drives whether a
@@ -419,15 +433,15 @@ sealed partial class Emitter
         {
             case CirLocal e:
             {
-                var name = e.Name;
                 // A slot whose declared type is ALREADY a managed pointer (`ref T`) HOLDS the address — a `var x by
                 // byref(m())` delegate local, or the local a call-evaluation plan pins a ref-returning location into.
                 // Its address is its VALUE; `Ldloca` would hand out a `ref ref T` the callee cannot use.
-                if (_locals.TryGetValue(name, out var l))
-                { _il.Emit(l.LocalType.IsByRef ? OpCodes.Ldloc : OpCodes.Ldloca, l); return; }
-                if (_args.TryGetValue(name, out var a))
-                { _il.Emit(_argTypes[name].IsByRef ? OpCodes.Ldarg : OpCodes.Ldarga, a); return; }
-                break;
+                var slot = ResolveStorage(e.Operand);
+                if (slot.Local is { } local)
+                    _il.Emit(slot.Type.IsByRef ? OpCodes.Ldloc : OpCodes.Ldloca, local);
+                else
+                    _il.Emit(slot.Type.IsByRef ? OpCodes.Ldarg : OpCodes.Ldarga, slot.Argument);
+                return;
             }
             case CirByRefLoad e:
             {

@@ -7,6 +7,7 @@ import kotc.bir.BirExpression
 import kotc.bir.BirField
 import kotc.bir.BirLambdaParameter
 import kotc.bir.BirLocal
+import kotc.bir.BirLocalBinding
 import kotc.bir.BirModifiers
 import kotc.bir.BirParameter
 import kotc.bir.BirSetLocal
@@ -15,11 +16,11 @@ import kotc.bir.BirVariable
 import kotc.bir.TypeNode
 import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
 
-/** One emitted binding occurrence, independent of its source/debug name. Until
- * the wire migrates, only the BIR projection uses the occurrence's slot spelling. */
-internal class BirLocalBinding(val wireName: String) {
-    fun read(outer: Boolean? = null, type: TypeNode? = null) = BirLocal(wireName, outer, type)
-    fun write(value: BirExpression) = BirSetLocal(wireName, value)
+/** Author a binding and retain its source/display name separately. */
+internal class BirLocalSlot(val displayName: String) {
+    val binding = BirLocalBinding()
+    fun read(outer: Boolean? = null, type: TypeNode? = null) = BirLocal(binding, outer, type)
+    fun write(value: BirExpression) = BirSetLocal(binding, value)
 
     fun variable(
         type: TypeNode,
@@ -27,7 +28,8 @@ internal class BirLocalBinding(val wireName: String) {
         joinNullBranch: Boolean? = null,
         outer: Boolean? = null,
         sourceLocal: BirSourceLocal? = null,
-    ) = BirVariable(wireName, type, init, joinNullBranch, outer, sourceLocal)
+    ) = BirVariable(binding, type, name = displayName, init = init, joinNullBranch = joinNullBranch,
+        outer = outer, sourceLocal = sourceLocal)
 
     fun parameter(
         type: TypeNode,
@@ -38,32 +40,32 @@ internal class BirLocalBinding(val wireName: String) {
         ctxFnType: Int? = null,
         sharedCellType: TypeNode? = null,
         attrs: List<BirAttribute>? = null,
-    ) = BirParameter(wireName, type, outer, mods, defaultValue, defaultBir, ctxFnType, sharedCellType, attrs)
+    ) = BirParameter(displayName, binding, type, outer, mods, defaultValue, defaultBir, ctxFnType, sharedCellType, attrs)
 
-    fun lambdaParameter(type: TypeNode) = BirLambdaParameter(wireName, type)
+    fun lambdaParameter(type: TypeNode) = BirLambdaParameter(displayName, binding, type)
 }
 
-internal fun List<BirLocalBinding>.methodParameters(types: List<TypeNode>) =
+internal fun List<BirLocalSlot>.methodParameters(types: List<TypeNode>) =
     zip(types) { binding, type -> binding.parameter(type) }
 
-internal fun List<BirLocalBinding>.lambdaParameters(types: List<TypeNode>) =
+internal fun List<BirLocalSlot>.lambdaParameters(types: List<TypeNode>) =
     zip(types) { binding, type -> binding.lambdaParameter(type) }
 
-internal fun List<BirLocalBinding>.arguments() = map { it.read() }
+internal fun List<BirLocalSlot>.arguments() = map { it.read() }
 
 /** Child projections allocate their own occurrences, but still select already
  * bound enclosing declarations by IR identity, never by slot spelling. */
 internal class BirLocalFrame(private val enclosing: BirLocalFrame? = null) {
-    private val owned = IdentityHashMap<IrValueDeclaration, BirLocalBinding>()
+    private val owned = IdentityHashMap<IrValueDeclaration, BirLocalSlot>()
 
-    fun formal(declaration: IrValueDeclaration, create: () -> BirLocalBinding): BirLocalBinding =
+    fun formal(declaration: IrValueDeclaration, create: () -> BirLocalSlot): BirLocalSlot =
         owned.getOrPut(declaration, create)
 
-    fun declare(declaration: IrValueDeclaration, binding: BirLocalBinding): BirLocalBinding {
+    fun declare(declaration: IrValueDeclaration, binding: BirLocalSlot): BirLocalSlot {
         check(owned.put(declaration, binding) == null) { "Local declared twice in one BIR projection: ${declaration.name}" }
         return binding
     }
 
-    fun select(declaration: IrValueDeclaration): BirLocalBinding? =
+    fun select(declaration: IrValueDeclaration): BirLocalSlot? =
         owned[declaration] ?: enclosing?.select(declaration)
 }

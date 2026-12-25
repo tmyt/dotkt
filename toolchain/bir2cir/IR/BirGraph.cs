@@ -162,6 +162,9 @@ internal abstract record BirGraphValue
     // Source recognition extends declaration parameters and walks each schema
     // statement vector in its own preceding-declaration environment.
     public virtual void VisitSourceParameters(Action<string, TypeNode> visit) { }
+    public virtual void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit) { }
+    public virtual void VisitLocalBindings(Action<BirLocalBindingRole, BirLocalBinding> visit) { }
+    public virtual void RewriteLocalBindingsInPlace(Func<BirLocalBindingRole, BirLocalBinding, BirLocalBinding> rewrite) { }
     public virtual void VisitSourceChildren(Action<BirGraphSlot> child, Action<BirSourceRegion> region)
         => VisitSourceChildren((_, _, slot) => child(slot), region);
     public virtual void VisitSourceChildren(Action<string, BirGenericFrameRole, BirGraphSlot> child,
@@ -207,10 +210,12 @@ internal abstract record BirGraphValue
         Action<BirOwnershipRole, BirGraphValue> child);
     public virtual void RewriteRepresentationParametersInPlace(
         Func<BirRepresentationParameterRole, BirTypeParameter[], BirTypeParameter[]> rewrite) { }
-    public abstract void WriteJson(Utf8JsonWriter writer);
+    public void WriteJson(Utf8JsonWriter writer) => WriteJson(writer, new BirLocalBindings.Writer());
+    internal abstract void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings);
     // Temporary frontier to the not-yet-migrated owning passes. It builds
     // nodes directly: no serialized child, parse, or generic extension-data bag.
-    public abstract JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null);
+    public JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null) => ToDom(new BirLocalBindings.Writer(), projected);
+    internal abstract JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected);
     public BirGraphValue Rewrite(Func<BirGraphValue, BirGraphValue> rewrite)
         => rewrite(RewriteChildren(child => child.Rewrite(rewrite)));
 

@@ -8,7 +8,8 @@ namespace DotKt.Bir.Lowering;
 // Removed when the remaining DOM-owning passes are migrated.
 internal static class BirGraphDom
 {
-    internal static EventPropertySourceFacts ReadEventPropertySourceFacts(JsonNode source)
+    internal static EventPropertySourceFacts ReadEventPropertySourceFacts(JsonNode source) => ReadEventPropertySourceFacts(source, new BirLocalBindings.Reader());
+    static EventPropertySourceFacts ReadEventPropertySourceFacts(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -35,7 +36,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirInheritedEventGetter ReadBirInheritedEventGetter(JsonNode source)
+    internal static BirInheritedEventGetter ReadBirInheritedEventGetter(JsonNode source) => ReadBirInheritedEventGetter(source, new BirLocalBindings.Reader());
+    static BirInheritedEventGetter ReadBirInheritedEventGetter(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -52,7 +54,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirRoundtripDeclarationIdentity ReadBirRoundtripDeclarationIdentity(JsonNode source)
+    internal static BirRoundtripDeclarationIdentity ReadBirRoundtripDeclarationIdentity(JsonNode source) => ReadBirRoundtripDeclarationIdentity(source, new BirLocalBindings.Reader());
+    static BirRoundtripDeclarationIdentity ReadBirRoundtripDeclarationIdentity(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -85,7 +88,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirPendingMemberOrigin ReadBirPendingMemberOrigin(JsonNode source)
+    internal static BirPendingMemberOrigin ReadBirPendingMemberOrigin(JsonNode source) => ReadBirPendingMemberOrigin(source, new BirLocalBindings.Reader());
+    static BirPendingMemberOrigin ReadBirPendingMemberOrigin(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -102,7 +106,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirPendingCompanionExtension ReadBirPendingCompanionExtension(JsonNode source)
+    internal static BirPendingCompanionExtension ReadBirPendingCompanionExtension(JsonNode source) => ReadBirPendingCompanionExtension(source, new BirLocalBindings.Reader());
+    static BirPendingCompanionExtension ReadBirPendingCompanionExtension(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -121,7 +126,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirPendingSlotMetadata ReadBirPendingSlotMetadata(JsonNode source)
+    internal static BirPendingSlotMetadata ReadBirPendingSlotMetadata(JsonNode source) => ReadBirPendingSlotMetadata(source, new BirLocalBindings.Reader());
+    static BirPendingSlotMetadata ReadBirPendingSlotMetadata(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -148,7 +154,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirInnerConstructorFactory ReadBirInnerConstructorFactory(JsonNode source)
+    internal static BirInnerConstructorFactory ReadBirInnerConstructorFactory(JsonNode source) => ReadBirInnerConstructorFactory(source, new BirLocalBindings.Reader());
+    static BirInnerConstructorFactory ReadBirInnerConstructorFactory(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -167,7 +174,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirMethodWitness ReadBirMethodWitness(JsonNode source)
+    internal static BirMethodWitness ReadBirMethodWitness(JsonNode source) => ReadBirMethodWitness(source, new BirLocalBindings.Reader());
+    static BirMethodWitness ReadBirMethodWitness(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -186,7 +194,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static CapturedGenericArgument ReadCapturedGenericArgument(JsonNode source)
+    internal static CapturedGenericArgument ReadCapturedGenericArgument(JsonNode source) => ReadCapturedGenericArgument(source, new BirLocalBindings.Reader());
+    static CapturedGenericArgument ReadCapturedGenericArgument(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -205,7 +214,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirOpaqueBytes ReadBirOpaqueBytes(JsonNode source)
+    internal static BirOpaqueBytes ReadBirOpaqueBytes(JsonNode source) => ReadBirOpaqueBytes(source, new BirLocalBindings.Reader());
+    static BirOpaqueBytes ReadBirOpaqueBytes(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -224,7 +234,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirStaticCarrier ReadBirStaticCarrier(JsonNode source)
+    internal static BirStaticCarrier ReadBirStaticCarrier(JsonNode source) => ReadBirStaticCarrier(source, new BirLocalBindings.Reader());
+    static BirStaticCarrier ReadBirStaticCarrier(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -241,7 +252,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirCompanionCarrier ReadBirCompanionCarrier(JsonNode source)
+    internal static BirCompanionCarrier ReadBirCompanionCarrier(JsonNode source) => ReadBirCompanionCarrier(source, new BirLocalBindings.Reader());
+    static BirCompanionCarrier ReadBirCompanionCarrier(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -260,7 +272,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirAttributeLiteral ReadBirAttributeLiteral(JsonNode source)
+    internal static BirAttributeLiteral ReadBirAttributeLiteral(JsonNode source) => ReadBirAttributeLiteral(source, new BirLocalBindings.Reader());
+    static BirAttributeLiteral ReadBirAttributeLiteral(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -279,7 +292,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirFileDeclaration ReadBirFileDeclaration(JsonNode source)
+    internal static BirFileDeclaration ReadBirFileDeclaration(JsonNode source) => ReadBirFileDeclaration(source, new BirLocalBindings.Reader());
+    static BirFileDeclaration ReadBirFileDeclaration(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -304,23 +318,24 @@ internal static class BirGraphDom
         return new BirFileDeclaration
         {
             FileClass = Field<string>(fields, "fileClass", value => value!.GetValue<string>()),
-            Fields = Field<BirFieldDeclaration[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirFieldDeclaration(item0!)).ToArray()),
-            Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
-            Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!)).ToArray()),
-            Types = Field<IBirTypeDeclaration[]>(fields, "types", value => ((JsonArray)value!).Select(item0 => ReadBirTypeDeclaration(item0!)).ToArray()),
-            RefTypes = Field<BirRefTypeDeclaration[]>(fields, "refTypes", value => ((JsonArray)value!).Select(item0 => ReadBirRefTypeDeclaration(item0!)).ToArray()),
+            Fields = Field<BirFieldDeclaration[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirFieldDeclaration(item0!, bindings)).ToArray()),
+            Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!, bindings)).ToArray()),
+            Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!, bindings)).ToArray()),
+            Types = Field<IBirTypeDeclaration[]>(fields, "types", value => ((JsonArray)value!).Select(item0 => ReadBirTypeDeclaration(item0!, bindings)).ToArray()),
+            RefTypes = Field<BirRefTypeDeclaration[]>(fields, "refTypes", value => ((JsonArray)value!).Select(item0 => ReadBirRefTypeDeclaration(item0!, bindings)).ToArray()),
             KotlinMetadata = Field<string>(fields, "kotlinMetadata", value => value!.GetValue<string>()),
             DeclarationAssembly = Field<string>(fields, "declarationAssembly", value => value!.GetValue<string>()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
-            AssemblyAttrs = Field<BirAttribute[]>(fields, "assemblyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            AssemblyAttrs = Field<BirAttribute[]>(fields, "assemblyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             WellKnownRefs = Field<PhysicalMemberTable>(fields, "wellKnownRefs", value => PhysicalMemberTable.Read(value!)),
-            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!, bindings)),
         };
     }
 
-    internal static BirExpressionQuote ReadBirExpressionQuote(JsonNode source)
+    internal static BirExpressionQuote ReadBirExpressionQuote(JsonNode source) => ReadBirExpressionQuote(source, new BirLocalBindings.Reader());
+    static BirExpressionQuote ReadBirExpressionQuote(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -342,13 +357,14 @@ internal static class BirGraphDom
             Input = Field<TypeNode>(fields, "input", value => TypeNode.Read(value) ?? throw new FormatException()),
             Result = Field<TypeNode>(fields, "result", value => TypeNode.Read(value) ?? throw new FormatException()),
             ParameterName = Field<string>(fields, "parameterName", value => value!.GetValue<string>()),
-            Tree = Field<BirQuotedOperation>(fields, "tree", value => ReadBirQuotedOperation(value!)),
-            Captures = Field<BirQuoteCapture[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirQuoteCapture(item0!)).ToArray()),
-            Span = Field<BirSourceSpan>(fields, "span", value => ReadBirSourceSpan(value!)),
+            Tree = Field<BirQuotedOperation>(fields, "tree", value => ReadBirQuotedOperation(value!, bindings)),
+            Captures = Field<BirQuoteCapture[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirQuoteCapture(item0!, bindings)).ToArray()),
+            Span = Field<BirSourceSpan>(fields, "span", value => ReadBirSourceSpan(value!, bindings)),
         };
     }
 
-    internal static BirQuoteCapture ReadBirQuoteCapture(JsonNode source)
+    internal static BirQuoteCapture ReadBirQuoteCapture(JsonNode source) => ReadBirQuoteCapture(source, new BirLocalBindings.Reader());
+    static BirQuoteCapture ReadBirQuoteCapture(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -361,13 +377,14 @@ internal static class BirGraphDom
             }
         return new BirQuoteCapture
         {
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Cell = Field<bool>(fields, "cell", value => value!.GetValue<bool>()),
         };
     }
 
-    internal static BirQuotedOperation ReadBirQuotedOperation(JsonNode source)
+    internal static BirQuotedOperation ReadBirQuotedOperation(JsonNode source) => ReadBirQuotedOperation(source, new BirLocalBindings.Reader());
+    static BirQuotedOperation ReadBirQuotedOperation(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -386,17 +403,18 @@ internal static class BirGraphDom
         return new BirQuotedOperation
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Span = Field<BirSourceSpan>(fields, "span", value => ReadBirSourceSpan(value!)),
+            Span = Field<BirSourceSpan>(fields, "span", value => ReadBirSourceSpan(value!, bindings)),
             Parameter = Field<bool>(fields, "parameter", value => value!.GetValue<bool>()),
             Constant = Field<BirLiteral>(fields, "constant", value => BirLiteral.Read(value), semanticNull: true),
             Capture = Field<int>(fields, "capture", value => value!.GetValue<int>()),
-            Call = Field<BirQuotedCall>(fields, "call", value => ReadBirQuotedCall(value!)),
-            Binary = Field<BirQuotedBinary>(fields, "binary", value => ReadBirQuotedBinary(value!)),
-            Upcast = Field<BirQuotedOperation>(fields, "upcast", value => ReadBirQuotedOperation(value!)),
+            Call = Field<BirQuotedCall>(fields, "call", value => ReadBirQuotedCall(value!, bindings)),
+            Binary = Field<BirQuotedBinary>(fields, "binary", value => ReadBirQuotedBinary(value!, bindings)),
+            Upcast = Field<BirQuotedOperation>(fields, "upcast", value => ReadBirQuotedOperation(value!, bindings)),
         };
     }
 
-    internal static BirQuotedCall ReadBirQuotedCall(JsonNode source)
+    internal static BirQuotedCall ReadBirQuotedCall(JsonNode source) => ReadBirQuotedCall(source, new BirLocalBindings.Reader());
+    static BirQuotedCall ReadBirQuotedCall(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -420,14 +438,15 @@ internal static class BirGraphDom
             Property = Field<bool>(fields, "property", value => value!.GetValue<bool>()),
             MethodKey = Field<string>(fields, "methodKey", value => value!.GetValue<string>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
-            ExternalMember = Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!)),
+            ExternalMember = Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!, bindings)),
             MethodTypeArgs = Field<TypeNode[]>(fields, "methodTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Receiver = Field<BirQuotedOperation>(fields, "receiver", value => ReadBirQuotedOperation(value!)),
-            Arguments = Field<BirQuotedOperation[]>(fields, "arguments", value => ((JsonArray)value!).Select(item0 => ReadBirQuotedOperation(item0!)).ToArray()),
+            Receiver = Field<BirQuotedOperation>(fields, "receiver", value => ReadBirQuotedOperation(value!, bindings)),
+            Arguments = Field<BirQuotedOperation[]>(fields, "arguments", value => ((JsonArray)value!).Select(item0 => ReadBirQuotedOperation(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirQuotedBinary ReadBirQuotedBinary(JsonNode source)
+    internal static BirQuotedBinary ReadBirQuotedBinary(JsonNode source) => ReadBirQuotedBinary(source, new BirLocalBindings.Reader());
+    static BirQuotedBinary ReadBirQuotedBinary(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -441,12 +460,13 @@ internal static class BirGraphDom
         return new BirQuotedBinary
         {
             Operator = Field<string>(fields, "operator", value => value!.GetValue<string>()),
-            Left = Field<BirQuotedOperation>(fields, "left", value => ReadBirQuotedOperation(value!)),
-            Right = Field<BirQuotedOperation>(fields, "right", value => ReadBirQuotedOperation(value!)),
+            Left = Field<BirQuotedOperation>(fields, "left", value => ReadBirQuotedOperation(value!, bindings)),
+            Right = Field<BirQuotedOperation>(fields, "right", value => ReadBirQuotedOperation(value!, bindings)),
         };
     }
 
-    internal static BirBinaryOperation ReadBirBinaryOperation(JsonNode source)
+    internal static BirBinaryOperation ReadBirBinaryOperation(JsonNode source) => ReadBirBinaryOperation(source, new BirLocalBindings.Reader());
+    static BirBinaryOperation ReadBirBinaryOperation(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -461,12 +481,13 @@ internal static class BirGraphDom
         return new BirBinaryOperation
         {
             Op = Field<string>(fields, "op", value => value!.GetValue<string>()),
-            Lhs = Field<IBirExpression>(fields, "lhs", value => ReadBirExpression(value!)),
-            Rhs = Field<IBirExpression>(fields, "rhs", value => ReadBirExpression(value!)),
+            Lhs = Field<IBirExpression>(fields, "lhs", value => ReadBirExpression(value!, bindings)),
+            Rhs = Field<IBirExpression>(fields, "rhs", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirCast ReadBirCast(JsonNode source)
+    internal static BirCast ReadBirCast(JsonNode source) => ReadBirCast(source, new BirLocalBindings.Reader());
+    static BirCast ReadBirCast(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -495,7 +516,7 @@ internal static class BirGraphDom
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             ReifiedTypeOperand = Field<bool>(fields, "reifiedTypeOperand", value => value!.GetValue<bool>()),
             ErasedTypeOperand = Field<TypeNode>(fields, "erasedTypeOperand", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
             ExactNativeCollectionTarget = Field<TypeNode>(fields, "exactNativeCollectionTarget", value => TypeNode.Read(value) ?? throw new FormatException()),
             DotktProjectedCollection = Field<bool>(fields, "dotktProjectedCollection", value => value!.GetValue<bool>()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -503,14 +524,15 @@ internal static class BirGraphDom
             _physicalDeclarationSignature = Field<bool>(fields, "_physicalDeclarationSignature", value => value!.GetValue<bool>()),
             _exactBridgeCast = Field<bool>(fields, "_exactBridgeCast", value => value!.GetValue<bool>()),
             FunctionValueRestoration = Field<bool>(fields, "functionValueRestoration", value => value!.GetValue<bool>()),
-            KotlinTypeWitness = Field<IBirExpression>(fields, "kotlinTypeWitness", value => ReadBirExpression(value!)),
-            KotlinRuntimeTypeWitness = Field<IBirExpression>(fields, "kotlinRuntimeTypeWitness", value => ReadBirExpression(value!)),
-            KotlinClassifierPredicate = Field<IBirExpression>(fields, "kotlinClassifierPredicate", value => ReadBirExpression(value!)),
+            KotlinTypeWitness = Field<IBirExpression>(fields, "kotlinTypeWitness", value => ReadBirExpression(value!, bindings)),
+            KotlinRuntimeTypeWitness = Field<IBirExpression>(fields, "kotlinRuntimeTypeWitness", value => ReadBirExpression(value!, bindings)),
+            KotlinClassifierPredicate = Field<IBirExpression>(fields, "kotlinClassifierPredicate", value => ReadBirExpression(value!, bindings)),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirIsInstance ReadBirIsInstance(JsonNode source)
+    internal static BirIsInstance ReadBirIsInstance(JsonNode source) => ReadBirIsInstance(source, new BirLocalBindings.Reader());
+    static BirIsInstance ReadBirIsInstance(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -530,17 +552,18 @@ internal static class BirGraphDom
         return new BirIsInstance
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
-            KotlinTypeWitness = Field<IBirExpression>(fields, "kotlinTypeWitness", value => ReadBirExpression(value!)),
-            KotlinRuntimeTypeWitness = Field<IBirExpression>(fields, "kotlinRuntimeTypeWitness", value => ReadBirExpression(value!)),
-            KotlinClassifierPredicate = Field<IBirExpression>(fields, "kotlinClassifierPredicate", value => ReadBirExpression(value!)),
+            KotlinTypeWitness = Field<IBirExpression>(fields, "kotlinTypeWitness", value => ReadBirExpression(value!, bindings)),
+            KotlinRuntimeTypeWitness = Field<IBirExpression>(fields, "kotlinRuntimeTypeWitness", value => ReadBirExpression(value!, bindings)),
+            KotlinClassifierPredicate = Field<IBirExpression>(fields, "kotlinClassifierPredicate", value => ReadBirExpression(value!, bindings)),
             NullMatches = Field<bool>(fields, "nullMatches", value => value!.GetValue<bool>()),
-            NullWitness = Field<IBirExpression>(fields, "nullWitness", value => ReadBirExpression(value!)),
+            NullWitness = Field<IBirExpression>(fields, "nullWitness", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirInstanceOrNull ReadBirInstanceOrNull(JsonNode source)
+    internal static BirInstanceOrNull ReadBirInstanceOrNull(JsonNode source) => ReadBirInstanceOrNull(source, new BirLocalBindings.Reader());
+    static BirInstanceOrNull ReadBirInstanceOrNull(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -563,16 +586,17 @@ internal static class BirGraphDom
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             ReifiedTypeOperand = Field<bool>(fields, "reifiedTypeOperand", value => value!.GetValue<bool>()),
             ErasedTypeOperand = Field<TypeNode>(fields, "erasedTypeOperand", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
             ExactNativeCollectionTarget = Field<TypeNode>(fields, "exactNativeCollectionTarget", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
-            KotlinTypeWitness = Field<IBirExpression>(fields, "kotlinTypeWitness", value => ReadBirExpression(value!)),
-            KotlinRuntimeTypeWitness = Field<IBirExpression>(fields, "kotlinRuntimeTypeWitness", value => ReadBirExpression(value!)),
-            KotlinClassifierPredicate = Field<IBirExpression>(fields, "kotlinClassifierPredicate", value => ReadBirExpression(value!)),
+            KotlinTypeWitness = Field<IBirExpression>(fields, "kotlinTypeWitness", value => ReadBirExpression(value!, bindings)),
+            KotlinRuntimeTypeWitness = Field<IBirExpression>(fields, "kotlinRuntimeTypeWitness", value => ReadBirExpression(value!, bindings)),
+            KotlinClassifierPredicate = Field<IBirExpression>(fields, "kotlinClassifierPredicate", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirSafeValueCast ReadBirSafeValueCast(JsonNode source)
+    internal static BirSafeValueCast ReadBirSafeValueCast(JsonNode source) => ReadBirSafeValueCast(source, new BirLocalBindings.Reader());
+    static BirSafeValueCast ReadBirSafeValueCast(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -587,12 +611,13 @@ internal static class BirGraphDom
         return new BirSafeValueCast
         {
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
-            CtorRef = Field<BirMemberReference>(fields, "ctorRef", value => ReadBirMemberReference(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
+            CtorRef = Field<BirMemberReference>(fields, "ctorRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirConcat ReadBirConcat(JsonNode source)
+    internal static BirConcat ReadBirConcat(JsonNode source) => ReadBirConcat(source, new BirLocalBindings.Reader());
+    static BirConcat ReadBirConcat(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -604,11 +629,12 @@ internal static class BirGraphDom
             }
         return new BirConcat
         {
-            Parts = Field<IBirExpression[]>(fields, "parts", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Parts = Field<IBirExpression[]>(fields, "parts", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirRuntimeClass ReadBirRuntimeClass(JsonNode source)
+    internal static BirRuntimeClass ReadBirRuntimeClass(JsonNode source) => ReadBirRuntimeClass(source, new BirLocalBindings.Reader());
+    static BirRuntimeClass ReadBirRuntimeClass(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -620,11 +646,12 @@ internal static class BirGraphDom
             }
         return new BirRuntimeClass
         {
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirNullableWrap ReadBirNullableWrap(JsonNode source)
+    internal static BirNullableWrap ReadBirNullableWrap(JsonNode source) => ReadBirNullableWrap(source, new BirLocalBindings.Reader());
+    static BirNullableWrap ReadBirNullableWrap(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -640,13 +667,14 @@ internal static class BirGraphDom
         return new BirNullableWrap
         {
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
             _physicalDeclarationSignature = Field<bool>(fields, "_physicalDeclarationSignature", value => value!.GetValue<bool>()),
-            CtorRef = Field<BirMemberReference>(fields, "ctorRef", value => ReadBirMemberReference(value!)),
+            CtorRef = Field<BirMemberReference>(fields, "ctorRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirArrayGet ReadBirArrayGet(JsonNode source)
+    internal static BirArrayGet ReadBirArrayGet(JsonNode source) => ReadBirArrayGet(source, new BirLocalBindings.Reader());
+    static BirArrayGet ReadBirArrayGet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -661,14 +689,15 @@ internal static class BirGraphDom
             }
         return new BirArrayGet
         {
-            Array = Field<IBirExpression>(fields, "array", value => ReadBirExpression(value!)),
-            Index = Field<IBirExpression>(fields, "index", value => ReadBirExpression(value!)),
+            Array = Field<IBirExpression>(fields, "array", value => ReadBirExpression(value!, bindings)),
+            Index = Field<IBirExpression>(fields, "index", value => ReadBirExpression(value!, bindings)),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirArraySet ReadBirArraySet(JsonNode source)
+    internal static BirArraySet ReadBirArraySet(JsonNode source) => ReadBirArraySet(source, new BirLocalBindings.Reader());
+    static BirArraySet ReadBirArraySet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -683,14 +712,15 @@ internal static class BirGraphDom
             }
         return new BirArraySet
         {
-            Array = Field<IBirExpression>(fields, "array", value => ReadBirExpression(value!)),
-            Index = Field<IBirExpression>(fields, "index", value => ReadBirExpression(value!)),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Array = Field<IBirExpression>(fields, "array", value => ReadBirExpression(value!, bindings)),
+            Index = Field<IBirExpression>(fields, "index", value => ReadBirExpression(value!, bindings)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirArrayLength ReadBirArrayLength(JsonNode source)
+    internal static BirArrayLength ReadBirArrayLength(JsonNode source) => ReadBirArrayLength(source, new BirLocalBindings.Reader());
+    static BirArrayLength ReadBirArrayLength(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -702,11 +732,12 @@ internal static class BirGraphDom
             }
         return new BirArrayLength
         {
-            Array = Field<IBirExpression>(fields, "array", value => ReadBirExpression(value!)),
+            Array = Field<IBirExpression>(fields, "array", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirNewArray ReadBirNewArray(JsonNode source)
+    internal static BirNewArray ReadBirNewArray(JsonNode source) => ReadBirNewArray(source, new BirLocalBindings.Reader());
+    static BirNewArray ReadBirNewArray(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -721,12 +752,13 @@ internal static class BirGraphDom
         return new BirNewArray
         {
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Elems = Field<IBirExpression[]>(fields, "elems", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Elems = Field<IBirExpression[]>(fields, "elems", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirNewArraySized ReadBirNewArraySized(JsonNode source)
+    internal static BirNewArraySized ReadBirNewArraySized(JsonNode source) => ReadBirNewArraySized(source, new BirLocalBindings.Reader());
+    static BirNewArraySized ReadBirNewArraySized(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -740,11 +772,12 @@ internal static class BirGraphDom
         return new BirNewArraySized
         {
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Size = Field<IBirExpression>(fields, "size", value => ReadBirExpression(value!)),
+            Size = Field<IBirExpression>(fields, "size", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirNewArrayInit ReadBirNewArrayInit(JsonNode source)
+    internal static BirNewArrayInit ReadBirNewArrayInit(JsonNode source) => ReadBirNewArrayInit(source, new BirLocalBindings.Reader());
+    static BirNewArrayInit ReadBirNewArrayInit(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -761,14 +794,15 @@ internal static class BirGraphDom
         return new BirNewArrayInit
         {
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Size = Field<IBirExpression>(fields, "size", value => ReadBirExpression(value!)),
-            Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!)),
-            InvokeRef = Field<BirMemberReference>(fields, "invokeRef", value => ReadBirMemberReference(value!)),
+            Size = Field<IBirExpression>(fields, "size", value => ReadBirExpression(value!, bindings)),
+            Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!, bindings)),
+            InvokeRef = Field<BirMemberReference>(fields, "invokeRef", value => ReadBirMemberReference(value!, bindings)),
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirSpreadPart ReadBirSpreadPart(JsonNode source)
+    internal static BirSpreadPart ReadBirSpreadPart(JsonNode source) => ReadBirSpreadPart(source, new BirLocalBindings.Reader());
+    static BirSpreadPart ReadBirSpreadPart(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -781,11 +815,12 @@ internal static class BirGraphDom
         return new BirSpreadPart
         {
             Spread = Field<bool>(fields, "spread", value => value!.GetValue<bool>()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirSpreadConcat ReadBirSpreadConcat(JsonNode source)
+    internal static BirSpreadConcat ReadBirSpreadConcat(JsonNode source) => ReadBirSpreadConcat(source, new BirLocalBindings.Reader());
+    static BirSpreadConcat ReadBirSpreadConcat(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -803,15 +838,16 @@ internal static class BirGraphDom
         return new BirSpreadConcat
         {
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Parts = Field<BirSpreadPart[]>(fields, "parts", value => ((JsonArray)value!).Select(item0 => ReadBirSpreadPart(item0!)).ToArray()),
-            CtorRef = Field<BirMemberReference>(fields, "ctorRef", value => ReadBirMemberReference(value!)),
-            AddRef = Field<BirMemberReference>(fields, "addRef", value => ReadBirMemberReference(value!)),
-            AddRangeRef = Field<BirMemberReference>(fields, "addRangeRef", value => ReadBirMemberReference(value!)),
-            ToArrayRef = Field<BirMemberReference>(fields, "toArrayRef", value => ReadBirMemberReference(value!)),
+            Parts = Field<BirSpreadPart[]>(fields, "parts", value => ((JsonArray)value!).Select(item0 => ReadBirSpreadPart(item0!, bindings)).ToArray()),
+            CtorRef = Field<BirMemberReference>(fields, "ctorRef", value => ReadBirMemberReference(value!, bindings)),
+            AddRef = Field<BirMemberReference>(fields, "addRef", value => ReadBirMemberReference(value!, bindings)),
+            AddRangeRef = Field<BirMemberReference>(fields, "addRangeRef", value => ReadBirMemberReference(value!, bindings)),
+            ToArrayRef = Field<BirMemberReference>(fields, "toArrayRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirDefaultValue ReadBirDefaultValue(JsonNode source)
+    internal static BirDefaultValue ReadBirDefaultValue(JsonNode source) => ReadBirDefaultValue(source, new BirLocalBindings.Reader());
+    static BirDefaultValue ReadBirDefaultValue(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -829,7 +865,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirEnumName ReadBirEnumName(JsonNode source)
+    internal static BirEnumName ReadBirEnumName(JsonNode source) => ReadBirEnumName(source, new BirLocalBindings.Reader());
+    static BirEnumName ReadBirEnumName(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -844,12 +881,13 @@ internal static class BirGraphDom
         return new BirEnumName
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirEnumOrdinal ReadBirEnumOrdinal(JsonNode source)
+    internal static BirEnumOrdinal ReadBirEnumOrdinal(JsonNode source) => ReadBirEnumOrdinal(source, new BirLocalBindings.Reader());
+    static BirEnumOrdinal ReadBirEnumOrdinal(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -864,14 +902,15 @@ internal static class BirGraphDom
             }
         return new BirEnumOrdinal
         {
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
-            Values = Field<BirPhysicalEnumValue[]>(fields, "values", value => ((JsonArray)value!).Select(item0 => ReadBirPhysicalEnumValue(item0!)).ToArray()),
+            Values = Field<BirPhysicalEnumValue[]>(fields, "values", value => ((JsonArray)value!).Select(item0 => ReadBirPhysicalEnumValue(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirEnumParse ReadBirEnumParse(JsonNode source)
+    internal static BirEnumParse ReadBirEnumParse(JsonNode source) => ReadBirEnumParse(source, new BirLocalBindings.Reader());
+    static BirEnumParse ReadBirEnumParse(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -886,12 +925,13 @@ internal static class BirGraphDom
         return new BirEnumParse
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Arg = Field<IBirExpression>(fields, "arg", value => ReadBirExpression(value!)),
+            Arg = Field<IBirExpression>(fields, "arg", value => ReadBirExpression(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirObjectMethod ReadBirObjectMethod(JsonNode source)
+    internal static BirObjectMethod ReadBirObjectMethod(JsonNode source) => ReadBirObjectMethod(source, new BirLocalBindings.Reader());
+    static BirObjectMethod ReadBirObjectMethod(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -908,14 +948,15 @@ internal static class BirGraphDom
         return new BirObjectMethod
         {
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Arg = Field<IBirExpression>(fields, "arg", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Arg = Field<IBirExpression>(fields, "arg", value => ReadBirExpression(value!, bindings)),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             AnySlot = Field<bool>(fields, "anySlot", value => value!.GetValue<bool>()),
         };
     }
 
-    internal static BirExternalMemberBinding ReadBirExternalMemberBinding(JsonNode source)
+    internal static BirExternalMemberBinding ReadBirExternalMemberBinding(JsonNode source) => ReadBirExternalMemberBinding(source, new BirLocalBindings.Reader());
+    static BirExternalMemberBinding ReadBirExternalMemberBinding(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -940,7 +981,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirCallBinding ReadBirCallBinding(JsonNode source)
+    internal static BirCallBinding ReadBirCallBinding(JsonNode source) => ReadBirCallBinding(source, new BirLocalBindings.Reader());
+    static BirCallBinding ReadBirCallBinding(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -964,12 +1006,13 @@ internal static class BirGraphDom
             Stable = Field<bool>(fields, "stable", value => value!.GetValue<bool>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Role = Field<string>(fields, "role", value => value!.GetValue<string>()),
-            Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!)),
+            Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirCallEvaluation ReadBirCallEvaluation(JsonNode source)
+    internal static BirCallEvaluation ReadBirCallEvaluation(JsonNode source) => ReadBirCallEvaluation(source, new BirLocalBindings.Reader());
+    static BirCallEvaluation ReadBirCallEvaluation(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -987,13 +1030,14 @@ internal static class BirGraphDom
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
-            Bindings = Field<BirCallBinding[]>(fields, "bindings", value => ((JsonArray)value!).Select(item0 => ReadBirCallBinding(item0!)).ToArray()),
-            Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!)),
+            Bindings = Field<BirCallBinding[]>(fields, "bindings", value => ((JsonArray)value!).Select(item0 => ReadBirCallBinding(item0!, bindings)).ToArray()),
+            Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirDefaultArgument ReadBirDefaultArgument(JsonNode source)
+    internal static BirDefaultArgument ReadBirDefaultArgument(JsonNode source) => ReadBirDefaultArgument(source, new BirLocalBindings.Reader());
+    static BirDefaultArgument ReadBirDefaultArgument(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1013,7 +1057,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirInheritedOverrideTarget ReadBirInheritedOverrideTarget(JsonNode source)
+    internal static BirInheritedOverrideTarget ReadBirInheritedOverrideTarget(JsonNode source) => ReadBirInheritedOverrideTarget(source, new BirLocalBindings.Reader());
+    static BirInheritedOverrideTarget ReadBirInheritedOverrideTarget(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1037,12 +1082,13 @@ internal static class BirGraphDom
             ProjectedDeclaringOwner = Field<SourceDeclarationType>(fields, "projectedDeclaringOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
             IteratorProtocol = Field<string>(fields, "iteratorProtocol", value => value!.GetValue<string>()),
             AwaitBridge = Field<bool>(fields, "awaitBridge", value => value!.GetValue<bool>()),
-            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
+            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!, bindings)),
             Indirect = Field<bool>(fields, "indirect", value => value!.GetValue<bool>()),
         };
     }
 
-    internal static BirOverride ReadBirOverride(JsonNode source)
+    internal static BirOverride ReadBirOverride(JsonNode source) => ReadBirOverride(source, new BirLocalBindings.Reader());
+    static BirOverride ReadBirOverride(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1073,12 +1119,12 @@ internal static class BirGraphDom
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
-            InheritedTargets = Field<BirInheritedOverrideTarget[]>(fields, "inheritedTargets", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedOverrideTarget(item0!)).ToArray()),
+            InheritedTargets = Field<BirInheritedOverrideTarget[]>(fields, "inheritedTargets", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedOverrideTarget(item0!, bindings)).ToArray()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             ProjectedDeclaringOwner = Field<SourceDeclarationType>(fields, "projectedDeclaringOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
             SelectedPublicDeclaration = Field<bool>(fields, "selectedPublicDeclaration", value => value!.GetValue<bool>()),
             NativeClassEventOverride = Field<bool>(fields, "nativeClassEventOverride", value => value!.GetValue<bool>()),
-            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
+            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!, bindings)),
             EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
             NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             AwaitBridge = Field<bool>(fields, "awaitBridge", value => value!.GetValue<bool>()),
@@ -1087,7 +1133,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirStaticTarget ReadBirStaticTarget(JsonNode source)
+    internal static BirStaticTarget ReadBirStaticTarget(JsonNode source) => ReadBirStaticTarget(source, new BirLocalBindings.Reader());
+    static BirStaticTarget ReadBirStaticTarget(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1113,14 +1160,15 @@ internal static class BirGraphDom
             Field<TypeNode>(fields, "calleeOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
-            Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!)),
+            Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!, bindings)),
             Field<string>(fields, "awaitProtocol", value => value!.GetValue<string>()),
             Field<TypeNode>(fields, "awaitResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             Field<bool>(fields, "anySlot", value => value!.GetValue<bool>()),
-            Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)));
+            Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)));
     }
 
-    internal static BirCallStatic ReadBirCallStatic(JsonNode source)
+    internal static BirCallStatic ReadBirCallStatic(JsonNode source) => ReadBirCallStatic(source, new BirLocalBindings.Reader());
+    static BirCallStatic ReadBirCallStatic(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1176,7 +1224,7 @@ internal static class BirGraphDom
             }
         return new BirCallStatic
         {
-            Target = ReadBirStaticTarget(fields["target"]!),
+            Target = ReadBirStaticTarget(fields["target"]!, bindings),
             CompanionCall = Field<bool>(fields, "companionCall", value => value!.GetValue<bool>()),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Prop = Field<string>(fields, "prop", value => value!.GetValue<string>()),
@@ -1185,34 +1233,34 @@ internal static class BirGraphDom
             ShapeTypes = Field<TypeNode[]>(fields, "shapeTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
+            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!, bindings)).ToArray()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             _innerFactoryArguments = Field<bool>(fields, "_innerFactoryArguments", value => value!.GetValue<bool>()),
             DeclarationReferencedIntrinsic = Field<bool>(fields, "declarationReferencedIntrinsic", value => value!.GetValue<bool>()),
             DeclarationReferencedFactory = Field<bool>(fields, "declarationReferencedFactory", value => value!.GetValue<bool>()),
             DotktProjectedCollection = Field<bool>(fields, "dotktProjectedCollection", value => value!.GetValue<bool>()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             DotktKotlinSigId = Field<int>(fields, "dotktKotlinSigId", value => value!.GetValue<int>()),
             ProjectedHelperReceiver = Field<int>(fields, "projectedHelperReceiver", value => value!.GetValue<int>()),
             NullableWitnessCount = Field<int>(fields, "nullableWitnessCount", value => value!.GetValue<int>()),
-            NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             PropertyName = Field<string>(fields, "propertyName", value => value!.GetValue<string>()),
             PropertyAccessor = Field<string>(fields, "propertyAccessor", value => value!.GetValue<string>()),
             FunctionCallSignature = Field<TypeNode[]>(fields, "functionCallSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
+            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!, bindings)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             _capturedGenericTarget = Field<string>(fields, "_capturedGenericTarget", value => value!.GetValue<string>()),
-            ReflectedArguments = Field<IBirExpression[]>(fields, "reflectedArguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            ReflectedArguments = Field<IBirExpression[]>(fields, "reflectedArguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             ProjectedAddressOperands = Field<int[]>(fields, "projectedAddressOperands", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -1224,7 +1272,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirInstanceTarget ReadBirInstanceTarget(JsonNode source)
+    internal static BirInstanceTarget ReadBirInstanceTarget(JsonNode source) => ReadBirInstanceTarget(source, new BirLocalBindings.Reader());
+    static BirInstanceTarget ReadBirInstanceTarget(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1246,14 +1295,15 @@ internal static class BirGraphDom
             Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
-            Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
-            Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!)),
+            Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!, bindings)).ToArray()),
+            Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!, bindings)),
             Field<string>(fields, "awaitProtocol", value => value!.GetValue<string>()),
             Field<TypeNode>(fields, "awaitResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             Field<bool>(fields, "anySlot", value => value!.GetValue<bool>()));
     }
 
-    internal static BirCallInstance ReadBirCallInstance(JsonNode source)
+    internal static BirCallInstance ReadBirCallInstance(JsonNode source) => ReadBirCallInstance(source, new BirLocalBindings.Reader());
+    static BirCallInstance ReadBirCallInstance(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1314,10 +1364,10 @@ internal static class BirGraphDom
             }
         return new BirCallInstance
         {
-            Target = ReadBirInstanceTarget(fields["target"]!),
+            Target = ReadBirInstanceTarget(fields["target"]!, bindings),
             CompanionCall = Field<bool>(fields, "companionCall", value => value!.GetValue<bool>()),
             Virtual = Field<bool>(fields, "virtual", value => value!.GetValue<bool>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Prop = Field<string>(fields, "prop", value => value!.GetValue<string>()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -1326,39 +1376,39 @@ internal static class BirGraphDom
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DynRet = Field<TypeNode>(fields, "dynRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
+            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!, bindings)).ToArray()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             _innerFactoryArguments = Field<bool>(fields, "_innerFactoryArguments", value => value!.GetValue<bool>()),
             DeclarationReferencedIntrinsic = Field<bool>(fields, "declarationReferencedIntrinsic", value => value!.GetValue<bool>()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             NullableWitnessCount = Field<int>(fields, "nullableWitnessCount", value => value!.GetValue<int>()),
-            NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             PropertyName = Field<string>(fields, "propertyName", value => value!.GetValue<string>()),
             PropertyAccessor = Field<string>(fields, "propertyAccessor", value => value!.GetValue<string>()),
             FunctionCallSignature = Field<TypeNode[]>(fields, "functionCallSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             _erasedConstraintDispatch = Field<bool>(fields, "_erasedConstraintDispatch", value => value!.GetValue<bool>()),
             _exactExistentialBridgeOwnerCall = Field<bool>(fields, "_exactExistentialBridgeOwnerCall", value => value!.GetValue<bool>()),
             _foreignDeclarationSignature = Field<SourceTypeVector>(fields, "_foreignDeclarationSignature", value => SourceTypeVector.ReadFrozenText(value!.GetValue<string>())),
-            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
+            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!, bindings)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             _capturedGenericTarget = Field<string>(fields, "_capturedGenericTarget", value => value!.GetValue<string>()),
-            ReflectedArguments = Field<IBirExpression[]>(fields, "reflectedArguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            ReflectedArguments = Field<IBirExpression[]>(fields, "reflectedArguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             ProjectedAddressOperands = Field<int[]>(fields, "projectedAddressOperands", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             ClrOwnerResolved = Field<bool>(fields, "clrOwnerResolved", value => value!.GetValue<bool>()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
             _physicalDeclarationSignature = Field<bool>(fields, "_physicalDeclarationSignature", value => value!.GetValue<bool>()),
@@ -1367,7 +1417,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirIrOperation ReadBirIrOperation(JsonNode source)
+    internal static BirIrOperation ReadBirIrOperation(JsonNode source) => ReadBirIrOperation(source, new BirLocalBindings.Reader());
+    static BirIrOperation ReadBirIrOperation(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1382,12 +1433,13 @@ internal static class BirGraphDom
         return new BirIrOperation
         {
             Op = Field<string>(fields, "op", value => value!.GetValue<string>()),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirPrimitiveOperation ReadBirPrimitiveOperation(JsonNode source)
+    internal static BirPrimitiveOperation ReadBirPrimitiveOperation(JsonNode source) => ReadBirPrimitiveOperation(source, new BirLocalBindings.Reader());
+    static BirPrimitiveOperation ReadBirPrimitiveOperation(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1407,15 +1459,16 @@ internal static class BirGraphDom
         {
             Op = Field<string>(fields, "op", value => value!.GetValue<string>()),
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirFlagsOperation ReadBirFlagsOperation(JsonNode source)
+    internal static BirFlagsOperation ReadBirFlagsOperation(JsonNode source) => ReadBirFlagsOperation(source, new BirLocalBindings.Reader());
+    static BirFlagsOperation ReadBirFlagsOperation(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1435,15 +1488,16 @@ internal static class BirGraphDom
         {
             Op = Field<string>(fields, "op", value => value!.GetValue<string>()),
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirFunctionInvoke ReadBirFunctionInvoke(JsonNode source)
+    internal static BirFunctionInvoke ReadBirFunctionInvoke(JsonNode source) => ReadBirFunctionInvoke(source, new BirLocalBindings.Reader());
+    static BirFunctionInvoke ReadBirFunctionInvoke(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1459,13 +1513,14 @@ internal static class BirGraphDom
         return new BirFunctionInvoke
         {
             InvokedType = Field<TypeNode>(fields, "invokedType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirCallLocal ReadBirCallLocal(JsonNode source)
+    internal static BirCallLocal ReadBirCallLocal(JsonNode source) => ReadBirCallLocal(source, new BirLocalBindings.Reader());
+    static BirCallLocal ReadBirCallLocal(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1486,7 +1541,7 @@ internal static class BirGraphDom
         {
             Id = Field<string>(fields, "id", value => value!.GetValue<string>()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -1495,7 +1550,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirFieldGet ReadBirFieldGet(JsonNode source)
+    internal static BirFieldGet ReadBirFieldGet(JsonNode source) => ReadBirFieldGet(source, new BirLocalBindings.Reader());
+    static BirFieldGet ReadBirFieldGet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1537,7 +1593,7 @@ internal static class BirGraphDom
         {
             CompanionCall = Field<bool>(fields, "companionCall", value => value!.GetValue<bool>()),
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
@@ -1545,7 +1601,7 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
             NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -1554,7 +1610,7 @@ internal static class BirGraphDom
             _nativeFieldAddress = Field<bool>(fields, "_nativeFieldAddress", value => value!.GetValue<bool>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
@@ -1567,7 +1623,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirStaticFieldGet ReadBirStaticFieldGet(JsonNode source)
+    internal static BirStaticFieldGet ReadBirStaticFieldGet(JsonNode source) => ReadBirStaticFieldGet(source, new BirLocalBindings.Reader());
+    static BirStaticFieldGet ReadBirStaticFieldGet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1606,20 +1663,21 @@ internal static class BirGraphDom
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             ObjectValue = Field<bool>(fields, "objectValue", value => value!.GetValue<bool>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
             NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             _nativeLocation = Field<bool>(fields, "_nativeLocation", value => value!.GetValue<bool>()),
             _nativeFieldAddress = Field<bool>(fields, "_nativeFieldAddress", value => value!.GetValue<bool>()),
             PendingStdlibSingleton = Field<string>(fields, "pendingStdlibSingleton", value => value!.GetValue<string>()),
-            FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!)),
+            FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!, bindings)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
         };
     }
 
-    internal static BirFieldSetExpression ReadBirFieldSetExpression(JsonNode source)
+    internal static BirFieldSetExpression ReadBirFieldSetExpression(JsonNode source) => ReadBirFieldSetExpression(source, new BirLocalBindings.Reader());
+    static BirFieldSetExpression ReadBirFieldSetExpression(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1656,17 +1714,17 @@ internal static class BirGraphDom
         {
             CompanionCall = Field<bool>(fields, "companionCall", value => value!.GetValue<bool>()),
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
             NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
@@ -1681,7 +1739,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirStaticFieldSet ReadBirStaticFieldSet(JsonNode source)
+    internal static BirStaticFieldSet ReadBirStaticFieldSet(JsonNode source) => ReadBirStaticFieldSet(source, new BirLocalBindings.Reader());
+    static BirStaticFieldSet ReadBirStaticFieldSet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1708,20 +1767,21 @@ internal static class BirGraphDom
             CompanionCall = Field<bool>(fields, "companionCall", value => value!.GetValue<bool>()),
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
             NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
-            FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!)),
+            FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!, bindings)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
         };
     }
 
-    internal static BirLateinitGet ReadBirLateinitGet(JsonNode source)
+    internal static BirLateinitGet ReadBirLateinitGet(JsonNode source) => ReadBirLateinitGet(source, new BirLocalBindings.Reader());
+    static BirLateinitGet ReadBirLateinitGet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1751,25 +1811,26 @@ internal static class BirGraphDom
         {
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
             LateinitSourceName = Field<string>(fields, "lateinitSourceName", value => value!.GetValue<string>()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
-            Exception = Field<IBirExpression>(fields, "exception", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
+            Exception = Field<IBirExpression>(fields, "exception", value => ReadBirExpression(value!, bindings)),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
-            FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!)),
+            FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!, bindings)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
         };
     }
 
-    internal static BirLateinitIsInitialized ReadBirLateinitIsInitialized(JsonNode source)
+    internal static BirLateinitIsInitialized ReadBirLateinitIsInitialized(JsonNode source) => ReadBirLateinitIsInitialized(source, new BirLocalBindings.Reader());
+    static BirLateinitIsInitialized ReadBirLateinitIsInitialized(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1785,11 +1846,12 @@ internal static class BirGraphDom
         {
             LateinitDeclarationId = Field<string>(fields, "lateinitDeclarationId", value => value!.GetValue<string>()),
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirModifiers ReadBirModifiers(JsonNode source)
+    internal static BirModifiers ReadBirModifiers(JsonNode source) => ReadBirModifiers(source, new BirLocalBindings.Reader());
+    static BirModifiers ReadBirModifiers(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1854,7 +1916,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirDefaultBody ReadBirDefaultBody(JsonNode source)
+    internal static BirDefaultBody ReadBirDefaultBody(JsonNode source) => ReadBirDefaultBody(source, new BirLocalBindings.Reader());
+    static BirDefaultBody ReadBirDefaultBody(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1867,11 +1930,12 @@ internal static class BirGraphDom
         return new BirDefaultBody
         {
             Index = Field<int>(fields, "index", value => value!.GetValue<int>()),
-            Body = Field<IBirExpression>(fields, "body", value => ReadBirExpression(value!)),
+            Body = Field<IBirExpression>(fields, "body", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirConstructorAdapterPayload ReadBirConstructorAdapterPayload(JsonNode source)
+    internal static BirConstructorAdapterPayload ReadBirConstructorAdapterPayload(JsonNode source) => ReadBirConstructorAdapterPayload(source, new BirLocalBindings.Reader());
+    static BirConstructorAdapterPayload ReadBirConstructorAdapterPayload(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1885,18 +1949,20 @@ internal static class BirGraphDom
                 case "terminalCollectionCopy": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirConstructorAdapterPayload at {source.GetPath()}");
             }
+        if (fields["parameters"] == null) throw new FormatException("Missing BirConstructorAdapterPayload.parameters");
         return new BirConstructorAdapterPayload
         {
-            Parameters = Field<string[]>(fields, "parameters", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
+            Parameters = Field<BirLocalBinding[]>(fields, "parameters", value => ((JsonArray)value!).Select(item0 => bindings.Intern(item0!.GetValue<int>())).ToArray()),
             Signature = Field<TypeNode[]>(fields, "signature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Statements = Field<IBirStatement[]>(fields, "statements", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            Arguments = Field<IBirExpression[]>(fields, "arguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Statements = Field<IBirStatement[]>(fields, "statements", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
+            Arguments = Field<IBirExpression[]>(fields, "arguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             TerminalSignature = Field<TypeNode[]>(fields, "terminalSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             TerminalCollectionCopy = Field<bool>(fields, "terminalCollectionCopy", value => value!.GetValue<bool>()),
         };
     }
 
-    internal static BirInlinePayload ReadBirInlinePayload(JsonNode source)
+    internal static BirInlinePayload ReadBirInlinePayload(JsonNode source) => ReadBirInlinePayload(source, new BirLocalBindings.Reader());
+    static BirInlinePayload ReadBirInlinePayload(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1927,19 +1993,20 @@ internal static class BirGraphDom
             FileClass = Field<string>(fields, "fileClass", value => value!.GetValue<string>()),
             Recv = Field<string>(fields, "recv", value => value!.GetValue<string>()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!, bindings)).ToArray()),
             ParameterStorage = Field<TypeNode[]>(fields, "parameterStorage", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DispatchType = Field<TypeNode>(fields, "dispatchType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            Lifted = Field<BirFunctionDeclaration[]>(fields, "lifted", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
+            Lifted = Field<BirFunctionDeclaration[]>(fields, "lifted", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!, bindings)).ToArray()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirAttributeNamedArgument ReadBirAttributeNamedArgument(JsonNode source)
+    internal static BirAttributeNamedArgument ReadBirAttributeNamedArgument(JsonNode source) => ReadBirAttributeNamedArgument(source, new BirLocalBindings.Reader());
+    static BirAttributeNamedArgument ReadBirAttributeNamedArgument(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1957,12 +2024,13 @@ internal static class BirGraphDom
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Value = Field<IBirAttributeValue>(fields, "value", value => ReadBirAttributeValue(value!)),
+            Value = Field<IBirAttributeValue>(fields, "value", value => ReadBirAttributeValue(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirAttribute ReadBirAttribute(JsonNode source)
+    internal static BirAttribute ReadBirAttribute(JsonNode source) => ReadBirAttribute(source, new BirLocalBindings.Reader());
+    static BirAttribute ReadBirAttribute(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -1986,24 +2054,26 @@ internal static class BirGraphDom
             Attr = Field<TypeNode>(fields, "attr", value => TypeNode.Read(value) ?? throw new FormatException()),
             AttrClr = Field<bool>(fields, "attrClr", value => value!.GetValue<bool>()),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Args = Field<IBirAttributeValue[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirAttributeValue(item0!)).ToArray()),
-            NamedArgs = Field<BirAttributeNamedArgument[]>(fields, "namedArgs", value => ((JsonArray)value!).Select(item0 => ReadBirAttributeNamedArgument(item0!)).ToArray()),
+            Args = Field<IBirAttributeValue[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirAttributeValue(item0!, bindings)).ToArray()),
+            NamedArgs = Field<BirAttributeNamedArgument[]>(fields, "namedArgs", value => ((JsonArray)value!).Select(item0 => ReadBirAttributeNamedArgument(item0!, bindings)).ToArray()),
             ConstructorDeclarationId = Field<string>(fields, "constructorDeclarationId", value => value!.GetValue<string>()),
             ConstructorNativeKey = Field<string>(fields, "constructorNativeKey", value => value!.GetValue<string>()),
             AttrExternal = Field<bool>(fields, "attrExternal", value => value!.GetValue<bool>()),
             AttrAssembly = Field<string>(fields, "attrAssembly", value => value!.GetValue<string>()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
         };
     }
 
-    internal static BirParameter ReadBirParameter(JsonNode source)
+    internal static BirParameter ReadBirParameter(JsonNode source) => ReadBirParameter(source, new BirLocalBindings.Reader());
+    static BirParameter ReadBirParameter(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
                 case "name": break;
+                case "binding": break;
                 case "type": break;
                 case "outer": break;
                 case "mods": break;
@@ -2024,20 +2094,22 @@ internal static class BirGraphDom
                 case "suspendFnType": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirParameter at {source.GetPath()}");
             }
+        if (fields["binding"] == null) throw new FormatException("Missing BirParameter.binding");
         return new BirParameter
         {
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
-            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
-            Default = Field<IBirExpression>(fields, "default", value => ReadBirExpression(value!)),
-            DefaultBir = Field<BirDefaultBody>(fields, "defaultBir", value => ReadBirDefaultBody(value!)),
+            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!, bindings)),
+            Default = Field<IBirExpression>(fields, "default", value => ReadBirExpression(value!, bindings)),
+            DefaultBir = Field<BirDefaultBody>(fields, "defaultBir", value => ReadBirDefaultBody(value!, bindings)),
             CtxFnType = Field<int>(fields, "ctxFnType", value => value!.GetValue<int>()),
             SharedCellType = Field<TypeNode>(fields, "sharedCellType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
-            RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!)),
+            RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!, bindings)),
             FunctionSignatureType = Field<TypeNode>(fields, "functionSignatureType", value => TypeNode.Read(value) ?? throw new FormatException()),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -2048,7 +2120,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirDefaultCarrier ReadBirDefaultCarrier(JsonNode source)
+    internal static BirDefaultCarrier ReadBirDefaultCarrier(JsonNode source) => ReadBirDefaultCarrier(source, new BirLocalBindings.Reader());
+    static BirDefaultCarrier ReadBirDefaultCarrier(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2061,12 +2134,13 @@ internal static class BirGraphDom
             }
         return new BirDefaultCarrier
         {
-            Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!)),
-            Lifted = Field<BirFunctionDeclaration[]>(fields, "lifted", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
+            Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!, bindings)),
+            Lifted = Field<BirFunctionDeclaration[]>(fields, "lifted", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirLocalFunction ReadBirLocalFunction(JsonNode source)
+    internal static BirLocalFunction ReadBirLocalFunction(JsonNode source) => ReadBirLocalFunction(source, new BirLocalBindings.Reader());
+    static BirLocalFunction ReadBirLocalFunction(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2080,11 +2154,12 @@ internal static class BirGraphDom
         return new BirLocalFunction
         {
             Id = Field<string>(fields, "id", value => value!.GetValue<string>()),
-            Decl = Field<BirFunctionDeclaration>(fields, "decl", value => ReadBirFunctionDeclaration(value!)),
+            Decl = Field<BirFunctionDeclaration>(fields, "decl", value => ReadBirFunctionDeclaration(value!, bindings)),
         };
     }
 
-    internal static BirInheritedImplementation ReadBirInheritedImplementation(JsonNode source)
+    internal static BirInheritedImplementation ReadBirInheritedImplementation(JsonNode source) => ReadBirInheritedImplementation(source, new BirLocalBindings.Reader());
+    static BirInheritedImplementation ReadBirInheritedImplementation(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2111,19 +2186,20 @@ internal static class BirGraphDom
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             AwaitProtocol = Field<string>(fields, "awaitProtocol", value => value!.GetValue<string>()),
             AwaitResult = Field<TypeNode>(fields, "awaitResult", value => TypeNode.Read(value) ?? throw new FormatException()),
-            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
+            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!, bindings)),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
         };
     }
 
-    internal static BirDeclarationPosition ReadBirDeclarationPosition(JsonNode source)
+    internal static BirDeclarationPosition ReadBirDeclarationPosition(JsonNode source) => ReadBirDeclarationPosition(source, new BirLocalBindings.Reader());
+    static BirDeclarationPosition ReadBirDeclarationPosition(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2142,7 +2218,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirFunctionDeclaration ReadBirFunctionDeclaration(JsonNode source)
+    internal static BirFunctionDeclaration ReadBirFunctionDeclaration(JsonNode source) => ReadBirFunctionDeclaration(source, new BirLocalBindings.Reader());
+    static BirFunctionDeclaration ReadBirFunctionDeclaration(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2260,15 +2337,15 @@ internal static class BirGraphDom
             Override = Field<bool>(fields, "override", value => value!.GetValue<bool>()),
             Virtual = Field<bool>(fields, "virtual", value => value!.GetValue<bool>()),
             Generated = Field<bool>(fields, "generated", value => value!.GetValue<bool>()),
-            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
+            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!, bindings)).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
-            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
+            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!, bindings)),
             SuspendRet = Field<TypeNode>(fields, "suspendRet", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
+            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!, bindings)).ToArray()),
             ExplicitClrName = Field<string>(fields, "explicitClrName", value => value!.GetValue<string>()),
             KotlinStatic = Field<bool>(fields, "kotlinStatic", value => value!.GetValue<bool>()),
             Abstract = Field<bool>(fields, "abstract", value => value!.GetValue<bool>()),
@@ -2278,15 +2355,15 @@ internal static class BirGraphDom
             CompanionMemberKind = Field<string>(fields, "companionMemberKind", value => value!.GetValue<string>()),
             CompanionSourceName = Field<string>(fields, "companionSourceName", value => value!.GetValue<string>()),
             RetCtxFnType = Field<int>(fields, "retCtxFnType", value => value!.GetValue<int>()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
-            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
+            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!, bindings)),
             PropertyName = Field<string>(fields, "propertyName", value => value!.GetValue<string>()),
             PropertyAccessor = Field<string>(fields, "propertyAccessor", value => value!.GetValue<string>()),
             PropertyAssociation = Field<string>(fields, "propertyAssociation", value => value!.GetValue<string>()),
             EntryPoint = Field<bool>(fields, "entryPoint", value => value!.GetValue<bool>()),
-            InheritedEventGetter = Field<BirInheritedEventGetter>(fields, "inheritedEventGetter", value => ReadBirInheritedEventGetter(value!)),
+            InheritedEventGetter = Field<BirInheritedEventGetter>(fields, "inheritedEventGetter", value => ReadBirInheritedEventGetter(value!, bindings)),
             FakeOverride = Field<bool>(fields, "fakeOverride", value => value!.GetValue<bool>()),
-            InheritedImplementation = Field<BirInheritedImplementation>(fields, "inheritedImplementation", value => ReadBirInheritedImplementation(value!)),
+            InheritedImplementation = Field<BirInheritedImplementation>(fields, "inheritedImplementation", value => ReadBirInheritedImplementation(value!, bindings)),
             _syntheticTypeArgs = Field<TypeNode[]>(fields, "_syntheticTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             PayloadLift = Field<bool>(fields, "payloadLift", value => value!.GetValue<bool>()),
             VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
@@ -2298,14 +2375,14 @@ internal static class BirGraphDom
             UnsafeSignatureTargetDeclarationId = Field<string>(fields, "unsafeSignatureTargetDeclarationId", value => value!.GetValue<string>()),
             NullableErasureOwnershipKnown = Field<bool>(fields, "nullableErasureOwnershipKnown", value => value!.GetValue<bool>()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
-            RoundtripDeclarationIdentity = Field<BirRoundtripDeclarationIdentity>(fields, "roundtripDeclarationIdentity", value => ReadBirRoundtripDeclarationIdentity(value!)),
+            RoundtripDeclarationIdentity = Field<BirRoundtripDeclarationIdentity>(fields, "roundtripDeclarationIdentity", value => ReadBirRoundtripDeclarationIdentity(value!, bindings)),
             RoundtripMethodBounds = Field<SourceBoundsSnapshot>(fields, "roundtripMethodBounds", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
             RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),
-            RoundtripMemberOrigin = Field<BirPendingMemberOrigin>(fields, "roundtripMemberOrigin", value => ReadBirPendingMemberOrigin(value!)),
+            RoundtripMemberOrigin = Field<BirPendingMemberOrigin>(fields, "roundtripMemberOrigin", value => ReadBirPendingMemberOrigin(value!, bindings)),
             RoundtripMemberFlags = Field<int>(fields, "roundtripMemberFlags", value => value!.GetValue<int>()),
-            RoundtripReturnSlot = Field<BirPendingSlotMetadata>(fields, "roundtripReturnSlot", value => ReadBirPendingSlotMetadata(value!)),
+            RoundtripReturnSlot = Field<BirPendingSlotMetadata>(fields, "roundtripReturnSlot", value => ReadBirPendingSlotMetadata(value!, bindings)),
             RoundtripSuspend = Field<bool>(fields, "roundtripSuspend", value => value!.GetValue<bool>()),
-            ExistentialInnerConstructorFactory = Field<BirInnerConstructorFactory>(fields, "existentialInnerConstructorFactory", value => ReadBirInnerConstructorFactory(value!)),
+            ExistentialInnerConstructorFactory = Field<BirInnerConstructorFactory>(fields, "existentialInnerConstructorFactory", value => ReadBirInnerConstructorFactory(value!, bindings)),
             SemanticReifiedIndices = Field<int[]>(fields, "semanticReifiedIndices", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             NullableWitnessIndices = Field<int[]>(fields, "nullableWitnessIndices", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             SuspendResult = Field<TypeNode>(fields, "suspendResult", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -2331,22 +2408,22 @@ internal static class BirGraphDom
             PendingOverrideNativeKey = Field<string>(fields, "pendingOverrideNativeKey", value => value!.GetValue<string>()),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
             NullableRepresentationFrame = Field<NullableRepresentationFrame>(fields, "nullableRepresentationFrame", value => DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(value!.GetValue<string>())),
-            KotlinPropertyAccessorCarrier = Field<EventPropertySourceFacts>(fields, "kotlinPropertyAccessorCarrier", value => ReadEventPropertySourceFacts(value!)),
+            KotlinPropertyAccessorCarrier = Field<EventPropertySourceFacts>(fields, "kotlinPropertyAccessorCarrier", value => ReadEventPropertySourceFacts(value!, bindings)),
             SignatureOverrideDeclarations = Field<string[]>(fields, "signatureOverrideDeclarations", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
             ReflectedWitnessIndices = Field<int[]>(fields, "reflectedWitnessIndices", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             LateinitQuery = Field<string>(fields, "lateinitQuery", value => value!.GetValue<string>()),
-            RoundtripCompanionExtension = Field<BirPendingCompanionExtension>(fields, "roundtripCompanionExtension", value => ReadBirPendingCompanionExtension(value!)),
-            RetAttrs = Field<BirAttribute[]>(fields, "retAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            RoundtripCompanionExtension = Field<BirPendingCompanionExtension>(fields, "roundtripCompanionExtension", value => ReadBirPendingCompanionExtension(value!, bindings)),
+            RetAttrs = Field<BirAttribute[]>(fields, "retAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             ClrFinal = Field<bool>(fields, "clrFinal", value => value!.GetValue<bool>()),
             SpecialName = Field<bool>(fields, "specialName", value => value!.GetValue<bool>()),
             SuspendBridge = Field<bool>(fields, "suspendBridge", value => value!.GetValue<bool>()),
             ClrInterfaceSlotBridge = Field<bool>(fields, "clrInterfaceSlotBridge", value => value!.GetValue<bool>()),
             RequiresClrOverride = Field<bool>(fields, "requiresClrOverride", value => value!.GetValue<bool>()),
-            ClrOverrideRef = Field<BirMemberReference>(fields, "clrOverrideRef", value => ReadBirMemberReference(value!)),
-            ClrInterfaceImpls = Field<BirMethodImpl[]>(fields, "clrInterfaceImpls", value => ((JsonArray)value!).Select(item0 => ReadBirMethodImpl(item0!)).ToArray()),
-            ClrBaseImpls = Field<BirMethodImpl[]>(fields, "clrBaseImpls", value => ((JsonArray)value!).Select(item0 => ReadBirMethodImpl(item0!)).ToArray()),
+            ClrOverrideRef = Field<BirMemberReference>(fields, "clrOverrideRef", value => ReadBirMemberReference(value!, bindings)),
+            ClrInterfaceImpls = Field<BirMethodImpl[]>(fields, "clrInterfaceImpls", value => ((JsonArray)value!).Select(item0 => ReadBirMethodImpl(item0!, bindings)).ToArray()),
+            ClrBaseImpls = Field<BirMethodImpl[]>(fields, "clrBaseImpls", value => ((JsonArray)value!).Select(item0 => ReadBirMethodImpl(item0!, bindings)).ToArray()),
             Extern = Field<bool>(fields, "extern", value => value!.GetValue<bool>()),
-            Pinvoke = Field<BirPInvoke>(fields, "pinvoke", value => ReadBirPInvoke(value!)),
+            Pinvoke = Field<BirPInvoke>(fields, "pinvoke", value => ReadBirPInvoke(value!, bindings)),
             BodyTerminates = Field<bool>(fields, "bodyTerminates", value => value!.GetValue<bool>()),
             IndependentAliasSlot = Field<bool>(fields, "independentAliasSlot", value => value!.GetValue<bool>()),
             PhysicalSlotBridge = Field<bool>(fields, "physicalSlotBridge", value => value!.GetValue<bool>()),
@@ -2354,12 +2431,13 @@ internal static class BirGraphDom
             RetNothing = Field<bool>(fields, "retNothing", value => value!.GetValue<bool>()),
             RetNullableFlags = Field<int[]>(fields, "retNullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             RetSuspendFnType = Field<TypeNode>(fields, "retSuspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            EntryPointAttrs = Field<BirAttribute[]>(fields, "entryPointAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            EntryPointAttrs = Field<BirAttribute[]>(fields, "entryPointAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirConstructor ReadBirConstructor(JsonNode source)
+    internal static BirConstructor ReadBirConstructor(JsonNode source) => ReadBirConstructor(source, new BirLocalBindings.Reader());
+    static BirConstructor ReadBirConstructor(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2392,33 +2470,34 @@ internal static class BirGraphDom
             }
         return new BirConstructor
         {
-            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
-            BaseArgs = Field<IBirExpression[]>(fields, "baseArgs", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!, bindings)).ToArray()),
+            BaseArgs = Field<IBirExpression[]>(fields, "baseArgs", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             DelegationSig = Field<TypeNode[]>(fields, "delegationSig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            ThisArgs = Field<IBirExpression[]>(fields, "thisArgs", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            DelegationBindings = Field<BirCallBinding[]>(fields, "delegationBindings", value => ((JsonArray)value!).Select(item0 => ReadBirCallBinding(item0!)).ToArray()),
+            ThisArgs = Field<IBirExpression[]>(fields, "thisArgs", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
+            DelegationBindings = Field<BirCallBinding[]>(fields, "delegationBindings", value => ((JsonArray)value!).Select(item0 => ReadBirCallBinding(item0!, bindings)).ToArray()),
             DelegationOuterSlot = Field<int>(fields, "delegationOuterSlot", value => value!.GetValue<int>()),
             DelegationDeclarationId = Field<string>(fields, "delegationDeclarationId", value => value!.GetValue<string>()),
             DelegationNativeKey = Field<string>(fields, "delegationNativeKey", value => value!.GetValue<string>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             DeclarationSourceName = Field<string>(fields, "declarationSourceName", value => value!.GetValue<string>()),
             Vis = Field<string>(fields, "vis", value => value!.GetValue<string>()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             Primary = Field<bool>(fields, "primary", value => value!.GetValue<bool>()),
             VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
-            PreStmts = Field<IBirStatement[]>(fields, "preStmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            PreStmts = Field<IBirStatement[]>(fields, "preStmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),
-            RoundtripDeclarationIdentity = Field<BirRoundtripDeclarationIdentity>(fields, "roundtripDeclarationIdentity", value => ReadBirRoundtripDeclarationIdentity(value!)),
-            BaseCtorRef = Field<BirMemberReference>(fields, "baseCtorRef", value => ReadBirMemberReference(value!)),
+            RoundtripDeclarationIdentity = Field<BirRoundtripDeclarationIdentity>(fields, "roundtripDeclarationIdentity", value => ReadBirRoundtripDeclarationIdentity(value!, bindings)),
+            BaseCtorRef = Field<BirMemberReference>(fields, "baseCtorRef", value => ReadBirMemberReference(value!, bindings)),
             LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
-            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!, bindings)),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirFieldDeclaration ReadBirFieldDeclaration(JsonNode source)
+    internal static BirFieldDeclaration ReadBirFieldDeclaration(JsonNode source) => ReadBirFieldDeclaration(source, new BirLocalBindings.Reader());
+    static BirFieldDeclaration ReadBirFieldDeclaration(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2482,7 +2561,7 @@ internal static class BirGraphDom
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             ObjectSingleton = Field<bool>(fields, "objectSingleton", value => value!.GetValue<bool>()),
-            Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!)),
+            Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!, bindings)),
             Vis = Field<string>(fields, "vis", value => value!.GetValue<string>()),
             ReadOnly = Field<bool>(fields, "readOnly", value => value!.GetValue<bool>()),
             InitOnly = Field<bool>(fields, "initOnly", value => value!.GetValue<bool>()),
@@ -2492,7 +2571,7 @@ internal static class BirGraphDom
             Lateinit = Field<bool>(fields, "lateinit", value => value!.GetValue<bool>()),
             LateinitDeclarationId = Field<string>(fields, "lateinitDeclarationId", value => value!.GetValue<string>()),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             CompanionMemberKind = Field<string>(fields, "companionMemberKind", value => value!.GetValue<string>()),
             CompanionSourceName = Field<string>(fields, "companionSourceName", value => value!.GetValue<string>()),
@@ -2503,7 +2582,7 @@ internal static class BirGraphDom
             CompanionSetterExplicitClrName = Field<string>(fields, "companionSetterExplicitClrName", value => value!.GetValue<string>()),
             CompanionGetterDeclarationId = Field<string>(fields, "companionGetterDeclarationId", value => value!.GetValue<string>()),
             CompanionSetterDeclarationId = Field<string>(fields, "companionSetterDeclarationId", value => value!.GetValue<string>()),
-            CompanionPropertyAttrs = Field<BirAttribute[]>(fields, "companionPropertyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            CompanionPropertyAttrs = Field<BirAttribute[]>(fields, "companionPropertyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             AnnotationBackingGetter = Field<string>(fields, "annotationBackingGetter", value => value!.GetValue<string>()),
             AnnotationBackingRole = Field<string>(fields, "annotationBackingRole", value => value!.GetValue<string>()),
             CtxFnType = Field<int>(fields, "ctxFnType", value => value!.GetValue<int>()),
@@ -2512,22 +2591,23 @@ internal static class BirGraphDom
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),
-            RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!)),
+            RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!, bindings)),
             _nativeLocation = Field<bool>(fields, "_nativeLocation", value => value!.GetValue<bool>()),
             Constant = Field<BirLiteral>(fields, "constant", value => BirLiteral.Read(value), semanticNull: true),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMemberFlags = Field<int>(fields, "roundtripMemberFlags", value => value!.GetValue<int>()),
-            RoundtripCompanionExtension = Field<BirPendingCompanionExtension>(fields, "roundtripCompanionExtension", value => ReadBirPendingCompanionExtension(value!)),
+            RoundtripCompanionExtension = Field<BirPendingCompanionExtension>(fields, "roundtripCompanionExtension", value => ReadBirPendingCompanionExtension(value!, bindings)),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             NullableFlags = Field<int[]>(fields, "nullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             SuspendFnType = Field<TypeNode>(fields, "suspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!, bindings)),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirRefTypeDeclaration ReadBirRefTypeDeclaration(JsonNode source)
+    internal static BirRefTypeDeclaration ReadBirRefTypeDeclaration(JsonNode source) => ReadBirRefTypeDeclaration(source, new BirLocalBindings.Reader());
+    static BirRefTypeDeclaration ReadBirRefTypeDeclaration(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2546,7 +2626,7 @@ internal static class BirGraphDom
         {
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
@@ -2554,7 +2634,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirPropertyDeclaration ReadBirPropertyDeclaration(JsonNode source)
+    internal static BirPropertyDeclaration ReadBirPropertyDeclaration(JsonNode source) => ReadBirPropertyDeclaration(source, new BirLocalBindings.Reader());
+    static BirPropertyDeclaration ReadBirPropertyDeclaration(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2589,8 +2670,8 @@ internal static class BirGraphDom
             KotlinAccessors = Field<string[]>(fields, "kotlinAccessors", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
             PropertyAssociation = Field<string>(fields, "propertyAssociation", value => value!.GetValue<string>()),
             KotlinStatic = Field<bool>(fields, "kotlinStatic", value => value!.GetValue<bool>()),
-            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!, bindings)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             IndexParameters = Field<TypeNode[]>(fields, "indexParameters", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
@@ -2600,14 +2681,15 @@ internal static class BirGraphDom
             SetSlot = Field<int>(fields, "setSlot", value => value!.GetValue<int>()),
             NullableFlags = Field<int[]>(fields, "nullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             SuspendFnType = Field<TypeNode>(fields, "suspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
+            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!, bindings)),
             Vis = Field<string>(fields, "vis", value => value!.GetValue<string>()),
             Recv = Field<TypeNode>(fields, "recv", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!, bindings)),
         };
     }
 
-    internal static BirInterfaceDefinition ReadBirInterfaceDefinition(JsonNode source)
+    internal static BirInterfaceDefinition ReadBirInterfaceDefinition(JsonNode source) => ReadBirInterfaceDefinition(source, new BirLocalBindings.Reader());
+    static BirInterfaceDefinition ReadBirInterfaceDefinition(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2655,40 +2737,41 @@ internal static class BirGraphDom
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
             Vis = Field<string>(fields, "vis", value => value!.GetValue<string>()),
-            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!, bindings)),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             Base = Field<TypeNode>(fields, "base", value => TypeNode.Read(value) ?? throw new FormatException()),
             Interfaces = Field<TypeNode[]>(fields, "interfaces", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Fields = Field<BirFieldDeclaration[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirFieldDeclaration(item0!)).ToArray()),
-            Ctors = Field<BirConstructor[]>(fields, "ctors", value => ((JsonArray)value!).Select(item0 => ReadBirConstructor(item0!)).ToArray()),
-            Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
-            Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!)).ToArray()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            Fields = Field<BirFieldDeclaration[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirFieldDeclaration(item0!, bindings)).ToArray()),
+            Ctors = Field<BirConstructor[]>(fields, "ctors", value => ((JsonArray)value!).Select(item0 => ReadBirConstructor(item0!, bindings)).ToArray()),
+            Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!, bindings)).ToArray()),
+            Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!, bindings)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             _ownerConstraintDispatchBounds = Field<OwnerConstraintDispatchBounds>(fields, "_ownerConstraintDispatchBounds", value => OwnerConstraintDispatchBounds.ReadFrozenText(value!.GetValue<string>())),
-            StaticCarrier = Field<BirStaticCarrier>(fields, "staticCarrier", value => ReadBirStaticCarrier(value!)),
-            CompanionCarrier = Field<BirCompanionCarrier>(fields, "companionCarrier", value => ReadBirCompanionCarrier(value!)),
+            StaticCarrier = Field<BirStaticCarrier>(fields, "staticCarrier", value => ReadBirStaticCarrier(value!, bindings)),
+            CompanionCarrier = Field<BirCompanionCarrier>(fields, "companionCarrier", value => ReadBirCompanionCarrier(value!, bindings)),
             RoundtripSupertypesPre = Field<SourceTypeFacts>(fields, "roundtripSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             RoundtripTypeHeaderPending = Field<bool>(fields, "roundtripTypeHeaderPending", value => value!.GetValue<bool>()),
-            ManagedReferenceContract = Field<BirManagedReferenceContract>(fields, "managedReferenceContract", value => ReadBirManagedReferenceContract(value!)),
-            InheritedDefaultMethods = Field<BirInheritedDefaultMethod[]>(fields, "inheritedDefaultMethods", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedDefaultMethod(item0!)).ToArray()),
+            ManagedReferenceContract = Field<BirManagedReferenceContract>(fields, "managedReferenceContract", value => ReadBirManagedReferenceContract(value!, bindings)),
+            InheritedDefaultMethods = Field<BirInheritedDefaultMethod[]>(fields, "inheritedDefaultMethods", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedDefaultMethod(item0!, bindings)).ToArray()),
             Generated = Field<bool>(fields, "generated", value => value!.GetValue<bool>()),
             Abstract = Field<bool>(fields, "abstract", value => value!.GetValue<bool>()),
             Final = Field<bool>(fields, "final", value => value!.GetValue<bool>()),
             SpecialName = Field<bool>(fields, "specialName", value => value!.GetValue<bool>()),
             BeforeFieldInit = Field<bool>(fields, "beforeFieldInit", value => value!.GetValue<bool>()),
             NestedIn = Field<string>(fields, "nestedIn", value => value!.GetValue<string>()),
-            CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
-            ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
+            CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!, bindings)),
+            ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!, bindings)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
+            Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirEnumEntryDeclaration ReadBirEnumEntryDeclaration(JsonNode source)
+    internal static BirEnumEntryDeclaration ReadBirEnumEntryDeclaration(JsonNode source) => ReadBirEnumEntryDeclaration(source, new BirLocalBindings.Reader());
+    static BirEnumEntryDeclaration ReadBirEnumEntryDeclaration(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2707,13 +2790,14 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Ordinal = Field<int>(fields, "ordinal", value => value!.GetValue<int>()),
             Value = Field<string>(fields, "value", value => value!.GetValue<string>()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             Underlying = Field<string>(fields, "underlying", value => value!.GetValue<string>()),
             PhysicalValue = Field<string>(fields, "physicalValue", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirManagedReferenceContract ReadBirManagedReferenceContract(JsonNode source)
+    internal static BirManagedReferenceContract ReadBirManagedReferenceContract(JsonNode source) => ReadBirManagedReferenceContract(source, new BirLocalBindings.Reader());
+    static BirManagedReferenceContract ReadBirManagedReferenceContract(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2736,7 +2820,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirClrEnumDeclaration ReadBirClrEnumDeclaration(JsonNode source)
+    internal static BirClrEnumDeclaration ReadBirClrEnumDeclaration(JsonNode source) => ReadBirClrEnumDeclaration(source, new BirLocalBindings.Reader());
+    static BirClrEnumDeclaration ReadBirClrEnumDeclaration(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2751,7 +2836,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirEnumDefinition ReadBirEnumDefinition(JsonNode source)
+    internal static BirEnumDefinition ReadBirEnumDefinition(JsonNode source) => ReadBirEnumDefinition(source, new BirLocalBindings.Reader());
+    static BirEnumDefinition ReadBirEnumDefinition(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2796,15 +2882,15 @@ internal static class BirGraphDom
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
             Vis = Field<string>(fields, "vis", value => value!.GetValue<string>()),
-            ClrEnum = Field<BirClrEnumDeclaration>(fields, "clrEnum", value => ReadBirClrEnumDeclaration(value!)),
-            Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
-            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            ClrEnum = Field<BirClrEnumDeclaration>(fields, "clrEnum", value => ReadBirClrEnumDeclaration(value!, bindings)),
+            Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!, bindings)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
+            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!, bindings)),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
-            StaticCarrier = Field<BirStaticCarrier>(fields, "staticCarrier", value => ReadBirStaticCarrier(value!)),
-            CompanionCarrier = Field<BirCompanionCarrier>(fields, "companionCarrier", value => ReadBirCompanionCarrier(value!)),
-            BasicEnum = Field<BirBasicEnumCarrier>(fields, "basicEnum", value => ReadBirBasicEnumCarrier(value!)),
+            StaticCarrier = Field<BirStaticCarrier>(fields, "staticCarrier", value => ReadBirStaticCarrier(value!, bindings)),
+            CompanionCarrier = Field<BirCompanionCarrier>(fields, "companionCarrier", value => ReadBirCompanionCarrier(value!, bindings)),
+            BasicEnum = Field<BirBasicEnumCarrier>(fields, "basicEnum", value => ReadBirBasicEnumCarrier(value!, bindings)),
             RoundtripTypeHeaderPending = Field<bool>(fields, "roundtripTypeHeaderPending", value => value!.GetValue<bool>()),
             Generated = Field<bool>(fields, "generated", value => value!.GetValue<bool>()),
             Abstract = Field<bool>(fields, "abstract", value => value!.GetValue<bool>()),
@@ -2814,19 +2900,20 @@ internal static class BirGraphDom
             NestedIn = Field<string>(fields, "nestedIn", value => value!.GetValue<string>()),
             Base = Field<TypeNode>(fields, "base", value => TypeNode.Read(value) ?? throw new FormatException()),
             Interfaces = Field<TypeNode[]>(fields, "interfaces", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            Fields = Field<BirFieldDeclaration[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirFieldDeclaration(item0!)).ToArray()),
-            Ctors = Field<BirConstructor[]>(fields, "ctors", value => ((JsonArray)value!).Select(item0 => ReadBirConstructor(item0!)).ToArray()),
-            Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
-            Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!)).ToArray()),
-            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
-            ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            Fields = Field<BirFieldDeclaration[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirFieldDeclaration(item0!, bindings)).ToArray()),
+            Ctors = Field<BirConstructor[]>(fields, "ctors", value => ((JsonArray)value!).Select(item0 => ReadBirConstructor(item0!, bindings)).ToArray()),
+            Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!, bindings)).ToArray()),
+            Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!, bindings)).ToArray()),
+            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!, bindings)),
+            ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!, bindings)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirClassDefinition ReadBirClassDefinition(JsonNode source)
+    internal static BirClassDefinition ReadBirClassDefinition(JsonNode source) => ReadBirClassDefinition(source, new BirLocalBindings.Reader());
+    static BirClassDefinition ReadBirClassDefinition(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2889,37 +2976,37 @@ internal static class BirGraphDom
             Base = Field<TypeNode>(fields, "base", value => TypeNode.Read(value) ?? throw new FormatException()),
             LocalClassifierName = Field<string>(fields, "localClassifierName", value => value!.GetValue<string>()),
             CompanionCaptureOwner = Field<TypeNode>(fields, "companionCaptureOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
             Interfaces = Field<TypeNode[]>(fields, "interfaces", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Fields = Field<BirFieldDeclaration[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirFieldDeclaration(item0!)).ToArray()),
-            Ctors = Field<BirConstructor[]>(fields, "ctors", value => ((JsonArray)value!).Select(item0 => ReadBirConstructor(item0!)).ToArray()),
-            Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
+            Fields = Field<BirFieldDeclaration[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirFieldDeclaration(item0!, bindings)).ToArray()),
+            Ctors = Field<BirConstructor[]>(fields, "ctors", value => ((JsonArray)value!).Select(item0 => ReadBirConstructor(item0!, bindings)).ToArray()),
+            Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!, bindings)).ToArray()),
             Abstract = Field<bool>(fields, "abstract", value => value!.GetValue<bool>()),
             Vis = Field<string>(fields, "vis", value => value!.GetValue<string>()),
-            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
-            Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!)).ToArray()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
-            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
+            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!, bindings)),
+            Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!, bindings)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
+            Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!, bindings)),
             StaticSemanticOwner = Field<string>(fields, "staticSemanticOwner", value => value!.GetValue<string>()),
             OuterTypeParamCount = Field<int>(fields, "outerTypeParamCount", value => value!.GetValue<int>()),
             OuterTypeParamOffset = Field<int>(fields, "outerTypeParamOffset", value => value!.GetValue<int>()),
-            KotlinCompanion = Field<BirKotlinCompanion>(fields, "kotlinCompanion", value => ReadBirKotlinCompanion(value!)),
-            InheritedDefaultAccessors = Field<BirInheritedDefaultAccessor[]>(fields, "inheritedDefaultAccessors", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedDefaultAccessor(item0!)).ToArray()),
-            InheritedDefaultMethods = Field<BirInheritedDefaultMethod[]>(fields, "inheritedDefaultMethods", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedDefaultMethod(item0!)).ToArray()),
-            InheritedClassMethods = Field<BirInheritedClassMethod[]>(fields, "inheritedClassMethods", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedClassMethod(item0!)).ToArray()),
-            IteratorImplementation = Field<BirInheritedImplementation>(fields, "iteratorImplementation", value => ReadBirInheritedImplementation(value!)),
-            ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
-            ClrEventForwarders = Field<BirClrEventForwarder[]>(fields, "clrEventForwarders", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventForwarder(item0!)).ToArray()),
+            KotlinCompanion = Field<BirKotlinCompanion>(fields, "kotlinCompanion", value => ReadBirKotlinCompanion(value!, bindings)),
+            InheritedDefaultAccessors = Field<BirInheritedDefaultAccessor[]>(fields, "inheritedDefaultAccessors", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedDefaultAccessor(item0!, bindings)).ToArray()),
+            InheritedDefaultMethods = Field<BirInheritedDefaultMethod[]>(fields, "inheritedDefaultMethods", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedDefaultMethod(item0!, bindings)).ToArray()),
+            InheritedClassMethods = Field<BirInheritedClassMethod[]>(fields, "inheritedClassMethods", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedClassMethod(item0!, bindings)).ToArray()),
+            IteratorImplementation = Field<BirInheritedImplementation>(fields, "iteratorImplementation", value => ReadBirInheritedImplementation(value!, bindings)),
+            ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!, bindings)).ToArray()),
+            ClrEventForwarders = Field<BirClrEventForwarder[]>(fields, "clrEventForwarders", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventForwarder(item0!, bindings)).ToArray()),
             EnumRich = Field<bool>(fields, "enumRich", value => value!.GetValue<bool>()),
-            RichEnum = Field<BirRichEnumDeclaration>(fields, "richEnum", value => ReadBirRichEnumDeclaration(value!)),
+            RichEnum = Field<BirRichEnumDeclaration>(fields, "richEnum", value => ReadBirRichEnumDeclaration(value!, bindings)),
             ClrClassAbi = Field<bool>(fields, "clrClassAbi", value => value!.GetValue<bool>()),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             _ownerConstraintDispatchBounds = Field<OwnerConstraintDispatchBounds>(fields, "_ownerConstraintDispatchBounds", value => OwnerConstraintDispatchBounds.ReadFrozenText(value!.GetValue<string>())),
             _syntheticFrameBound = Field<bool>(fields, "_syntheticFrameBound", value => value!.GetValue<bool>()),
-            StaticCarrier = Field<BirStaticCarrier>(fields, "staticCarrier", value => ReadBirStaticCarrier(value!)),
-            CompanionCarrier = Field<BirCompanionCarrier>(fields, "companionCarrier", value => ReadBirCompanionCarrier(value!)),
+            StaticCarrier = Field<BirStaticCarrier>(fields, "staticCarrier", value => ReadBirStaticCarrier(value!, bindings)),
+            CompanionCarrier = Field<BirCompanionCarrier>(fields, "companionCarrier", value => ReadBirCompanionCarrier(value!, bindings)),
             RoundtripSupertypesPre = Field<SourceTypeFacts>(fields, "roundtripSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             RoundtripTypeHeaderPending = Field<bool>(fields, "roundtripTypeHeaderPending", value => value!.GetValue<bool>()),
             DotktKotlinMutableCollectionContract = Field<SourceTypeVector>(fields, "dotktKotlinMutableCollectionContract", value => SourceTypeVector.ReadFrozenText(value!.GetValue<string>())),
@@ -2927,13 +3014,14 @@ internal static class BirGraphDom
             SpecialName = Field<bool>(fields, "specialName", value => value!.GetValue<bool>()),
             BeforeFieldInit = Field<bool>(fields, "beforeFieldInit", value => value!.GetValue<bool>()),
             NestedIn = Field<string>(fields, "nestedIn", value => value!.GetValue<string>()),
-            CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
+            Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirKotlinCompanion ReadBirKotlinCompanion(JsonNode source)
+    internal static BirKotlinCompanion ReadBirKotlinCompanion(JsonNode source) => ReadBirKotlinCompanion(source, new BirLocalBindings.Reader());
+    static BirKotlinCompanion ReadBirKotlinCompanion(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2952,7 +3040,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirRichEnumEntry ReadBirRichEnumEntry(JsonNode source)
+    internal static BirRichEnumEntry ReadBirRichEnumEntry(JsonNode source) => ReadBirRichEnumEntry(source, new BirLocalBindings.Reader());
+    static BirRichEnumEntry ReadBirRichEnumEntry(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2969,7 +3058,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirRichEnumDeclaration ReadBirRichEnumDeclaration(JsonNode source)
+    internal static BirRichEnumDeclaration ReadBirRichEnumDeclaration(JsonNode source) => ReadBirRichEnumDeclaration(source, new BirLocalBindings.Reader());
+    static BirRichEnumDeclaration ReadBirRichEnumDeclaration(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -2984,7 +3074,7 @@ internal static class BirGraphDom
             }
         return new BirRichEnumDeclaration
         {
-            Entries = Field<BirRichEnumEntry[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirRichEnumEntry(item0!)).ToArray()),
+            Entries = Field<BirRichEnumEntry[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirRichEnumEntry(item0!, bindings)).ToArray()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Ordinal = Field<string>(fields, "ordinal", value => value!.GetValue<string>()),
             Values = Field<string>(fields, "values", value => value!.GetValue<string>()),
@@ -2992,7 +3082,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirInheritedDefaultAccessor ReadBirInheritedDefaultAccessor(JsonNode source)
+    internal static BirInheritedDefaultAccessor ReadBirInheritedDefaultAccessor(JsonNode source) => ReadBirInheritedDefaultAccessor(source, new BirLocalBindings.Reader());
+    static BirInheritedDefaultAccessor ReadBirInheritedDefaultAccessor(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3015,15 +3106,16 @@ internal static class BirGraphDom
             PropertyAccessor = Field<string>(fields, "propertyAccessor", value => value!.GetValue<string>()),
             Params = Field<TypeNode[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
-            Implementation = Field<BirInheritedImplementation>(fields, "implementation", value => ReadBirInheritedImplementation(value!)),
+            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!, bindings)).ToArray()),
+            Implementation = Field<BirInheritedImplementation>(fields, "implementation", value => ReadBirInheritedImplementation(value!, bindings)),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGenericRet = Field<TypeNode>(fields, "nullableGenericRet", value => TypeNode.Parse(value!.GetValue<string>())),
             SignatureOverrideDeclarations = Field<string[]>(fields, "signatureOverrideDeclarations", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
         };
     }
 
-    internal static BirInheritedDefaultMethod ReadBirInheritedDefaultMethod(JsonNode source)
+    internal static BirInheritedDefaultMethod ReadBirInheritedDefaultMethod(JsonNode source) => ReadBirInheritedDefaultMethod(source, new BirLocalBindings.Reader());
+    static BirInheritedDefaultMethod ReadBirInheritedDefaultMethod(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3044,15 +3136,16 @@ internal static class BirGraphDom
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Params = Field<TypeNode[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
-            Implementation = Field<BirInheritedImplementation>(fields, "implementation", value => ReadBirInheritedImplementation(value!)),
+            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!, bindings)).ToArray()),
+            Implementation = Field<BirInheritedImplementation>(fields, "implementation", value => ReadBirInheritedImplementation(value!, bindings)),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGenericRet = Field<TypeNode>(fields, "nullableGenericRet", value => TypeNode.Parse(value!.GetValue<string>())),
             SignatureOverrideDeclarations = Field<string[]>(fields, "signatureOverrideDeclarations", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
         };
     }
 
-    internal static BirInheritedClassMethod ReadBirInheritedClassMethod(JsonNode source)
+    internal static BirInheritedClassMethod ReadBirInheritedClassMethod(JsonNode source) => ReadBirInheritedClassMethod(source, new BirLocalBindings.Reader());
+    static BirInheritedClassMethod ReadBirInheritedClassMethod(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3078,15 +3171,15 @@ internal static class BirGraphDom
         return new BirInheritedClassMethod
         {
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
-            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
+            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!, bindings)).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             PropertyName = Field<string>(fields, "propertyName", value => value!.GetValue<string>()),
             PropertyAccessor = Field<string>(fields, "propertyAccessor", value => value!.GetValue<string>()),
             PropertyAssociation = Field<string>(fields, "propertyAssociation", value => value!.GetValue<string>()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
-            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
-            InheritedImplementation = Field<BirInheritedImplementation>(fields, "inheritedImplementation", value => ReadBirInheritedImplementation(value!)),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!, bindings)),
+            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!, bindings)).ToArray()),
+            InheritedImplementation = Field<BirInheritedImplementation>(fields, "inheritedImplementation", value => ReadBirInheritedImplementation(value!, bindings)),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGenericRet = Field<TypeNode>(fields, "nullableGenericRet", value => TypeNode.Parse(value!.GetValue<string>())),
             RetKotlinType = Field<TypeNode>(fields, "retKotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -3095,7 +3188,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirClrEventBacking ReadBirClrEventBacking(JsonNode source)
+    internal static BirClrEventBacking ReadBirClrEventBacking(JsonNode source) => ReadBirClrEventBacking(source, new BirLocalBindings.Reader());
+    static BirClrEventBacking ReadBirClrEventBacking(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3138,7 +3232,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirClrEventForwarder ReadBirClrEventForwarder(JsonNode source)
+    internal static BirClrEventForwarder ReadBirClrEventForwarder(JsonNode source) => ReadBirClrEventForwarder(source, new BirLocalBindings.Reader());
+    static BirClrEventForwarder ReadBirClrEventForwarder(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3160,12 +3255,13 @@ internal static class BirGraphDom
             EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
             TargetEventDeclarationId = Field<string>(fields, "targetEventDeclarationId", value => value!.GetValue<string>()),
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!, bindings)),
         };
     }
 
-    internal static BirClrEventAccessor ReadBirClrEventAccessor(JsonNode source)
+    internal static BirClrEventAccessor ReadBirClrEventAccessor(JsonNode source) => ReadBirClrEventAccessor(source, new BirLocalBindings.Reader());
+    static BirClrEventAccessor ReadBirClrEventAccessor(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3183,7 +3279,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirNewSam ReadBirNewSam(JsonNode source)
+    internal static BirNewSam ReadBirNewSam(JsonNode source) => ReadBirNewSam(source, new BirLocalBindings.Reader());
+    static BirNewSam ReadBirNewSam(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3200,14 +3297,15 @@ internal static class BirGraphDom
         return new BirNewSam
         {
             SamType = Field<TypeNode>(fields, "samType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Captures = Field<IBirExpression[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Captures = Field<IBirExpression[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            SynthClass = Field<BirClassDefinition>(fields, "synthClass", value => ReadBirClassDefinition(value!)),
+            SynthClass = Field<BirClassDefinition>(fields, "synthClass", value => ReadBirClassDefinition(value!, bindings)),
             LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
         };
     }
 
-    internal static BirSamConversion ReadBirSamConversion(JsonNode source)
+    internal static BirSamConversion ReadBirSamConversion(JsonNode source) => ReadBirSamConversion(source, new BirLocalBindings.Reader());
+    static BirSamConversion ReadBirSamConversion(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3224,12 +3322,13 @@ internal static class BirGraphDom
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirCaptureDescriptor ReadBirCaptureDescriptor(JsonNode source)
+    internal static BirCaptureDescriptor ReadBirCaptureDescriptor(JsonNode source) => ReadBirCaptureDescriptor(source, new BirLocalBindings.Reader());
+    static BirCaptureDescriptor ReadBirCaptureDescriptor(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3237,6 +3336,7 @@ internal static class BirGraphDom
             {
                 case "name": break;
                 case "type": break;
+                case "binding": break;
                 case "outer": break;
                 case "sourceFieldId": break;
                 case "suspendFnTypePre": break;
@@ -3249,6 +3349,7 @@ internal static class BirGraphDom
         {
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -3258,7 +3359,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirClosureDefinition ReadBirClosureDefinition(JsonNode source)
+    internal static BirClosureDefinition ReadBirClosureDefinition(JsonNode source) => ReadBirClosureDefinition(source, new BirLocalBindings.Reader());
+    static BirClosureDefinition ReadBirClosureDefinition(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3284,11 +3386,11 @@ internal static class BirGraphDom
         return new BirClosureDefinition
         {
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
-            Fields = Field<BirCaptureDescriptor[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirCaptureDescriptor(item0!)).ToArray()),
-            Params = Field<BirLambdaParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirLambdaParameter(item0!)).ToArray()),
+            Fields = Field<BirCaptureDescriptor[]>(fields, "fields", value => ((JsonArray)value!).Select(item0 => ReadBirCaptureDescriptor(item0!, bindings)).ToArray()),
+            Params = Field<BirLambdaParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirLambdaParameter(item0!, bindings)).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             _syntheticFrameBound = Field<bool>(fields, "_syntheticFrameBound", value => value!.GetValue<bool>()),
@@ -3301,7 +3403,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirNewClosure ReadBirNewClosure(JsonNode source)
+    internal static BirNewClosure ReadBirNewClosure(JsonNode source) => ReadBirNewClosure(source, new BirLocalBindings.Reader());
+    static BirNewClosure ReadBirNewClosure(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3321,17 +3424,18 @@ internal static class BirGraphDom
         return new BirNewClosure
         {
             ClosureType = Field<TypeNode>(fields, "closureType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Captures = Field<IBirExpression[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Captures = Field<IBirExpression[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            SynthClass = Field<BirClosureDefinition>(fields, "synthClass", value => ReadBirClosureDefinition(value!)),
+            SynthClass = Field<BirClosureDefinition>(fields, "synthClass", value => ReadBirClosureDefinition(value!, bindings)),
             DotktDelegateSlot = Field<TypeNode>(fields, "dotktDelegateSlot", value => TypeNode.Read(value) ?? throw new FormatException()),
-            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
+            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirNewDelegate ReadBirNewDelegate(JsonNode source)
+    internal static BirNewDelegate ReadBirNewDelegate(JsonNode source) => ReadBirNewDelegate(source, new BirLocalBindings.Reader());
+    static BirNewDelegate ReadBirNewDelegate(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3366,11 +3470,11 @@ internal static class BirGraphDom
             CalleeOwner = Field<TypeNode>(fields, "calleeOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
-            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
+            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!, bindings)).ToArray()),
             DotktDelegateSlot = Field<TypeNode>(fields, "dotktDelegateSlot", value => TypeNode.Read(value) ?? throw new FormatException()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!, bindings)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -3379,7 +3483,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirNewSuspendLambda ReadBirNewSuspendLambda(JsonNode source)
+    internal static BirNewSuspendLambda ReadBirNewSuspendLambda(JsonNode source) => ReadBirNewSuspendLambda(source, new BirLocalBindings.Reader());
+    static BirNewSuspendLambda ReadBirNewSuspendLambda(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3406,13 +3511,13 @@ internal static class BirGraphDom
         return new BirNewSuspendLambda
         {
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
-            Captures = Field<BirCaptureDescriptor[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirCaptureDescriptor(item0!)).ToArray()),
-            CapValues = Field<IBirExpression[]>(fields, "capValues", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            Params = Field<BirLambdaParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirLambdaParameter(item0!)).ToArray()),
+            Captures = Field<BirCaptureDescriptor[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirCaptureDescriptor(item0!, bindings)).ToArray()),
+            CapValues = Field<IBirExpression[]>(fields, "capValues", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
+            Params = Field<BirLambdaParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirLambdaParameter(item0!, bindings)).ToArray()),
             SuspendRet = Field<TypeNode>(fields, "suspendRet", value => TypeNode.Read(value) ?? throw new FormatException()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
             ExternalCompanionOwner = Field<TypeNode>(fields, "externalCompanionOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionCaptureOwner = Field<TypeNode>(fields, "companionCaptureOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -3423,7 +3528,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirNativeEventBinding ReadBirNativeEventBinding(JsonNode source)
+    internal static BirNativeEventBinding ReadBirNativeEventBinding(JsonNode source) => ReadBirNativeEventBinding(source, new BirLocalBindings.Reader());
+    static BirNativeEventBinding ReadBirNativeEventBinding(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3444,7 +3550,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirEventGet ReadBirEventGet(JsonNode source)
+    internal static BirEventGet ReadBirEventGet(JsonNode source) => ReadBirEventGet(source, new BirLocalBindings.Reader());
+    static BirEventGet ReadBirEventGet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3469,22 +3576,23 @@ internal static class BirGraphDom
         return new BirEventGet
         {
             EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
-            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
+            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!, bindings)),
             CompanionCall = Field<bool>(fields, "companionCall", value => value!.GetValue<bool>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
+            Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!, bindings)).ToArray()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirEventRaise ReadBirEventRaise(JsonNode source)
+    internal static BirEventRaise ReadBirEventRaise(JsonNode source) => ReadBirEventRaise(source, new BirLocalBindings.Reader());
+    static BirEventRaise ReadBirEventRaise(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3508,23 +3616,25 @@ internal static class BirGraphDom
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Event = Field<string>(fields, "event", value => value!.GetValue<string>()),
             EventDeclarationId = Field<string>(fields, "eventDeclarationId", value => value!.GetValue<string>()),
-            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!)),
+            NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!, bindings)),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            PackedArgs = Field<IBirExpression>(fields, "packedArgs", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
+            PackedArgs = Field<IBirExpression>(fields, "packedArgs", value => ReadBirExpression(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirLambdaParameter ReadBirLambdaParameter(JsonNode source)
+    internal static BirLambdaParameter ReadBirLambdaParameter(JsonNode source) => ReadBirLambdaParameter(source, new BirLocalBindings.Reader());
+    static BirLambdaParameter ReadBirLambdaParameter(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
                 case "name": break;
+                case "binding": break;
                 case "type": break;
                 case "suspendFnTypePre": break;
                 case "outer": break;
@@ -3542,18 +3652,20 @@ internal static class BirGraphDom
                 case "genericParameterSignatureBounds": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirLambdaParameter at {source.GetPath()}");
             }
+        if (fields["binding"] == null) throw new FormatException("Missing BirLambdaParameter.binding");
         return new BirLambdaParameter
         {
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
-            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
-            Default = Field<IBirExpression>(fields, "default", value => ReadBirExpression(value!)),
-            DefaultBir = Field<BirDefaultBody>(fields, "defaultBir", value => ReadBirDefaultBody(value!)),
+            Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!, bindings)),
+            Default = Field<IBirExpression>(fields, "default", value => ReadBirExpression(value!, bindings)),
+            DefaultBir = Field<BirDefaultBody>(fields, "defaultBir", value => ReadBirDefaultBody(value!, bindings)),
             CtxFnType = Field<int>(fields, "ctxFnType", value => value!.GetValue<int>()),
             SharedCellType = Field<TypeNode>(fields, "sharedCellType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             FunctionSignatureType = Field<TypeNode>(fields, "functionSignatureType", value => TypeNode.Read(value) ?? throw new FormatException()),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -3563,15 +3675,17 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirInlineCapture ReadBirInlineCapture(JsonNode source)
+    internal static BirInlineCapture ReadBirInlineCapture(JsonNode source) => ReadBirInlineCapture(source, new BirLocalBindings.Reader());
+    static BirInlineCapture ReadBirInlineCapture(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
+                case "mode": break;
+                case "binding": break;
                 case "name": break;
                 case "type": break;
-                case "outer": break;
                 case "value": break;
                 case "sharedCellType": break;
                 case "sharedCellTypeParams": break;
@@ -3580,21 +3694,24 @@ internal static class BirGraphDom
                 case "suspendFnTypePre": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInlineCapture at {source.GetPath()}");
             }
+        if (fields["mode"] == null) throw new FormatException("Missing BirInlineCapture.mode");
         return new BirInlineCapture
         {
+            Mode = Field<string>(fields, "mode", value => value!.GetValue<string>()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
             SharedCellType = Field<TypeNode>(fields, "sharedCellType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            SharedCellTypeParams = Field<BirTypeParameter[]>(fields, "sharedCellTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            SharedCellTypeParams = Field<BirTypeParameter[]>(fields, "sharedCellTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             SharedCellStorageId = Field<string>(fields, "sharedCellStorageId", value => value!.GetValue<string>()),
             SharedCellConstructorId = Field<string>(fields, "sharedCellConstructorId", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirInlineLambda ReadBirInlineLambda(JsonNode source)
+    internal static BirInlineLambda ReadBirInlineLambda(JsonNode source) => ReadBirInlineLambda(source, new BirLocalBindings.Reader());
+    static BirInlineLambda ReadBirInlineLambda(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3609,14 +3726,15 @@ internal static class BirGraphDom
             }
         return new BirInlineLambda
         {
-            Params = Field<BirLambdaParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirLambdaParameter(item0!)).ToArray()),
-            Captures = Field<BirInlineCapture[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirInlineCapture(item0!)).ToArray()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            Result = Field<IBirExpression>(fields, "result", value => ReadBirExpression(value!)),
+            Params = Field<BirLambdaParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirLambdaParameter(item0!, bindings)).ToArray()),
+            Captures = Field<BirInlineCapture[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirInlineCapture(item0!, bindings)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
+            Result = Field<IBirExpression>(fields, "result", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirStackAllocation ReadBirStackAllocation(JsonNode source)
+    internal static BirStackAllocation ReadBirStackAllocation(JsonNode source) => ReadBirStackAllocation(source, new BirLocalBindings.Reader());
+    static BirStackAllocation ReadBirStackAllocation(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3629,12 +3747,13 @@ internal static class BirGraphDom
             }
         return new BirStackAllocation
         {
-            Count = Field<IBirExpression>(fields, "count", value => ReadBirExpression(value!)),
+            Count = Field<IBirExpression>(fields, "count", value => ReadBirExpression(value!, bindings)),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirStackGet ReadBirStackGet(JsonNode source)
+    internal static BirStackGet ReadBirStackGet(JsonNode source) => ReadBirStackGet(source, new BirLocalBindings.Reader());
+    static BirStackGet ReadBirStackGet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3649,14 +3768,15 @@ internal static class BirGraphDom
             }
         return new BirStackGet
         {
-            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!)),
-            Len = Field<IBirExpression>(fields, "len", value => ReadBirExpression(value!)),
-            Index = Field<IBirExpression>(fields, "index", value => ReadBirExpression(value!)),
+            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!, bindings)),
+            Len = Field<IBirExpression>(fields, "len", value => ReadBirExpression(value!, bindings)),
+            Index = Field<IBirExpression>(fields, "index", value => ReadBirExpression(value!, bindings)),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirStackSet ReadBirStackSet(JsonNode source)
+    internal static BirStackSet ReadBirStackSet(JsonNode source) => ReadBirStackSet(source, new BirLocalBindings.Reader());
+    static BirStackSet ReadBirStackSet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3672,15 +3792,16 @@ internal static class BirGraphDom
             }
         return new BirStackSet
         {
-            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!)),
-            Len = Field<IBirExpression>(fields, "len", value => ReadBirExpression(value!)),
-            Index = Field<IBirExpression>(fields, "index", value => ReadBirExpression(value!)),
+            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!, bindings)),
+            Len = Field<IBirExpression>(fields, "len", value => ReadBirExpression(value!, bindings)),
+            Index = Field<IBirExpression>(fields, "index", value => ReadBirExpression(value!, bindings)),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirStackAsSpan ReadBirStackAsSpan(JsonNode source)
+    internal static BirStackAsSpan ReadBirStackAsSpan(JsonNode source) => ReadBirStackAsSpan(source, new BirLocalBindings.Reader());
+    static BirStackAsSpan ReadBirStackAsSpan(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3694,13 +3815,14 @@ internal static class BirGraphDom
             }
         return new BirStackAsSpan
         {
-            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!)),
-            Len = Field<IBirExpression>(fields, "len", value => ReadBirExpression(value!)),
+            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!, bindings)),
+            Len = Field<IBirExpression>(fields, "len", value => ReadBirExpression(value!, bindings)),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirInlineReceivers ReadBirInlineReceivers(JsonNode source)
+    internal static BirInlineReceivers ReadBirInlineReceivers(JsonNode source) => ReadBirInlineReceivers(source, new BirLocalBindings.Reader());
+    static BirInlineReceivers ReadBirInlineReceivers(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3714,14 +3836,15 @@ internal static class BirGraphDom
             }
         return new BirInlineReceivers
         {
-            Extension = Field<IBirExpression>(fields, "extension", value => ReadBirExpression(value!)),
-            Dispatch = Field<IBirExpression>(fields, "dispatch", value => ReadBirExpression(value!)),
+            Extension = Field<IBirExpression>(fields, "extension", value => ReadBirExpression(value!, bindings)),
+            Dispatch = Field<IBirExpression>(fields, "dispatch", value => ReadBirExpression(value!, bindings)),
             DispatchTypeArgs = Field<TypeNode[]>(fields, "dispatchTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DispatchOwnerTypeArgs = Field<TypeNode[]>(fields, "dispatchOwnerTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
         };
     }
 
-    internal static BirCallInline ReadBirCallInline(JsonNode source)
+    internal static BirCallInline ReadBirCallInline(JsonNode source) => ReadBirCallInline(source, new BirLocalBindings.Reader());
+    static BirCallInline ReadBirCallInline(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3749,17 +3872,18 @@ internal static class BirGraphDom
             Pc = Field<int>(fields, "pc", value => value!.GetValue<int>()),
             Ga = Field<int>(fields, "ga", value => value!.GetValue<int>()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Recvs = Field<BirInlineReceivers>(fields, "recvs", value => ReadBirInlineReceivers(value!)),
-            Args = Field<IBirExpression?[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => item0 is null ? null : ReadBirExpression(item0!)).ToArray()),
+            Recvs = Field<BirInlineReceivers>(fields, "recvs", value => ReadBirInlineReceivers(value!, bindings)),
+            Args = Field<IBirExpression?[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => item0 is null ? null : ReadBirExpression(item0!, bindings)).ToArray()),
             RetType = Field<TypeNode>(fields, "retType", value => TypeNode.Read(value) ?? throw new FormatException()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
-            PreparedDefaults = Field<IBirExpression?[]>(fields, "preparedDefaults", value => ((JsonArray)value!).Select(item0 => item0 is null ? null : ReadBirExpression(item0!)).ToArray()),
+            PreparedDefaults = Field<IBirExpression?[]>(fields, "preparedDefaults", value => ((JsonArray)value!).Select(item0 => item0 is null ? null : ReadBirExpression(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirNewBoundDelegate ReadBirNewBoundDelegate(JsonNode source)
+    internal static BirNewBoundDelegate ReadBirNewBoundDelegate(JsonNode source) => ReadBirNewBoundDelegate(source, new BirLocalBindings.Reader());
+    static BirNewBoundDelegate ReadBirNewBoundDelegate(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3806,36 +3930,37 @@ internal static class BirGraphDom
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Virtual = Field<bool>(fields, "virtual", value => value!.GetValue<bool>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
             AnySlot = Field<bool>(fields, "anySlot", value => value!.GetValue<bool>()),
             CalleeOwner = Field<TypeNode>(fields, "calleeOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
+            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!, bindings)).ToArray()),
             DeclarationReferencedIntrinsic = Field<bool>(fields, "declarationReferencedIntrinsic", value => value!.GetValue<bool>()),
             CompanionCall = Field<bool>(fields, "companionCall", value => value!.GetValue<bool>()),
             DotktDelegateSlot = Field<TypeNode>(fields, "dotktDelegateSlot", value => TypeNode.Read(value) ?? throw new FormatException()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!, bindings)),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ClrOwnerResolved = Field<bool>(fields, "clrOwnerResolved", value => value!.GetValue<bool>()),
-            InvokeRef = Field<BirMemberReference>(fields, "invokeRef", value => ReadBirMemberReference(value!)),
+            InvokeRef = Field<BirMemberReference>(fields, "invokeRef", value => ReadBirMemberReference(value!, bindings)),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirByRefOf ReadBirByRefOf(JsonNode source)
+    internal static BirByRefOf ReadBirByRefOf(JsonNode source) => ReadBirByRefOf(source, new BirLocalBindings.Reader());
+    static BirByRefOf ReadBirByRefOf(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3847,11 +3972,12 @@ internal static class BirGraphDom
             }
         return new BirByRefOf
         {
-            Inner = Field<IBirExpression>(fields, "inner", value => ReadBirExpression(value!)),
+            Inner = Field<IBirExpression>(fields, "inner", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirByRefLoad ReadBirByRefLoad(JsonNode source)
+    internal static BirByRefLoad ReadBirByRefLoad(JsonNode source) => ReadBirByRefLoad(source, new BirLocalBindings.Reader());
+    static BirByRefLoad ReadBirByRefLoad(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3866,14 +3992,15 @@ internal static class BirGraphDom
             }
         return new BirByRefLoad
         {
-            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!)),
+            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!, bindings)),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
         };
     }
 
-    internal static BirByRefStore ReadBirByRefStore(JsonNode source)
+    internal static BirByRefStore ReadBirByRefStore(JsonNode source) => ReadBirByRefStore(source, new BirLocalBindings.Reader());
+    static BirByRefStore ReadBirByRefStore(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3888,14 +4015,15 @@ internal static class BirGraphDom
             }
         return new BirByRefStore
         {
-            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!)),
+            Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!, bindings)),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
         };
     }
 
-    internal static BirReturnExpression ReadBirReturnExpression(JsonNode source)
+    internal static BirReturnExpression ReadBirReturnExpression(JsonNode source) => ReadBirReturnExpression(source, new BirLocalBindings.Reader());
+    static BirReturnExpression ReadBirReturnExpression(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3907,11 +4035,12 @@ internal static class BirGraphDom
             }
         return new BirReturnExpression
         {
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirUnsupportedExpression ReadBirUnsupportedExpression(JsonNode source)
+    internal static BirUnsupportedExpression ReadBirUnsupportedExpression(JsonNode source) => ReadBirUnsupportedExpression(source, new BirLocalBindings.Reader());
+    static BirUnsupportedExpression ReadBirUnsupportedExpression(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3927,7 +4056,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirPropertyFunction ReadBirPropertyFunction(JsonNode source)
+    internal static BirPropertyFunction ReadBirPropertyFunction(JsonNode source) => ReadBirPropertyFunction(source, new BirLocalBindings.Reader());
+    static BirPropertyFunction ReadBirPropertyFunction(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3942,7 +4072,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirConstant ReadBirConstant(JsonNode source)
+    internal static BirConstant ReadBirConstant(JsonNode source) => ReadBirConstant(source, new BirLocalBindings.Reader());
+    static BirConstant ReadBirConstant(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3962,7 +4093,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirObjectEquals ReadBirObjectEquals(JsonNode source)
+    internal static BirObjectEquals ReadBirObjectEquals(JsonNode source) => ReadBirObjectEquals(source, new BirLocalBindings.Reader());
+    static BirObjectEquals ReadBirObjectEquals(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3975,12 +4107,13 @@ internal static class BirGraphDom
             }
         return new BirObjectEquals
         {
-            Lhs = Field<IBirExpression>(fields, "lhs", value => ReadBirExpression(value!)),
-            Rhs = Field<IBirExpression>(fields, "rhs", value => ReadBirExpression(value!)),
+            Lhs = Field<IBirExpression>(fields, "lhs", value => ReadBirExpression(value!, bindings)),
+            Rhs = Field<IBirExpression>(fields, "rhs", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirExpressionStatement ReadBirExpressionStatement(JsonNode source)
+    internal static BirExpressionStatement ReadBirExpressionStatement(JsonNode source) => ReadBirExpressionStatement(source, new BirLocalBindings.Reader());
+    static BirExpressionStatement ReadBirExpressionStatement(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -3992,11 +4125,12 @@ internal static class BirGraphDom
             }
         return new BirExpressionStatement
         {
-            Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!)),
+            Expr = Field<IBirExpression>(fields, "expr", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirThrowExpression ReadBirThrowExpression(JsonNode source)
+    internal static BirThrowExpression ReadBirThrowExpression(JsonNode source) => ReadBirThrowExpression(source, new BirLocalBindings.Reader());
+    static BirThrowExpression ReadBirThrowExpression(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4008,11 +4142,12 @@ internal static class BirGraphDom
             }
         return new BirThrowExpression
         {
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirUnaryOperation ReadBirUnaryOperation(JsonNode source)
+    internal static BirUnaryOperation ReadBirUnaryOperation(JsonNode source) => ReadBirUnaryOperation(source, new BirLocalBindings.Reader());
+    static BirUnaryOperation ReadBirUnaryOperation(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4026,11 +4161,12 @@ internal static class BirGraphDom
         return new BirUnaryOperation
         {
             Op = Field<string>(fields, "op", value => value!.GetValue<string>()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirConditional ReadBirConditional(JsonNode source)
+    internal static BirConditional ReadBirConditional(JsonNode source) => ReadBirConditional(source, new BirLocalBindings.Reader());
+    static BirConditional ReadBirConditional(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4050,15 +4186,16 @@ internal static class BirGraphDom
         {
             JoinNullBranch = Field<bool>(fields, "joinNullBranch", value => value!.GetValue<bool>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Cond = Field<IBirExpression>(fields, "cond", value => ReadBirExpression(value!)),
-            Then = Field<IBirExpression>(fields, "then", value => ReadBirExpression(value!)),
-            Else = Field<IBirExpression>(fields, "else", value => ReadBirExpression(value!)),
+            Cond = Field<IBirExpression>(fields, "cond", value => ReadBirExpression(value!, bindings)),
+            Then = Field<IBirExpression>(fields, "then", value => ReadBirExpression(value!, bindings)),
+            Else = Field<IBirExpression>(fields, "else", value => ReadBirExpression(value!, bindings)),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirNullableHasValue ReadBirNullableHasValue(JsonNode source)
+    internal static BirNullableHasValue ReadBirNullableHasValue(JsonNode source) => ReadBirNullableHasValue(source, new BirLocalBindings.Reader());
+    static BirNullableHasValue ReadBirNullableHasValue(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4073,12 +4210,13 @@ internal static class BirGraphDom
         return new BirNullableHasValue
         {
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
-            HasValueRef = Field<BirMemberReference>(fields, "hasValueRef", value => ReadBirMemberReference(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
+            HasValueRef = Field<BirMemberReference>(fields, "hasValueRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirNullableValue ReadBirNullableValue(JsonNode source)
+    internal static BirNullableValue ReadBirNullableValue(JsonNode source) => ReadBirNullableValue(source, new BirLocalBindings.Reader());
+    static BirNullableValue ReadBirNullableValue(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4094,13 +4232,14 @@ internal static class BirGraphDom
         return new BirNullableValue
         {
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
             _physicalDeclarationSignature = Field<bool>(fields, "_physicalDeclarationSignature", value => value!.GetValue<bool>()),
-            ValueRef = Field<BirMemberReference>(fields, "valueRef", value => ReadBirMemberReference(value!)),
+            ValueRef = Field<BirMemberReference>(fields, "valueRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirEnumValue ReadBirEnumValue(JsonNode source)
+    internal static BirEnumValue ReadBirEnumValue(JsonNode source) => ReadBirEnumValue(source, new BirLocalBindings.Reader());
+    static BirEnumValue ReadBirEnumValue(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4126,7 +4265,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirEnumValues ReadBirEnumValues(JsonNode source)
+    internal static BirEnumValues ReadBirEnumValues(JsonNode source) => ReadBirEnumValues(source, new BirLocalBindings.Reader());
+    static BirEnumValues ReadBirEnumValues(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4142,11 +4282,12 @@ internal static class BirGraphDom
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
-            Values = Field<BirPhysicalEnumValue[]>(fields, "values", value => ((JsonArray)value!).Select(item0 => ReadBirPhysicalEnumValue(item0!)).ToArray()),
+            Values = Field<BirPhysicalEnumValue[]>(fields, "values", value => ((JsonArray)value!).Select(item0 => ReadBirPhysicalEnumValue(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirEnumEntries ReadBirEnumEntries(JsonNode source)
+    internal static BirEnumEntries ReadBirEnumEntries(JsonNode source) => ReadBirEnumEntries(source, new BirLocalBindings.Reader());
+    static BirEnumEntries ReadBirEnumEntries(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4162,7 +4303,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirCompanionValue ReadBirCompanionValue(JsonNode source)
+    internal static BirCompanionValue ReadBirCompanionValue(JsonNode source) => ReadBirCompanionValue(source, new BirLocalBindings.Reader());
+    static BirCompanionValue ReadBirCompanionValue(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4182,7 +4324,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirClassReference ReadBirClassReference(JsonNode source)
+    internal static BirClassReference ReadBirClassReference(JsonNode source) => ReadBirClassReference(source, new BirLocalBindings.Reader());
+    static BirClassReference ReadBirClassReference(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4206,7 +4349,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirReflectedType ReadBirReflectedType(JsonNode source)
+    internal static BirReflectedType ReadBirReflectedType(JsonNode source) => ReadBirReflectedType(source, new BirLocalBindings.Reader());
+    static BirReflectedType ReadBirReflectedType(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4220,11 +4364,12 @@ internal static class BirGraphDom
         return new BirReflectedType
         {
             Operand = Field<TypeNode>(fields, "operand", value => TypeNode.Read(value) ?? throw new FormatException()),
-            ArgumentShapes = Field<BirReflectedProjection[]>(fields, "argumentShapes", value => ((JsonArray)value!).Select(item0 => ReadBirReflectedProjection(item0!)).ToArray()),
+            ArgumentShapes = Field<BirReflectedProjection[]>(fields, "argumentShapes", value => ((JsonArray)value!).Select(item0 => ReadBirReflectedProjection(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirReflectedParameter ReadBirReflectedParameter(JsonNode source)
+    internal static BirReflectedParameter ReadBirReflectedParameter(JsonNode source) => ReadBirReflectedParameter(source, new BirLocalBindings.Reader());
+    static BirReflectedParameter ReadBirReflectedParameter(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4250,11 +4395,12 @@ internal static class BirGraphDom
             Variance = Field<string>(fields, "variance", value => value!.GetValue<string>()),
             Reified = Field<bool>(fields, "reified", value => value!.GetValue<bool>()),
             Nullable = Field<bool>(fields, "nullable", value => value!.GetValue<bool>()),
-            Bounds = Field<IBirExpression[]>(fields, "bounds", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Bounds = Field<IBirExpression[]>(fields, "bounds", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirReflectedProjection ReadBirReflectedProjection(JsonNode source)
+    internal static BirReflectedProjection ReadBirReflectedProjection(JsonNode source) => ReadBirReflectedProjection(source, new BirLocalBindings.Reader());
+    static BirReflectedProjection ReadBirReflectedProjection(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4267,11 +4413,12 @@ internal static class BirGraphDom
         return new BirReflectedProjection
         {
             Variance = Field<string>(fields, "variance", value => value!.GetValue<string>()),
-            Shape = Field<IBirExpression>(fields, "shape", value => ReadBirExpression(value!)),
+            Shape = Field<IBirExpression>(fields, "shape", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirNullableNull ReadBirNullableNull(JsonNode source)
+    internal static BirNullableNull ReadBirNullableNull(JsonNode source) => ReadBirNullableNull(source, new BirLocalBindings.Reader());
+    static BirNullableNull ReadBirNullableNull(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4285,11 +4432,12 @@ internal static class BirGraphDom
         return new BirNullableNull
         {
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            CtorRef = Field<BirMemberReference>(fields, "ctorRef", value => ReadBirMemberReference(value!)),
+            CtorRef = Field<BirMemberReference>(fields, "ctorRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirDefaultParameter ReadBirDefaultParameter(JsonNode source)
+    internal static BirDefaultParameter ReadBirDefaultParameter(JsonNode source) => ReadBirDefaultParameter(source, new BirLocalBindings.Reader());
+    static BirDefaultParameter ReadBirDefaultParameter(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4305,7 +4453,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirDefaultReceiver ReadBirDefaultReceiver(JsonNode source)
+    internal static BirDefaultReceiver ReadBirDefaultReceiver(JsonNode source) => ReadBirDefaultReceiver(source, new BirLocalBindings.Reader());
+    static BirDefaultReceiver ReadBirDefaultReceiver(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4321,7 +4470,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirBindingReference ReadBirBindingReference(JsonNode source)
+    internal static BirBindingReference ReadBirBindingReference(JsonNode source) => ReadBirBindingReference(source, new BirLocalBindings.Reader());
+    static BirBindingReference ReadBirBindingReference(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4339,7 +4489,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirLocalFunctionReference ReadBirLocalFunctionReference(JsonNode source)
+    internal static BirLocalFunctionReference ReadBirLocalFunctionReference(JsonNode source) => ReadBirLocalFunctionReference(source, new BirLocalBindings.Reader());
+    static BirLocalFunctionReference ReadBirLocalFunctionReference(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4359,7 +4510,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirValueBlock ReadBirValueBlock(JsonNode source)
+    internal static BirValueBlock ReadBirValueBlock(JsonNode source) => ReadBirValueBlock(source, new BirLocalBindings.Reader());
+    static BirValueBlock ReadBirValueBlock(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4384,8 +4536,8 @@ internal static class BirGraphDom
             SourceScope = Field<string>(fields, "sourceScope", value => value!.GetValue<string>()),
             TransparentScope = Field<bool>(fields, "transparentScope", value => value!.GetValue<bool>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Stmts = Field<IBirStatement[]>(fields, "stmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            Result = Field<IBirExpression>(fields, "result", value => ReadBirExpression(value!)),
+            Stmts = Field<IBirStatement[]>(fields, "stmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
+            Result = Field<IBirExpression>(fields, "result", value => ReadBirExpression(value!, bindings)),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -4393,7 +4545,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirNew ReadBirNew(JsonNode source)
+    internal static BirNew ReadBirNew(JsonNode source) => ReadBirNew(source, new BirLocalBindings.Reader());
+    static BirNew ReadBirNew(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4426,28 +4579,29 @@ internal static class BirGraphDom
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             ConstructorDeclarationId = Field<string>(fields, "constructorDeclarationId", value => value!.GetValue<string>()),
             ConstructorNativeKey = Field<string>(fields, "constructorNativeKey", value => value!.GetValue<string>()),
             CompanionCaptureOwner = Field<TypeNode>(fields, "companionCaptureOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
-            PropertyFunction = Field<BirPropertyFunction>(fields, "propertyFunction", value => ReadBirPropertyFunction(value!)),
+            PropertyFunction = Field<BirPropertyFunction>(fields, "propertyFunction", value => ReadBirPropertyFunction(value!, bindings)),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             KotlinCollectionCopy = Field<bool>(fields, "kotlinCollectionCopy", value => value!.GetValue<bool>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableWitnessCount = Field<int>(fields, "nullableWitnessCount", value => value!.GetValue<int>()),
-            NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirThrow ReadBirThrow(JsonNode source)
+    internal static BirThrow ReadBirThrow(JsonNode source) => ReadBirThrow(source, new BirLocalBindings.Reader());
+    static BirThrow ReadBirThrow(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4459,11 +4613,12 @@ internal static class BirGraphDom
             }
         return new BirThrow
         {
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirIf ReadBirIf(JsonNode source)
+    internal static BirIf ReadBirIf(JsonNode source) => ReadBirIf(source, new BirLocalBindings.Reader());
+    static BirIf ReadBirIf(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4475,11 +4630,12 @@ internal static class BirGraphDom
             }
         return new BirIf
         {
-            Branches = Field<BirBranch[]>(fields, "branches", value => ((JsonArray)value!).Select(item0 => ReadBirBranch(item0!)).ToArray()),
+            Branches = Field<BirBranch[]>(fields, "branches", value => ((JsonArray)value!).Select(item0 => ReadBirBranch(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirReturn ReadBirReturn(JsonNode source)
+    internal static BirReturn ReadBirReturn(JsonNode source) => ReadBirReturn(source, new BirLocalBindings.Reader());
+    static BirReturn ReadBirReturn(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4491,29 +4647,32 @@ internal static class BirGraphDom
             }
         return new BirReturn
         {
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirSetLocal ReadBirSetLocal(JsonNode source)
+    internal static BirSetLocal ReadBirSetLocal(JsonNode source) => ReadBirSetLocal(source, new BirLocalBindings.Reader());
+    static BirSetLocal ReadBirSetLocal(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "setLocal") throw new FormatException(); break;
-                case "name": break;
+                case "binding": break;
                 case "value": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirSetLocal at {source.GetPath()}");
             }
+        if (fields["binding"] == null) throw new FormatException("Missing BirSetLocal.binding");
         return new BirSetLocal
         {
-            Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirSetField ReadBirSetField(JsonNode source)
+    internal static BirSetField ReadBirSetField(JsonNode source) => ReadBirSetField(source, new BirLocalBindings.Reader());
+    static BirSetField ReadBirSetField(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4548,17 +4707,17 @@ internal static class BirGraphDom
         return new BirSetField
         {
             OwnerType = Field<TypeNode>(fields, "ownerType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
             SourceFieldId = Field<string>(fields, "sourceFieldId", value => value!.GetValue<string>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberType = Field<TypeNode>(fields, "memberType", value => TypeNode.Read(value) ?? throw new FormatException()),
             NativeFieldKey = Field<string>(fields, "nativeFieldKey", value => value!.GetValue<string>()),
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
@@ -4573,7 +4732,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirBlock ReadBirBlock(JsonNode source)
+    internal static BirBlock ReadBirBlock(JsonNode source) => ReadBirBlock(source, new BirLocalBindings.Reader());
+    static BirBlock ReadBirBlock(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4585,11 +4745,12 @@ internal static class BirGraphDom
             }
         return new BirBlock
         {
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirBranchIf ReadBirBranchIf(JsonNode source)
+    internal static BirBranchIf ReadBirBranchIf(JsonNode source) => ReadBirBranchIf(source, new BirLocalBindings.Reader());
+    static BirBranchIf ReadBirBranchIf(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4606,18 +4767,20 @@ internal static class BirGraphDom
         {
             Id = Field<int>(fields, "id", value => value!.GetValue<int>()),
             On = Field<bool>(fields, "on", value => value!.GetValue<bool>()),
-            Cond = Field<IBirExpression>(fields, "cond", value => ReadBirExpression(value!)),
+            Cond = Field<IBirExpression>(fields, "cond", value => ReadBirExpression(value!, bindings)),
             Leave = Field<bool>(fields, "leave", value => value!.GetValue<bool>()),
         };
     }
 
-    internal static BirCatch ReadBirCatch(JsonNode source)
+    internal static BirCatch ReadBirCatch(JsonNode source) => ReadBirCatch(source, new BirLocalBindings.Reader());
+    static BirCatch ReadBirCatch(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
                 case "excType": break;
+                case "binding": break;
                 case "var": break;
                 case "body": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirCatch at {source.GetPath()}");
@@ -4625,12 +4788,14 @@ internal static class BirGraphDom
         return new BirCatch
         {
             ExcType = Field<TypeNode>(fields, "excType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirTry ReadBirTry(JsonNode source)
+    internal static BirTry ReadBirTry(JsonNode source) => ReadBirTry(source, new BirLocalBindings.Reader());
+    static BirTry ReadBirTry(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4647,14 +4812,15 @@ internal static class BirGraphDom
         return new BirTry
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            Catches = Field<BirCatch[]>(fields, "catches", value => ((JsonArray)value!).Select(item0 => ReadBirCatch(item0!)).ToArray()),
-            Finally = Field<IBirStatement[]>(fields, "finally", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
+            Catches = Field<BirCatch[]>(fields, "catches", value => ((JsonArray)value!).Select(item0 => ReadBirCatch(item0!, bindings)).ToArray()),
+            Finally = Field<IBirStatement[]>(fields, "finally", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
         };
     }
 
-    internal static BirForArray ReadBirForArray(JsonNode source)
+    internal static BirForArray ReadBirForArray(JsonNode source) => ReadBirForArray(source, new BirLocalBindings.Reader());
+    static BirForArray ReadBirForArray(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4662,6 +4828,7 @@ internal static class BirGraphDom
             {
                 case "k": if (field.Value?.GetValue<string>() != "forArray") throw new FormatException(); break;
                 case "label": break;
+                case "binding": break;
                 case "var": break;
                 case "array": break;
                 case "body": break;
@@ -4669,18 +4836,21 @@ internal static class BirGraphDom
                 case "loopId": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirForArray at {source.GetPath()}");
             }
+        if (fields["binding"] == null) throw new FormatException("Missing BirForArray.binding");
         return new BirForArray
         {
             Label = Field<string>(fields, "label", value => value!.GetValue<string>()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
-            Array = Field<IBirExpression>(fields, "array", value => ReadBirExpression(value!)),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Array = Field<IBirExpression>(fields, "array", value => ReadBirExpression(value!, bindings)),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
             LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
         };
     }
 
-    internal static BirForIn ReadBirForIn(JsonNode source)
+    internal static BirForIn ReadBirForIn(JsonNode source) => ReadBirForIn(source, new BirLocalBindings.Reader());
+    static BirForIn ReadBirForIn(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4693,30 +4863,35 @@ internal static class BirGraphDom
                 case "hasNext": break;
                 case "next": break;
                 case "elem": break;
+                case "binding": break;
                 case "var": break;
                 case "body": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirForIn at {source.GetPath()}");
             }
+        if (fields["binding"] == null) throw new FormatException("Missing BirForIn.binding");
         return new BirForIn
         {
             Label = Field<string>(fields, "label", value => value!.GetValue<string>()),
             SrcType = Field<TypeNode>(fields, "srcType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Iterator = Field<BirVariable>(fields, "iterator", value => ReadBirVariable(value!)),
-            HasNext = Field<IBirExpression>(fields, "hasNext", value => ReadBirExpression(value!)),
-            Next = Field<IBirExpression>(fields, "next", value => ReadBirExpression(value!)),
+            Iterator = Field<BirVariable>(fields, "iterator", value => ReadBirVariable(value!, bindings)),
+            HasNext = Field<IBirExpression>(fields, "hasNext", value => ReadBirExpression(value!, bindings)),
+            Next = Field<IBirExpression>(fields, "next", value => ReadBirExpression(value!, bindings)),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirVariable ReadBirVariable(JsonNode source)
+    internal static BirVariable ReadBirVariable(JsonNode source) => ReadBirVariable(source, new BirLocalBindings.Reader());
+    static BirVariable ReadBirVariable(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "var") throw new FormatException(); break;
+                case "binding": break;
                 case "name": break;
                 case "type": break;
                 case "init": break;
@@ -4728,43 +4903,48 @@ internal static class BirGraphDom
                 case "role": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirVariable at {source.GetPath()}");
             }
+        if (fields["binding"] == null) throw new FormatException("Missing BirVariable.binding");
         return new BirVariable
         {
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!)),
+            Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!, bindings)),
             JoinNullBranch = Field<bool>(fields, "joinNullBranch", value => value!.GetValue<bool>()),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
-            SourceLocal = Field<BirSourceLocal>(fields, "sourceLocal", value => ReadBirSourceLocal(value!)),
+            SourceLocal = Field<BirSourceLocal>(fields, "sourceLocal", value => ReadBirSourceLocal(value!, bindings)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             _callEvalTemporary = Field<bool>(fields, "_callEvalTemporary", value => value!.GetValue<bool>()),
             Role = Field<string>(fields, "role", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirLocal ReadBirLocal(JsonNode source)
+    internal static BirLocal ReadBirLocal(JsonNode source) => ReadBirLocal(source, new BirLocalBindings.Reader());
+    static BirLocal ReadBirLocal(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "local") throw new FormatException(); break;
-                case "name": break;
+                case "binding": break;
                 case "outer": break;
                 case "sty": break;
                 case "_erasedValueVariable": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirLocal at {source.GetPath()}");
             }
+        if (fields["binding"] == null) throw new FormatException("Missing BirLocal.binding");
         return new BirLocal
         {
-            Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirThis ReadBirThis(JsonNode source)
+    internal static BirThis ReadBirThis(JsonNode source) => ReadBirThis(source, new BirLocalBindings.Reader());
+    static BirThis ReadBirThis(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4782,7 +4962,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirSourcePoint ReadBirSourcePoint(JsonNode source)
+    internal static BirSourcePoint ReadBirSourcePoint(JsonNode source) => ReadBirSourcePoint(source, new BirLocalBindings.Reader());
+    static BirSourcePoint ReadBirSourcePoint(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4795,12 +4976,13 @@ internal static class BirGraphDom
             }
         return new BirSourcePoint
         {
-            Span = Field<BirSourceSpan>(fields, "span", value => ReadBirSourceSpan(value!)),
-            Scope = Field<BirSourceScope>(fields, "scope", value => ReadBirSourceScope(value!)),
+            Span = Field<BirSourceSpan>(fields, "span", value => ReadBirSourceSpan(value!, bindings)),
+            Scope = Field<BirSourceScope>(fields, "scope", value => ReadBirSourceScope(value!, bindings)),
         };
     }
 
-    internal static BirBreak ReadBirBreak(JsonNode source)
+    internal static BirBreak ReadBirBreak(JsonNode source) => ReadBirBreak(source, new BirLocalBindings.Reader());
+    static BirBreak ReadBirBreak(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4820,7 +5002,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirContinue ReadBirContinue(JsonNode source)
+    internal static BirContinue ReadBirContinue(JsonNode source) => ReadBirContinue(source, new BirLocalBindings.Reader());
+    static BirContinue ReadBirContinue(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4840,7 +5023,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirGoto ReadBirGoto(JsonNode source)
+    internal static BirGoto ReadBirGoto(JsonNode source) => ReadBirGoto(source, new BirLocalBindings.Reader());
+    static BirGoto ReadBirGoto(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4858,7 +5042,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirLabel ReadBirLabel(JsonNode source)
+    internal static BirLabel ReadBirLabel(JsonNode source) => ReadBirLabel(source, new BirLocalBindings.Reader());
+    static BirLabel ReadBirLabel(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4874,7 +5059,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirConstrainedTarget ReadBirConstrainedTarget(JsonNode source)
+    internal static BirConstrainedTarget ReadBirConstrainedTarget(JsonNode source) => ReadBirConstrainedTarget(source, new BirLocalBindings.Reader());
+    static BirConstrainedTarget ReadBirConstrainedTarget(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4892,10 +5078,11 @@ internal static class BirGraphDom
             Field<TypeNode>(fields, "iface", value => TypeNode.Read(value) ?? throw new FormatException()),
             Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
-            Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)));
+            Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)));
     }
 
-    internal static BirBasicEnumCarrier ReadBirBasicEnumCarrier(JsonNode source)
+    internal static BirBasicEnumCarrier ReadBirBasicEnumCarrier(JsonNode source) => ReadBirBasicEnumCarrier(source, new BirLocalBindings.Reader());
+    static BirBasicEnumCarrier ReadBirBasicEnumCarrier(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4908,11 +5095,12 @@ internal static class BirGraphDom
         return new BirBasicEnumCarrier
         {
             Underlying = Field<string>(fields, "underlying", value => value!.GetValue<string>()),
-            Entries = Field<BirBasicEnumCarrierEntry[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirBasicEnumCarrierEntry(item0!)).ToArray()),
+            Entries = Field<BirBasicEnumCarrierEntry[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirBasicEnumCarrierEntry(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirBasicEnumCarrierEntry ReadBirBasicEnumCarrierEntry(JsonNode source)
+    internal static BirBasicEnumCarrierEntry ReadBirBasicEnumCarrierEntry(JsonNode source) => ReadBirBasicEnumCarrierEntry(source, new BirLocalBindings.Reader());
+    static BirBasicEnumCarrierEntry ReadBirBasicEnumCarrierEntry(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4931,7 +5119,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirSourceLocal ReadBirSourceLocal(JsonNode source)
+    internal static BirSourceLocal ReadBirSourceLocal(JsonNode source) => ReadBirSourceLocal(source, new BirLocalBindings.Reader());
+    static BirSourceLocal ReadBirSourceLocal(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4950,7 +5139,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirSourceScope ReadBirSourceScope(JsonNode source)
+    internal static BirSourceScope ReadBirSourceScope(JsonNode source) => ReadBirSourceScope(source, new BirLocalBindings.Reader());
+    static BirSourceScope ReadBirSourceScope(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4967,7 +5157,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirSourceSpan ReadBirSourceSpan(JsonNode source)
+    internal static BirSourceSpan ReadBirSourceSpan(JsonNode source) => ReadBirSourceSpan(source, new BirLocalBindings.Reader());
+    static BirSourceSpan ReadBirSourceSpan(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -4990,7 +5181,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirWhile ReadBirWhile(JsonNode source)
+    internal static BirWhile ReadBirWhile(JsonNode source) => ReadBirWhile(source, new BirLocalBindings.Reader());
+    static BirWhile ReadBirWhile(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5005,21 +5197,21 @@ internal static class BirGraphDom
             }
         return new BirWhile
         {
-            Cond = Field<IBirExpression>(fields, "cond", value => ReadBirExpression(value!)),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Cond = Field<IBirExpression>(fields, "cond", value => ReadBirExpression(value!, bindings)),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
             Label = Field<string>(fields, "label", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirFor ReadBirFor(JsonNode source)
+    internal static BirFor ReadBirFor(JsonNode source) => ReadBirFor(source, new BirLocalBindings.Reader());
+    static BirFor ReadBirFor(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "for") throw new FormatException(); break;
-                case "var": break;
                 case "from": break;
                 case "to": break;
                 case "cmp": break;
@@ -5027,29 +5219,33 @@ internal static class BirGraphDom
                 case "body": break;
                 case "loopId": break;
                 case "label": break;
+                case "var": break;
+                case "binding": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirFor at {source.GetPath()}");
             }
+        if (fields["binding"] == null) throw new FormatException("Missing BirFor.binding");
         return new BirFor
         {
-            Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
-            From = Field<IBirExpression>(fields, "from", value => ReadBirExpression(value!)),
-            To = Field<IBirExpression>(fields, "to", value => ReadBirExpression(value!)),
+            From = Field<IBirExpression>(fields, "from", value => ReadBirExpression(value!, bindings)),
+            To = Field<IBirExpression>(fields, "to", value => ReadBirExpression(value!, bindings)),
             Cmp = Field<string>(fields, "cmp", value => value!.GetValue<string>()),
             Step = Field<int>(fields, "step", value => value!.GetValue<int>()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
             Label = Field<string>(fields, "label", value => value!.GetValue<string>()),
+            Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
         };
     }
 
-    internal static BirForRange ReadBirForRange(JsonNode source)
+    internal static BirForRange ReadBirForRange(JsonNode source) => ReadBirForRange(source, new BirLocalBindings.Reader());
+    static BirForRange ReadBirForRange(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
                 case "k": if (field.Value?.GetValue<string>() != "forRange") throw new FormatException(); break;
-                case "var": break;
                 case "range": break;
                 case "accessOwner": break;
                 case "firstSlot": break;
@@ -5057,26 +5253,31 @@ internal static class BirGraphDom
                 case "stepSlot": break;
                 case "body": break;
                 case "loopId": break;
+                case "var": break;
+                case "binding": break;
                 case "label": break;
                 case "rangeType": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirForRange at {source.GetPath()}");
             }
+        if (fields["binding"] == null) throw new FormatException("Missing BirForRange.binding");
         return new BirForRange
         {
-            Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
-            Range = Field<IBirExpression>(fields, "range", value => ReadBirExpression(value!)),
+            Range = Field<IBirExpression>(fields, "range", value => ReadBirExpression(value!, bindings)),
             AccessOwner = Field<TypeNode>(fields, "accessOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             FirstSlot = Field<int>(fields, "firstSlot", value => value!.GetValue<int>()),
             LastSlot = Field<int>(fields, "lastSlot", value => value!.GetValue<int>()),
             StepSlot = Field<int>(fields, "stepSlot", value => value!.GetValue<int>()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
             LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
+            Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
+            Binding = Field<BirLocalBinding>(fields, "binding", value => bindings.Intern(value!.GetValue<int>())),
             Label = Field<string>(fields, "label", value => value!.GetValue<string>()),
             RangeType = Field<TypeNode>(fields, "rangeType", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirConvert ReadBirConvert(JsonNode source)
+    internal static BirConvert ReadBirConvert(JsonNode source) => ReadBirConvert(source, new BirLocalBindings.Reader());
+    static BirConvert ReadBirConvert(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5090,11 +5291,12 @@ internal static class BirGraphDom
         return new BirConvert
         {
             To = Field<TypeNode>(fields, "to", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirMethodDefinition ReadBirMethodDefinition(JsonNode source)
+    internal static BirMethodDefinition ReadBirMethodDefinition(JsonNode source) => ReadBirMethodDefinition(source, new BirLocalBindings.Reader());
+    static BirMethodDefinition ReadBirMethodDefinition(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5116,7 +5318,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirConstructedMethodInfo ReadBirConstructedMethodInfo(JsonNode source)
+    internal static BirConstructedMethodInfo ReadBirConstructedMethodInfo(JsonNode source) => ReadBirConstructedMethodInfo(source, new BirLocalBindings.Reader());
+    static BirConstructedMethodInfo ReadBirConstructedMethodInfo(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5136,11 +5339,12 @@ internal static class BirGraphDom
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             FromHandleRef = Field<MemberRefNode>(fields, "fromHandleRef", value => PhysicalMemberReferenceCodec.Read(value!)),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirFieldInfo ReadBirFieldInfo(JsonNode source)
+    internal static BirFieldInfo ReadBirFieldInfo(JsonNode source) => ReadBirFieldInfo(source, new BirLocalBindings.Reader());
+    static BirFieldInfo ReadBirFieldInfo(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5166,7 +5370,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirNewClr ReadBirNewClr(JsonNode source)
+    internal static BirNewClr ReadBirNewClr(JsonNode source) => ReadBirNewClr(source, new BirLocalBindings.Reader());
+    static BirNewClr ReadBirNewClr(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5188,8 +5393,8 @@ internal static class BirGraphDom
         return new BirNewClr
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             KotlinCollectionCopy = Field<bool>(fields, "kotlinCollectionCopy", value => value!.GetValue<bool>()),
             ConstructorNativeKey = Field<string>(fields, "constructorNativeKey", value => value!.GetValue<string>()),
@@ -5200,7 +5405,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirConstrainedCall ReadBirConstrainedCall(JsonNode source)
+    internal static BirConstrainedCall ReadBirConstrainedCall(JsonNode source) => ReadBirConstrainedCall(source, new BirLocalBindings.Reader());
+    static BirConstrainedCall ReadBirConstrainedCall(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5250,7 +5456,7 @@ internal static class BirGraphDom
             }
         return new BirConstrainedCall
         {
-            Target = ReadBirConstrainedTarget(fields["target"]!),
+            Target = ReadBirConstrainedTarget(fields["target"]!, bindings),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             RecvType = Field<TypeNode>(fields, "recvType", value => TypeNode.Read(value) ?? throw new FormatException()),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
@@ -5259,15 +5465,15 @@ internal static class BirGraphDom
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             Virtual = Field<bool>(fields, "virtual", value => value!.GetValue<bool>()),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
+            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!, bindings)).ToArray()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
-            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            MemberOwnerTypeParams = Field<BirTypeParameter[]>(fields, "memberOwnerTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Prop = Field<string>(fields, "prop", value => value!.GetValue<string>()),
@@ -5276,23 +5482,24 @@ internal static class BirGraphDom
             ShapeTypes = Field<TypeNode[]>(fields, "shapeTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             _exactExistentialBridgeOwnerCall = Field<bool>(fields, "_exactExistentialBridgeOwnerCall", value => value!.GetValue<bool>()),
             DeclarationReferencedIntrinsic = Field<bool>(fields, "declarationReferencedIntrinsic", value => value!.GetValue<bool>()),
-            NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            ReflectedArguments = Field<IBirExpression[]>(fields, "reflectedArguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
+            ReflectedArguments = Field<IBirExpression[]>(fields, "reflectedArguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             FunctionCallSignature = Field<TypeNode[]>(fields, "functionCallSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             NullableWitnessCount = Field<int>(fields, "nullableWitnessCount", value => value!.GetValue<int>()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
-            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
+            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!, bindings)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             _foreignDeclarationSignature = Field<SourceTypeVector>(fields, "_foreignDeclarationSignature", value => SourceTypeVector.ReadFrozenText(value!.GetValue<string>())),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             ProjectedAddressOperands = Field<int[]>(fields, "projectedAddressOperands", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
         };
     }
 
-    internal static BirGenericStatic ReadBirGenericStatic(JsonNode source)
+    internal static BirGenericStatic ReadBirGenericStatic(JsonNode source) => ReadBirGenericStatic(source, new BirLocalBindings.Reader());
+    static BirGenericStatic ReadBirGenericStatic(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5319,24 +5526,25 @@ internal static class BirGraphDom
         return new BirGenericStatic
         {
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
-            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
+            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!, bindings)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!, bindings)).ToArray()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirGenericInstance ReadBirGenericInstance(JsonNode source)
+    internal static BirGenericInstance ReadBirGenericInstance(JsonNode source) => ReadBirGenericInstance(source, new BirLocalBindings.Reader());
+    static BirGenericInstance ReadBirGenericInstance(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5371,28 +5579,29 @@ internal static class BirGraphDom
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             ReceiverMode = Field<string>(fields, "receiverMode", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
-            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
+            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!, bindings)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             _erasedConstraintDispatch = Field<bool>(fields, "_erasedConstraintDispatch", value => value!.GetValue<bool>()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             _foreignDeclarationSignature = Field<SourceTypeVector>(fields, "_foreignDeclarationSignature", value => SourceTypeVector.ReadFrozenText(value!.GetValue<string>())),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!, bindings)).ToArray()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirClrStaticField ReadBirClrStaticField(JsonNode source)
+    internal static BirClrStaticField ReadBirClrStaticField(JsonNode source) => ReadBirClrStaticField(source, new BirLocalBindings.Reader());
+    static BirClrStaticField ReadBirClrStaticField(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5404,11 +5613,12 @@ internal static class BirGraphDom
             }
         return new BirClrStaticField
         {
-            FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!)),
+            FieldRef = Field<BirMemberReference>(fields, "fieldRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirEventAccessorBody ReadBirEventAccessorBody(JsonNode source)
+    internal static BirEventAccessorBody ReadBirEventAccessorBody(JsonNode source) => ReadBirEventAccessorBody(source, new BirLocalBindings.Reader());
+    static BirEventAccessorBody ReadBirEventAccessorBody(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5431,14 +5641,15 @@ internal static class BirGraphDom
             LocalFieldDefinitionSlot = Field<int>(fields, "localFieldDefinitionSlot", value => value!.GetValue<int>()),
             DelegateType = Field<TypeNode>(fields, "delegateType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
-            InvokeRef = Field<BirMemberReference>(fields, "invokeRef", value => ReadBirMemberReference(value!)),
-            CombineRef = Field<BirMemberReference>(fields, "combineRef", value => ReadBirMemberReference(value!)),
-            RemoveRef = Field<BirMemberReference>(fields, "removeRef", value => ReadBirMemberReference(value!)),
-            CompareExchangeRef = Field<BirMemberReference>(fields, "compareExchangeRef", value => ReadBirMemberReference(value!)),
+            InvokeRef = Field<BirMemberReference>(fields, "invokeRef", value => ReadBirMemberReference(value!, bindings)),
+            CombineRef = Field<BirMemberReference>(fields, "combineRef", value => ReadBirMemberReference(value!, bindings)),
+            RemoveRef = Field<BirMemberReference>(fields, "removeRef", value => ReadBirMemberReference(value!, bindings)),
+            CompareExchangeRef = Field<BirMemberReference>(fields, "compareExchangeRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirEventAdd ReadBirEventAdd(JsonNode source)
+    internal static BirEventAdd ReadBirEventAdd(JsonNode source) => ReadBirEventAdd(source, new BirLocalBindings.Reader());
+    static BirEventAdd ReadBirEventAdd(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5474,10 +5685,10 @@ internal static class BirGraphDom
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Handler = Field<IBirExpression>(fields, "handler", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Handler = Field<IBirExpression>(fields, "handler", value => ReadBirExpression(value!, bindings)),
             HandlerExact = Field<bool>(fields, "handlerExact", value => value!.GetValue<bool>()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5494,7 +5705,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirEventRemove ReadBirEventRemove(JsonNode source)
+    internal static BirEventRemove ReadBirEventRemove(JsonNode source) => ReadBirEventRemove(source, new BirLocalBindings.Reader());
+    static BirEventRemove ReadBirEventRemove(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5530,10 +5742,10 @@ internal static class BirGraphDom
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Handler = Field<IBirExpression>(fields, "handler", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Handler = Field<IBirExpression>(fields, "handler", value => ReadBirExpression(value!, bindings)),
             HandlerExact = Field<bool>(fields, "handlerExact", value => value!.GetValue<bool>()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5550,7 +5762,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirNativeInstance ReadBirNativeInstance(JsonNode source)
+    internal static BirNativeInstance ReadBirNativeInstance(JsonNode source) => ReadBirNativeInstance(source, new BirLocalBindings.Reader());
+    static BirNativeInstance ReadBirNativeInstance(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5588,10 +5801,10 @@ internal static class BirGraphDom
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -5603,18 +5816,19 @@ internal static class BirGraphDom
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             Prop = Field<string>(fields, "prop", value => value!.GetValue<string>()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
-            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
+            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!, bindings)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             _erasedConstraintDispatch = Field<bool>(fields, "_erasedConstraintDispatch", value => value!.GetValue<bool>()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             _foreignDeclarationSignature = Field<SourceTypeVector>(fields, "_foreignDeclarationSignature", value => SourceTypeVector.ReadFrozenText(value!.GetValue<string>())),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirNativeStatic ReadBirNativeStatic(JsonNode source)
+    internal static BirNativeStatic ReadBirNativeStatic(JsonNode source) => ReadBirNativeStatic(source, new BirLocalBindings.Reader());
+    static BirNativeStatic ReadBirNativeStatic(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5646,8 +5860,8 @@ internal static class BirGraphDom
             }
         return new BirNativeStatic
         {
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
@@ -5656,21 +5870,22 @@ internal static class BirGraphDom
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
-            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
+            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!, bindings)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
             _foreignDeclarationSignature = Field<SourceTypeVector>(fields, "_foreignDeclarationSignature", value => SourceTypeVector.ReadFrozenText(value!.GetValue<string>())),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
         };
     }
 
-    internal static BirPropertyGet ReadBirPropertyGet(JsonNode source)
+    internal static BirPropertyGet ReadBirPropertyGet(JsonNode source) => ReadBirPropertyGet(source, new BirLocalBindings.Reader());
+    static BirPropertyGet ReadBirPropertyGet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5712,8 +5927,8 @@ internal static class BirGraphDom
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5723,8 +5938,8 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
-            SelectedStorage = Field<BirMemberReference>(fields, "selectedStorage", value => ReadBirMemberReference(value!)),
-            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
+            SelectedStorage = Field<BirMemberReference>(fields, "selectedStorage", value => ReadBirMemberReference(value!, bindings)),
+            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!, bindings)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             _erasedConstraintDispatch = Field<bool>(fields, "_erasedConstraintDispatch", value => value!.GetValue<bool>()),
             PropertyName = Field<string>(fields, "propertyName", value => value!.GetValue<string>()),
@@ -5736,7 +5951,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirPropertySet ReadBirPropertySet(JsonNode source)
+    internal static BirPropertySet ReadBirPropertySet(JsonNode source) => ReadBirPropertySet(source, new BirLocalBindings.Reader());
+    static BirPropertySet ReadBirPropertySet(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5778,9 +5994,9 @@ internal static class BirGraphDom
             Member = Field<string>(fields, "member", value => value!.GetValue<string>()),
             Accessor = Field<string>(fields, "accessor", value => value!.GetValue<string>()),
             Dispatch = Field<string>(fields, "dispatch", value => value!.GetValue<string>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
@@ -5788,9 +6004,9 @@ internal static class BirGraphDom
             ClrOwnerResolved = Field<bool>(fields, "clrOwnerResolved", value => value!.GetValue<bool>()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
-            SelectedStorage = Field<BirMemberReference>(fields, "selectedStorage", value => ReadBirMemberReference(value!)),
+            SelectedStorage = Field<BirMemberReference>(fields, "selectedStorage", value => ReadBirMemberReference(value!, bindings)),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
-            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
+            _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!, bindings)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),
             _erasedConstraintDispatch = Field<bool>(fields, "_erasedConstraintDispatch", value => value!.GetValue<bool>()),
             PropertyName = Field<string>(fields, "propertyName", value => value!.GetValue<string>()),
@@ -5802,7 +6018,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirDelegateInvoke ReadBirDelegateInvoke(JsonNode source)
+    internal static BirDelegateInvoke ReadBirDelegateInvoke(JsonNode source) => ReadBirDelegateInvoke(source, new BirLocalBindings.Reader());
+    static BirDelegateInvoke ReadBirDelegateInvoke(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5819,14 +6036,15 @@ internal static class BirGraphDom
         return new BirDelegateInvoke
         {
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
-            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            InvokeRef = Field<BirMemberReference>(fields, "invokeRef", value => ReadBirMemberReference(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
+            Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
+            InvokeRef = Field<BirMemberReference>(fields, "invokeRef", value => ReadBirMemberReference(value!, bindings)),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirEnumBits ReadBirEnumBits(JsonNode source)
+    internal static BirEnumBits ReadBirEnumBits(JsonNode source) => ReadBirEnumBits(source, new BirLocalBindings.Reader());
+    static BirEnumBits ReadBirEnumBits(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5842,11 +6060,12 @@ internal static class BirGraphDom
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
-            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!, bindings)),
         };
     }
 
-    internal static BirBoundClrDelegate ReadBirBoundClrDelegate(JsonNode source)
+    internal static BirBoundClrDelegate ReadBirBoundClrDelegate(JsonNode source) => ReadBirBoundClrDelegate(source, new BirLocalBindings.Reader());
+    static BirBoundClrDelegate ReadBirBoundClrDelegate(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5878,25 +6097,26 @@ internal static class BirGraphDom
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
             ClrType = Field<TypeNode>(fields, "clrType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
-            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!)),
+            Recv = Field<IBirExpression>(fields, "recv", value => ReadBirExpression(value!, bindings)),
             Virtual = Field<bool>(fields, "virtual", value => value!.GetValue<bool>()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!, bindings)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ClrOwnerResolved = Field<bool>(fields, "clrOwnerResolved", value => value!.GetValue<bool>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             DotktDelegateSlot = Field<TypeNode>(fields, "dotktDelegateSlot", value => TypeNode.Read(value) ?? throw new FormatException()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirClrStaticDelegate ReadBirClrStaticDelegate(JsonNode source)
+    internal static BirClrStaticDelegate ReadBirClrStaticDelegate(JsonNode source) => ReadBirClrStaticDelegate(source, new BirLocalBindings.Reader());
+    static BirClrStaticDelegate ReadBirClrStaticDelegate(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5927,22 +6147,23 @@ internal static class BirGraphDom
             ClrType = Field<TypeNode>(fields, "clrType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Method = Field<string>(fields, "method", value => value!.GetValue<string>()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!)),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            DelegateCtorRef = Field<BirMemberReference>(fields, "delegateCtorRef", value => ReadBirMemberReference(value!, bindings)),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             AccessorOwner = Field<TypeNode>(fields, "accessorOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Sig = Field<TypeNode[]>(fields, "sig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             DotktDelegateSlot = Field<TypeNode>(fields, "dotktDelegateSlot", value => TypeNode.Read(value) ?? throw new FormatException()),
             ResolvedMemberParams = Field<TypeNode[]>(fields, "resolvedMemberParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ResolvedMemberReturn = Field<TypeNode>(fields, "resolvedMemberReturn", value => TypeNode.Read(value) ?? throw new FormatException()),
         };
     }
 
-    internal static BirConstructorDefinition ReadBirConstructorDefinition(JsonNode source)
+    internal static BirConstructorDefinition ReadBirConstructorDefinition(JsonNode source) => ReadBirConstructorDefinition(source, new BirLocalBindings.Reader());
+    static BirConstructorDefinition ReadBirConstructorDefinition(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -5968,7 +6189,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirPInvoke ReadBirPInvoke(JsonNode source)
+    internal static BirPInvoke ReadBirPInvoke(JsonNode source) => ReadBirPInvoke(source, new BirLocalBindings.Reader());
+    static BirPInvoke ReadBirPInvoke(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -6003,11 +6225,12 @@ internal static class BirGraphDom
             BestFitMapping = Field<bool>(fields, "bestFitMapping", value => value!.GetValue<bool>()),
             ThrowOnUnmappableChar = Field<bool>(fields, "throwOnUnmappableChar", value => value!.GetValue<bool>()),
             PseudoFields = Field<string[]>(fields, "pseudoFields", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
-            AttributeCtorRef = Field<BirMemberReference>(fields, "attributeCtorRef", value => ReadBirMemberReference(value!)),
+            AttributeCtorRef = Field<BirMemberReference>(fields, "attributeCtorRef", value => ReadBirMemberReference(value!, bindings)),
         };
     }
 
-    internal static BirMethodImpl ReadBirMethodImpl(JsonNode source)
+    internal static BirMethodImpl ReadBirMethodImpl(JsonNode source) => ReadBirMethodImpl(source, new BirLocalBindings.Reader());
+    static BirMethodImpl ReadBirMethodImpl(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -6032,15 +6255,16 @@ internal static class BirGraphDom
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
             Params = Field<TypeNode[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!, bindings)),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
             DotktValueReturn = Field<bool>(fields, "dotktValueReturn", value => value!.GetValue<bool>()),
         };
     }
 
-    internal static BirBranch ReadBirBranch(JsonNode source)
+    internal static BirBranch ReadBirBranch(JsonNode source) => ReadBirBranch(source, new BirLocalBindings.Reader());
+    static BirBranch ReadBirBranch(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -6053,13 +6277,14 @@ internal static class BirGraphDom
             }
         return new BirBranch
         {
-            Cond = Field<IBirExpression>(fields, "cond", value => ReadBirExpression(value!)),
+            Cond = Field<IBirExpression>(fields, "cond", value => ReadBirExpression(value!, bindings)),
             Else = Field<bool>(fields, "else", value => value!.GetValue<bool>()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
+            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!, bindings)).ToArray()),
         };
     }
 
-    internal static BirPhysicalEnumValue ReadBirPhysicalEnumValue(JsonNode source)
+    internal static BirPhysicalEnumValue ReadBirPhysicalEnumValue(JsonNode source) => ReadBirPhysicalEnumValue(source, new BirLocalBindings.Reader());
+    static BirPhysicalEnumValue ReadBirPhysicalEnumValue(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -6078,7 +6303,8 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirTypeParameter ReadBirTypeParameter(JsonNode source)
+    internal static BirTypeParameter ReadBirTypeParameter(JsonNode source) => ReadBirTypeParameter(source, new BirLocalBindings.Reader());
+    static BirTypeParameter ReadBirTypeParameter(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -6098,14 +6324,15 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Reified = Field<bool>(fields, "reified", value => value!.GetValue<bool>()),
             Variance = Field<string>(fields, "variance", value => value!.GetValue<string>()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             Constraints = Field<TypeNode[]>(fields, "constraints", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ErasedInnerConstraints = Field<TypeNode[]>(fields, "erasedInnerConstraints", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             SpecialConstraints = Field<string[]>(fields, "specialConstraints", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
         };
     }
 
-    internal static BirMemberReference ReadBirMemberReference(JsonNode source)
+    internal static BirMemberReference ReadBirMemberReference(JsonNode source) => ReadBirMemberReference(source, new BirLocalBindings.Reader());
+    static BirMemberReference ReadBirMemberReference(JsonNode source, BirLocalBindings.Reader bindings)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
@@ -6134,146 +6361,151 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirGraphNode ReadNode(JsonNode source) => source["k"]?.GetValue<string>() switch
+    internal static BirGraphNode ReadNode(JsonNode source) => ReadNode(source, new BirLocalBindings.Reader());
+    static BirGraphNode ReadNode(JsonNode source, BirLocalBindings.Reader bindings) => source["k"]?.GetValue<string>() switch
     {
-        "expressionQuote" => ReadBirExpressionQuote(source),
-        "binOp" => ReadBirBinaryOperation(source),
-        "cast" => ReadBirCast(source),
-        "isInst" => ReadBirIsInstance(source),
-        "isInstRef" => ReadBirInstanceOrNull(source),
-        "safeCastValue" => ReadBirSafeValueCast(source),
-        "concat" => ReadBirConcat(source),
-        "getType" => ReadBirRuntimeClass(source),
-        "nullableWrap" => ReadBirNullableWrap(source),
-        "arrayGet" => ReadBirArrayGet(source),
-        "arraySet" => ReadBirArraySet(source),
-        "arrayLen" => ReadBirArrayLength(source),
-        "newArray" => ReadBirNewArray(source),
-        "newArraySized" => ReadBirNewArraySized(source),
-        "newArrayInit" => ReadBirNewArrayInit(source),
-        "spreadConcat" => ReadBirSpreadConcat(source),
-        "default" => ReadBirDefaultValue(source),
-        "enumName" => ReadBirEnumName(source),
-        "enumOrdinal" => ReadBirEnumOrdinal(source),
-        "enumParse" => ReadBirEnumParse(source),
-        "objMethod" => ReadBirObjectMethod(source),
-        "callEval" => ReadBirCallEvaluation(source),
-        "defaultArg" => ReadBirDefaultArgument(source),
-        "callStatic" => ReadBirCallStatic(source),
-        "callInstance" => ReadBirCallInstance(source),
-        "irOperation" => ReadBirIrOperation(source),
-        "primitiveOperation" => ReadBirPrimitiveOperation(source),
-        "flagsOperation" => ReadBirFlagsOperation(source),
-        "functionInvoke" => ReadBirFunctionInvoke(source),
-        "callLocal" => ReadBirCallLocal(source),
-        "field" => ReadBirFieldGet(source),
-        "staticField" => ReadBirStaticFieldGet(source),
-        "setFieldExpr" => ReadBirFieldSetExpression(source),
-        "staticFieldSet" => ReadBirStaticFieldSet(source),
-        "lateinitGet" => ReadBirLateinitGet(source),
-        "lateinitIsInitialized" => ReadBirLateinitIsInitialized(source),
-        "defaultCarrier" => ReadBirDefaultCarrier(source),
-        "localFun" => ReadBirLocalFunction(source),
-        "clrEventAccessor" => ReadBirClrEventAccessor(source),
-        "newSam" => ReadBirNewSam(source),
-        "samConvert" => ReadBirSamConversion(source),
-        "newClosure" => ReadBirNewClosure(source),
-        "newDelegate" => ReadBirNewDelegate(source),
-        "newSuspendLambda" => ReadBirNewSuspendLambda(source),
-        "clrEventGet" => ReadBirEventGet(source),
-        "clrEventRaise" => ReadBirEventRaise(source),
-        "inlineLambda" => ReadBirInlineLambda(source),
-        "stackAlloc" => ReadBirStackAllocation(source),
-        "stackGet" => ReadBirStackGet(source),
-        "stackSet" => ReadBirStackSet(source),
-        "stackAsSpan" => ReadBirStackAsSpan(source),
-        "callInline" => ReadBirCallInline(source),
-        "newBoundDelegate" => ReadBirNewBoundDelegate(source),
-        "byrefOf" => ReadBirByRefOf(source),
-        "byrefLoad" => ReadBirByRefLoad(source),
-        "byrefStore" => ReadBirByRefStore(source),
-        "returnExpr" => ReadBirReturnExpression(source),
-        "unsupportedExpr" => ReadBirUnsupportedExpression(source),
-        "const" => ReadBirConstant(source),
-        "objEq" => ReadBirObjectEquals(source),
-        "exprStmt" => ReadBirExpressionStatement(source),
-        "throwExpr" => ReadBirThrowExpression(source),
-        "unaryOp" => ReadBirUnaryOperation(source),
-        "cond" => ReadBirConditional(source),
-        "nullableHasValue" => ReadBirNullableHasValue(source),
-        "nullableValue" => ReadBirNullableValue(source),
-        "enumValue" => ReadBirEnumValue(source),
-        "enumValues" => ReadBirEnumValues(source),
-        "enumEntries" => ReadBirEnumEntries(source),
-        "companionValue" => ReadBirCompanionValue(source),
-        "classRef" => ReadBirClassReference(source),
-        "typeOf" => ReadBirReflectedType(source),
-        "typeParameterOf" => ReadBirReflectedParameter(source),
-        "nullableNull" => ReadBirNullableNull(source),
-        "defaultArgParam" => ReadBirDefaultParameter(source),
-        "defaultArgReceiver" => ReadBirDefaultReceiver(source),
-        "bindRef" => ReadBirBindingReference(source),
-        "localFunRef" => ReadBirLocalFunctionReference(source),
-        "valueBlock" => ReadBirValueBlock(source),
-        "new" => ReadBirNew(source),
-        "throw" => ReadBirThrow(source),
-        "if" => ReadBirIf(source),
-        "return" => ReadBirReturn(source),
-        "setLocal" => ReadBirSetLocal(source),
-        "setField" => ReadBirSetField(source),
-        "block" => ReadBirBlock(source),
-        "brIf" => ReadBirBranchIf(source),
-        "try" => ReadBirTry(source),
-        "forArray" => ReadBirForArray(source),
-        "forIn" => ReadBirForIn(source),
-        "var" => ReadBirVariable(source),
-        "local" => ReadBirLocal(source),
-        "this" => ReadBirThis(source),
-        "sourcePoint" => ReadBirSourcePoint(source),
-        "break" => ReadBirBreak(source),
-        "continue" => ReadBirContinue(source),
-        "goto" => ReadBirGoto(source),
-        "label" => ReadBirLabel(source),
-        "while" => ReadBirWhile(source),
-        "for" => ReadBirFor(source),
-        "forRange" => ReadBirForRange(source),
-        "conv" => ReadBirConvert(source),
-        "methodDefinition" => ReadBirMethodDefinition(source),
-        "constructedMethodInfo" => ReadBirConstructedMethodInfo(source),
-        "fieldInfo" => ReadBirFieldInfo(source),
-        "newClr" => ReadBirNewClr(source),
-        "constrainedCall" => ReadBirConstrainedCall(source),
-        "clrGenericStatic" => ReadBirGenericStatic(source),
-        "clrGenericInstance" => ReadBirGenericInstance(source),
-        "clrStaticField" => ReadBirClrStaticField(source),
-        "clrEventAccessorImpl" => ReadBirEventAccessorBody(source),
-        "clrEventAdd" => ReadBirEventAdd(source),
-        "clrEventRemove" => ReadBirEventRemove(source),
-        "clrInstance" => ReadBirNativeInstance(source),
-        "clrStatic" => ReadBirNativeStatic(source),
-        "clrPropGet" => ReadBirPropertyGet(source),
-        "clrPropSet" => ReadBirPropertySet(source),
-        "delegateInvoke" => ReadBirDelegateInvoke(source),
-        "enumBits" => ReadBirEnumBits(source),
-        "newBoundClrDelegate" => ReadBirBoundClrDelegate(source),
-        "newClrStaticDelegate" => ReadBirClrStaticDelegate(source),
-        "constructorDefinition" => ReadBirConstructorDefinition(source),
+        "expressionQuote" => ReadBirExpressionQuote(source, bindings),
+        "binOp" => ReadBirBinaryOperation(source, bindings),
+        "cast" => ReadBirCast(source, bindings),
+        "isInst" => ReadBirIsInstance(source, bindings),
+        "isInstRef" => ReadBirInstanceOrNull(source, bindings),
+        "safeCastValue" => ReadBirSafeValueCast(source, bindings),
+        "concat" => ReadBirConcat(source, bindings),
+        "getType" => ReadBirRuntimeClass(source, bindings),
+        "nullableWrap" => ReadBirNullableWrap(source, bindings),
+        "arrayGet" => ReadBirArrayGet(source, bindings),
+        "arraySet" => ReadBirArraySet(source, bindings),
+        "arrayLen" => ReadBirArrayLength(source, bindings),
+        "newArray" => ReadBirNewArray(source, bindings),
+        "newArraySized" => ReadBirNewArraySized(source, bindings),
+        "newArrayInit" => ReadBirNewArrayInit(source, bindings),
+        "spreadConcat" => ReadBirSpreadConcat(source, bindings),
+        "default" => ReadBirDefaultValue(source, bindings),
+        "enumName" => ReadBirEnumName(source, bindings),
+        "enumOrdinal" => ReadBirEnumOrdinal(source, bindings),
+        "enumParse" => ReadBirEnumParse(source, bindings),
+        "objMethod" => ReadBirObjectMethod(source, bindings),
+        "callEval" => ReadBirCallEvaluation(source, bindings),
+        "defaultArg" => ReadBirDefaultArgument(source, bindings),
+        "callStatic" => ReadBirCallStatic(source, bindings),
+        "callInstance" => ReadBirCallInstance(source, bindings),
+        "irOperation" => ReadBirIrOperation(source, bindings),
+        "primitiveOperation" => ReadBirPrimitiveOperation(source, bindings),
+        "flagsOperation" => ReadBirFlagsOperation(source, bindings),
+        "functionInvoke" => ReadBirFunctionInvoke(source, bindings),
+        "callLocal" => ReadBirCallLocal(source, bindings),
+        "field" => ReadBirFieldGet(source, bindings),
+        "staticField" => ReadBirStaticFieldGet(source, bindings),
+        "setFieldExpr" => ReadBirFieldSetExpression(source, bindings),
+        "staticFieldSet" => ReadBirStaticFieldSet(source, bindings),
+        "lateinitGet" => ReadBirLateinitGet(source, bindings),
+        "lateinitIsInitialized" => ReadBirLateinitIsInitialized(source, bindings),
+        "defaultCarrier" => ReadBirDefaultCarrier(source, bindings),
+        "localFun" => ReadBirLocalFunction(source, bindings),
+        "clrEventAccessor" => ReadBirClrEventAccessor(source, bindings),
+        "newSam" => ReadBirNewSam(source, bindings),
+        "samConvert" => ReadBirSamConversion(source, bindings),
+        "newClosure" => ReadBirNewClosure(source, bindings),
+        "newDelegate" => ReadBirNewDelegate(source, bindings),
+        "newSuspendLambda" => ReadBirNewSuspendLambda(source, bindings),
+        "clrEventGet" => ReadBirEventGet(source, bindings),
+        "clrEventRaise" => ReadBirEventRaise(source, bindings),
+        "inlineLambda" => ReadBirInlineLambda(source, bindings),
+        "stackAlloc" => ReadBirStackAllocation(source, bindings),
+        "stackGet" => ReadBirStackGet(source, bindings),
+        "stackSet" => ReadBirStackSet(source, bindings),
+        "stackAsSpan" => ReadBirStackAsSpan(source, bindings),
+        "callInline" => ReadBirCallInline(source, bindings),
+        "newBoundDelegate" => ReadBirNewBoundDelegate(source, bindings),
+        "byrefOf" => ReadBirByRefOf(source, bindings),
+        "byrefLoad" => ReadBirByRefLoad(source, bindings),
+        "byrefStore" => ReadBirByRefStore(source, bindings),
+        "returnExpr" => ReadBirReturnExpression(source, bindings),
+        "unsupportedExpr" => ReadBirUnsupportedExpression(source, bindings),
+        "const" => ReadBirConstant(source, bindings),
+        "objEq" => ReadBirObjectEquals(source, bindings),
+        "exprStmt" => ReadBirExpressionStatement(source, bindings),
+        "throwExpr" => ReadBirThrowExpression(source, bindings),
+        "unaryOp" => ReadBirUnaryOperation(source, bindings),
+        "cond" => ReadBirConditional(source, bindings),
+        "nullableHasValue" => ReadBirNullableHasValue(source, bindings),
+        "nullableValue" => ReadBirNullableValue(source, bindings),
+        "enumValue" => ReadBirEnumValue(source, bindings),
+        "enumValues" => ReadBirEnumValues(source, bindings),
+        "enumEntries" => ReadBirEnumEntries(source, bindings),
+        "companionValue" => ReadBirCompanionValue(source, bindings),
+        "classRef" => ReadBirClassReference(source, bindings),
+        "typeOf" => ReadBirReflectedType(source, bindings),
+        "typeParameterOf" => ReadBirReflectedParameter(source, bindings),
+        "nullableNull" => ReadBirNullableNull(source, bindings),
+        "defaultArgParam" => ReadBirDefaultParameter(source, bindings),
+        "defaultArgReceiver" => ReadBirDefaultReceiver(source, bindings),
+        "bindRef" => ReadBirBindingReference(source, bindings),
+        "localFunRef" => ReadBirLocalFunctionReference(source, bindings),
+        "valueBlock" => ReadBirValueBlock(source, bindings),
+        "new" => ReadBirNew(source, bindings),
+        "throw" => ReadBirThrow(source, bindings),
+        "if" => ReadBirIf(source, bindings),
+        "return" => ReadBirReturn(source, bindings),
+        "setLocal" => ReadBirSetLocal(source, bindings),
+        "setField" => ReadBirSetField(source, bindings),
+        "block" => ReadBirBlock(source, bindings),
+        "brIf" => ReadBirBranchIf(source, bindings),
+        "try" => ReadBirTry(source, bindings),
+        "forArray" => ReadBirForArray(source, bindings),
+        "forIn" => ReadBirForIn(source, bindings),
+        "var" => ReadBirVariable(source, bindings),
+        "local" => ReadBirLocal(source, bindings),
+        "this" => ReadBirThis(source, bindings),
+        "sourcePoint" => ReadBirSourcePoint(source, bindings),
+        "break" => ReadBirBreak(source, bindings),
+        "continue" => ReadBirContinue(source, bindings),
+        "goto" => ReadBirGoto(source, bindings),
+        "label" => ReadBirLabel(source, bindings),
+        "while" => ReadBirWhile(source, bindings),
+        "for" => ReadBirFor(source, bindings),
+        "forRange" => ReadBirForRange(source, bindings),
+        "conv" => ReadBirConvert(source, bindings),
+        "methodDefinition" => ReadBirMethodDefinition(source, bindings),
+        "constructedMethodInfo" => ReadBirConstructedMethodInfo(source, bindings),
+        "fieldInfo" => ReadBirFieldInfo(source, bindings),
+        "newClr" => ReadBirNewClr(source, bindings),
+        "constrainedCall" => ReadBirConstrainedCall(source, bindings),
+        "clrGenericStatic" => ReadBirGenericStatic(source, bindings),
+        "clrGenericInstance" => ReadBirGenericInstance(source, bindings),
+        "clrStaticField" => ReadBirClrStaticField(source, bindings),
+        "clrEventAccessorImpl" => ReadBirEventAccessorBody(source, bindings),
+        "clrEventAdd" => ReadBirEventAdd(source, bindings),
+        "clrEventRemove" => ReadBirEventRemove(source, bindings),
+        "clrInstance" => ReadBirNativeInstance(source, bindings),
+        "clrStatic" => ReadBirNativeStatic(source, bindings),
+        "clrPropGet" => ReadBirPropertyGet(source, bindings),
+        "clrPropSet" => ReadBirPropertySet(source, bindings),
+        "delegateInvoke" => ReadBirDelegateInvoke(source, bindings),
+        "enumBits" => ReadBirEnumBits(source, bindings),
+        "newBoundClrDelegate" => ReadBirBoundClrDelegate(source, bindings),
+        "newClrStaticDelegate" => ReadBirClrStaticDelegate(source, bindings),
+        "constructorDefinition" => ReadBirConstructorDefinition(source, bindings),
         _ => throw new FormatException(),
     };
 
-    internal static IBirExpression ReadBirExpression(JsonNode source) => ReadNode(source) as IBirExpression ?? throw new FormatException();
-    internal static IBirStatement ReadBirStatement(JsonNode source) => ReadNode(source) as IBirStatement ?? throw new FormatException();
-    internal static IBirAttributeValue ReadBirAttributeValue(JsonNode source) =>
-        source.AsObject().ContainsKey("k") ? ReadBirExpression(source) :
-        source.AsObject().ContainsKey("bytes") ? ReadBirOpaqueBytes(source) : ReadBirAttributeLiteral(source);
+    internal static IBirExpression ReadBirExpression(JsonNode source) => ReadBirExpression(source, new BirLocalBindings.Reader());
+    static IBirExpression ReadBirExpression(JsonNode source, BirLocalBindings.Reader bindings) => ReadNode(source, bindings) as IBirExpression ?? throw new FormatException();
+    internal static IBirStatement ReadBirStatement(JsonNode source) => ReadBirStatement(source, new BirLocalBindings.Reader());
+    static IBirStatement ReadBirStatement(JsonNode source, BirLocalBindings.Reader bindings) => ReadNode(source, bindings) as IBirStatement ?? throw new FormatException();
+    internal static IBirAttributeValue ReadBirAttributeValue(JsonNode source) => ReadBirAttributeValue(source, new BirLocalBindings.Reader());
+    static IBirAttributeValue ReadBirAttributeValue(JsonNode source, BirLocalBindings.Reader bindings) =>
+        source.AsObject().ContainsKey("k") ? ReadBirExpression(source, bindings) :
+        source.AsObject().ContainsKey("bytes") ? ReadBirOpaqueBytes(source, bindings) : ReadBirAttributeLiteral(source, bindings);
 
-    internal static IBirTypeDeclaration ReadBirTypeDeclaration(JsonNode source) => source["kind"]?.GetValue<string>() switch
+    internal static IBirTypeDeclaration ReadBirTypeDeclaration(JsonNode source) => ReadBirTypeDeclaration(source, new BirLocalBindings.Reader());
+    static IBirTypeDeclaration ReadBirTypeDeclaration(JsonNode source, BirLocalBindings.Reader bindings) => source["kind"]?.GetValue<string>() switch
     {
-        "class" => ReadBirClassDefinition(source),
-        "struct" => ReadBirClassDefinition(source),
-        "delegate" => ReadBirClassDefinition(source),
-        "interface" => ReadBirInterfaceDefinition(source),
-        "enum" => ReadBirEnumDefinition(source),
+        "class" => ReadBirClassDefinition(source, bindings),
+        "struct" => ReadBirClassDefinition(source, bindings),
+        "delegate" => ReadBirClassDefinition(source, bindings),
+        "interface" => ReadBirInterfaceDefinition(source, bindings),
+        "enum" => ReadBirEnumDefinition(source, bindings),
         _ => throw new FormatException(),
     };
 

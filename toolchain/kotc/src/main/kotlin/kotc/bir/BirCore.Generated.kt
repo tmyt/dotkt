@@ -5,7 +5,8 @@ data class BirInheritedEventGetter(
     val kind: String,
     val selection: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
@@ -28,7 +29,8 @@ data class BirFileDeclaration(
     val kotlinMetadata: String? = null,
     val declarationAssembly: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"fileClass\":")
@@ -37,35 +39,35 @@ data class BirFileDeclaration(
         output.append('[')
         fields.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"methods\":")
         output.append('[')
         methods.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"properties\":")
         output.append('[')
         properties.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"types\":")
         output.append('[')
         types.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"refTypes\":")
         output.append('[')
         refTypes.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         kotlinMetadata?.let { value ->
@@ -89,28 +91,29 @@ data class BirExpressionQuote(
     val captures: List<BirQuoteCapture>,
     val span: BirSourceSpan? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"expressionQuote\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"input\":")
-        input.writeJson(output)
+        input.writeJson(output, localOrdinals)
         output.append(",\"result\":")
-        result.writeJson(output)
+        result.writeJson(output, localOrdinals)
         output.append(",\"parameterName\":")
         TypeNodeJson.writeString(parameterName, output)
         output.append(",\"tree\":")
-        tree.writeJson(output)
+        tree.writeJson(output, localOrdinals)
         output.append(",\"captures\":")
         output.append('[')
         captures.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         span?.let { value ->
             output.append(",\"span\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -121,13 +124,14 @@ data class BirQuoteCapture(
     val type: TypeNode,
     val cell: Boolean? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         cell?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"cell\":")
             output.append(value)
@@ -146,14 +150,15 @@ data class BirQuotedOperation(
     val binary: BirQuotedBinary? = null,
     val upcast: BirQuotedOperation? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         span?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"span\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         parameter?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"parameter\":")
@@ -161,7 +166,7 @@ data class BirQuotedOperation(
         }
         constant?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"constant\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         capture?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"capture\":")
@@ -169,15 +174,15 @@ data class BirQuotedOperation(
         }
         call?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"call\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         binary?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"binary\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         upcast?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"upcast\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -194,11 +199,12 @@ data class BirQuotedCall(
     val externalMember: BirExternalMemberBinding? = null,
     val receiver: BirQuotedOperation? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
-        owner.writeJson(output)
+        owner.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
         TypeNodeJson.writeString(name, output)
         property?.let { value ->
@@ -215,24 +221,24 @@ data class BirQuotedCall(
         }
         externalMember?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"externalMember\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         if (hasField) output.append(','); hasField = true; output.append("\"methodTypeArgs\":")
         output.append('[')
         methodTypeArgs.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         receiver?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"receiver\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         if (hasField) output.append(','); hasField = true; output.append("\"arguments\":")
         output.append('[')
         arguments.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -244,15 +250,16 @@ data class BirQuotedBinary(
     val left: BirQuotedOperation,
     val right: BirQuotedOperation
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"operator\":")
         TypeNodeJson.writeString(operator, output)
         if (hasField) output.append(','); hasField = true; output.append("\"left\":")
-        left.writeJson(output)
+        left.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"right\":")
-        right.writeJson(output)
+        right.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -262,14 +269,15 @@ data class BirBinaryOperation(
     val lhs: BirExpression,
     val rhs: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"binOp\"")
         output.append(",\"op\":")
         TypeNodeJson.writeString(op, output)
         output.append(",\"lhs\":")
-        lhs.writeJson(output)
+        lhs.writeJson(output, localOrdinals)
         output.append(",\"rhs\":")
-        rhs.writeJson(output)
+        rhs.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -280,20 +288,21 @@ data class BirCast(
     val reifiedTypeOperand: Boolean? = null,
     val erasedTypeOperand: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"cast\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         reifiedTypeOperand?.let { value ->
             output.append(",\"reifiedTypeOperand\":")
             output.append(value)
         }
         erasedTypeOperand?.let { value ->
             output.append(",\"erasedTypeOperand\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -302,12 +311,13 @@ data class BirIsInstance(
     val type: TypeNode,
     val e: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"isInst\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -318,20 +328,21 @@ data class BirInstanceOrNull(
     val reifiedTypeOperand: Boolean? = null,
     val erasedTypeOperand: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"isInstRef\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         reifiedTypeOperand?.let { value ->
             output.append(",\"reifiedTypeOperand\":")
             output.append(value)
         }
         erasedTypeOperand?.let { value ->
             output.append(",\"erasedTypeOperand\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -340,12 +351,13 @@ data class BirSafeValueCast(
     val elem: TypeNode,
     val e: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"safeCastValue\"")
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -353,13 +365,14 @@ data class BirSafeValueCast(
 data class BirConcat(
     val parts: List<BirExpression>
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"concat\"")
         output.append(",\"parts\":")
         output.append('[')
         parts.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -369,10 +382,11 @@ data class BirConcat(
 data class BirRuntimeClass(
     val e: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"getType\"")
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -381,12 +395,13 @@ data class BirNullableWrap(
     val elem: TypeNode,
     val e: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"nullableWrap\"")
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -395,12 +410,13 @@ data class BirArrayGet(
     val array: BirExpression,
     val index: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"arrayGet\"")
         output.append(",\"array\":")
-        array.writeJson(output)
+        array.writeJson(output, localOrdinals)
         output.append(",\"index\":")
-        index.writeJson(output)
+        index.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -410,14 +426,15 @@ data class BirArraySet(
     val index: BirExpression,
     val value: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"arraySet\"")
         output.append(",\"array\":")
-        array.writeJson(output)
+        array.writeJson(output, localOrdinals)
         output.append(",\"index\":")
-        index.writeJson(output)
+        index.writeJson(output, localOrdinals)
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -425,10 +442,11 @@ data class BirArraySet(
 data class BirArrayLength(
     val array: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"arrayLen\"")
         output.append(",\"array\":")
-        array.writeJson(output)
+        array.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -437,15 +455,16 @@ data class BirNewArray(
     val elem: TypeNode,
     val elems: List<BirExpression>
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"newArray\"")
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"elems\":")
         output.append('[')
         elems.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -456,12 +475,13 @@ data class BirNewArraySized(
     val elem: TypeNode,
     val size: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"newArraySized\"")
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"size\":")
-        size.writeJson(output)
+        size.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -471,14 +491,15 @@ data class BirNewArrayInit(
     val size: BirExpression,
     val init: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"newArrayInit\"")
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"size\":")
-        size.writeJson(output)
+        size.writeJson(output, localOrdinals)
         output.append(",\"init\":")
-        init.writeJson(output)
+        init.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -487,13 +508,14 @@ data class BirSpreadPart(
     val spread: Boolean,
     val e: BirExpression
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"spread\":")
         output.append(spread)
         if (hasField) output.append(','); hasField = true; output.append("\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -502,15 +524,16 @@ data class BirSpreadConcat(
     val elem: TypeNode,
     val parts: List<BirSpreadPart>
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"spreadConcat\"")
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"parts\":")
         output.append('[')
         parts.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -520,10 +543,11 @@ data class BirSpreadConcat(
 data class BirDefaultValue(
     val type: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"default\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -532,12 +556,13 @@ data class BirEnumName(
     val type: TypeNode,
     val e: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"enumName\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -546,12 +571,13 @@ data class BirEnumOrdinal(
     val e: BirExpression,
     val type: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"enumOrdinal\"")
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -560,12 +586,13 @@ data class BirEnumParse(
     val type: TypeNode,
     val arg: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"enumParse\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"arg\":")
-        arg.writeJson(output)
+        arg.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -575,15 +602,16 @@ data class BirObjectMethod(
     val recv: BirExpression,
     val arg: BirExpression? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"objMethod\"")
         output.append(",\"method\":")
         TypeNodeJson.writeString(method, output)
         output.append(",\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         arg?.let { value ->
             output.append(",\"arg\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -597,7 +625,8 @@ data class BirExternalMemberBinding(
     val conversionTarget: Boolean? = null,
     val iteratorProtocol: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
@@ -633,7 +662,8 @@ data class BirCallBinding(
     val role: String,
     val expr: BirExpression
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"id\":")
@@ -645,11 +675,11 @@ data class BirCallBinding(
         if (hasField) output.append(','); hasField = true; output.append("\"stable\":")
         output.append(stable)
         if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"role\":")
         TypeNodeJson.writeString(role, output)
         if (hasField) output.append(','); hasField = true; output.append("\"expr\":")
-        expr.writeJson(output)
+        expr.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -660,10 +690,11 @@ data class BirCallEvaluation(
     val expr: BirExpression,
     val semanticOwner: String? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"callEval\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         semanticOwner?.let { value ->
             output.append(",\"semanticOwner\":")
             TypeNodeJson.writeString(value, output)
@@ -672,11 +703,11 @@ data class BirCallEvaluation(
         output.append('[')
         bindings.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"expr\":")
-        expr.writeJson(output)
+        expr.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -686,7 +717,8 @@ data class BirDefaultArgument(
     val ownerType: TypeNode? = null,
     val nativeMethodKey: String? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"defaultArg\"")
         declarationId?.let { value ->
             output.append(",\"declarationId\":")
@@ -694,7 +726,7 @@ data class BirDefaultArgument(
         }
         ownerType?.let { value ->
             output.append(",\"ownerType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         nativeMethodKey?.let { value ->
             output.append(",\"nativeMethodKey\":")
@@ -714,11 +746,12 @@ data class BirInheritedOverrideTarget(
     val nativeEvent: BirNativeEventBinding? = null,
     val indirect: Boolean? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
-        owner.writeJson(output)
+        owner.writeJson(output, localOrdinals)
         declarationId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
             TypeNodeJson.writeString(value, output)
@@ -741,7 +774,7 @@ data class BirInheritedOverrideTarget(
         }
         nativeEvent?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         indirect?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"indirect\":")
@@ -768,11 +801,12 @@ data class BirOverride(
     val awaitBridge: Boolean? = null,
     val iteratorProtocol: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
-        owner.writeJson(output)
+        owner.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"member\":")
         TypeNodeJson.writeString(member, output)
         if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
@@ -788,7 +822,7 @@ data class BirOverride(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -810,7 +844,7 @@ data class BirOverride(
         }
         nativeEvent?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         eventDeclarationId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"eventDeclarationId\":")
@@ -877,7 +911,8 @@ sealed interface BirStaticTarget : BirValue {
         override val kind get() = "await"
         init { validateSelection() }
     }
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
@@ -890,16 +925,16 @@ sealed interface BirStaticTarget : BirValue {
             }
             is BirField.Value -> {
                 if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
-                present.value.writeJson(output)
+                present.value.writeJson(output, localOrdinals)
             }
         }
         ownerType?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"ownerType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         calleeOwner?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"calleeOwner\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         declarationId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
@@ -911,7 +946,7 @@ sealed interface BirStaticTarget : BirValue {
         }
         externalMember?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"externalMember\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         awaitProtocol?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"awaitProtocol\":")
@@ -919,7 +954,7 @@ sealed interface BirStaticTarget : BirValue {
         }
         awaitResult?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"awaitResult\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         anySlot?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"anySlot\":")
@@ -958,10 +993,11 @@ data class BirCallStatic(
     val awaitProtocol get() = target.awaitProtocol
     val awaitResult get() = target.awaitResult
     val anySlot get() = target.anySlot
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"callStatic\"")
         output.append(",\"target\":")
-        target.writeJson(output)
+        target.writeJson(output, localOrdinals)
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)
@@ -977,7 +1013,7 @@ data class BirCallStatic(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -986,7 +1022,7 @@ data class BirCallStatic(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -995,7 +1031,7 @@ data class BirCallStatic(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -1004,19 +1040,19 @@ data class BirCallStatic(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         ret?.let { value ->
             output.append(",\"ret\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append(",\"args\":")
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         suspendCall?.let { value ->
@@ -1029,7 +1065,7 @@ data class BirCallStatic(
         }
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")
@@ -1040,7 +1076,7 @@ data class BirCallStatic(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -1049,7 +1085,7 @@ data class BirCallStatic(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -1058,13 +1094,13 @@ data class BirCallStatic(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberReturnType?.let { value ->
             output.append(",\"memberReturnType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -1135,13 +1171,14 @@ sealed interface BirInstanceTarget : BirValue {
         override val kind get() = "objectSlot"
         init { validateSelection() }
     }
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
         TypeNodeJson.writeString(kind, output)
         if (hasField) output.append(','); hasField = true; output.append("\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         declarationId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
             TypeNodeJson.writeString(value, output)
@@ -1155,13 +1192,13 @@ sealed interface BirInstanceTarget : BirValue {
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         externalMember?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"externalMember\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         awaitProtocol?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"awaitProtocol\":")
@@ -1169,7 +1206,7 @@ sealed interface BirInstanceTarget : BirValue {
         }
         awaitResult?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"awaitResult\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         anySlot?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"anySlot\":")
@@ -1211,10 +1248,11 @@ data class BirCallInstance(
     val awaitProtocol get() = target.awaitProtocol
     val awaitResult get() = target.awaitResult
     val anySlot get() = target.anySlot
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"callInstance\"")
         output.append(",\"target\":")
-        target.writeJson(output)
+        target.writeJson(output, localOrdinals)
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)
@@ -1224,7 +1262,7 @@ data class BirCallInstance(
             output.append(value)
         }
         output.append(",\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         output.append(",\"method\":")
         TypeNodeJson.writeString(method, output)
         prop?.let { value ->
@@ -1236,7 +1274,7 @@ data class BirCallInstance(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -1245,7 +1283,7 @@ data class BirCallInstance(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -1254,7 +1292,7 @@ data class BirCallInstance(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -1263,23 +1301,23 @@ data class BirCallInstance(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         dynRet?.let { value ->
             output.append(",\"dynRet\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         ret?.let { value ->
             output.append(",\"ret\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append(",\"args\":")
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         suspendCall?.let { value ->
@@ -1296,7 +1334,7 @@ data class BirCallInstance(
         }
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")
@@ -1307,7 +1345,7 @@ data class BirCallInstance(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -1316,7 +1354,7 @@ data class BirCallInstance(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -1325,13 +1363,13 @@ data class BirCallInstance(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberReturnType?.let { value ->
             output.append(",\"memberReturnType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -1342,7 +1380,8 @@ data class BirIrOperation(
     val args: List<BirExpression>,
     val sty: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"irOperation\"")
         output.append(",\"op\":")
         TypeNodeJson.writeString(op, output)
@@ -1350,12 +1389,12 @@ data class BirIrOperation(
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -1370,33 +1409,34 @@ data class BirPrimitiveOperation(
     val ret: TypeNode,
     val sty: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"primitiveOperation\"")
         output.append(",\"op\":")
         TypeNodeJson.writeString(op, output)
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         output.append(",\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         output.append(",\"args\":")
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"sig\":")
         output.append('[')
         sig.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"ret\":")
-        ret.writeJson(output)
+        ret.writeJson(output, localOrdinals)
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -1411,33 +1451,34 @@ data class BirFlagsOperation(
     val ret: TypeNode,
     val sty: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"flagsOperation\"")
         output.append(",\"op\":")
         TypeNodeJson.writeString(op, output)
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         output.append(",\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         output.append(",\"args\":")
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"argTypes\":")
         output.append('[')
         argTypes.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"ret\":")
-        ret.writeJson(output)
+        ret.writeJson(output, localOrdinals)
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -1449,22 +1490,23 @@ data class BirFunctionInvoke(
     val args: List<BirExpression>,
     val sty: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"functionInvoke\"")
         output.append(",\"invokedType\":")
-        invokedType.writeJson(output)
+        invokedType.writeJson(output, localOrdinals)
         output.append(",\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         output.append(",\"args\":")
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -1479,7 +1521,8 @@ data class BirCallLocal(
     val sty: TypeNode? = null,
     val suspendCall: Boolean? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"callLocal\"")
         output.append(",\"id\":")
         TypeNodeJson.writeString(id, output)
@@ -1488,7 +1531,7 @@ data class BirCallLocal(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -1496,7 +1539,7 @@ data class BirCallLocal(
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         typeArgs?.let { value ->
@@ -1504,17 +1547,17 @@ data class BirCallLocal(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         ret?.let { value ->
             output.append(",\"ret\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         suspendCall?.let { value ->
             output.append(",\"suspendCall\":")
@@ -1539,16 +1582,17 @@ data class BirFieldGet(
     val memberType: TypeNode? = null,
     val nativeFieldKey: String? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"field\"")
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)
         }
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         output.append(",\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         output.append(",\"name\":")
         TypeNodeJson.writeString(name, output)
         sourceFieldId?.let { value ->
@@ -1565,11 +1609,11 @@ data class BirFieldGet(
         }
         ret?.let { value ->
             output.append(",\"ret\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")
@@ -1580,13 +1624,13 @@ data class BirFieldGet(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberType?.let { value ->
             output.append(",\"memberType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         nativeFieldKey?.let { value ->
             output.append(",\"nativeFieldKey\":")
@@ -1610,7 +1654,8 @@ data class BirStaticFieldGet(
     val memberType: TypeNode? = null,
     val nativeFieldKey: String? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"staticField\"")
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
@@ -1618,10 +1663,10 @@ data class BirStaticFieldGet(
         }
         ret?.let { value ->
             output.append(",\"ret\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         name?.let { value ->
             output.append(",\"name\":")
             TypeNodeJson.writeString(value, output)
@@ -1632,7 +1677,7 @@ data class BirStaticFieldGet(
         }
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         sourceFieldId?.let { value ->
             output.append(",\"sourceFieldId\":")
@@ -1651,13 +1696,13 @@ data class BirStaticFieldGet(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberType?.let { value ->
             output.append(",\"memberType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         nativeFieldKey?.let { value ->
             output.append(",\"nativeFieldKey\":")
@@ -1680,20 +1725,21 @@ data class BirFieldSetExpression(
     val memberType: TypeNode? = null,
     val nativeFieldKey: String? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"setFieldExpr\"")
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)
         }
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         output.append(",\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         output.append(",\"name\":")
         TypeNodeJson.writeString(name, output)
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         outer?.let { value ->
             output.append(",\"outer\":")
             output.append(value)
@@ -1711,13 +1757,13 @@ data class BirFieldSetExpression(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberType?.let { value ->
             output.append(",\"memberType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         nativeFieldKey?.let { value ->
             output.append(",\"nativeFieldKey\":")
@@ -1739,18 +1785,19 @@ data class BirStaticFieldSet(
     val memberType: TypeNode? = null,
     val nativeFieldKey: String? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"staticFieldSet\"")
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)
         }
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         output.append(",\"name\":")
         TypeNodeJson.writeString(name, output)
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         companionReceiver?.let { value ->
             output.append(",\"companionReceiver\":")
             TypeNodeJson.writeString(value.toJson(), output)
@@ -1768,13 +1815,13 @@ data class BirStaticFieldSet(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberType?.let { value ->
             output.append(",\"memberType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         nativeFieldKey?.let { value ->
             output.append(",\"nativeFieldKey\":")
@@ -1796,17 +1843,18 @@ data class BirLateinitGet(
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberType: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"lateinitGet\"")
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         static?.let { value ->
             output.append(",\"static\":")
             output.append(value)
         }
         recv?.let { value ->
             output.append(",\"recv\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append(",\"name\":")
         TypeNodeJson.writeString(name, output)
@@ -1816,7 +1864,7 @@ data class BirLateinitGet(
         }
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         sourceFieldId?.let { value ->
             output.append(",\"sourceFieldId\":")
@@ -1831,13 +1879,13 @@ data class BirLateinitGet(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberType?.let { value ->
             output.append(",\"memberType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -1848,17 +1896,18 @@ data class BirLateinitIsInitialized(
     val ownerType: TypeNode? = null,
     val recv: BirExpression? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"lateinitIsInitialized\"")
         output.append(",\"lateinitDeclarationId\":")
         TypeNodeJson.writeString(lateinitDeclarationId, output)
         ownerType?.let { value ->
             output.append(",\"ownerType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         recv?.let { value ->
             output.append(",\"recv\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -1889,7 +1938,8 @@ data class BirModifiers(
     val isInner: Boolean? = null,
     val isData: Boolean? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         isInline?.let { value ->
@@ -1992,13 +2042,14 @@ data class BirDefaultBody(
     val index: Int,
     val body: BirExpression
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"index\":")
         output.append(index)
         if (hasField) output.append(','); hasField = true; output.append("\"body\":")
-        body.writeJson(output)
+        body.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -2009,7 +2060,8 @@ data class BirAttributeNamedArgument(
     val type: TypeNode,
     val value: BirExpression
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
@@ -2017,9 +2069,9 @@ data class BirAttributeNamedArgument(
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
         TypeNodeJson.writeString(name, output)
         if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -2033,11 +2085,12 @@ data class BirAttribute(
     val constructorDeclarationId: String? = null,
     val constructorNativeKey: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"attr\":")
-        attr.writeJson(output)
+        attr.writeJson(output, localOrdinals)
         attrClr?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"attrClr\":")
             output.append(value)
@@ -2046,14 +2099,14 @@ data class BirAttribute(
         output.append('[')
         argTypes.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"args\":")
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         namedArgs?.let { value ->
@@ -2061,7 +2114,7 @@ data class BirAttribute(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2079,6 +2132,7 @@ data class BirAttribute(
 
 data class BirParameter(
     val name: String,
+    val binding: BirLocalBinding,
     val type: TypeNode,
     val outer: Boolean? = null,
     val mods: BirModifiers? = null,
@@ -2088,28 +2142,31 @@ data class BirParameter(
     val sharedCellType: TypeNode? = null,
     val attrs: List<BirAttribute>? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
         TypeNodeJson.writeString(name, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"binding\":")
+        output.append(localOrdinals.ordinal(binding))
         if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         outer?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"outer\":")
             output.append(value)
         }
         mods?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"mods\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         defaultValue?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"default\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         defaultBir?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"defaultBir\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         ctxFnType?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"ctxFnType\":")
@@ -2117,14 +2174,14 @@ data class BirParameter(
         }
         sharedCellType?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"sharedCellType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         attrs?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"attrs\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2136,15 +2193,16 @@ data class BirDefaultCarrier(
     val expr: BirExpression,
     val lifted: List<BirFunctionDeclaration>
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"defaultCarrier\"")
         output.append(",\"expr\":")
-        expr.writeJson(output)
+        expr.writeJson(output, localOrdinals)
         output.append(",\"lifted\":")
         output.append('[')
         lifted.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -2155,12 +2213,13 @@ data class BirLocalFunction(
     val id: String,
     val decl: BirFunctionDeclaration
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"localFun\"")
         output.append(",\"id\":")
         TypeNodeJson.writeString(id, output)
         output.append(",\"decl\":")
-        decl.writeJson(output)
+        decl.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -2178,11 +2237,12 @@ data class BirInheritedImplementation(
     val awaitResult: TypeNode? = null,
     val nativeEvent: BirNativeEventBinding? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
-        owner.writeJson(output)
+        owner.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"member\":")
         TypeNodeJson.writeString(member, output)
         if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
@@ -2193,7 +2253,7 @@ data class BirInheritedImplementation(
         output.append('[')
         typeParams.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         sig?.let { value ->
@@ -2201,7 +2261,7 @@ data class BirInheritedImplementation(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2219,11 +2279,11 @@ data class BirInheritedImplementation(
         }
         awaitResult?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"awaitResult\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         nativeEvent?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -2234,7 +2294,8 @@ data class BirDeclarationPosition(
     val l: Int? = null,
     val c: Int? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"f\":")
@@ -2289,7 +2350,8 @@ data class BirFunctionDeclaration(
     val payloadLift: Boolean? = null,
     val versionOverload: Boolean? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         name?.let { value ->
@@ -2320,16 +2382,16 @@ data class BirFunctionDeclaration(
         output.append('[')
         params.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"ret\":")
-        ret.writeJson(output)
+        ret.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"body\":")
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         typeParams?.let { value ->
@@ -2337,7 +2399,7 @@ data class BirFunctionDeclaration(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2351,18 +2413,18 @@ data class BirFunctionDeclaration(
         }
         mods?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"mods\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         suspendRet?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"suspendRet\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         overrides?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"overrides\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2407,13 +2469,13 @@ data class BirFunctionDeclaration(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         pos?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"pos\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         propertyName?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"propertyName\":")
@@ -2433,7 +2495,7 @@ data class BirFunctionDeclaration(
         }
         inheritedEventGetter?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"inheritedEventGetter\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         fakeOverride?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"fakeOverride\":")
@@ -2441,14 +2503,14 @@ data class BirFunctionDeclaration(
         }
         inheritedImplementation?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"inheritedImplementation\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         syntheticTypeArgs?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"_syntheticTypeArgs\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2482,14 +2544,15 @@ data class BirConstructor(
     val versionOverload: Boolean? = null,
     val preStmts: List<BirStatement>? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"params\":")
         output.append('[')
         params.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"baseArgs\":")
@@ -2498,7 +2561,7 @@ data class BirConstructor(
             output.append('[')
             baseArgs.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2507,7 +2570,7 @@ data class BirConstructor(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2522,7 +2585,7 @@ data class BirConstructor(
                 output.append('[')
                 present.value.forEachIndexed { index0, item0 ->
                     if (index0 > 0) output.append(',')
-                    item0.writeJson(output)
+                    item0.writeJson(output, localOrdinals)
                 }
                 output.append(']')
             }
@@ -2532,7 +2595,7 @@ data class BirConstructor(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2565,7 +2628,7 @@ data class BirConstructor(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2573,7 +2636,7 @@ data class BirConstructor(
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         primary?.let { value ->
@@ -2589,7 +2652,7 @@ data class BirConstructor(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2632,13 +2695,14 @@ data class BirFieldDeclaration(
     val executableFieldId: String? = null,
     val valueClassStorage: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
         TypeNodeJson.writeString(name, output)
         if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         isStatic?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"static\":")
             output.append(value)
@@ -2663,7 +2727,7 @@ data class BirFieldDeclaration(
             }
             is BirField.Value -> {
                 if (hasField) output.append(','); hasField = true; output.append("\"init\":")
-                present.value.writeJson(output)
+                present.value.writeJson(output, localOrdinals)
             }
         }
         vis?.let { value ->
@@ -2707,7 +2771,7 @@ data class BirFieldDeclaration(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2756,7 +2820,7 @@ data class BirFieldDeclaration(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2790,18 +2854,19 @@ data class BirRefTypeDeclaration(
     val typeParams: List<TypeParameterDeclaration>,
     val sourceFieldId: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
         TypeNodeJson.writeString(name, output)
         if (hasField) output.append(','); hasField = true; output.append("\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"typeParams\":")
         output.append('[')
         typeParams.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         sourceFieldId?.let { value ->
@@ -2821,13 +2886,14 @@ data class BirPropertyDeclaration(
     val overrides: List<BirOverride>? = null,
     val attrs: List<BirAttribute>? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
         TypeNodeJson.writeString(name, output)
         if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"kotlinAccessors\":")
         output.append('[')
         kotlinAccessors.forEachIndexed { index0, item0 ->
@@ -2846,7 +2912,7 @@ data class BirPropertyDeclaration(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2855,7 +2921,7 @@ data class BirPropertyDeclaration(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2878,7 +2944,8 @@ data class BirInterfaceDefinition(
     val typeParams: List<TypeParameterDeclaration>? = null,
     val definitionKey: String? = null
 ) : BirTypeDeclaration {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
@@ -2895,62 +2962,62 @@ data class BirInterfaceDefinition(
         }
         mods?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"mods\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         typeParams?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"typeParams\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         if (hasField) output.append(','); hasField = true; output.append("\"base\":")
         if (base == null) output.append("null")
         else {
-            base.writeJson(output)
+            base.writeJson(output, localOrdinals)
         }
         if (hasField) output.append(','); hasField = true; output.append("\"interfaces\":")
         output.append('[')
         interfaces.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"fields\":")
         output.append('[')
         fields.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"ctors\":")
         output.append('[')
         ctors.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"methods\":")
         output.append('[')
         methods.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"properties\":")
         output.append('[')
         properties.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"attrs\":")
         output.append('[')
         attrs.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         definitionKey?.let { value ->
@@ -2967,7 +3034,8 @@ data class BirEnumEntryDeclaration(
     val value: String? = null,
     val attrs: List<BirAttribute>? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
@@ -2983,7 +3051,7 @@ data class BirEnumEntryDeclaration(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -2994,11 +3062,12 @@ data class BirEnumEntryDeclaration(
 data class BirClrEnumDeclaration(
     val underlying: TypeNode
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"underlying\":")
-        underlying.writeJson(output)
+        underlying.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -3013,7 +3082,8 @@ data class BirEnumDefinition(
     val pos: BirDeclarationPosition? = null,
     val definitionKey: String? = null
 ) : BirTypeDeclaration {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
@@ -3030,25 +3100,25 @@ data class BirEnumDefinition(
         }
         clrEnum?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"clrEnum\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         if (hasField) output.append(','); hasField = true; output.append("\"entries\":")
         output.append('[')
         entries.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"attrs\":")
         output.append('[')
         attrs.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         pos?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"pos\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         definitionKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"definitionKey\":")
@@ -3091,7 +3161,8 @@ data class BirClassDefinition(
     val clrClassAbi: Boolean? = null,
     val definitionKey: String? = null
 ) : BirTypeDeclaration {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
@@ -3105,7 +3176,7 @@ data class BirClassDefinition(
         if (hasField) output.append(','); hasField = true; output.append("\"base\":")
         if (base == null) output.append("null")
         else {
-            base.writeJson(output)
+            base.writeJson(output, localOrdinals)
         }
         localClassifierName?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"localClassifierName\":")
@@ -3113,14 +3184,14 @@ data class BirClassDefinition(
         }
         companionCaptureOwner?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"companionCaptureOwner\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         typeParams?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"typeParams\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3132,28 +3203,28 @@ data class BirClassDefinition(
         output.append('[')
         interfaces.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"fields\":")
         output.append('[')
         fields.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"ctors\":")
         output.append('[')
         ctors.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"methods\":")
         output.append('[')
         methods.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         isAbstract?.let { value ->
@@ -3166,14 +3237,14 @@ data class BirClassDefinition(
         }
         mods?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"mods\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         properties?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"properties\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3182,13 +3253,13 @@ data class BirClassDefinition(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         pos?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"pos\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         staticSemanticOwner?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"staticSemanticOwner\":")
@@ -3204,14 +3275,14 @@ data class BirClassDefinition(
         }
         kotlinCompanion?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"kotlinCompanion\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         inheritedDefaultAccessors?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"inheritedDefaultAccessors\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3220,7 +3291,7 @@ data class BirClassDefinition(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3229,20 +3300,20 @@ data class BirClassDefinition(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         iteratorImplementation?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"iteratorImplementation\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         clrEvents?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"clrEvents\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3251,7 +3322,7 @@ data class BirClassDefinition(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3261,7 +3332,7 @@ data class BirClassDefinition(
         }
         richEnum?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"richEnum\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         clrClassAbi?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"clrClassAbi\":")
@@ -3280,7 +3351,8 @@ data class BirKotlinCompanion(
     val name: String,
     val visibility: String
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
@@ -3297,7 +3369,8 @@ data class BirRichEnumEntry(
     val name: String,
     val field: String
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
@@ -3315,14 +3388,15 @@ data class BirRichEnumDeclaration(
     val values: String,
     val valueOf: String
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"entries\":")
         output.append('[')
         entries.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
@@ -3345,7 +3419,8 @@ data class BirInheritedDefaultAccessor(
     val implementation: BirInheritedImplementation,
     val overrides: List<BirOverride>? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"propertyName\":")
@@ -3356,22 +3431,22 @@ data class BirInheritedDefaultAccessor(
         output.append('[')
         params.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"ret\":")
-        ret.writeJson(output)
+        ret.writeJson(output, localOrdinals)
         overrides?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"overrides\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         if (hasField) output.append(','); hasField = true; output.append("\"implementation\":")
-        implementation.writeJson(output)
+        implementation.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -3383,7 +3458,8 @@ data class BirInheritedDefaultMethod(
     val implementation: BirInheritedImplementation,
     val overrides: List<BirOverride>? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"member\":")
@@ -3392,22 +3468,22 @@ data class BirInheritedDefaultMethod(
         output.append('[')
         params.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"ret\":")
-        ret.writeJson(output)
+        ret.writeJson(output, localOrdinals)
         overrides?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"overrides\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         if (hasField) output.append(','); hasField = true; output.append("\"implementation\":")
-        implementation.writeJson(output)
+        implementation.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -3424,7 +3500,8 @@ data class BirInheritedClassMethod(
     val mods: BirModifiers? = null,
     val overrides: List<BirOverride>? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"member\":")
@@ -3433,11 +3510,11 @@ data class BirInheritedClassMethod(
         output.append('[')
         params.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"ret\":")
-        ret.writeJson(output)
+        ret.writeJson(output, localOrdinals)
         propertyName?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"propertyName\":")
             TypeNodeJson.writeString(value, output)
@@ -3455,25 +3532,25 @@ data class BirInheritedClassMethod(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         mods?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"mods\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         overrides?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"overrides\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         if (hasField) output.append(','); hasField = true; output.append("\"inheritedImplementation\":")
-        inheritedImplementation.writeJson(output)
+        inheritedImplementation.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -3489,7 +3566,8 @@ data class BirClrEventBacking(
     val classOverrideOwner: TypeNode? = null,
     val policyField: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"k\":")
@@ -3503,7 +3581,7 @@ data class BirClrEventBacking(
         if (hasField) output.append(','); hasField = true; output.append("\"eventDeclarationId\":")
         TypeNodeJson.writeString(eventDeclarationId, output)
         if (hasField) output.append(','); hasField = true; output.append("\"handlerType\":")
-        handlerType.writeJson(output)
+        handlerType.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"modality\":")
         TypeNodeJson.writeString(modality, output)
         classOverrideEventDeclarationId?.let { value ->
@@ -3512,7 +3590,7 @@ data class BirClrEventBacking(
         }
         classOverrideOwner?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"classOverrideOwner\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         policyField?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"policyField\":")
@@ -3531,7 +3609,8 @@ data class BirClrEventForwarder(
     val targetEventDeclarationId: String? = null,
     val nativeEvent: BirNativeEventBinding? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
@@ -3545,12 +3624,12 @@ data class BirClrEventForwarder(
             TypeNodeJson.writeString(value, output)
         }
         if (hasField) output.append(','); hasField = true; output.append("\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         nativeEvent?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeEvent\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -3560,7 +3639,8 @@ data class BirClrEventAccessor(
     val kind: String,
     val eventDeclarationId: String
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"clrEventAccessor\"")
         output.append(",\"kind\":")
         TypeNodeJson.writeString(kind, output)
@@ -3576,15 +3656,16 @@ data class BirNewSam(
     val synthClass: BirClassDefinition,
     val typeArgs: List<TypeNode>? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"newSam\"")
         output.append(",\"samType\":")
-        samType.writeJson(output)
+        samType.writeJson(output, localOrdinals)
         output.append(",\"captures\":")
         output.append('[')
         captures.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         typeArgs?.let { value ->
@@ -3592,12 +3673,12 @@ data class BirNewSam(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         output.append(",\"synthClass\":")
-        synthClass.writeJson(output)
+        synthClass.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -3607,14 +3688,15 @@ data class BirSamConversion(
     val funcType: TypeNode,
     val e: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"samConvert\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"funcType\":")
-        funcType.writeJson(output)
+        funcType.writeJson(output, localOrdinals)
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -3622,16 +3704,22 @@ data class BirSamConversion(
 data class BirCaptureDescriptor(
     val name: String,
     val type: TypeNode,
+    val binding: BirLocalBinding? = null,
     val outer: Boolean? = null,
     val sourceFieldId: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
         TypeNodeJson.writeString(name, output)
         if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
+        binding?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"binding\":")
+            output.append(localOrdinals.ordinal(value))
+        }
         outer?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"outer\":")
             output.append(value)
@@ -3653,7 +3741,8 @@ data class BirClosureDefinition(
     val typeParams: List<TypeParameterDeclaration>? = null,
     val semanticOwner: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
@@ -3662,23 +3751,23 @@ data class BirClosureDefinition(
         output.append('[')
         fields.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"params\":")
         output.append('[')
         params.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         if (hasField) output.append(','); hasField = true; output.append("\"ret\":")
-        ret.writeJson(output)
+        ret.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"body\":")
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         typeParams?.let { value ->
@@ -3686,7 +3775,7 @@ data class BirClosureDefinition(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3706,32 +3795,33 @@ data class BirNewClosure(
     val synthClass: BirClosureDefinition,
     val typeArgs: List<TypeNode>? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"newClosure\"")
         output.append(",\"closureType\":")
-        closureType.writeJson(output)
+        closureType.writeJson(output, localOrdinals)
         output.append(",\"captures\":")
         output.append('[')
         captures.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"method\":")
         TypeNodeJson.writeString(method, output)
         output.append(",\"funcType\":")
-        funcType.writeJson(output)
+        funcType.writeJson(output, localOrdinals)
         typeArgs?.let { value ->
             output.append(",\"typeArgs\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         output.append(",\"synthClass\":")
-        synthClass.writeJson(output)
+        synthClass.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -3745,18 +3835,19 @@ data class BirNewDelegate(
     val companionReceiver: TypeNode? = null,
     val declarationId: String? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"newDelegate\"")
         output.append(",\"method\":")
         TypeNodeJson.writeString(method, output)
         output.append(",\"funcType\":")
-        funcType.writeJson(output)
+        funcType.writeJson(output, localOrdinals)
         sig?.let { value ->
             output.append(",\"sig\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3765,13 +3856,13 @@ data class BirNewDelegate(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         calleeOwner?.let { value ->
             output.append(",\"calleeOwner\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         companionReceiver?.let { value ->
             output.append(",\"companionReceiver\":")
@@ -3798,7 +3889,8 @@ data class BirNewSuspendLambda(
     val externalCompanionOwner: TypeNode? = null,
     val companionCaptureOwner: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"newSuspendLambda\"")
         output.append(",\"arity\":")
         output.append(arity)
@@ -3806,30 +3898,30 @@ data class BirNewSuspendLambda(
         output.append('[')
         captures.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"capValues\":")
         output.append('[')
         capValues.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"params\":")
         output.append('[')
         params.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"suspendRet\":")
-        suspendRet.writeJson(output)
+        suspendRet.writeJson(output, localOrdinals)
         output.append(",\"typeParams\":")
         output.append('[')
         typeParams.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         typeArgs?.let { value ->
@@ -3837,7 +3929,7 @@ data class BirNewSuspendLambda(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3845,18 +3937,18 @@ data class BirNewSuspendLambda(
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"funcType\":")
-        funcType.writeJson(output)
+        funcType.writeJson(output, localOrdinals)
         externalCompanionOwner?.let { value ->
             output.append(",\"externalCompanionOwner\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         companionCaptureOwner?.let { value ->
             output.append(",\"companionCaptureOwner\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -3868,7 +3960,8 @@ data class BirNativeEventBinding(
     val raiseKey: String? = null,
     val declaringOwner: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"addKey\":")
@@ -3900,7 +3993,8 @@ data class BirEventGet(
     val overrides: List<BirOverride>? = null,
     val companionReceiver: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"clrEventGet\"")
         eventDeclarationId?.let { value ->
             output.append(",\"eventDeclarationId\":")
@@ -3908,14 +4002,14 @@ data class BirEventGet(
         }
         nativeEvent?.let { value ->
             output.append(",\"nativeEvent\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         companionCall?.let { value ->
             output.append(",\"companionCall\":")
             output.append(value)
         }
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"name\":")
         TypeNodeJson.writeString(name, output)
         output.append(",\"static\":")
@@ -3928,12 +4022,12 @@ data class BirEventGet(
             }
             is BirField.Value -> {
                 output.append(",\"recv\":")
-                present.value.writeJson(output)
+                present.value.writeJson(output, localOrdinals)
             }
         }
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")
@@ -3944,7 +4038,7 @@ data class BirEventGet(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -3967,10 +4061,11 @@ data class BirEventRaise(
     val args: List<BirExpression>? = null,
     val packedArgs: BirExpression? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"clrEventRaise\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"event\":")
         TypeNodeJson.writeString(event, output)
         eventDeclarationId?.let { value ->
@@ -3979,7 +4074,7 @@ data class BirEventRaise(
         }
         nativeEvent?.let { value ->
             output.append(",\"nativeEvent\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append(",\"static\":")
         output.append(isStatic)
@@ -3987,20 +4082,20 @@ data class BirEventRaise(
         output.append(superCall)
         recv?.let { value ->
             output.append(",\"recv\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         args?.let { value ->
             output.append(",\"args\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         packedArgs?.let { value ->
             output.append(",\"packedArgs\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -4008,52 +4103,62 @@ data class BirEventRaise(
 
 data class BirLambdaParameter(
     val name: String,
+    val binding: BirLocalBinding,
     val type: TypeNode
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"name\":")
         TypeNodeJson.writeString(name, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"binding\":")
+        output.append(localOrdinals.ordinal(binding))
         if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
 
 data class BirInlineCapture(
-    val name: String,
+    val mode: String,
     val type: TypeNode,
     val value: BirExpression,
-    val outer: Boolean? = null,
+    val binding: BirLocalBinding? = null,
+    val name: String? = null,
     val sharedCellType: TypeNode? = null,
     val sharedCellTypeParams: List<TypeParameterDeclaration>? = null,
     val sharedCellStorageId: String? = null,
     val sharedCellConstructorId: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
-        if (hasField) output.append(','); hasField = true; output.append("\"name\":")
-        TypeNodeJson.writeString(name, output)
-        if (hasField) output.append(','); hasField = true; output.append("\"type\":")
-        type.writeJson(output)
-        outer?.let { value ->
-            if (hasField) output.append(','); hasField = true; output.append("\"outer\":")
-            output.append(value)
+        if (hasField) output.append(','); hasField = true; output.append("\"mode\":")
+        TypeNodeJson.writeString(mode, output)
+        binding?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"binding\":")
+            output.append(localOrdinals.ordinal(value))
         }
+        name?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"name\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        if (hasField) output.append(','); hasField = true; output.append("\"type\":")
+        type.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         sharedCellType?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"sharedCellType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         sharedCellTypeParams?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"sharedCellTypeParams\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4075,31 +4180,32 @@ data class BirInlineLambda(
     val body: List<BirStatement>,
     val result: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"inlineLambda\"")
         output.append(",\"params\":")
         output.append('[')
         params.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"captures\":")
         output.append('[')
         captures.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"body\":")
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"result\":")
-        result.writeJson(output)
+        result.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4108,12 +4214,13 @@ data class BirStackAllocation(
     val count: BirExpression,
     val elem: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"stackAlloc\"")
         output.append(",\"count\":")
-        count.writeJson(output)
+        count.writeJson(output, localOrdinals)
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4124,16 +4231,17 @@ data class BirStackGet(
     val index: BirExpression,
     val elem: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"stackGet\"")
         output.append(",\"ptr\":")
-        ptr.writeJson(output)
+        ptr.writeJson(output, localOrdinals)
         output.append(",\"len\":")
-        len.writeJson(output)
+        len.writeJson(output, localOrdinals)
         output.append(",\"index\":")
-        index.writeJson(output)
+        index.writeJson(output, localOrdinals)
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4145,18 +4253,19 @@ data class BirStackSet(
     val elem: TypeNode,
     val value: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"stackSet\"")
         output.append(",\"ptr\":")
-        ptr.writeJson(output)
+        ptr.writeJson(output, localOrdinals)
         output.append(",\"len\":")
-        len.writeJson(output)
+        len.writeJson(output, localOrdinals)
         output.append(",\"index\":")
-        index.writeJson(output)
+        index.writeJson(output, localOrdinals)
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4166,14 +4275,15 @@ data class BirStackAsSpan(
     val len: BirExpression,
     val elem: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"stackAsSpan\"")
         output.append(",\"ptr\":")
-        ptr.writeJson(output)
+        ptr.writeJson(output, localOrdinals)
         output.append(",\"len\":")
-        len.writeJson(output)
+        len.writeJson(output, localOrdinals)
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4183,23 +4293,24 @@ data class BirInlineReceivers(
     val dispatch: BirExpression? = null,
     val dispatchTypeArgs: List<TypeNode>? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         extension?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"extension\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         dispatch?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"dispatch\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         dispatchTypeArgs?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"dispatchTypeArgs\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4220,14 +4331,15 @@ data class BirCallInline(
     val semanticOwner: String? = null,
     val companionReceiver: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"callInline\"")
         output.append(",\"callee\":")
         TypeNodeJson.writeString(callee, output)
         output.append(",\"owner\":")
         if (owner == null) output.append("null")
         else {
-            owner.writeJson(output)
+            owner.writeJson(output, localOrdinals)
         }
         output.append(",\"pc\":")
         output.append(pc)
@@ -4237,23 +4349,23 @@ data class BirCallInline(
         output.append('[')
         typeArgs.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"recvs\":")
-        recvs.writeJson(output)
+        recvs.writeJson(output, localOrdinals)
         output.append(",\"args\":")
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
             if (item0 == null) output.append("null")
             else {
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
         }
         output.append(']')
         output.append(",\"retType\":")
-        retType.writeJson(output)
+        retType.writeJson(output, localOrdinals)
         semanticOwner?.let { value ->
             output.append(",\"semanticOwner\":")
             TypeNodeJson.writeString(value, output)
@@ -4286,10 +4398,11 @@ data class BirNewBoundDelegate(
     val memberSignature: List<TypeNode>? = null,
     val memberReturnType: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"newBoundDelegate\"")
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         output.append(",\"method\":")
         TypeNodeJson.writeString(method, output)
         typeArgs?.let { value ->
@@ -4297,7 +4410,7 @@ data class BirNewBoundDelegate(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4306,7 +4419,7 @@ data class BirNewBoundDelegate(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4315,16 +4428,16 @@ data class BirNewBoundDelegate(
             output.append(value)
         }
         output.append(",\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         output.append(",\"funcType\":")
-        funcType.writeJson(output)
+        funcType.writeJson(output, localOrdinals)
         anySlot?.let { value ->
             output.append(",\"anySlot\":")
             output.append(value)
         }
         calleeOwner?.let { value ->
             output.append(",\"calleeOwner\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         companionReceiver?.let { value ->
             output.append(",\"companionReceiver\":")
@@ -4343,7 +4456,7 @@ data class BirNewBoundDelegate(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4352,7 +4465,7 @@ data class BirNewBoundDelegate(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4361,13 +4474,13 @@ data class BirNewBoundDelegate(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberReturnType?.let { value ->
             output.append(",\"memberReturnType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -4376,10 +4489,11 @@ data class BirNewBoundDelegate(
 data class BirByRefOf(
     val inner: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"byrefOf\"")
         output.append(",\"inner\":")
-        inner.writeJson(output)
+        inner.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4388,12 +4502,13 @@ data class BirByRefLoad(
     val ptr: BirExpression,
     val elem: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"byrefLoad\"")
         output.append(",\"ptr\":")
-        ptr.writeJson(output)
+        ptr.writeJson(output, localOrdinals)
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4403,14 +4518,15 @@ data class BirByRefStore(
     val elem: TypeNode,
     val value: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"byrefStore\"")
         output.append(",\"ptr\":")
-        ptr.writeJson(output)
+        ptr.writeJson(output, localOrdinals)
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4418,11 +4534,12 @@ data class BirByRefStore(
 data class BirReturnExpression(
     val value: BirExpression? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"returnExpr\"")
         value?.let { value ->
             output.append(",\"value\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -4431,7 +4548,8 @@ data class BirReturnExpression(
 data class BirUnsupportedExpression(
     val of: String
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"unsupportedExpr\"")
         output.append(",\"of\":")
         TypeNodeJson.writeString(of, output)
@@ -4442,11 +4560,12 @@ data class BirUnsupportedExpression(
 data class BirPropertyFunction(
     val iface: TypeNode
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"iface\":")
-        iface.writeJson(output)
+        iface.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4455,12 +4574,13 @@ data class BirConstant(
     val type: TypeNode,
     val value: BirLiteral
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"const\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4469,12 +4589,13 @@ data class BirObjectEquals(
     val lhs: BirExpression,
     val rhs: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"objEq\"")
         output.append(",\"lhs\":")
-        lhs.writeJson(output)
+        lhs.writeJson(output, localOrdinals)
         output.append(",\"rhs\":")
-        rhs.writeJson(output)
+        rhs.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4482,10 +4603,11 @@ data class BirObjectEquals(
 data class BirExpressionStatement(
     val expr: BirExpression
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"exprStmt\"")
         output.append(",\"expr\":")
-        expr.writeJson(output)
+        expr.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4493,10 +4615,11 @@ data class BirExpressionStatement(
 data class BirThrowExpression(
     val value: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"throwExpr\"")
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4505,12 +4628,13 @@ data class BirUnaryOperation(
     val op: String,
     val e: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"unaryOp\"")
         output.append(",\"op\":")
         TypeNodeJson.writeString(op, output)
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4522,7 +4646,8 @@ data class BirConditional(
     val joinNullBranch: Boolean? = null,
     val type: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"cond\"")
         joinNullBranch?.let { value ->
             output.append(",\"joinNullBranch\":")
@@ -4530,14 +4655,14 @@ data class BirConditional(
         }
         type?.let { value ->
             output.append(",\"type\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append(",\"cond\":")
-        cond.writeJson(output)
+        cond.writeJson(output, localOrdinals)
         output.append(",\"then\":")
-        thenValue.writeJson(output)
+        thenValue.writeJson(output, localOrdinals)
         output.append(",\"else\":")
-        elseValue.writeJson(output)
+        elseValue.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4546,12 +4671,13 @@ data class BirNullableHasValue(
     val elem: TypeNode,
     val e: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"nullableHasValue\"")
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4560,12 +4686,13 @@ data class BirNullableValue(
     val elem: TypeNode,
     val e: BirExpression
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"nullableValue\"")
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append(",\"e\":")
-        e.writeJson(output)
+        e.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4575,10 +4702,11 @@ data class BirEnumValue(
     val entry: String,
     val ordinal: Int
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"enumValue\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"entry\":")
         TypeNodeJson.writeString(entry, output)
         output.append(",\"ordinal\":")
@@ -4590,10 +4718,11 @@ data class BirEnumValue(
 data class BirEnumValues(
     val type: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"enumValues\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4601,10 +4730,11 @@ data class BirEnumValues(
 data class BirEnumEntries(
     val type: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"enumEntries\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4614,12 +4744,13 @@ data class BirCompanionValue(
     val companionType: TypeNode,
     val name: String
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"companionValue\"")
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         output.append(",\"companionType\":")
-        companionType.writeJson(output)
+        companionType.writeJson(output, localOrdinals)
         output.append(",\"name\":")
         TypeNodeJson.writeString(name, output)
         output.append('}')
@@ -4630,10 +4761,11 @@ data class BirClassReference(
     val type: TypeNode,
     val reifiedLiteral: Boolean? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"classRef\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         reifiedLiteral?.let { value ->
             output.append(",\"reifiedLiteral\":")
             output.append(value)
@@ -4646,16 +4778,17 @@ data class BirReflectedType(
     val operand: TypeNode,
     val argumentShapes: List<BirReflectedProjection>? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"typeOf\"")
         output.append(",\"operand\":")
-        operand.writeJson(output)
+        operand.writeJson(output, localOrdinals)
         argumentShapes?.let { value ->
             output.append(",\"argumentShapes\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4673,10 +4806,11 @@ data class BirReflectedParameter(
     val nullable: Boolean,
     val bounds: List<BirExpression>
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"typeParameterOf\"")
         output.append(",\"owner\":")
-        owner.writeJson(output)
+        owner.writeJson(output, localOrdinals)
         output.append(",\"declarationId\":")
         TypeNodeJson.writeString(declarationId, output)
         output.append(",\"index\":")
@@ -4693,7 +4827,7 @@ data class BirReflectedParameter(
         output.append('[')
         bounds.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -4704,14 +4838,15 @@ data class BirReflectedProjection(
     val variance: String,
     val shape: BirExpression? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"variance\":")
         TypeNodeJson.writeString(variance, output)
         shape?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"shape\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -4720,10 +4855,11 @@ data class BirReflectedProjection(
 data class BirNullableNull(
     val elem: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"nullableNull\"")
         output.append(",\"elem\":")
-        elem.writeJson(output)
+        elem.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4731,7 +4867,8 @@ data class BirNullableNull(
 data class BirDefaultParameter(
     val idx: Int
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"defaultArgParam\"")
         output.append(",\"idx\":")
         output.append(idx)
@@ -4742,7 +4879,8 @@ data class BirDefaultParameter(
 data class BirDefaultReceiver(
     val kind: String
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"defaultArgReceiver\"")
         output.append(",\"kind\":")
         TypeNodeJson.writeString(kind, output)
@@ -4754,12 +4892,13 @@ data class BirBindingReference(
     val id: String,
     val sty: TypeNode
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"bindRef\"")
         output.append(",\"id\":")
         TypeNodeJson.writeString(id, output)
         output.append(",\"sty\":")
-        sty.writeJson(output)
+        sty.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4769,18 +4908,19 @@ data class BirLocalFunctionReference(
     val funcType: TypeNode,
     val typeArgs: List<TypeNode>? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"localFunRef\"")
         output.append(",\"id\":")
         TypeNodeJson.writeString(id, output)
         output.append(",\"funcType\":")
-        funcType.writeJson(output)
+        funcType.writeJson(output, localOrdinals)
         typeArgs?.let { value ->
             output.append(",\"typeArgs\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4796,7 +4936,8 @@ data class BirValueBlock(
     val transparentScope: Boolean? = null,
     val type: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"valueBlock\"")
         joinNullBranch?.let { value ->
             output.append(",\"joinNullBranch\":")
@@ -4812,17 +4953,17 @@ data class BirValueBlock(
         }
         type?.let { value ->
             output.append(",\"type\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append(",\"stmts\":")
         output.append('[')
         stmts.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"result\":")
-        result.writeJson(output)
+        result.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4841,16 +4982,17 @@ data class BirNew(
     val memberSignature: List<TypeNode>? = null,
     val memberReturnType: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"new\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         argTypes?.let { value ->
             output.append(",\"argTypes\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4858,7 +5000,7 @@ data class BirNew(
         output.append('[')
         args.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         constructorDeclarationId?.let { value ->
@@ -4871,11 +5013,11 @@ data class BirNew(
         }
         companionCaptureOwner?.let { value ->
             output.append(",\"companionCaptureOwner\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         propertyFunction?.let { value ->
             output.append(",\"propertyFunction\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         memberVisibility?.let { value ->
             output.append(",\"memberVisibility\":")
@@ -4886,7 +5028,7 @@ data class BirNew(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4895,7 +5037,7 @@ data class BirNew(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -4904,13 +5046,13 @@ data class BirNew(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberReturnType?.let { value ->
             output.append(",\"memberReturnType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -4919,10 +5061,11 @@ data class BirNew(
 data class BirThrow(
     val value: BirExpression
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"throw\"")
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4930,13 +5073,14 @@ data class BirThrow(
 data class BirIf(
     val branches: List<BirBranch>
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"if\"")
         output.append(",\"branches\":")
         output.append('[')
         branches.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -4946,26 +5090,28 @@ data class BirIf(
 data class BirReturn(
     val value: BirExpression? = null
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"return\"")
         value?.let { value ->
             output.append(",\"value\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
 }
 
 data class BirSetLocal(
-    val name: String,
+    val binding: BirLocalBinding,
     val value: BirExpression
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"setLocal\"")
-        output.append(",\"name\":")
-        TypeNodeJson.writeString(name, output)
+        output.append(",\"binding\":")
+        output.append(localOrdinals.ordinal(binding))
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
@@ -4982,16 +5128,17 @@ data class BirSetField(
     val memberType: TypeNode? = null,
     val nativeFieldKey: String? = null
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"setField\"")
         output.append(",\"ownerType\":")
-        ownerType.writeJson(output)
+        ownerType.writeJson(output, localOrdinals)
         output.append(",\"recv\":")
-        recv.writeJson(output)
+        recv.writeJson(output, localOrdinals)
         output.append(",\"name\":")
         TypeNodeJson.writeString(name, output)
         output.append(",\"value\":")
-        value.writeJson(output)
+        value.writeJson(output, localOrdinals)
         outer?.let { value ->
             output.append(",\"outer\":")
             output.append(value)
@@ -5009,13 +5156,13 @@ data class BirSetField(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
         memberType?.let { value ->
             output.append(",\"memberType\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         nativeFieldKey?.let { value ->
             output.append(",\"nativeFieldKey\":")
@@ -5028,13 +5175,14 @@ data class BirSetField(
 data class BirBlock(
     val body: List<BirStatement>
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"block\"")
         output.append(",\"body\":")
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -5046,35 +5194,44 @@ data class BirBranchIf(
     val on: Boolean,
     val cond: BirExpression
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"brIf\"")
         output.append(",\"id\":")
         output.append(id)
         output.append(",\"on\":")
         output.append(on)
         output.append(",\"cond\":")
-        cond.writeJson(output)
+        cond.writeJson(output, localOrdinals)
         output.append('}')
     }
 }
 
 data class BirCatch(
     val excType: TypeNode,
-    val variable: String,
-    val body: List<BirStatement>
+    val body: List<BirStatement>,
+    val binding: BirLocalBinding? = null,
+    val variable: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"excType\":")
-        excType.writeJson(output)
-        if (hasField) output.append(','); hasField = true; output.append("\"var\":")
-        TypeNodeJson.writeString(variable, output)
+        excType.writeJson(output, localOrdinals)
+        binding?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"binding\":")
+            output.append(localOrdinals.ordinal(value))
+        }
+        variable?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"var\":")
+            TypeNodeJson.writeString(value, output)
+        }
         if (hasField) output.append(','); hasField = true; output.append("\"body\":")
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -5087,22 +5244,23 @@ data class BirTry(
     val catches: List<BirCatch>,
     val finallyBody: List<BirStatement>? = null
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"try\"")
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         output.append(",\"body\":")
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append(",\"catches\":")
         output.append('[')
         catches.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         finallyBody?.let { value ->
@@ -5110,7 +5268,7 @@ data class BirTry(
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
-                item0.writeJson(output)
+                item0.writeJson(output, localOrdinals)
             }
             output.append(']')
         }
@@ -5120,26 +5278,32 @@ data class BirTry(
 
 data class BirForArray(
     val label: String?,
-    val variable: String,
+    val binding: BirLocalBinding,
     val array: BirExpression,
-    val body: List<BirStatement>
+    val body: List<BirStatement>,
+    val variable: String? = null
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"forArray\"")
         output.append(",\"label\":")
         if (label == null) output.append("null")
         else {
             TypeNodeJson.writeString(label, output)
         }
-        output.append(",\"var\":")
-        TypeNodeJson.writeString(variable, output)
+        output.append(",\"binding\":")
+        output.append(localOrdinals.ordinal(binding))
+        variable?.let { value ->
+            output.append(",\"var\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append(",\"array\":")
-        array.writeJson(output)
+        array.writeJson(output, localOrdinals)
         output.append(",\"body\":")
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -5153,10 +5317,12 @@ data class BirForIn(
     val hasNext: BirExpression,
     val next: BirExpression,
     val elem: TypeNode,
-    val variable: String,
-    val body: List<BirStatement>
+    val binding: BirLocalBinding,
+    val body: List<BirStatement>,
+    val variable: String? = null
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"forIn\"")
         output.append(",\"label\":")
         if (label == null) output.append("null")
@@ -5164,22 +5330,26 @@ data class BirForIn(
             TypeNodeJson.writeString(label, output)
         }
         output.append(",\"srcType\":")
-        srcType.writeJson(output)
+        srcType.writeJson(output, localOrdinals)
         output.append(",\"iterator\":")
-        iterator.writeJson(output)
+        iterator.writeJson(output, localOrdinals)
         output.append(",\"hasNext\":")
-        hasNext.writeJson(output)
+        hasNext.writeJson(output, localOrdinals)
         output.append(",\"next\":")
-        next.writeJson(output)
+        next.writeJson(output, localOrdinals)
         output.append(",\"elem\":")
-        elem.writeJson(output)
-        output.append(",\"var\":")
-        TypeNodeJson.writeString(variable, output)
+        elem.writeJson(output, localOrdinals)
+        output.append(",\"binding\":")
+        output.append(localOrdinals.ordinal(binding))
+        variable?.let { value ->
+            output.append(",\"var\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append(",\"body\":")
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -5190,16 +5360,17 @@ data class BirConditionalBranch(
     val cond: BirExpression,
     val body: List<BirStatement>
 ) : BirBranch {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"cond\":")
-        cond.writeJson(output)
+        cond.writeJson(output, localOrdinals)
         if (hasField) output.append(','); hasField = true; output.append("\"body\":")
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -5209,7 +5380,8 @@ data class BirConditionalBranch(
 data class BirElseBranch(
     val body: List<BirStatement>
 ) : BirBranch {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"else\":")
@@ -5218,7 +5390,7 @@ data class BirElseBranch(
         output.append('[')
         body.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
-            item0.writeJson(output)
+            item0.writeJson(output, localOrdinals)
         }
         output.append(']')
         output.append('}')
@@ -5226,19 +5398,25 @@ data class BirElseBranch(
 }
 
 data class BirVariable(
-    val name: String,
+    val binding: BirLocalBinding,
     val type: TypeNode,
+    val name: String? = null,
     val init: BirField<BirExpression> = BirField.Absent,
     val joinNullBranch: Boolean? = null,
     val outer: Boolean? = null,
     val sourceLocal: BirSourceLocal? = null
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"var\"")
-        output.append(",\"name\":")
-        TypeNodeJson.writeString(name, output)
+        output.append(",\"binding\":")
+        output.append(localOrdinals.ordinal(binding))
+        name?.let { value ->
+            output.append(",\"name\":")
+            TypeNodeJson.writeString(value, output)
+        }
         output.append(",\"type\":")
-        type.writeJson(output)
+        type.writeJson(output, localOrdinals)
         when (val present = init) {
             BirField.Absent -> {}
             BirField.Null -> {
@@ -5247,7 +5425,7 @@ data class BirVariable(
             }
             is BirField.Value -> {
                 output.append(",\"init\":")
-                present.value.writeJson(output)
+                present.value.writeJson(output, localOrdinals)
             }
         }
         joinNullBranch?.let { value ->
@@ -5260,28 +5438,29 @@ data class BirVariable(
         }
         sourceLocal?.let { value ->
             output.append(",\"sourceLocal\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
 }
 
 data class BirLocal(
-    val name: String,
+    val binding: BirLocalBinding,
     val outer: Boolean? = null,
     val sty: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"local\"")
-        output.append(",\"name\":")
-        TypeNodeJson.writeString(name, output)
+        output.append(",\"binding\":")
+        output.append(localOrdinals.ordinal(binding))
         outer?.let { value ->
             output.append(",\"outer\":")
             output.append(value)
         }
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -5290,11 +5469,12 @@ data class BirLocal(
 data class BirThis(
     val sty: TypeNode? = null
 ) : BirExpression() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"this\"")
         sty?.let { value ->
             output.append(",\"sty\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -5304,15 +5484,16 @@ data class BirSourcePoint(
     val span: BirSourceSpan? = null,
     val scope: BirSourceScope? = null
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"sourcePoint\"")
         span?.let { value ->
             output.append(",\"span\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         scope?.let { value ->
             output.append(",\"scope\":")
-            value.writeJson(output)
+            value.writeJson(output, localOrdinals)
         }
         output.append('}')
     }
@@ -5321,7 +5502,8 @@ data class BirSourcePoint(
 data class BirBreak(
     val label: String?
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"break\"")
         output.append(",\"label\":")
         if (label == null) output.append("null")
@@ -5335,7 +5517,8 @@ data class BirBreak(
 data class BirContinue(
     val label: String?
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"continue\"")
         output.append(",\"label\":")
         if (label == null) output.append("null")
@@ -5349,7 +5532,8 @@ data class BirContinue(
 data class BirGoto(
     val id: Int
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"goto\"")
         output.append(",\"id\":")
         output.append(id)
@@ -5360,7 +5544,8 @@ data class BirGoto(
 data class BirLabel(
     val id: Int
 ) : BirStatement() {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{\"k\":\"label\"")
         output.append(",\"id\":")
         output.append(id)
@@ -5373,7 +5558,8 @@ data class BirSourceLocal(
     val sourceName: String,
     val scopeId: String? = null
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"id\":")
@@ -5392,7 +5578,8 @@ data class BirSourceScope(
     val id: String,
     val enter: Boolean
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"id\":")
@@ -5410,7 +5597,8 @@ data class BirSourceSpan(
     val el: Int,
     val ec: Int
 ) : BirValue {
-    override fun writeJson(output: StringBuilder) {
+    override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
+    override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
         output.append("{")
         var hasField = false
         if (hasField) output.append(','); hasField = true; output.append("\"f\":")

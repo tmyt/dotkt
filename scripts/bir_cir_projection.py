@@ -91,6 +91,10 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
             extras = source["properties"].keys() - allowed
             conditions = [f"value.{name[0].upper() + name[1:]}.IsPresent" for name in sorted(extras) if name != "k"]
             lines += [f"    internal {target} Project{target}({source_name} value)", "    {"]
+            if target in {"CirMethod", "CirConstructor"}:
+                lines += ["        using var frame = EnterCallable(value.Params.OrEmpty());"]
+            elif target == "CirField":
+                lines += ["        using var frame = EnterCallable([]);"]
             if conditions:
                 lines += ["        if (" + " || ".join(conditions) + ")",
                           f'            throw new InvalidOperationException("Unconsumed lowering fact on {source_name}");']
@@ -115,6 +119,16 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
                     ref = field["x-dotkt-local-delegate-link"]
                     owner = field["x-dotkt-local-delegate-owner"]
                     lines += [f"            {name[0].upper() + name[1:]} = ProjectDelegateSlot(value.{ref}, value.{owner}),"]
+                    continue
+                if storage := field.get("x-dotkt-storage-projection"):
+                    expressions = {
+                        "Operand": "ProjectOperand(Require(value.Binding))",
+                        "Local": "ProjectLocalSlot(Require(value.Binding))",
+                        "OptionalLocal": "value.Binding.HasValue ? OptionalField<int>.Of(ProjectLocalSlot(value.Binding.Value)) : default",
+                    }
+                    if storage not in expressions or "binding" not in info.get("sourceConsumed", []):
+                        raise ValueError(f"Unaccounted physical storage projection {target}.{name}")
+                    lines += [f"            {name[0].upper() + name[1:]} = {expressions[storage]},"]
                     continue
                 if field.get("x-dotkt-cir-only"): continue
                 member = name[0].upper() + name[1:]

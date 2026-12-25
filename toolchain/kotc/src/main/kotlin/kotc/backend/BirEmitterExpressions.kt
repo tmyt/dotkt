@@ -387,10 +387,10 @@ internal fun BirEmitter.anySlotSourceReceiver(receiver: IrExpression): IrExpress
 internal sealed interface SelectedValueBinding {
 	val operand: BirExpression
 
-	class DeclaredLocal(val binding: BirLocalBinding) : SelectedValueBinding {
+	class DeclaredLocal(val binding: BirLocalSlot) : SelectedValueBinding {
 		override val operand get() = binding.read()
 	}
-	class CapturedLocal(val binding: BirLocalBinding, val outer: Boolean? = null) : SelectedValueBinding {
+	class CapturedLocal(val binding: BirLocalSlot, val outer: Boolean? = null) : SelectedValueBinding {
 		override val operand get() = binding.read(outer = outer)
 	}
 	data object DispatchReceiver : SelectedValueBinding { override val operand = BirThis() }

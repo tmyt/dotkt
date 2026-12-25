@@ -908,12 +908,12 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val enumCtors = ec.declarations.filterIsInstance<IrConstructor>()
 	val primaryCtor = enumCtors.first { it.isPrimary }
 	val userParams = primaryCtor.parameters.filter(::isValueParameter)
-	fun metadataParams(c: IrConstructor): Pair<BirLocalBinding, BirLocalBinding> {
+	fun metadataParams(c: IrConstructor): Pair<BirLocalSlot, BirLocalSlot> {
 		val used = c.parameters.filter(::isValueParameter).mapTo(HashSet()) { it.name.asString() }
-		fun fresh(base: String): BirLocalBinding {
+		fun fresh(base: String): BirLocalSlot {
 			var candidate = base
 			while (!used.add(candidate)) candidate = "_$candidate"
-			return BirLocalBinding(candidate)
+			return BirLocalSlot(candidate)
 		}
 		return fresh("__name") to fresh("__ordinal")
 	}
@@ -1102,7 +1102,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	}
 	val valuesArr = kotc.bir.BirNewArray(elem = TypeNode.Fqn(name), elems = entries.map { sf(it) })
 	val valuesM = enumApi(IrSyntheticBodyKind.ENUM_VALUES, emptyList(), TypeNode.Array(TypeNode.Fqn(name)), listOf(BirReturn(valuesArr)))
-	val valueOfName = BirLocalBinding("name")
+	val valueOfName = BirLocalSlot("name")
 	val voBranches = entries.map { ent ->
 		BirConditionalBranch(BirObjectEquals(valueOfName.read(), BirConstant(TypeNode.Fqn("kotlin.String"), BirLiteral.TextLiteral(ent.name.asString()))),
 			listOf(BirReturn(sf(ent))))
@@ -1329,8 +1329,8 @@ private fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: String
 		}
 	activeSemanticOwner = savedSemanticOwner
 	activeSemanticOwnerDeclaration = savedSemanticDeclaration
-	val enumName = BirLocalBinding("__name")
-	val ordinal = BirLocalBinding("__ordinal")
+	val enumName = BirLocalSlot("__name")
+	val ordinal = BirLocalSlot("__ordinal")
 	val baseArgs = listOf(enumName.read(), ordinal.read()) + superCall.args
 	val delegationSig = (listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")) +
 		superCall.parameterTypes)
@@ -1646,7 +1646,7 @@ internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBa
 		val visibility = visOf(p)
 		val publishedApi = sourceAttributes(p.annotations.filter { it.type.classFqName?.asString() == "kotlin.PublishedApi" })
 		fun accessor(mname: String, kind: String, ov: List<BirOverride>?) =
-			BirFunctionDeclaration(listOf(BirLocalBinding("value").parameter(handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
+			BirFunctionDeclaration(listOf(BirLocalSlot("value").parameter(handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
 				name = mname, isStatic = isStatic, kotlinStatic = kotlinStatic, isOverride = false, isVirtual = false,
 				isAbstract = false, objectOverride = false, vis = visibility, attrs = publishedApi, overrides = ov)
 		val policyField = if (delegateCall.symbol.owner.parameters.any(::isValueParameter)) {
@@ -1687,7 +1687,7 @@ internal fun BirEmitter.sourceClrEventForwarders(klass: IrClass): Pair<List<BirC
 		val overridden = clrEventOverrideProperties(p)
 		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind) }
 		fun accessor(kind: String) =
-			BirFunctionDeclaration(listOf(BirLocalBinding("value").parameter(handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
+			BirFunctionDeclaration(listOf(BirLocalSlot("value").parameter(handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
 				name = "${kind}_$name", isStatic = false, isOverride = false, isVirtual = true, isAbstract = false,
 				objectOverride = false, vis = "public", overrides = overridesFor("event-$kind"))
 
@@ -2561,7 +2561,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	activeSemanticOwner = typeName(klass)
 	// Captured outer values arrive as leading ctor params and are stored into the capture fields first
 	// (the instance initializers below read them, e.g. `var cur = from` -> `this.__outer.from`).
-	val captureBindings = captures.map { (declaration, field) -> Triple(declaration, field, BirLocalBinding(field)) }
+	val captureBindings = captures.map { (declaration, field) -> Triple(declaration, field, BirLocalSlot(field)) }
 	val capParams = captureBindings.map { (decl, _, binding) ->
 		binding.parameter(captureFieldType(decl), outer = true.takeIf { isExactOuterDeclaration(decl) })
 	}

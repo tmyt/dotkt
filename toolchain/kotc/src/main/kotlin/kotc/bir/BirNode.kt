@@ -3,6 +3,7 @@ package kotc.bir
 // Kotlin vocabulary only. Physical CLR decisions belong to bir2cir.
 sealed interface BirValue {
     fun writeJson(output: StringBuilder)
+    fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) = writeJson(output)
 }
 
 sealed class BirNode : BirValue {

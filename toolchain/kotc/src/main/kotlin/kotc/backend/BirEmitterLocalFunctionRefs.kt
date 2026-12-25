@@ -69,7 +69,7 @@ internal fun BirEmitter.localFunctionRef(
 	val physicalTypes = listOfNotNull(funcType.recv) + funcType.params
 	val remaining = ownParams.filter { it !in boundFields }
 	check(remaining.size == physicalTypes.size) { "local callable reference lost its frontend argument binding" }
-	val paramSlots = physicalTypes.indices.map { BirLocalBinding("dotkt\$arg$it") }
+	val paramSlots = physicalTypes.indices.map { BirLocalSlot("dotkt\$arg$it") }
 	val arguments = remaining.zip(paramSlots).toMap()
 	val captureFields = capPairs.map { (decl, name) ->
 		closureCaptureStorage(name, captureFieldType(decl))

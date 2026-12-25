@@ -5,7 +5,7 @@ adapter is deleted with the last DOM pass; it is not a second internal IR or a
 transport codec. Source aliases never enter that remaining DOM graph.
 """
 import json
-from bir_lowering_models import CALL_TARGETS, graph_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records
+from bir_lowering_models import CALL_TARGETS, graph_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, required_local_binding, source_records
 
 
 def outputs(root, definitions):
@@ -28,8 +28,9 @@ def outputs(root, definitions):
         if key:
             if key == "type": return f"TypeNode.Read({value}) ?? throw new FormatException()"
             if key == "literalValue": return f"BirLiteral.Read({value})"
+            if key == "birLocalBinding": return f"bindings.Intern({value}!.GetValue<int>())"
             if key in source_records: return "throw new FormatException()"
-            return f"Read{cs(field).removeprefix('I')}({value}!)"
+            return f"Read{cs(field).removeprefix('I')}({value}!, bindings)"
         if field.get("type") == "array":
             item = f"item{nesting}"
             expression = read(field["items"], item, nesting + 1)
@@ -47,14 +48,18 @@ def outputs(root, definitions):
         fields = graph_fields(shapes, name, fields)
         tag = shape["properties"]["k"]["const"] if node else None
         if node: nodes.append((tag, name))
-        lines += [f"    internal static {name} Read{name}(JsonNode source)", "    {",
+        lines += [f"    internal static {name} Read{name}(JsonNode source) => Read{name}(source, new BirLocalBindings.Reader());",
+                  f"    static {name} Read{name}(JsonNode source, BirLocalBindings.Reader bindings)", "    {",
                   "        var fields = source.AsObject();", "        foreach (var field in fields)",
                   "            switch (field.Key)", "            {"]
         if node:
             lines += [f'                case "k": if (field.Value?.GetValue<string>() != {json.dumps(tag)}) throw new FormatException(); break;']
         lines += [f"                case {json.dumps(key)}: break;" for key, _ in fields]
-        lines += [f'                default: throw new FormatException($"Unprojected {{field.Key}} on {name} at {{source.GetPath()}}");', "            }",
-                  *([f"        return {name}.FromGraph("] if target else [f"        return new {name}", "        {"])]
+        lines += [f'                default: throw new FormatException($"Unprojected {{field.Key}} on {name} at {{source.GetPath()}}");', "            }"]
+        for key, field in fields:
+            if required_local_binding(shape, key, field):
+                lines += [f'        if (fields[{json.dumps(key)}] == null) throw new FormatException("Missing {name}.{key}");']
+        lines += [f"        return {name}.FromGraph("] if target else [f"        return new {name}", "        {"]
         for key, field in fields:
             prop = key[:1].upper() + key[1:]
             if refkey(field) in source_records or refkey(field.get("items", {})) in source_records:
@@ -69,7 +74,7 @@ def outputs(root, definitions):
                 # Executable JSON and MessagePack use the checked Decode path.
                 lines += [f"            {expression},"]
             elif refkey(field) in CALL_TARGETS.values():
-                lines += [f'            Target = Read{cs(field)}(fields["target"]!),']
+                lines += [f'            Target = Read{cs(field)}(fields["target"]!, bindings),']
             else:
                 lines += [f"            {prop} = {expression},"]
         if target:
@@ -78,16 +83,20 @@ def outputs(root, definitions):
             lines += ["        };"]
         lines += ["    }", ""]
 
-    lines += ["    internal static BirGraphNode ReadNode(JsonNode source) => source[\"k\"]?.GetValue<string>() switch", "    {"]
-    lines += [f"        {json.dumps(tag)} => Read{name}(source)," for tag, name in nodes]
+    lines += ["    internal static BirGraphNode ReadNode(JsonNode source) => ReadNode(source, new BirLocalBindings.Reader());",
+              "    static BirGraphNode ReadNode(JsonNode source, BirLocalBindings.Reader bindings) => source[\"k\"]?.GetValue<string>() switch", "    {"]
+    lines += [f"        {json.dumps(tag)} => Read{name}(source, bindings)," for tag, name in nodes]
     lines += ["        _ => throw new FormatException(),", "    };", "",
-              "    internal static IBirExpression ReadBirExpression(JsonNode source) => ReadNode(source) as IBirExpression ?? throw new FormatException();",
-              "    internal static IBirStatement ReadBirStatement(JsonNode source) => ReadNode(source) as IBirStatement ?? throw new FormatException();",
-              "    internal static IBirAttributeValue ReadBirAttributeValue(JsonNode source) =>",
-              "        source.AsObject().ContainsKey(\"k\") ? ReadBirExpression(source) :",
-              "        source.AsObject().ContainsKey(\"bytes\") ? ReadBirOpaqueBytes(source) : ReadBirAttributeLiteral(source);", "",
-              "    internal static IBirTypeDeclaration ReadBirTypeDeclaration(JsonNode source) => source[\"kind\"]?.GetValue<string>() switch", "    {",
-              *[f'        {json.dumps(kind)} => Read{name}(source),' for kind, name in declaration_cases(definitions)],
+              *[line for role in ("Expression", "Statement") for line in (
+                  f"    internal static IBir{role} ReadBir{role}(JsonNode source) => ReadBir{role}(source, new BirLocalBindings.Reader());",
+                  f"    static IBir{role} ReadBir{role}(JsonNode source, BirLocalBindings.Reader bindings) => ReadNode(source, bindings) as IBir{role} ?? throw new FormatException();")],
+              "    internal static IBirAttributeValue ReadBirAttributeValue(JsonNode source) => ReadBirAttributeValue(source, new BirLocalBindings.Reader());",
+              "    static IBirAttributeValue ReadBirAttributeValue(JsonNode source, BirLocalBindings.Reader bindings) =>",
+              "        source.AsObject().ContainsKey(\"k\") ? ReadBirExpression(source, bindings) :",
+              "        source.AsObject().ContainsKey(\"bytes\") ? ReadBirOpaqueBytes(source, bindings) : ReadBirAttributeLiteral(source, bindings);", "",
+              "    internal static IBirTypeDeclaration ReadBirTypeDeclaration(JsonNode source) => ReadBirTypeDeclaration(source, new BirLocalBindings.Reader());",
+              "    static IBirTypeDeclaration ReadBirTypeDeclaration(JsonNode source, BirLocalBindings.Reader bindings) => source[\"kind\"]?.GetValue<string>() switch", "    {",
+              *[f'        {json.dumps(kind)} => Read{name}(source, bindings),' for kind, name in declaration_cases(definitions)],
               "        _ => throw new FormatException(),", "    };", "",
               "    private static OptionalField<T> Field<T>(JsonObject source, string name, Func<JsonNode?, T> read, bool semanticNull = false)", "    {",
               "        if (!source.TryGetPropertyValue(name, out var value)) return default;",

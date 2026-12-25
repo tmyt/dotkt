@@ -81,9 +81,13 @@ def generate(definitions, model_type, non_null_field, allows_null, *, type_only=
     def prop(key, field):
         return field.get("x-dotkt-csharp-name", key[0].upper() + key[1:])
 
+    def enum_model(shape):
+        model = shape.get("x-dotkt-model", {})
+        return model["name"] if "enum" in shape and model.get("domain") == "cirDeclarations" else None
+
     def constraints(shape, value, indent):
         result = []
-        if "enum" in shape and shape.get("x-dotkt-model", {}).get("name") != "CirTypeKind":
+        if "enum" in shape and not enum_model(shape):
             choices = " or ".join(json.dumps(item) for item in shape["enum"])
             result.append(f"{indent}if ({value} is not ({choices})) throw new FormatException();")
         for key, op in [("minimum", "<"), ("maximum", ">")]:
@@ -220,11 +224,11 @@ def generate(definitions, model_type, non_null_field, allows_null, *, type_only=
                 lines.append(f"            case {definition_type(variant)} value: Write_{target}(ref writer, value, depth); break;")
             lines.extend(["            default: throw new FormatException();", "        }", "    }", ""])
             continue
-        if shape.get("x-dotkt-model", {}).get("name") == "CirTypeKind":
+        if enumeration := enum_model(shape):
             pairs = [(item, item[0].upper() + item[1:]) for item in shape["enum"]]
             expression = "IrMessagePack.ReadString(ref reader) switch { " + ", ".join(
-                f"{json.dumps(wire)} => CirTypeKind.{member}" for wire, member in pairs) + ", _ => throw new FormatException() }"
-            body = ["writer.Write(node switch { " + ", ".join(f"CirTypeKind.{member} => {json.dumps(wire)}" for wire, member in pairs) +
+                f"{json.dumps(wire)} => {enumeration}.{member}" for wire, member in pairs) + ", _ => throw new FormatException() }"
+            body = ["writer.Write(node switch { " + ", ".join(f"{enumeration}.{member} => {json.dumps(wire)}" for wire, member in pairs) +
                     ", _ => throw new FormatException() });"]
         elif "$ref" in non_null_field(shape):
             expression = read(non_null_field(shape))

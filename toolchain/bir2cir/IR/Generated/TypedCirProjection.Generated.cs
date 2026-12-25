@@ -330,6 +330,7 @@ sealed partial class TypedCirProjection
 
     internal CirMethod ProjectCirMethod(BirFunctionDeclaration value)
     {
+        using var frame = EnterCallable(value.Params.OrEmpty());
         if (value._ownerConstraintDispatchBounds.IsPresent || value._ownerConstraintOverrideBounds.IsPresent || value._physicalDeclarationSignature.IsPresent || value._preparedDelegateReturnArgument.IsPresent || value._syntheticTypeArgs.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSourceName.IsPresent || value.DeclarationId.IsPresent || value.DeclarationSemanticSignature.IsPresent || value.DeclarationSignatureAllocation.IsPresent || value.DeclarationSourceName.IsPresent || value.DotktValueReturn.IsPresent || value.ExistentialInnerConstructorFactory.IsPresent || value.ExistentialSourceMember.IsPresent || value.ExplicitClrName.IsPresent || value.ExtensionWrapper.IsPresent || value.FakeOverride.IsPresent || value.InheritedEventGetter.IsPresent || value.InheritedImplementation.IsPresent || value.KotlinPropertyAccessorCarrier.IsPresent || value.KotlinSourceMember.IsPresent || value.KotlinStatic.IsPresent || value.Lateinit.IsPresent || value.LateinitQuery.IsPresent || value.LexicalOwnerTypeParamCount.IsPresent || value.MethodTypeParameterBoundsPre.IsPresent || value.NullableErasureOwnershipKnown.IsPresent || value.NullableGenericRet.IsPresent || value.NullableGenericSuspendRet.IsPresent || value.NullableRepresentationFrame.IsPresent || value.NullableWitnessIndices.IsPresent || value.ObjectOverride.IsPresent || value.Overrides.IsPresent || value.PayloadLift.IsPresent || value.PendingOverrideNativeKey.IsPresent || value.PendingOverrideOwner.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyAssociation.IsPresent || value.PropertyName.IsPresent || value.ReflectedWitnessIndices.IsPresent || value.RetKotlinType.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripDeclarationIdentity.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMemberOrigin.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripMethodBounds.IsPresent || value.RoundtripReturnSlot.IsPresent || value.RoundtripSuspend.IsPresent || value.SemanticOwner.IsPresent || value.SemanticReifiedIndices.IsPresent || value.SignatureOverrideDeclarations.IsPresent || value.SourceName.IsPresent || value.SuspendResult.IsPresent || value.SuspendSourceParams.IsPresent || value.SuspendSourceRet.IsPresent || value.SuspendTaskOnlyBridge.IsPresent || value.SuspendTaskResult.IsPresent || value.UnsafeSignatureTargetDeclarationId.IsPresent || value.UnsafeTargetDeclarationId.IsPresent || value.VersionOverload.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFunctionDeclaration");
         return new CirMethod
@@ -377,6 +378,7 @@ sealed partial class TypedCirProjection
 
     internal CirConstructor ProjectCirConstructor(BirConstructor value)
     {
+        using var frame = EnterCallable(value.Params.OrEmpty());
         if (value.DeclarationId.IsPresent || value.DeclarationSourceName.IsPresent || value.DelegationBindings.IsPresent || value.DelegationDeclarationId.IsPresent || value.DelegationNativeKey.IsPresent || value.DelegationOuterSlot.IsPresent || value.Primary.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripDeclarationIdentity.IsPresent || value.RoundtripMetadataPending.IsPresent || value.VersionOverload.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirConstructor");
         return new CirConstructor
@@ -398,6 +400,7 @@ sealed partial class TypedCirProjection
 
     internal CirField ProjectCirField(BirFieldDeclaration value)
     {
+        using var frame = EnterCallable([]);
         if (value._nativeLocation.IsPresent || value.AnnotationBackingGetter.IsPresent || value.AnnotationBackingRole.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.CtxFnType.IsPresent || value.DeclarationId.IsPresent || value.ExecutableFieldId.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.ObjectSingleton.IsPresent || value.Outer.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SourceFieldId.IsPresent || value.SuspendFnTypePre.IsPresent || value.ValueClassStorage.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFieldDeclaration");
         return new CirField
@@ -534,7 +537,7 @@ sealed partial class TypedCirProjection
         return new CirCatchClause
         {
             ExcType = Require(value.ExcType),
-            Var = ProjectOptional(value.Var, item => item, allowNull: false),
+            Slot = value.Binding.HasValue ? OptionalField<int>.Of(ProjectLocalSlot(value.Binding.Value)) : default,
             Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
         };
     }
@@ -554,7 +557,7 @@ sealed partial class TypedCirProjection
             throw new InvalidOperationException("Unconsumed lowering fact on BirVariable");
         return new CirVariable
         {
-            Name = Require(value.Name),
+            Slot = ProjectLocalSlot(Require(value.Binding)),
             Type = Require(value.Type),
             Init = ProjectOptional(value.Init, item => ProjectExpression(item), allowNull: true),
             SourceLocal = ProjectOptional(value.SourceLocal, item => ProjectCirSourceLocal(item), allowNull: false),
@@ -565,7 +568,7 @@ sealed partial class TypedCirProjection
     {
         return new CirSetLocal
         {
-            Name = Require(value.Name),
+            Operand = ProjectOperand(Require(value.Binding)),
             Value = ProjectExpression(Require(value.Value)),
         };
     }
@@ -633,7 +636,7 @@ sealed partial class TypedCirProjection
             throw new InvalidOperationException("Unconsumed lowering fact on BirFor");
         return new CirFor
         {
-            Var = Require(value.Var),
+            Slot = ProjectLocalSlot(Require(value.Binding)),
             From = ProjectExpression(Require(value.From)),
             To = ProjectExpression(Require(value.To)),
             Cmp = Require(value.Cmp),
@@ -649,7 +652,7 @@ sealed partial class TypedCirProjection
             throw new InvalidOperationException("Unconsumed lowering fact on BirForArray");
         return new CirForArray
         {
-            Var = Require(value.Var),
+            Slot = ProjectLocalSlot(Require(value.Binding)),
             Array = ProjectExpression(Require(value.Array)),
             Elem = Require(value.Elem),
             Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
@@ -663,7 +666,7 @@ sealed partial class TypedCirProjection
             throw new InvalidOperationException("Unconsumed lowering fact on BirForRange");
         return new CirForRange
         {
-            Var = Require(value.Var),
+            Slot = ProjectLocalSlot(Require(value.Binding)),
             Range = ProjectExpression(Require(value.Range)),
             AccessOwner = Require(value.AccessOwner),
             FirstSlot = Require(value.FirstSlot),
@@ -749,7 +752,7 @@ sealed partial class TypedCirProjection
             throw new InvalidOperationException("Unconsumed lowering fact on BirLocal");
         return new CirLocal
         {
-            Name = Require(value.Name),
+            Operand = ProjectOperand(Require(value.Binding)),
         };
     }
 

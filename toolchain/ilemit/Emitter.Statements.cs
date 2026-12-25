@@ -21,10 +21,8 @@ sealed partial class Emitter
             case CirEventAccessorBody s: EmitClrEventAccessorImpl(s); break;
             case CirVariable s:
             {
-                var vname = s.Name;
                 var declared = MapType(s.Type);
-                var local = _il.DeclareLocal(declared);
-                _locals[vname] = local;
+                var local = DeclareStorageLocal(s.Slot, declared);
                 if (s.Init.HasValue)
                 {
                     // Boxing a value type assigned to a reference local (an `Any`/`object` temp) etc. — the shared
@@ -37,10 +35,10 @@ sealed partial class Emitter
             }
             case CirSetLocal s:
             {
-                var sname = s.Name;
-                if (_locals.TryGetValue(sname, out var slb)) { EmitStoreCoerced(s.Value, slb.LocalType); _il.Emit(OpCodes.Stloc, slb); }
-                else if (_args.TryGetValue(sname, out var sa)) { EmitStoreCoerced(s.Value, _argTypes[sname]); _il.Emit(OpCodes.Starg, sa); }
-                else throw new NotSupportedException("store unknown var " + sname);
+                var slot = ResolveStorage(s.Operand);
+                EmitStoreCoerced(s.Value, slot.Type);
+                if (slot.Local is { } local) _il.Emit(OpCodes.Stloc, local);
+                else _il.Emit(OpCodes.Starg, slot.Argument);
                 break;
             }
             case CirFieldStore s:
@@ -113,8 +111,8 @@ sealed partial class Emitter
                     var ct = MapType(c.ExcType);
                     _il.BeginCatchBlock(ct);
                     // Bind the caught exception to the catch variable (a local); referenced by the handler body.
-                    if (c.Var.HasValue)
-                    { var el = _il.DeclareLocal(ct); _locals[c.Var.Value] = el; _il.Emit(OpCodes.Stloc, el); }
+                    if (c.Slot.HasValue)
+                        _il.Emit(OpCodes.Stloc, DeclareStorageLocal(c.Slot.Value, ct));
                     else _il.Emit(OpCodes.Pop);
                     foreach (var b in c.Body) EmitStmt(b);
                 }
@@ -201,8 +199,7 @@ sealed partial class Emitter
             }
             case CirFor s:
             {
-                var local = _il.DeclareLocal(Bcl("System.Int32"));
-                _locals[s.Var] = local;
+                var local = DeclareStorageLocal(s.Slot, Bcl("System.Int32"));
                 EmitExpr(s.From); _il.Emit(OpCodes.Stloc, local);
                 var start = _il.DefineLabel(); var cont = _il.DefineForwardLabel(); var end = _il.DefineForwardLabel();
                 _loops.Add((s.LoopId, cont, end));   // continue -> increment, break -> end
@@ -239,8 +236,7 @@ sealed partial class Emitter
                 var idx = _il.DeclareLocal(Bcl("System.Int32"));
                 _il.Emit(OpCodes.Ldc_I4_0); _il.Emit(OpCodes.Stloc, idx);
                 var elem = MapType(s.Elem);
-                var lv = _il.DeclareLocal(elem);
-                _locals[s.Var] = lv;
+                var lv = DeclareStorageLocal(s.Slot, elem);
                 var start = _il.DefineLabel(); var cont = _il.DefineForwardLabel(); var end = _il.DefineForwardLabel();
                 _loops.Add((s.LoopId, cont, end));
                 _il.MarkLabel(start);
@@ -261,7 +257,7 @@ sealed partial class Emitter
                 var rngT = EmitExpr(s.Range);
                 var rngLocal = _il.DeclareLocal(rngT); _il.Emit(OpCodes.Stloc, rngLocal);
                 var counterType = Bcl("System.Int32");
-                var i = _il.DeclareLocal(counterType); _locals[s.Var] = i;
+                var i = DeclareStorageLocal(s.Slot, counterType);
                 var last = _il.DeclareLocal(counterType); var step = _il.DeclareLocal(counterType);
                 void Load(int slot, LocalBuilder destination)
                 {

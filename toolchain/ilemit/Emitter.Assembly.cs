@@ -349,9 +349,8 @@ sealed partial class Emitter
             // initializer can encode `new ...<!!0>` and produce a BadImageFormatException at type initialization.
             _curTypeParams = EffectiveTps(ti);
             _curMethodParams = null;
-            _sourceMethod = initializer;
-            _il = new MethodBodyIL(il);
-            _args.Clear(); _argTypes.Clear(); _locals.Clear(); _methodRetType = Bcl("System.Void");
+            BeginMethod(initializer, il, [], isStatic: true);
+            _methodRetType = Bcl("System.Void");
             // A field initializer can contain CFG control flow (a `while`/`when` lowered to label/goto), so its labels
             // must be pre-defined just like a method body — otherwise MarkLabel/Br throws "key not in _cfgLabels".
             // Coerce the init value to the field's declared type (box a value-type/enum RHS stored into an
@@ -362,6 +361,8 @@ sealed partial class Emitter
             _ctxType = ti.TB?.Name; _ctxNode = null; _ctxPos = PosOf(ti.Def.Pos.OrDefault());
             foreach (var f in inits)
             {
+                // Each CIR initializer has its own local and label namespace.
+                _locals.Clear();
                 var fname = f.Name;
                 _ctxMethod = ".cctor(" + fname + ")";
                 var fb = ti.DeclaredFields[f];

@@ -63,8 +63,11 @@ static partial class BirFileCodec
 
         var frame = new TypeNode.Tv("method", 3);
         var opaque = new byte[] { 0, 255, 0x81, 0xa1, 0x6b, 0xc0 };
+        var xParameter = new BirParameter { Name = "input", Type = frame };
+        var yParameter = new BirParameter { Name = "input", Type = frame };
         var call = new BirCallInline { DeclarationId = "exact-id", TypeArgs = new[] { frame }, RetType = frame,
-            Args = new IBirExpression[] { null, new BirLocal { Name = "input", Sty = frame }, new BirLocal { Name = "input", Sty = frame } } };
+            Args = new IBirExpression[] { null, new BirLocal { Binding = xParameter.Binding, Sty = frame },
+                new BirLocal { Binding = xParameter.Binding, Sty = frame } } };
         var literals = new BirLiteral[] {
             new BirLiteral.NullLiteral(), new BirLiteral.BooleanLiteral(false), new BirLiteral.IntegerLiteral(long.MinValue),
             new BirLiteral.IntegerLiteral(long.MaxValue), new BirLiteral.UnsignedIntegerLiteral(ulong.MaxValue),
@@ -76,35 +79,46 @@ static partial class BirFileCodec
         var input = new BirFileDeclaration { FileClass = "Codec", Methods = new[] { new BirFunctionDeclaration {
             Name = "generic", DeclarationId = "method-id", TypeParams = new[] { new BirTypeParameter {
                 Name = "T", Constraints = new[] { new TypeNode.Fqn("Box", new[] { frame }) }, Reified = true,
-            } }, Params = Array.Empty<BirParameter>(), Ret = frame,
+            } }, Params = new[] { xParameter, yParameter }, Ret = frame,
             Body = literals.Select(value => (IBirStatement)new BirExpressionStatement {
                 Expr = new BirConstant { Type = new TypeNode.Fqn("kotlin.Any"), Value = value },
             }).Append(new BirExpressionStatement { Expr = new BirPrimitiveOperation {
                 Op = "inc", OwnerType = new TypeNode.Fqn("kotlin.Int"), Ret = new TypeNode.Fqn("kotlin.Int"),
-                Recv = new BirLocal { Name = "n" }, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
+                Recv = new BirLocal { Binding = xParameter.Binding }, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
             } }).Append(new BirExpressionStatement { Expr = new BirIrOperation {
-                Op = "EQEQ", Args = new IBirExpression[] { new BirLocal { Name = "x", Sty = frame }, new BirLocal { Name = "y", Sty = frame } },
+                Op = "EQEQ", Args = new IBirExpression[] { new BirLocal { Binding = xParameter.Binding, Sty = frame },
+                    new BirLocal { Binding = yParameter.Binding, Sty = frame } },
             } }).Append(new BirExpressionStatement { Expr = call }).ToArray(),
             Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("Opaque"), Args = new IBirAttributeValue[] { new BirOpaqueBytes { Bytes = opaque } } } },
         } } };
         // This current phase declaration crosses the first presence-mask word.
         input.Methods.Value[0].RetSuspendFnType = new TypeNode.Fn(true, frame, Array.Empty<TypeNode>());
         var decoded = Roundtrip(input);
-        if (!decoded.StructurallyEquals(BirGraphJson.ReadFile(Json(input))))
+        var jsonDecoded = BirGraphJson.ReadFile(Json(input));
+        if (!Json(decoded).SequenceEqual(Json(jsonDecoded)))
             throw new InvalidOperationException("Wide declaration fields diverged between JSON and MessagePack");
-        var equality = (BirIrOperation)((BirExpressionStatement)decoded.Methods.Value[0].Body.Value[^2]).Expr.Value;
+        var method = decoded.Methods.Value[0];
+        var equality = (BirIrOperation)((BirExpressionStatement)method.Body.Value[^2]).Expr.Value;
+        var jsonMethod = jsonDecoded.Methods.Value[0];
+        var jsonEquality = (BirIrOperation)((BirExpressionStatement)jsonMethod.Body.Value[^2]).Expr.Value;
+        if (method.Params.Value[0].Binding == xParameter.Binding || method.Params.Value[0].Binding == jsonMethod.Params.Value[0].Binding
+            || jsonMethod.Params.Value[0].Binding != ((BirLocal)jsonEquality.Args.Value[0]).Binding
+            || jsonMethod.Params.Value[1].Binding != ((BirLocal)jsonEquality.Args.Value[1]).Binding
+            || method.Params.Value[0].Binding == method.Params.Value[1].Binding)
+            throw new InvalidOperationException("Independent BIR roots shared a binding or conflated equal display names");
         var valueType = new TypeNode.Fqn("kotlin.Int");
         var applied = (BirIrOperation)TypedExecutableFrames.Substitute(equality, new TypeNode[] { frame, frame, frame, valueType }, 4);
-        if (applied.Op.Value != "EQEQ" || applied.Args.Value is not [BirLocal { Name.Value: "x" } x, BirLocal { Name.Value: "y" } y]
+        if (applied.Op.Value != "EQEQ" || applied.Args.Value is not [BirLocal x, BirLocal y]
+            || x.Binding != method.Params.Value[0].Binding || y.Binding != method.Params.Value[1].Binding
             || x.Sty.Value != valueType || y.Sty.Value != valueType || ((BirLocal)equality.Args.Value[0]).Sty.Value != frame)
             throw new InvalidOperationException("IR operation lost its role, operand order or independent generic frame");
-        var decodedCall = (BirCallInline)((BirExpressionStatement)decoded.Methods.Value[0].Body.Value[^1]).Expr.Value;
+        var decodedCall = (BirCallInline)((BirExpressionStatement)method.Body.Value[^1]).Expr.Value;
         if (decodedCall.Args.Value[0] != null || decodedCall.RetType.Value != frame
             || decodedCall.DeclarationId.Value != "exact-id" || ReferenceEquals(decodedCall.Args.Value, call.Args.Value)
             || ReferenceEquals(decodedCall.Args.Value[1], decodedCall.Args.Value[2]))
             throw new InvalidOperationException("Binary BIR changed a null argument/frame/ID or shared executable identity");
-        decodedCall.Args.Value[1] = new BirLocal { Name = "changed" };
-        if (((BirLocal)call.Args.Value[1]).Name.Value != "input" || ((BirLocal)decodedCall.Args.Value[2]).Name.Value != "input")
+        decodedCall.Args.Value[1] = new BirLocal { Binding = y.Binding };
+        if (((BirLocal)call.Args.Value[1]).Binding != xParameter.Binding || ((BirLocal)decodedCall.Args.Value[2]).Binding != x.Binding)
             throw new InvalidOperationException("Binary executable mutation escaped its owning occurrence");
 
         // Every current executable kind has a concrete codec, without a dynamic IR bag.
@@ -115,6 +129,8 @@ static partial class BirFileCodec
             if (node is BirCallStatic statik) statik.Target = BirStaticTarget.Kotlin("selected", owner: frame);
             if (node is BirConstrainedCall constrained)
                 constrained.Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "selected");
+            if (node is BirLocal read) read.Binding = xParameter.Binding;
+            if (node is BirSetLocal store) store.Binding = xParameter.Binding;
             var buffer = new ArrayBufferWriter<byte>();
             var writer = new MessagePackWriter(buffer);
             FileBirMessagePack.Plain.WriteNode(ref writer, node, 0);
@@ -160,7 +176,7 @@ static partial class BirFileCodec
             foreach (var target in new[] { BirConstrainedTarget.Kotlin(contractApplication, "selected", "witness"),
                          BirConstrainedTarget.Native(contractApplication, "key"), BirConstrainedTarget.External(reference) })
             {
-                var invocation = new BirConstrainedCall { Target = target, Method = "Pick", Recv = new BirLocal { Name = "r" },
+                var invocation = new BirConstrainedCall { Target = target, Method = "Pick", Recv = new BirThis(),
                     RecvType = new TypeNode.Tv("method", 1), TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 2) },
                     Args = Array.Empty<IBirExpression>() };
                 var restored = ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, invocation));
