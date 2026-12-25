@@ -572,11 +572,11 @@ internal fun BirEmitter.sourceVisOf(d: IrDeclarationWithVisibility): String = wh
  */
 /** For a LIFTED local/object class made generic over enclosing type params (liftLocalClass/blockExpr), the captured
  *  type args to append to its constructed identity, rendered just like explicit type arguments in the current
- *  default, inline or enclosing frame. Empty for every other class (`liftedTypeArgParams` is populated ONLY for those lifts, and
+ *  default, inline or enclosing frame. Empty for every other class (`liftedClassFrames` is populated ONLY for those lifts, and
  *  is an EMPTY list for a non-generic lift). Centralizes the "a local class
  *  is DENOTABLE" append so the var-slot birType, member-access ownerSpec, and the `new` site all name the SAME `L<T>`. */
 internal fun BirEmitter.liftedCaptureArgs(klass: IrClass): List<TypeNode> =
-	liftedTypeArgParams[klass]?.map(::implicitTypeArgument).orEmpty()
+	liftedTypeParameters(klass).map(::implicitTypeArgument)
 
 internal fun BirEmitter.implicitTypeArgument(parameter: IrTypeParameter): TypeNode =
 	withDefaultTypeFrame(defaultTypeFrame.implicitArguments ?: defaultTypeFrame) { birTypeArgument(parameter.symbol.defaultType) }

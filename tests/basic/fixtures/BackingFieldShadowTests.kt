@@ -14,6 +14,11 @@ private fun <T> backingShadowAnonymous(value: T): BackingShadowBase<T> =
         override fun capturedValue(): T = value
     }
 
+private class AnonymousPropertyOwner<T : Any>(items: List<T>) {
+    private val view = object : BackingShadowBase<T?>(if (items.isEmpty()) null else items[0]) {}
+    fun first() = view.baseValue()
+}
+
 class BackingShadowPlain(value: String) : BackingShadowBase<String>("base") {
     lateinit var value: String
     init { this.value = value }
@@ -38,6 +43,8 @@ class BackingFieldShadowTests {
 
     @TestAttribute
     fun genericAnonymousCaptureAndBaseStorageRemainDistinct() {
+        assertEquals("first", AnonymousPropertyOwner(listOf("first")).first())
+        assertEquals(null, AnonymousPropertyOwner<Int>(emptyList()).first())
         val text = backingShadowAnonymous("text")
         val number = backingShadowAnonymous(42)
         assertEquals("text", text.baseValue())

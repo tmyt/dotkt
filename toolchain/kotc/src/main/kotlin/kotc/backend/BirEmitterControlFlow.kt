@@ -360,7 +360,7 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 					"promoted to a heap ref-cell")
 			// Capturing an ENCLOSING TYPE PARAMETER (`fun <T> mk(v:T) = object : Box<T> { ... }`, or an inlined object
 			// whose supertype/captures resolve to the enclosing `T`): sourceClassDefinition makes the synthesized class GENERIC over
-			// the params its members reference (reified CLR generics), recording them in `liftedTypeArgNames`. The `new`
+			// the params its members reference (reified CLR generics), recording them in `liftedClassFrames`. The `new`
 			// site must then INSTANTIATE it with the enclosing args — bracket those `gp:` tokens onto the constructed type
 			// (they resolve at THIS site, i.e. the enclosing method/type scope). Mirrors newClosure/newSam's `typeArgs`.
 			// Multiple projections (e.g. a for-loop and its iterator protocol) share
