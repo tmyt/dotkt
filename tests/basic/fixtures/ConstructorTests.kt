@@ -81,6 +81,21 @@ private class OrderedCtorChild : OrderedCtorBase {
     constructor(t: CtorTrace) : this(right = t.record("y"), left = t.record("x"), t = t) { t.record("T") }
 }
 
+private open class ConstructorReplayBase(protected val seed: Int)
+private class ConstructorReplay : ConstructorReplayBase {
+    val result: Int
+    init {
+        var value = seed
+        fun add(delta: Int) { value += delta }
+        val change: (Int) -> Unit = ::add
+        change(3)
+        result = value
+    }
+    // Both constructors project the same initializer, but own distinct local bindings.
+    constructor(value: Int) : super(value)
+    constructor(value: String) : super(value.length)
+}
+
 class ConstructorTests {
     @TestAttribute
     fun initBlocks() {
@@ -97,6 +112,8 @@ class ConstructorTests {
         val reordered = OrderedCtorChild(trace)
         assertEquals("yxyxBST", trace.events)
         assertEquals("x:y:x", "${reordered.x}:${reordered.y}:${reordered.copy}")
+        assertEquals(10, ConstructorReplay(7).result)
+        assertEquals(6, ConstructorReplay("abc").result)
         val token = Any()
         val captureTrace = CtorTrace()
         check(ConstructorCapture<Int?>(7).reader.read() == 7)

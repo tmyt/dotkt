@@ -491,10 +491,11 @@ private fun BirEmitter.sourceInheritedClassMethods(klass: IrClass): List<BirInhe
 		val owner = target.parent as? IrClass ?: return@mapNotNull null
 		if (owner.kind == ClassKind.INTERFACE || isInheritedStaticFunction(fn)) return@mapNotNull null
 		val selectedImplementation = inheritedImplementation(fn) ?: return@mapNotNull null
-		val extension = extensionReceiverParam(fn)?.let {
-			BirParameter(extensionReceiverSlotName(fn), birType(it.type), mods = BirModifiers(isExtensionReceiver = true))
+		val parameters = withCallableBindings(fn) { receiver ->
+			val extension = receiver?.parameter(birType(extensionReceiverParam(fn)!!.type),
+				mods = BirModifiers(isExtensionReceiver = true))
+			listOfNotNull(extension) + sourceParameters(fn.parameters, ownerFn = fn)
 		}
-		val parameters = listOfNotNull(extension) + sourceParameters(fn.parameters, ownerFn = fn)
 		val property = fn.correspondingPropertySymbol?.owner
 		val member = property?.name?.asString() ?: fn.name.asString()
 		BirInheritedClassMethod(member, parameters, birType(fn.returnType), selectedImplementation,
@@ -578,7 +579,7 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 	// The frontend intersection wrapper is not a new source declaration or another getter obligation.
 	fun inheritedMixedEvent(p: IrProperty) = isClrEventProperty(p) && hasOrdinaryPropertySlot(p) &&
 		p.getter?.let(::isInheritedSynthetic) == true
-	fun ifaceMethod(fn: IrSimpleFunction, prop: IrProperty? = fn.correspondingPropertySymbol?.owner): BirFunctionDeclaration {
+	fun ifaceMethod(fn: IrSimpleFunction, prop: IrProperty? = fn.correspondingPropertySymbol?.owner): BirFunctionDeclaration = withCallableBindings(fn) { receiver ->
 		val savedSemanticOwner = activeSemanticOwner
 		val savedSemanticDeclaration = activeSemanticOwnerDeclaration
 		activeSemanticOwnerDeclaration = fn
@@ -602,8 +603,6 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 		// slot `f(value)` while every implementation correctly emitted `f(__self,value)`, so otherwise-valid implementers
 		// failed CLR type loading. This is still pure Kotlin vocabulary/fact preservation: no CLR owner/name is inferred.
 		val extRecv = extensionReceiverParam(fn)
-		val extRecvName = extRecv?.let { extensionReceiverSlotName(fn) }
-		if (extRecv != null) selfSubst[extRecv] = BirLocal(extRecvName!!)
 		// #6 non-null parameter PRECONDITIONS + return POSTCONDITION for a default interface method body (an abstract slot
 		// has no body to guard).
 		val body = if (hasDefault) {
@@ -612,8 +611,7 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 		} else emptyList()
 		activeSemanticOwner = savedSemanticOwner
 		activeSemanticOwnerDeclaration = savedSemanticDeclaration
-		if (extRecv != null) selfSubst.remove(extRecv)
-		val selfParam = extRecv?.let { BirParameter(extRecvName!!, birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
+		val selfParam = extRecv?.let { receiver!!.parameter(birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 			attrs = sourceAttributes(it.annotations)) }
 		val params = listOfNotNull(selfParam) + sourceParameters(fn.parameters, ownerFn = fn)
 		// A generic interface method (`fun <E> get(...)`, `<R> fold(...)`) must carry its own type params, else
@@ -644,7 +642,7 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 		val explicitName = explicitClrNameValue(fn)
 		val association = prop?.let { propertyAssociation(it) }
 		val visibility = sourceVisOf(fn)
-		return BirFunctionDeclaration(name = name, declarationId = identity, explicitClrName = explicitName,
+		BirFunctionDeclaration(name = name, declarationId = identity, explicitClrName = explicitName,
 			propertyName = prop?.name?.asString(), propertyAccessor = accessorKind.takeIf { prop != null }, propertyAssociation = association,
 			isStatic = false, isOverride = false, isVirtual = visibility != "private", isAbstract = abstract, fakeOverride = fakeOverride,
 			vis = visibility.takeUnless { it == "public" },
@@ -910,16 +908,15 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val enumCtors = ec.declarations.filterIsInstance<IrConstructor>()
 	val primaryCtor = enumCtors.first { it.isPrimary }
 	val userParams = primaryCtor.parameters.filter(::isValueParameter)
-	fun metadataParamNames(c: IrConstructor): Pair<String, String> {
+	fun metadataParams(c: IrConstructor): Pair<BirLocalBinding, BirLocalBinding> {
 		val used = c.parameters.filter(::isValueParameter).mapTo(HashSet()) { it.name.asString() }
-		fun fresh(base: String): String {
+		fun fresh(base: String): BirLocalBinding {
 			var candidate = base
 			while (!used.add(candidate)) candidate = "_$candidate"
-			return candidate
+			return BirLocalBinding(candidate)
 		}
 		return fresh("__name") to fresh("__ordinal")
 	}
-	val (primaryNameParam, primaryOrdinalParam) = metadataParamNames(primaryCtor)
 	val nameStorage = allocateSourceStorageId()
 	val ordinalStorage = allocateSourceStorageId()
 	// User properties follow the CLR property model exactly like sourceClassDefinition: the access site emits an explicit property
@@ -958,16 +955,17 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	// ctor(__name, __ordinal, <user params>). The frontend-authored property initializers below exclusively store
 	// constructor properties; a regular parameter that is not `val`/`var` has no field and remains available to later
 	// property initializers and init blocks as a constructor local.
-	val ctorParams = (listOf(
-		BirParameter(primaryNameParam, TypeNode.Fqn("kotlin.String")),
-		BirParameter(primaryOrdinalParam, TypeNode.Fqn("kotlin.Int"))) + sourceParameters(userParams))
-	// The synthesized rich-enum constructor replaces the frontend primary constructor, so it must also expand the
-	// frontend's IrInstanceInitializerCall: constructor-property storage, enum-body property initializers, and init
-	// blocks retain their frontend declaration order. Entry subclasses call this constructor before their own instance
-	// initializer expansion, preserving Kotlin's base-before-derived initialization order.
-	val ctorBody = (listOf(
-		BirSetField(TypeNode.Fqn(name), BirThis(), "__name", BirLocal(primaryNameParam), sourceFieldId = nameStorage),
-		BirSetField(TypeNode.Fqn(name), BirThis(), "__ordinal", BirLocal(primaryOrdinalParam), sourceFieldId = ordinalStorage)) + instanceInitializerStatements(ec))
+	val (ctorParams, ctorBody) = withLocalBindingFrame {
+		val (enumName, ordinal) = metadataParams(primaryCtor)
+		val params = listOf(enumName.parameter(TypeNode.Fqn("kotlin.String")),
+			ordinal.parameter(TypeNode.Fqn("kotlin.Int"))) + sourceParameters(userParams)
+		// Expand the frontend primary constructor's initializer call in that constructor's own binding frame.
+		val body = listOf(
+			BirSetField(TypeNode.Fqn(name), BirThis(), "__name", enumName.read(), sourceFieldId = nameStorage),
+			BirSetField(TypeNode.Fqn(name), BirThis(), "__ordinal", ordinal.read(), sourceFieldId = ordinalStorage)) +
+			instanceInitializerStatements(ec)
+		params to body
+	}
 	// Per-entry bodies (`PLUS { override fun apply(…)=… }`) become subclasses, but their presence alone does not make
 	// the enum base abstract: a body-less sibling still constructs that base directly. Only an actual abstract member
 	// requires an abstract base; Kotlin then requires every entry to implement it. (T A-109, #279.)
@@ -984,22 +982,22 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	// Every secondary enum constructor remains a real constructor on the rich class. Prefix the same synthesized
 	// metadata parameters, then preserve the frontend-selected `this(...)` target and its complete argument plan.
 	// This is declaration projection only: bir2cir resolves the exact physical constructor from delegationSig.
-	fun secondaryCtor(c: IrConstructor): BirConstructor {
+	fun secondaryCtor(c: IrConstructor): BirConstructor = withLocalBindingFrame {
 		val body = c.body as? IrBlockBody
 		val site = body?.delegationSite(allowEnumCall = true)
 		val delegating = site?.call
 		if (delegating == null || delegating.symbol.owner.parent !== ec) {
 			invariantBroken(c, "a rich enum secondary constructor has no same-enum delegation target")
-			return BirConstructor(emptyList(), null, emptyList(), thisArgs = BirField.Null, vis = "private")
+			return@withLocalBindingFrame BirConstructor(emptyList(), null, emptyList(), thisArgs = BirField.Null, vis = "private")
 		}
 		val sourceParams = c.parameters.filter(::isValueParameter)
-		val (nameParam, ordinalParam) = metadataParamNames(c)
+		val (nameParam, ordinalParam) = metadataParams(c)
 		val params = (listOf(
-			BirParameter(nameParam, TypeNode.Fqn("kotlin.String")),
-			BirParameter(ordinalParam, TypeNode.Fqn("kotlin.Int"))) + sourceParameters(sourceParams))
+			nameParam.parameter(TypeNode.Fqn("kotlin.String")),
+			ordinalParam.parameter(TypeNode.Fqn("kotlin.Int"))) + sourceParameters(sourceParams))
 		val (plan, delegatedArgs) = withDelegationPlan(site) { delegatedCtorArgs(delegating) }
 		val thisArgs = (listOf(
-			BirLocal(nameParam), BirLocal(ordinalParam)) + delegatedArgs)
+			nameParam.read(), ordinalParam.read()) + delegatedArgs)
 		val targetTypes = delegating.symbol.owner.parameters.filter(::isValueParameter)
 			.map { birType(it.type) }
 		val delegationSig = listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")) + targetTypes
@@ -1014,7 +1012,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 		val emittedBody = preconditionChecks(c) + sourceScopeStatements(ownStatements, sourceLocalScopes.scope(body))
 		val bindings = plan.bindingFacts().takeIf { !plan.isEmpty }
 		val targetIdentity = declarationIdForPhysicalAllocation(delegating.symbol.owner)
-		return BirConstructor(params, null, emittedBody, declarationId = declarationIdForPhysicalAllocation(c),
+		BirConstructor(params, null, emittedBody, declarationId = declarationIdForPhysicalAllocation(c),
 			declarationSourceName = ".ctor", thisArgs = BirField.Value(thisArgs), delegationSig = delegationSig,
 			delegationDeclarationId = targetIdentity, delegationBindings = bindings, vis = if (hasPerEntry) "protected" else "private", primary = c.isPrimary)
 	}
@@ -1104,8 +1102,9 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	}
 	val valuesArr = kotc.bir.BirNewArray(elem = TypeNode.Fqn(name), elems = entries.map { sf(it) })
 	val valuesM = enumApi(IrSyntheticBodyKind.ENUM_VALUES, emptyList(), TypeNode.Array(TypeNode.Fqn(name)), listOf(BirReturn(valuesArr)))
+	val valueOfName = BirLocalBinding("name")
 	val voBranches = entries.map { ent ->
-		BirConditionalBranch(BirObjectEquals(BirLocal("name"), BirConstant(TypeNode.Fqn("kotlin.String"), BirLiteral.TextLiteral(ent.name.asString()))),
+		BirConditionalBranch(BirObjectEquals(valueOfName.read(), BirConstant(TypeNode.Fqn("kotlin.String"), BirLiteral.TextLiteral(ent.name.asString()))),
 			listOf(BirReturn(sf(ent))))
 	}
 	// Kotlin's `Enum.valueOf` throws IllegalArgumentException on an unknown name (@ClrTypeAlias System.ArgumentException).
@@ -1118,7 +1117,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	} else {
 		BirIf(voBranches + BirElseBranch(listOf(BirExpressionStatement(voThrow))))
 	}
-	val valueOfM = enumApi(IrSyntheticBodyKind.ENUM_VALUEOF, listOf(BirParameter("name", TypeNode.Fqn("kotlin.String"))),
+	val valueOfM = enumApi(IrSyntheticBodyKind.ENUM_VALUEOF, listOf(valueOfName.parameter(TypeNode.Fqn("kotlin.String"))),
 		TypeNode.Fqn(name), listOf(voBody))
 	// A `companion { }` property of an enum: static storage (initialized in the type initializer, after the entry
 	// singletons declared above, which is the order Kotlin specifies) plus its own static accessors and CLR property.
@@ -1291,7 +1290,7 @@ internal fun BirEmitter.instanceInitializerStatements(klass: IrClass): List<BirS
 /** A per-entry enum body `NAME(args) { override fun … }` -> a subclass `<>Enum_NAME : Enum` whose ctor takes only
  *  (__name, __ordinal) and forwards them plus the baked-in `args` to the base ctor; carries overriding members. */
 private fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: String, cc: IrClass,
-		entryConstructor: IrConstructor): BirClassDefinition {
+		entryConstructor: IrConstructor): BirClassDefinition = withLocalBindingFrame {
 	// The frontend's anonymous entry class has no stable source name. Pin every member-body owner reference to the
 	// explicit BIR subclass identity chosen above, just as lifted anonymous classes do before emitting their bodies.
 	anonNames[cc] = subName
@@ -1330,15 +1329,17 @@ private fun BirEmitter.sourceEnumEntrySubclass(subName: String, baseName: String
 		}
 	activeSemanticOwner = savedSemanticOwner
 	activeSemanticOwnerDeclaration = savedSemanticDeclaration
-	val baseArgs = listOf(BirLocal("__name"), BirLocal("__ordinal")) + superCall.args
+	val enumName = BirLocalBinding("__name")
+	val ordinal = BirLocalBinding("__ordinal")
+	val baseArgs = listOf(enumName.read(), ordinal.read()) + superCall.args
 	val delegationSig = (listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")) +
 		superCall.parameterTypes)
-	val subCtor = BirConstructor(listOf(BirParameter("__name", TypeNode.Fqn("kotlin.String")), BirParameter("__ordinal", TypeNode.Fqn("kotlin.Int"))),
+	val subCtor = BirConstructor(listOf(enumName.parameter(TypeNode.Fqn("kotlin.String")), ordinal.parameter(TypeNode.Fqn("kotlin.Int"))),
 		baseArgs, ctorBody.toList(), declarationId = declarationId(entryConstructor), thisArgs = BirField.Null, delegationSig = delegationSig,
 		delegationDeclarationId = superCall.declarationId, delegationBindings = superCall.bindings, vis = "public")
 	// An enum-entry body is an anonymous subclass semantically owned by the enum declaration. Keep that fact explicit;
 	// bir2cir chooses its physical nesting just like it does for an object expression or local class.
-	return BirClassDefinition(subName, TypeNode.Fqn(baseName), emptyList(), fields, listOf(subCtor), overrides + accessors + clrEventMethods,
+	BirClassDefinition(subName, TypeNode.Fqn(baseName), emptyList(), fields, listOf(subCtor), overrides + accessors + clrEventMethods,
 		generated = true, isAbstract = false, vis = "public", semanticOwner = baseName,
 		properties = properties, clrEvents = clrEventBackings.takeIf { it.isNotEmpty() })
 }
@@ -1483,12 +1484,12 @@ internal fun BirEmitter.sourceInnerClassDefinition(inner: IrClass): BirClassDefi
 	// An inner class can name every enclosing instance, not just its immediate owner. Author the complete receiver
 	// chain while rendering the declaration: Leaf.this.__outer reaches Middle, and another __outer reaches Outer.
 	// Each edge is an explicit Kotlin inner relation; bir2cir later supplies the constructed CLR owner TypeSpecs.
-	val saved = java.util.IdentityHashMap<IrValueDeclaration, BirExpression?>()
+	val saved = java.util.IdentityHashMap<IrValueDeclaration, SelectedValueBinding?>()
 	val immediate = kotc.bir.BirFieldGet(ownerType = birType(inner.defaultType), recv = kotc.bir.BirThis(), name = "__outer", outer = true,
 		memberVisibility = "private", sourceFieldId = captureStorageId(inner, outerThis))
 	for ((declaration, receiver) in innerEnclosingBindings(inner, immediate)) {
 		saved[declaration] = captureSubst[declaration]
-		captureSubst[declaration] = receiver
+		captureSubst[declaration] = SelectedValueBinding.CaptureOrReceiver(receiver)
 	}
 	return try {
 		sourceClassDefinition(inner, listOf(outerThis to "__outer"))
@@ -1645,7 +1646,7 @@ internal fun BirEmitter.sourceClrEvents(klass: IrClass): Pair<List<BirClrEventBa
 		val visibility = visOf(p)
 		val publishedApi = sourceAttributes(p.annotations.filter { it.type.classFqName?.asString() == "kotlin.PublishedApi" })
 		fun accessor(mname: String, kind: String, ov: List<BirOverride>?) =
-			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
+			BirFunctionDeclaration(listOf(BirLocalBinding("value").parameter(handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
 				name = mname, isStatic = isStatic, kotlinStatic = kotlinStatic, isOverride = false, isVirtual = false,
 				isAbstract = false, objectOverride = false, vis = visibility, attrs = publishedApi, overrides = ov)
 		val policyField = if (delegateCall.symbol.owner.parameters.any(::isValueParameter)) {
@@ -1686,7 +1687,7 @@ internal fun BirEmitter.sourceClrEventForwarders(klass: IrClass): Pair<List<BirC
 		val overridden = clrEventOverrideProperties(p)
 		fun overridesFor(kind: String) = overridden.takeIf { it.isNotEmpty() }?.map { clrEventOverride(p, it, kind) }
 		fun accessor(kind: String) =
-			BirFunctionDeclaration(listOf(BirParameter("value", handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
+			BirFunctionDeclaration(listOf(BirLocalBinding("value").parameter(handler)), unit, listOf(BirClrEventAccessor(kind, eventId)),
 				name = "${kind}_$name", isStatic = false, isOverride = false, isVirtual = true, isAbstract = false,
 				objectOverride = false, vis = "public", overrides = overridesFor("event-$kind"))
 
@@ -1975,15 +1976,12 @@ private fun BirEmitter.accessorBodyStmts(acc: IrSimpleFunction, eventRead: BirEv
 
 /** A top-level property's static accessor declaration in Kotlin vocabulary (extension receiver -> `__self`).
  *  Used for extension properties (`val T.p`) and computed top-level properties (no backing field). */
-internal fun BirEmitter.sourceTopLevelAccessor(acc: IrSimpleFunction, propName: String, isGetter: Boolean): BirFunctionDeclaration {
+internal fun BirEmitter.sourceTopLevelAccessor(acc: IrSimpleFunction, propName: String, isGetter: Boolean): BirFunctionDeclaration = withCallableBindings(acc) { receiver ->
 	val extRecv = extensionReceiverParam(acc)
-	val extRecvName = extRecv?.let { extensionReceiverSlotName(acc) }
-	if (extRecv != null) selfSubst[extRecv] = BirLocal(extRecvName!!)
 	// #6 non-null parameter PRECONDITIONS + getter return POSTCONDITION, gated on the accessor's real IR visibility.
 	val bodyStmts = accessorBodyStmts(acc)
 	val body = preconditionChecks(acc) + bodyStmts
-	if (extRecv != null) selfSubst.remove(extRecv)
-	val selfParam = extRecv?.let { BirParameter(extRecvName!!, birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
+	val selfParam = extRecv?.let { receiver!!.parameter(birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 		attrs = sourceAttributes(it.annotations)) }
 	val ps = listOfNotNull(selfParam) + sourceParameters(acc.parameters)
 	val kind = if (isGetter) "get" else "set"
@@ -1995,7 +1993,7 @@ internal fun BirEmitter.sourceTopLevelAccessor(acc: IrSimpleFunction, propName: 
 	val association = propertyAssociation(property)
 	val parameters = typeParameterDeclarations(acc.typeParameters, includeAnnotations = true).takeIf { it.isNotEmpty() }
 	val companionReceiver = companionReceiverType(acc)
-	return BirFunctionDeclaration(name = propName, declarationId = identity, explicitClrName = explicitName,
+	BirFunctionDeclaration(name = propName, declarationId = identity, explicitClrName = explicitName,
 		propertyName = property.name.asString(), propertyAccessor = kind, propertyAssociation = association,
 		isStatic = true, isOverride = false, isVirtual = false, isAbstract = false, objectOverride = false,
 		vis = visOf(acc), typeParams = parameters, companionReceiver = companionReceiver,
@@ -2004,7 +2002,7 @@ internal fun BirEmitter.sourceTopLevelAccessor(acc: IrSimpleFunction, propName: 
 		body = body, attrs = sourceAttributes(acc.annotations + propertyBindingAnnotations(property)))
 }
 
-internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, isGetter: Boolean): BirFunctionDeclaration {
+internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, isGetter: Boolean): BirFunctionDeclaration = withCallableBindings(acc) { receiver ->
 	val savedSemanticOwner = activeSemanticOwner
 	val savedSemanticDeclaration = activeSemanticOwnerDeclaration
 	activeSemanticOwnerDeclaration = acc
@@ -2012,11 +2010,9 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	val kind = if (isGetter) "get" else "set"
 	// A MEMBER extension property (`class C { val T.p get() }`) has BOTH a dispatch and an extension receiver -> the
 	// extension receiver rides a leading `__self` param (mirrors a member extension function); body refs to it
-	// resolve via selfSubst (by identity, so it isn't confused with the dispatch `<this>`).
+	// resolve by declaration identity (so the extension receiver cannot be confused with the dispatch `<this>`).
 	val extRecv = extensionReceiverParam(acc)
-	val extRecvName = extRecv?.let { extensionReceiverSlotName(acc) }
-	if (extRecv != null) selfSubst[extRecv] = BirLocal(extRecvName!!)
-	val selfParam = extRecv?.let { BirParameter(extRecvName!!, birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
+	val selfParam = extRecv?.let { receiver!!.parameter(birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 		attrs = sourceAttributes(it.annotations)) }
 	// [isValueParameter], not `Regular`: `context(c: Ctx) val C.p get() = c.n` carries its context parameter as an
 	// ordinary slot here exactly as the top-level accessor path does, so the accessor's arity matches its call sites'.
@@ -2027,7 +2023,7 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 			// A setter's `value` slot can itself BE a context function type (`var p: context(A) () -> Unit`); its arity
 			// rides here exactly as it does on an ordinary parameter, via the property fallback in [ctxFnCountFor].
 			val ctxFn = ctxFnCountFor(it).takeIf { count -> count > 0 }
-			BirParameter(it.name.asString(), birType(it.type), ctxFnType = ctxFn, mods = ctxMod,
+			localBinding(it).parameter(birType(it.type), ctxFnType = ctxFn, mods = ctxMod,
 				attrs = sourceAttributes(it.annotations))
 		})
 	val isAbstract = acc.modality == Modality.ABSTRACT && acc.body == null
@@ -2039,7 +2035,6 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	val body = if (isAbstract) emptyList() else preconditionChecks(acc) + bodyStmts
 	activeSemanticOwner = savedSemanticOwner
 	activeSemanticOwnerDeclaration = savedSemanticDeclaration
-	if (extRecv != null) selfSubst.remove(extRecv)
 	val ret = if (isGetter) birType(acc.returnType) else TypeNode.Fqn("kotlin.Unit")
 	// An `override val/var` whose accessor overrides a base CLASS/ENUM_CLASS accessor must REUSE that base virtual
 	// slot (`override`, not a fresh NewSlot) — EXACTLY like an overriding method (see method()'s `isOverride`).
@@ -2080,7 +2075,7 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 		isAbstract -> kotc.bir.BirInheritedEventGetter("abstract")
 		else -> error("Inherited event getter '${property.name}' has no selected event")
 	}
-	return BirFunctionDeclaration(name = propName, declarationId = declarationIdForPhysicalAllocation(acc), explicitClrName = explicitClrNameValue(acc),
+	BirFunctionDeclaration(name = propName, declarationId = declarationIdForPhysicalAllocation(acc), explicitClrName = explicitClrNameValue(acc),
 		propertyName = property.name.asString(), propertyAccessor = kind, propertyAssociation = propertyAssociation(property),
 		isStatic = isStatic, kotlinStatic = kotlinStatic, isOverride = isOverrideClass, isVirtual = virtual, isAbstract = isAbstract,
 		objectOverride = false, vis = vis,
@@ -2329,8 +2324,8 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	val savedClassCaptures = if (captureEnclosingGenerics && captures.isNotEmpty()) {
 		val self = ownerSpec(klass, klass.defaultType)
 		captures.associate { (declaration, name) ->
-			val prior = captureSubst.put(declaration, BirFieldGet(self, BirThis(), name,
-				sourceFieldId = captureStorageId(klass, declaration)))
+			val prior = captureSubst.put(declaration, SelectedValueBinding.CaptureOrReceiver(BirFieldGet(self, BirThis(), name,
+				sourceFieldId = captureStorageId(klass, declaration))))
 			declaration to prior
 		}
 	} else emptyMap()
@@ -2559,19 +2554,20 @@ private fun <T> BirEmitter.withDelegationPlan(site: DelegationSite, emit: () -> 
 		}
 	}
 
-internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, captures: List<Pair<IrValueDeclaration, String>> = emptyList()): BirConstructor {
+internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, captures: List<Pair<IrValueDeclaration, String>> = emptyList()): BirConstructor = withLocalBindingFrame {
 	val savedSemanticOwner = activeSemanticOwner
 	val savedSemanticDeclaration = activeSemanticOwnerDeclaration
 	activeSemanticOwnerDeclaration = klass
 	activeSemanticOwner = typeName(klass)
 	// Captured outer values arrive as leading ctor params and are stored into the capture fields first
 	// (the instance initializers below read them, e.g. `var cur = from` -> `this.__outer.from`).
-	val capParams = captures.map { (decl, fname) ->
-		BirParameter(fname, captureFieldType(decl), outer = true.takeIf { isExactOuterDeclaration(decl) })
+	val captureBindings = captures.map { (declaration, field) -> Triple(declaration, field, BirLocalBinding(field)) }
+	val capParams = captureBindings.map { (decl, _, binding) ->
+		binding.parameter(captureFieldType(decl), outer = true.takeIf { isExactOuterDeclaration(decl) })
 	}
-	val capAssigns = captures.map { (decl, fname) ->
+	val capAssigns = captureBindings.map { (decl, fname, binding) ->
 		val outer = true.takeIf { isExactOuterDeclaration(decl) }
-		BirSetField(ownerSpec(klass, klass.defaultType), BirThis(), fname, BirLocal(fname, outer = outer), outer = outer,
+		BirSetField(ownerSpec(klass, klass.defaultType), BirThis(), fname, binding.read(outer = outer), outer = outer,
 			sourceFieldId = captureStorageId(klass, decl))
 	}
 	// `ctor` as the owner so its defaulted params carry `@KotlinDefault` (the cross-module splice source), exactly as a
@@ -2596,24 +2592,24 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	// the `__outer` FIELD. A lifted local class's captures are also leading params of the TARGET sibling ctor, so a
 	// `: this(...)` passes them along (an inner class's enclosing instance is the delegation's dispatch-receiver arg
 	// instead, prepended by `delegatedCtorArgs`).
-	val savedCapSubst = java.util.IdentityHashMap<IrValueDeclaration, BirExpression?>()
-	captures.forEach { (d, fname) ->
+	val savedCapSubst = java.util.IdentityHashMap<IrValueDeclaration, SelectedValueBinding?>()
+	captureBindings.forEach { (d, _, binding) ->
 		savedCapSubst[d] = captureSubst[d]
-		captureSubst[d] = BirLocal(fname, outer = true.takeIf { isExactOuterDeclaration(d) })
+		captureSubst[d] = SelectedValueBinding.CapturedLocal(binding, outer = true.takeIf { isExactOuterDeclaration(d) })
 	}
 	if (klass.isInner) {
 		val outerThis = (klass.parent as? IrClass)?.thisReceiver
 		captures.firstOrNull { (declaration, _) -> declaration === outerThis }?.let { (declaration, _) ->
 			// Every farther enclosing receiver must share the parameter-rooted chain during delegation.
 			// Replacing only the immediate capture leaves the pre-rendered ancestor chains rooted at this.
-			for ((enclosing, receiver) in innerEnclosingBindings(klass, captureSubst.getValue(declaration))) {
+			for ((enclosing, receiver) in innerEnclosingBindings(klass, captureSubst.getValue(declaration).operand)) {
 				if (!savedCapSubst.containsKey(enclosing)) savedCapSubst[enclosing] = captureSubst[enclosing]
-				captureSubst[enclosing] = receiver
+				captureSubst[enclosing] = SelectedValueBinding.CaptureOrReceiver(receiver)
 			}
 		}
 	}
-	val capForwardArgs = if (klass.isInner) emptyList() else captures.map { (decl, f) ->
-		BirLocal(f, outer = true.takeIf { isExactOuterDeclaration(decl) })
+	val capForwardArgs = if (klass.isInner) emptyList() else captureBindings.map { (decl, _, binding) ->
+		binding.read(outer = true.takeIf { isExactOuterDeclaration(decl) })
 	}
 	// A delegation is an ordinary call site with its own EVALUATION PLAN (§2.7), but it is not an expression — it rides
 	// the ctor declaration, ahead of the body — so there is no wrapping `valueBlock` to lower the plan into. The
@@ -2634,7 +2630,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 			// local class supplies them either directly or through its enclosing instance. Both paths are bound above
 			// to THIS ctor's parameters, not its uninitialized capture fields, before the base call.
 			val baseCaptureArgs = delegateClass?.let { localClassCaptures[it] }.orEmpty().map { baseCapture ->
-				captureSubst[baseCapture]
+				captureSubst[baseCapture]?.operand
 					?: return@let listOf(invariantBroken(delegating,
 						"a local base class's capture is not a capture of the derived local class"))
 			}
@@ -2692,7 +2688,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	// Constructor annotations are declaration metadata just like method annotations. In particular, trusted CLR
 	// binding annotations on an alias constructor must reach bir2cir before the alias TypeDef is hoisted away; omitting
 	// this slot makes a consumer unable to distinguish a Kotlin copy contract from the physical CLR constructor shape.
-	return BirConstructor(params = params, declarationId = declarationIdForPhysicalAllocation(ctor), declarationSourceName = ".ctor",
+	BirConstructor(params = params, declarationId = declarationIdForPhysicalAllocation(ctor), declarationSourceName = ".ctor",
 		versionOverload = true.takeIf { ctor.origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER },
 		preStmts = beforeDelegation.takeIf { it.isNotEmpty() },
 		baseArgs = baseArgs, thisArgs = thisArgs?.let { BirField.Value(it) } ?: BirField.Null,
@@ -2701,7 +2697,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 		delegationBindings = delegationBindings, vis = visOf(ctor), body = ctorBody, attrs = sourceAttributes(ctor.annotations), primary = ctor.isPrimary)
 }
 
-internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, semanticOwnerOverride: String? = null): BirFunctionDeclaration {
+internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, semanticOwnerOverride: String? = null): BirFunctionDeclaration = withCallableBindings(fn) { receiver ->
 	validatePInvokeDeclaration(fn, static)
 	val savedSemanticOwner = activeSemanticOwner
 	val savedSemanticDeclaration = activeSemanticOwnerDeclaration
@@ -2726,8 +2722,6 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	// An extension function `fun T.f()` -> static method whose first param `__self` is the receiver;
 	// body references to the receiver resolve to `__self` (via valSubst).
 	val extRecv = extensionReceiverParam(fn)
-	val extRecvName = extRecv?.let { extensionReceiverSlotName(fn) }
-	if (extRecv != null) selfSubst[extRecv] = BirLocal(extRecvName!!)
 	// (No fun-interface SAM param-erasure here: kotc reads NEITHER @ClrTypeAlias NOR @ClrIntrinsic — foundational
 	// invariant.) A fun interface aliased to a NON-generic BCL interface would be derived in bir2cir off the ref.dll;
 	// but the stdlib no longer aliases any `fun interface` to a BCL interface — Comparator is a plain Kotlin fun
@@ -2769,8 +2763,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	// An abstract declaration has no entry at which they can run. Keep its BIR body empty, symmetrically with
 	// sourceAccessor, rather than asking ilemit to discard executable statements from an abstract CLR slot.
 	val body = if (isAbstract) emptyList() else preconditionChecks(fn) + coreBody
-	if (extRecv != null) selfSubst.remove(extRecv)
-	val selfParam = extRecv?.let { BirParameter(extRecvName!!, birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
+	val selfParam = extRecv?.let { receiver!!.parameter(birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 		attrs = sourceAttributes(it.annotations)) }
 	val ps = listOfNotNull(selfParam) + sourceParameters(fn.parameters, ownerFn = fn)
 	activeSemanticOwner = savedSemanticOwner
@@ -2797,7 +2790,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	val parameters = typeParameterDeclarations(fn.typeParameters, includeAnnotations = !isInheritedSynthetic(fn)).takeIf { it.isNotEmpty() }
 	val suspendRet = if (fn.isSuspend) birType(fn.returnType) else null
 	val companionReceiver = companionReceiverType(fn)
-	return BirFunctionDeclaration(name = emitName, declarationId = identity, explicitClrName = explicitName,
+	BirFunctionDeclaration(name = emitName, declarationId = identity, explicitClrName = explicitName,
 		versionOverload = true.takeIf { fn.origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER },
 		isStatic = static, kotlinStatic = kotlinStatic, isOverride = isOvr, isVirtual = isVirtual, isAbstract = isAbstract,
 		objectOverride = isAnySlot, vis = vis, typeParams = parameters, mods = mods, suspendRet = suspendRet,
@@ -3142,6 +3135,7 @@ internal fun BirEmitter.sourceParameters(params: List<IrValueParameter>, ownerFn
 		else -> 0
 	}
 	val valueParams = params.filter { isValueParameter(it) }
+	valueParams.forEach { bindLocalParameter(it) }
 	// Close every declaration-scoped value a carrier may read into an EXPLICIT call-site token. Parameters use their
 	// emitted position. Receiver kinds do not: a member extension has BOTH dispatch and extension receivers, while an
 	// inner constructor has an enclosing instance but no constructed `this` yet. Collapsing those facts into ordinary
@@ -3151,10 +3145,10 @@ internal fun BirEmitter.sourceParameters(params: List<IrValueParameter>, ownerFn
 	// `field(recv=this,name=__outer)`. Rewrite only that ROOT `this` to the dispatch token while carrying the default;
 	// nested closure/SAM bodies keep their own ordinary `{k:this}` untouched. For an INNER constructor the immediate
 	// outer instance is already the hidden leading argument: root the whole enclosing chain at `enclosing`.
-	val savedCarrierSubst = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrValueDeclaration, BirExpression?>()
+	val savedCarrierSubst = java.util.IdentityHashMap<IrValueDeclaration, SelectedValueBinding?>()
 	fun installCarrierSubst(d: org.jetbrains.kotlin.ir.declarations.IrValueDeclaration, value: BirExpression) {
 		if (!savedCarrierSubst.containsKey(d)) savedCarrierSubst[d] = captureSubst[d]
-		captureSubst[d] = value
+		captureSubst[d] = SelectedValueBinding.CaptureOrReceiver(value)
 	}
 	if (emitKotlinDefault) {
 		valueParams.forEachIndexed { valueIdx, vp ->
@@ -3181,7 +3175,7 @@ internal fun BirEmitter.sourceParameters(params: List<IrValueParameter>, ownerFn
 				when {
 					p === ownerClass && prior == null ->
 						installCarrierSubst(recv, BirDefaultReceiver("dispatch"))
-					prior != null -> installCarrierSubst(recv, prior.withDefaultDispatchRoot())
+					prior != null -> installCarrierSubst(recv, prior.operand.withDefaultDispatchRoot())
 				}
 			}
 			p = p.parent as? IrClass
@@ -3213,7 +3207,7 @@ internal fun BirEmitter.sourceParameters(params: List<IrValueParameter>, ownerFn
 				BirDefaultBody(valueIdx + extOffset, bir)
 			} else null
 			val ctxFn = ctxFnCountFor(it).takeIf { count -> count > 0 }
-			BirParameter(it.name.asString(), birValueParameterType(it), mods = modifiers, defaultValue = default,
+			localBinding(it).parameter(birValueParameterType(it), mods = modifiers, defaultValue = default,
 				defaultBir = defaultBir, ctxFnType = ctxFn, attrs = srcAttrs.takeIf { attrs -> attrs.isNotEmpty() })
 		}
 	} finally {

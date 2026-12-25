@@ -368,10 +368,10 @@ private fun BirEmitter.fillOmitted(
 				// Save and RESTORE — a callee parameter can already be a captureSubst key (a closure that captured it,
 				// re-entered through a recursive call in its own body); dropping that binding would emit a bare local
 				// the closure has no slot for.
-				val saved = java.util.IdentityHashMap<IrValueDeclaration, BirExpression?>()
+				val saved = java.util.IdentityHashMap<IrValueDeclaration, SelectedValueBinding?>()
 				subst.forEach { (d, js) ->
 					if (!saved.containsKey(d)) saved[d] = captureSubst[d]
-					captureSubst[d] = js
+					captureSubst[d] = SelectedValueBinding.CaptureOrReceiver(js)
 				}
 				// ...and the TYPE-level half of the same scope: this default is the CALLEE's IR, so every type it
 				// mentions — its own parameter type, the owner of a member it reads off the receiver, a type argument
@@ -1375,13 +1375,13 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	if (name == "CHECK_NOT_NULL") {
 		val arg = call.arguments.filterNotNull().first()
 		val velem = nullableElem(arg.type)
-		val nv = "__nn${scopeCounter++}"
-		val nvLoc = kotc.bir.BirLocal(nv)
+		val nv = BirLocalBinding("__nn${scopeCounter++}")
+		val nvLoc = nv.read()
 		val throwNpe = kotc.bir.BirThrowExpression(newExc("kotlin.NullPointerException", null))
 		if (velem != null) {
 			return replacement(sourceValueBlock(
 				type = null,
-				stmts = listOf(BirVariable(name = nv, type = TypeNode.Nullable(velem), init = BirField.Value(expr(arg)))),
+				stmts = listOf(nv.variable(TypeNode.Nullable(velem), init = BirField.Value(expr(arg)))),
 				result = nonNullResult(nvLoc, throwNpe, velem),
 			))
 		}
@@ -1393,7 +1393,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		// a bare pass-through would leave a `Nullable<uint>` STRUCT at the use site, the #56 struct-consumer issue.)
 		return replacement(sourceValueBlock(
 			type = null,
-			stmts = listOf(BirVariable(name = nv, type = birType(arg.type), init = BirField.Value(expr(arg)))),
+			stmts = listOf(nv.variable(birType(arg.type), init = BirField.Value(expr(arg)))),
 			result = nonNullResult(nvLoc, throwNpe),
 		))
 	}
@@ -2533,7 +2533,9 @@ private fun BirEmitter.localDelegateAccess(call: IrCall, property: IrLocalDelega
 		valSubst.put(it, callPlan(call).bindValue(regularArgs(call).single(), "arg", "assigned value"))
 	}
 	try {
-		val result = withoutSourcePoints { spliceBodyWithReturns(accessor, accessor === property.setter, pre) }
+		val result = withLocalBindingFrame {
+			withoutSourcePoints { spliceBodyWithReturns(accessor, accessor === property.setter, pre) }
+		}
 		return if (pre.isEmpty()) result else sourceValueBlock(stmts = pre, result = result)
 	} finally {
 		if (parameter != null) {
