@@ -64,6 +64,11 @@ static partial class InheritedMemberOwnerBinding
                 // A Kotlin receiver inherits the selected declaration's ABI even
                 // when that declaration redeclares an intrinsic on a parent.
                 RequireDeclaredApplication(call, declaredEdge.Owner.Value, shapes, references);
+                // Sig is declaration-relative: the inherited view can reorder
+                // owner variables or wrap them in a constructed argument.
+                if (call.Sig.HasValue && declaredEdge.DeclarationId.OrDefault() is { } id
+                    && (references?.DeclarationOverrideParameters(id) ?? references?.KotlinValueSignature(id).Parameters) is { } signature)
+                    call.Sig = signature.Select(BirGraphValue.CopyType).ToArray();
                 call.Target = BirInstanceTarget.Kotlin(BirGraphValue.CopyType(declaredEdge.Owner.Value),
                     declaredEdge.DeclarationId, overrides: call.Overrides, anySlot: call.AnySlot);
                 // Capture analysis precedes owner projection. Its construction

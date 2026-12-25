@@ -159,9 +159,11 @@ class CollectionKotlinSlotCountingList : MutableList<Int> {
 // forwarders for every member including the four here, and the delegate is a plain `System.Collections.Generic.List`.
 class CollectionKotlinSlotDelegating(backing: MutableList<Int>) : MutableList<Int> by backing
 class CollectionKotlinSlotDelegatingSet<T>(backing: MutableSet<T>) : MutableSet<T> by backing
-private interface InheritedSet<E> : MutableSet<E>
-private class BackedSet<E>(items: MutableSet<E>) : InheritedSet<E>, MutableSet<E> by items
+private interface InheritedSet<K, E> : MutableSet<E>
+private class BackedSet<E>(items: MutableSet<E>) : InheritedSet<String, E>, MutableSet<E> by items
 private class SetItem<T>(val value: T)
+private interface NullableItems<E> : MutableCollection<E?>
+private class BackedItems(items: MutableCollection<Int?>) : NullableItems<Int>, MutableCollection<Int?> by items
 class CollectionKotlinSlotDelegatingCollection<T>(backing: MutableCollection<T>) : MutableCollection<T> by backing
 class CollectionKotlinSlotDelegatingIterable<T>(backing: MutableIterable<T>) : MutableIterable<T> by backing
 open class CollectionKotlinSlotAnimal
@@ -200,12 +202,17 @@ class CollectionKotlinSlotTests {
     fun inheritedMutationsUseTheSelectedSetApplication() {
         val first = SetItem(1)
         val items = mutableSetOf(first, SetItem(2))
-        val set: InheritedSet<SetItem<Int>> = BackedSet(items)
+        val set: InheritedSet<String, SetItem<Int>> = BackedSet(items)
         assertTrue(set.remove(first))
         assertFalse(set.remove(first))
         assertEquals(1, items.size)
         set.clear()
         assertTrue(items.isEmpty())
+
+        val values = mutableListOf<Int?>(null, 42)
+        val projected: NullableItems<*> = BackedItems(values)
+        projected.clear()
+        assertTrue(values.isEmpty())
     }
 
 
