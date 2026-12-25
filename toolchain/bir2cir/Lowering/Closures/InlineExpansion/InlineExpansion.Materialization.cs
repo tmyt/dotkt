@@ -42,6 +42,15 @@ sealed partial class InlineExpansion
                 values.Add(Copy(capture.Value.OrDefault()) ?? new BirLocal { Name = name });
             }
         }
+        // A nested state machine can read a capture implicitly in the caller.
+        // Make that operand explicit before this frame turns locals into fields.
+        foreach (var nested in CurrentFrameNestedSuspendLambdas(invoke))
+        {
+            var captures = nested.Captures.OrEmpty();
+            if (!nested.CapValues.HasValue) nested.CapValues = new IBirExpression[captures.Length];
+            for (var i = 0; i < captures.Length; i++)
+                nested.CapValues.Value[i] ??= captures[i].Outer.OrDefault() ? new BirThis() : new BirLocal { Name = captures[i].Name };
+        }
         if (outer == null && HasThisOutsideSynthClass(invoke)) return InlineMaterialization.Refused("MC:this-outside-synthclass");
         var boxed = new HashSet<string>(StringComparer.Ordinal);
         CollectWrittenCaptures(invoke, captureNames, boxed);

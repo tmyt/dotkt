@@ -23,7 +23,8 @@ sealed partial class InlineExpansion
         if (node == null || node is BirLocalFunction or BirInlineLambda) return;
         var name = node switch {
             BirVariable value => value.Name.OrDefault(), BirForArray value => value.Var.OrDefault(),
-            BirForIn value => value.Var.OrDefault(),
+            BirForIn value => value.Var.OrDefault(), BirFor value => value.Var.OrDefault(),
+            BirForRange value => value.Var.OrDefault(),
             BirCatch value => value.Var.OrDefault(), _ => null,
         };
         if (name != null) names.Add(name);

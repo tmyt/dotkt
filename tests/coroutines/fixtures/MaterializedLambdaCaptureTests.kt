@@ -54,7 +54,21 @@ private class MaterializedMixedOwner<T>(private val value: T) {
     }
 }
 
+private inline fun delayedInt(crossinline block: () -> Int): () -> Int = { block() }
+private inline fun forwardInt(crossinline block: () -> Int) = delayedInt { delayedInt(block)() }
+
 class MaterializedLambdaCaptureTests {
+    @TestAttribute
+    fun constructionUsesTheEnclosingFrame() {
+        val text = "abcd"
+        assertEquals(3, delayedInt { 1.let(text::drop).length }())
+        assertEquals(5, delayedInt { escapingSuspendCarrierWrap(1) { it + text.length } }())
+        var n = 1
+        val read = forwardInt { n }
+        n = 2
+        assertEquals(2, read())
+    }
+
     @TestAttribute
     fun refCellWriteThroughMaterializedCarrier() {
         assertEquals(10, blockOn { materializedCaptureWrite() })   // 10 — ref-cell write-through through the materialized carrier

@@ -71,6 +71,15 @@ sealed partial class InlineExpansion
                 Value = write.Value.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)RewriteBoxedCaptureInCarrier(
                     (BirGraphValue)write.Value.Value, storage, owner)) : write.Value,
             });
+        // A direct capture forwards the location, not a snapshot of its current value.
+        if (CaptureValues(node) is { } values)
+        {
+            for (var i = 0; i < values.Length; i++)
+                values[i] = values[i] is BirLocal { Name.HasValue: true } source && storage.TryGetValue(source.Name.Value, out var capture)
+                    ? ReadCapture(capture.Field, owner)
+                    : (IBirExpression)RewriteBoxedCaptureInCarrier((BirGraphValue)values[i], storage, owner);
+            return node;
+        }
         VisitCaptureOperands(node, slot => slot.Replace(RewriteBoxedCaptureInCarrier(slot.Value, storage, owner)));
         return node;
     }
@@ -211,24 +220,16 @@ sealed partial class InlineExpansion
     // bodies, or a state machine's body. Their construction operands stay live.
     static void VisitCaptureOperands(BirGraphValue node, Action<BirGraphSlot> visit)
     {
-        if (node is BirNewSuspendLambda suspend)
-        {
-            foreach (var descriptor in suspend.Captures.OrEmpty()) descriptor.VisitChildSlots(visit);
-            if (suspend.CapValues.HasValue)
-                for (var index = 0; index < suspend.CapValues.Value.Length; index++)
-                {
-                    var at = index;
-                    if (suspend.CapValues.Value[at] != null) visit(new BirGraphSlot(() => (BirGraphValue)suspend.CapValues.Value[at],
-                        value => suspend.CapValues.Value[at] = (IBirExpression)value));
-                }
-            foreach (var parameter in suspend.Params.OrEmpty()) visit(new BirGraphSlot(() => parameter,
-                _ => throw new InvalidOperationException("Boxing cannot replace a lambda parameter")));
-            foreach (var parameter in suspend.TypeParams.OrEmpty()) visit(new BirGraphSlot(() => parameter,
-                _ => throw new InvalidOperationException("Boxing cannot replace a generic parameter")));
-            return;
-        }
-        WithoutSyntheticDeclarationSlots(node, visit);
+        if (node is BirNewSuspendLambda) node.VisitCurrentFrameSlots(visit);
+        else WithoutSyntheticDeclarationSlots(node, visit);
     }
+
+    static IBirExpression[] CaptureValues(BirGraphValue node) => node switch {
+        BirNewClosure closure => closure.Captures.OrDefault(),
+        BirNewSam sam => sam.Captures.OrDefault(),
+        BirNewSuspendLambda suspend => suspend.CapValues.OrDefault(),
+        _ => null,
+    };
 
     static IEnumerable<string> MaterializedCaptureSources(BirGraphValue node, InlineBoxRequest request)
     {
@@ -239,10 +240,7 @@ sealed partial class InlineExpansion
             BirNewSuspendLambda suspend => suspend.Captures.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
             _ => null,
         };
-        var values = node switch {
-            BirNewClosure closure => closure.Captures.OrDefault(), BirNewSam sam => sam.Captures.OrDefault(),
-            BirNewSuspendLambda suspend => suspend.CapValues.OrDefault(), _ => null,
-        };
+        var values = CaptureValues(node);
         if (fields != null)
         {
             var index = 0;
@@ -316,20 +314,11 @@ sealed partial class InlineExpansion
                 ConstructorDeclarationId = storage.Constructor });
             return variable;
         }
-        void Captures(IBirExpression[] values)
+        if (node is BirNewClosure or BirNewSam or BirNewSuspendLambda)
         {
-            if (values == null) return;
+            var values = CaptureValues(node) ?? Array.Empty<IBirExpression>();
             for (var index = 0; index < values.Length; index++)
                 if (!IsRead(values[index])) values[index] = (IBirExpression)BoxVarInBody((BirGraphValue)values[index], name, cell, element, storage);
-        }
-        if (node is BirNewClosure closure) { Captures(closure.Captures.OrDefault()); return node; }
-        if (node is BirNewSam sam) { Captures(sam.Captures.OrDefault()); return node; }
-        if (node is BirNewSuspendLambda suspend)
-        {
-            Captures(suspend.CapValues.OrDefault());
-            foreach (var descriptor in suspend.Captures.OrEmpty()) BoxVarInBody(descriptor, name, cell, element, storage);
-            foreach (var parameter in suspend.Params.OrEmpty()) BoxVarInBody(parameter, name, cell, element, storage);
-            foreach (var parameter in suspend.TypeParams.OrEmpty()) BoxVarInBody(parameter, name, cell, element, storage);
             return node;
         }
         if (node is BirCallLocal call && boxedLocalCallArguments.TryGetValue(call, out var slots))

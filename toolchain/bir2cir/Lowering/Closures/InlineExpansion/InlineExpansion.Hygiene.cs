@@ -67,6 +67,8 @@ sealed partial class InlineExpansion
             switch (node)
             {
                 case BirVariable { Name.HasValue: true } value: declared.Add(value.Name.Value); break;
+                case BirFor { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
+                case BirForRange { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirForIn { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirForArray { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirCatch { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
@@ -124,6 +126,8 @@ sealed partial class InlineExpansion
                 case BirSetLocal { Name.HasValue: true } value: value.Name = Rename(value.Name.Value); break;
                 case BirByRefLoad { Local.HasValue: true } value: value.Local = Rename(value.Local.Value); break;
                 case BirByRefStore { Local.HasValue: true } value: value.Local = Rename(value.Local.Value); break;
+                case BirFor { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
+                case BirForRange { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirForIn { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirForArray { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirCatch { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
