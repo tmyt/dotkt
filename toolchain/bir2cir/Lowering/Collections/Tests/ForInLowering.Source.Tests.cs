@@ -15,13 +15,22 @@ static partial class ForInLowering
         TypeNode.Fqn SelectsStdlibType(TypeNode.Fqn type) => type.DeclarationAssembly is null or "DotKt.Private.Stdlib"
             ? type with { KotlinAssembly = "DotKt.Private.Stdlib" } : null;
         TypeNode.Fqn SelectedProgression() => new(IntProgressionFqn) { KotlinAssembly = "DotKt.Private.Stdlib" };
-        BirForIn Loop(string type) => new() {
-            SrcType = new TypeNode.Fqn(type), Src = Read("source"), Var = "item",
-            Elem = new TypeNode.Fqn("kotlin.Int"), Body = Array.Empty<IBirStatement>(),
-            Fallback = new BirBlock { Body = new IBirStatement[] { new BirVariable {
-                Name = "fallbackMarker", Type = new TypeNode.Fqn("kotlin.Int"), Init = Integer(0),
-            } } },
+        BirVariable Iterator(IBirExpression receiver) => new() {
+            Name = "cursor", Init = new BirCallInstance {
+                Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Source"), "selected-iterator"),
+                Method = "iterator", Recv = OptionalField<IBirExpression>.Of(receiver), Args = Array.Empty<IBirExpression>(),
+            },
         };
+        BirForIn Loop(string type) => new() {
+            SrcType = new TypeNode.Fqn(type), Iterator = Iterator(Read("source")), Var = "item",
+            Elem = new TypeNode.Fqn("kotlin.Int"), Body = Array.Empty<IBirStatement>(),
+            HasNext = Read("more"), Next = Read("next"),
+        };
+        bool UsesProtocol(IBirStatement lowered, BirForIn original) =>
+            lowered is BirBlock { Body.Value: [BirVariable cursor, BirWhile loop] }
+            && ReferenceEquals(cursor, original.Iterator.Value)
+            && ReferenceEquals(loop.Cond.Value, original.HasNext.Value)
+            && ReferenceEquals(((BirVariable)loop.Body.Value[0]).Init.Value, original.Next.Value);
         var range = Loop("kotlin.ranges.IntRange");
         var progression = Loop("kotlin.ranges.IntProgression");
         var sequence = Loop("kotlin.sequences.Sequence");
@@ -30,19 +39,18 @@ static partial class ForInLowering
         var file = File(range, progression, sequence, concrete, user);
         var method = file.Methods.Value[0];
         var originalBody = method.Body.Value;
-        var fallback = user.Fallback.Value;
         if (!ReferenceEquals(Apply(file, true, SelectsStdlibRanges, SelectsStdlibType), file)
             || !ReferenceEquals(file.Methods.Value[0], method) || !ReferenceEquals(method.Body.Value, originalBody)
             || method.Body.Value[0] is not BirForRange { RangeType.Value: TypeNode.Fqn { Name: "kotlin.ranges.IntRange" } }
             || method.Body.Value[1] is not BirForRange
-            || !ReferenceEquals(method.Body.Value[2], sequence.Fallback.Value)
-            || !ReferenceEquals(method.Body.Value[3], concrete.Fallback.Value)
-            || !ReferenceEquals(method.Body.Value[4], fallback))
+            || !UsesProtocol(method.Body.Value[2], sequence)
+            || !UsesProtocol(method.Body.Value[3], concrete)
+            || !UsesProtocol(method.Body.Value[4], user))
             throw new InvalidOperationException("forIn rewrote an iterator without a selected native protocol or changed declaration ownership");
         var appConcrete = Loop("ConcreteSequence");
         var appFile = File(appConcrete);
         Apply(appFile, false, SelectsStdlibRanges, SelectsStdlibType);
-        if (!ReferenceEquals(appFile.Methods.Value[0].Body.Value[0], appConcrete.Fallback.Value))
+        if (!UsesProtocol(appFile.Methods.Value[0].Body.Value[0], appConcrete))
             throw new InvalidOperationException("App forIn unexpectedly used the stdlib-only subtype fast path");
 
         // The retained stdlib form selects the real getter declarations even
@@ -72,7 +80,7 @@ static partial class ForInLowering
             Target = BirStaticTarget.Lowered(OptionalField<TypeNode>.Null),
             Method = "makeRange", Args = Array.Empty<IBirExpression>() };
         var appRange = Loop("kotlin.ranges.IntRange");
-        appRange.Src = source;
+        appRange.Iterator = Iterator(source);
         appRange.Label = "loop";
         var appRangeFile = File(appRange);
         Apply(appRangeFile, false, SelectsStdlibRanges, SelectsStdlibType);
@@ -93,12 +101,12 @@ static partial class ForInLowering
         // Classification is preorder, including the shared deterministic allocator.
         BirForIn DownTo(string variable, string declaration = "stdlib-range-overload") => new() {
             SrcType = new TypeNode.Fqn("kotlin.ranges.IntProgression"), Var = variable,
-            Src = new BirCallStatic {
+            Iterator = Iterator(new BirCallStatic {
                 Target = BirStaticTarget.Kotlin(declaration, owner: OptionalField<TypeNode>.Null),
                 Method = "downTo",
                 Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int") },
-                Args = new IBirExpression[] { Read("from"), Read("to") } },
-            Body = Array.Empty<IBirStatement>(), Fallback = new BirBlock { Body = Array.Empty<IBirStatement>() },
+                Args = new IBirExpression[] { Read("from"), Read("to") } }),
+            HasNext = Read("more"), Next = Read("next"), Body = Array.Empty<IBirStatement>(),
         };
         var outer = DownTo("outer");
         outer.Body = new IBirStatement[] { DownTo("inner") };
@@ -115,20 +123,20 @@ static partial class ForInLowering
         var shadowed = DownTo("shadowed", "external-range-overload");
         var shadowedFile = File(shadowed);
         Apply(shadowedFile, false, SelectsStdlibRanges, SelectsStdlibType);
-        if (!ReferenceEquals(shadowedFile.Methods.Value[0].Body.Value[0], shadowed.Fallback.Value))
+        if (!UsesProtocol(shadowedFile.Methods.Value[0].Body.Value[0], shadowed))
             throw new InvalidOperationException("A same-named external progression factory lost its authored iterator path");
 
         var otherFacadeMember = DownTo("other", "stdlib-range-step");
         var otherFacadeFile = File(otherFacadeMember);
         Apply(otherFacadeFile, false, SelectsStdlibRanges, SelectsStdlibType);
-        if (!ReferenceEquals(otherFacadeFile.Methods.Value[0].Body.Value[0], otherFacadeMember.Fallback.Value))
+        if (!UsesProtocol(otherFacadeFile.Methods.Value[0].Body.Value[0], otherFacadeMember))
             throw new InvalidOperationException("A different selected ranges-facade member spelled downTo became a descending loop");
 
         var namesake = Loop(IntRangeFqn);
         namesake.SrcType = new TypeNode.Fqn(IntRangeFqn) { Assembly = "Namesake" };
         var namesakeFile = File(namesake);
         Apply(namesakeFile, false, SelectsStdlibRanges, SelectsStdlibType);
-        if (!ReferenceEquals(namesakeFile.Methods.Value[0].Body.Value[0], namesake.Fallback.Value))
+        if (!UsesProtocol(namesakeFile.Methods.Value[0].Body.Value[0], namesake))
             throw new InvalidOperationException("A scoped range namesake lost its authored iterator path");
 
         MembershipAndConstruction();

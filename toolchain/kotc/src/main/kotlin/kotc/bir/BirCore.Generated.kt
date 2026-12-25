@@ -5169,12 +5169,13 @@ data class BirForArray(
 
 data class BirForIn(
     val label: String?,
-    val elem: TypeNode,
-    val src: BirExpression,
     val srcType: TypeNode,
+    val iterator: BirVariable,
+    val hasNext: BirExpression,
+    val next: BirExpression,
+    val elem: TypeNode,
     val variable: String,
-    val body: List<BirStatement>,
-    val fallback: BirBlock
+    val body: List<BirStatement>
 ) : BirStatement() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"forIn\"")
@@ -5183,12 +5184,16 @@ data class BirForIn(
         else {
             TypeNodeJson.writeString(label, output)
         }
-        output.append(",\"elem\":")
-        elem.writeJson(output)
-        output.append(",\"src\":")
-        src.writeJson(output)
         output.append(",\"srcType\":")
         srcType.writeJson(output)
+        output.append(",\"iterator\":")
+        iterator.writeJson(output)
+        output.append(",\"hasNext\":")
+        hasNext.writeJson(output)
+        output.append(",\"next\":")
+        next.writeJson(output)
+        output.append(",\"elem\":")
+        elem.writeJson(output)
         output.append(",\"var\":")
         TypeNodeJson.writeString(variable, output)
         output.append(",\"body\":")
@@ -5198,8 +5203,6 @@ data class BirForIn(
             item0.writeJson(output)
         }
         output.append(']')
-        output.append(",\"fallback\":")
-        fallback.writeJson(output)
         output.append('}')
     }
 }
