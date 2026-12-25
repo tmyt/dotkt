@@ -107,7 +107,10 @@ closed Collection parent of the selected List or Set, including nullability
 of the physical value type. An incompatible value misses before any write;
 neither reflection's primitive widening nor its null-to-default conversion
 is a valid match. A compatible call returns the selected implementation's
-Boolean and propagates its exceptions.
+Boolean and propagates its exceptions. When a Kotlin override takes a non-null
+reference, its CLR interface entry rejects a null query before entering the
+ordinary method. This applies also to overrides of an inherited implementation.
+The method's own non-null precondition and CLR interface dispatch are unchanged.
 
 Projected native mutable List append uses the same selected `IList<T>` family as indexed insertion. Its native `Add` and
 before/after `Count` come from that List's own `ICollection<T>` parent, not from unrelated collection faces on the

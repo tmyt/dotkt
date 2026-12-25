@@ -283,8 +283,17 @@ static partial class KotlinOverrideSlotBridge
             // Kotlin owner spelling differs from the selected constructed CLR declaring type.
             var faces = slot.IsInterface && slot.Referenced && carrier != null
                 && slot.DescriptorSpec.Name != carrier && BaseHas(slot.DescriptorSpec) ? Authored() : definition;
+            // ICollection<T>.Remove accepts a query, including null for CLR reference T.
+            // A Kotlin non-null implementation has a stricter domain. Check at the
+            // interface entry, without bypassing a derived reimplementation of Remove.
+            var rejectNullQuery = slot.IsInterface && slot.Parameters.Length == 1
+                && (slot.Referenced
+                    ? slot.SelectedReferenceOverride is { Owner: TypeNode.Fqn { Name: "kotlin.collections.MutableCollection" },
+                        Member: "remove", Kind: "method", DeclarationId: not null }
+                    : slot.SemanticSpec.Name == "kotlin.collections.MutableCollection" && slot.IdentityName == "remove")
+                && implementation.Parameters[0].RequiresNonNullReference(isValue);
             var reimplements = slot.IsInterface && definition.Kind == "class"
-                && (ReachesFromDeclaredInterface(faces, slot.SemanticSpec, defs, refs)
+                && (rejectNullQuery && selectedBody == null || ReachesFromDeclaredInterface(faces, slot.SemanticSpec, defs, refs)
                     || slot.Referenced && ReachesFromDeclaredPhysicalInterface(faces, slot.DescriptorSpec,
                         defs, refs, isValue, context.LocalNames));
             var inheritedDefault = slot.IsInterface && definition.Kind == "class" && !reimplements
@@ -355,7 +364,7 @@ static partial class KotlinOverrideSlotBridge
             if (fit == null) return;
             ApplyDeclarationEdits(implementation, ownArguments, slot.Parameters, slot.Return, fit,
                 Phase.PhysicalBridges, isValue, context.Annotation, slot.DeclaredReturn);
-            var needsSignature = fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
+            var needsSignature = rejectNullQuery || fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
             if (!needsSignature && selectedBody is { IsDefault: false, MethodDefinition: not null } && reimplements
                 && slot.Referenced && definition.Base is {} parent
                 && (parent.DeclarationAssembly != null || !defs.ContainsKey(parent.Name))
@@ -444,6 +453,15 @@ static partial class KotlinOverrideSlotBridge
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration))
                     : BuildBridgeSource(declaration,selectedBody,slot.Signature ?? slot.Parameters,slot.Return,name,isValue,refs,
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration));
+                if (rejectNullQuery)
+                {
+                    var guard = new BirBranch {
+                        Cond = new BirBinaryOperation { Op = "===", Lhs = Local(bridge.Params.Value[0].Name.Value),
+                            Rhs = new BirConstant { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), Value = new BirLiteral.NullLiteral() } },
+                        Body = new IBirStatement[] { Result(Flag(false)) }
+                    };
+                    bridge.Body = bridge.Body.Value.Prepend<IBirStatement>(new BirIf { Branches = new[] { guard } }).ToArray();
+                }
                 // The MethodImpl body implements the selected CLR slot, not
                 // the source snapshot of the method it forwards to. In
                 // particular, that snapshot precedes ref-like admission.

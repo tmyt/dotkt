@@ -44,6 +44,9 @@ static partial class KotlinOverrideSlotBridge
         internal OverrideParameter(BirParameter value) => source = value;
         internal OverrideParameter(SelectedParameterHeader value) => header = value;
         internal TypeNode Type => header != null ? header.Type.OrDefault() : source.Type.OrDefault();
+        internal bool RequiresNonNullReference(ValueTypeOracle isValue) =>
+            (header != null ? header.NullableFlags.OrDefault() : source.NullableFlags.OrDefault()) is not [2, ..]
+            && (Type is TypeNode.Fqn named ? !isValue(named) : Type is TypeNode.Array or TypeNode.Fn);
         internal TypeNode Signature => header != null ? header.FunctionSignatureType.OrDefault() : source.FunctionSignatureType.OrDefault();
         internal TypeNode SelectionSignature => FunctionSignatureIdentity.SelectionType(
             header != null ? header.KotlinType.OrDefault() : source.KotlinType.OrDefault(), Signature);
