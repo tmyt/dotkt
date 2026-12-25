@@ -1655,7 +1655,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 						sig = signature, argTypes = signature, ret = TypeNode.Fqn("kotlin.Unit"),
 						recv = receiver!!, args = accArgs, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 				else CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = "get",
-					sig = signature, argTypes = signature, ret = birType(callee.returnType),
+					sig = signature, argTypes = signature, ret = birType(call.type),
 					recv = receiver!!, args = accArgs, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 			}
 			// Reading a projected event uses its native identity even when it also fills an ordinary getter slot. bir2cir
@@ -1675,7 +1675,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			val plainAccArgs = plainAccArgIrs.map { expr(it) }
 			val propKind = if (callee === prop.setter) "set" else "get"
 			val signature = overloadSignature(callee)
-			val resultType = if (callee === prop.setter) null else birType(callee.returnType)
+			val resultType = if (callee === prop.setter) null else birType(call.type)
 			return if (isStatic)
 				replacement(staticCall(declaration, ownerType = memberType, method = pn, prop = propKind, sig = signature,
 					argTypes = signature, ret = resultType, args = plainAccArgs, companionCall = companionCall))
@@ -1689,9 +1689,9 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		}
 		val member = name
 		val anySlot = true.takeIf { isAnySlotMethod(callee) }
-		// kotc emits the PLAIN Kotlin return type; a `suspend` callee is marked by `sourceCallSuspension` only (the Task/await
-		// lowering is a deferred downstream layer). No coroutine ABI (Task<T>) is baked here.
-		val ret = inMemberDeclarationFrame(callee) { birType(callee.returnType) }
+		// ret, like the result stamp, belongs to the call site. An open member
+		// return can contain unrelated variables from the declaring class.
+		val ret = birType(call.type)
 		val suspension = sourceCallSuspension(callee)
 		// A projected CLR operator keeps its Kotlin receiver and operands. The selected declaration key
 		// attached by call() lets bir2cir project the actual CLR calling convention without using its Kotlin name.

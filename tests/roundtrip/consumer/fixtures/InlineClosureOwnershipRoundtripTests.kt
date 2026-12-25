@@ -45,12 +45,16 @@ class InlineClosureOwnershipRoundtripTests {
     fun importedEscapingAndNestedClosuresKeepTheirFrames() {
         var value = 31
         val handler = Handler { value }
-        val owner = ClosureOwner(0)
+        val owner = ClosureOwner(47)
+        val readProperty = Handler { owner.value }
+        val callMember = Handler { owner.sameOwner() }
         val deferred = owner.deferred { value }
         val nested = owner.nested { value }
         val supplier = owner.supplier { value }
         value = 37
         check(handler.handle() == 37)
+        check(readProperty.handle() == 47)
+        check(callMember.handle() == 47)
         check(deferred() == 37)
         check(nested()() == 37)
         check(supplier.read() == 37)

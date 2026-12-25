@@ -8,6 +8,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
 
+Fixed `crossinline` callbacks reading an imported generic member, such as
+`cell.value` on a `Cell<String>` from another assembly (#2735).
+
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 
