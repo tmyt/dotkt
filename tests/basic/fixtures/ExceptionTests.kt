@@ -197,11 +197,14 @@ class ExceptionTests {
         check(runCatching { items[7] }.exceptionOrNull() is IndexOutOfBoundsException)
         check(runCatching { star.removeAt(-1) }.exceptionOrNull() is IndexOutOfBoundsException)
         check(runCatching { items.add(2, "b") }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { items[1] = "b" }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { items.removeAt(1) }.exceptionOrNull() is IndexOutOfBoundsException)
         check(items.single() == "a")
         check(runCatching { arrayListOf(1)[-1] }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { buildList { add(1) }[7] }.exceptionOrNull() is IndexOutOfBoundsException)
         check(runCatching { "abc".substring(7) }.exceptionOrNull() is IndexOutOfBoundsException)
         check(runCatching { "abc".substring(2, 1) }.exceptionOrNull() is IndexOutOfBoundsException)
-        val list = listOf(1, 2, 3)
+        val list: List<String> = items
         val a = try { list[10]; "no" }
             catch (e: IllegalArgumentException) { "wrong" }
             catch (e: IndexOutOfBoundsException) { "caught-list" }

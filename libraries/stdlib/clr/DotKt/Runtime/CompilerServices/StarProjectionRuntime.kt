@@ -1434,9 +1434,6 @@ private fun projectedViewCount(receiver: Any, selection: ProjectedViewSelection)
     throw (failure.innerException ?: failure)
 }
 
-@PublishedApi
-internal fun projectedListGetErased(receiver: Any, index: Int): Any? = projectedListViewGetErased(receiver, null, index)
-
 // Read-only access can also select IList<T>, even if the application never uses a mutable-list operation.
 @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IList`1", "System.Runtime")
 internal fun projectedListItemGetter(list: StarProjectionType): StarProjectionMethod =
@@ -1457,12 +1454,20 @@ internal fun checkedListIndex(receiver: Any, index: Int, insertion: Boolean): In
     return index
 }
 
-private fun projectedListItem(receiver: Any, selection: ProjectedViewSelection, index: Int): Any? = try {
+private fun projectedListItem(receiver: Any, selection: ProjectedViewSelection, index: Int): Any? {
+    // Only a declared compiler forwarder can name a Kotlin source getter.
+    // Do not query a foreign object's dynamic cast hook for a compiler slot.
+    if ((KotlinListGetSource::class as StarProjectionType).isAssignableFrom(receiver.starProjectionRuntimeType())) {
+        val source = receiver as KotlinListGetSource
+        if (source.dotktListUsesSourceGet(selection.view!!)) return source.dotktListGetValue(index)
+    }
     checkedListIndex(receiver, index, false)
     val getter = selection.item()
-    kotlinEnumBox(getter.invoke(receiver, arrayOf(index)), getter.returnType)
-} catch (failure: StarProjectionInvocationException) {
-    throw (failure.innerException ?: failure)
+    return try {
+        kotlinEnumBox(getter.invoke(receiver, arrayOf(index)), getter.returnType)
+    } catch (failure: StarProjectionInvocationException) {
+        throw (failure.innerException ?: failure)
+    }
 }
 
 // NativeAOT can remember the target of an interface call per calling method and receiver type, although two objects
@@ -1472,9 +1477,7 @@ private fun projectedListItem(receiver: Any, selection: ProjectedViewSelection, 
 internal fun projectedListViewGetErased(receiver: Any, preferredView: Any?, index: Int): Any? {
     val selection = projectedViewSelection(receiver, preferredView as StarProjectionType?, 3)
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) return receiver.get(index)
-    val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no CLR List surface")
-    if (receiver is KotlinListGetSource && receiver.dotktListUsesSourceGet(list))
-        return receiver.dotktListGetValue(index)
+    if (selection.view == null) throw UnsupportedOperationException("Projected receiver has no CLR List surface")
     return projectedListItem(receiver, selection, index)
 }
 
@@ -1587,9 +1590,7 @@ internal fun mutableListGetErased(receiver: Any, index: Int, sourceWitness: Any?
 
 internal fun selectedMutableListGet(receiver: Any, index: Int, selection: ProjectedViewSelection): Any? {
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) return receiver.get(index)
-    val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
-    if (receiver is KotlinListGetSource && receiver.dotktListUsesSourceGet(list))
-        return receiver.dotktListGetValue(index)
+    if (selection.view == null) throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     return projectedListItem(receiver, selection, index)
 }
 
