@@ -287,6 +287,7 @@ internal fun <P, T> viewRemoveAll(c: Any, view: Any?, family: Int, elements: Col
     if (slots != null) return slots.dotktRemoveAll(elements)
     val values = clrCollSnapshot(elements)
     if (values.isEmpty()) return false
+    if (family == 6) return filterView<P, T>(c, view, family, values, physical, retain = false)
     val exact = mutationToken<P>(c, view, family, physical)
     val parent = if (exact == null) mutationParent(mutationSelection(c, view, family)) else null
     var changed = false
@@ -301,16 +302,33 @@ public fun <T> clrProjectedCollRetainAll(c: Any, view: Any?, family: Int, elemen
 internal fun <P, T> viewRetainAll(c: Any, view: Any?, family: Int, elements: Collection<T>, physical: Any?): Boolean {
     val slots = c as? KotlinMutableCollectionSlots
     if (slots != null) return slots.dotktRetainAll(elements)
+    return filterView<P, T>(c, view, family, clrCollSnapshot(elements), physical, retain = true)
+}
+
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.IList")
+private interface IndexedRemoval<P> {
+    fun RemoveAt(index: Int)
+}
+
+// Keep the chosen List's positions: its native Remove(value) may equate
+// elements Kotlin distinguishes (for example, opposite signed zeros).
+private fun <P, T> filterView(c: Any, view: Any?, family: Int, values: ArrayList<T>, physical: Any?, retain: Boolean): Boolean {
     val exact = mutationToken<P>(c, view, family, physical)
     val selected = if (exact == null) mutationSelection(c, view, family) else null
-    val parent = if (selected != null) mutationParent(selected) else null
+    val parent = if (family != 6 && selected != null) mutationParent(selected) else null
     val iterator = if (selected != null) selectedViewIterator(c, selected) else iteratorOverExactView<P, Any?>(c, exact!!, family)
     val current = ArrayList<Any?>()
     while (iterator.hasNext()) current.add(iterator.next())
-    val keep = clrCollSnapshot(elements)
     var changed = false
-    for (element in current) if (!clrProjectedCollContains(keep, element)) {
-        while (removeFromView<P>(c, parent, element, exact)) changed = true
+    var index = 0
+    for (element in current) {
+        if (clrProjectedCollContains(values, element) == retain) {
+            index++
+        } else if (family == 6) {
+            if (selected == null) (c as IndexedRemoval<P>).RemoveAt(index)
+            else selectedMutableListRemoveAt(c, index, selected)
+            changed = true
+        } else if (removeFromView<P>(c, parent, element, exact)) changed = true
     }
     return changed
 }

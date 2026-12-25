@@ -488,6 +488,12 @@ class CollectionKotlinSlotTests {
         val keep: MutableCollection<Int> = mutableListOf(1, 2, 2, 3)
         assertTrue(keep.retainAll(listOf(2)))
         assertEquals("[2, 2]", keep.toString())
+        // List<T>.Remove equates the two zeros; Kotlin membership does not.
+        val zeros = mutableListOf(0.0, -0.0, 0.0)
+        check(zeros.retainAll(listOf(0.0)))
+        check(zeros.size == 2 && zeros.all { it.toBits() == 0L })
+        zeros.add(-0.0)
+        check(zeros.removeAll(listOf(0.0)) && zeros.single().toBits() == (-0.0).toBits())
     }
 
     // ---- Kotlin implementers: the OVERRIDE must be the thing that runs -------------------------------------------
