@@ -92,7 +92,7 @@ sealed partial class ValueRepresentationLowering
 
     void BindOperationRoot(BirGraphValue root, OperationLexicalContext context, bool preserveOwnership)
     {
-        var bindValues = !referenceBuild && bindings.Count != 0;
+        var bindValues = !referenceBuild && sourcePolicy.HasBindings;
         if (bindValues && sourceCompleted) throw new InvalidOperationException("Source value operations used after source declaration completion");
         var names = new BirTemporaryNames(root);
         BirGraphValue Walk(BirGraphValue node, OperationLexicalContext lexical)

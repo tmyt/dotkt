@@ -7,26 +7,28 @@ using DotKt.Cir;
 
 sealed partial class InlineExpansion
 {
-    BirGraphValue ForwardLambdaArgs(BirGraphValue node, Dictionary<string, BirInlineLambda> lambdas, BirInlineLambda host = null)
+    BirGraphValue ForwardLambdaArgs(BirGraphValue node, Dictionary<string, BirInlineLambda> lambdas)
     {
         if (node == null) return null;
-        if (node is BirInlineLambda current) host = current;
+        if (node is BirInlineLambda current)
+        {
+            var inner = EnterCarrier(current, lambdas);
+            RewriteInlineCarrier(current, slot => ForwardLambdaArgs(slot, lambdas), slot => ForwardLambdaArgs(slot, inner));
+            PruneConsumedCarrierCaptures(current, inner);
+            return current;
+        }
+        if (node is BirNewSuspendLambda)
+        {
+            node.VisitCurrentFrameSlots(slot => slot.Replace(ForwardLambdaArgs(slot.Value, lambdas)));
+            return node;
+        }
         // kotc identifies inline forwards at the source call. A plain call is
         // not permission to search for and splice a same-name declaration.
         IBirExpression Forward(IBirExpression value)
         {
             if (value is not BirLocal { Name.HasValue: true } local || !lambdas.TryGetValue(local.Name.Value, out var lambda))
                 return value;
-            var forwarded = (BirInlineLambda)lambda.DeepClone();
-            // Forwarding embeds a body just like an immediate invoke.
-            // Its enclosing carrier now owns the captured values.
-            if (host != null)
-            {
-                var renames = PropagateSplicedCaptures(lambda, host);
-                foreach (var capture in forwarded.Captures.OrEmpty()) capture.Value = default;
-                if (renames != null) RewriteLocalRefs(forwarded, renames);
-            }
-            return forwarded;
+            return (BirInlineLambda)lambda.DeepClone();
         }
         if (node is BirCallInline inline && inline.Args.HasValue)
             for (var index = 0; index < inline.Args.Value.Length; index++)
@@ -36,7 +38,7 @@ sealed partial class InlineExpansion
         else if (node is BirNew creation && creation.Args.OrDefault() is [_, var init]
             && ArrayConstructionLowering.ArrayElementOf(creation.Type.OrDefault()) != null)
             creation.Args.Value[1] = Forward(init);
-        node.VisitChildSlots(slot => slot.Replace(ForwardLambdaArgs(slot.Value, lambdas, host)));
+        node.VisitChildSlots(slot => slot.Replace(ForwardLambdaArgs(slot.Value, lambdas)));
         return node;
     }
 
@@ -74,7 +76,13 @@ sealed partial class InlineExpansion
         if (source == null) return false;
         var lookup = names as HashSet<string> ?? new HashSet<string>(names, StringComparer.Ordinal);
         var found = false;
-        source.Visit(node => { if (node is BirLocal { Name.HasValue: true } local && lookup.Contains(local.Name.Value)) found = true; });
+        void Walk(BirGraphValue node)
+        {
+            if (node == null || node is IBirExecutablePayload || found) return;
+            if (node is BirLocal { Name.HasValue: true } local && lookup.Contains(local.Name.Value)) found = true;
+            else VisitCaptureOperands(node, slot => Walk(slot.Value));
+        }
+        Walk(source);
         return found;
     }
     internal static int MaxLabelId(BirGraphValue source)

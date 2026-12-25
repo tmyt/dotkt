@@ -12,11 +12,12 @@ using DotKt.Cir;
 static partial class FunctionValueRepresentation
 {
     internal const string RestorationKey = "functionValueRestoration";
+    internal const string RootMarker = "DotKt.Runtime.CompilerServices.KotlinFunctionMarker";
     static readonly TypeNode Object = new TypeNode.Fqn("object");
 
     // Preserve the complete source slot, including nested generic function arguments,
     // before either nullable-frame expansion or function representation changes it.
-    public static BirFileDeclaration[] PreserveSourceFacts(IReadOnlyList<BirFileDeclaration> roots)
+    public static BirFileDeclaration[] PreserveSourceFacts(IReadOnlyList<BirFileDeclaration> roots, TypeNode.Fqn rootMarker)
     {
         static OptionalField<T[]> Map<T>(OptionalField<T[]> source, Func<T, T> rewrite) =>
             source.HasValue ? source.Value.Select(rewrite).ToArray() : source;
@@ -38,7 +39,7 @@ static partial class FunctionValueRepresentation
                 .Where(entry => entry.parameter.Constraints.OrEmpty().Any(ContainsOrdinaryFunction))
                 .ToDictionary(entry => entry.index, entry => entry.parameter.Constraints.Value);
             var merged = original.Merge(ContainsOrdinaryFunction(baseType.OrDefault()) ? baseType.Value : null,
-                interfaces.OrEmpty(), bounds, ContainsOrdinaryFunction);
+                interfaces.OrEmpty(), bounds, type => IsKotlinFunctionEdge(type) || ContainsOrdinaryFunction(type));
             if (interfaces.OrEmpty().Any(t => t is TypeNode.Fn))
             {
                 var next = 0;
@@ -46,12 +47,15 @@ static partial class FunctionValueRepresentation
             }
             return ReferenceEquals(original, merged) ? previous : merged;
         }
-        // A source function edge is published in the type hierarchy. Unlike an interface
-        // containing a function argument, the function value itself is physically a delegate,
-        // which cannot appear in a CLR InterfaceImpl row.
-        OptionalField<TypeNode[]> PhysicalEdges(OptionalField<TypeNode[]> edges) =>
-            edges.HasValue && edges.Value.Any(t => t is TypeNode.Fn)
-                ? edges.Value.Where(t => t is not TypeNode.Fn).ToArray() : edges;
+        // The source edge remains available to Kotlin. A delegate cannot be a CLR
+        // interface; use the nominal root facet independently of any invoke view.
+        OptionalField<TypeNode[]> PhysicalEdges(OptionalField<TypeNode[]> edges)
+        {
+            if (!edges.HasValue || !edges.Value.Any(t => t is TypeNode.Fn)) return edges;
+            var retained = edges.Value.Where(t => t is not TypeNode.Fn).ToArray();
+            return edges.Value.Any(IsKotlinFunctionEdge) && !retained.Contains(rootMarker)
+                ? retained.Append(rootMarker).ToArray() : retained;
+        }
         IBirTypeDeclaration Owner(IBirTypeDeclaration declaration) => declaration switch {
             BirClassDefinition owner => owner with {
                 Interfaces = PhysicalEdges(owner.Interfaces),
@@ -78,6 +82,8 @@ static partial class FunctionValueRepresentation
             Properties = Map(root.Properties, Property), Types = Map(root.Types, Owner),
         }).ToArray();
     }
+
+    static bool IsKotlinFunctionEdge(TypeNode type) => type is TypeNode.Fn { Clr: null };
 
     internal static bool ContainsOrdinaryFunction(TypeNode type) => type switch {
         TypeNode.Fqn { Name: FunctionPointerVocabulary.Pointer } => false,
@@ -202,7 +208,8 @@ static partial class FunctionValueRepresentation
         };
         root = ComparableRepresentationLowering.ApplySelfTest(new[] { root }, referenceBuild: false)[0];
         var before = root.ToDom();
-        var rewritten = PreserveSourceFacts(new[] { root })[0];
+        var rootMarker = new TypeNode.Fqn(RootMarker);
+        var rewritten = PreserveSourceFacts(new[] { root }, rootMarker)[0];
         var result = rewritten.Methods.Value[0];
         var owner = (BirClassDefinition)rewritten.Types.Value[0];
         if (!JsonNode.DeepEquals(before, root.ToDom()) || result.RetKotlinType.Value != function

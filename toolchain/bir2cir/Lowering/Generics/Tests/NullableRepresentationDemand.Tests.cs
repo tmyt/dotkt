@@ -33,6 +33,12 @@ static partial class NullableRepresentationDemand
             "physical companion restores nullable source owner variable");
         Check(restored.SemanticVariable(new TypeNode.Tv("type", 0)) == new TypeNode.Tv("type", 0),
             "ordinary source variable identity is retained");
+        var nonNull = new TypeNode.Tv("method", 1) { DefinitelyNotNull = true };
+        var outerNullable = restored.NullableVariable(nonNull);
+        Check(outerNullable == new TypeNode.Tv("method", 2)
+            && restored.SemanticVariable(outerNullable) == new TypeNode.Nullable(new TypeNode.Tv("method", 1))
+            && restored.SemanticVariable(outerNullable with { DefinitelyNotNull = true }) == nonNull,
+            "outer nullable application and a later definitely-not-null use have opposite precedence");
         var stringType = new TypeNode.Fqn("kotlin.String");
         var nullableString = new TypeNode.Nullable(stringType);
         var closed = frame.Close(new TypeNode[] { stringType, nullableString },
@@ -158,7 +164,9 @@ static partial class NullableRepresentationDemand
         });
         caller.Virtual = true;
         var arrayBody = Method("arrayBody", new TypeNode.Fqn("kotlin.Unit"), new BirNewArraySized { Elem = NullableTv("method") });
-        var refBody = Method("refBody", new TypeNode.Fqn("kotlin.Unit"), new BirByRefLoad { Elem = NullableTv("method") });
+        var refBody = Method("refBody", new TypeNode.Fqn("kotlin.Unit"), new BirByRefLoad {
+            Ptr = new BirLocal { Name = "pointer", Sty = new TypeNode.ByRef(NullableTv("method")) }, Elem = NullableTv("method"),
+        });
         var callFromCtor = Owner("BodyOnly", Tv());
         callFromCtor.Ctors = new[] { new BirConstructor {
             Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirExpressionStatement {

@@ -86,8 +86,10 @@ static partial class VolatileFieldLowering
         });
         if (pointers.Count == 0) return;
         foreach (var statement in body) Visit((BirGraphValue)statement, child => {
-            if (child is BirByRefLoad load && load.Local.OrDefault() is string readName && pointers.Contains(readName)) load.Volatile = true;
-            else if (child is BirByRefStore store && store.Local.OrDefault() is string writeName && pointers.Contains(writeName)) store.Volatile = true;
+            if (child is BirByRefLoad { Ptr.Value: BirLocal { Name.HasValue: true } read } load && pointers.Contains(read.Name.Value))
+                load.Volatile = true;
+            else if (child is BirByRefStore { Ptr.Value: BirLocal { Name.HasValue: true } write } store && pointers.Contains(write.Name.Value))
+                store.Volatile = true;
         });
     }
 

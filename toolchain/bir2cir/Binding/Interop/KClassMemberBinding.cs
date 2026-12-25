@@ -128,8 +128,7 @@ static class KClassMemberBinding
     static string FqnOf(TypeNode typeNode, ReferenceMetadataIndex refs, LocalClassifierNames classifiers = null) => typeNode switch
     {
         TypeNode.Fqn { DeclarationAssembly: null } f when classifiers?.Source(f.Name) is string name && name != f.Name => name,
-        TypeNode.Fqn f => ReflectedKotlinType.CollectionLiteralName(f.Name)
-            ?? (refs?.TryReferenceExistentialCarrier(f, out _) == true ? ReflectedKotlinType.SourceName(f) : f.Name),
+        TypeNode.Fqn f => ReflectedKotlinType.CollectionLiteralName(f.Name) ?? ReflectedKotlinType.SourceName(f),
         TypeNode.Nullable nullable => FqnOf(nullable.Of, refs, classifiers),
         _ => null,
     };

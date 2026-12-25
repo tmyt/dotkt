@@ -31,6 +31,12 @@ _scalar_shapes = [_definitions[entry["$ref"].rsplit("/", 1)[1]]
 CIR_SCALAR_SHAPES = {shape["properties"]["a"]["const"]: shape for shape in _scalar_shapes}
 BIR_EXPRESSION_KINDS = {_definitions[entry["$ref"].rsplit("/", 1)[1]]["properties"]["k"]["const"]
                         for entry in _definitions["birExpressionNode"]["oneOf"]}
+
+def is_bir_expression(value):
+    return (isinstance(value, dict) and isinstance(value.get("k"), str)
+            and value["k"] in BIR_EXPRESSION_KINDS)
+
+
 FLOAT_LITERAL_SHAPES = {shape["properties"]["encoding"]["const"]: shape
                         for shape in _definitions.values() if isinstance(shape, dict)
                         and shape.get("x-dotkt-model", {}).get("domain") == "birFloatingLiteral"}
@@ -215,7 +221,6 @@ STR_OK = {
                                                 # evaluation PHASE enum (recv/arg/default) and the source-level ROLE a
                                                 # storage diagnostic names the value by ("receiver of 'copy'"). The
                                                 # role travels onto the lowered `var`. Names/enums, not type slots.
-    "local",                                    # a byref*/delegate node's local-VARIABLE-NAME reference
     "semanticOwner", "staticSemanticOwner",     # #225 BIR-only Kotlin lexical owner identities; the latter marks a
                                                 # lifted implementation inside a Kotlin-static member (no owner T capture).
     "memberVisibility",                         # #225 BIR-only frontend visibility enum on a lexical member edge;
@@ -588,6 +593,11 @@ class V:
                 self.err(f, path, "fqn.classifier must state a Kotlin package, enclosing classes and class name")
             if declaration_signature or in_member_ref(path):
                 self.err(f, path, "fqn.classifier has no place in a physical member signature")
+        if "definitelyNotNull" in o:
+            if t != "tv" or o["definitelyNotNull"] is not True:
+                self.err(f, path, "definitelyNotNull must qualify a tv and be true")
+            if declaration_signature or in_member_ref(path):
+                self.err(f, path, "definitelyNotNull has no place in a physical member signature")
         if t == "tv":
             if o.get("scope") not in ("type", "method"):
                 self.err(f, path, f"tv.scope={o.get('scope')!r} not in ['type','method']")
@@ -1028,10 +1038,7 @@ class V:
                 for key in shape["required"]:
                     if key not in o:
                         self.err(f, path, f"{kind} is missing required field {key!r}")
-                def expression(value):
-                    return (isinstance(value, dict) and isinstance(value.get("k"), str)
-                            and value["k"] in BIR_EXPRESSION_KINDS)
-                if kind != "irOperation" and not expression(o.get("recv")):
+                if kind != "irOperation" and not is_bir_expression(o.get("recv")):
                     self.err(f, path + "/recv", f"{kind} requires a receiver expression")
                 args = o.get("args")
                 arg_types = o.get(signature)
@@ -1042,7 +1049,7 @@ class V:
                 if not isinstance(args, list) or len(args) != expected:
                     self.err(f, path + "/args",
                              f"{kind} {role!r} requires exactly {expected} argument nodes")
-                elif not all(map(expression, args)):
+                elif not all(map(is_bir_expression, args)):
                     self.err(f, path + "/args", f"{kind} arguments must be expression nodes")
                 if kind != "irOperation":
                     if not isinstance(arg_types, list) or len(arg_types) != expected:
@@ -1109,6 +1116,15 @@ class V:
                         for i, arg_type in enumerate(arg_types):
                             if not isinstance(arg_type, dict) or not isinstance(arg_type.get("t"), str):
                                 self.err(f, path + f"/argTypes[{i}]", "new.argTypes entries must be structured Type nodes")
+                if k == "inlineLambda":
+                    captures = o.get("captures")
+                    if not isinstance(captures, list):
+                        self.err(f, path, "inlineLambda.captures must be an array")
+                    else:
+                        for i, capture in enumerate(captures):
+                            if not isinstance(capture, dict) or not is_bir_expression(capture.get("value")):
+                                self.err(f, path + f"/captures[{i}]/value",
+                                         "inlineLambda capture requires a value expression")
                 if k == "newSuspendLambda":
                     # The physical SM parameter descriptors and the semantic Kotlin function type deliberately use
                     # different shapes: node.params is receiver-first (create arguments/field names), while
@@ -1169,15 +1185,13 @@ class V:
                         if outer_count > 1:
                             self.err(f, path, "newSuspendLambda may carry at most one outer:true capture")
                         cap_values = o.get("capValues")
-                        if cap_values is not None:
-                            if not isinstance(cap_values, list) or len(cap_values) != len(captures):
-                                self.err(f, path, "newSuspendLambda.capValues must contain one entry per capture")
-                            else:
-                                for i, value in enumerate(cap_values):
-                                    if value is not None and (not isinstance(value, dict)
-                                                              or not isinstance(value.get("k"), str)):
-                                        self.err(f, path + f"/capValues[{i}]",
-                                                 "newSuspendLambda capValues entries must be expression nodes or null")
+                        if not isinstance(cap_values, list) or len(cap_values) != len(captures):
+                            self.err(f, path, "newSuspendLambda.capValues must contain one entry per capture")
+                        else:
+                            for i, value in enumerate(cap_values):
+                                if not is_bir_expression(value):
+                                    self.err(f, path + f"/capValues[{i}]",
+                                             "newSuspendLambda capValues entries must be expression nodes")
             if "inheritedClassMethods" in o:
                 facts = o["inheritedClassMethods"]
                 allowed = {"member", "propertyName", "propertyAccessor", "propertyAssociation", "params", "ret", "typeParams", "mods", "overrides", "inheritedImplementation"}

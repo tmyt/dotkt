@@ -54,6 +54,7 @@ sealed partial class InlineExpansion
         Frame = frame;
         try
         {
+            var firstHelper = Pass.PendingHelpers.Count;
             node.VisitChildSlots(slot => {
                 var childFrame = frame;
                 if (node is IBirTypeDeclaration owner)
@@ -86,15 +87,37 @@ sealed partial class InlineExpansion
             });
             Frame = frame;
             if (node is BirNewArrayInit array && array.Init.OrDefault() is BirInlineLambda literal)
-                occurrence.Replace(ExpandArray(array.Elem.Value, array.Size.Value, literal));
+            {
+                var shared = RetainNewlySharedCallables();
+                ReplaceExpanded(shared, ExpandArray(array.Elem.Value, array.Size.Value, literal));
+            }
             else if (node is BirNew creation && creation.Args.OrDefault() is [var size, BirInlineLambda initializer]
                 && ArrayConstructionLowering.ArrayElementOf(creation.Type.OrDefault()) is { } element)
-                occurrence.Replace(ExpandArray(element, size, initializer));
+            {
+                var shared = RetainNewlySharedCallables();
+                ReplaceExpanded(shared, ExpandArray(element, size, initializer));
+            }
             else if (node is BirCallInline { Pc.IsPresent: true } call)
             {
-                var replacement = ExpandInline(call);
-                occurrence.Replace((BirGraphValue)replacement);
+                var shared = RetainNewlySharedCallables();
+                ReplaceExpanded(shared, ExpandInline(call));
                 Visit(occurrence, frame with { Depth = frame.Depth + 1 });
+            }
+
+            BirValueBlock RetainNewlySharedCallables() =>
+                // Child expansion can detach helpers selected by this literal
+                // before its owner decides whether to clone or discard it.
+                Pass.PendingHelpers.Count == firstHelper ? null
+                    : LocalCallableOwnership.AnchorShared(node, Pass.PendingHelpers, firstHelper) as BirValueBlock;
+
+            void ReplaceExpanded(BirValueBlock shared, IBirExpression replacement)
+            {
+                if (shared == null) occurrence.Replace((BirGraphValue)replacement);
+                else
+                {
+                    shared.Result = OptionalField<IBirExpression>.Of(replacement);
+                    occurrence.Replace(shared);
+                }
             }
         }
         finally { Frame = previous; }
@@ -164,16 +187,16 @@ sealed partial class InlineExpansion
         var body = SourceScopeBinding.InlineBody(payload.Body.Value);
         if (!selected.SameModule)
         {
-            if (RehoistPayloadDelegates(payload, body) is { } error) Fail(error);
+            if (RehoistPayloadDelegates(payload, ref body) is { } error) Fail(error);
         }
         else LexicalDeclarationIds.Freshen(body);
         var extension = payload.Recv.OrDefault() == "extensionParam";
         var dispatch = payload.Recv.OrDefault() == "dispatch";
         var isStatic = payload.Static.OrDefault();
-        if (SuspendCaptureHazard(body, !(extension || dispatch)) is { } hazard)
-            Fail($"payload newSuspendLambda capture '{hazard}' cannot be splice-rewritten: it captures an enclosing receiver or collides with the SM's own scope");
+        if (SuspendCaptureHazard(body) is { } hazard)
+            Fail($"payload newSuspendLambda capture '{hazard}' collides with the SM's own scope");
         var receivers = call.Recvs.OrDefault();
-        var readsDispatch = HasPayloadFrameThis(body) || HasPayloadDispatchSuspendCapture(body);
+        var readsDispatch = HasThisOutsideSynthClass(body);
         var coBind = extension && !isStatic && receivers?.Dispatch.HasValue == true && readsDispatch;
         if (extension && !coBind && readsDispatch)
             Fail(isStatic
@@ -302,14 +325,12 @@ sealed partial class InlineExpansion
         }
         foreach (var assigned in AssignedLocals(body, (BirGraphValue)result))
             if (substitutions.TryGetValue(assigned, out var value) && value is not BirLocal) substitutions[assigned] = Pin(assigned, value);
-        body = (BirValueBlock)RewriteLocalRefs(body, substitutions, Pin);
-        result = (IBirExpression)RewriteLocalRefs((BirGraphValue)result, substitutions, Pin);
+        body = (BirValueBlock)RewriteLocalRefs(body, substitutions);
+        result = (IBirExpression)RewriteLocalRefs((BirGraphValue)result, substitutions);
         body = (BirValueBlock)SpliceLambdaInvokes(body, lambdas);
         result = (IBirExpression)SpliceLambdaInvokes((BirGraphValue)result, lambdas);
         body = (BirValueBlock)ForwardLambdaArgs(body, lambdas);
         result = (IBirExpression)ForwardLambdaArgs((BirGraphValue)result, lambdas);
-        PruneConsumedCarrierCaptures(body, lambdas);
-        PruneConsumedCarrierCaptures((BirGraphValue)result, lambdas);
         foreach (var (local, carrier) in lambdas.ToArray())
         {
             if (!HasLocalIn(body, new[] { local }) && !HasLocalIn((BirGraphValue)result, new[] { local })) continue;
@@ -322,8 +343,6 @@ sealed partial class InlineExpansion
         }
         if (HasLocalIn(body, lambdas.Keys) || HasLocalIn((BirGraphValue)result, lambdas.Keys))
             Fail("lambda param aliased to a non-invoke position (not directly invoked) could not be materialized");
-        if (lambdas.Keys.Any(local => HasCaptureDescIn(body, local) || HasCaptureDescIn((BirGraphValue)result, local)))
-            Fail("lambda param survives only as a nested carrier's capture descriptor after its invoke sites were consumed and its captures rebound");
         statements.AddRange(body.Stmts.Value.Select(statement => (IBirStatement)((BirGraphValue)statement).DeepClone()));
         if (NodeType.IsNothing(returnType))
         {

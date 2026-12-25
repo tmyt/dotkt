@@ -14,7 +14,10 @@ public abstract partial record TypeNode
         public bool? LocalDefinition { get; init; }
     }
 
-    public sealed partial record Tv(string Scope, int I) : TypeNode;
+    public sealed partial record Tv(string Scope, int I) : TypeNode
+    {
+        public bool? DefinitelyNotNull { get; init; }
+    }
 
     public sealed partial record Star : TypeNode;
 
@@ -52,7 +55,7 @@ internal static class TypeNodeWireContract
     internal static readonly (string Tag, string[] Fields)[] Properties =
     [
         ("fqn", ["t", "name", "args", "classifier", "assembly", "kotlinAssembly", "producerRelative", "localDefinition"]),
-        ("tv", ["t", "scope", "i"]),
+        ("tv", ["t", "scope", "i", "definitelyNotNull"]),
         ("star", ["t"]),
         ("projection", ["t", "variance", "of"]),
         ("fn", ["t", "suspend", "ret", "params", "recv", "reflective", "ctx", "clr"]),
@@ -73,7 +76,7 @@ internal static class TypeNodeDataEquality
         => ReferenceEquals(left, right) || (left, right) switch
         {
             (TypeNode.Fqn a, TypeNode.Fqn b) => a.Name == b.Name && Items(a.Args, b.Args, (left0, right0) => Equal(left0, right0)) && Equal(a.Classifier, b.Classifier) && a.Assembly == b.Assembly && a.KotlinAssembly == b.KotlinAssembly && a.ProducerRelative == b.ProducerRelative && a.LocalDefinition == b.LocalDefinition,
-            (TypeNode.Tv a, TypeNode.Tv b) => a.Scope == b.Scope && a.I == b.I,
+            (TypeNode.Tv a, TypeNode.Tv b) => a.Scope == b.Scope && a.I == b.I && a.DefinitelyNotNull == b.DefinitelyNotNull,
             (TypeNode.Star a, TypeNode.Star b) => true,
             (TypeNode.Projection a, TypeNode.Projection b) => a.Variance == b.Variance && Equal(a.Of, b.Of),
             (TypeNode.Fn a, TypeNode.Fn b) => a.Suspend == b.Suspend && Equal(a.Ret, b.Ret) && Items(a.Params, b.Params, (left0, right0) => Equal(left0, right0)) && Equal(a.Recv, b.Recv) && a.Reflective == b.Reflective && Items(a.Ctx, b.Ctx, (left0, right0) => Equal(left0, right0)) && a.Clr == b.Clr,

@@ -22,6 +22,7 @@ sealed class NullableRepresentationTypes
     internal NullableRepresentationFrame ApplicationOwnerFrame { get; }
     internal NullableRepresentationFrame MethodFrame => _method;
     internal bool NativeOwnerSlots { get; }
+    internal NullableWitnessDemand Witnesses { get; }
 
     internal static bool IsDeclarationReturn(string kind, TypeNode result, TypeNode stamp) =>
         kind is "callStatic" or "callInstance" && !(stamp != null && stamp.Equals(result));
@@ -31,7 +32,7 @@ sealed class NullableRepresentationTypes
         Func<TypeNode.Fqn, bool, NullableRepresentationFrame, TypeNode> argumentHead = null,
         GenericRepresentationPolicy policy = null, NullableRepresentationFrame dispatchOwnerFrame = null,
         NullableRepresentationFrame applicationOwnerFrame = null, bool nativeOwnerSlots = false,
-        bool retainPhysicalOrder = false)
+        bool retainPhysicalOrder = false, NullableWitnessDemand witnesses = null)
     {
         _owner = owner;
         DispatchOwnerFrame = dispatchOwnerFrame ?? owner;
@@ -43,10 +44,21 @@ sealed class NullableRepresentationTypes
         _policy = policy;
         _retainPhysicalOrder = retainPhysicalOrder;
         NativeOwnerSlots = nativeOwnerSlots;
+        Witnesses = witnesses;
     }
 
-    public TypeNode[] CloseMethod(NullableRepresentationFrame declaration, IReadOnlyList<TypeNode> arguments) =>
-        declaration.Close(arguments, Argument, NullableArgument, StorageArgument, NullableStorageArgument, ElementArgument, NullableElementArgument);
+    public TypeNode[] CloseMethod(NullableRepresentationFrame declaration, IReadOnlyList<TypeNode> arguments,
+        IReadOnlySet<int> qualifiedReified = null) => declaration.Close(arguments, (slot, argument) =>
+            slot.Representation == NullableRepresentationFrame.Role.Ordinary && qualifiedReified?.Contains(slot.SourceIndex) == true
+                ? NonNullArgument(argument)
+                : ArgumentForRole(argument, slot.Representation));
+
+    // Reification sees the selected non-null type, not the CLR slot that held
+    // the caller's original T. This type witness is independent of array storage.
+    internal TypeNode NonNullArgument(TypeNode type) => TypedExecutableFrames.DefinitelyNotNullApplication(type) switch {
+        TypeNode.Tv v => (v.Scope == "type" ? _owner : _method).Variable(v, NullableRepresentationFrame.Role.NonNull),
+        var concrete => Argument(concrete),
+    };
 
     public TypeNode Slot(TypeNode type) => Rewrite(type, NullableGenericErasure.Pos.Slot);
 
@@ -65,12 +77,15 @@ sealed class NullableRepresentationTypes
         NullableRepresentationFrame.Role.NullableStorage => NullableStorageArgument(type),
         NullableRepresentationFrame.Role.Element => ElementArgument(type),
         NullableRepresentationFrame.Role.NullableElement => NullableElementArgument(type),
+        NullableRepresentationFrame.Role.NonNullElement => NonNullElementArgument(type),
+        NullableRepresentationFrame.Role.NonNull => NonNullArgument(type),
         _ => throw new InvalidOperationException("Unknown representation argument role"),
     };
 
     // Keep native array/function witnesses intact. Only a Kotlin-owned constructed
     // classifier uses its existential face in Kotlin element storage.
     internal TypeNode ElementArgument(TypeNode type) => type switch {
+        TypeNode.Tv { DefinitelyNotNull: true } v => NonNullElementArgument(v),
         TypeNode.Tv v => (v.Scope == "type" ? _owner : _method).Variable(v, NullableRepresentationFrame.Role.Element),
         TypeNode.Nullable n => NullableElementArgument(n.Of),
         TypeNode.Oblivious o => new TypeNode.Oblivious(ElementArgument(o.Of)),
@@ -78,6 +93,12 @@ sealed class NullableRepresentationTypes
         TypeNode.Array a => Argument(FinalizeElementStorage(a, ArrayStorage)),
         TypeNode.Fqn f => Named(f, NullableGenericErasure.Pos.Argument, storage: true),
         _ => Argument(type),
+    };
+
+    TypeNode NonNullElementArgument(TypeNode type) => TypedExecutableFrames.DefinitelyNotNullApplication(type) switch {
+        TypeNode.Tv v => (v.Scope == "type" ? _owner : _method).Variable(v, NullableRepresentationFrame.Role.NonNullElement),
+        TypeNode.Projection p => p with { Of = NonNullElementArgument(p.Of) },
+        var concrete => ElementArgument(concrete),
     };
 
     // An inline substitution can expose an open array after the declaration's
@@ -103,12 +124,15 @@ sealed class NullableRepresentationTypes
     public TypeNode NullableArgument(TypeNode type) => NullableArgument(type, storage: false);
     public TypeNode NullableStorageArgument(TypeNode type) => NullableArgument(type, storage: true);
 
-    TypeNode NullableArgument(TypeNode type, bool storage)
+    static TypeNode NonNullableCore(TypeNode type)
     {
         while (type is TypeNode.Nullable or TypeNode.Oblivious)
             type = type is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)type).Of;
-        return Rewrite(new TypeNode.Nullable(type), NullableGenericErasure.Pos.Argument, storage);
+        return type;
     }
+
+    TypeNode NullableArgument(TypeNode type, bool storage) =>
+        Rewrite(new TypeNode.Nullable(NonNullableCore(type)), NullableGenericErasure.Pos.Argument, storage);
 
     public TypeNode Rewrite(TypeNode type, NullableGenericErasure.Pos position) => Rewrite(type, position, storage: false);
 
@@ -149,9 +173,9 @@ sealed class NullableRepresentationTypes
         // NullableGenericErasure runs after reified nullability witnesses have consumed the source argument.
         return type switch {
             TypeNode.Tv { Scope: "type" } ownerVariable when _owner != null =>
-                new TypeNode.Tv("type", _owner.SourcePosition(ownerVariable.I)),
+                ownerVariable with { I = _owner.SourcePosition(ownerVariable.I) },
             TypeNode.Tv { Scope: "method" } methodVariable when _method != null =>
-                new TypeNode.Tv("method", _method.SourcePosition(methodVariable.I)),
+                methodVariable with { I = _method.SourcePosition(methodVariable.I) },
             TypeNode.Nullable nullable => new TypeNode.Nullable(Rewrite(nullable.Of, position, storage)),
             TypeNode.Oblivious oblivious => new TypeNode.Oblivious(Rewrite(oblivious.Of, position, storage)),
             TypeNode.Projection projection => new TypeNode.Projection(projection.Variance, Rewrite(projection.Of, position, storage)),
@@ -198,7 +222,9 @@ sealed class NullableRepresentationTypes
                         type => MapArgument(type, NullableRepresentationFrame.Role.Storage),
                         type => MapArgument(type, NullableRepresentationFrame.Role.NullableStorage),
                         type => MapArgument(type, NullableRepresentationFrame.Role.Element),
-                        type => MapArgument(type, NullableRepresentationFrame.Role.NullableElement))
+                        type => MapArgument(type, NullableRepresentationFrame.Role.NullableElement),
+                        type => MapArgument(type, NullableRepresentationFrame.Role.NonNullElement),
+                        type => MapArgument(type, NullableRepresentationFrame.Role.NonNull))
                     : arguments.Select(type => MapArgument(type, NullableRepresentationFrame.Role.Ordinary)).ToArray(),
         };
         if (position != NullableGenericErasure.Pos.Argument) return mapped;
@@ -285,6 +311,23 @@ sealed class NullableRepresentationTypes
             "nullable array storage keeps only the array's nullability");
         Equal(roles.Argument(new TypeNode.Array(text)), new TypeNode.Array(text),
             "ordinary array witness is still exact");
+        var arrayFrame = new NullableRepresentationFrame(1, [], elementIndices: [0],
+            nullableElementIndices: [0], nonNullElementIndices: [0], nonNullIndices: [0]);
+        var arrayRoles = new NullableRepresentationTypes(arrayFrame, arrayFrame, roleTypes, _ => false, ProjectArgumentHead,
+            new GenericRepresentationPolicy(refs.Vocabulary.Aliases, refs));
+        var nonNull = methodSource with { DefinitelyNotNull = true };
+        var nullable = new TypeNode.Nullable(integer);
+        var closedArrayRoles = arrayRoles.CloseMethod(arrayFrame, [nullable]);
+        if (!closedArrayRoles.SequenceEqual(new TypeNode[] { nullable, nullable, nullable, integer, integer }))
+            throw new InvalidOperationException("Non-null element closure did not preserve ordinary and nullable component roles");
+        Equal(arrayRoles.Argument(new TypeNode.Array(methodSource)), new TypeNode.Array(methodSource),
+            "ordinary array classification keeps the ordinary component");
+        Equal(arrayRoles.ElementArgument(new TypeNode.Nullable(nonNull)), new TypeNode.Tv("method", 2),
+            "nullable element witness overrides qualification");
+        Equal(arrayRoles.ElementArgument(nonNull), new TypeNode.Tv("method", 3) { DefinitelyNotNull = true },
+            "non-null element witness");
+        Equal(arrayRoles.NonNullArgument(nonNull), new TypeNode.Tv("method", 4) { DefinitelyNotNull = true },
+            "reified qualification does not substitute an element-storage witness");
         Equal(roles.Slot(new TypeNode.ByRef(methodSource)), new TypeNode.ByRef(methodSource),
             "native ref scalar retains its logical CLR frame");
         Equal(roles.Slot(new TypeNode.ByRef(new TypeNode.Nullable(methodSource))), new TypeNode.ByRef(obj),

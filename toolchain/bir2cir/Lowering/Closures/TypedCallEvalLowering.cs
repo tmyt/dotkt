@@ -188,8 +188,8 @@ static class TypedCallEvalLowering
             && replacements.TryGetValue(reference.Id.Value, out var location)
             && location != null && location is not BirByRefOf
                 ? new BirByRefOf { Inner = Field(value) } : value;
-        if (node is BirByRefLoad { Ptr.HasValue: true } load) load.Ptr = Field(Pointer(load.Ptr.Value));
-        if (node is BirByRefStore { Ptr.HasValue: true } store) store.Ptr = Field(Pointer(store.Ptr.Value));
+        if (node is BirByRefLoad load) load.Ptr = Field(Pointer(load.Ptr.Value));
+        if (node is BirByRefStore store) store.Ptr = Field(Pointer(store.Ptr.Value));
     }
 
     // One independent materialization per occurrence, including repeated stable
@@ -311,7 +311,7 @@ static class TypedCallEvalLowering
                 var value = slot.Value;
                 // Pin a dereference's pointer with its requested element. Deriving its type from
                 // the underlying location loses the byref contract if an inline body drops the read.
-                var type = location is BirByRefLoad load && ReferenceEquals(value, load.Ptr.OrDefault())
+                var type = location is BirByRefLoad load && ReferenceEquals(value, load.Ptr.Value)
                     ? new TypeNode.ByRef(load.Elem.Value)
                     : (suspendedType == null ? StaticTypeOf(value) : suspendedType(Expr(value)))
                         ?? throw new InvalidOperationException("Cannot type an address-location operand");

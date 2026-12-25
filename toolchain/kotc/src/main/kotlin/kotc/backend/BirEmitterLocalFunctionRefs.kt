@@ -69,21 +69,21 @@ internal fun BirEmitter.localFunctionRef(
 	val physicalTypes = listOfNotNull(funcType.recv) + funcType.params
 	val remaining = ownParams.filter { it !in boundFields }
 	check(remaining.size == physicalTypes.size) { "local callable reference lost its frontend argument binding" }
-	val paramNames = physicalTypes.indices.map { "dotkt\$arg$it" }
-	val arguments = remaining.zip(paramNames).toMap()
+	val paramSlots = physicalTypes.indices.map { BirLocalBinding("dotkt\$arg$it") }
+	val arguments = remaining.zip(paramSlots).toMap()
 	val captureFields = capPairs.map { (decl, name) ->
 		closureCaptureStorage(name, captureFieldType(decl))
 	}
 	val fields = captureFields + bound.map { boundFields.getValue(it.first) }
 	val callArgs = captureFields.map { it.readClosureCapture(captureOwner) } + ownParams.map { parameter ->
 		boundFields[parameter]?.readClosureCapture(captureOwner)
-			?: BirLocal(arguments.getValue(parameter))
+			?: arguments.getValue(parameter).read()
 	}
 	val sig = capPairs.map { (decl, _) -> captureFieldType(decl) } + ownParams.map { birType(it.type) }
 	val call = BirCallLocal(local.id, callArgs, sig = sig, typeArgs = resolvedTypeArgs)
 	val body = if (funcType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
-	val params = physicalTypes.zip(paramNames).map { (type, name) ->
-		BirLambdaParameter(name, type)
+	val params = paramSlots.zip(physicalTypes).map { (binding, type) ->
+		binding.lambdaParameter(type)
 	}
 	// The adapter's values and the call's type arguments now share the same enclosing Kotlin frame. bir2cir alone
 	// chooses the closure owner and rebinds those free parameters into its physical declaration.

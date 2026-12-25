@@ -3793,12 +3793,12 @@ data class BirNewDelegate(
 data class BirNewSuspendLambda(
     val arity: Int,
     val captures: List<BirCaptureDescriptor>,
+    val capValues: List<BirExpression>,
     val params: List<BirLambdaParameter>,
     val suspendRet: TypeNode,
     val typeParams: List<TypeParameterDeclaration>,
     val body: List<BirStatement>,
     val funcType: TypeNode,
-    val capValues: List<BirExpression?>? = null,
     val typeArgs: List<TypeNode>? = null,
     val externalCompanionOwner: TypeNode? = null,
     val companionCaptureOwner: TypeNode? = null
@@ -3814,18 +3814,13 @@ data class BirNewSuspendLambda(
             item0.writeJson(output)
         }
         output.append(']')
-        capValues?.let { value ->
-            output.append(",\"capValues\":")
-            output.append('[')
-            value.forEachIndexed { index0, item0 ->
-                if (index0 > 0) output.append(',')
-                if (item0 == null) output.append("null")
-                else {
-                    item0.writeJson(output)
-                }
-            }
-            output.append(']')
+        output.append(",\"capValues\":")
+        output.append('[')
+        capValues.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
         }
+        output.append(']')
         output.append(",\"params\":")
         output.append('[')
         params.forEachIndexed { index0, item0 ->
@@ -4034,8 +4029,8 @@ data class BirLambdaParameter(
 data class BirInlineCapture(
     val name: String,
     val type: TypeNode,
+    val value: BirExpression,
     val outer: Boolean? = null,
-    val value: BirExpression? = null,
     val sharedCellType: TypeNode? = null,
     val sharedCellTypeParams: List<TypeParameterDeclaration>? = null,
     val sharedCellStorageId: String? = null,
@@ -4052,10 +4047,8 @@ data class BirInlineCapture(
             if (hasField) output.append(','); hasField = true; output.append("\"outer\":")
             output.append(value)
         }
-        value?.let { value ->
-            if (hasField) output.append(','); hasField = true; output.append("\"value\":")
-            value.writeJson(output)
-        }
+        if (hasField) output.append(','); hasField = true; output.append("\"value\":")
+        value.writeJson(output)
         sharedCellType?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"sharedCellType\":")
             value.writeJson(output)
@@ -4397,20 +4390,13 @@ data class BirByRefOf(
 }
 
 data class BirByRefLoad(
-    val elem: TypeNode,
-    val ptr: BirExpression? = null,
-    val local: String? = null
+    val ptr: BirExpression,
+    val elem: TypeNode
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"byrefLoad\"")
-        ptr?.let { value ->
-            output.append(",\"ptr\":")
-            value.writeJson(output)
-        }
-        local?.let { value ->
-            output.append(",\"local\":")
-            TypeNodeJson.writeString(value, output)
-        }
+        output.append(",\"ptr\":")
+        ptr.writeJson(output)
         output.append(",\"elem\":")
         elem.writeJson(output)
         output.append('}')
@@ -4418,21 +4404,14 @@ data class BirByRefLoad(
 }
 
 data class BirByRefStore(
+    val ptr: BirExpression,
     val elem: TypeNode,
-    val value: BirExpression,
-    val ptr: BirExpression? = null,
-    val local: String? = null
+    val value: BirExpression
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"byrefStore\"")
-        ptr?.let { value ->
-            output.append(",\"ptr\":")
-            value.writeJson(output)
-        }
-        local?.let { value ->
-            output.append(",\"local\":")
-            TypeNodeJson.writeString(value, output)
-        }
+        output.append(",\"ptr\":")
+        ptr.writeJson(output)
         output.append(",\"elem\":")
         elem.writeJson(output)
         output.append(",\"value\":")

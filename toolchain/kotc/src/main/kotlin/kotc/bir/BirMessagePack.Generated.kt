@@ -2970,7 +2970,7 @@ internal object BirMessagePack {
 
     private fun writeBirNewSuspendLambda(value: BirNewSuspendLambda, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(8 + (if (value.capValues == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.externalCompanionOwner == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1))
+        packer.packMapHeader(9 + (if (value.typeArgs == null) 0 else 1) + (if (value.externalCompanionOwner == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1))
         packer.packString("k")
         packer.packString("newSuspendLambda")
         packer.packString("arity")
@@ -2981,16 +2981,11 @@ internal object BirMessagePack {
         for (item0 in value.captures) {
             writeBirCaptureDescriptor(item0, packer, depth + 1 + 1)
         }
-        value.capValues?.let { child ->
-            packer.packString("capValues")
-            checkDepth(depth + 1)
-            packer.packArrayHeader(child.size)
-            for (item0 in child) {
-                if (item0 == null) packer.packNil()
-                else {
-                    write(item0, packer, depth + 1 + 1)
-                }
-            }
+        packer.packString("capValues")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.capValues.size)
+        for (item0 in value.capValues) {
+            write(item0, packer, depth + 1 + 1)
         }
         packer.packString("params")
         checkDepth(depth + 1)
@@ -3155,7 +3150,7 @@ internal object BirMessagePack {
 
     private fun writeBirInlineCapture(value: BirInlineCapture, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.outer == null) 0 else 1) + (if (value.value == null) 0 else 1) + (if (value.sharedCellType == null) 0 else 1) + (if (value.sharedCellTypeParams == null) 0 else 1) + (if (value.sharedCellStorageId == null) 0 else 1) + (if (value.sharedCellConstructorId == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.outer == null) 0 else 1) + (if (value.sharedCellType == null) 0 else 1) + (if (value.sharedCellTypeParams == null) 0 else 1) + (if (value.sharedCellStorageId == null) 0 else 1) + (if (value.sharedCellConstructorId == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("type")
@@ -3164,10 +3159,8 @@ internal object BirMessagePack {
             packer.packString("outer")
             packer.packBoolean(child)
         }
-        value.value?.let { child ->
-            packer.packString("value")
-            write(child, packer, depth + 1)
-        }
+        packer.packString("value")
+        write(value.value, packer, depth + 1)
         value.sharedCellType?.let { child ->
             packer.packString("sharedCellType")
             writeType(child, packer, depth + 1)
@@ -3435,34 +3428,22 @@ internal object BirMessagePack {
 
     private fun writeBirByRefLoad(value: BirByRefLoad, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.ptr == null) 0 else 1) + (if (value.local == null) 0 else 1))
+        packer.packMapHeader(3)
         packer.packString("k")
         packer.packString("byrefLoad")
-        value.ptr?.let { child ->
-            packer.packString("ptr")
-            write(child, packer, depth + 1)
-        }
-        value.local?.let { child ->
-            packer.packString("local")
-            MessagePackText.write(packer, child)
-        }
+        packer.packString("ptr")
+        write(value.ptr, packer, depth + 1)
         packer.packString("elem")
         writeType(value.elem, packer, depth + 1)
     }
 
     private fun writeBirByRefStore(value: BirByRefStore, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.ptr == null) 0 else 1) + (if (value.local == null) 0 else 1))
+        packer.packMapHeader(4)
         packer.packString("k")
         packer.packString("byrefStore")
-        value.ptr?.let { child ->
-            packer.packString("ptr")
-            write(child, packer, depth + 1)
-        }
-        value.local?.let { child ->
-            packer.packString("local")
-            MessagePackText.write(packer, child)
-        }
+        packer.packString("ptr")
+        write(value.ptr, packer, depth + 1)
         packer.packString("elem")
         writeType(value.elem, packer, depth + 1)
         packer.packString("value")
@@ -4328,13 +4309,17 @@ internal object BirMessagePack {
 
     private fun writeTypeTv(value: TypeNode.Tv, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3)
+        packer.packMapHeader(3 + (if (value.definitelyNotNull == null) 0 else 1))
         packer.packString("t")
         packer.packString("tv")
         packer.packString("scope")
         MessagePackText.write(packer, value.scope)
         packer.packString("i")
         packer.packInt(value.i)
+        value.definitelyNotNull?.let { child ->
+            packer.packString("definitelyNotNull")
+            packer.packBoolean(child)
+        }
     }
 
     private fun writeTypeStar(value: TypeNode.Star, packer: MessagePacker, depth: Int) {

@@ -97,10 +97,6 @@ public static partial class IrSanity
                 {
                     case CirLocal local: CheckKnownLocal(label, local.Tag, local.Name, declared); break;
                     case CirSetLocal store: CheckKnownLocal(label, store.Tag, store.Name, declared); break;
-                    case CirByRefLoad load when load.Local.HasValue:
-                        CheckKnownLocal(label, load.Tag, load.Local.Value, declared); break;
-                    case CirByRefStore store when store.Local.HasValue:
-                        CheckKnownLocal(label, store.Tag, store.Local.Value, declared); break;
                     case CirGoto branch: CheckKnownLabel(label, branch.Tag, branch.Id, labels); break;
                     case CirBranchIf branch: CheckKnownLabel(label, branch.Tag, branch.Id, labels); break;
                     case CirFor loop: CheckLoopComparison(label, loop.Cmp); break;

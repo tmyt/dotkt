@@ -26,7 +26,8 @@ static partial class CapturedGenericInvocation
             var param = CloneParameter(p, InInvoke);
             param.Name = "C" + i; param.Variance = default; return param;
         }).ToArray();
-        static TypeNode Reference(TypeNode type) => type is TypeNode.ByRef ? type : new TypeNode.ByRef(type);
+        static bool HoldsReference(TypeNode type) => SignatureValueTypes.Of(type) is TypeNode.ByRef;
+        static TypeNode Reference(TypeNode type) => HoldsReference(type) ? type : new TypeNode.ByRef(type);
         static BirByRefOf Address(IBirExpression value) => new() { Inner = OptionalField<IBirExpression>.Of(value) };
         internal IEnumerable<(TypeNode Type, IBirExpression Value)> Environment {
             get {
@@ -111,42 +112,48 @@ static partial class CapturedGenericInvocation
             return continuation;
         }
 
-        BirGraphValue Rewrite(BirGraphValue node, Func<Invocation, BirFunctionDeclaration> localConsumer, ReferenceMetadataIndex refs)
+        BirGraphValue Rewrite(BirGraphValue node, Func<Invocation, BirFunctionDeclaration> localConsumer,
+            ReferenceMetadataIndex refs, bool asLocation = false)
         {
             if (node is IBirExecutablePayload or BirMemberReference) return node;
-            // For a ref formal the load is an lvalue, not a Kotlin value
-            // read. Give the operand its exact pointee before recursively
-            // adapting ordinary reads to their Kotlin view.
-            if (liftedResult is TypeNode.ByRef && Invocation.Admits(node))
-            {
-                var call = new Invocation(node);
-                if (ResultConsumer(call, localConsumer) is { } selected && call.Arguments.OrDefault() is { } values)
-                    for (int i = 0; i < values.Length; i++)
-                        if (SignatureValueTypes.Of(selected.Parameters[i]) is TypeNode.ByRef &&
-                            values[i] is BirByRefLoad read && read.Local.OrDefault() == location.Name.Value)
-                            values[i] = read with { Local = default, Ptr = new BirLocal { Name = location.Name }, Elem = Element };
-            }
             if (node is BirByRefOf { Inner.HasValue: true } address && address.Inner.Value is BirLocal loc &&
-                free.ContainsKey(loc.Name.Value)) return new BirLocal { Name = loc.Name };
-            node.VisitCurrentFrameSlots(s => s.Replace(Rewrite(s.Value, localConsumer, refs)));
+                free.TryGetValue(loc.Name.Value, out var borrowed))
+                return new BirLocal { Name = loc.Name, Sty = Reference(borrowed) };
+
+            // For a ref formal the load is an lvalue, not a Kotlin value
+            // read. Choose its use before descending, so the pointer gets
+            // rewritten once and an ordinary read's cast cannot consume it.
+            var site = Invocation.Admits(node) ? new Invocation(node) : null;
+            var consumer = site != null && (liftedResult is TypeNode.ByRef || site.TypeArguments.OrDefault() is { Length: > 0 })
+                ? ResultConsumer(site, localConsumer) : null;
+            if (liftedResult is TypeNode.ByRef && consumer is { } selected)
+            {
+                var index = 0;
+                node.VisitOwnChildSlots((field, _, slot) => {
+                    var argument = field == "args" ? index++ : -1;
+                    var location = argument >= 0 && argument < selected.Parameters.Length
+                        && SignatureValueTypes.Of(selected.Parameters[argument]) is TypeNode.ByRef;
+                    slot.Replace(Rewrite(slot.Value, localConsumer, refs, location));
+                });
+            }
+            else node.VisitCurrentFrameSlots(s => s.Replace(Rewrite(s.Value, localConsumer, refs, node is BirByRefOf)));
+
             var name = location.Name.Value;
-            if (Invocation.Admits(node))
-                node = BindLocalResultConsumer(new Invocation(node), exactLocals, liftedResult, localConsumer, refs);
+            bool ProducedPointer(IBirExpression pointer) => liftedResult is TypeNode.ByRef
+                && pointer is BirLocal { Name.HasValue: true } local && local.Name.Value == name;
+            if (consumer is { } call)
+                node = BindLocalResultConsumer(new Invocation(node), exactLocals, liftedResult, call, refs);
             return node switch {
                 BirVariable variable when exactLocals.Contains(variable.Name.OrDefault()) => variable with { Type = liftedResult },
                 BirLocal local when exactLocals.Contains(local.Name.OrDefault()) => local with { Sty = liftedResult },
-                BirByRefLoad read when read.Local.OrDefault() == name =>
-                    Cast(read.Elem.Value, read with { Local = default, Ptr = new BirLocal { Name = name }, Elem = Element }),
-                BirByRefStore write when write.Local.OrDefault() == name =>
-                    write with { Local = default, Ptr = new BirLocal { Name = name }, Elem = Element, Value = Cast(Element, write.Value.Value) },
-                BirByRefLoad read when read.Local.OrDefault() is string source && free.ContainsKey(source) =>
-                    read with { Local = default, Ptr = new BirLocal { Name = source } },
-                BirByRefStore write when write.Local.OrDefault() is string dest && free.ContainsKey(dest) =>
-                    write with { Local = default, Ptr = new BirLocal { Name = dest } },
-                BirLocal local when free.TryGetValue(local.Name.Value, out var t) && t is not TypeNode.ByRef =>
-                    new BirByRefLoad { Ptr = new BirLocal { Name = local.Name }, Elem = t },
-                BirSetLocal set when free.TryGetValue(set.Name.Value, out var t) && t is not TypeNode.ByRef =>
-                    new BirExpressionStatement { Expr = new BirByRefStore { Ptr = new BirLocal { Name = set.Name }, Elem = t, Value = set.Value } },
+                BirByRefLoad read when ProducedPointer(read.Ptr.Value) =>
+                    asLocation ? read with { Elem = Element } : Cast(read.Elem.Value, read with { Elem = Element }),
+                BirByRefStore write when ProducedPointer(write.Ptr.Value) =>
+                    write with { Elem = Element, Value = Cast(Element, write.Value.Value) },
+                BirLocal local when free.TryGetValue(local.Name.Value, out var t) && !HoldsReference(t) =>
+                    new BirByRefLoad { Ptr = new BirLocal { Name = local.Name, Sty = Reference(t) }, Elem = t },
+                BirSetLocal set when free.TryGetValue(set.Name.Value, out var t) && !HoldsReference(t) =>
+                    new BirExpressionStatement { Expr = new BirByRefStore { Ptr = new BirLocal { Name = set.Name, Sty = Reference(t) }, Elem = t, Value = set.Value } },
                 _ => node,
             };
         }
@@ -214,8 +221,7 @@ static partial class CapturedGenericInvocation
                 bool needsThis = false;
                 void Visit(BirGraphValue n)
                 {
-                    var id = n switch { BirLocal l => l.Name.OrDefault(), BirSetLocal s => s.Name.OrDefault(),
-                        BirByRefLoad read => read.Local.OrDefault(), BirByRefStore write => write.Local.OrDefault(), _ => null };
+                    var id = n switch { BirLocal l => l.Name.OrDefault(), BirSetLocal s => s.Name.OrDefault(), _ => null };
                     if (id != null && scope.TryGetValue(id, out var type)) free.TryAdd(id, type);
                     needsThis |= n is BirThis;
                     if (n is not (IBirExecutablePayload or BirMemberReference)) n.VisitCurrentFrameSlots(s => Visit(s.Value));

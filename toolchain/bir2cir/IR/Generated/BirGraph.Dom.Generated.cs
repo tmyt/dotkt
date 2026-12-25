@@ -3409,7 +3409,7 @@ internal static class BirGraphDom
         {
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
             Captures = Field<BirCaptureDescriptor[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirCaptureDescriptor(item0!)).ToArray()),
-            CapValues = Field<IBirExpression?[]>(fields, "capValues", value => ((JsonArray)value!).Select(item0 => item0 is null ? null : ReadBirExpression(item0!)).ToArray()),
+            CapValues = Field<IBirExpression[]>(fields, "capValues", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             Params = Field<BirLambdaParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirLambdaParameter(item0!)).ToArray()),
             SuspendRet = Field<TypeNode>(fields, "suspendRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
@@ -3861,7 +3861,6 @@ internal static class BirGraphDom
             {
                 case "k": if (field.Value?.GetValue<string>() != "byrefLoad") throw new FormatException(); break;
                 case "ptr": break;
-                case "local": break;
                 case "elem": break;
                 case "_erasedValueVariable": break;
                 case "volatile": break;
@@ -3870,7 +3869,6 @@ internal static class BirGraphDom
         return new BirByRefLoad
         {
             Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!)),
-            Local = Field<string>(fields, "local", value => value!.GetValue<string>()),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),
@@ -3885,7 +3883,6 @@ internal static class BirGraphDom
             {
                 case "k": if (field.Value?.GetValue<string>() != "byrefStore") throw new FormatException(); break;
                 case "ptr": break;
-                case "local": break;
                 case "elem": break;
                 case "value": break;
                 case "volatile": break;
@@ -3894,7 +3891,6 @@ internal static class BirGraphDom
         return new BirByRefStore
         {
             Ptr = Field<IBirExpression>(fields, "ptr", value => ReadBirExpression(value!)),
-            Local = Field<string>(fields, "local", value => value!.GetValue<string>()),
             Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
             Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
             Volatile = Field<bool>(fields, "volatile", value => value!.GetValue<bool>()),

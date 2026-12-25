@@ -31,6 +31,18 @@ static partial class FBoundStarProjectionErasure
         alias.Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"), Args = new IBirAttributeValue[] {
             new BirConstant { Type = new TypeNode.Fqn("kotlin.String"), Value = new BirLiteral.TextLiteral("System.Collections.Generic.List`1") },
         } } };
+        BirAttribute Binding(string annotation, params string[] values) => new() {
+            Attr = new TypeNode.Fqn(annotation),
+            Args = values.Select(value => (IBirAttributeValue)new BirConstant { Value = new BirLiteral.TextLiteral(value) }).ToArray(),
+        };
+        var logical = Generic("LogicalValue");
+        var bindingCarrier = new BirInterfaceDefinition {
+            Name = "LogicalValueBinding", Kind = "interface",
+            Attrs = new[] {
+                Binding("kotlin.clr.ClrTypeAlias", "System.Object"),
+                Binding(ValueRepresentationLowering.TypeAttribute, "predicate", "factory", "component", "marker", logical.Name.Value),
+            },
+        };
         // Shared generated declarations can occur independently in several
         // roots before final module de-duplication. Their shapes agree, while
         // source-definition and hierarchy pointers have different winner rules.
@@ -38,11 +50,17 @@ static partial class FBoundStarProjectionErasure
             Methods = new[] { Method("invoke") } };
         var sharedAgain = (BirClassDefinition)shared.DeepClone();
         var first = new BirFileDeclaration { FileClass = "First", Methods = new[] { top }, Types = new IBirTypeDeclaration[] {
-            owner, privateOwner, internalOwner, protectedOwner, absentVisibility, nullVisibility, generated, alias, shared,
+            owner, privateOwner, internalOwner, protectedOwner, absentVisibility, nullVisibility, generated, alias,
+            logical, bindingCarrier, shared,
         } };
         var second = new BirFileDeclaration { FileClass = "Second", Types = new IBirTypeDeclaration[] { sharedAgain } };
         var bindings = new CurrentDeclarationBindings(new[] { first, second });
-        var preparation = PrepareDeclarationContinuation(bindings);
+        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        refs.AsFixtureCompileStdlib(null, compiling: true);
+        refs.SetLocalEmittedTypes(bindings.SourceDefinitions.Keys.ToHashSet(StringComparer.Ordinal));
+        refs.CaptureCompilerRuntimeDeclarations([first]);
+        var values = GenericRepresentationPolicy.CreateSource([first, second], refs.Vocabulary.Aliases, refs);
+        var preparation = PrepareDeclarationContinuation(bindings, values);
         var hierarchy = bindings.SourceSupertypes;
         var ownerShape = hierarchy["Owner"];
         var ownerBinding = bindings.GetSource(owner);

@@ -11,14 +11,23 @@ singletons, companion members, and callable references (#2723).
 Callable references to private nested types now retain their enclosing
 class's access when adapted to functions (#2722).
 
+Function values now keep their identity when passed or cast to Kotlin's
+arity-independent `Function<R>` type (#2731).
+
 Bound and unbound property references now read `@ClrField` fields on
 star-projected receivers, including fields from another Kotlin assembly (#2771).
 
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
 
+Kept local functions selected by lifted callables across nested inline
+expansion, including calls into another assembly (#2834).
+
 Preserved captures and local bindings when a `crossinline` argument is
 forwarded, creates a suspended callback or binds a method reference (#2734).
+
+Fixed `crossinline` callbacks reading an imported generic member, such as
+`cell.value` on a `Cell<String>` from another assembly (#2735).
 
 Array constructor lambdas can suspend while initializing successive elements (#2740).
 
@@ -44,11 +53,26 @@ Fixed captures of exception variables in suspending catch handlers (#2738).
 Fixed calls to overloaded generic functions with `vararg` arguments from a
 different assembly (#2718).
 
+Reified class literals now use the Kotlin classifier, and definitely-not-null
+arguments keep their qualification across inline calls and assembly boundaries (#2712).
+
+Array allocation and reified array checks now use the same non-null element
+representation when a type argument is definitely not null (#2712).
+
+Fixed the type of a generic anonymous object stored in an inferred
+property before its initializer is emitted (#2741).
+
 SAM conversions in local classes now preserve distinct enclosing receivers
 when the callback uses more than one `this` (#2831).
 
+Fixed CLR verification of property references created inside projected generic classes (#2835).
+
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
+
+List indexing and insertion can skip the delegate comparison when the exact
+receiver type directly implements the selected closed interface and owns its
+forwarder (#2781).
 
 Fixed generic SAM implementations in inline calls such as `Flow.map` on a
 nullable element type inside a generic class (#2736).
@@ -61,6 +85,9 @@ casting them to a specific generic instantiation unless a CLR address requires i
 Kotlin list indexing and substring bounds failures now produce an
 `IndexOutOfBoundsException` even when inspected as a value. Explicit CLR calls
 that throw `ArgumentOutOfRangeException` no longer match that Kotlin catch (#2710).
+
+Fixed runtime constraint failures for Kotlin generics bounded by nullable value
+types, while preserving the Kotlin bounds across assemblies (#2729).
 
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).

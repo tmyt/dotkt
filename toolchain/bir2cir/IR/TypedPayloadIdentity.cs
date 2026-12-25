@@ -15,7 +15,7 @@ static partial class LexicalDeclarationIds
 
     // Re-name declarations and re-point their selected uses in the same clone.
     // The destination is a physical placement, never an input to selection.
-    internal static void RelocateLifts(BirGraphValue body, BirFunctionDeclaration[] methods, string destination,
+    internal static BirGraphValue RelocateLifts(BirGraphValue body, BirFunctionDeclaration[] methods, string destination,
         Func<string> allocateName)
     {
         var placement = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -29,7 +29,9 @@ static partial class LexicalDeclarationIds
             method.SemanticOwner = default;
             method.PayloadLift = default;
         }
+        body = LocalCallableOwnership.AnchorShared(body, methods);
         Freshen(placement, new TypeNode.Fqn(destination), new[] { body }.Concat(methods).ToArray());
+        return body;
     }
 
     internal static string LocalLiftTarget(BirGraphValue node) => node switch {

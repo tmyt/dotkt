@@ -14,6 +14,7 @@ using DotKt.Cir;
 sealed partial class NullableWitnessDemand
 {
     readonly IReadOnlyDictionary<string, int[]> _localDeclarations;
+    readonly IReadOnlyDictionary<string, int[]> _reifiedDeclarations;
     readonly ReferenceMetadataIndex _refs;
     bool reflectedOnly;
     internal NullableWitnessDemand Reflected { get; private set; }
@@ -21,10 +22,25 @@ sealed partial class NullableWitnessDemand
     internal int[] Indices(string id) => _localDeclarations.TryGetValue(id, out var local) ? local
         : (reflectedOnly ? _refs?.ReflectedWitnessIndices(id) : _refs?.NullableWitnessTypeParameterIndices(id)) ?? [];
 
-    NullableWitnessDemand(IReadOnlyDictionary<string, int[]> localDeclarations, ReferenceMetadataIndex refs)
+    internal IReadOnlySet<int> QualifiedReifiedArguments(BirGraphValue call, TypeNode[] arguments)
+    {
+        if (arguments == null || !arguments.Any(argument => argument is TypeNode.Tv { DefinitelyNotNull: true })
+            || NullableRepresentationViews.MethodFrameId(call) is not { } id) return null;
+        var reified = _reifiedDeclarations.GetValueOrDefault(id) ?? _refs?.ReifiedTypeParameterIndices(id);
+        if (reified == null) return null;
+        HashSet<int> selected = null;
+        foreach (var index in reified)
+            if (arguments[index] is TypeNode.Tv { DefinitelyNotNull: true })
+                (selected ??= new()).Add(index);
+        return selected;
+    }
+
+    NullableWitnessDemand(IReadOnlyDictionary<string, int[]> localDeclarations, ReferenceMetadataIndex refs,
+        IReadOnlyDictionary<string, int[]> reifiedDeclarations)
     {
         _localDeclarations = localDeclarations;
         _refs = refs;
+        _reifiedDeclarations = reifiedDeclarations;
     }
 
     public IReadOnlyDictionary<string, int[]> LocalDeclarations => _localDeclarations;

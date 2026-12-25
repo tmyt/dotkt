@@ -332,7 +332,7 @@ A `Type` is ALWAYS a JSON object with a `t` discriminator. **There is no bare-st
 | `t` | fields | Kotlin meaning | replaces (old string token) |
 |-----|--------|----------------|-----------------------------|
 | `fqn` | `name:string`, `args?:[T…]`, `classifier?:{packageName,ownerPath,name}` | a named type, optionally carrying the Kotlin source classifier path | plain FQN, `clr:`, `clrg:Name[..]`, `@Name`/`@Name[..]`, primitive shorthand (`int`/`string`/`void`/`object`/…) |
-| `tv` | `scope:"type"\|"method"`, `i:int` | a type variable — `scope` is the CLR generic-param SPACE, `i` the owner-local positional index | `gp:X` (name-keyed, space-blind) |
+| `tv` | `scope:"type"\|"method"`, `i:int`, optional BIR `definitelyNotNull:true` | a type variable — `scope` is the CLR generic-param SPACE, `i` the owner-local positional index | `gp:X` (name-keyed, space-blind) |
 | `star` | — | a Kotlin `*` projection; preserved in BIR so bir2cir can choose a provenance-backed CLR existential representation | no CIR form |
 | `projection` | `variance:"in"\|"out"`, `of:T` | a Kotlin use-site `in T` / `out T` projection; preserved in BIR so bir2cir can choose a CLR-safe representation | no CIR form |
 | `fn` | `suspend:bool`, `ret:T`, `params:[T…]`, `recv?:T` | a Kotlin function type; `suspend` is a flag, `recv` = extension receiver. Physical delegate slots in CIR name a CLR declaration instead. | `func:ret:args`, `sfunc:ret:args` |
@@ -372,6 +372,11 @@ Notes:
   the flattened type-index, as it already does). The two spaces are DISTINCT on the CLR; a single flat index
   conflating type+method is a Reflection.Emit bug (Codex-confirmed), so `scope` is MANDATORY. bir2cir/ilemit
   map `scope`+`i` straight to `!i` / `!!i`.
+  In BIR `definitelyNotNull:true` qualifies a use of that variable (`T & Any`), not the declaration
+  or its bound. A substitution retains the qualification on another variable, or removes the
+  replacement type's outer nullability without changing its nested type arguments. The qualification
+  is distinct from an unqualified use and from the `nullable` and `oblivious` annotations. It does
+  not change the CLR parameter identity.
 - `fn` subsumes both plain and suspend function types; the H2 position metadata is just an `fn` with
   `suspend:true` in a param/return/field slot — no separate `sfunc:` token, no `BirTokenToMeta`.
   kotc BIR contains only that Kotlin function shape and MUST omit `clr`. During type lowering bir2cir
@@ -1372,6 +1377,9 @@ values are:
   the block. That local is always TYPED, from the callee's parameter closed against the call site; an untyped one
   would reach the suspend lowering as a `kotlin.Any` slot, so it is refused at the splice instead.
 
+**Inline capture inputs.** Each `inlineLambda.captures` entry carries a required expression `value` in the enclosing
+frame. Its name identifies an inner binding; a receiver role identifies inner `this`, not the enclosing operand.
+
 **Deferred mutable captures.** An `inlineLambda.captures` descriptor for a mutable local not already represented by
 shared storage carries `sharedCellType`, a structured type referencing its `refTypes` declaration in the current
 generic frame. A local function's leading capture parameter carries the same fact when it forwards that location.
@@ -1395,6 +1403,8 @@ After materialization decisions, `LocalFunctionLowering` passes a remaining muta
 non-suspend local function as a CLR managed reference, with explicit `byrefLoad`/`byrefStore` operations. A call
 borrows the original location rather than taking a value snapshot. Suspend or callable-reference captures require
 storage that outlives a direct call and are represented by shared cells instead.
+Both BIR and CIR indirect operations evaluate a required `ptr` expression. A variable holding a managed reference
+supplies an ordinary local read of that pointer; a store through it changes the pointee, not the pointer slot.
 The enclosing variable, forwarding parameters, and materialized captures must agree on the same storage. The hint
 survives inline metadata and type substitution but is consumed before CIR; `ilemit` never decides capture sharing.
 
@@ -1720,10 +1730,9 @@ bare-FQN strings the wire format forbids):
   list. kotc gives source suspend-lambda captures compiler-owned, source-unspellable storage names. Every capture name
   is unique and disjoint from the lambda's parameter names, including a carrier materialized by bir2cir. The enclosing
   dispatch receiver, when captured, is identified by `outer:true`; bir2cir consumes that explicit marker when routing
-  body `this` and construction values and never infers the receiver role from a storage spelling. The optional
-  `capValues` carries exactly one construction-value override or `null` per capture, positional with `captures`; it
-  carries an SM-vocabulary spill (`SuspendColdLowering` GAP 2) or the marked
-  outer capture rebound to the splice's receiver temp (InlineSplice 2B). `funcType` is the canonical Kotlin function
+  body `this`. The required `capValues` carries exactly one enclosing-frame expression per capture, positional with
+  `captures`, or an empty array if there are no captures. Every capture expression is selected at construction;
+  neither the descriptor's name nor its receiver role supplies a missing operand. `funcType` is the canonical Kotlin function
   type: an extension receiver appears
   only in `funcType.recv`, while `funcType.params` contains regular parameters. The node's physical `params` remains
   receiver-first because those descriptors supply the state-machine field names and `create` arguments. Receiver

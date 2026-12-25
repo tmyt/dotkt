@@ -10,6 +10,7 @@ static partial class NullableRepresentationDemand
 {
     static readonly RepresentationRole[] CompanionRoles = {
         RepresentationRole.Nullable, RepresentationRole.Storage, RepresentationRole.NullableStorage, RepresentationRole.Element, RepresentationRole.NullableElement,
+        RepresentationRole.NonNullElement, RepresentationRole.NonNull,
     };
 
     internal sealed class Variables
@@ -30,7 +31,8 @@ static partial class NullableRepresentationDemand
 
     static void RequireRepresentation(TypeNode type, RepresentationRole role, Variables result)
     {
-        if (type is TypeNode.Tv variable) result.Add(variable, role);
+        if (type is TypeNode.Tv variable) result.Add(variable,
+            variable.DefinitelyNotNull == true && role == RepresentationRole.Element ? RepresentationRole.NonNullElement : role);
         else if (type is TypeNode.Nullable nullable)
             RequireRepresentation(nullable.Of, role switch { RepresentationRole.Storage => RepresentationRole.NullableStorage, RepresentationRole.Element => RepresentationRole.NullableElement, _ => role }, result);
         else if (type is TypeNode.Oblivious oblivious) RequireRepresentation(oblivious.Of, role, result);
@@ -46,7 +48,7 @@ static partial class NullableRepresentationDemand
                 result.Add(variable, element ? RepresentationRole.NullableElement : RepresentationRole.Nullable);
                 break;
             case TypeNode.Tv variable when argument && element:
-                result.Add(variable, RepresentationRole.Element);
+                RequireRepresentation(variable, RepresentationRole.Element, result);
                 break;
             case TypeNode.Nullable nullable:
                 if (argument) RequireRepresentation(nullable.Of,

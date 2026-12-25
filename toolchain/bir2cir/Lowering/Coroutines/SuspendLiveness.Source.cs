@@ -52,12 +52,11 @@ static partial class SuspendLiveness
                 foreach (var capture in sam.Captures.OrEmpty()) yield return SourceNode(capture);
                 break;
             case BirInlineLambda lambda:
-                foreach (var capture in lambda.Captures.OrEmpty()) yield return capture;
+                foreach (var capture in lambda.Captures.OrEmpty()) yield return SourceNode(capture.Value.Value);
                 break;
             case BirNewSuspendLambda lambda:
-                foreach (var capture in lambda.Captures.OrEmpty()) yield return capture;
                 foreach (var capture in lambda.CapValues.OrEmpty())
-                    if (capture != null) yield return SourceNode(capture);
+                    yield return SourceNode(capture);
                 break;
         }
     }
@@ -149,8 +148,6 @@ static partial class SuspendLiveness
             switch (node)
             {
                 case BirLocal local: Use(local.Name.OrDefault()); return;
-                case BirByRefLoad load: Use(load.Local.OrDefault()); return;
-                case BirByRefStore store: Use(store.Local.OrDefault()); ReRead(SourceNode(store.Value.OrDefault())); return;
                 case BirConditional or BirIf when SourceHasSuspension(node, false): return;
                 case BirValueBlock block when SourceHasSuspension(block, false): ReRead(SourceNode(block.Result.OrDefault())); return;
                 default: ReReadOperands(node); return;
@@ -184,8 +181,6 @@ static partial class SuspendLiveness
                 case BirLocal local: Use(local.Name.OrDefault()); return;
                 case BirSetLocal store: Expression(SourceNode(store.Value.OrDefault())); Define(store.Name.OrDefault()); return;
                 case BirVariable variable: Expression(SourceNode(variable.Init.OrDefault())); Define(variable.Name.OrDefault()); return;
-                case BirByRefLoad load: Use(load.Local.OrDefault()); return;
-                case BirByRefStore store: Use(store.Local.OrDefault()); Expression(SourceNode(store.Value.OrDefault())); return;
                 case BirConditional conditional: Branch(conditional); return;
                 case BirIf conditional: IfChain(conditional); return;
                 case BirValueBlock block: Statements(block.Stmts.OrEmpty()); Expression(SourceNode(block.Result.OrDefault())); return;
@@ -225,21 +220,10 @@ static partial class SuspendLiveness
                     foreach (var capture in sam.Captures.OrEmpty()) Read(SourceNode(capture));
                     break;
                 case BirInlineLambda lambda:
-                    foreach (var capture in lambda.Captures.OrEmpty()) Use(capture.Name.OrDefault());
+                    foreach (var capture in lambda.Captures.OrEmpty()) Read(SourceNode(capture.Value.Value));
                     break;
                 case BirNewSuspendLambda lambda:
-                    var overrides = lambda.CapValues.OrEmpty();
-                    if (!lambda.Captures.HasValue)
-                    {
-                        foreach (var capture in overrides) if (capture != null) Read(SourceNode(capture));
-                    }
-                    else
-                    {
-                        var captures = lambda.Captures.Value;
-                        for (var index = 0; index < captures.Length; index++)
-                            if (index < overrides.Length && overrides[index] is { } capture) Read(SourceNode(capture));
-                            else Use(captures[index].Name.OrDefault());
-                    }
+                    foreach (var capture in lambda.CapValues.Value) Read(SourceNode(capture));
                     break;
             }
         }

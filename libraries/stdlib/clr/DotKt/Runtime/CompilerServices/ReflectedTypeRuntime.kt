@@ -29,3 +29,8 @@ internal fun reflectedParameter(owner: Any, declaration: String, index: Int, nam
     val type = value as ClrReflectedType
     return if (nullable && !type.isMarkedNullable) type.copy(isMarkedNullable = true) else type
 }
+
+@PublishedApi internal fun reflectedNonNullWitnessType(value: Any): KType {
+    val type = value as ClrReflectedType
+    return if (type.isMarkedNullable) type.copy(isMarkedNullable = false) else type
+}

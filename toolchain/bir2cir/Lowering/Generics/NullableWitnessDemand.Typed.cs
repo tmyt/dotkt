@@ -19,6 +19,9 @@ sealed partial class NullableWitnessDemand
                 if (method.DeclarationId.HasValue && !methods.TryAdd(method.DeclarationId.Value, method)
                     && !ReferenceEquals(methods[method.DeclarationId.Value], method))
                     throw new InvalidOperationException($"bir2cir: duplicate declaration identity '{method.DeclarationId.Value}' in nullable-witness analysis");
+        var reified = methods.ToDictionary(pair => pair.Key, pair => pair.Value.TypeParams.OrEmpty()
+            .Select((parameter, index) => (parameter, index)).Where(item => item.parameter.Reified.OrDefault())
+            .Select(item => item.index).ToArray(), StringComparer.Ordinal);
         var ordinary = Solve(false);
         bool usesReflection = false;
         foreach (var root in roots)
@@ -29,7 +32,7 @@ sealed partial class NullableWitnessDemand
             });
         if (!usesReflection) return ordinary;
         var reflected = Solve(true);
-        return new NullableWitnessDemand(Join(ordinary.LocalDeclarations, reflected.LocalDeclarations), references) { Reflected = reflected };
+        return new NullableWitnessDemand(Join(ordinary.LocalDeclarations, reflected.LocalDeclarations), references, reified) { Reflected = reflected };
 
         NullableWitnessDemand Solve(bool reflection)
         {
@@ -38,7 +41,7 @@ sealed partial class NullableWitnessDemand
             do
             {
                 changed = false;
-                var analyzer = new NullableWitnessDemand(Freeze(demands), references) { reflectedOnly = reflection };
+                var analyzer = new NullableWitnessDemand(Freeze(demands), references, reified) { reflectedOnly = reflection };
                 var generated = analyzer.TypedGeneratedFrames(roots);
                 foreach (var (identity, method) in methods)
                     foreach (var index in analyzer.AnalyzeTyped(method, generated).Where(variable => variable.Scope == "method")
@@ -51,7 +54,7 @@ sealed partial class NullableWitnessDemand
                         if (demands[identity].Add(index)) changed = true;
                     }
             } while (changed);
-            return new NullableWitnessDemand(Freeze(demands), references) { reflectedOnly = reflection };
+            return new NullableWitnessDemand(Freeze(demands), references, reified) { reflectedOnly = reflection };
         }
     }
 
