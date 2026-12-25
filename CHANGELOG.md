@@ -11,6 +11,9 @@ class's access when adapted to functions (#2722).
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
 
+Preserved captures and local bindings when a `crossinline` argument is
+forwarded, creates a suspended callback or binds a method reference (#2734).
+
 Array constructor lambdas can suspend while initializing successive elements (#2740).
 
 Mutable iterators now read and remove through the same selected CLR interface,
