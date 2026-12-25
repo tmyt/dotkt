@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real stdlib/pack scripts with compilers that leave partial outputs."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -21,6 +22,7 @@ STAGES = ("ref:kotc", "ref:bir2cir", "ref:ilemit", "klib:kotc", "rt:kotc", "rt:b
 
 # Only compiler processes are replaced; script control flow, fingerprints and packaging remain real.
 COMPILER = r'''#!/usr/bin/env python3
+import json
 import os
 from pathlib import Path
 import sys
@@ -28,6 +30,11 @@ import time
 
 args = sys.argv[1:]
 if Path(sys.argv[0]).name == "kotc":
+    source, = (a for a in args if not a.startswith("-") and a.endswith("/KotlinVersion.kt"))
+    assert "/build/clr-stdlib-version/" in source
+    assert "-Xfragment-sources=common:" + source in args
+    common = next(a.split("=", 1)[1] for a in args if a.startswith("-Xcommon-sources="))
+    assert source in common.split(",")
     output = Path(args[args.index("-d") + 1])
     stage = "kotc"
     if os.environ.get("DOTKT_BUILD_KLIB") == "1":
@@ -36,6 +43,9 @@ if Path(sys.argv[0]).name == "kotc":
     else:
         kind = "shared" if "clr-stdlib-shared" in output.parts else ("rt" if "clr-stdlib-rt" in output.parts else "ref")
         output = output / "partial.bir.json"
+elif args[0] == "msbuild":
+    dotnet = os.environ["DOTKT_TEST_REAL_DOTNET"]
+    os.execv(dotnet, [dotnet, *args])  # Real property evaluation, never compiler/tool builds.
 elif args[0] in ("build", "pack"):
     with open(os.environ["TRACE"], "a") as trace:
         trace.write(args[0] + "\n")
@@ -67,6 +77,10 @@ if stage == "bir2cir":
         config_trace.write(kind + ":" + configuration + "\n")
 with open(os.environ["TRACE"], "a") as trace:
     trace.write(name + "\n")
+if stage in ("kotc", "ilemit"):
+    version_input = source if stage == "kotc" else args[args.index("--assembly-options") + 1]
+    with open(os.environ["TRACE"] + ".version", "a") as version_trace:
+        version_trace.write(json.dumps([name, version_input]) + "\n")
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text("partial output\n")
 if stage == "dll2klib" and os.environ.get("PROJECTION_STARTED"):
@@ -97,7 +111,7 @@ class StdlibBuildTests(unittest.TestCase):
         self.root = Path(self.temp.name) / "repo with spaces"
         self.root.mkdir()
         self.trace = self.root / "trace"
-        for name in ("lib.sh", "pack-nuget.sh", "build-stdlib.sh", *(b[0] for b in BUILDS.values())):
+        for name in ("lib.sh", "pack-nuget.sh", "build-stdlib.sh", "build-stdlib-version.py", *(b[0] for b in BUILDS.values())):
             self.copy("scripts/" + name)
         # Pack guards and staging use the repository's current versions/templates, not test duplicates.
         shutil.copytree(ROOT / "packaging", self.root / "packaging",
@@ -107,6 +121,7 @@ class StdlibBuildTests(unittest.TestCase):
         for name in ("common/src", "clr/common", "src", "unsigned/src"):
             (self.root / "libraries/stdlib" / name).mkdir(parents=True, exist_ok=True)
         self.write("libraries/stdlib/src/Empty.kt", "// fixture source\n")
+        self.copy("libraries/stdlib/src/kotlin/util/KotlinVersion.kt")
         self.write("toolchain/kotc/build/install/kotc/bin/kotc", COMPILER, executable=True)
         self.write("bin/dotnet", COMPILER, executable=True)
         self.write("gradlew", "#!/usr/bin/env bash\nexit 0\n", executable=True)
@@ -115,7 +130,8 @@ class StdlibBuildTests(unittest.TestCase):
         self.write("build/msbuild-bin/DotKt.Build.dll", "fixture build task\n")
         self.write("refs/Framework.dll", "fixture reference\n")
         self.env = dict(os.environ, PATH=str(self.root / "bin") + os.pathsep + os.environ["PATH"],
-                        TRACE=str(self.trace), DOTNET_REFPACK_DIR=str(self.root / "refs"),
+                        TRACE=str(self.trace), DOTKT_TEST_REAL_DOTNET=shutil.which("dotnet"),
+                        DOTNET_REFPACK_DIR=str(self.root / "refs"),
                         FRAMEWORK_COMPILE_REFS=str(self.root / "refs/Framework.dll"))
         self.env.pop("DOTKT_BUILD_KLIB", None)
         self.env.pop("DOTKT_BUILD_CONFIGURATION", None)
@@ -140,6 +156,37 @@ class StdlibBuildTests(unittest.TestCase):
 
     def calls(self):
         return self.trace.read_text().splitlines() if self.trace.exists() else []
+
+    def test_version_inputs_are_shared_and_version_changes_rebuild(self):
+        trace = Path(str(self.trace) + ".version")
+        result = self.run_bash("bash scripts/build-stdlib.sh --emit && source scripts/lib.sh && need_fe_klib")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        before = dict(map(json.loads, trace.read_text().splitlines()))
+        self.assertEqual(before["shared:kotc"], before["klib:kotc"])
+        self.assertEqual(before["ref:ilemit"], before["rt:ilemit"])
+
+        props = self.root / "packaging/DotKt.Versions.props"
+        text = props.read_text()
+        kotlin = re.search(r"<DotKtKotlinVersion>([^<]+)", text)[1]
+        major, minor, patch = map(int, kotlin.split("."))
+        patch = (patch + 1) % 255  # A different version that can never equal the upstream placeholder.
+        version = f"{major}.{minor}.{patch}"
+        props.write_text(text.replace(f"<DotKtKotlinVersion>{kotlin}<", f"<DotKtKotlinVersion>{version}<"))
+        self.trace.unlink()
+        trace.unlink()
+        result = self.run_bash("source scripts/lib.sh; need_fe_klib; need_stdlib_rt")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.calls(), list(STAGES))
+        after = dict(map(json.loads, trace.read_text().splitlines()))
+        source = after["ref:kotc"]
+        self.assertEqual(source, after["rt:kotc"])
+        self.assertEqual(source, after["klib:kotc"])
+        self.assertNotEqual(source, before["shared:kotc"])
+        self.assertIn(f"fun get(): KotlinVersion = KotlinVersion({major}, {minor}, {patch})", Path(source).read_text())
+        self.assertEqual(after["ref:ilemit"], after["rt:ilemit"])
+        options = json.loads(Path(after["rt:ilemit"]).read_text())
+        self.assertEqual(options["assemblyMetadata"], {"KotlinVersion": version})
+        self.assertIn("+kotlin-" + version, options["attributes"][2]["value"])
 
     def assert_failed_at(self, result, stage):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)

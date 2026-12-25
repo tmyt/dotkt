@@ -56,7 +56,8 @@ if (( do_emit )); then
 	run_stdlib_stage "$OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$CIR" --cir-format=json --compile-refs "$compile_refs" --build-stdlib=runtime --configuration "$(stdlib_build_configuration)" \
 		"$BIR"/*.bir.json | tail -1
 	info "ilemit (substitute) -> DotKt.Stdlib.dll"
-	run_stdlib_stage "$OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$DLL" DotKt.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=runtime "$CIR"/*.cir.json | tail -2
+	run_stdlib_stage "$OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$DLL" DotKt.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+		--assembly-options "$STDLIB_ASSEMBLY_OPTIONS" --build-stdlib=runtime "$CIR"/*.cir.json | tail -2
 	# Diagnostic filtering is informational; process status above determines stage success.
 	grep -vE '^\s+at ' "$OUT/ilemit.err" | grep -iE 'exception|error|unresolved|no matching|not found|cannot' | head -3 || true
 	[[ -f "$DLL/DotKt.Stdlib.dll" ]] || die "DotKt.Stdlib.dll was not emitted (see $OUT/ilemit.err)"
