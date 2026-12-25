@@ -101,6 +101,7 @@ static partial class FBoundStarProjectionErasure
         }
         var implementations = new Dictionary<string, BirClassDefinition>(StringComparer.Ordinal);
         var baseEdges = new Dictionary<string, TypeNode.Fqn>(StringComparer.Ordinal);
+        var copiedStorage = new List<IBirTypeDeclaration>();
         var copies = new Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>>(StringComparer.Ordinal);
         var witnessHierarchy = new Lazy<Dictionary<string, SupertypeGraph.Def>>(() => SupertypeGraph.CollectSource(documents));
         var innerFactories = new List<(ProjectedStorageOwner Plan, string Id, BirFunctionDeclaration Factory, int Prefix, int Original)>();
@@ -192,7 +193,7 @@ static partial class FBoundStarProjectionErasure
                     }
                 }
             }
-            var copiedStorage = new List<IBirTypeDeclaration> { storage };
+            copiedStorage.Add(storage);
             TypeNode.Fqn Instance(string scope) => new(plan.Implementation,
                 Enumerable.Range(0, count).Select(i => (TypeNode)new TypeNode.Tv(scope, i)).ToArray());
             if (!referenceBuild)
@@ -227,16 +228,10 @@ static partial class FBoundStarProjectionErasure
                 // A self-receiver now belongs to the private implementation, not to
                 // an exact instantiation of the original Kotlin class. Other
                 // instances and unrelated calls keep their original physical owner.
-                var receiver = node switch {
-                    BirFieldGet read => read.Recv.OrDefault(), BirSetField write => write.Recv.OrDefault(),
-                    BirFieldSetExpression write => write.Recv.OrDefault(), BirLateinitGet read => read.Recv.OrDefault(),
-                    BirCallInstance call => call.Recv.OrDefault(), _ => null,
-                };
-                if (receiver is BirThis) node.RewriteOwnTypeFieldsInPlace((field, _, t) =>
+                if (UsesThis(node)) node.RewriteOwnTypeFieldsInPlace((field, _, t) =>
                     field == "ownerType" && t is TypeNode.Fqn { DeclarationAssembly: null } owner && owner.Name == plan.Exact
                         ? RuntimeMethodDefinitions.RelocateExecutableOwner(node, field, t, Instance("type"), copiedMethods) : t);
             });
-            LocalFieldDefinitions.BindProjectedCopies(copiedStorage);
             var slotAdapters = new List<IBirTypeDeclaration>();
             foreach (var method in storage.Methods.Value) callables.FinishFixedSlot(storage, method, emittedTypes, slotAdapters);
             if (slotAdapters.Count != 0) file.Types = file.Types.Value.Concat(slotAdapters).ToArray();
@@ -282,6 +277,7 @@ static partial class FBoundStarProjectionErasure
         }
         foreach (var name in baseEdges.Keys)
             BindProjectedBaseMembers(name, implementations, baseEdges, copies, references, emittedTypes);
+        LocalFieldDefinitions.BindProjectedCopies(copiedStorage);
         // The lexical receiver supplies the outer frame. Both implementations
         // need their own bridge, independent of TypeDef traversal order.
         foreach (var (inner,id,factory,prefix,original) in innerFactories)
@@ -297,6 +293,12 @@ static partial class FBoundStarProjectionErasure
         }
         callables.Finish(documents, emittedTypes);
     }
+
+    static bool UsesThis(BirGraphValue node) => node switch {
+        BirCallInstance call => call.Recv.OrDefault(), BirFieldGet read => read.Recv.OrDefault(),
+        BirSetField write => write.Recv.OrDefault(), BirFieldSetExpression write => write.Recv.OrDefault(),
+        BirLateinitGet read => read.Recv.OrDefault(), _ => null,
+    } is BirThis;
 
     // Each recorded base edge was actually split. Follow those edges only,
     // after all local copies exist, so declaration order cannot affect dispatch.
@@ -317,15 +319,17 @@ static partial class FBoundStarProjectionErasure
             next = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(implementations[current].Base.Value, next.Args);
         }
         storage.Visit(node => {
-            if (node is not BirMethodImpl && (node is not BirCallInstance instance || instance.Recv.OrDefault() is not BirThis)) return;
-            var source = node is BirCallInstance c ? c.Target.SelectedBaseMethod : ((BirMethodImpl)node).SelectedReferenceMethod;
+            if (node is not BirMethodImpl && !UsesThis(node)) return;
+            var source = node is BirCallInstance c ? c.Target.SelectedBaseMethod : (node as BirMethodImpl)?.SelectedReferenceMethod;
             if (next?.DeclarationAssembly != null && source?.DeclaringType.IsInterface == false &&
                 references.ProjectedBaseMember(source) is { } member)
             {
                 var edge = references.MetadataInterfaceRoot(references.DefinitionOf(next), next.Args);
-                while (edge != null && edge.Definition != member.DeclaringType)
+                while (edge != null && edge.Definition != member.DeclaringType && edge.Definition != source.DeclaringType)
                     edge = references.MetadataBaseOwner(edge);
                 if (edge == null) throw new InvalidOperationException("Projected method is not on the selected base chain");
+                // A concrete ancestor application can still use the original TypeDef.
+                if (edge.Definition == source.DeclaringType) return;
                 var operand = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(references, emittedTypes,
                     member, MemberRefNode.Kinds.Method, member.DeclaringType, edge.Owner.Args));
                 if (node is BirCallInstance call)

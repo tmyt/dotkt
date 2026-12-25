@@ -1433,7 +1433,14 @@ sealed partial class ProjectedCallableEntries
         node.LocalMethodDefinition = reference.HasValue ? null : LocalEntryOnOwner(target, ownerType);
         switch (node) {
             case BirCallStatic s: s.Method = target.Name; if (reference.HasValue) s.Target = s.Target.Bound(reference.Value); break;
-            case BirCallInstance c: c.Method = target.Name; if (reference.HasValue) c.MemberRef = reference; break;
+            case BirCallInstance c:
+                c.Method = target.Name;
+                if (reference.HasValue)
+                {
+                    c.MemberRef = reference;
+                    if (c.Target.SelectedBaseMethod != null) c.Target = c.Target with { SelectedBaseMethod = selected };
+                }
+                break;
             case BirConstrainedCall c: c.Method = target.Name; if (reference.HasValue) c.Target = BirConstrainedTarget.External(reference.Value); break;
             case BirNewDelegate d: d.Method = target.Name; if (reference.HasValue) d.MemberRef = reference; break;
             case BirNewBoundDelegate d: d.Method = target.Name; if (reference.HasValue) d.MemberRef = reference; break;

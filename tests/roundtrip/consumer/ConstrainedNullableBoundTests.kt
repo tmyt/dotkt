@@ -428,10 +428,16 @@ class ConstrainedNullableBoundTests {
     private class Child<T> : Base(), ChildMark, IMarker<String>
     private class MarkedChild<T> : RoundtripDependentNative.MarkedBase(), ChildMark
     private open class IntermediateStore<T>(item: T) : roundtrip.constrainedbound.NativeStore<T>(item)
-        where T : Base, T : IMarker<String>
+        where T : Base, T : IMarker<String> {
+        @kotlin.clr.ClrField var writes = 0
+    }
     private class DerivedStore<T>(item: T) : IntermediateStore<T>(item)
         where T : Base, T : IMarker<String> {
-        override fun Write(item: T) = super.Write(item)
+        override fun Write(item: T) {
+            writes++
+            super.Write(item)
+        }
+        fun readBack(): T = Read()
     }
     private class FixedChild<T> : RoundtripDependentNative.FixedJoint(), IMarker<String>
     private class FixedSlotRelay<A> where A : Base, A : IMark<String>, A : IMarker<String> {
@@ -632,10 +638,11 @@ class ConstrainedNullableBoundTests {
         val store = DerivedStore<MarkedChild<*>>(MarkedChild<Int>())
         val nextItem = MarkedChild<String>()
         check(RoundtripDependentNative.JoinedSlot.Exchange<MarkedChild<*>>(store, nextItem) === nextItem)
-        check(store.current === nextItem)
+        check(store.writes == 1 && store.current === nextItem && store.readBack() === nextItem)
         val split = DerivedStore<Child<*>>(Child<Int>())
         val replacement = Child<String>()
         check(RoundtripDependentNative.JoinedSlot.Exchange<Child<*>>(split, replacement) === replacement)
+        check(split.writes == 1 && split.readBack() === replacement)
         val number = ClientItem(42L)
         val text = ClientItem("text")
         val nullableItems = ClrList<ClientItem<*>?>()

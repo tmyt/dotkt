@@ -523,6 +523,17 @@ static partial class FBoundStarProjectionErasure
                 // Only its primary rows are fixed; pass its independent witnesses
                 // through the same owner substitutions as a forwarded constructor.
                 var projected = ProjectedBaseFrame(parent);
+                // Retain independent arguments before ForBase removes facets
+                // already required by a joint primary constraint.
+                if (projected != null)
+                    foreach (var slot in projected.Facets.Where(f => f.NativeArgument))
+                        if (parent.Args[slot.Primary] is TypeNode.Tv { Scope: "type" } actual)
+                        {
+                            nativeArguments.Add(actual.I);
+                            foreach (var bound in slot.Constraints)
+                                if (SupertypeGraph.SubstOwnerTvs(bound, parent.Args) is TypeNode.Fqn proof)
+                                    independent.Add((actual.I, proof));
+                        }
                 BirGraphNameFields.VisitTypeNodes(parent, node => {
                     if (node is not TypeNode.Fqn { Args: { Length: > 0 } args } head) return;
                     var formal = ReferenceEquals(head, parent) && projected != null ? projected.PrimaryParameters : Formals(head);

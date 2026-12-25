@@ -122,7 +122,7 @@ static partial class ClrMemberResolution
             case BirCallInstance c:
                 c.MemberRef = reference;
                 c.Target = BirInstanceTarget.Lowered(c.OwnerType) with {
-                    SelectedBaseMethod = c.Super.OrDefault() ? selected : null };
+                    SelectedBaseMethod = c.Recv.OrDefault() is BirThis ? selected : null };
                 break;
             case BirConstrainedCall c: c.Target = c.Target.BindExternal(reference); break;
             case BirNewDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;
