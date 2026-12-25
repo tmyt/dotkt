@@ -118,14 +118,23 @@ static partial class ForeignStarProjectionBinding
             Args = new IBirExpression[] { receiver, SourceClassRef(preferred), SourceInteger(5) },
             Sig = new[] { AnyN, new TypeNode.Nullable(refs.PlatformTypeNode("System.Type")), Int }, Ret = Int };
         const string countId = "selected-count";
+        var insert = ProjectedCollectionSlot.Insert;
         var helpers = new SourceHelperBinder(new[] { new BirFileDeclaration { FileClass = RuntimeOwner,
             Methods = new[] { new BirFunctionDeclaration { Name = count.Method.Value, Static = true, DeclarationId = countId,
-                Params = count.Sig.Value.Select(type => new BirParameter { Type = type }).ToArray(), Ret = Int } },
-        } }, references: null);
+                Params = ProjectedCollectionSlot.Count.Signature().Select(type => new BirParameter { Type = type }).ToArray(), Ret = Int } },
+        }, new BirFileDeclaration { FileClass = insert.Owner, Methods = new[] {
+            new BirFunctionDeclaration { Static = true, Name = insert.Helper, DeclarationId = "insert",
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+                Params = insert.Signature().Select(type => new BirParameter { Type = type }).ToArray() },
+        } } }, references: null);
+        Need(helpers.SelectedCollectionSlot(count with { Target = BirStaticTarget.Kotlin("insert",
+            owner: new TypeNode.Fqn(insert.Owner)), Method = ProjectedCollectionSlot.Set.Helper }) == insert,
+            "a mutation spelling replaced the selected List operation");
         Need(RewriteSourceStaticHelper(count, refs, helpers) == null
             && RewriteSourceStaticHelper(count with { Target = count.Target.WithDeclarationId("another-declaration") }, refs, helpers) == null,
             "a name and invariant view manufactured a new Count selection without the actual compiler helper");
         count.Target = count.Target.WithDeclarationId(countId);
+        count.Method = "relocated";
         var statement = SourceStatement(count);
         var file = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
             Name = "calls", Body = projectedAccessors.Select(entry => (IBirStatement)entry.Statement).Prepend(statement).ToArray(),

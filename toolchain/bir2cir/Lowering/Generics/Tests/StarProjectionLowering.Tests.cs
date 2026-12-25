@@ -129,7 +129,12 @@ static partial class StarProjectionLowering
             && source.TypeArguments.Single() == variable && request.TypeArguments.Single() == variable,
             "the shared renderer must preserve source occurrences but snapshot physical authored operands");
         var physical = MemberCallSubstitution.CreatePhysicalHelper(request, refs, context, _ => false);
-        var selected = new SourceHelperBinder([], refs).Create(source);
+        var helpers = new SourceHelperBinder([], refs);
+        var selected = helpers.Create(source);
+        Check(helpers.SelectedCollectionSlot(selected) == null
+            && helpers.SelectedCollectionSlot(new BirCallStatic {
+                Target = BirStaticTarget.Kotlin("selected-count", owner: new TypeNode.Fqn(ProjectedCollectionSlot.Count.Owner)),
+            }) == ProjectedCollectionSlot.Count, "an imported helper must not require unrelated mutation declarations");
         Check(selected.DeclarationId.Value == physical.DeclarationId.Value && selected.Owner.Value == physical.Owner.Value
             && selected.TypeArgs.Value.Length == 1 && ReferenceEquals(selected.Args.Value[0], receiver),
             "source and physical requests must select the same declaration without sharing their frames");

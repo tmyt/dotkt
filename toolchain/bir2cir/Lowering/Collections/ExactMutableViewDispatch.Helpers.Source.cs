@@ -4,18 +4,14 @@ using DotKt.Cir;
 
 static partial class ExactMutableViewDispatch
 {
-    internal static bool TryCount(BirCallStatic call, ReferenceMetadataIndex refs, SourceHelperBinder sourceHelpers,
-        out IBirExpression rewritten)
+    internal static bool TryCount(BirCallStatic call, ReferenceMetadataIndex refs, out IBirExpression rewritten)
     {
         rewritten = null;
-        if (call.Method.OrDefault() != "projectedViewCountErased"
-            || call.Owner.OrDefault() is not TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt" } owner
-            || call.Args.OrDefault() is not { Length: 3 } arguments
+        if (call.Args.OrDefault() is not { Length: 3 } arguments
             || arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn view }
             || arguments[2] is not BirConstant { Value.Value: BirLiteral.IntegerLiteral literal }
             || literal.Value is not (4 or 5 or 6) || !IsInvariant(view, refs)
-            || !sourceHelpers.SelectsCompilerHelper(call, owner.Name)
-            || !refs.TrySelectAuthoredForeignViewMethod(view, "get_Count", Array.Empty<TypeNode>(),
+            || !refs.TrySelectAuthoredForeignViewMethod(view, ProjectedCollectionSlot.Count.Native, Array.Empty<TypeNode>(),
                 out var declaring, out var method)) return false;
         var receiver = arguments[0];
         var declaration = CloseDeclaring((TypeNode.Fqn)declaring, view.Args);
@@ -30,48 +26,36 @@ static partial class ExactMutableViewDispatch
         return true;
     }
 
-    internal static bool TryListMutation(BirCallStatic call, ReferenceMetadataIndex refs, SourceHelperBinder sourceHelpers,
+    internal static bool TryListMutation(BirCallStatic call, ReferenceMetadataIndex refs, ProjectedCollectionSlot operation,
         out IBirExpression rewritten)
     {
         rewritten = null;
-        if (call.Owner.OrDefault() is not TypeNode.Fqn { Name: "kotlin.collections.ClrCollectionDefaultsKt" } owner
-            || call.Args.OrDefault() is not { Length: >= 3 } arguments
+        if (call.Args.OrDefault() is not { Length: >= 3 } arguments
             || arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn view }
             || !IsInvariant(view, refs)) return false;
-        var operation = call.Method.OrDefault();
-        var hasIndex = operation is "clrProjectedListSet" or "clrProjectedListRemoveAt" or "clrProjectedListAddAt";
-        var hasElement = operation is "clrProjectedListSet" or "clrProjectedListAdd" or "clrProjectedListAddAt";
-        if (!(hasIndex || hasElement) || arguments.Length != 2 + (hasIndex ? 1 : 0) + (hasElement ? 1 : 0)) return false;
-        if (!sourceHelpers.SelectsCompilerHelper(call, owner.Name)) return false;
+        var hasIndex = operation.HasIndex;
+        var hasElement = operation.HasElement;
         // A direct CLR call publishes array operands; the Kotlin collection
         // helper does not. Only specialize when that distinction cannot be observed.
         if (hasElement && TypedPhysicalValueCoercion.MayHoldArray(view.Args[0], refs)) return false;
         var indexType = new TypeNode.Fqn("System.Int32");
-        var nativeName = operation switch {
-            "clrProjectedListSet" => "set_Item", "clrProjectedListRemoveAt" => "RemoveAt",
-            "clrProjectedListAddAt" => "Insert", _ => "Add",
-        };
+        var nativeName = operation.Native;
         var signature = (hasIndex ? new[] { indexType } : Array.Empty<TypeNode>())
             .Concat(hasElement ? view.Args : Array.Empty<TypeNode>()).ToArray();
         if (!refs.TrySelectAuthoredForeignViewMethod(view, nativeName, signature,
             out var declaring, out var mutation)) return false;
         var mutationOwner = CloseDeclaring((TypeNode.Fqn)declaring, view.Args);
-        var queryName = operation == "clrProjectedListAdd" ? "get_Count" : "get_Item";
-        var needsQuery = operation != "clrProjectedListAddAt";
+        var queryName = operation.Query;
+        var needsQuery = queryName != null;
         System.Reflection.MethodInfo query = null;
         TypeNode queryOwner = null;
         if (needsQuery && !refs.TrySelectAuthoredForeignViewMethod(view, queryName,
             hasIndex ? new[] { indexType } : Array.Empty<TypeNode>(),
             out queryOwner, out query)) return false;
-        // This optimization uses the established fallback's result, not another helper overload.
-        // Before the operand is linked, its declaration ID still identifies the source MethodDef.
-        var helperReturn = call.MemberRef.OrDefault()?.ReturnType.OrDefault();
-        if (helperReturn == null)
-        {
-            var helper = refs.SelectedReferenceMethod(call.DeclarationId.OrDefault());
-            if (helper == null) return false;
-            helperReturn = refs.LinkMethodSignature(refs.PhysicalTwinOf(helper) ?? helper, required: true).Return;
-        }
+        // This phase consumes a Kotlin target, before Bound replaces its ID.
+        var helper = refs.SelectedReferenceMethod(call.DeclarationId.Value);
+        if (helper == null) return false;
+        var helperReturn = refs.EmittedMethodSignature(helper).Return;
         var helperArguments = call.TypeArgs.Value;
         TypeNode HelperSlot(TypeNode type) => type switch {
             TypeNode.Tv { Scope: "method" } variable => helperArguments[variable.I],
@@ -97,12 +81,7 @@ static partial class ExactMutableViewDispatch
         IBirExpression Query(IBirExpression receiver) => ClrMemberResolution.ExactInstanceCall(null, refs, query,
             CloseDeclaring((TypeNode.Fqn)queryOwner, view.Args), receiver,
             hasIndex ? new[] { CloneRead(captured[2]) } : Array.Empty<IBirExpression>());
-        var slotName = operation switch {
-            "clrProjectedListAdd" => KotlinCollectionSlotSynthesis.CollectionAddSlot,
-            "clrProjectedListSet" => KotlinCollectionSlotSynthesis.ListSetSlot,
-            "clrProjectedListRemoveAt" => KotlinCollectionSlotSynthesis.ListRemoveAtSlot,
-            _ => null,
-        };
+        var slotName = operation.AuthoredSlot;
         var helperResult = HelperSlot(SignatureValueTypes.Of(helperReturn));
         var resultType = SignatureValueTypes.IsVoid(helperResult)
             ? helperResult : call.Ret.OrDefault() ?? helperResult;
@@ -123,7 +102,7 @@ static partial class ExactMutableViewDispatch
                     } } }, Result = E(ClrMemberResolution.RequestUnitSingleton()) };
                 }
                 var old = CallEvalLowering.FreshBindingId();
-                var isAppend = operation == "clrProjectedListAdd";
+                var isAppend = operation == ProjectedCollectionSlot.Append;
                 return new BirValueBlock { Stmts = new IBirStatement[] {
                     new BirVariable { Name = old, Type = isAppend ? indexType : new TypeNode.Nullable(Any),
                         Init = E(Query(CloneRead(receiver))) },

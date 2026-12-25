@@ -843,12 +843,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         id != null && TryReadSourceMethod(id, out var binding) ? binding.NullableFrame : null;
 
     internal MemberBinding AuthoredKotlinHelper(string owner, string name, int sourceArity,
-        IReadOnlyList<TypeNode> sourceParameters, bool isStatic = true)
+        IReadOnlyList<TypeNode> sourceParameters, bool isStatic = true, bool required = true)
     {
         // Compiler-authored helpers are declared by the compile stdlib, so that assembly scopes the owner lookup.
         if (SelectedTypeKey(new TypeNode.Fqn(owner) { KotlinAssembly = CompileStdlibName }) is not { } key
             || SemanticMembersOf(key) is not { } members)
-            throw new InvalidOperationException($"Compiler-authored helper owner '{owner}' is absent");
+            return required ? throw new InvalidOperationException($"Compiler-authored helper owner '{owner}' is absent") : null;
         var matches = members.Where(member => member.IsStatic == isStatic && member.DeclarationId != null
             && (member.DeclarationSourceName ?? member.Name) == name
             && (member.NullableFrame?.SourceArity ?? member.MethodArity) == sourceArity
@@ -859,20 +859,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                         ? member.NullableGenericParams?[index] ?? parameter : parameter,
                         sourceParameters[index])).All(match => match);
             }).ToArray();
+        if (matches.Length == 0 && !required) return null;
         if (matches.Length != 1)
             throw new InvalidOperationException($"Compiler-authored helper '{owner}.{name}' has {matches.Length} exact source declarations");
         return matches[0];
     }
 
-    internal bool SelectsCompilerHelper(string id, string owner, string name, BirMemberReference reference)
-    {
-        if (!TryReadSourceMethod(id, out var binding) || !binding.IsStatic || binding.Owner != owner
-            || (binding.DeclarationSourceName ?? binding.Name) != name
-            || CompileStdlibName is not { } stdlib || binding.DeclaringReference?.AssemblyName != stdlib) return false;
-        if (reference == null) return true;
-        return SelectedReferenceMethod(binding) is { } selected && ResolveSelectedMethod(reference) is { } linked
-            && (linked == selected || linked == PhysicalTwinOf(selected));
-    }
 
     public bool TryDeclarationArrayFactory(
         string id,

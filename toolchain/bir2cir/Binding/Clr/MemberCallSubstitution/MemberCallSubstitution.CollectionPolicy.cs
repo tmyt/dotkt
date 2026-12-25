@@ -5,13 +5,38 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
+// Compiler-owned stdlib contracts. Bind these definitions once per build;
+// the selected helper identity survives inline/default body transport.
+internal sealed record ProjectedCollectionSlot(string Helper, string Native, string Query, string AuthoredSlot)
+{
+    internal static readonly ProjectedCollectionSlot Count = new("projectedViewCountErased", "get_Count", null, null);
+    internal static readonly ProjectedCollectionSlot Append = new("clrProjectedListAdd", "Add", "get_Count", KotlinCollectionSlotSynthesis.CollectionAddSlot);
+    internal static readonly ProjectedCollectionSlot Insert = new("clrProjectedListAddAt", "Insert", null, null);
+    internal static readonly ProjectedCollectionSlot Set = new("clrProjectedListSet", "set_Item", "get_Item", KotlinCollectionSlotSynthesis.ListSetSlot);
+    internal static readonly ProjectedCollectionSlot RemoveAt = new("clrProjectedListRemoveAt", "RemoveAt", "get_Item", KotlinCollectionSlotSynthesis.ListRemoveAtSlot);
+    internal static readonly ProjectedCollectionSlot[] All = [Count, Append, Insert, Set, RemoveAt];
+
+    internal string Owner => this == Count ? "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt" : "kotlin.collections.ClrCollectionDefaultsKt";
+    internal int Arity => this == Count ? 0 : 1;
+    internal bool HasIndex => this != Append && this != Count;
+    internal bool HasElement => this == Append || this == Insert || this == Set;
+
+    internal TypeNode[] Signature()
+    {
+        var parameters = new List<TypeNode> { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn(this == Count ? "object" : "kotlin.Any")) };
+        if (HasIndex || this == Count) parameters.Add(new TypeNode.Fqn("kotlin.Int"));
+        if (HasElement) parameters.Add(new TypeNode.Tv("method", 0));
+        return parameters.ToArray();
+    }
+}
+
 static partial class MemberCallSubstitution
 {
     // An operation selection is scalar policy, not a saved executable graph.
     // The source and physical graph owners render the same argument layout.
     internal sealed record CollectionOperationPlan(string Owner, string Method, TypeNode Element,
         TypeNode.Fqn PreferenceView = null, string NativePreference = null, int? Family = null,
-        bool DefaultIndex = false, TypeNode Result = null);
+        bool DefaultIndex = false, TypeNode Result = null, ProjectedCollectionSlot Direct = null);
 
     internal static TypeNode CollectionVariableType(TypeNode type) => type switch {
         TypeNode.Nullable value => CollectionVariableType(value.Of),
@@ -143,8 +168,19 @@ static partial class MemberCallSubstitution
         const string helpers = "kotlin.collections.ClrCollectionDefaultsKt";
         CollectionOperationPlan Plan(string method, bool preference = false, TypeNode result = null) => new(helpers, method, element,
             preference ? preferred ?? owner : null, preference ? "System.Collections.Generic.IList`1" : null, Result: result);
-        if (owner.Name == "kotlin.collections.MutableList" && member == "add" && count == 1 && projected)
-            return Plan("clrProjectedListAdd", true);
+        if (projected && owner.Name == "kotlin.collections.MutableList")
+        {
+            var slot = (member, count) switch {
+                ("add", 1) => ProjectedCollectionSlot.Append,
+                ("add", 2) => ProjectedCollectionSlot.Insert,
+                ("set", 2) => ProjectedCollectionSlot.Set,
+                ("removeAt", 1) => ProjectedCollectionSlot.RemoveAt,
+                _ => null,
+            };
+            if (slot != null)
+                return Plan(slot.Helper, true, slot.HasIndex && slot.Query != null && explicitResult is not TypeNode.Tv
+                    ? explicitResult : null) with { Direct = slot };
+        }
         if (owner.Name.StartsWith("kotlin.collections.", StringComparison.Ordinal) && CollectionSlotHelper(member, count, owner.Name) is { } helper)
         {
             if (projected) helper = helper switch {
@@ -154,18 +190,9 @@ static partial class MemberCallSubstitution
             };
             return Plan(helper, helper == "clrProjectedListAddAllAt");
         }
-        if (owner.Name == "kotlin.collections.MutableList" && member == "add" && count == 2 && projected)
-            return Plan("clrProjectedListAddAt", true);
-        if (owner.Name == "kotlin.collections.MutableList"
-            && (member == "set" && count == 2 || member == "removeAt" && count == 1))
-        {
-            var indexedHelper = (member == "set", projected) switch {
-                (true, true) => "clrProjectedListSet", (false, true) => "clrProjectedListRemoveAt",
-                (true, false) => "clrListSet", _ => "clrListRemoveAt",
-            };
-            return Plan(indexedHelper, projected, explicitResult is TypeNode.Tv ? null : explicitResult)
-                with { Element = projected ? element : OwnerElemArg(owner) };
-        }
+        if (owner.Name == "kotlin.collections.MutableList" && (member, count) is ("set", 2) or ("removeAt", 1))
+            return Plan(member == "set" ? "clrListSet" : "clrListRemoveAt", result: explicitResult is TypeNode.Tv ? null : explicitResult)
+                with { Element = OwnerElemArg(owner) };
         return null;
     }
 
@@ -183,7 +210,7 @@ static partial class MemberCallSubstitution
             && !(family is 5 or 6 && member == "size"))
             return null;
         var helper = (member, count) switch {
-            ("size", 0) when family != 2 && property == "get" => "projectedViewCountErased",
+            ("size", 0) when family != 2 && property == "get" => ProjectedCollectionSlot.Count.Helper,
             ("isEmpty", 0) when family != 2 => "clrProjectedViewIsEmpty",
             ("contains", 1) when family != 2 => "clrProjectedViewContains",
             ("containsAll", 1) when family != 2 => "clrProjectedViewContainsAll",
@@ -209,9 +236,9 @@ static partial class MemberCallSubstitution
             "get" => element, "indexOf" or "lastIndexOf" or "size" => new TypeNode.Fqn("kotlin.Int"),
             _ => new TypeNode.Fqn("kotlin.Boolean"),
         };
-        return new(helper == "projectedViewCountErased" ? "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"
-                : "kotlin.collections.ClrCollectionDefaultsKt", helper, helper == "projectedViewCountErased" ? null : element,
-            family >= 4 ? preferred ?? owner : owner, native, family, Result: result);
+        var slot = member == "size" ? ProjectedCollectionSlot.Count : null;
+        return new(slot?.Owner ?? "kotlin.collections.ClrCollectionDefaultsKt", helper, slot == null ? element : null,
+            family >= 4 ? preferred ?? owner : owner, native, family, Result: result, Direct: slot);
     }
 
     internal static CollectionOperationPlan SelectCollectionDefault(string member, string property, int count, bool hasReceiver,
@@ -254,8 +281,6 @@ static partial class MemberCallSubstitution
     }
 
     internal static TypeNode[] CollectionOperationTypes(CollectionOperationPlan plan)
-        => plan.Method == "projectedViewCountErased"
-            ? new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(ObjType), new TypeNode.Fqn("kotlin.Int") }
-            : CollectionHelperTypes(plan.Owner, plan.Method);
+        => plan.Direct?.Signature() ?? CollectionHelperTypes(plan.Owner, plan.Method);
 
 }

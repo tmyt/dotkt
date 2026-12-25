@@ -408,8 +408,6 @@ static partial class MemberCallSubstitution
             ("kotlin.collections.ClrIteratorBridgeKt", "iteratorOverEnumerator") => new[] { Gen("kotlin.collections.ClrEnumerator") },
             (_, "clrCollAdd") => new TypeNode[] { Gen("kotlin.collections.MutableCollection"), tv },
             (_, "clrProjectedCollAdd") => new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), tv },
-            (_, "clrProjectedListAdd") => new TypeNode[]
-                { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), tv },
             (_, "clrProjectedCollAddAll" or "clrProjectedCollRemoveAll" or "clrProjectedCollRetainAll") =>
                 new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), Gen("kotlin.collections.Collection") },
             (_, "clrProjectedListAddAllAt") => new TypeNode[]
@@ -430,10 +428,6 @@ static partial class MemberCallSubstitution
                 new[] { new TypeNode.Fqn("kotlin.Any") },
             (_, "clrListSet") => new TypeNode[] { Gen("kotlin.collections.MutableList"), new TypeNode.Fqn("kotlin.Int"), tv },
             (_, "clrListRemoveAt") => new TypeNode[] { Gen("kotlin.collections.MutableList"), new TypeNode.Fqn("kotlin.Int") },
-            (_, "clrProjectedListSet" or "clrProjectedListAddAt") => new TypeNode[]
-                { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.Int"), tv },
-            (_, "clrProjectedListRemoveAt") => new TypeNode[]
-                { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.Int") },
             // MutableIterable is declaration-site covariant. A legal Kotlin view such as MutableIterable<Any?> over
             // MutableList<Int> cannot be passed as CLR IEnumerable<object>: CLR generic variance does not apply to
             // value-type arguments. The helper therefore receives the physical object erased and adapts its exact

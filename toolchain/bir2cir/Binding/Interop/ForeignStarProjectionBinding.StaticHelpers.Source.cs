@@ -7,8 +7,14 @@ static partial class ForeignStarProjectionBinding
     static IBirExpression RewriteSourceStaticHelper(BirGraphValue node, ReferenceMetadataIndex refs, SourceHelperBinder sourceHelpers = null)
     {
         if (node is not BirCallStatic call) return null;
-        if (sourceHelpers != null && ExactMutableViewDispatch.TryCount(call, refs, sourceHelpers, out var count)) return count;
-        if (sourceHelpers != null && ExactMutableViewDispatch.TryListMutation(call, refs, sourceHelpers, out var mutation)) return mutation;
+        if (call.Args.OrDefault() is [_, BirClassReference, ..] && sourceHelpers?.SelectedCollectionSlot(call) is { } slot)
+        {
+            if (slot == ProjectedCollectionSlot.Count)
+            {
+                if (ExactMutableViewDispatch.TryCount(call, refs, out var count)) return count;
+            }
+            else if (ExactMutableViewDispatch.TryListMutation(call, refs, slot, out var mutation)) return mutation;
+        }
         if (!call.ProjectedHelperReceiver.HasValue) return null;
         var receiverIndex = call.ProjectedHelperReceiver.Value;
         var arguments = call.Args.OrDefault();

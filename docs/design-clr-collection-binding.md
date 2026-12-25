@@ -33,6 +33,14 @@ a Set, and an unrelated List implemented by the same object does not supply that
 
 ### Static operation views
 
+For projected Count and single-element List mutations, bir2cir selects an
+operation contract with the source helper, native slot, required query and
+Kotlin result slot. The helper's declaration ID carries that operation through
+inline and default bodies. Late specialization uses the build's mapping from
+those selected IDs to contracts, not a call's current spelling. The preference
+and family remain actual operands. Binding replaces the ID with the physical
+operand; no additional DLL marker is used.
+
 The storage type does not select the operation. For an inherited call, distinguish the selected public
 declaration from the static receiver view. A Kotlin interface extending an aliased interface need not
 declare a method or own a native view. In that case bir2cir uses the selected edge's declaration and

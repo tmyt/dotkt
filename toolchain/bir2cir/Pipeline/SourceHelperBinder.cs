@@ -42,11 +42,12 @@ sealed class SourceHelperBinder
             };
     }
 
-    internal Selected Select(string owner, string name, int arity, TypeNode[] parameters)
+    internal Selected Select(string owner, string name, int arity, TypeNode[] parameters, bool required = true)
     {
         if (references != null && !references.OwnsStdlibRuntimeDeclaration(owner))
         {
-            var binding = references.AuthoredKotlinHelper(owner, name, arity, parameters);
+            var binding = references.AuthoredKotlinHelper(owner, name, arity, parameters, required: required);
+            if (binding == null) return null;
             return new(new TypeNode.Fqn(owner) { KotlinAssembly = binding.DeclaringReference.AssemblyName },
                 name, binding.DeclarationId, binding.DeclarationSemanticReturn);
         }
@@ -55,6 +56,7 @@ sealed class SourceHelperBinder
             && declared.Length == parameters.Length
             && declared.Select((parameter, index) =>
                 ReferenceMetadataIndex.SourceDeclarationDescribesCall(parameter, parameters[index])).All(match => match)).ToArray();
+        if (matches.Length == 0 && !required) return null;
         if (matches.Length != 1)
             throw new InvalidOperationException($"Stdlib helper '{owner}.{name}' has {matches.Length} local declarations");
         return new(new TypeNode.Fqn(owner), name, matches[0].Identity
@@ -77,16 +79,26 @@ sealed class SourceHelperBinder
             || references?.DeclarationIdentityReturn(id, owner, 0, isStatic: true) != null;
     }
 
-    // A late optimization can classify a selected compiler helper, but it
-    // cannot turn an owner and method spelling into a new helper selection.
-    internal bool SelectsCompilerHelper(BirCallStatic call, string owner)
+    // Only the compiler-owned contract selects a helper. A transported call
+    // already has an identity; its current spelling is not an input here.
+    Dictionary<string, ProjectedCollectionSlot> collectionSlots;
+
+    internal ProjectedCollectionSlot SelectedCollectionSlot(BirCallStatic call)
     {
-        if (call.DeclarationId.OrDefault() is not { } id) return false;
-        var name = call.Method.OrDefault();
-        if (!call.MemberRef.HasValue
-            && declarations.Any(method => method.Identity == id && method.Static
-                && method.Owner == owner && method.Name == name)) return true;
-        return references?.SelectsCompilerHelper(id, owner, name, call.MemberRef.OrDefault()) == true;
+        if (call.DeclarationId.OrDefault() is not { } id) return null;
+        collectionSlots ??= BindCollectionSlots();
+        return collectionSlots.GetValueOrDefault(id);
+    }
+
+    Dictionary<string, ProjectedCollectionSlot> BindCollectionSlots()
+    {
+        var slots = new Dictionary<string, ProjectedCollectionSlot>(StringComparer.Ordinal);
+        foreach (var slot in ProjectedCollectionSlot.All)
+        {
+            if (Select(slot.Owner, slot.Helper, slot.Arity, slot.Signature(), required: false) is { } selected)
+                slots.Add(selected.Identity, slot);
+        }
+        return slots;
     }
 
     internal BirCallStatic Create(SourceHelperCall request) => Create(request, out _);
