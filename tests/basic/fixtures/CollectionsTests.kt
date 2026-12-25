@@ -206,7 +206,23 @@ class CollectionsTests {
             error("enumerator missed growth")
         } catch (_: ConcurrentModificationException) {}
 
+        val view: List<Int> = items
+        val read = view.iterator()
+        read.next()
+        items[1] = 4
+        check(read.next() == 4)
+        val indexed = (items as MutableList<*>).listIterator()
+        indexed.next()
+        items.removeAt(0)
+        try { indexed.next(); error("missed shrink") } catch (_: ConcurrentModificationException) {}
+
         val array = arrayListOf(1, 2, 3)
+        val part = array.subList(0, 2)
+        val sub = part.iterator()
+        sub.next()
+        part.add(3)
+        try { sub.next(); error("slice missed growth") } catch (_: ConcurrentModificationException) {}
+        part.removeAt(2)
         val end = array.listIterator(array.size)
         array.removeAt(0)
         try { end.previous(); error("cursor missed shrink") } catch (_: ConcurrentModificationException) {}
