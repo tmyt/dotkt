@@ -75,6 +75,9 @@ class CollectionEqualityTests {
         failed = false
         try { cursor.next() } catch (_: SelectedCurrentFailure) { failed = true }
         check(failed && selectedSet.Cursor.Reads == reads + 1 && selectedSet.Cursor.RawReads == 0)
+        selectedSet.Cursor.ThrowOnCurrent = false
+        check((opaqueSet as System.Collections.Generic.IEnumerable<Int>).iterator().next() == 7)
+        check(selectedSet.Cursor.Reads == reads + 2 && selectedSet.Cursor.RawReads == 0)
 
         val selectedMap = SplitCurrentMap()
         selectedMap.Add(7, 11)
